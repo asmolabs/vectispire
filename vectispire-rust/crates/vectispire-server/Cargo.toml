@@ -105,6 +105,10 @@ name = "triage"
 required-features = ["db-tests"]
 
 [[test]]
+name = "four_eyes"
+required-features = ["db-tests"]
+
+[[test]]
 name = "triage_rules"
 required-features = ["db-tests"]
 

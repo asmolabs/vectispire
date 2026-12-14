@@ -345,6 +345,7 @@ async fn the_audit_reader_reaches_the_trail_and_its_own_account_only() {
         (Method::GET, "/api/v1/scan-coverage/forges"),
         (Method::GET, "/api/v1/scan-coverage/forges.csv"),
         (Method::GET, "/api/v1/targets/{kind}/{id}/scan-coverage"),
+        (Method::GET, "/api/v1/audit-log/dossier.zip"),
         (Method::GET, "/api/v1/auth/me"),
         (Method::DELETE, "/api/v1/auth/session"),
         (Method::POST, "/api/v1/auth/change-password"),

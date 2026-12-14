@@ -148,6 +148,13 @@ wire_enum! {
         /// A scan or an import created issues a standing triage rule settled: one entry per scan and rule, with
         /// the count. No actor: nobody looked at those issues.
         TriageRuleApplied => "TRIAGE_RULE_APPLIED",
+        /// Triage decisions reached their review date and came back under review — written by the maintenance
+        /// turn, with no actor, one entry per turn that expired any, naming the issues (lot I §4). Each issue's
+        /// history holds its own expiry.
+        IssueTriageExpired => "ISSUE_TRIAGE_EXPIRED",
+        /// An audit dossier for a period — exceptions and their decisions, the triage decisions, the audit trail
+        /// and its verification, coverage and scanner versions, one signed manifest — left the platform.
+        AuditDossierExported => "AUDIT_DOSSIER_EXPORTED",
         /// An uploaded file the antivirus found malware in, refused with nothing stored
         /// (`vectispire_server::antivirus`).
         UploadInfected => "UPLOAD_INFECTED",

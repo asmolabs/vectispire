@@ -25,6 +25,23 @@ le seul statut qu'un approbateur puisse lui accorder
 affecté* — avec une justification qui ne pouvait pas être vraie d'un produit exposé — faute d'un autre
 statut sous lequel l'inscrire ([Accepter un risque](issues.md#accepting-a-risk)).
 
+## Deux personnes, nommées {#two-people-by-name}
+
+Depuis la 2.1, une exception est **demandée par une personne et approuvée par une autre** — jamais la
+même, quel que soit son rôle, quel que soit le réglage de double validation
+([Risques acceptés : toujours quatre yeux](../administration/four-eyes.fr.md#accepted-risks-always-four-eyes)).
+Chaque ligne du registre dit qui a demandé et qui a approuvé, avec les deux dates ; une demande encore en
+attente le dit et **ne masque rien** — l'issue reste au backlog, à la barrière et dans les SLA jusqu'à son
+approbation. Les demandes qui attendent une seconde personne sont listées dans **Constats → Approbations en attente**,
+où un approbateur les approuve ou les refuse et un auteur retire la sienne.
+
+Une exception accordée avant la 2.1 est gardée, marquée **approuvée avant la 2.1, sans seconde personne
+enregistrée** : elle n'est jamais montrée, comptée ni exportée comme une approbation à quatre yeux.
+Réapprouvez-la à son réexamen, ou révoquez-la.
+
+À sa date de réexamen, une exception **expire** : l'issue revient à revoir, son approbation effacée, et
+compte de nouveau ; le journal d'audit enregistre `ISSUE_TRIAGE_EXPIRED`.
+
 ## Les deux chiffres qui portent l'écran
 
 Ce ne sont pas les acceptations en vigueur.
@@ -46,11 +63,15 @@ risque a été accepté une fois puis oublié.
 
 Accorder et revoir sont réservés au référent sécurité.
 
-## Prolonger exige une date
+## Prolonger exige une date {#extending-needs-a-date}
 
 Le serveur refuse une prolongation sans nouvelle échéance, et l'écran la refuse avant que la requête
 ne parte : une acceptation sans terme n'est pas une acceptation, c'est un abandon avec une
 justification.
+
+Une nouvelle date est un nouveau terme pour le risque : **la personne qui a demandé l'exception ne la
+prolonge pas** ; un autre approbateur le fait (`400` sinon). Confirmer et révoquer restent ouverts au
+demandeur.
 
 ## La couleur suit le sens, pas la métrique
 
@@ -61,3 +82,4 @@ sont rouges apprend à ignorer le rouge, et c'est alors celui qui compte qui dev
 
 - [Constats et triage](issues.fr.md) — là où une exception s'accorde.
 - [Déclaration d'applicabilité](statement-of-applicability.fr.md) — la déclaration sous laquelle ces exceptions se rangent.
+- [Journal d'audit](../administration/audit-log.fr.md#the-audit-dossier-of-a-period) — le dossier signé d'une période, exceptions comprises.

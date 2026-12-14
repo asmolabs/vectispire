@@ -266,8 +266,8 @@ pub struct Candidate {
 }
 
 impl Candidate {
-    /// Left as it is: already cleared, resolved, or waiting for approval of another status — a person's
-    /// open question, which a vendor's document neither grants as something else nor replaces.
+    /// Left as it is: already cleared, resolved, or waiting for approval — a person's open question, which a
+    /// vendor's document neither grants, nor answers as something else, nor asks again in its own name.
     #[must_use]
     pub fn is_left(&self) -> bool {
         let current = Current {
@@ -278,10 +278,16 @@ impl Candidate {
                 .requested_status
                 .clone()
                 .map(vectispire_kernel::lenient::Lenient::read),
+            requested_by: None,
+            requested_at: None,
         };
-        self.triage_status
-            .as_deref()
-            .is_some_and(|s| s.eq_ignore_ascii_case(TriageStatus::NotAffected.wire_name()))
+        // A request already waiting is left whatever it asks: re-asked by the import it would change author, and
+        // its author is who the four-eyes rule keeps from approving it (lot I §4).
+        current.status.is(TriageStatus::PendingApproval)
+            || self
+                .triage_status
+                .as_deref()
+                .is_some_and(|s| s.eq_ignore_ascii_case(TriageStatus::NotAffected.wire_name()))
             || self.state.eq_ignore_ascii_case("resolved")
             || require_as_requested(&current, TriageStatus::NotAffected).is_err()
     }
@@ -390,7 +396,7 @@ mod tests {
     }
 
     #[test]
-    fn a_settled_a_resolved_and_a_contradicted_request_are_left() {
+    fn a_settled_a_resolved_and_a_waiting_issue_are_left() {
         let candidate = |state: &str, status: Option<&str>, requested: Option<&str>| Candidate {
             id: 1,
             state: state.into(),
@@ -400,7 +406,8 @@ mod tests {
         assert!(candidate("open", Some("not_affected"), None).is_left());
         assert!(candidate("resolved", None, None).is_left());
         assert!(candidate("open", Some("pending_approval"), Some("will_not_fix")).is_left());
-        assert!(!candidate("open", Some("pending_approval"), Some("not_affected")).is_left());
+        // Lot I §4: a request asking the same is left too — asked again, it would change author.
+        assert!(candidate("open", Some("pending_approval"), Some("not_affected")).is_left());
         assert!(!candidate("open", Some("under_review"), None).is_left());
     }
 

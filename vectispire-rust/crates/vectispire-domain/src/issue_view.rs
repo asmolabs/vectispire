@@ -73,6 +73,21 @@ pub struct IssueView {
     /// decided, and once a later decision, an expiry or the rule's revocation replaced it.
     #[serde(default)]
     pub triage_rule_id: Option<i64>,
+    /// Who asked for the exception the issue waits on or carries, and when (lot I §4, V10). `null` on a
+    /// decision that asked nothing, and on an exception granted before 2.1.
+    #[serde(default)]
+    pub triage_requested_by: Option<String>,
+    #[serde(default)]
+    pub triage_requested_at: Option<Instant>,
+    /// The second person who approved it, and when; never `triageRequestedBy` (four-eyes).
+    #[serde(default)]
+    pub triage_approved_by: Option<String>,
+    #[serde(default)]
+    pub triage_approved_at: Option<Instant>,
+    /// `four_eyes`, or `legacy` for an exception granted before 2.1 recorded its approval — one person may
+    /// have decided alone. `null` while nothing is approved.
+    #[serde(default)]
+    pub triage_approval: Option<String>,
 }
 
 impl IssueView {

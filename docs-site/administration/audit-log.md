@@ -78,6 +78,30 @@ The chain's verification above them is **never filtered**: it is the whole log's
 on screen never read as three entries verified. If the list of operations cannot be read, the screen
 says so beside the filter, and the user and the search still work.
 
+## The audit dossier of a period {#the-audit-dossier-of-a-period}
+
+What an auditor testing the exception control asks for, in one archive: below the log, **Audit dossier**
+takes two dates, both included, at most five years apart, and downloads
+`vectispire-audit-dossier-{from}-{to}.zip` (`GET /api/v1/audit-log/dossier.zip?from=YYYY-MM-DD&to=YYYY-MM-DD`).
+It holds, one file each:
+
+- `exceptions.json` — the exceptions standing when it is taken, each with its requester, its approver and
+  both dates — or marked `legacy`, approved before 2.1 with no second person recorded — its justification
+  and its review date;
+- `triage_rules.json` — the standing triage rules alive in the period, with their proposer and approver;
+- `triage_decisions.json` — every triage decision of the period, from each issue's history;
+- `audit_log.json` and `audit_verification.json` — the period's entries, each with its hash and its
+  predecessor's, and the verification of the **whole** chain when the dossier was taken (a period's entries
+  cannot be verified apart from those before them), compared with the mirror when one is configured;
+- `coverage.json` — each target's last scan and last completed scan, the targets never examined counted;
+- `scanner_versions.json` — the scanners and versions the period's scans ran.
+
+`dossier.json` lists every file with its SHA-256 and is signed with the platform's document key, as the
+exports and a scan's evidence are: `VERIFY.txt` spells out the two commands that check it offline
+(`cosign verify-blob`, then `sha256sum --check`). The dossier covers **the whole estate**, like the log
+itself, and is served to the same readers: the governance roles and the audit reader. Each one taken is
+recorded as `AUDIT_DOSSIER_EXPORTED`, with the manifest's digest.
+
 ## What to check, and when
 
 - After any unexpected privilege change.

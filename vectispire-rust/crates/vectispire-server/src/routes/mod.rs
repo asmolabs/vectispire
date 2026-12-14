@@ -11,6 +11,7 @@ mod api_inventory;
 mod api_keys;
 mod attestations;
 mod audit;
+mod audit_dossier;
 mod auth;
 mod badges;
 mod build;
@@ -385,6 +386,7 @@ fn api() -> Routes {
         )
         .route("/api/v1/audit-log/verify", get(audit::verify))
         .route("/api/v1/audit-log/anchors", get(audit::anchors))
+        .route("/api/v1/audit-log/dossier.zip", get(audit_dossier::export))
         .route(
             "/api/v1/repositories",
             get(repositories::list).post(target_admin::create_repository),
@@ -762,6 +764,9 @@ fn api() -> Routes {
         .route("/api/v1/threat-intel/sync", post(threat_intel::sync))
         .route("/api/v1/exceptions", get(exceptions::register))
         .route("/api/v1/exceptions/{id}/reviews", post(exceptions::review))
+        .route("/api/v1/exceptions/pending", get(exceptions::pending))
+        .route("/api/v1/exceptions/{id}/approve", post(exceptions::approve))
+        .route("/api/v1/exceptions/{id}/refuse", post(exceptions::refuse))
         .route(
             "/api/v1/vex/ingest",
             imports::bounded::<{ vectispire_domain::vex_ingest::BODY_LIMIT }>(post(

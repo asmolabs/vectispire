@@ -286,15 +286,26 @@ async fn a_decision_is_written_with_its_history_its_audit_and_its_signal() {
     .await
     .expect("seen");
 
-    let (status, view) = app
-        .triage(
-            &admin,
-            issue,
-            json!({"status": "not_affected", "justification": "vulnerable_code_not_in_execute_path",
-                   "comment": "Behind the gateway.", "expiresInDays": 30}),
-        )
-        .await;
+    // An accepted risk waits for a second person whoever asks, an administrator included (lot I §4): the
+    // request leaves the issue open, the requester named; the approval by somebody else settles it.
+    let body = json!({"status": "not_affected", "justification": "vulnerable_code_not_in_execute_path",
+                      "comment": "Behind the gateway.", "expiresInDays": 30});
+    let (status, view) = app.triage(&admin, issue, body.clone()).await;
     assert_eq!(status, StatusCode::OK, "{view}");
+    assert_eq!(view["triageStatus"], "pending_approval");
+    assert_eq!(view["triageRequestedStatus"], "not_affected");
+    assert_eq!(view["triageRequestedBy"], "admin");
+    assert_eq!(view["triageApproval"], Value::Null);
+    // Asked again by the same person, it is still a request: four eyes are two people.
+    let (status, again) = app.triage(&admin, issue, body.clone()).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{again}");
+    let (_, ciso) = app.signed_in("ciso", Role::Ciso).await;
+    let (status, view) = app.triage(&ciso, issue, body).await;
+    assert_eq!(status, StatusCode::OK, "{view}");
+    assert_eq!(view["triageRequestedBy"], "admin");
+    assert_eq!(view["triageApprovedBy"], "ciso");
+    assert_eq!(view["triageApprovedAt"], "2026-06-01T12:00:00Z");
+    assert_eq!(view["triageApproval"], "four_eyes");
     // The issue as the decision left it, in the backlog's own shape.
     assert_eq!(view["id"], issue);
     assert_eq!(view["triageStatus"], "not_affected");
@@ -303,29 +314,41 @@ async fn a_decision_is_written_with_its_history_its_audit_and_its_signal() {
         "vulnerable_code_not_in_execute_path"
     );
     assert_eq!(view["triageComment"], "Behind the gateway.");
-    assert_eq!(view["triagedBy"], "admin");
+    assert_eq!(view["triagedBy"], "ciso");
     assert_eq!(view["triagedAt"], "2026-06-01T12:00:00Z");
     assert_eq!(view["triageExpiresAt"], "2026-07-01T12:00:00Z");
     assert_eq!(view["triageRequestedStatus"], Value::Null);
 
-    // The history row: what it left, who, why, until when, against which scan.
+    // The history rows: the request, then the approval — what each left, who, why, until when, against
+    // which scan.
     let detail = app.detail(&admin, issue).await;
     assert_eq!(
         detail["decisions"],
-        json!([{"fromStatus": "under_review", "toStatus": "not_affected",
+        json!([{"fromStatus": "under_review", "toStatus": "pending_approval",
                 "justification": "vulnerable_code_not_in_execute_path", "comment": "Behind the gateway.",
                 "actor": "admin", "origin": "manual", "occurredAt": "2026-06-01T12:00:00Z",
+                "expiresAt": "2026-07-01T12:00:00Z", "scanId": scan, "version": null,
+                "previousResolvedAt": null, "requestedStatus": "not_affected", "ruleId": null},
+               {"fromStatus": "pending_approval", "toStatus": "not_affected",
+                "justification": "vulnerable_code_not_in_execute_path", "comment": "Behind the gateway.",
+                "actor": "ciso", "origin": "approval", "occurredAt": "2026-06-01T12:00:00Z",
                 "expiresAt": "2026-07-01T12:00:00Z", "scanId": scan, "version": null,
                 "previousResolvedAt": null, "requestedStatus": null, "ruleId": null}])
     );
     assert_eq!(
         app.audited().await,
-        vec![format!(
-            "{issue} | admin | Triage \"not_affected\" (vulnerable_code_not_in_execute_path)"
-        )]
+        vec![
+            format!(
+                "{issue} | admin | Triage \"pending_approval\" asking for \"not_affected\" (vulnerable_code_not_in_execute_path)"
+            ),
+            format!(
+                "{issue} | ciso | Triage \"not_affected\" (vulnerable_code_not_in_execute_path)"
+            ),
+        ]
     );
     let signals = app.signals().await;
-    assert_eq!(signals, vec!["TRIAGE_SETTLED".to_owned()]);
+    // The request signals nothing; the approval is what the SOC hears, as an approval.
+    assert_eq!(signals, vec!["TRIAGE_APPROVED".to_owned()]);
 
     // Back under review: no signal — housekeeping, not a settlement — and the date cleared.
     let (status, view) = app
@@ -339,7 +362,7 @@ async fn a_decision_is_written_with_its_history_its_audit_and_its_signal() {
     assert_eq!(view["triageExpiresAt"], Value::Null);
     assert_eq!(view["triageJustification"], Value::Null);
     assert_eq!(app.signals().await.len(), 1);
-    assert_eq!(app.events(issue).await, 2);
+    assert_eq!(app.events(issue).await, 3);
 }
 
 #[tokio::test]
@@ -770,23 +793,25 @@ async fn a_decision_past_its_review_date_returns_under_review_on_the_tick() {
     let lapsing = app.issue(repository, &hash(1)).await;
     let lasting = app.issue(repository, &hash(2)).await;
     let reviewing = app.issue(repository, &hash(3)).await;
-    let (status, _) = app
-        .triage(
-            &admin,
+    // Each exception asked by one person and approved by another: an approved acceptance is what lapses.
+    let (_, ciso) = app.signed_in("ciso", Role::Ciso).await;
+    for (id, body) in [
+        (
             lapsing,
             json!({"status": "not_affected", "justification": "component_not_present",
                    "comment": "Not shipped.", "expiresInDays": 1}),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK);
-    let (status, _) = app
-        .triage(
-            &admin,
+        ),
+        (
             lasting,
             json!({"status": "will_not_fix", "expiresInDays": 2}),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK);
+        ),
+    ] {
+        for token in [&admin, &ciso] {
+            let (status, view) = app.triage(token, id, body.clone()).await;
+            assert_eq!(status, StatusCode::OK, "{view}");
+        }
+    }
+    assert_eq!(app.status_of(lapsing).await.0, "not_affected");
     // Under review with a date written by hand: nothing to expire, and rewriting it would erase who decided.
     fixtures::set_instant(
         &app.db,
@@ -818,9 +843,12 @@ async fn a_decision_past_its_review_date_returns_under_review_on_the_tick() {
     // The reason and its author are kept: whoever re-examines needs them.
     assert_eq!(detail["triageJustification"], "component_not_present");
     assert_eq!(detail["triageComment"], "Not shipped.");
-    assert_eq!(detail["triagedBy"], "admin");
+    assert_eq!(detail["triagedBy"], "ciso");
+    // The acceptance went with the exception: the issue is open again, nobody's approval standing.
+    assert_eq!(detail["triageApproval"], Value::Null);
+    assert_eq!(detail["triageApprovedBy"], Value::Null);
     assert_eq!(
-        detail["decisions"][1],
+        detail["decisions"][2],
         json!({"fromStatus": "not_affected", "toStatus": "under_review",
                "justification": "component_not_present", "comment": null, "actor": null, "origin": "expiry",
                "occurredAt": "2026-06-02T12:00:00Z", "expiresAt": null, "scanId": null, "version": null,
@@ -848,15 +876,20 @@ async fn the_maintenance_the_binary_starts_expires_lapsed_decisions() {
     let app = App::new("maintenance").await;
     let (_, admin) = app.signed_in("admin", Role::Admin).await;
     let repository = app.repository("https://git.example.com/a.git").await;
+    let (_, ciso) = app.signed_in("ciso", Role::Ciso).await;
     let lapsing = app.issue(repository, &hash(1)).await;
-    let (status, _) = app
-        .triage(
-            &admin,
-            lapsing,
-            json!({"status": "will_not_fix", "expiresInDays": 1}),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK);
+    // A four-eyes acceptance — asked by one, approved by another — is what must come back on its date.
+    for token in [&admin, &ciso] {
+        let (status, view) = app
+            .triage(
+                token,
+                lapsing,
+                json!({"status": "will_not_fix", "expiresInDays": 1}),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{view}");
+    }
+    assert_eq!(app.status_of(lapsing).await.0, "will_not_fix");
     app.state.clock.advance(Duration::days(1));
 
     let jobs = vectispire_server::maintenance::spawn(&app.state);
@@ -874,5 +907,18 @@ async fn the_maintenance_the_binary_starts_expires_lapsed_decisions() {
     assert!(
         expired,
         "the started tasks never returned the decision under review"
+    );
+    // And said so in the audit trail, by nobody: the lapse is the calendar's, not a person's decision.
+    let lapses = fixtures::texts(
+        &app.db,
+        "select concat(coalesce(user_id, '-'), ' | ', resource_id, ' | ', description) from t_audit_log
+          where operation_type = 'ISSUE_TRIAGE_EXPIRED'",
+    )
+    .await
+    .expect("audit");
+    assert_eq!(lapses.len(), 1, "{lapses:?}");
+    assert!(
+        lapses[0].ends_with(&format!("issues {lapsing}")),
+        "{lapses:?}"
     );
 }

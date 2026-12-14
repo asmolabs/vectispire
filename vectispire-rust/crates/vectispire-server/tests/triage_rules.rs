@@ -427,15 +427,28 @@ async fn an_active_rule_settles_the_issues_a_scan_creates_and_nothing_else() {
     // An issue that exists before the rule keeps its triage: a rule decides only what is new.
     app.scan(repository, vec![vulnerability("CVE-2026-9", "old")])
         .await;
-    // Four-eyes off and an administrator: active at once.
+    // Four-eyes off and an administrator: still a proposal — a standing acceptance of risk always waits for
+    // a second person (lot I §4); the setting governs `fixed` alone.
     settings::put(&app.db, "triage_four_eyes_required", "false")
         .await
         .expect("off");
     let (status, rule) = app.propose(&admin, cve_rule(repository)).await;
     assert_eq!(status, StatusCode::OK, "{rule}");
-    assert_eq!(rule["state"], "active");
-    assert_eq!(rule["approvedBy"], "admin");
+    assert_eq!(rule["state"], "pending_approval");
+    assert_eq!(rule["approvedBy"], Value::Null);
+    assert_eq!(rule["approval"], Value::Null);
     let id = rule["id"].as_i64().expect("id");
+    let (status, problem) = app.gesture(&admin, id, "approve").await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{problem}");
+    let (champion_id, champion) = app.signed_in("champion", Role::SecurityChampion).await;
+    fixtures::grant(&app.db, Some(champion_id), None, "repository", repository)
+        .await
+        .expect("grant");
+    let (status, rule) = app.gesture(&champion, id, "approve").await;
+    assert_eq!(status, StatusCode::OK, "{rule}");
+    assert_eq!(rule["state"], "active");
+    assert_eq!(rule["approvedBy"], "champion");
+    assert_eq!(rule["approval"], "four_eyes");
 
     // The existing issue is among the matches, to settle by hand if anybody wants to.
     let (status, matches) = app
@@ -579,12 +592,13 @@ async fn an_active_rule_settles_the_issues_a_scan_creates_and_nothing_else() {
         operations,
         vec![
             "TRIAGE_RULE_PROPOSED",
+            "TRIAGE_RULE_APPROVED",
             "TRIAGE_RULE_RETIRED",
             "TRIAGE_RULE_REVOKED"
         ]
     );
     assert!(
-        app.audited().await[2].contains("; 1 issue back under review:"),
+        app.audited().await[3].contains("; 1 issue back under review:"),
         "{:?}",
         app.audited().await
     );

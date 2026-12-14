@@ -2607,3 +2607,105 @@ async fn the_integration_keys_are_paged_in_sql_without_exactly_the_agents_keys()
             .is_empty()
     );
 }
+
+#[tokio::test]
+async fn v10_marks_every_standing_acceptance_legacy_and_names_who_asked_for_a_waiting_one() {
+    let db = fresh("acceptance_v10").await;
+    migrate::migrate_until(&db, 9).await.expect("up to V9");
+    let repository = fixtures::repository(&db, "https://example.test/acc.git", "acc")
+        .await
+        .expect("repository");
+    let now = Instant::utc(2026, 6, 1, 12, 0, 0).expect("instant");
+    for (fingerprint, status) in [
+        ("a", "not_affected"),
+        ("b", "will_not_fix"),
+        ("c", "pending_approval"),
+        ("d", "under_review"),
+        ("e", "fixed"),
+    ] {
+        fixtures::issue(
+            &db,
+            &fixtures::IssueFixture {
+                repository,
+                fingerprint,
+                kind: "vulnerability",
+                severity: "high",
+                identifier: "CVE-1",
+                kev: false,
+                fix_versions: None,
+                triage_status: status,
+                state: "open",
+            },
+            now,
+        )
+        .await
+        .expect("issue");
+    }
+    // As 2.0.0 left them: one name, the last decider's, and the date of that decision.
+    fixtures::execute(
+        &db,
+        "update t_issue set triaged_by = 'alice', triaged_at = '2026-01-01 00:00:00'",
+    )
+    .await
+    .expect("decided");
+    for (state, approved_by, approved_at) in [
+        ("active", "'bob'", "'2026-01-02 00:00:00'"),
+        ("pending_approval", "null", "null"),
+        ("retired", "'bob'", "'2026-01-02 00:00:00'"),
+    ] {
+        fixtures::execute(
+            &db,
+            &format!(
+                "insert into t_triage_rule (state, finding_type, path_glob, repository_id, status, comment, expires_at,
+                                            proposed_by, proposed_at, approved_by, approved_at)
+                 values ('{state}', 'secret', '**', {repository}, 'not_affected', 'Fixtures.', '2026-09-01 00:00:00',
+                         'alice', '2026-01-01 00:00:00', {approved_by}, {approved_at})"
+            ),
+        )
+        .await
+        .expect("rule");
+    }
+    assert_eq!(
+        migrate::migrate_until(&db, 10).await.expect("V10").applied,
+        vec![10]
+    );
+    // Every accepted risk kept, marked legacy — never four-eyes, and no approver invented; nothing else touched.
+    assert_eq!(
+        fixtures::texts(
+            &db,
+            "select concat(fingerprint, ' ', triage_status, ' ', coalesce(triage_approval, '-'), ' ',
+                           coalesce(triage_approved_by, '-'), ' ', coalesce(triage_requested_by, '-'), ' ',
+                           coalesce(triaged_by, '-'))
+               from t_issue order by fingerprint"
+        )
+        .await
+        .expect("issues"),
+        [
+            "a not_affected legacy - - alice",
+            "b will_not_fix legacy - - alice",
+            "c pending_approval - - alice alice",
+            "d under_review - - - alice",
+            "e fixed - - - alice",
+        ]
+    );
+    assert_eq!(
+        fixtures::scalar(
+            &db,
+            "select count(*) from t_issue where fingerprint = 'c' and triage_requested_at is not null"
+        )
+        .await
+        .expect("requested at"),
+        1,
+        "the request keeps the date it was made"
+    );
+    // Each rule ever approved is legacy; the waiting one stays waiting, to be approved under the new rule.
+    assert_eq!(
+        fixtures::texts(
+            &db,
+            "select concat(state, ' ', coalesce(approval, '-'), ' ', coalesce(approved_by, '-')) from t_triage_rule order by id"
+        )
+        .await
+        .expect("rules"),
+        ["active legacy bob", "pending_approval - -", "retired legacy bob"]
+    );
+}

@@ -34,8 +34,12 @@ vous survivre : « non atteignable dans notre configuration », « non livré en
 
 `not affected`, `will not fix` et `fixed` **règlent** l'issue : elle cesse de faire échouer la
 barrière et sort des chiffres du backlog. Sous la [double validation](../administration/four-eyes.md),
-quelqu'un qui ne peut pas approuver ne fait que les demander — l'issue attend en `pending approval`,
-toujours comptée, jusqu'à ce qu'un approbateur l'accorde. La ligne dit ce qui a été demandé, et un
+quelqu'un qui ne peut pas approuver ne fait que demander `fixed` — l'issue attend en `pending approval`,
+toujours comptée, jusqu'à ce qu'un approbateur l'accorde. **`not affected` et `will not fix` attendent
+toujours une seconde personne**, quel que soit le demandeur — administrateur compris — et quel que soit le
+réglage (2.1) : la fenêtre dit *demander* plutôt qu'*enregistrer*, la page de l'issue montre qui a demandé
+et, une fois approuvée, qui a approuvé, et la demande s'approuve depuis l'issue ou depuis
+**Constats → Approbations en attente** ([Risques acceptés : toujours quatre yeux](../administration/four-eyes.fr.md#accepted-risks-always-four-eyes)). La ligne dit ce qui a été demandé, et un
 approbateur qui l'ouvre trouve ce statut et la date de réexamen proposée déjà choisis : la demande est
 accordée telle quelle ou refusée, jamais accordée comme autre chose.
 
@@ -102,8 +106,10 @@ justification et un commentaire — avec une **date de réexamen**, à un an au 
 règle prend cette date.
 
 **Approuvée comme la décision qu'elle répète.** Une règle passe en approbation exactement là où la
-décision y passerait : sous le [principe des quatre yeux](../administration/four-eyes.md#standing-triage-rules)
-elle attend une seconde personne, indépendante de celle qui la propose. Proposer demande l'accès en écriture
+décision y passerait — et une règle est une acceptation permanente : elle attend donc toujours une seconde
+personne, quel que soit l'auteur et quel que soit le réglage (2.1) ; sous le
+[principe des quatre yeux](../administration/four-eyes.md#standing-triage-rules) cette personne doit en
+plus être indépendante de celle qui la propose. Proposer demande l'accès en écriture
 et la vue sur chaque dépôt que couvre la portée ; une règle absente ou invisible répond comme introuvable.
 Une clé d'API ne peut pas en proposer.
 

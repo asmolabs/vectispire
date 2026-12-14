@@ -312,7 +312,8 @@ const ISSUE_COLUMNS: &str = "i.id, i.repo_id, i.container_id, i.fingerprint, i.t
     i.description, i.state, i.first_seen_at, i.last_seen_at, i.resolved_at, i.resolution_seconds,
     i.first_seen_scan_id, i.last_seen_scan_id, i.times_seen, i.triage_status, i.triage_justification,
     i.triage_comment, i.triaged_by, i.triaged_at, i.triage_expires_at, i.triage_requested_status, i.line,
-    i.ticket_ref, i.ticket_attached_by, i.ticket_url, i.suppressed_in_source, i.triage_rule_id";
+    i.ticket_ref, i.ticket_attached_by, i.ticket_url, i.suppressed_in_source, i.triage_rule_id,
+    i.triage_requested_by, i.triage_requested_at, i.triage_approved_by, i.triage_approved_at, i.triage_approval";
 
 fn select_issue(flag_of: &dyn Fn(&str) -> String) -> String {
     format!(
@@ -372,6 +373,11 @@ struct IssueRow {
     ticket_url: Option<String>,
     suppressed_in_source: Option<String>,
     triage_rule_id: Option<i64>,
+    triage_requested_by: Option<String>,
+    triage_requested_at: Option<time::OffsetDateTime>,
+    triage_approved_by: Option<String>,
+    triage_approved_at: Option<time::OffsetDateTime>,
+    triage_approval: Option<String>,
 }
 
 impl From<IssueRow> for IssueView {
@@ -424,6 +430,11 @@ impl From<IssueRow> for IssueView {
             ticket_url: r.ticket_url,
             suppressed_in_source: r.suppressed_in_source,
             triage_rule_id: r.triage_rule_id,
+            triage_requested_by: r.triage_requested_by,
+            triage_requested_at: r.triage_requested_at.map(Instant::from),
+            triage_approved_by: r.triage_approved_by,
+            triage_approved_at: r.triage_approved_at.map(Instant::from),
+            triage_approval: r.triage_approval,
         }
     }
 }

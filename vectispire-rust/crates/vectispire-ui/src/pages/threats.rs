@@ -352,8 +352,9 @@ pub fn ExceptionTable(
                             td { {entry.target_name.clone().unwrap_or_else(|| "—".to_owned())} }
                             td { "{entry.decision}" if let Some(asked) = &entry.requested_status { " → {asked}" } }
                             td { {entry.justification.clone().unwrap_or_default()} }
-                            // A rule's issue names the rule where a person's names its decider (decision 0050 §4).
-                            td { {entry.rule_id.map_or_else(|| entry.actor.clone().unwrap_or_default(),
+                            // A rule's issue names the rule where a person's names who asked and who approved (decision
+                            // 0050 §4, lot I §4) — or that it was granted before 2.1 recorded a second person.
+                            td { {entry.rule_id.map_or_else(|| super::acceptance_line(l, entry).unwrap_or_default(),
                                 |rule| fill(RuleWords::ByRule.get(l), &[("id", &rule.to_string())]))} }
                             td { {when(entry.expires_at)} if entry.lapsed { " (" {Words::Lapsed.get(l)} ")" } }
                             td { {entry.last_reviewed_at.map_or_else(|| Words::NeverReviewed.get(l).to_owned(), Instant::display_seconds)} }
@@ -389,7 +390,8 @@ pub fn ExceptionTable(
                             td { "{rule.finding_type} · {rule.identifier.clone().unwrap_or_else(|| RuleWords::AnyIdentifier.get(l).to_owned())} · {rule.path_glob}" }
                             td { "{rule.decision}" if let Some(why) = &rule.justification { " ({why})" } }
                             td { "{rule.issues}" }
-                            td { "{rule.proposed_by} · {rule.approved_by.clone().unwrap_or_else(|| RuleWords::NotApproved.get(l).to_owned())}" }
+                            td { "{rule.proposed_by} · {rule.approved_by.clone().unwrap_or_else(|| RuleWords::NotApproved.get(l).to_owned())}"
+                                if rule.approval.as_deref() == Some("legacy") { " (" {crate::i18n::approvals::Words::LegacyShort.get(l)} ")" } }
                             td { {when(Some(rule.expires_at))} }
                         }
                     }

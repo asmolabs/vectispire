@@ -3,9 +3,14 @@
 Un contrôle qui fait qu'une décision de triage demande deux personnes : une qui la propose, une qui
 l'approuve.
 
-Il s'active dans **Réglages → Triage VEX et approbation**. Éteint, la décision de quiconque peut
-trier se règle immédiatement. Allumé, la même décision entre dans une file d'approbation et seul un
+Il s'active dans **Réglages → Triage VEX et approbation**. Éteint, un `fixed` de quiconque peut trier
+se règle immédiatement. Allumé, la même décision entre dans une file d'approbation et seul un
 approbateur la clôt.
+
+**Un risque accepté demande toujours deux personnes, réglage ou non** (2.1). `not_affected` et
+`will_not_fix` — les deux statuts qui font d'une issue une [exception](../guide/exceptions.fr.md) —
+attendent quelqu'un d'autre que le demandeur, quel que soit son rôle, administrateur compris : voir
+[Risques acceptés : toujours quatre yeux](#accepted-risks-always-four-eyes).
 
 ## À quoi il sert
 
@@ -21,6 +26,49 @@ correction prévue —, mais il cesse de faire échouer les builds jusqu'à sa d
 décision du même poids qu'une levée ([décision 0041](https://github.com/asmolabs/vectispire/blob/main/docs/architecture/fr/decisions/0041-will-not-fix-is-not-not-affected.md)). Sous la règle, la demande de quelqu'un qui
 ne peut pas approuver est mise en file en `pending_approval`, compte toujours à la barrière, et se lit
 *en cours d'investigation* dans tous les formats VEX jusqu'à ce qu'elle soit accordée.
+
+## Risques acceptés : toujours quatre yeux {#accepted-risks-always-four-eyes}
+
+Depuis la 2.1, chaque risque accepté nomme **deux personnes** : celle qui l'a demandé et celle qui l'a
+approuvé, jamais la même — comparées sans espaces autour ni casse, comme le serveur compare les noms. Cela
+vaut :
+
+- **quel que soit le demandeur** — un administrateur, un RSSI ou un security champion qui demande
+  `not_affected` ou `will_not_fix` met sa demande en file comme tout le monde ; redécider l'issue avec le
+  même statut est refusé à son auteur (`400`, *Four-eyes approval*), quelle que soit la route ;
+- **quel que soit le réglage** — il ne gouverne plus que `fixed` ;
+- **pour les règles de triage permanentes** — une règle est une acceptation permanente : une proposition
+  attend toujours une seconde personne, celle d'un administrateur aussi ;
+- **pour une prolongation** — une nouvelle date de réexamen est un nouveau terme pour le risque : son auteur
+  ne se l'accorde pas seul ([registre des exceptions](../guide/exceptions.fr.md#extending-needs-a-date)) ;
+- **pour un document VEX importé** — ses levées sont des demandes, approuvées une à une.
+
+**L'attente ne masque rien.** Une demande reste dans le backlog ouvert, dans les compteurs du tableau de
+bord, dans le verdict de la barrière et dans chaque SLA, et se lit *en cours d'investigation* en VEX,
+jusqu'à son approbation. **L'approbation fait l'exception** : l'issue garde le demandeur et la date de la
+demande, l'approbateur et la date de l'approbation, et la date de réexamen. À cette date l'exception expire
+— la tâche de maintenance remet l'issue à revoir, l'approbation effacée, et écrit `ISSUE_TRIAGE_EXPIRED` au
+journal d'audit — et l'issue compte de nouveau.
+
+La file est **Constats → Approbations en attente** (`GET /api/v1/exceptions/pending`) : chaque exception en attente sur
+les issues que le lecteur voit, et chaque règle permanente qui attend sa seconde personne. Un approbateur
+approuve (`POST /api/v1/exceptions/{issueId}/approve` — accordée telle que demandée : le statut, la
+justification, le commentaire et la date de réexamen de la demande) ou refuse
+(`POST /api/v1/exceptions/{issueId}/refuse`, avec un motif facultatif conservé dans l'historique) ;
+l'auteur peut retirer sa propre demande par la même route. Toute autre personne est refusée (`403`), une
+issue que le lecteur ne voit pas répond `404`, une issue qui n'attend rien `409` (`exception-not-pending`).
+Chaque étape figure au journal d'audit.
+
+**Qui approuve** : les rôles qui approuvent le triage — administrateur, RSSI ou security champion —, comme
+pour tout autre geste à quatre yeux ici. Le gouverneur de la plateforme, l'auditeur et le lecteur d'audit
+n'approuvent rien.
+
+**Les exceptions d'avant la 2.1.** La mise à jour garde chaque risque accepté et le marque **hérité**
+(`legacy`) : approuvé sous l'ancienne règle, sans seconde personne enregistrée. Les écrans le disent
+(*approuvée avant la 2.1, sans seconde personne enregistrée*), le registre et le
+[dossier d'audit](audit-log.fr.md#the-audit-dossier-of-a-period) les comptent à part, et aucune n'est
+jamais lue comme une approbation à quatre yeux. Une demande encore en attente à la mise à jour garde son
+auteur comme demandeur. Chaque exception héritée est réapprouvée à son réexamen, ou révoquée.
 
 ## Accordée telle que demandée, ou refusée {#granted-as-asked-or-turned-down}
 
@@ -146,9 +194,10 @@ signalée comme `VECTI-SEC-037` quand elle contredit la décision
 ## Règles de triage permanentes {#standing-triage-rules}
 
 Une [règle de triage permanente](../guide/issues.md#standing-triage-rules) répète une décision sur chaque
-issue qu'elle reconnaît : elle est donc approuvée comme cette décision. Sous les quatre yeux, elle attend un
-approbateur indépendant de son auteur, qui peut aussi la refuser — et l'auteur peut la retirer entre-temps.
-Une règle sur des **secrets demande toujours deux personnes**, quatre yeux ou non. L'activation est envoyée
+issue qu'elle reconnaît : elle est donc approuvée comme cette décision. Elle attend toujours un approbateur
+autre que son auteur — quatre yeux ou non, quel que soit le rôle de l'auteur (2.1) —, indépendant de lui
+sous les quatre yeux, qui peut aussi la refuser ; l'auteur peut la retirer entre-temps. Une règle approuvée
+avant la 2.1 est marquée héritée. L'activation est envoyée
 au SIEM comme `VECTI-SEC-042`, le retrait et la révocation comme `VECTI-SEC-043`, et chaque geste figure au
 journal d'audit.
 

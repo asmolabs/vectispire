@@ -246,8 +246,7 @@ async fn sync(
         Sync::Queue { request } => {
             let decision = Decision::decide(&request, &provider.actor(), state.clock.now())?;
             // A tracker is not an approver: its word waits for a person, whatever four-eyes says.
-            let queued = decision.queued(false);
-            let triaged = triage_store::request(&state.db, issue.id, &queued)
+            let triaged = triage_store::request(&state.db, issue.id, &decision)
                 .await
                 .map_err(|failure| match failure {
                     // `IssueTriageService.triage` refuses a vanished issue as invalid input.

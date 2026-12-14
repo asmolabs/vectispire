@@ -1826,6 +1826,67 @@
         "x-vectispire-requirement": "AuditLogReader"
       }
     },
+    "/api/v1/audit-log/dossier.zip": {
+      "get": {
+        "operationId": "audit_dossier_export",
+        "tags": [
+          "audit_dossier"
+        ],
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "The first day of the period, `YYYY-MM-DD`, UTC."
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "The last day of the period, included whole, `YYYY-MM-DD`, UTC."
+            }
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "A body the handler builds itself.",
+            "content": {
+              "*/*": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "description": "A refusal, as an RFC 9457 problem carrying its code.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-vectispire-requirement": "AuditLogReader",
+        "x-vectispire-untyped": true
+      }
+    },
     "/api/v1/audit-log/operation-types": {
       "get": {
         "operationId": "audit_operation_types",
@@ -4807,6 +4868,144 @@
           }
         ],
         "x-vectispire-requirement": "AnyAccount"
+      }
+    },
+    "/api/v1/exceptions/pending": {
+      "get": {
+        "operationId": "exceptions_pending",
+        "tags": [
+          "exceptions"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PendingApprovals"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "A refusal, as an RFC 9457 problem carrying its code.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-vectispire-requirement": "AnyAccount"
+      }
+    },
+    "/api/v1/exceptions/{id}/approve": {
+      "post": {
+        "operationId": "exceptions_approve",
+        "tags": [
+          "exceptions"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IssueView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "A refusal, as an RFC 9457 problem carrying its code.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-vectispire-requirement": "Writer"
+      }
+    },
+    "/api/v1/exceptions/{id}/refuse": {
+      "post": {
+        "operationId": "exceptions_refuse",
+        "tags": [
+          "exceptions"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefuseRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IssueView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "A refusal, as an RFC 9457 problem carrying its code.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-vectispire-requirement": "Writer"
       }
     },
     "/api/v1/exceptions/{id}/reviews": {
@@ -20838,6 +21037,46 @@
             "description": "The standing triage rule whose decision the issue carries (decision 0050): set when a scan or an\nimport created the issue and the rule settled it, with `triagedBy` null. `null` on every issue a person\ndecided, and once a later decision, an expiry or the rule's revocation replaced it.",
             "default": null
           },
+          "triageRequestedBy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Who asked for the exception the issue waits on or carries, and when (lot I §4, V10). `null` on a\ndecision that asked nothing, and on an exception granted before 2.1.",
+            "default": null
+          },
+          "triageRequestedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "default": null
+          },
+          "triageApprovedBy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The second person who approved it, and when; never `triageRequestedBy` (four-eyes).",
+            "default": null
+          },
+          "triageApprovedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "default": null
+          },
+          "triageApproval": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`four_eyes`, or `legacy` for an exception granted before 2.1 recorded its approval — one person may\nhave decided alone. `null` while nothing is approved.",
+            "default": null
+          },
           "targetKind": {
             "$ref": "#/components/schemas/TargetKind"
           },
@@ -20917,6 +21156,11 @@
           "ticketUrl",
           "suppressedInSource",
           "triageRuleId",
+          "triageRequestedBy",
+          "triageRequestedAt",
+          "triageApprovedBy",
+          "triageApprovedAt",
+          "triageApproval",
           "targetKind",
           "targetName",
           "slaDueAt",
@@ -24308,6 +24552,46 @@
             "format": "int64",
             "description": "The standing triage rule whose decision the issue carries, listed among [`Register::rules`] as one\nexception; `None` on an exception a person decided.",
             "default": null
+          },
+          "requestedBy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Who asked for the exception and when (lot I §4) — on a request waiting, its author; `None` on an\nexception granted before 2.1, whose author the issue did not record apart from its approver.",
+            "default": null
+          },
+          "requestedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "default": null
+          },
+          "approvedBy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The second person who approved it, and when; `None` while it waits, and on a legacy exception.",
+            "default": null
+          },
+          "approvedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "default": null
+          },
+          "approval": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`four_eyes`: approved by somebody other than its author, both named. `legacy`: granted before 2.1\nrecorded approvals — one person may have decided alone, and no second person is named. `None` while it\nwaits, and on an issue a standing rule settled (the rule carries its own approval).",
+            "default": null
           }
         },
         "required": [
@@ -24328,7 +24612,12 @@
           "lapsed",
           "lastReviewedAt",
           "lastReviewedBy",
-          "ruleId"
+          "ruleId",
+          "requestedBy",
+          "requestedAt",
+          "approvedBy",
+          "approvedAt",
+          "approval"
         ]
       },
       "Executor": {
@@ -27514,6 +27803,46 @@
             "description": "The standing triage rule whose decision the issue carries (decision 0050): set when a scan or an\nimport created the issue and the rule settled it, with `triagedBy` null. `null` on every issue a person\ndecided, and once a later decision, an expiry or the rule's revocation replaced it.",
             "default": null
           },
+          "triageRequestedBy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Who asked for the exception the issue waits on or carries, and when (lot I §4, V10). `null` on a\ndecision that asked nothing, and on an exception granted before 2.1.",
+            "default": null
+          },
+          "triageRequestedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "default": null
+          },
+          "triageApprovedBy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The second person who approved it, and when; never `triageRequestedBy` (four-eyes).",
+            "default": null
+          },
+          "triageApprovedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "default": null
+          },
+          "triageApproval": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`four_eyes`, or `legacy` for an exception granted before 2.1 recorded its approval — one person may\nhave decided alone. `null` while nothing is approved.",
+            "default": null
+          },
           "targetKind": {
             "$ref": "#/components/schemas/TargetKind"
           },
@@ -27581,6 +27910,11 @@
           "ticketUrl",
           "suppressedInSource",
           "triageRuleId",
+          "triageRequestedBy",
+          "triageRequestedAt",
+          "triageApprovedBy",
+          "triageApprovedAt",
+          "triageApproval",
           "targetKind",
           "targetName",
           "sightings",
@@ -28012,6 +28346,46 @@
             "format": "int64",
             "description": "The standing triage rule whose decision the issue carries (decision 0050): set when a scan or an\nimport created the issue and the rule settled it, with `triagedBy` null. `null` on every issue a person\ndecided, and once a later decision, an expiry or the rule's revocation replaced it.",
             "default": null
+          },
+          "triageRequestedBy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Who asked for the exception the issue waits on or carries, and when (lot I §4, V10). `null` on a\ndecision that asked nothing, and on an exception granted before 2.1.",
+            "default": null
+          },
+          "triageRequestedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "default": null
+          },
+          "triageApprovedBy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The second person who approved it, and when; never `triageRequestedBy` (four-eyes).",
+            "default": null
+          },
+          "triageApprovedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "default": null
+          },
+          "triageApproval": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`four_eyes`, or `legacy` for an exception granted before 2.1 recorded its approval — one person may\nhave decided alone. `null` while nothing is approved.",
+            "default": null
           }
         },
         "required": [
@@ -28061,7 +28435,12 @@
           "ticketAttachedBy",
           "ticketUrl",
           "suppressedInSource",
-          "triageRuleId"
+          "triageRuleId",
+          "triageRequestedBy",
+          "triageRequestedAt",
+          "triageApprovedBy",
+          "triageApprovedAt",
+          "triageApproval"
         ],
         "description": "An issue as it crosses the API: the row's fields, and none of the row."
       },
@@ -30523,6 +30902,33 @@
           "revokedApiKeys"
         ]
       },
+      "PendingApprovals": {
+        "type": "object",
+        "properties": {
+          "issues": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExceptionEntry"
+            }
+          },
+          "rules": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TriageRuleView"
+            }
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "More issues wait than the page holds: the oldest are not listed."
+          }
+        },
+        "required": [
+          "issues",
+          "rules",
+          "truncated"
+        ],
+        "description": "`GET /api/v1/exceptions/pending`: the four-eyes queue the reader sees — the exceptions waiting on an issue,\nand the standing rules waiting for their second person. Nothing in it hides anything yet."
+      },
       "PendingScan": {
         "type": "object",
         "properties": {
@@ -32516,6 +32922,20 @@
           "P3_ROUTINE"
         ]
       },
+      "RefuseRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          }
+        },
+        "description": "`POST /api/v1/exceptions/{issueId}/refuse`: why the request is turned down — optional, kept in the history."
+      },
       "Register": {
         "type": "object",
         "properties": {
@@ -33928,6 +34348,14 @@
             "type": "integer",
             "format": "int64",
             "description": "How many issues carry the rule's decision now."
+          },
+          "approval": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`four_eyes` or `legacy`, as on an issue; `None` while the rule waits.",
+            "default": null
           }
         },
         "required": [
@@ -33945,7 +34373,8 @@
           "approvedBy",
           "approvedAt",
           "expiresAt",
-          "issues"
+          "issues",
+          "approval"
         ],
         "description": "A standing triage rule as one exception of the register: one decision, approved once, standing for every\nissue it settled — each of which is listed too, naming the rule."
       },
@@ -38637,6 +39066,14 @@
             ],
             "format": "date-time"
           },
+          "approval": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "How it was approved: `four_eyes` — by somebody other than its proposer, from 2.1 always — or `legacy`,\nmade active under 2.0, when an approver's own proposal was active at once. `null` while it waits.",
+            "default": null
+          },
           "endedBy": {
             "type": [
               "string",
@@ -38676,6 +39113,7 @@
           "proposedAt",
           "approvedBy",
           "approvedAt",
+          "approval",
           "endedBy",
           "endedAt",
           "endedReason"

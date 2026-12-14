@@ -35,7 +35,6 @@ use std::collections::HashMap;
 use vectispire_domain::audit::AuditOperation;
 use vectispire_domain::problem::ProblemCode;
 use vectispire_domain::query_param;
-use vectispire_domain::siem::SecurityEventType;
 use vectispire_domain::target::ScanTarget;
 use vectispire_domain::triage_rules::{
     self as rules, EndTriageRuleRequest, InvalidRule, MAX_MATCHES, ProposeTriageRuleRequest,
@@ -190,8 +189,6 @@ pub async fn propose(
     let allowance = caller.allowance(&state).await?;
     require_scope(&state, scope, &allowance).await?;
 
-    let four_eyes = vectispire_storage::triage::four_eyes(&state.db).await?;
-    let active = !terms.always_takes_two_people() && four_eyes.can_approve(caller.account.role);
     let saved = store::insert(
         &state.db,
         &Proposed {
@@ -200,29 +197,19 @@ pub async fn propose(
             proposed_by: &caller.account.username,
             proposed_by_id: caller.account.id,
             at: now,
-            active,
         },
     )
     .await?
     .view;
-    let mut record = caller.record(
+    let record = caller.record(
         AuditOperation::TriageRuleProposed,
         saved.id.to_string(),
         format!(
-            "Standing triage rule {} proposed: {}{}",
+            "Standing triage rule {} proposed: {} — waiting for a second person",
             saved.id,
             saved.describe(),
-            if active {
-                " — active at once"
-            } else {
-                " — waiting for a second person"
-            }
         ),
     );
-    // Active at once is an activation, and the SOC hears of it as of an approval.
-    if active {
-        record = record.signalling(SecurityEventType::TriageRuleActivated);
-    }
     state.audit(record).await;
     Ok(Json(saved))
 }

@@ -2,6 +2,7 @@
 //! the attack surface and paths, the triage history, the exceptions register, the threat feeds and the EPSS
 //! ranking, the VEX import, the notification centre, the queue's activity and the advisor.
 
+use super::checklists::Checked;
 use super::{Api, ApiResult};
 use crate::session::Bearer;
 use vectispire_domain::advisor::{Advice, AdvisorStatus};
@@ -10,7 +11,8 @@ use vectispire_domain::api_inventory::GlobalAttackSurface;
 use vectispire_domain::attack_paths::AttackPathGraph;
 use vectispire_domain::blast_radius::{BlastRadiusReport, TopImpactPackage};
 use vectispire_domain::component_search::SearchResults;
-use vectispire_domain::exceptions::{Register, ReviewRequest};
+use vectispire_domain::exceptions::{PendingApprovals, RefuseRequest, Register, ReviewRequest};
+use vectispire_domain::issue_view::IssueView;
 use vectispire_domain::notification_center::{ChannelStatus, TestResult};
 use vectispire_domain::sbom_diff::SbomDiff;
 use vectispire_domain::threat_intel::{FleetSummary, ThreatIntelRecord, ThreatIntelStatus};
@@ -144,6 +146,49 @@ impl Api {
             &format!("/api/v1/exceptions/{issue}/reviews"),
             review,
             Some(token),
+        )
+        .await
+    }
+
+    /// The four-eyes queue the reader sees (lot I §4).
+    pub async fn pending_approvals(&self, token: &Bearer) -> ApiResult<PendingApprovals> {
+        self.get("/api/v1/exceptions/pending", token).await
+    }
+
+    /// A second person grants an exception as it was asked.
+    pub async fn approve_exception(&self, token: &Bearer, issue: i64) -> ApiResult<IssueView> {
+        self.post(
+            &format!("/api/v1/exceptions/{issue}/approve"),
+            &serde_json::Value::Null,
+            Some(token),
+        )
+        .await
+    }
+
+    /// An exception turned down by an approver, or withdrawn by its author.
+    pub async fn refuse_exception(
+        &self,
+        token: &Bearer,
+        issue: i64,
+        reason: Option<String>,
+    ) -> ApiResult<IssueView> {
+        self.post(
+            &format!("/api/v1/exceptions/{issue}/refuse"),
+            &RefuseRequest { reason },
+            Some(token),
+        )
+        .await
+    }
+
+    /// The signed audit dossier of a period, a zip — the audit trail's readers'.
+    pub async fn audit_dossier(&self, token: &Bearer, from: &str, to: &str) -> Checked<Vec<u8>> {
+        self.bytes(
+            &format!(
+                "/api/v1/audit-log/dossier.zip?from={}&to={}",
+                encoded(from),
+                encoded(to)
+            ),
+            token,
         )
         .await
     }

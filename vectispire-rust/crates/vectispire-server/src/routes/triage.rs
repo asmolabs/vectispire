@@ -117,8 +117,9 @@ pub async fn decide_many(
     Ok(Json(issues::find_all(&state.db, &ids).await?))
 }
 
-/// The decision written on `ids`, queued for approval when the four-eyes rule says the caller cannot
-/// settle — in one transaction, every issue checked against the caller's visibility before the first
+/// The decision written on `ids`, queued for approval when the caller cannot settle it alone — an exception
+/// always, unless it approves a request somebody else made (lot I §4); a `fixed` when four-eyes says so — in
+/// one transaction, every issue checked against the caller's visibility before the first
 /// is written.
 async fn written(
     state: &AppState,
@@ -127,11 +128,14 @@ async fn written(
     decision: Decision,
 ) -> ApiResult<Vec<Triaged>> {
     let four_eyes = store::four_eyes(&state.db).await?;
-    let queued = decision.queued(four_eyes.can_approve(caller.account.role));
+    let authority = triage::Authority::of(caller.account.role, four_eyes);
     let visible = caller.allowance(state).await?.visibility;
     let approver = Approver {
         id: caller.account.id,
         username: &caller.account.username,
     };
-    Ok(store::decide(&state.db, ids, &visible, &queued, approver, four_eyes).await?)
+    Ok(store::decide(
+        &state.db, ids, &visible, &decision, authority, approver, four_eyes,
+    )
+    .await?)
 }

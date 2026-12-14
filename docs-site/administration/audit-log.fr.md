@@ -83,6 +83,32 @@ que trois entrées restées à l'écran ne se lisent jamais comme trois entrées
 opérations ne peut pas être lue, l'écran le dit à côté du filtre, et l'utilisateur et la recherche
 filtrent toujours.
 
+## Le dossier d'audit d'une période {#the-audit-dossier-of-a-period}
+
+Ce qu'un auditeur qui teste le contrôle des exceptions demande, en une archive : sous le journal,
+**Dossier d'audit** prend deux dates, incluses, à cinq ans d'écart au plus, et télécharge
+`vectispire-audit-dossier-{from}-{to}.zip` (`GET /api/v1/audit-log/dossier.zip?from=AAAA-MM-JJ&to=AAAA-MM-JJ`).
+Il contient, un fichier chacun :
+
+- `exceptions.json` — les exceptions en vigueur au moment où il est pris, chacune avec son demandeur, son
+  approbateur et les deux dates — ou marquée `legacy`, approuvée avant la 2.1 sans seconde personne
+  enregistrée —, sa justification et sa date de réexamen ;
+- `triage_rules.json` — les règles de triage permanentes vivantes pendant la période, avec leur auteur et
+  leur approbateur ;
+- `triage_decisions.json` — chaque décision de triage de la période, tirée de l'historique de chaque issue ;
+- `audit_log.json` et `audit_verification.json` — les entrées de la période, chacune avec son empreinte et
+  celle de la précédente, et la vérification de **toute** la chaîne au moment où le dossier est pris (les
+  entrées d'une période ne se vérifient pas sans celles d'avant), comparée au miroir s'il est configuré ;
+- `coverage.json` — le dernier scan et le dernier scan terminé de chaque cible, les cibles jamais examinées
+  comptées ;
+- `scanner_versions.json` — les scanners et versions que les scans de la période ont exécutés.
+
+`dossier.json` liste chaque fichier avec son SHA-256 et est signé avec la clé documentaire de la
+plateforme, comme les exports et les preuves d'un scan : `VERIFY.txt` détaille les deux commandes qui le
+vérifient hors ligne (`cosign verify-blob`, puis `sha256sum --check`). Le dossier couvre **tout le parc**,
+comme le journal lui-même, et est servi aux mêmes lecteurs : les rôles de gouvernance et le lecteur
+d'audit. Chaque dossier pris est enregistré comme `AUDIT_DOSSIER_EXPORTED`, avec l'empreinte du manifeste.
+
 ## Quoi vérifier, et quand
 
 - Après tout changement de privilège inattendu.
