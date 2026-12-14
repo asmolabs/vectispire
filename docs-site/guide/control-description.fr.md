@@ -142,7 +142,8 @@ ne change rien, le **Lecteur du journal d'audit** lit le journal d'audit et rien
 |---|---|
 | OWASP ASVS 5.0.0 niveau 2 : chaque exigence avec son statut, son mécanisme et le test qui échoue sans lui | [Registre ASVS niveau 2](../reference/asvs-register.fr.md) |
 | Les images signées, leur SBOM et leur provenance de build, les binaires signés | [Guide de l'auditeur — vérifier Vectispire lui-même](auditors.fr.md#verifying-vectispire-itself) |
-| Test d'intrusion indépendant | **Pas encore réalisé** pour la 2.0.0 |
+| Scan dynamique automatisé (OWASP ZAP, passif et actif, connecté) du plan de contrôle en fonctionnement, et la session d'un compte contre les cibles d'un autre | Chaque nuit, `.github/workflows/zap-rust.yml` ; les alertes acceptées avec leur raison dans `vectispire-rust/zap/accepted-alerts.txt` ([pipeline](https://github.com/asmolabs/vectispire/blob/main/docs/fr/CI_RUST.fr.md#dast-owasp-zap)) |
+| Test d'intrusion indépendant | **Pas encore réalisé** pour la 2.0.0 — le scan automatisé ci-dessus n'en est pas un : il trouve ce que ses règles cherchent, ne connaît aucune règle métier de Vectispire et n'enchaîne rien |
 
 ## Limites connues
 

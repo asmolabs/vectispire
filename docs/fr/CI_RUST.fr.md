@@ -33,6 +33,88 @@ depuis la branche par défaut, sur les push et pull requests qui touchent le cra
 terrain, et à la main ; `release-rust.yml` le lance aussi et joint le rapport signé à la release. Un benchmark
 impossible à récupérer le fait échouer.
 
+## DAST (OWASP ZAP)
+
+**Un scan dynamique automatisé du plan de contrôle en fonctionnement**, dans son propre workflow,
+[`.github/workflows/zap-rust.yml`](../../.github/workflows/zap-rust.yml), qui lance
+[`vectispire-rust/scripts/zap-scan.sh`](../../vectispire-rust/scripts/zap-scan.sh) — le `zap` nocturne de Java
+(`scripts/zap-baseline.sh`) repris, et complété de la moitié active que Java laisse de côté :
+
+1. l'image de ce commit sur une MySQL 9.4 neuve, sur un réseau Docker `--internal` : rien de ce que le scan injecte
+   ne peut faire sortir le serveur de ce réseau ;
+2. des comptes de sept rôles (superutilisateur, administrateur, RSSI, référent sécurité, deux comptes ordinaires,
+   auditeur, lecteur du journal d'audit), connectés comme le font les personnes — le mot de passe reçu changé, un
+   second facteur enrôlé quand le rôle l'exige —, deux parcs accordés chacun à un seul compte ordinaire,
+   `target_visibility` à `assigned`, des issues importées sur les deux par une clé d'intégration
+   ([`zap/provision.py`](../../vectispire-rust/zap/provision.py)) ;
+3. **le contrôle entre comptes** : chaque route GET du contrat qui nomme un dépôt, une image, une issue ou un scan
+   est demandée par le propriétaire (elle doit répondre 2xx : la route est réelle), par l'autre compte sur la cible
+   du propriétaire, et par l'autre compte sur un identifiant qui n'existe nulle part. Les deux dernières réponses
+   doivent avoir le même statut, et aucune n'est un 2xx — une cible accordée à quelqu'un d'autre ne se distingue
+   pas d'une cible absente. Le module de contrôle d'accès de ZAP demanderait une seconde copie, écrite à la main,
+   du modèle d'autorisation ; ce contrôle interroge celui du serveur ;
+4. ZAP, piloté par son API ([`zap/scan.py`](../../vectispire-rust/zap/scan.py)) avec la session de
+   l'administrateur : **passif** sur chaque opération du contrat (toutes les méthodes, valeurs générées) et sur
+   l'interface, parcourue par un navigateur sans tête puisque ses écrans n'existent qu'une fois le WebAssembly
+   lancé ; puis **actif** sur `/api/v1` — traversée de chemin, inclusion de fichier, injection SQL (générique,
+   MySQL et PostgreSQL à temps), XSS réfléchi et stocké, CRLF, inclusion côté serveur, injection de code, de
+   commande système (et à temps), XPath, XXE, injection de gabarit, redirection externe, dépassement de tampon,
+   chaîne de format, altération de paramètres, fichiers `.env` et cachés, métadonnées cloud, actuator Spring —
+   injectés dans la requête, le corps (JSON compris) et les segments du chemin, là où sont les identifiants de
+   cette API ;
+5. la session interrogée pour savoir si elle a survécu ; puis le verdict
+   ([`zap/gate.py`](../../vectispire-rust/zap/gate.py), ses propres tests dans `zap/test_gate.py`).
+
+**Ce qui le fait échouer** : une alerte moyenne ou haute absente de
+[`zap/accepted-alerts.txt`](../../vectispire-rust/zap/accepted-alerts.txt) avec sa raison pour ce chemin — une
+acceptation nomme les chemins que couvre sa raison, et la même alerte ailleurs est nouvelle — ; une exécution qui a
+trop peu vu (moins d'URL de l'interface, d'URL de l'API, de réponses 2xx ou d'attaques que les planchers de
+`gate.py`) : une session refusée par le serveur donne un rapport avec moins d'alertes, qui se lit comme meilleur ;
+un scan actif qui a atteint son budget ; une session de scan qui n'a pas survécu ; un compte qui lit la cible d'un
+autre, ou qui la distingue d'une cible absente. Une règle que ZAP a interrompue à sa propre limite de temps est un
+avertissement qui la nomme.
+
+**Laissé de côté, exprès, et ce qui le tient à la place.** Les opérations qui mettraient fin à la session du scan
+— déconnexion, changement de mot de passe, enrôlement du second facteur, révocation des sessions, réinitialisation
+du second facteur d'un compte — sont retirées du contrat avant l'import (l'import de ZAP ne respecte pas ses
+propres exclusions) ; la suite Rust les tient (`tests/sessions.rs`, `tests/access.rs`). Le protocole de l'agent,
+SCIM et la collecte des métriques lisent un autre identifiant : ils sont envoyés sans la session, puisqu'une session
+y est un identifiant refusé et que le plafond des jetons refusés bloque alors le client. Le plafond du limiteur de
+connexion est relevé pour l'exécution, afin que les injections dans `/auth/login` atteignent le code derrière lui ;
+le limiteur lui-même est tenu par la suite. Le principe des quatre yeux est coupé le temps de créer les comptes,
+puis rétabli avant que rien ne soit scanné. Le XSS DOM, Log4Shell et les règles hors bande ne sont pas lancés : le
+premier pilote un navigateur par paramètre contre une interface qui ne rend aucun HTML côté serveur, les autres
+demandent un serveur de rappel que le réseau du scan ne peut joindre. **La traversée de chemin tourne au seuil
+d'alerte HIGH**, les autres règles à MEDIUM : ce seuil coupe un seul de ses contrôles — le contrôle 5, qui place
+le dernier segment de l'URL dans un paramètre et signale, à faible confiance et sans preuve, toute réponse 200 dont
+le corps ne dit pas « error ». Cette API renvoie en écho les identifiants qu'on lui donne : ce contrôle s'est
+déclenché sur quatre routes d'écriture en deux exécutions, en se déplaçant avec les identifiants du jeu de
+données. Les contrôles 1 à 4, qui cherchent le contenu d'un fichier dans la réponse (`root:.:0:0`, `[drivers]`,
+une liste de répertoire, le `</web-app>` de Tomcat), continuent de tourner. Ce qui n'est plus vu : une traversée
+qui ne se montrerait que par une réponse sans contenu de fichier — que ce contrôle ne pouvait de toute façon pas
+distinguer d'un écho.
+
+**Budget** : le scan actif est plafonné à 120 minutes (`ZAP_ACTIVE_MINUTES`), chaque règle à 20
+(`ZAP_RULE_MINUTES`) ; le job à 150. Mesuré le 14/12/2026 sur un portable (Docker sur Apple
+silicon) : environ 480 000 attaques en 15 minutes, chaque règle terminée, 18 à 19 minutes pour tout le script une fois
+l'image construite ; le budget laisse à un runner plus lent huit fois cela.
+
+**Ce n'est pas un test d'intrusion.** Il trouve ce que ses règles cherchent, ne connaît aucune règle métier de
+Vectispire — triage, quatre yeux, porte de qualité, chaîne d'audit —, n'enchaîne rien et ne devine rien. Le test
+indépendant par des personnes reste ouvert ([description du contrôle](../../docs-site/guide/control-description.fr.md)).
+
+**Quand il tourne.** Chaque nuit à 01:43 UTC et à la main — **depuis la branche par défaut seulement**, la règle
+de GitHub pour `schedule` et `workflow_dispatch` : tant que l'arbre Rust et ce fichier ne sont pas sur `main`, ni
+l'un ni l'autre ne se déclenche. D'ici là, c'est le déclencheur sur push qui tourne : un push sur `rust-2` qui
+change le scan lui-même, le contrat, les en-têtes de réponse ou le Dockerfile. Les rapports (HTML, JSON, les
+alertes, ce que le scan a vu, le journal du contrôle entre comptes) sont l'artefact du job, gardé 30 jours.
+`release-rust.yml` lance le même scan sur l'arbre du tag et joint le rapport signé à la release.
+
+```bash
+docker build -f vectispire-rust/Dockerfile -t vectispire-rust:zap .
+REPORT_DIR=./zap-report vectispire-rust/scripts/zap-scan.sh vectispire-rust:zap
+```
+
 ## Couverture
 
 Le job `coverage` instrumente une seule compilation avec

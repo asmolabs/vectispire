@@ -33,6 +33,81 @@ default branch, on the pushes and pull requests that move the scanning crate, th
 `release-rust.yml` runs it too and attaches the signed report to the release. A benchmark that cannot be fetched
 fails it.
 
+## DAST (OWASP ZAP)
+
+**An automated dynamic scan of the running control plane**, its own workflow,
+[`.github/workflows/zap-rust.yml`](../../.github/workflows/zap-rust.yml), running
+[`vectispire-rust/scripts/zap-scan.sh`](../../vectispire-rust/scripts/zap-scan.sh) — Java's nightly `zap`
+(`scripts/zap-baseline.sh`) carried, and extended with the active half Java leaves out:
+
+1. this commit's image on a fresh MySQL 9.4, on a Docker network made `--internal`: nothing the scan injects can
+   make the server reach outside it;
+2. accounts of seven roles (superuser, administrator, CISO, security champion, two ordinary accounts, auditor, audit
+   log reader), signed in as people do — the given password changed, a second factor enrolled where the role needs
+   one —, two estates each granted to one ordinary account only, `target_visibility` set to `assigned`, issues
+   imported on both through an integration key ([`zap/provision.py`](../../vectispire-rust/zap/provision.py));
+3. **the cross-account check**: every GET route of the contract that names a repository, an image, an issue or a
+   scan, asked by the owner (it must answer 2xx: the route is real), by the other account on the owner's target,
+   and by the other account on an id that exists nowhere. The last two must answer the same status, and neither
+   2xx — a target granted to someone else is indistinguishable from an absent one. ZAP's access-control add-on
+   would need a second, hand-written copy of the authorization model; this asks the server's own;
+4. ZAP, driven through its API ([`zap/scan.py`](../../vectispire-rust/zap/scan.py)) with the administrator's
+   session: **passive** over every operation of the contract (all methods, generated values) and the interface,
+   spidered by a headless browser since its screens exist only once the WebAssembly runs; then **active** over
+   `/api/v1` — path traversal, file inclusion, SQL injection (generic, MySQL and PostgreSQL time-based), reflected
+   and stored XSS, CRLF, server-side include, code, OS command (and time-based), XPath, XXE, template injection,
+   external redirect, buffer overflow, format string, parameter tampering, `.env` and hidden files, cloud metadata,
+   Spring actuator — injected into the query, the body (JSON included) and the path's segments, where this API's
+   ids are;
+5. the session asked whether it survived; then the verdict ([`zap/gate.py`](../../vectispire-rust/zap/gate.py),
+   its own tests in `zap/test_gate.py`).
+
+**What fails it**: a medium or high alert not listed with its reason in
+[`zap/accepted-alerts.txt`](../../vectispire-rust/zap/accepted-alerts.txt) for that path — an acceptance names the
+paths its reason covers, so the same alert anywhere else is new —; a run that saw too little (fewer interface URLs,
+API URLs, 2xx answers or attacks than the floors in `gate.py`): a session the server refused gives a report with
+fewer alerts, which reads as better; an active scan that reached its budget; a scanning session that did not
+survive; one account reading another's target, or telling it from an absent one. A rule ZAP cut short at its own
+time limit is a warning naming it.
+
+**Left out, on purpose, and what holds it instead.** The operations that would end the scan's own session — sign
+out, password change, second-factor enrolment, session revocation, an account's second factor reset — are taken out
+of the contract before the import (ZAP's import does not honour its own exclusions); the Rust suite holds them
+(`tests/sessions.rs`, `tests/access.rs`). The agent protocol, SCIM and the metrics scrape read another credential,
+so they are sent without the session: a session there is a refused credential, and the bearer ceiling locks the
+client out. The sign-in throttle's ceiling is raised for the run, so that the injections into `/auth/login` reach
+the code behind it; the throttle itself is the suite's. Four-eyes is switched off while the fixture's accounts are
+made, and back on before anything is scanned. DOM XSS, Log4Shell and the out-of-band rules are not run: the first
+drives a browser per parameter against an interface that renders no server HTML, the others need a callback
+server the scan's network cannot reach. **Path traversal runs at a HIGH alert threshold**, the other rules at
+MEDIUM: the threshold turns off one of its checks and no other — check 5, which puts the URL's own last segment in
+a parameter and reports, at Low confidence and with no evidence, any 200 whose body does not say "error". This
+API echoes the ids it is given, so that check raised on four write routes in two runs, moving with the fixture's
+ids. Checks 1 to 4, which look for a file's content in the answer (`root:.:0:0`, `[drivers]`, a directory
+listing, Tomcat's `</web-app>`), keep running. What is no longer seen: a traversal that shows only as an answer
+without file content — which that check could not tell from an echo anyway.
+
+**Budget**: the active scan is capped at 120 minutes (`ZAP_ACTIVE_MINUTES`), each rule at 20
+(`ZAP_RULE_MINUTES`); the job at 150. Measured on 14/12/2026 on a laptop (Docker on Apple
+silicon): about 480,000 attacks in 15 minutes, every rule complete, 18 to 19 minutes for the whole script once the
+image is built; the budget leaves a slower runner eight times that.
+
+**It is not a penetration test.** It finds what its rules look for, knows none of Vectispire's business rules
+— triage, four-eyes, the gate, the audit chain —, chains nothing and guesses nothing. The independent test by
+people stays open ([control description](../../docs-site/guide/control-description.md)).
+
+**When it runs.** Nightly at 01:43 UTC and by hand — **from the default branch only**, GitHub's rule for
+`schedule` and `workflow_dispatch`: until the Rust tree and this file are on `main`, neither fires. Until then the
+push trigger is the one that runs: a push to `rust-2` that changes the scan itself, the contract, the response
+headers or the Dockerfile. Reports (HTML, JSON, the alerts, what the scan saw, the cross-account log) are the job's
+artifact, kept 30 days. `release-rust.yml` runs the same scan on the tag's tree and attaches the signed report to
+the release.
+
+```bash
+docker build -f vectispire-rust/Dockerfile -t vectispire-rust:zap .
+REPORT_DIR=./zap-report vectispire-rust/scripts/zap-scan.sh vectispire-rust:zap
+```
+
 ## Coverage
 
 The `coverage` job instruments one build with

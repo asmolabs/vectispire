@@ -335,6 +335,12 @@ exacts de PwC**, qui disent par où commencer.
 **5. La confiance dans l'outil lui-même**
 - [ ] Un test d'intrusion indépendant de Vectispire. **Reste ouvert** : il demande un cabinet extérieur ; la fiche
       de contrôle et le guide de l'auditeur disent qu'il n'a pas encore été réalisé.
+- [x] Un scan dynamique automatisé (OWASP ZAP) du plan de contrôle Rust, planifié. Fait le 14/12/2026 :
+      `scripts/zap-scan.sh` (passif sur tout le contrat et l'interface, actif sur `/api/v1`, connecté, sept rôles,
+      contrôle entre comptes), `zap/` (pilote, porte, alertes acceptées), `.github/workflows/zap-rust.yml` (nuit et
+      manuel depuis la branche par défaut, push sur `rust-2` quand le scan, le contrat, les en-têtes ou le Dockerfile
+      bougent), joint signé à la release ; `docs/{en,fr}/CI_RUST*` « DAST ». **N'est pas le test d'intrusion** de la
+      ligne précédente, qui reste ouvert.
 - [x] Le registre ASVS niveau 2 publié (déjà tenu : mécanisme et test pour chaque exigence). — Fait le 14/12/2026 :
       `docs-site/reference/asvs-register{,.fr}.md` (nav *Référence*), le registre généré tel quel sous un en-tête
       (version de l'ASVS et du produit, date du registre publié, lecture d'une ligne) ;

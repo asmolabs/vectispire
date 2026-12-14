@@ -130,7 +130,8 @@ nothing, the **Audit log reader** reads the audit log and nothing else
 |---|---|
 | OWASP ASVS 5.0.0 level 2: every requirement with its status, mechanism and the test that fails without it | [ASVS level 2 register](../reference/asvs-register.md) |
 | Signed images, their SBOM and build provenance, the signed binaries | [Auditor's guide — verifying Vectispire itself](auditors.md#verifying-vectispire-itself) |
-| Independent penetration test | **Not performed yet** for 2.0.0 |
+| Automated dynamic scan (OWASP ZAP, passive and active, signed in) of the running control plane, and one account's session against another's targets | Nightly, `.github/workflows/zap-rust.yml`; accepted alerts with their reasons in `vectispire-rust/zap/accepted-alerts.txt` ([pipeline](https://github.com/asmolabs/vectispire/blob/main/docs/en/CI_RUST.md#dast-owasp-zap)) |
+| Independent penetration test | **Not performed yet** for 2.0.0 — the automated scan above is not one: it finds what its rules look for, knows none of Vectispire's business rules and chains nothing |
 
 ## Known limits
 

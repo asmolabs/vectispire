@@ -277,8 +277,45 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
+  # **The release's own dynamic scan** (`.github/workflows/zap-rust.yml`, `vectispire-rust/scripts/zap-scan.sh`): the
+  # nightly scans whatever the default branch held that night, and an auditor asks about the bytes released. The image
+  # is built from the tag's tree as `build` builds it, ZAP pinned by digest; the HTML report and the alerts are signed
+  # and attached beside the binaries. **A red scan stops the release**, as a red precision run does: a report that
+  # says "not checked" is not attached in place of one that says "checked". Read-only, like `precision`.
+  zap:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: the gate's own tests
+        working-directory: vectispire-rust/zap
+        run: python3 -m unittest -v test_gate
+      - name: the tag's control plane image
+        run: docker build --build-arg GITHUB_SHA -f vectispire-rust/Dockerfile -t vectispire-rust:release-zap .
+      - name: ZAP, passive and active, signed in; the cross-account check
+        env:
+          REPORT_DIR: ${{ runner.temp }}/zap-report
+        run: |
+          ./vectispire-rust/scripts/zap-scan.sh vectispire-rust:release-zap
+          mkdir -p zap-out
+          cp "$REPORT_DIR/report.html" zap-out/zap-report.html
+          cp "$REPORT_DIR/alerts.json" zap-out/zap-alerts.json
+          cd zap-out
+          sha256sum zap-report.html zap-alerts.json > ZAP-SHA256SUMS
+          cat ZAP-SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-rust-zap
+          path: zap-out/
+          retention-days: 7
+          if-no-files-found: error
+
   publish:
-    needs: [build, precision]
+    needs: [build, precision, zap]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -295,11 +332,15 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release-rust-precision
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-rust-zap
 
       - name: the files are the ones the build produced
         run: |
           sha256sum --check --strict SHA256SUMS
           sha256sum --check --strict PRECISION-SHA256SUMS
+          sha256sum --check --strict ZAP-SHA256SUMS
 
       # cosign pinned and checked before it is installed, as `release.yml` does and for its reason: a substituted
       # binary would sign with this project's genuine identity.
@@ -344,7 +385,7 @@ jobs:
                       vectispire-rust-ui.cdx.json \
                       RELEASE-NOTES.en.md RELEASE-NOTES.fr.md \
                       asvs-5.0.0-L1.xlsx asvs-5.0.0-L2.xlsx asvs-5.0.0-L3.xlsx vectispire-cli.sh \
-                      precision-report.json precision-report.md; do
+                      precision-report.json precision-report.md zap-report.html zap-alerts.json; do
             cosign sign-blob --yes --bundle "$file.cosign.bundle" "$file"
             cosign verify-blob --bundle "$file.cosign.bundle" \
               --certificate-identity "$IDENTITY" \
@@ -430,6 +471,8 @@ jobs:
             asvs-5.0.0-L*.xlsx
             vectispire-cli.sh
             precision-report.*
+            zap-report.html
+            zap-alerts.json
             *.cosign.bundle
           retention-days: 90
 
@@ -484,6 +527,10 @@ jobs:
           bundle: this release's scanners, at the versions and digests listed there, run on OWASP Benchmark, Juice
           Shop and WebGoat at pinned commits; detected, missed and (on the Benchmark) false positives, per scanner
           (\`docs-site/guide/measured-precision.md\`).
+
+          **Dynamic scan** — \`zap-report.html\` and \`zap-alerts.json\`, each with its Sigstore bundle: OWASP ZAP,
+          passive and active, signed in, against this tag's control plane, and the check that no account reads
+          another's target (\`docs/en/CI_RUST.md\`, "DAST"). It is not a penetration test.
           NOTES
           } > notes.md
           gh release create "$GITHUB_REF_NAME" ${prerelease:+"$prerelease"} --title "Vectispire $VERSION" \
@@ -501,4 +548,6 @@ jobs:
             asvs-5.0.0-L3.xlsx asvs-5.0.0-L3.xlsx.cosign.bundle \
             vectispire-cli.sh vectispire-cli.sh.cosign.bundle \
             precision-report.md precision-report.md.cosign.bundle \
-            precision-report.json precision-report.json.cosign.bundle
+            precision-report.json precision-report.json.cosign.bundle \
+            zap-report.html zap-report.html.cosign.bundle \
+            zap-alerts.json zap-alerts.json.cosign.bundle

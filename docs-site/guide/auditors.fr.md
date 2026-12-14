@@ -220,7 +220,8 @@ Que ces octets ont été construits et signés par le workflow de publication de
 le commit que nomme la provenance, et que le SBOM décrit ces octets. Pas que le code est sans défaut — le
 [registre ASVS niveau 2](../reference/asvs-register.fr.md) en est l'évaluation, la
 [description du contrôle](control-description.fr.md) en dit les limites ; aucun test d'intrusion
-indépendant de la 2.0.0 n'a encore été réalisé. La version n'est construite que pour x86-64.
+indépendant de la 2.0.0 n'a encore été réalisé. Un scan dynamique automatisé (OWASP ZAP, connecté, chaque
+nuit) vise le plan de contrôle ; ce n'est pas un test d'intrusion, et il n'est pas présenté comme tel. La version n'est construite que pour x86-64.
 
 ## Limites
 
