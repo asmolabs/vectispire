@@ -27,7 +27,7 @@ python3 "$HERE/prepare.py" --base "http://127.0.0.1:$APP_PORT" --state "$STATE" 
 sql() { docker exec -i "$DB" mysql -uroot -p"$(cat "$STATE/db_root_password")" vectispire -e "$1" 2>/dev/null; }
 metrics() {
   curl -sf -H "Authorization: Bearer $(cat "$STATE/scrape_token")" "http://127.0.0.1:$APP_PORT/actuator/prometheus" \
-    | grep -E '^(vectispire_db_pool|vectispire_http_max_in_flight|vectispire_http_requests_in_flight|vectispire_http_requests_total.*status="503")' || true
+    | grep -E '^(vectispire_db_pool|vectispire_http_max_in_flight|vectispire_http_requests_in_flight|vectispire_http_requests_shed_total|vectispire_http_(max_)?sign_ins_in_flight|vectispire_agent_poll|vectispire_http_requests_total.*status="503")' || true
 }
 
 {

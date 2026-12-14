@@ -16,6 +16,7 @@
 
 use crate::bearer_ceiling;
 use crate::error::ApiError;
+use crate::pipeline::SheddingCounts;
 use crate::state::AppState;
 use axum::extract::{FromRequestParts, MatchedPath, Request, State};
 use axum::http::request::Parts;
@@ -293,6 +294,14 @@ pub struct Gauges {
     /// Requests holding a load permit now, and the bound (`VECTISPIRE_MAX_CONCURRENT_REQUESTS`).
     pub in_flight: usize,
     pub max_in_flight: usize,
+    /// Sign-ins in flight now, and their own bound (`crate::pipeline::reserved_bound`).
+    pub sign_ins: (usize, usize),
+    /// Agents' polls working now — arriving or looking at the queue —, and their own bound.
+    pub agent_polls: (usize, usize),
+    /// The most agents' polls admitted at once, working or waiting.
+    pub max_waiting: usize,
+    /// What the shedding refused since the start, and the agents' polls waiting without a permit.
+    pub shedding: SheddingCounts,
     pub pool: PoolState,
     /// The queue and the agents; `None` when the database did not answer in time — **absent, never zero**: a
     /// queue said empty because it could not be read would silence the alert on a backed-up queue.
@@ -326,6 +335,71 @@ pub fn render(requests: &Requests, gauges: &Gauges) -> String {
         "vectispire_http_max_in_flight",
         "Requests served at once before the next is shed (VECTISPIRE_MAX_CONCURRENT_REQUESTS).",
         gauges.max_in_flight,
+    );
+    gauge(
+        &mut out,
+        "vectispire_http_sign_ins_in_flight",
+        "Sign-ins holding a permit of their own bound now.",
+        gauges.sign_ins.0,
+    );
+    gauge(
+        &mut out,
+        "vectispire_http_max_sign_ins_in_flight",
+        "Sign-ins served at once before the next is shed: an eighth of the general bound, at least four.",
+        gauges.sign_ins.1,
+    );
+    gauge(
+        &mut out,
+        "vectispire_agent_polls_working",
+        "Agent long polls arriving or looking at the queue now, holding a permit of their own bound.",
+        gauges.agent_polls.0,
+    );
+    gauge(
+        &mut out,
+        "vectispire_agent_polls_max_working",
+        "Agent long polls working at once before the next skips its look: an eighth of the general bound, at least four.",
+        gauges.agent_polls.1,
+    );
+    // A counter by class, every class written from the start: a series that appears only with its first refusal
+    // cannot be told from a scrape that lost it, and `rate()` misses its first increase.
+    header(
+        &mut out,
+        "vectispire_http_requests_shed_total",
+        "counter",
+        "Requests answered 503 at once because their bound was full, by bound: general, sign_in, agent_poll (past the cap of waiting polls).",
+    );
+    for (class, value) in [
+        ("general", gauges.shedding.general),
+        ("sign_in", gauges.shedding.sign_in),
+        ("agent_poll", gauges.shedding.agent_poll),
+    ] {
+        let _ = writeln!(
+            out,
+            "vectispire_http_requests_shed_total{{class=\"{class}\"}} {value}"
+        );
+    }
+    header(
+        &mut out,
+        "vectispire_agent_poll_checks_skipped_total",
+        "counter",
+        "Looks at the queue a waiting agent poll skipped because its own bound was full; the poll waits on.",
+    );
+    let _ = writeln!(
+        out,
+        "vectispire_agent_poll_checks_skipped_total {}",
+        gauges.shedding.skipped_checks
+    );
+    gauge(
+        &mut out,
+        "vectispire_agent_polls_waiting",
+        "Agent long polls waiting now, holding no load permit.",
+        gauges.shedding.waiting,
+    );
+    gauge(
+        &mut out,
+        "vectispire_agent_polls_max_waiting",
+        "Agent long polls admitted at once, working or waiting, before the next is shed on arrival: sixteen per general permit.",
+        gauges.max_waiting,
     );
     gauge(
         &mut out,
@@ -394,6 +468,10 @@ pub async fn scrape(State(state): State<AppState>, _scraper: Scraper) -> Exposit
     let gauges = Gauges {
         in_flight: pipeline.in_flight(),
         max_in_flight: pipeline.settings().max_in_flight.max(1),
+        sign_ins: pipeline.sign_ins(),
+        agent_polls: pipeline.agent_polls(),
+        max_waiting: pipeline.max_waiting(),
+        shedding: pipeline.shedding(),
         pool: state.db.pool_state(),
         database,
     };
@@ -488,6 +566,10 @@ mod tests {
         Gauges {
             in_flight: 0,
             max_in_flight: 1,
+            sign_ins: (0, 4),
+            agent_polls: (0, 4),
+            max_waiting: 16,
+            shedding: SheddingCounts::default(),
             pool: PoolState::default(),
             database: None,
         }
@@ -591,6 +673,16 @@ mod tests {
         let read = Gauges {
             in_flight: 3,
             max_in_flight: 1024,
+            sign_ins: (1, 128),
+            agent_polls: (2, 128),
+            max_waiting: 16_384,
+            shedding: SheddingCounts {
+                general: 9,
+                sign_in: 2,
+                agent_poll: 1,
+                skipped_checks: 5,
+                waiting: 6,
+            },
             pool: PoolState {
                 open: 7,
                 idle: 2,
@@ -612,6 +704,16 @@ mod tests {
         for line in [
             "vectispire_http_requests_in_flight 3",
             "vectispire_http_max_in_flight 1024",
+            "vectispire_http_sign_ins_in_flight 1",
+            "vectispire_http_max_sign_ins_in_flight 128",
+            "vectispire_agent_polls_working 2",
+            "vectispire_agent_polls_max_working 128",
+            "vectispire_agent_polls_max_waiting 16384",
+            "vectispire_http_requests_shed_total{class=\"general\"} 9",
+            "vectispire_http_requests_shed_total{class=\"sign_in\"} 2",
+            "vectispire_http_requests_shed_total{class=\"agent_poll\"} 1",
+            "vectispire_agent_poll_checks_skipped_total 5",
+            "vectispire_agent_polls_waiting 6",
             "vectispire_db_pool_open_connections 7",
             "vectispire_db_pool_idle_connections 2",
             "vectispire_db_pool_max_connections 16",

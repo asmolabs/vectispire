@@ -157,7 +157,9 @@ Conséquence sous Kubernetes : une **panne de base, ou un jeton Vault refusé, r
 401 de toute route sans identifiant. Elle n'est jamais délestée. Les étiquettes sont des modèles de route, jamais des chemins bruts. Les jauges à regarder dans un incident :
 `vectispire_scans_queued` et `vectispire_scans_running` (la file), `vectispire_agents_known`, `…_enabled` et `…_online` (les agents), `vectispire_db_pool_open_connections`,
 `…_idle_connections` et `…_max_connections` (le pool), `vectispire_http_requests_in_flight` face à `vectispire_http_max_in_flight` (la borne du délestage),
-`vectispire_http_requests_total` par statut et `vectispire_http_request_duration_seconds` (les latences). Une file de scans qui grossit avec `agents_online` à 0, c'est la
+`vectispire_http_requests_shed_total` par `class` (`general`, `sign_in`, `agent_poll` : les refus de la [section 3](#3-un-503-et-le-délestage)),
+`vectispire_agent_polls_waiting` et `vectispire_agent_poll_checks_skipped_total` (les attentes longues des agents, qui ne gardent aucun permis pendant
+qu'elles attendent), `vectispire_http_requests_total` par statut et `vectispire_http_request_duration_seconds` (les latences). Une file de scans qui grossit avec `agents_online` à 0, c'est la
 [fiche 4.6](#46-un-agent-qui-ne-réclame-plus-rien).
 
 ```bash
@@ -171,7 +173,7 @@ Un `503` du plan de contrôle est l'une de cinq choses. Le corps est `applicatio
 
 | `detail` | Cause | `Retry-After` | Source |
 |---|---|---|---|
-| `The service is at capacity. Try again in a moment.` | **Délestage** : `VECTISPIRE_MAX_CONCURRENT_REQUESTS` requêtes (**1024** par défaut) sont déjà en cours | 1 s | `pipeline.rs` (`shed`) |
+| `The service is at capacity. Try again in a moment.` | **Délestage** : `VECTISPIRE_MAX_CONCURRENT_REQUESTS` requêtes (par défaut **quatre par connexion du pool**, 64 pour le pool de 16) sont déjà en cours — ou, sur une route de connexion, la borne propre à la connexion (un huitième de la première, au moins 4) est pleine | 1 s | `pipeline.rs` (`shed`) |
 | `The service is busy. Try again in a few seconds.` | le pool de la base (`VECTISPIRE_DB_POOL_SIZE`, 16 par défaut) n'avait plus de connexion libre | 5 s | `error.rs` (`Busy::PoolExhausted`) |
 | `The request needed longer than the database allows one statement, and was stopped.` | une requête SQL a dépassé `VECTISPIRE_DB_STATEMENT_TIMEOUT` (par défaut : le délai de la requête ; `0` aucun) | aucun | `error.rs`, `config.rs` |
 | `The request took longer than 60 seconds and was stopped.` (ou `… its answer was abandoned; the change it asked for may still complete. Check before repeating it.`) | le **délai** : `VECTISPIRE_REQUEST_TIMEOUT` (60 s par défaut), ou `VECTISPIRE_LONG_REQUEST_TIMEOUT` (600 s) sur les routes longues — documents, exports, téléversements | aucun | `pipeline.rs` (`deadline`, `LONG_ROUTES`) |
@@ -182,10 +184,29 @@ Aussi un 503, d'autres causes : `antivirus-unavailable` ([ClamAV](#42-clamav-abs
 
 **Comment fonctionne le délestage** (`pipeline.rs`). Chaque requête prend un permis avant sa route. Quand il n'en reste aucun, la réponse est
 le 503 ci-dessus *aussitôt* — il n'y a pas de file, parce qu'une file qui grossit finit avec toutes les requêtes en délai dépassé.
-Les trois sondes ne sont jamais délestées : une instance surchargée dit encore qu'elle est vivante. Une requête qui peut changer quelque
+**La borne suit le pool** : non réglée, `VECTISPIRE_MAX_CONCURRENT_REQUESTS` vaut quatre fois `VECTISPIRE_DB_POOL_SIZE`. Une requête ne tient sa
+connexion qu'une partie de sa vie, donc quelques-unes par connexion occupent le pool ; au-delà, elles ne font qu'attendre une connexion et payent
+les dix secondes d'attente du pool avant leur 503. Jusqu'à la 2.0.0, la borne était une constante de 1 024 face à un pool de 16 : en saturation,
+le test de charge a tenu 356 requêtes en cours, chaque liste prenait 10 à 17 s, et aucune requête n'a été délestée
+([`LOAD_TEST_RUST.fr.md`](LOAD_TEST_RUST.fr.md) §3.4). Quatre classes (`pipeline::admission_of`) :
+
+- les trois sondes et les métriques ne sont jamais délestées : une instance surchargée dit encore qu'elle est vivante ;
+- **la connexion** (`/api/v1/auth/login`, `…/methods`, `…/mfa/verify`, `…/session/exchange`, le départ et le retour de l'authentification
+  unique) a sa propre borne, un huitième de la générale et au moins 4 : une instance saturée laisse encore les personnes se connecter, et un
+  afflux de connexions — chacune une dérivation de mot de passe — ne peut pas la prendre ;
+- **l'attente longue de l'agent** (`GET /api/v1/agent/jobs`) est admise pour *attendre*, pas pour travailler : elle ne tient un permis de la
+  borne propre aux agents (un huitième de la générale, au moins 4) que pendant qu'elle regarde la file, à une seconde d'intervalle, et aucun
+  pendant qu'elle attend. Un regard que cette borne refuse — le premier compris — est sauté et compté (`vectispire_agent_poll_checks_skipped_total`),
+  pas répondu 503 : l'attente continue et finit en 204 comme sur une file vide. Une attente n'est refusée à l'arrivée qu'au-delà de 16 attentes
+  par permis général (1 024 par défaut, `vectispire_agent_polls_max_waiting`). Cinquante agents inactifs gardaient cinquante permis généraux
+  pendant trente secondes chacun, et des personnes qui saturaient l'interface privaient les agents de la file ;
+- tout le reste partage la borne générale.
+
+Une requête qui peut changer quelque
 chose (toute méthode sauf `GET`, `HEAD`, `OPTIONS`, `TRACE`) s'exécute dans une tâche à part et **garde son permis jusqu'à la fin du travail**,
 pas jusqu'à l'envoi de sa réponse — de sorte qu'un client qui poste puis se déconnecte en boucle remplit la borne de changements abandonnés
-et est délesté comme les autres. Une requête délestée écrit `a request was shed: the instance is at its limit` (warn, avec `limit`).
+et est délesté comme les autres. Une requête délestée écrit `a request was shed: the instance is at its limit` (warn, avec `limit` et `class`) et
+compte dans `vectispire_http_requests_shed_total{class=…}`.
 
 **Confirmer** laquelle c'est :
 
@@ -201,9 +222,18 @@ Chaque requête répondue journalise `answered` avec `status` et `latency_ms` su
 **Remède.**
 
 - *À pleine capacité, durablement* : quelque chose garde les permis. Regardez `latency_ms` des routes lentes : un client qui exporte en boucle,
-  une flotte d'agents qui interrogent (une réclamation garde un permis jusqu'à 30 s), ou une base lente. N'augmentez
-  `VECTISPIRE_MAX_CONCURRENT_REQUESTS` qu'après avoir trouvé la cause — le délestage est ce qui garde l'instance répondante. Une rafale qui
-  passe, c'est le délestage qui fait son travail ; les clients réessaient après `Retry-After`.
+  ou une base lente. Les agents en attente n'y sont pour rien — ils ne gardent aucun permis pendant qu'ils attendent
+  (`vectispire_agent_polls_waiting` les compte à part). Augmentez le pool selon la marge de la base, la borne le suit ; ne réglez
+  `VECTISPIRE_MAX_CONCURRENT_REQUESTS` vous-même qu'après avoir trouvé la cause, et gardez-la à quelques fois le pool — une borne très au-dessus
+  fait attendre les requêtes une connexion au lieu de les refuser, la latence même que ce délestage doit empêcher. Une rafale qui passe, c'est
+  le délestage qui fait son travail ; les clients réessaient après `Retry-After`.
+- *Des regards sautés qui montent* (`vectispire_agent_poll_checks_skipped_total`) : les agents regardent plus vite que l'instance ne sert leurs
+  réclamations — le pool de la base est saturé (`…_idle_connections` à 0). Le travail est distribué en retard, pas perdu ; le remède est celui du
+  pool ou de la base, comme pour *pool épuisé* ci-dessous. Des refus `class="agent_poll"` veulent dire plus d'attentes à la fois que le plafond :
+  un client qui ouvre des attentes en boucle avec la clé d'un agent — révoquez la clé.
+- *Des refus `class="sign_in"`* : plus de personnes (ou un script) qui se connectent à la fois qu'un huitième de la borne. Une rafale à neuf heures
+  passe en quelques secondes ; un compte régulier, c'est un client qui boucle sur la connexion — le frein de connexion
+  (`VECTISPIRE_SECURITY_LOGIN_ATTEMPTS_PER_WINDOW`) répond 429 par compte et par adresse, cette borne le reste.
 - *Pool épuisé* : le pool est `VECTISPIRE_DB_POOL_SIZE` (16 par défaut, de 1 à 1000 ; `config.rs`). Une base lente retient les connexions, donc soignez d'abord la
   base ([fiche 4.3](#43-base-injoignable-ou-migrations-en-échec)) ; n'augmentez la taille que si la base a de la marge pour davantage de connexions.
   `vectispire_db_pool_open_connections`, `…_idle_connections` et `…_max_connections` le montrent ([métriques](#métriques)).

@@ -2,7 +2,7 @@
 
 Ce que le plan de contrôle Rust promet sous charge — **des temps de réponse cibles par route** —, ce qu'il a
 été mesuré faire sur MySQL 9.4 le 12/12/2026, et ce que la mesure a trouvé : un index manquant, une écriture
-faite ligne par ligne, une page non bornée, et un délestage qui arrive trop tard. Le harnais qui la rejoue est
+faite ligne par ligne, une page non bornée, et un délestage qui arrivait trop tard (corrigé le 13/12/2026, §3.4). Le harnais qui la rejoue est
 [`vectispire-rust/load/`](../../vectispire-rust/load/README.md).
 
 > **Les chiffres viennent d'une machine partagée.** Un Apple M4 (10 cœurs) sous OrbStack, avec d'autres
@@ -49,6 +49,7 @@ trois corrections du §3. Une cible est tenue quand son p50 et son p95 le sont.
 | `issues-complete.csv` à 50 000 | 1 000 / 2 000 | 821 / 1 195 | **647 / 935** | tenue |
 | `GET /agent/jobs?wait=30`, 50 à la fois | réponse avant 31,5 s, aucune erreur | 30 833 / 31 371 | **30 534 / 31 065**, 0 erreur | tenue |
 | toute route à charge nominale | aucun 503 | aucun | aucun | tenue |
+| saturation (300 utilisateurs sans pause) | au-delà de la borne, 503 aussitôt ; agents et connexion encore servis | aucun 503, listes à 10–17 s | **503 pour 95 %, listes servies en 2–3 s, aucune attente d'agent refusée** (§3.4) | tenue |
 
 Les cibles sont écrites pour ce parc et cette charge — le backlog d'une grande installation, une équipe au
 travail — sur un matériel dédié à l'instance. Les exports ont un délai long (`VECTISPIRE_LONG_REQUEST_TIMEOUT`,
@@ -106,6 +107,60 @@ sécurité ». La réponse passe de 2,6 Mo à 490 Ko — le reste, ce sont 299 c
 chacune (§4.2). Le contrat gagne `violationCount` (un membre ajouté, pas une rupture pour un client). Tenue
 par `posture::dashboard::tests` et `tests/render_posture.rs`.
 
+### 3.4 Le délestage arrivait trop tard — et comptait un agent inactif comme de la charge
+
+**Ce qui a été mesuré sur la 2.0.0.** La borne était de 1 024 requêtes en cours ; le pool a 16 connexions. En
+saturation (300 utilisateurs sans pause, 50 agents, 6 exports, 60 s) : **356 requêtes en cours, aucune connexion
+libre, chaque liste entre 10 et 17 s, le CSV complet 55 s, et pas un seul 503**. La borne n'était jamais atteinte ;
+les requêtes attendaient une connexion au lieu d'être refusées tout de suite, ce pour quoi le délestage existe.
+Abaissée à la main à 64, la saturation était délestée — **mais 49 % des attentes des agents étaient refusées
+aussi** : une attente longue gardait son permis pendant ses 30 secondes, si bien que 50 agents inactifs occupaient
+50 permis sur 64 et étaient délestés avec les personnes.
+
+**Correction** (`pipeline::admission_of`, `pipeline::Hold`) :
+
+- la borne générale suit le pool : non réglée, `VECTISPIRE_MAX_CONCURRENT_REQUESTS` vaut **quatre requêtes par
+  connexion du pool** (64 pour le pool de 16 par défaut) ;
+- la connexion a sa propre borne (un huitième de la générale, au moins 4) : une instance saturée laisse encore les
+  personnes se connecter, et un afflux de connexions ne peut pas la prendre ;
+- l'attente longue de l'agent ne tient **aucun permis pendant qu'elle attend**, et un permis de la borne propre aux
+  agents (un huitième, au moins 4) seulement pendant qu'elle regarde la file. Un regard attend son tour pour un
+  permis pendant au plus son intervalle d'une seconde, puis est sauté, jamais répondu 503 ; une attente n'est
+  refusée à l'arrivée qu'au-delà de 16 attentes par permis général (1 024). Deux versions intermédiaires ont été
+  mesurées et corrigées en route : tenir la borne générale pour les regards refusait encore **83 %** des attentes
+  arrivées pendant la saturation (leurs regards faisaient la queue au pool derrière ceux des personnes) ; essayer
+  un regard une seule fois contre la borne des agents en sautait **4 384** en trois minutes en charge *nominale*,
+  les cinquante agents regardant au même instant chaque seconde ;
+- chaque refus compte dans `vectispire_http_requests_shed_total{class="general"|"sign_in"|"agent_poll"}` ;
+  `vectispire_agent_polls_waiting` et `vectispire_agent_poll_checks_skipped_total` disent ce que font les agents.
+
+**Après**, le 14/12/2026, même parc, même machine. Le harnais sépare désormais les requêtes **servies** (2xx) des
+requêtes **refusées** (503) — en saturation, les chiffres par route mélangent les deux.
+
+| Saturation, 60 s | 2.0.0 (borne 1 024) | Après, borne par défaut 64 | Borne réglée à 32 |
+|---|---|---|---|
+| Listes servies, p50 / p95 | 10–17 s (aucun refus) | **2,0–2,9 s / 2,7–4,8 s** | 1,2–1,8 s / 1,8–2,6 s |
+| Détail d'une issue servi, p50 / p95 | — | 1,6 / 2,0 s | 0,8 / 1,4 s |
+| CSV complet servi | 55 s | 13–15 s (9 servis) | 8,6–9,4 s (8 servis) |
+| Réponses 503 | 0 | 35 271 (95 % des requêtes des personnes) | 66 912 (98 %) |
+| Un 503, mesuré par le client | — | p50 398 ms, p95 748 ms | p50 216 ms, p95 499 ms |
+| Attentes d'agents refusées | 49 % (à une borne de 64) | **0** sur 100 | 0 sur 100 |
+| Regards d'agents sautés | — | 517 | 2 089 (avant l'attente de tour) |
+| Connexions refusées | — | 0 | 0 |
+
+En charge **nominale** (celle du §1, trois minutes), la correction ne change rien de ce qu'une personne voit :
+**aucun 503, aucun regard sauté**, chaque route comme au §2 — la première page 34 / 291 ms, un filtre 121–237 /
+337–459 ms, le tableau de bord 210 / 858 ms (§4.2), le CSV complet 626 / 958 ms.
+
+Ce que les chiffres disent, et ce qu'ils ne disent pas. Les requêtes servies prennent encore des secondes en
+saturation : les seize connexions du pool sont toutes occupées, et une requête admise en attend une derrière trois
+autres au plus — la borne raccourcit la file, elle ne rend pas la base plus rapide. Les 503 prennent 200 à 750 ms
+**côté client** : le serveur les répond sans toucher la base, mais les 300 utilisateurs de k6 et la redirection de
+ports d'OrbStack partagent la machine (la sonde de santé prenait 130 à 290 ms depuis l'hôte pendant la même
+mesure). Deux par connexion (32) sert plus vite et refuse davantage ; quatre est gardé par défaut pour qu'une rafale
+de quelques personnes ouvrant des écrans de plusieurs requêtes chacun ne soit pas refusée en charge nominale — un
+exploitant qui préfère la latence à l'admission règle la variable.
+
 ## 4. Ce qui reste — listé, non corrigé
 
 ### 4.1 Le total d'une liste filtrée lit tout le backlog ouvert
@@ -128,23 +183,7 @@ ferait de la page une poignée de lectures indexées. Les cibles en échec ne so
 ici, 490 Ko avec dix violations chacune — l'accueil pourrait porter les pires et compter le reste, comme il
 le fait maintenant pour les violations.
 
-### 4.3 Le délestage arrive trop tard — et compte un agent inactif comme de la charge
-
-La borne est de 1 024 requêtes en vol ; le pool a 16 connexions. En saturation (300 utilisateurs sans
-pause, 50 agents, 6 exports, 60 s) : **356 requêtes en vol, aucune connexion libre, chaque liste entre 10 et
-17 s, le CSV complet 55 s, et pas un seul 503**. La borne n'est jamais atteinte ; les requêtes attendent une
-connexion au lieu d'être refusées tout de suite, ce pour quoi le délestage existe.
-
-Abaissée à 64 (`VECTISPIRE_MAX_CONCURRENT_REQUESTS=64`), la même saturation est délestée comme prévu —
-124 019 réponses 503 en une centaine de millisecondes, les requêtes servies restent rapides — **mais 49 % des
-attentes des agents sont refusées aussi** : une attente longue garde son jeton pendant ses 30 secondes, si
-bien que 50 agents inactifs occupent 50 jetons sur 64 et sont délestés avec les personnes. Deux changements, à
-décider ensemble : l'attente de l'agent ne devrait pas tenir de jeton de charge (seules ses interrogations de
-la file le devraient), et la borne par défaut devrait suivre le pool (quelques fois
-`VECTISPIRE_DB_POOL_SIZE`) plutôt qu'être une constante soixante fois plus grande. D'ici là, un exploitant qui
-dimensionne une instance pour beaucoup d'agents doit agrandir le pool avant d'abaisser la borne.
-
-### 4.4 Plus petit
+### 4.3 Plus petit
 
 - **Un filtre rare parcourt un long morceau de l'index.** KEV (1,5 % des vulnérabilités) lit 43 749 entrées
   pour en trouver 50 (38 ms à vide) ; une page au décalage 45 000 en lit 45 050 (36 ms). Acceptable ici ; une

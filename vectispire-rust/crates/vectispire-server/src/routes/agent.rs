@@ -7,7 +7,7 @@ use crate::error::{ApiError, ApiResult};
 use crate::extract::{Body, Params, RawBody};
 use crate::state::AppState;
 use axum::Json;
-use axum::extract::{Path, State};
+use axum::extract::{Extension, Path, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use vectispire_crypto::attestation::{self, Report};
@@ -496,10 +496,14 @@ pub struct PollQuery {
 }
 
 /// `GET /api/v1/agent/jobs?wait=…`: a task (200), or 204 once the wait — at most thirty seconds —
-/// ran out. The wait costs a timer, not a thread; an agent that hangs up stops it.
+/// ran out. The wait costs a timer, not a thread; an agent that hangs up stops it. **Nor a load permit**
+/// ([`crate::pipeline::Hold`]): the poll holds one of the agents' own bound while it looks at the queue, not while it
+/// sleeps — fifty idle agents held fifty general permits for their thirty seconds and were shed with the people
+/// once the bound fit the pool.
 pub async fn claim_job(
     State(state): State<AppState>,
     caller: AgentCaller,
+    hold: Option<Extension<crate::pipeline::Hold>>,
     Params(query): Params<PollQuery>,
 ) -> ApiResult<Response> {
     // The number its last hello recorded, checked again here: an agent left running across an upgrade
@@ -513,11 +517,22 @@ pub async fn claim_job(
         + std::time::Duration::from_secs(
             query.wait.clamp(0, MAX_WAIT_SECONDS).unsigned_abs().into(),
         );
-    // Once per poll: the re-checks are this same request, and an agent that polls is alive whether
-    // or not the queue has anything for it.
-    heard_from(&state, &caller).await?;
+    let mut heard = false;
     loop {
-        if let Some(claimed) = dispatch::claim(&state, &caller).await? {
+        // A look waits its turn for a permit of the agents' bound, a second at most; none free by then — the agents
+        // are looking faster than the instance serves their claims — it is skipped rather than answered 503: this
+        // one's claim can wait, and an agent shed would only come back, after its back-off, to the same queue.
+        let looks = match &hold {
+            Some(Extension(hold)) => hold.retake(POLL_INTERVAL).await,
+            None => true,
+        };
+        if looks && !heard {
+            // Once per poll, at its first look: the re-checks are this same request, and an agent that polls is
+            // alive whether or not the queue has anything for it. A write, so under a permit like the claim.
+            heard_from(&state, &caller).await?;
+            heard = true;
+        }
+        if looks && let Some(claimed) = dispatch::claim(&state, &caller).await? {
             let mut response = Json(&claimed.task).into_response();
             response.headers_mut().insert(MAX_CONCURRENT_HEADER, limit);
             claimed.delivered();
@@ -530,6 +545,12 @@ pub async fn claim_job(
             response.headers_mut().insert(MAX_CONCURRENT_HEADER, limit);
             return Ok(response);
         }
-        tokio::time::sleep(POLL_INTERVAL).await;
+        // A skipped look has already waited its interval for a permit.
+        if looks {
+            if let Some(Extension(hold)) = &hold {
+                hold.release();
+            }
+            tokio::time::sleep(POLL_INTERVAL).await;
+        }
     }
 }

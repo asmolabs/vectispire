@@ -556,6 +556,8 @@ silent!(
     axum::extract::Request,
     axum::extract::RawQuery,
     crate::auth::Client,
+    // The load permit the shedding hands a waiting poll: the pipeline's, not the client's.
+    Option<axum::Extension<crate::pipeline::Hold>>,
 );
 
 impl<R: crate::auth::Requirement, A: crate::auth::Admission> Extracts

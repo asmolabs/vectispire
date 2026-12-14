@@ -20,7 +20,7 @@ cargo build --release -p vectispire-server     # target/release/vectispire
 | | |
 |---|---|
 | Database | `mysql:9.4.0` by digest (`LOAD_ENGINE=mysql84`: `mysql:8.4.13`), the images the suites pin; buffer pool 1 GB, slow log at 200 ms |
-| Control plane | `target/release/vectispire` on the host, port 3291; the default pool (16) and in-flight bound (1,024) unless `LOAD_POOL_SIZE` / `LOAD_MAX_IN_FLIGHT` say otherwise |
+| Control plane | `target/release/vectispire` on the host, port 3291; the default pool (16) and in-flight bound (four per connection: 64) unless `LOAD_POOL_SIZE` / `LOAD_MAX_IN_FLIGHT` say otherwise |
 | Load generator | `grafana/k6:1.3.0` by digest, in a container that reaches the host through `host.docker.internal` |
 
 ## Run it
@@ -55,7 +55,7 @@ Knobs of `run.sh` (environment): `VUS` (8 administrators), `READERS` (4 restrict
 | `seed.py` | the backlog as SQL on stdout: 300 targets (240 repositories, 60 images), 3 scans each, 100,000 issues — 52,000 of them on `monorepo`, past `MAX_EXPORTED` (50,000), the rest by a Zipf-like weight —, a finding per issue, 34,000 triage events; deterministic for a `--seed` |
 | `prepare.py` | what only the API can make: the bootstrap account's password changed and its TOTP enrolled (an administrator must have one), 50 agents declared and said hello, a `USER` reader in a team granted one project; the sessions' tokens in `.state/prepared.json` |
 | `scenario.js` | k6: `agents` (50 long polls of `GET /api/v1/agent/jobs?wait=30`), `people` (the backlog's first page, nine filters, a deep page, an issue, the dashboard and its trends), `readers` (the backlog through a team's visibility), `exports` (the monorepo's CSV, complete CSV and SARIF, cut at `MAX_EXPORTED`) |
-| `run.sh` | one run: the environment, k6's per-route table (p50, p95, p99, max, count, failures, 503s), the server's pool and in-flight figures before and after, the CPU of the database, of k6 and of the server, the slow log |
+| `run.sh` | one run: the environment, k6's per-route table (p50, p95, p99, max, count, failures, 503s; then the requests served alone, 2xx, and the latency of the 503s — under saturation the first figures mix the two), the server's pool and in-flight figures before and after, the CPU of the database, of k6 and of the server, the slow log |
 
 What a run leaves, in `results/<date>-<label>/` (not committed): `environment.txt`, `summary.txt`,
 `summary.json`, `metrics-{before,after}.txt`, `cpu.txt`, `slow.log`.

@@ -4503,6 +4503,251 @@ async fn the_metrics_are_read_with_their_token_only() {
     }
 }
 
+/// A request body that sends nothing until its sender is dropped, then fails: a client stalled mid-upload, which
+/// holds its request — and its load permit — for as long as the test wants.
+struct Stalled(Option<tokio::sync::oneshot::Receiver<()>>);
+
+impl http_body::Body for Stalled {
+    type Data = axum::body::Bytes;
+    type Error = std::io::Error;
+
+    fn poll_frame(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Option<Result<http_body::Frame<Self::Data>, Self::Error>>> {
+        use std::future::Future as _;
+        let Some(gone) = self.0.as_mut() else {
+            return std::task::Poll::Ready(None);
+        };
+        match std::pin::Pin::new(gone).poll(cx) {
+            std::task::Poll::Pending => std::task::Poll::Pending,
+            std::task::Poll::Ready(_) => {
+                self.0 = None;
+                std::task::Poll::Ready(Some(Err(std::io::Error::other("the client went away"))))
+            }
+        }
+    }
+}
+
+/// The load shedding through the router the binary serves (`docs/en/LOAD_TEST_RUST.md` §3.4). An agent waits in its
+/// long poll and holds no permit. Two people's requests fill the general bound of two: the next is refused at once —
+/// 503, `Retry-After`, counted —, the sign-in and the probe are still served, and the agents are not touched: a scan
+/// queued during the saturation is claimed during it, and a poll arriving is admitted. Freed, the instance serves
+/// again. Then the agents' own bound full: a waiting poll skips its looks — the scan queued then waits —, one
+/// arriving is admitted and skips its own, and once freed the next look takes the scan.
+#[tokio::test]
+async fn saturated_the_instance_sheds_at_once_and_a_waiting_agent_does_not_count() {
+    const METRICS: &str = vectispire_server::metrics::PATH;
+    let token = "m".repeat(vectispire_server::metrics::MIN_TOKEN_LENGTH);
+    let base = App::new("shedding").await;
+    let state = AppState::builder(base.db.clone(), base.clock.clone(), vec![test_key()])
+        .metrics_token(Some(
+            vectispire_server::metrics::MetricsToken::new(token.clone()).expect("token"),
+        ))
+        .pipeline(vectispire_server::pipeline::PipelineSettings {
+            max_in_flight: 2,
+            ..vectispire_server::pipeline::PipelineSettings::default()
+        })
+        .build()
+        .expect("state");
+    let app = App {
+        router: router(state.clone(), None)
+            .layer(MockConnectInfo(SocketAddr::from(([10, 0, 0, 7], 4242)))),
+        db: base.db.clone(),
+        clock: base.clock.clone(),
+        state,
+    };
+    let pipeline = app.state.access.pipeline.clone();
+    app.account("root", Role::Admin, false).await;
+    let session = app.token("root").await;
+    let keys = [
+        app.agent(AGENT, "edge-1", None).await,
+        app.agent("6f1c1a52-6a0e-4a35-9a43-0d3c2b1a0040", "edge-2", None)
+            .await,
+        app.agent("6f1c1a52-6a0e-4a35-9a43-0d3c2b1a0050", "edge-3", None)
+            .await,
+    ];
+    let scrape = || async {
+        let request = Request::builder()
+            .method(Method::GET)
+            .uri(METRICS)
+            .header(header::AUTHORIZATION, format!("Bearer {token}"))
+            .body(Body::empty())
+            .expect("request");
+        let response = app.router.clone().oneshot(request).await.expect("answer");
+        assert_eq!(response.status(), StatusCode::OK, "a scrape is never shed");
+        String::from_utf8(
+            response
+                .into_body()
+                .collect()
+                .await
+                .expect("body")
+                .to_bytes()
+                .to_vec(),
+        )
+        .expect("utf-8")
+    };
+    let has = |page: &str, line: &str| page.lines().any(|l| l == line);
+    let poll = |key: &str, wait: u32| {
+        let router = app.router.clone();
+        let request = Request::builder()
+            .method(Method::GET)
+            .uri(format!("/api/v1/agent/jobs?wait={wait}"))
+            .header(header::AUTHORIZATION, bearer(key))
+            .body(Body::empty())
+            .expect("request");
+        tokio::spawn(async move { router.oneshot(request).await.expect("answer").status() })
+    };
+    // Waits, without blocking the runtime the requests run on, for what a spawned request does.
+    async fn until(what: &str, done: impl Fn() -> bool) {
+        let started = std::time::Instant::now();
+        while !done() {
+            assert!(
+                started.elapsed() < std::time::Duration::from_secs(5),
+                "{what}"
+            );
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    }
+
+    // An agent waits, the queue empty, for two seconds: a look a second, no permit between.
+    // Waited for rather than slept on: the first look's queries took over 300 ms once on
+    // PostgreSQL under the campaign's load. Admitted, the poll holds an agent permit until its
+    // first look ends; a poll that never let it go would never show this state.
+    let first = poll(&keys[0], 2);
+    until(
+        "a waiting poll holds no permit, general or the agents' own",
+        || {
+            pipeline.shedding().waiting == 1
+                && pipeline.agent_polls().0 == 0
+                && pipeline.in_flight() == 0
+        },
+    )
+    .await;
+    let page = scrape().await;
+    assert!(has(&page, "vectispire_agent_polls_waiting 1"), "{page}");
+    assert!(has(&page, "vectispire_http_requests_in_flight 0"), "{page}");
+
+    // Two people's uploads stall mid-body: the general bound of two is theirs.
+    let stalled: Vec<_> = (0..2)
+        .map(|_| {
+            let (sender, gone) = tokio::sync::oneshot::channel::<()>();
+            let request = Request::builder()
+                .method(Method::POST)
+                .uri("/api/v1/teams")
+                .header(header::AUTHORIZATION, format!("Bearer {session}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::new(Stalled(Some(gone))))
+                .expect("request");
+            let router = app.router.clone();
+            let answer =
+                tokio::spawn(
+                    async move { router.oneshot(request).await.expect("answer").status() },
+                );
+            (sender, answer)
+        })
+        .collect();
+    until("the stalled uploads hold the bound", || {
+        pipeline.in_flight() == 2
+    })
+    .await;
+
+    // Full: refused at once, with the wait to come back after — not queued behind the pool.
+    let started = std::time::Instant::now();
+    let (status, headers, problem) = app
+        .call(Method::GET, "/api/v1/teams", Some(&session), None)
+        .await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{problem}");
+    assert_eq!(headers[header::RETRY_AFTER], "1");
+    assert_eq!(problem["code"], "unavailable");
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(1),
+        "a refusal is immediate: {:?}",
+        started.elapsed()
+    );
+    // The sign-in has a bound of its own, the probe none: both still served.
+    let (status, _) = app.login("root", PASSWORD).await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _, _) = app.call(Method::GET, "/actuator/health", None, None).await;
+    assert_eq!(status, StatusCode::OK);
+    // Nor are the agents touched: work queued now is claimed now, and a poll arriving now is admitted.
+    let during = app.image_scan("team/api", 10, None).await;
+    assert_eq!(
+        first.await.expect("poll"),
+        StatusCode::OK,
+        "claimed while people are refused"
+    );
+    assert_ne!(app.status_of(during).await, "pending");
+    let second = poll(&keys[1], 6);
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    assert_eq!(pipeline.in_flight(), 2, "still saturated");
+    assert_eq!(
+        pipeline.shedding().waiting,
+        1,
+        "the arrival was admitted and waits"
+    );
+
+    // Freed — the clients gone —, the permits come back and the instance serves again.
+    for (sender, answer) in stalled {
+        drop(sender);
+        assert_eq!(
+            answer.await.expect("upload"),
+            StatusCode::BAD_REQUEST,
+            "a body cut short is the client's error"
+        );
+    }
+    until("the uploads' permits come back", || {
+        pipeline.in_flight() == 0
+    })
+    .await;
+    let (status, _, teams) = app
+        .call(Method::GET, "/api/v1/teams", Some(&session), None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{teams}");
+
+    // The agents' own bound full: the waiting poll skips its look, one arriving is admitted but skips its own —
+    // ending empty, as a queue with nothing for it would —, the work waits.
+    let full = pipeline.hold_agent_polls().expect("no agent at work");
+    let after = app.image_scan("team/web", 5, None).await;
+    let (status, _) = app
+        .send(
+            Method::GET,
+            "/api/v1/agent/jobs?wait=0",
+            &[("authorization", bearer(&keys[2]).as_str())],
+            &[],
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    tokio::time::sleep(std::time::Duration::from_millis(1_200)).await;
+    assert!(
+        pipeline.shedding().skipped_checks >= 2,
+        "{:?}",
+        pipeline.shedding()
+    );
+    assert_eq!(
+        app.status_of(after).await,
+        "pending",
+        "no look while the bound is full"
+    );
+    drop(full);
+    // Freed, the next look takes it; the poll was never refused.
+    assert_eq!(second.await.expect("poll"), StatusCode::OK);
+    assert_ne!(app.status_of(after).await, "pending");
+
+    let page = scrape().await;
+    for line in [
+        "vectispire_http_requests_shed_total{class=\"general\"} 1",
+        "vectispire_http_requests_shed_total{class=\"sign_in\"} 0",
+        "vectispire_http_requests_shed_total{class=\"agent_poll\"} 0",
+        "vectispire_http_requests_total{method=\"GET\",route=\"/api/v1/teams\",status=\"503\"} 1",
+        "vectispire_agent_polls_waiting 0",
+        "vectispire_agent_polls_working 0",
+        "vectispire_http_requests_in_flight 0",
+    ] {
+        assert!(has(&page, line), "{line} missing:\n{page}");
+    }
+}
+
 /// `GET /v3/api-docs`: the contract the code generates — the committed `contracts/openapi.json`, which
 /// `tests/openapi.rs` holds equal to it — to a signed-in account, never to the anonymous (Java's default too: a
 /// catalogue of the instance's routes is reconnaissance).
