@@ -37,6 +37,7 @@ mod repositories;
 mod repository_apis;
 mod rule_sets;
 mod sarif_sources;
+mod scan_coverage;
 mod scan_evidence;
 mod scans;
 mod sessions;
@@ -166,6 +167,10 @@ pub use repository_tools::{
 };
 pub use rule_sets::{RuleSetTable, RuleSets, coverage_line, impact_line, uploaded_line};
 pub use sarif_sources::{DeclareSourceForm, SarifSources, SourceAction, SourceTable, usable_keys};
+pub use scan_coverage::{
+    COLUMNS as COVERAGE_COLUMNS, CoverageFigures, CoverageTable, ForgeInventoryView, ScanCoverage,
+    reads_forge_inventory, window_of,
+};
 pub use scan_evidence::{
     EvidenceDownload, EvidenceSave, ProvenanceCard, ScanEvidence, offers_evidence,
 };

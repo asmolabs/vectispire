@@ -125,6 +125,7 @@ plugins:
             Compliance: Conformité
             Statement of applicability: Déclaration d'applicabilité
             Certified scope: Périmètre certifié
+            Scan coverage: Couverture des scans
             Exceptions: Exceptions
             History and evidence: Historique et preuves
             Attestation: Attestation
@@ -210,6 +211,7 @@ nav:
       - Compliance: guide/compliance.md
       - Statement of applicability: guide/statement-of-applicability.md
       - Certified scope: guide/certified-scope.md
+      - Scan coverage: guide/scan-coverage.md
       - Exceptions: guide/exceptions.md
       - History and evidence: guide/history.md
       - Attestation: guide/attestation.md

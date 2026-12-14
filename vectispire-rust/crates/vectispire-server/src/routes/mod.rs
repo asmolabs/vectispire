@@ -46,6 +46,7 @@ mod report_plugins;
 mod repositories;
 mod rule_sets;
 mod sarif_sources;
+mod scan_coverage;
 mod scan_trigger;
 mod scans;
 mod scim;
@@ -428,6 +429,17 @@ fn api() -> Routes {
         .route(
             "/api/v1/compliance/frameworks/{framework}",
             get(compliance::framework),
+        )
+        .route("/api/v1/scan-coverage", get(scan_coverage::report))
+        .route("/api/v1/scan-coverage.csv", get(scan_coverage::report_csv))
+        .route("/api/v1/scan-coverage/forges", get(scan_coverage::forges))
+        .route(
+            "/api/v1/scan-coverage/forges.csv",
+            get(scan_coverage::forges_csv),
+        )
+        .route(
+            "/api/v1/targets/{kind}/{id}/scan-coverage",
+            get(scan_coverage::target),
         )
         .route("/api/v1/compliance/scope", get(compliance::certified_scope))
         .route(

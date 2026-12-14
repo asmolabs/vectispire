@@ -14037,6 +14037,275 @@
         "x-vectispire-requirement": "AnyAccount"
       }
     },
+    "/api/v1/scan-coverage": {
+      "get": {
+        "operationId": "scan_coverage_report",
+        "tags": [
+          "scan_coverage"
+        ],
+        "parameters": [
+          {
+            "name": "staleAfterDays",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64",
+              "description": "A scanner whose last success is older than this many days is stale (1 to 3650; 30 when absent)."
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "`never_scanned`, `scanner_never_run`, `failing`, `stale`, or `covered` (no flag); every target when absent."
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "`repository` or `container`; both when absent."
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoverageReport"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "A refusal, as an RFC 9457 problem carrying its code.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-vectispire-requirement": "CoverageReader"
+      }
+    },
+    "/api/v1/scan-coverage.csv": {
+      "get": {
+        "operationId": "scan_coverage_report_csv",
+        "tags": [
+          "scan_coverage"
+        ],
+        "parameters": [
+          {
+            "name": "staleAfterDays",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "A body the handler builds itself.",
+            "content": {
+              "*/*": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "description": "A refusal, as an RFC 9457 problem carrying its code.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-vectispire-requirement": "CoverageReader",
+        "x-vectispire-untyped": true
+      }
+    },
+    "/api/v1/scan-coverage/forges": {
+      "get": {
+        "operationId": "scan_coverage_forges",
+        "tags": [
+          "scan_coverage"
+        ],
+        "parameters": [
+          {
+            "name": "staleAfterDays",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForgeInventoryReport"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "A refusal, as an RFC 9457 problem carrying its code.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-vectispire-requirement": "EstateInventoryReader"
+      }
+    },
+    "/api/v1/scan-coverage/forges.csv": {
+      "get": {
+        "operationId": "scan_coverage_forges_csv",
+        "tags": [
+          "scan_coverage"
+        ],
+        "parameters": [
+          {
+            "name": "staleAfterDays",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "A body the handler builds itself.",
+            "content": {
+              "*/*": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "description": "A refusal, as an RFC 9457 problem carrying its code.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-vectispire-requirement": "EstateInventoryReader",
+        "x-vectispire-untyped": true
+      }
+    },
     "/api/v1/scans": {
       "get": {
         "operationId": "scans_history",
@@ -16284,6 +16553,72 @@
         "x-vectispire-requirement": "AnyAccount",
         "x-vectispire-api-key-scope": "export",
         "x-vectispire-untyped": true
+      }
+    },
+    "/api/v1/targets/{kind}/{id}/scan-coverage": {
+      "get": {
+        "operationId": "scan_coverage_target",
+        "tags": [
+          "scan_coverage"
+        ],
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "staleAfterDays",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TargetCoverage"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "A refusal, as an RFC 9457 problem carrying its code.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-vectispire-requirement": "CoverageReader"
       }
     },
     "/api/v1/targets/{kind}/{id}/vex": {
@@ -22048,6 +22383,50 @@
         ],
         "description": "`GET /api/v1/rule-sets/coverage`."
       },
+      "CoverageCounts": {
+        "type": "object",
+        "properties": {
+          "targets": {
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          },
+          "covered": {
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          },
+          "neverScanned": {
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          },
+          "scannerNeverRun": {
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          },
+          "failing": {
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          },
+          "stale": {
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "targets",
+          "covered",
+          "neverScanned",
+          "scannerNeverRun",
+          "failing",
+          "stale"
+        ],
+        "description": "How many of the targets read carry each flag — over every target the reader sees, whatever the filter."
+      },
       "CoverageImportView": {
         "type": "object",
         "properties": {
@@ -22195,6 +22574,54 @@
           "gaps"
         ],
         "description": "The reason of one line, with the values its sentence is made of — never inside a sentence, where a\ntranslation could not reorder them."
+      },
+      "CoverageReport": {
+        "type": "object",
+        "properties": {
+          "generatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "staleAfterDays": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/CoverageCounts"
+          },
+          "total": {
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0,
+            "description": "How many targets the filter admits."
+          },
+          "limit": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0
+          },
+          "offset": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TargetCoverage"
+            }
+          }
+        },
+        "required": [
+          "generatedAt",
+          "staleAfterDays",
+          "counts",
+          "total",
+          "limit",
+          "offset",
+          "items"
+        ],
+        "description": "The report: the counts, then one page of the targets the filter admits."
       },
       "CoverageState": {
         "oneOf": [
@@ -23476,6 +23903,17 @@
         ],
         "description": "Where the control's evidence lives — which decides whether a measurement here is about it."
       },
+      "EvidenceTool": {
+        "type": "string",
+        "enum": [
+          "syft",
+          "grype",
+          "gitleaks",
+          "semgrep",
+          "checkov"
+        ],
+        "description": "The scanners whose runs a scan keeps evidence of (decision 0049 §1), and how each one's output is\nkept. The plugins, the signature check and the matcher's database download run through the same\nexecutor and are not among them: the decision covers the five built-in scanners."
+      },
       "EvidenceView": {
         "type": "object",
         "properties": {
@@ -24100,6 +24538,31 @@
           "total"
         ],
         "description": "Counted in findings: `total` is every finding of the scan, never less than any category."
+      },
+      "Flag": {
+        "oneOf": [
+          {
+            "type": "string",
+            "const": "never_scanned",
+            "description": "Not one finished scan."
+          },
+          {
+            "type": "string",
+            "const": "scanner_never_run",
+            "description": "Scanned, but at least one of its scanners never ran."
+          },
+          {
+            "type": "string",
+            "const": "failing",
+            "description": "At least one scanner without a success in the window whose latest attempt failed."
+          },
+          {
+            "type": "string",
+            "const": "stale",
+            "description": "At least one scanner whose last success is older than the window."
+          }
+        ],
+        "description": "What a target is flagged for — the report's filters."
       },
       "FleetSummary": {
         "type": "object",
@@ -25006,6 +25469,116 @@
           "branch"
         ],
         "description": "One target an import created."
+      },
+      "ForgeInventory": {
+        "type": "object",
+        "properties": {
+          "connectionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ForgeKind"
+          },
+          "baseUrl": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/InventoryStatus"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why the status is not `complete`: the listing's own words, or that none finished."
+          },
+          "discoveryId": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The listing read: its id and when it finished."
+          },
+          "listedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "listingStale": {
+            "type": "boolean",
+            "description": "The listing finished before the report's window."
+          },
+          "listingInProgress": {
+            "type": "boolean",
+            "description": "A listing is queued or running now."
+          },
+          "listed": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint",
+            "minimum": 0,
+            "description": "How many repositories the listing holds; `None` when unknown."
+          },
+          "missing": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/MissingRepository"
+            },
+            "description": "The forge's repositories no target files — by import or by the same clone address. **`None` when the\nstatus is `unknown`**: an empty list would say that nothing is missing."
+          }
+        },
+        "required": [
+          "connectionId",
+          "name",
+          "kind",
+          "baseUrl",
+          "status",
+          "reason",
+          "discoveryId",
+          "listedAt",
+          "listingStale",
+          "listingInProgress",
+          "listed",
+          "missing"
+        ],
+        "description": "One forge connection's inventory against the targets."
+      },
+      "ForgeInventoryReport": {
+        "type": "object",
+        "properties": {
+          "generatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "staleAfterDays": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "forges": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ForgeInventory"
+            }
+          }
+        },
+        "required": [
+          "generatedAt",
+          "staleAfterDays",
+          "forges"
+        ],
+        "description": "The inventory section."
       },
       "ForgeKind": {
         "type": "string",
@@ -26384,6 +26957,26 @@
           "updatedBy"
         ],
         "description": "One integration as the registry answers it."
+      },
+      "InventoryStatus": {
+        "oneOf": [
+          {
+            "type": "string",
+            "const": "complete",
+            "description": "A completed listing that read every namespace: what it lists missing is all that is missing."
+          },
+          {
+            "type": "string",
+            "const": "incomplete",
+            "description": "A listing that stopped at a bound or could not read some namespaces: what it lists missing is\nmissing, and there may be more."
+          },
+          {
+            "type": "string",
+            "const": "unknown",
+            "description": "No listing finished, or the latest failed — the forge did not answer: nothing is known, **never**\n\"nothing missing\"."
+          }
+        ],
+        "description": "What a forge's latest listing lets the report say."
       },
       "InventoryWire": {
         "type": "string",
@@ -29000,6 +29593,54 @@
         },
         "description": "`POST /api/v1/auth/mfa/verify` — Java's spelling, `mfa_token` beside the login's `mfa_code`."
       },
+      "MissingRepository": {
+        "type": "object",
+        "properties": {
+          "fullPath": {
+            "type": "string"
+          },
+          "webUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "defaultBranch": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "archived": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "fork": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "lastActivityAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "fullPath",
+          "webUrl",
+          "defaultBranch",
+          "archived",
+          "fork",
+          "lastActivityAt"
+        ],
+        "description": "A repository of the forge that no target files."
+      },
       "Movement": {
         "type": "string",
         "enum": [
@@ -29500,6 +30141,21 @@
           }
         },
         "description": "`POST /api/v1/projects/{id}/checklists`: open — or move to — the template version named."
+      },
+      "Outcome": {
+        "oneOf": [
+          {
+            "type": "string",
+            "const": "succeeded",
+            "description": "Its result was recorded — an empty result is a result."
+          },
+          {
+            "type": "string",
+            "const": "failed",
+            "description": "Its result is absent and the step, or the scan, failed."
+          }
+        ],
+        "description": "How the latest attempt of a scanner ended."
       },
       "OwaspScope": {
         "type": "object",
@@ -34170,6 +34826,75 @@
           "targetName"
         ]
       },
+      "ScannerCoverage": {
+        "type": "object",
+        "properties": {
+          "scanner": {
+            "$ref": "#/components/schemas/EvidenceTool"
+          },
+          "state": {
+            "$ref": "#/components/schemas/ScannerState"
+          },
+          "lastOutcome": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Outcome"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How its latest attempt ended; `None` when it never ran."
+          },
+          "lastSuccessAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "lastFailureAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "scanner",
+          "state",
+          "lastOutcome",
+          "lastSuccessAt",
+          "lastFailureAt"
+        ],
+        "description": "One scanner on one target."
+      },
+      "ScannerState": {
+        "oneOf": [
+          {
+            "type": "string",
+            "const": "current",
+            "description": "Succeeded within the window."
+          },
+          {
+            "type": "string",
+            "const": "stale",
+            "description": "Last succeeded before the window, and its latest attempt did not fail: no longer asked, or the\ntarget no longer scanned."
+          },
+          {
+            "type": "string",
+            "const": "failing",
+            "description": "No success within the window, and its latest attempt failed."
+          },
+          {
+            "type": "string",
+            "const": "never_run",
+            "description": "Never succeeded and never failed: not one finished scan ran it."
+          }
+        ],
+        "description": "A scanner's standing on a target, against the report's window."
+      },
       "Scenario": {
         "oneOf": [
           {
@@ -36403,6 +37128,56 @@
           "frameworkScores"
         ],
         "description": "One target's row of the matrix."
+      },
+      "TargetCoverage": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/TargetKind"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string"
+          },
+          "location": {
+            "type": "string",
+            "description": "The repository's URL with any credential removed, or the image's reference."
+          },
+          "lastScanAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "flags": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Flag"
+            },
+            "description": "Empty when every scanner is current."
+          },
+          "scanners": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ScannerCoverage"
+            },
+            "description": "The scanners its kind is examined by, in a fixed order."
+          }
+        },
+        "required": [
+          "kind",
+          "id",
+          "name",
+          "location",
+          "lastScanAt",
+          "flags",
+          "scanners"
+        ],
+        "description": "One target's coverage."
       },
       "TargetGrant": {
         "type": "object",

@@ -8,6 +8,7 @@ use crate::api::BacklogFilter;
 use crate::app::Route;
 use crate::i18n::checklists::Words as ChecklistWords;
 use crate::i18n::configuration::Words as ConfigurationWords;
+use crate::i18n::coverage::Words as CoverageWords;
 use crate::i18n::evidence::Words as EvidenceWords;
 use crate::i18n::exploration::Words as ExplorationWords;
 use crate::i18n::integrations::Words as IntegrationWords;
@@ -92,7 +93,11 @@ pub fn menu(lang: Lang, role: Option<Role>) -> Vec<MenuGroup> {
     if role.is_some_and(Role::is_confined_to_audit_log) {
         return vec![MenuGroup {
             heading: Words::GroupCompliance,
-            entries: vec![(Route::AuditLog {}, Text::MenuAuditLog.get(l))],
+            entries: vec![
+                (Route::AuditLog {}, Text::MenuAuditLog.get(l)),
+                // Whether the perimeter is complete is the audit reader's question: dates and names, no finding.
+                (Route::ScanCoverage {}, CoverageWords::Menu.get(l)),
+            ],
         }];
     }
     let governance = role.is_some_and(Role::can_read_governance);
@@ -179,6 +184,7 @@ pub fn menu(lang: Lang, role: Option<Role>) -> Vec<MenuGroup> {
                         Route::OwaspCoverage {},
                         crate::i18n::owasp::Words::Menu.get(l),
                     ),
+                    (Route::ScanCoverage {}, CoverageWords::Menu.get(l)),
                 ],
                 only(
                     governance,

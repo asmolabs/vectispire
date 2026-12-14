@@ -86,6 +86,8 @@ pub const LONG_ROUTES: &[(Method, &str)] = &[
     (Method::GET, "/api/v1/compliance/export.pdf"),
     (Method::GET, "/api/v1/compliance/evidence-bundle.zip"),
     (Method::GET, "/api/v1/owasp/coverage/export.csv"),
+    (Method::GET, "/api/v1/scan-coverage.csv"),
+    (Method::GET, "/api/v1/scan-coverage/forges.csv"),
     (
         Method::GET,
         "/api/v1/repositories/{id}/owasp-review/export.pdf",

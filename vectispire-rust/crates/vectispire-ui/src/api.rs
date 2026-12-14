@@ -3,6 +3,7 @@
 mod access;
 mod checklists;
 mod configuration;
+mod coverage;
 mod evidence;
 mod exploration;
 mod governance;
@@ -16,6 +17,7 @@ mod projects;
 pub use checklists::{
     Checked, EVIDENCE_LIMIT, PickedFile, Refused, Step, TargetExport, WORKBOOK_LIMIT, WORKBOOK_TYPE,
 };
+pub use coverage::{COVERAGE_PAGE, CoverageQuery, forges_csv};
 pub use evidence::{
     Document, EstateExport, IMAGE_SBOM_PROBES, PUBLIC_KEY, ScanExport, TargetDocument,
     VERDICT_PAGE, Verdict, VerdictCounts, VerdictPage, VerifyBody, history_pdf, latest_of,
