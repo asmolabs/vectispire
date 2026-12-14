@@ -43,7 +43,9 @@ tokio = { workspace = true, features = ["rt", "time"] }
 # focus back, to the main content when its opener left the page (`focus.rs`).
 # `Navigator` and `Clipboard`: a tracker's webhook address copied (`pages/ticket_sync.rs`), its promise awaited
 # with `wasm-bindgen-futures` so the page says whether the browser took it.
-web-sys = { version = "0.3", features = ["Window", "Location", "Document", "Element", "HtmlElement", "Node", "NodeList", "DomRectList", "MutationObserver", "MutationObserverInit", "Storage", "Navigator", "Clipboard"] }
+# `VisibilityState`: a project's report runs read again every five seconds while one is under way, paused while
+# the tab is hidden (`timer.rs`, the wait itself a `setTimeout` promise through `wasm-bindgen-futures`' `js_sys`).
+web-sys = { version = "0.3", features = ["Window", "Location", "Document", "Element", "HtmlElement", "Node", "NodeList", "DomRectList", "MutationObserver", "MutationObserverInit", "Storage", "Navigator", "Clipboard", "VisibilityState"] }
 wasm-bindgen-futures = "0.4"
 
 [lints]

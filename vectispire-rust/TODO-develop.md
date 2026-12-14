@@ -93,6 +93,14 @@ placer : le lot I (adoption par les auditeurs) et le lot qualité.
       le dialogue nomme ce scan et prévient quand il est plus ancien que le dernier ; Syft et CycloneDX+VEX.
       Décidé : `GET /api/v1/repositories/{id}/sbom/latest` (une lecture au lieu de six, toute la fenêtre de
       cinquante scans), consigné dans les Différences ; l'écran télécharge par les routes du scan.
+- [x] Le SBOM le plus récent d'une image (14/12/2026) : `GET /api/v1/containers/{id}/sbom/latest`, la règle des
+      dépôts sur la fenêtre de cinquante scans de l'image ; image masquée, absente ou sans SBOM : 404. Le dialogue
+      de l'image ne sonde plus cinq scans côté client. — `routes::scans::container_latest_sbom`,
+      `tests/ci_api.rs` (mutations : contrôle de visibilité, ordre « le plus récent »).
+- [x] Les exécutions de rapport d'un projet se relisent seules (14/12/2026) : toutes les 5 s tant qu'une est en
+      attente ou en cours, plus du tout ensuite, en pause onglet masqué (`document.visibilityState`) ; chaque
+      changement d'état annoncé dans une région `aria-live="polite"`. — `pages::project_reports` (`under_way`,
+      `run_changes`, `RunsFollow`), `timer.rs`, `tests/render_projects.rs`, `e2e/tests/project-reports.spec.ts`.
 
 ## Lot F — le paquet de preuves signé d'un scan (gros) — fait
 

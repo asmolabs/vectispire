@@ -42,6 +42,8 @@ words! {
         RequestedNotice => "Report from {{name}} requested: it is waiting for the executor.", "Rapport de {{name}} demandé : il attend l'exécuteur.";
         RunsTitle => "Report runs", "Exécutions de rapport";
         RunsReload => "Read the runs again", "Relire les exécutions";
+        RunsAutoRefresh => "Read again every 5 seconds while a run is queued or running, paused while this tab is hidden.", "Relues toutes les 5 secondes tant qu'une exécution est en attente ou en cours, en pause quand cet onglet est masqué.";
+        RunChanged => "Report #{{id}} from {{name}}: {{state}}.", "Rapport n° {{id}} de {{name}} : {{state}}.";
         ColPlugin => "Plugin", "Plugin";
         ColState => "State", "État";
         ColRequested => "Requested", "Demandé";

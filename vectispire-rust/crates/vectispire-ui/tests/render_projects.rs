@@ -21,8 +21,9 @@ use vectispire_domain::scorecard::BadgeState;
 use vectispire_kernel::instant::Instant;
 use vectispire_ui::i18n::Lang;
 use vectispire_ui::pages::{
-    AttackPathCard, BadgeView, EndpointFilter, EndpointFilterBar, ImportsView, ReportRunsTable,
-    WeeklyView, critical_nodes, filter_endpoints,
+    AttackPathCard, BadgeView, EndpointFilter, EndpointFilterBar, ImportsView, POLL_MILLIS,
+    ReportRunsTable, RunsFollow, WeeklyView, critical_nodes, filter_endpoints, run_changes,
+    under_way,
 };
 
 fn at(text: &str) -> Instant {
@@ -291,5 +292,83 @@ fn the_critical_paths_alone_hide_what_cannot_be_exploited() {
     assert!(
         critical.contains("aria-label=\"Inspect POST /pay\""),
         "{critical}"
+    );
+}
+
+// ------------------------------------------------------------------------------- following the report runs
+
+/// The list is followed while a run is queued or running, Angular's five seconds apart, and no longer once
+/// every run has ended — nor for a state this version does not know, which may never end.
+#[test]
+fn the_runs_are_followed_only_while_one_is_queued_or_running() {
+    assert_eq!(POLL_MILLIS, 5_000);
+    assert!(under_way(&[
+        run(1, "produced", None, false),
+        run(2, "pending", None, false)
+    ]));
+    assert!(under_way(&[run(3, "running", None, false)]));
+    assert!(!under_way(&[]));
+    assert!(!under_way(&[
+        run(1, "produced", None, false),
+        run(2, "failed", Some("timeout"), false),
+        run(3, "refused", Some("unsigned"), false),
+    ]));
+    assert!(!under_way(&[run(4, "queued-somewhere", None, false)]));
+}
+
+/// A change is said once, in the reader's words: a run whose state moved and a run that appeared; nothing for
+/// a run that stayed as it was, nor for one that left the list.
+#[test]
+fn each_change_of_a_run_is_said_once_in_both_languages() {
+    let before = [
+        run(7, "running", None, false),
+        run(6, "produced", None, false),
+        run(5, "pending", None, false),
+    ];
+    let after = [
+        run(8, "pending", None, false),
+        run(7, "produced", None, false),
+        run(6, "produced", None, false),
+    ];
+    let on = [activation()];
+    assert_eq!(
+        run_changes(Lang::En, &before, &after, &on),
+        vec![
+            "Report #8 from Acme <b>report</b>: Waiting.".to_owned(),
+            "Report #7 from Acme <b>report</b>: Produced.".to_owned(),
+        ]
+    );
+    let french = run_changes(Lang::Fr, &before, &after, &on);
+    assert_eq!(french.len(), 2);
+    assert!(
+        french[1].contains("Rapport n° 7") && french[1].contains("Produit"),
+        "{french:?}"
+    );
+    assert!(run_changes(Lang::En, &after, &after, &on).is_empty());
+}
+
+/// The live region is there whether or not the list is followed — empty, so that the first change is heard —
+/// and the hint says the reading is automatic only while it is.
+#[test]
+fn the_changes_are_announced_in_a_polite_live_region() {
+    fn host() -> Element {
+        rsx! {
+            RunsFollow { lang: Lang::En, following: true, changes: "Report #7 from Acme: Produced." }
+            RunsFollow { lang: Lang::Fr, following: false, changes: "" }
+        }
+    }
+    let mut dom = VirtualDom::new(host);
+    dom.rebuild_in_place();
+    let html = dioxus_ssr::render(&dom);
+    assert_eq!(html.matches(r#"aria-live="polite""#).count(), 2, "{html}");
+    assert!(html.contains("Report #7 from Acme: Produced."));
+    assert!(html.contains("Read again every 5 seconds while a run is queued or running"));
+    assert!(
+        !html.contains("Relues toutes les 5 secondes"),
+        "not followed, not said"
+    );
+    assert!(
+        !html.contains("style="),
+        "no inline style: the CSP refuses them"
     );
 }
