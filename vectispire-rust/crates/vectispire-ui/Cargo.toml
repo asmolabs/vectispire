@@ -33,6 +33,8 @@ vectispire-domain.workspace = true
 vectispire-kernel.workspace = true
 
 [dev-dependencies]
+# A whole screen rendered through the router at an address (`tests/screens`): the history the router reads, in memory.
+dioxus-history = "0.7.10"
 dioxus-ssr = "0.7.10"
 # Drives the client against a one-answer server in `api::tests` — the session's end, on a real `401`.
 tokio = { workspace = true, features = ["rt", "time"] }

@@ -319,6 +319,17 @@ impl Api {
         }
     }
 
+    /// A client of the server at `base` (`http://127.0.0.1:…`), which ends no session — a screen's render test
+    /// (`tests/screens.rs`), whose answers come from a local stand-in rather than the page's own origin. Not for
+    /// the application: there the origin is the page's, and a `401` signs out.
+    #[must_use]
+    pub fn at(base: impl Into<String>) -> Self {
+        Self {
+            base: base.into(),
+            ..Self::default()
+        }
+    }
+
     /// **Every request goes through here**: the credential presented, and the session's end when the
     /// answer says the server no longer knows it. A screen sees the `401` as any failure, but by then the
     /// shell has already put the sign-in in its place.
