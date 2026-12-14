@@ -433,19 +433,23 @@ pub fn ProjectReports(lang: Lang, project: i64, partial: bool) -> Element {
         }
         seen.set(Some(now));
     });
-    // Restarted on each reading of the list, which cancels the wait in flight: one timer at most, whoever read
-    // the list last — this, the reload button or a gesture.
-    let _follow = use_resource(move || {
+    // Each reading of the list cancels the wait in flight and, while a run is under way, starts the next: one
+    // timer at most, whoever read the list last — this, the reload button or a gesture. A task, not a resource:
+    // it reads nothing, it only asks `runs` to read again.
+    let mut wait = use_signal(|| None::<dioxus::core::Task>);
+    use_effect(move || {
         let follow = runs.loaded().is_some_and(|list| under_way(&list));
-        async move {
-            if !follow {
-                return;
-            }
-            sleep(POLL_MILLIS).await;
-            while page_hidden() {
-                sleep(HIDDEN_RECHECK_MILLIS).await;
-            }
-            runs.restart();
+        if let Some(task) = wait.write().take() {
+            task.cancel();
+        }
+        if follow {
+            wait.set(Some(spawn(async move {
+                sleep(POLL_MILLIS).await;
+                while page_hidden() {
+                    sleep(HIDDEN_RECHECK_MILLIS).await;
+                }
+                runs.restart();
+            })));
         }
     });
 
