@@ -158,6 +158,11 @@ paquet transporte : qui modifie un paquet remplace aussi ce fichier. Récupérez
 est une enveloppe DSSE signée sur l'encodage de pré-authentification de la spécification :
 `cosign verify-attestation` et les vérificateurs in-toto la contrôlent comme n'importe quelle autre.
 
+**Tout le paquet se vérifie d'une commande, hors ligne** : `vectispire-verify` contrôle la signature du
+manifeste, chaque section, les signatures détachées, puis la chaîne du journal d'audit (section 02) contre
+ses ancrages chez une autorité d'horodatage (section 16, `16_audit_chain_anchors.json`) —
+[Guide de l'auditeur](auditors.fr.md).
+
 **Épinglez le type de prédicat, et lisez les comptes en constats.** La déclaration d'un scan — dans
 `04_attestations/` du paquet, ou depuis `GET /api/v1/attestations/scans/{scanId}` — porte le type de
 prédicat `https://vectispire.dev/attestation/v2`. Son `findings` compte des **constats**, un par

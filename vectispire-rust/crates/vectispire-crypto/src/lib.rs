@@ -19,6 +19,7 @@ pub mod oidc;
 mod password;
 pub mod sealing;
 pub mod signing_record;
+pub mod timestamp;
 mod token;
 pub mod totp;
 pub mod transit;

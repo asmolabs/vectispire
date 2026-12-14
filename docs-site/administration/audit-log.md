@@ -38,6 +38,34 @@ someone who can. Point it at a path shipped to a log store you can append to but
 Off means the log has one copy — and the verification screen says so, rather than implying
 a guarantee it cannot make.
 
+## Anchoring the chain with a time-stamping authority {#anchoring}
+
+```bash
+VECTISPIRE_AUDIT_TSA_URL=https://tsa.example.org/tsr
+VECTISPIRE_AUDIT_TSA_CERT_FILE=/etc/vectispire/tsa-ca.pem
+```
+
+A chain shows a change in the middle; it cannot show **its newest entries deleted**, nor the whole log
+rewritten by someone who holds the database — what remains is still a valid chain. With a time-stamping
+authority (RFC 3161) configured, the control plane sends it the chain's head every hour
+(`VECTISPIRE_AUDIT_ANCHOR_INTERVAL`), only when the head has moved, and keeps the token it answers: a third
+party's signature, dated by it, over the head and the number of entries chained up to it.
+
+A token is kept only once it verifies against the certificate pinned in `VECTISPIRE_AUDIT_TSA_CERT_FILE`
+and carries the nonce sent; the request leaves through the same outbound door as every other, refused on a
+private address unless `VECTISPIRE_AUDIT_TSA_ALLOW_PRIVATE=true`. No audit entry is written per anchor:
+it would move the head it has just stamped.
+
+The anchors are served to the audit log's readers at `GET /api/v1/audit-log/anchors`, and the evidence
+bundle carries them as `16_audit_chain_anchors.json`. An auditor holds the exported log against them
+offline, with nothing of the installation but the authority's certificate
+([Auditor's guide](../guide/auditors.md)).
+
+**Why a time-stamping authority, and not the SIEM.** The [SIEM](../integrations/siem.md) already receives
+every security event, and stays the alarm when the chain breaks. But what it holds cannot be shown to an
+auditor as a proof: its content is the SIEM operator's, not readable by a verifier, and its date is the
+collector's. A time-stamp token is a small, self-contained signature anybody can check offline.
+
 ## Filtering
 
 Three filters narrow the list, and only the list:

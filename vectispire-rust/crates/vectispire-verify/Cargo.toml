@@ -1,0 +1,29 @@
+[package]
+name = "vectispire-verify"
+description = "The offline verifier an auditor runs: a scan's evidence package, a signed export, the audit chain and its RFC 3161 anchors — no server, no database."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "vectispire-verify"
+path = "src/main.rs"
+
+[dependencies]
+base64.workspace = true
+hex.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+vectispire-crypto.workspace = true
+vectispire-domain.workspace = true
+vectispire-kernel.workspace = true
+
+[dev-dependencies]
+uuid.workspace = true
+vectispire-crypto = { workspace = true, features = ["test-authority"] }
+
+[lints]
+workspace = true

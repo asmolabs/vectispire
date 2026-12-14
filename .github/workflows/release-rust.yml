@@ -114,13 +114,14 @@ jobs:
         run: ./vectispire-rust/scripts/test-image.sh "$NAMESPACE/vectispire:$VERSION" "$NAMESPACE/vectispire-agent:$VERSION"
 
       # The binaries as release assets too, for a host that runs no containers — taken out of the images, so they
-      # are the bytes the images carry. Linux, glibc, the runner's architecture.
+      # are the bytes the images carry. Linux, glibc, the runner's architecture. `vectispire-verify` is the offline
+      # verifier an auditor runs (no database driver, no network): carried by the control plane's image.
       - name: the images as archives, and the binaries out of them
         run: |
           docker save -o vectispire-image.tar "$NAMESPACE/vectispire:$VERSION"
           docker save -o vectispire-agent-image.tar "$NAMESPACE/vectispire-agent:$VERSION"
           arch="$(uname -m)"
-          for pair in "vectispire:vectispire" "vectispire-agent:vectispire-agent"; do
+          for pair in "vectispire:vectispire" "vectispire-agent:vectispire-agent" "vectispire:vectispire-verify"; do
             image="${pair%%:*}" binary="${pair##*:}"
             id="$(docker create "$NAMESPACE/$image:$VERSION")"
             docker cp "$id:/usr/local/bin/$binary" "$binary-$VERSION-linux-$arch"
@@ -167,6 +168,7 @@ jobs:
         run: |
           sha256sum vectispire-image.tar vectispire-agent-image.tar vectispire-image.cdx.json vectispire-agent-image.cdx.json \
             "vectispire-$VERSION-linux-$ARCH" "vectispire-agent-$VERSION-linux-$ARCH" \
+            "vectispire-verify-$VERSION-linux-$ARCH" \
             RELEASE-NOTES.en.md RELEASE-NOTES.fr.md \
             asvs-5.0.0-L1.xlsx asvs-5.0.0-L2.xlsx asvs-5.0.0-L3.xlsx > SHA256SUMS
           cat SHA256SUMS
@@ -181,6 +183,7 @@ jobs:
             vectispire-agent-image.cdx.json
             vectispire-${{ env.VERSION }}-linux-${{ env.ARCH }}
             vectispire-agent-${{ env.VERSION }}-linux-${{ env.ARCH }}
+            vectispire-verify-${{ env.VERSION }}-linux-${{ env.ARCH }}
             RELEASE-NOTES.en.md
             RELEASE-NOTES.fr.md
             asvs-5.0.0-L1.xlsx
@@ -229,14 +232,16 @@ jobs:
         run: |
           # Named before any bundle exists beside them: a glob taken later would catch the bundles too.
           for file in vectispire-agent-*-linux-*; do AGENT_BIN="$file"; done
+          for file in vectispire-verify-*-linux-*; do VERIFY_BIN="$file"; done
           for file in vectispire-*-linux-*; do
-            case "$file" in vectispire-agent-*) ;; *) CORE_BIN="$file" ;; esac
+            case "$file" in vectispire-agent-* | vectispire-verify-*) ;; *) CORE_BIN="$file" ;; esac
           done
           VERSION="${CORE_BIN#vectispire-}"
           VERSION="${VERSION%-linux-*}"
           {
             echo "CORE_BIN=$CORE_BIN"
             echo "AGENT_BIN=$AGENT_BIN"
+            echo "VERIFY_BIN=$VERIFY_BIN"
             echo "VERSION=$VERSION"
             echo "ROLLING=$ROLLING"
             echo "NAMESPACE=$(echo "$NAMESPACE" | tr '[:upper:]' '[:lower:]')"
@@ -245,7 +250,7 @@ jobs:
 
       - name: sign every file a consumer downloads, and verify each with the command they run
         run: |
-          for file in "$CORE_BIN" "$AGENT_BIN" vectispire-image.cdx.json vectispire-agent-image.cdx.json \
+          for file in "$CORE_BIN" "$AGENT_BIN" "$VERIFY_BIN" vectispire-image.cdx.json vectispire-agent-image.cdx.json \
                       RELEASE-NOTES.en.md RELEASE-NOTES.fr.md \
                       asvs-5.0.0-L1.xlsx asvs-5.0.0-L2.xlsx asvs-5.0.0-L3.xlsx; do
             cosign sign-blob --yes --bundle "$file.cosign.bundle" "$file"
@@ -261,6 +266,7 @@ jobs:
           subject-path: |
             ${{ env.CORE_BIN }}
             ${{ env.AGENT_BIN }}
+            ${{ env.VERIFY_BIN }}
 
       # Only on a tag: a rehearsal runs from a branch, and publishing `:<branch>` is not something anybody asked for.
       - name: push the images, sign them by digest, attest their SBOM, verify
@@ -364,7 +370,9 @@ jobs:
               cosign verify --certificate-identity $IDENTITY \\
                 --certificate-oidc-issuer https://token.actions.githubusercontent.com $NAMESPACE/vectispire@$CORE_DIGEST
 
-          **Binaries** (Linux, glibc) and the images' SBOMs, attached with a Sigstore bundle each.
+          **Binaries** (Linux, glibc) and the images' SBOMs, attached with a Sigstore bundle each — among them
+          \`vectispire-verify\`, the offline verifier an auditor runs on a scan's evidence package, a signed export
+          or the audit log and its anchors (\`docs-site/guide/auditors.md\`).
 
           **OWASP ASVS 5.0.0 checklist workbooks** — \`asvs-5.0.0-L1.xlsx\`, \`-L2\` and \`-L3\`, each with its
           Sigstore bundle: templates to import (\`docs-site/guide/security-checklists.md\`). They are an
@@ -374,6 +382,7 @@ jobs:
           gh release create "$GITHUB_REF_NAME" ${prerelease:+"$prerelease"} --title "Vectispire $VERSION" \
             --notes-file notes.md \
             "$CORE_BIN" "$CORE_BIN.cosign.bundle" "$AGENT_BIN" "$AGENT_BIN.cosign.bundle" \
+            "$VERIFY_BIN" "$VERIFY_BIN.cosign.bundle" \
             vectispire-image.cdx.json vectispire-image.cdx.json.cosign.bundle \
             vectispire-agent-image.cdx.json vectispire-agent-image.cdx.json.cosign.bundle \
             asvs-5.0.0-L1.xlsx asvs-5.0.0-L1.xlsx.cosign.bundle \

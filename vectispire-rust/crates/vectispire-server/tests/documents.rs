@@ -468,6 +468,22 @@ async fn the_project_export_is_signed_bounded_and_for_whoever_sees_the_project_w
         key.verify(json, &String::from_utf8_lossy(&parts[1].1)),
         "export.json.sig verifies"
     );
+    let offline = vectispire_verify::verify(
+        "export.zip",
+        &reply.bytes,
+        &vectispire_verify::Inputs {
+            public_key: Some(published.text.clone()),
+            ..vectispire_verify::Inputs::default()
+        },
+    );
+    assert_eq!(
+        (offline.kind, offline.verdict),
+        (
+            vectispire_verify::Kind::ProjectExport,
+            vectispire_verify::Verdict::Valid
+        ),
+        "{offline:#?}"
+    );
     assert!(json.starts_with(
         b"{\n  \"schema\" : \"vectispire-project-export\",\n  \"schema_version\" : \"1.1\","
     ));

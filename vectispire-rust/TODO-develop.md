@@ -257,20 +257,31 @@ exacts de PwC**, qui disent par où commencer.
 - [ ] L'outil de chaque issue visible et filtrable (lot H) : un auditeur ne juge pas Trivy comme Semgrep.
 
 **2. Le périmètre est-il complet ?** (un « vert » qui cache un scan non fait est le risque majeur)
-- [ ] Rapport de couverture : pour chaque dépôt et chaque image, le dernier scan réussi **par scanner** ; ce qui
+- [x] Rapport de couverture : pour chaque dépôt et chaque image, le dernier scan réussi **par scanner** ; ce qui
       n'a jamais été scanné, ou a échoué depuis plus de N jours, mis en avant. La distinction absent / vide
-      existe dans le code : la montrer.
-- [ ] L'inventaire comparé au parc déclaré (forges importées) : un dépôt de la forge jamais importé est
-      signalé.
+      existe dans le code : la montrer. Fait (14/12/2026, 2.1) : `GET /api/v1/scan-coverage` (+ `.csv`,
+      `/targets/{kind}/{id}/scan-coverage`), chaque scanner intégré `current` / `stale` / `failing` / `never_run`
+      selon `staleAfterDays` (30 par défaut), lu dans `examined_types`, les échecs d'étape et le SBOM de chaque
+      scan terminé — sans migration ; un échec jamais lu comme un succès vide ; visibilité dans la requête, 404
+      pour une cible cachée, le lecteur d'audit sur toutes les cibles ; l'écran « Couverture des scans ».
+- [x] L'inventaire comparé au parc déclaré (forges importées) : un dépôt de la forge jamais importé est
+      signalé. Fait (14/12/2026, 2.1) : `GET /api/v1/scan-coverage/forges` (+ `.csv`) lit la dernière liste
+      (découverte) de chaque connexion, faite par la porte sortante épinglée ; une forge qui n'a pas répondu ou
+      jamais listée est `unknown`, sans liste — jamais « rien ne manque » ; testé sur une fausse forge GitLab.
 
 **3. Les preuves sont-elles intègres et rejouables ?**
 - [ ] Le paquet de preuves signé de chaque scan (lot F) : commit et digest d'image scannés, version de chaque
       scanner, sa sortie brute.
-- [ ] Un **vérificateur hors ligne** remis à l'auditeur (binaire `vectispire-verify` ou commande du CLI) : il
+- [x] Un **vérificateur hors ligne** remis à l'auditeur (binaire `vectispire-verify` ou commande du CLI) : il
       vérifie la signature d'un paquet de preuves, d'un export, et la chaîne du journal d'audit, sans accès au
-      serveur.
-- [ ] Ancrage externe de la chaîne d'audit (horodatage RFC 3161, ou envoi au SIEM déjà en place) : même un
-      administrateur de la base ne peut la réécrire sans que cela se voie.
+      serveur. Fait le 14/12/2026 : les deux — la crate `vectispire-verify` (binaire autonome sans pilote de base
+      ni réseau, joint à la version) et `vectispire verify` ; codes de sortie 0/1/2, `--json`, premier maillon
+      rompu nommé (ARCHITECTURE.md « The offline verifier », `docs-site/guide/auditors.md`).
+- [x] Ancrage externe de la chaîne d'audit (horodatage RFC 3161, ou envoi au SIEM déjà en place) : même un
+      administrateur de la base ne peut la réécrire sans que cela se voie. Fait le 14/12/2026 : RFC 3161
+      (`VECTISPIRE_AUDIT_TSA_URL`), jeton vérifié avant d'être gardé (V11, `t_audit_anchor`), servi par
+      `GET /api/v1/audit-log/anchors` et en section 16 du paquet de conformité, vérifié hors ligne ; le SIEM
+      écarté comme preuve (ARCHITECTURE.md « Anchoring the audit chain »).
 
 **4. Les exceptions sont-elles maîtrisées ?** (le cœur d'un audit de contrôles)
 - [ ] Chaque risque accepté avec justification, auteur, approbateur (quatre yeux), date et échéance — les règles

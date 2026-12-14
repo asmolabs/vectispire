@@ -266,6 +266,10 @@ si bien que la barrière, les scorecards et le classement EPSS lisent ceux du jo
 | Variable | Notes |
 |---|---|
 | `VECTISPIRE_AUDIT_MIRROR` | Un chemin où chaque entrée d'audit est ajoutée comme une ligne JSON, hors de la base de données qu'elle surveille. Désactivé signifie que le journal n'a qu'une copie, et l'écran de vérification le dit. |
+| `VECTISPIRE_AUDIT_TSA_URL` | Une autorité d'horodatage RFC 3161 à qui la tête de la chaîne d'audit est envoyée, pour que la suppression des entrées les plus récentes ou la réécriture du journal se voie hors ligne ([ancrage](../administration/audit-log.fr.md#anchoring)). Désactivé par défaut. |
+| `VECTISPIRE_AUDIT_TSA_CERT_FILE` | Le certificat de l'autorité, ou celui de son AC, en PEM — obligatoire avec l'URL : un jeton qui ne se vérifie pas contre lui n'est pas gardé. |
+| `VECTISPIRE_AUDIT_TSA_ALLOW_PRIVATE` | `true` permet à l'autorité d'être sur une adresse privée ; `false` par défaut, comme pour toute autre requête sortante. |
+| `VECTISPIRE_AUDIT_ANCHOR_INTERVAL` | La fréquence à laquelle la tête est horodatée quand elle a bougé : `1h` par défaut, `1m` au moins. |
 
 ## Export SIEM
 

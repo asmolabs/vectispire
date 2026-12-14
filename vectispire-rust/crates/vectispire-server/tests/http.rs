@@ -325,7 +325,7 @@ async fn every_route_refuses_the_anonymous_unless_listed() {
     );
 }
 
-/// The audit reader reaches the trail and its own account, and nothing else: every other route the router serves
+/// The audit reader reaches the trail, the scan coverage report and its own account, and nothing else: every other route the router serves
 /// answers its session what a path no route serves answers, byte for byte — the router's own list again, so a new
 /// handler on `AnyAccount` is confined without anyone remembering to. Its own account's routes are called once,
 /// after the sweep: signing out would end the session the sweep runs on.
@@ -338,6 +338,13 @@ async fn the_audit_reader_reaches_the_trail_and_its_own_account_only() {
         (Method::GET, "/api/v1/audit-log"),
         (Method::GET, "/api/v1/audit-log/operation-types"),
         (Method::GET, "/api/v1/audit-log/verify"),
+        (Method::GET, "/api/v1/audit-log/anchors"),
+        // Lot I §2: whether the perimeter is complete is the audit reader's question — dates and names, no finding.
+        (Method::GET, "/api/v1/scan-coverage"),
+        (Method::GET, "/api/v1/scan-coverage.csv"),
+        (Method::GET, "/api/v1/scan-coverage/forges"),
+        (Method::GET, "/api/v1/scan-coverage/forges.csv"),
+        (Method::GET, "/api/v1/targets/{kind}/{id}/scan-coverage"),
         (Method::GET, "/api/v1/auth/me"),
         (Method::DELETE, "/api/v1/auth/session"),
         (Method::POST, "/api/v1/auth/change-password"),

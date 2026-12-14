@@ -145,6 +145,7 @@ async fn build(state: &AppState, allowance: &Allowance, generated_by: &str) -> A
                     user_agent: e.user_agent.clone(),
                     previous_hash: e.previous_hash.clone(),
                     entry_hash: e.entry_hash.clone(),
+                    erased_by: e.erased_by.clone(),
                 })
             })
             .collect::<Result<Vec<_>, vectispire_storage::StorageError>>()?;
@@ -338,6 +339,23 @@ async fn build(state: &AppState, allowance: &Allowance, generated_by: &str) -> A
         },
         pretty(&DeclaredGrid::of(owasp_grid, &declared, None, unplaced))?,
     );
+
+    // 16 — the chain's heads stamped by the time-stamping authority, with their tokens: what lets the offline
+    // verifier (`vectispire-verify`) see the newest entries deleted, or the chain rewritten, after a stamp.
+    // Withheld with section 02, whose log they are held against.
+    if whole {
+        let anchors = crate::audit_anchoring::document(&state.db).await?;
+        bundle.add(
+            vectispire_domain::audit_anchor::SECTION,
+            "The audit chain's heads time-stamped by an RFC 3161 authority, each with its token: verify them against the authority's certificate, pinned (vectispire-verify --tsa-cert)",
+            pretty(&anchors)?,
+        );
+    } else {
+        bundle.withhold(
+            vectispire_domain::audit_anchor::SECTION,
+            "The anchors are held against the audit trail, which is not included for a credential restricted to some targets.",
+        );
+    }
 
     let manifest = pretty(&bundle.manifest(
         now,
