@@ -164,13 +164,34 @@ jobs:
             fi
           done
 
+      # **The CLI the interface's CI/CD snippets download** — `release.yml` attaches it to a 1.x release for the same
+      # reason. The snippets (`vectispire-ui`'s `pages::repository_tools`) fetch `vectispire-cli.sh` from this tag's
+      # assets and run it only when its SHA-256 is the `CLI_SCRIPT_SHA256` the interface pins: a release without the
+      # asset ships snippets that fail in someone else's pipeline, and one whose pin is not the script's digest ships
+      # snippets that refuse to run. Both are checked here, before anything is signed; the tracked blob too.
+      - name: the CLI the interface's snippets pin
+        run: |
+          cp scripts/vectispire-cli.sh vectispire-cli.sh
+          if [ "$(git hash-object vectispire-cli.sh)" != "$(git rev-parse HEAD:scripts/vectispire-cli.sh)" ]; then
+            echo "::error::vectispire-cli.sh is not the script this commit tracks."
+            exit 1
+          fi
+          pinned="$(sed -n '/CLI_SCRIPT_SHA256: &str =/{n;s/^ *"\([0-9a-f]\{64\}\)";.*/\1/p;}' \
+            vectispire-rust/crates/vectispire-ui/src/pages/repository_tools.rs)"
+          actual="$(sha256sum vectispire-cli.sh | cut -d' ' -f1)"
+          if [ -z "$pinned" ] || [ "$pinned" != "$actual" ]; then
+            echo "::error::the interface pins the CLI at '${pinned:-nothing}', the script's digest is $actual."
+            exit 1
+          fi
+          echo "the snippets pin vectispire-cli.sh at $actual"
+
       - name: checksums of everything handed over
         run: |
           sha256sum vectispire-image.tar vectispire-agent-image.tar vectispire-image.cdx.json vectispire-agent-image.cdx.json \
             "vectispire-$VERSION-linux-$ARCH" "vectispire-agent-$VERSION-linux-$ARCH" \
             "vectispire-verify-$VERSION-linux-$ARCH" \
             RELEASE-NOTES.en.md RELEASE-NOTES.fr.md \
-            asvs-5.0.0-L1.xlsx asvs-5.0.0-L2.xlsx asvs-5.0.0-L3.xlsx > SHA256SUMS
+            asvs-5.0.0-L1.xlsx asvs-5.0.0-L2.xlsx asvs-5.0.0-L3.xlsx vectispire-cli.sh > SHA256SUMS
           cat SHA256SUMS
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -189,6 +210,7 @@ jobs:
             asvs-5.0.0-L1.xlsx
             asvs-5.0.0-L2.xlsx
             asvs-5.0.0-L3.xlsx
+            vectispire-cli.sh
             SHA256SUMS
           retention-days: 7
           if-no-files-found: error
@@ -252,7 +274,7 @@ jobs:
         run: |
           for file in "$CORE_BIN" "$AGENT_BIN" "$VERIFY_BIN" vectispire-image.cdx.json vectispire-agent-image.cdx.json \
                       RELEASE-NOTES.en.md RELEASE-NOTES.fr.md \
-                      asvs-5.0.0-L1.xlsx asvs-5.0.0-L2.xlsx asvs-5.0.0-L3.xlsx; do
+                      asvs-5.0.0-L1.xlsx asvs-5.0.0-L2.xlsx asvs-5.0.0-L3.xlsx vectispire-cli.sh; do
             cosign sign-blob --yes --bundle "$file.cosign.bundle" "$file"
             cosign verify-blob --bundle "$file.cosign.bundle" \
               --certificate-identity "$IDENTITY" \
@@ -332,6 +354,7 @@ jobs:
             *.cdx.json
             RELEASE-NOTES.*.md
             asvs-5.0.0-L*.xlsx
+            vectispire-cli.sh
             *.cosign.bundle
           retention-days: 90
 
@@ -377,6 +400,9 @@ jobs:
           **OWASP ASVS 5.0.0 checklist workbooks** — \`asvs-5.0.0-L1.xlsx\`, \`-L2\` and \`-L3\`, each with its
           Sigstore bundle: templates to import (\`docs-site/guide/security-checklists.md\`). They are an
           adaptation of OWASP ASVS and are distributed under CC BY-SA 4.0, not the Apache License.
+
+          **\`vectispire-cli.sh\`**, with its Sigstore bundle: the CLI the interface's CI/CD snippets download and run
+          only at the SHA-256 they pin.
           NOTES
           } > notes.md
           gh release create "$GITHUB_REF_NAME" ${prerelease:+"$prerelease"} --title "Vectispire $VERSION" \
@@ -387,4 +413,5 @@ jobs:
             vectispire-agent-image.cdx.json vectispire-agent-image.cdx.json.cosign.bundle \
             asvs-5.0.0-L1.xlsx asvs-5.0.0-L1.xlsx.cosign.bundle \
             asvs-5.0.0-L2.xlsx asvs-5.0.0-L2.xlsx.cosign.bundle \
-            asvs-5.0.0-L3.xlsx asvs-5.0.0-L3.xlsx.cosign.bundle
+            asvs-5.0.0-L3.xlsx asvs-5.0.0-L3.xlsx.cosign.bundle \
+            vectispire-cli.sh vectispire-cli.sh.cosign.bundle
