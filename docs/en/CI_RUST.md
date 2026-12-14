@@ -46,7 +46,7 @@ The same measurement on a machine, from `vectispire-rust/`:
 ```bash
 security/install-tools.sh cargo-llvm-cov && export PATH="$(security/install-tools.sh --bin):$PATH"
 rustup component add llvm-tools-preview
-eval "$(cargo llvm-cov show-env --export-prefix)"
+eval "$(cargo llvm-cov show-env --sh)"
 cargo llvm-cov clean --workspace
 cargo test --workspace
 scripts/test-databases.sh mysql

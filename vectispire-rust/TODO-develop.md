@@ -210,7 +210,10 @@ Décision : « semgrep doit toujours être actif, pas de bouton pour l'empêcher
   - [x] Couverture mesurée en CI : job `coverage` de `rust.yml` (`cargo-llvm-cov` épinglé dans
         `security/tools.txt`), tests sans base et suites sur MySQL 9.4, rapport en artefact, tableau par crate
         dans le résumé du job (`scripts/coverage-summary.py`), **sans seuil**. Le seuil par crate, qui ne peut
-        que monter, viendra **après la 2.0.0**, à partir de la première mesure. `docs/{en,fr}/CI_RUST*`.
+        que monter, viendra **après la 2.0.0**, à partir de la première mesure.
+        Mesure locale du 14/12/2026 (cargo test + campagne MySQL 9) : lignes 83,2 % au total — crypto 97,6,
+        kernel 96,9, domain 93,9, storage 92,2, server 88,5, agent 88,4, scanning 48,8 (suites Docker et k8s non
+        comptées), ui 35,0. `docs/{en,fr}/CI_RUST*`.
   - [ ] Tests de rendu des écrans principaux ; une image Rust (Dockerfile) démarrée contre une vraie MySQL en
         CI ; `vectispire-domain` découpé et `vectispire-server` rangé en `http/`, `services/`, `infra/` (le
         découpage est reporté après la 2.0.0).
