@@ -3,7 +3,7 @@
     python3 upgrade_drill_compare.py <before.json> <after.json> <accepted-rewrites.txt> <from>
 
 Every value the previous release returned must come back the same. Lists are matched by their elements' identity
-(`id`, else `key`, `username`, `name`), so an element this commit adds — a seeded row, an audit entry written by the
+(`id`, else `key`, `username`, `name`… `issueId`), so an element this commit adds — a seeded row, an audit entry written by the
 upgrade itself — is allowed, and one that disappeared is not. A member this commit adds to an object is allowed too:
 the API is additive. A difference a migration makes on purpose is declared in the rewrites file, for the release (or
 fallback commit) the drill starts from; a line for another starting point, or one no difference used, fails the run —
@@ -35,7 +35,10 @@ VOLATILE = {
     "activeSessions",
 }
 
-IDENTITY = ("id", "key", "username", "slug", "name", "code")
+# `issueId` last: the exceptions register lists one entry per issue and carries no `id` of its own. Without it an
+# entry's identity was its whole JSON, so a member the new release adds (2.1's `approval`, `requestedBy`…) made the
+# entry read as gone — the additive rule broken by the matching, not by the data — and nothing of it was compared.
+IDENTITY = ("id", "key", "username", "slug", "name", "code", "issueId")
 
 
 def read_rewrites(path: str, origin: str) -> tuple[dict[str, int], list[str]]:
