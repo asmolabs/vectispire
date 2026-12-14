@@ -2,7 +2,7 @@
 #
 # Every `uses:` is pinned to a commit SHA, as in ci.yml, and every image to a digest
 # (vectispire-rust/scripts/test-databases.sh). The toolchain is the one rust-toolchain.toml names,
-# installed by the runner's rustup; cargo-deny, cargo-cyclonedx, dx and wasm-bindgen are installed at the versions
+# installed by the runner's rustup; cargo-deny, cargo-cyclonedx, cargo-llvm-cov, dx and wasm-bindgen are installed at the versions
 # security/tools.txt pins, and a tool downloaded as a binary (the browser job's wasm-opt and esbuild) by its digest.
 #
 # **The build cache is Swatinem/rust-cache**, after the toolchain step (it reads `rustc -vV` into its key): the
@@ -396,6 +396,66 @@ jobs:
       # HTTP suites — the same script a developer runs. They fail without a server; they never skip.
       - name: the storage and HTTP suites on ${{ matrix.engine }}
         run: ./scripts/test-databases.sh ${{ matrix.engine }}
+
+  # **Coverage, measured and never judged — yet** (review of 11/12/2026): what the tests without a database and the
+  # storage and HTTP suites on MySQL 9.4 execute, per crate, with cargo-llvm-cov at the version tools.txt pins. The
+  # report (HTML and the JSON summary) is an artefact and the table per crate is the job's summary. **No percentage
+  # fails this job**: a threshold set before the first measurement would be a guess, and one set too high is lowered
+  # by whoever it blocks. A threshold per crate that may only rise comes after 2.0.0, from the first figures
+  # (TODO-develop.md). A failing test still fails it — those are `checks`' and `databases`' verdicts as well.
+  #
+  # One instrumented build for both runs: `show-env` puts the instrumentation in the environment, so the script a
+  # developer runs (test-databases.sh, which calls `cargo test` itself) is measured unchanged. The test sources
+  # are left out of the figures: a test executing itself says nothing of the code under test.
+  coverage:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    defaults:
+      run:
+        working-directory: vectispire-rust
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # No job pushes: the token is not left in .git/config for a build script or a test to read.
+          persist-credentials: false
+      - name: the pinned toolchain, and LLVM's profile tools
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustup component add llvm-tools-preview
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: vectispire-rust -> target
+          # Instrumented artefacts are built with other flags than every other job's: a cache of their own.
+          shared-key: rust-coverage
+          cache-directories: ~/.cache/vectispire/rust-tools
+          save-if: ${{ github.event_name == 'push' }}
+      - name: without the Java tree
+        run: rm -rf ../vectispire-java
+      - name: cargo-llvm-cov, at the version tools.txt pins
+        run: |
+          ./security/install-tools.sh cargo-llvm-cov
+          ./security/install-tools.sh --bin >> "$GITHUB_PATH"
+      - name: the suites, instrumented
+        run: |
+          eval "$(cargo llvm-cov show-env --sh)"
+          cargo llvm-cov clean --workspace
+          cargo test --workspace --locked
+          ./scripts/test-databases.sh mysql
+      - name: the report, and the table per crate in the job's summary
+        if: ${{ !cancelled() }}
+        run: |
+          eval "$(cargo llvm-cov show-env --sh)"
+          ignored='/(tests|benches|examples)/|/tests\.rs$'
+          mkdir -p coverage
+          cargo llvm-cov report --ignore-filename-regex "$ignored" --json --summary-only --output-path coverage/summary.json
+          cargo llvm-cov report --ignore-filename-regex "$ignored" --html --output-dir coverage
+          python3 scripts/coverage-summary.py coverage/summary.json | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: rust-coverage
+          path: vectispire-rust/coverage/
+          retention-days: 30
 
   # **The Kubernetes executor against a real cluster** (decision 0045), as ci.yml's `kubernetes` job ran Java's
   # `kubernetesTest`: k3s in a privileged container — the image Java's job ran, by tag and digest — the scans'

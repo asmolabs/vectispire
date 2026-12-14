@@ -488,3 +488,88 @@ pub const fn signalled_by(operation: AuditOperation) -> Option<SecurityEventType
         | Op::RequestCut => None,
     }
 }
+
+/// The catalogue as a SOC sees it: identifiers in their order, the wire names a queued row is read back
+/// by, and the severity and outcome each type carries — a SOC's rules and the export's minimum are
+/// written against those, so a changed figure is a broken contract, not a refactoring.
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn number(event_type: SecurityEventType) -> u16 {
+        event_type
+            .signature_id()
+            .strip_prefix("VECTI-SEC-")
+            .filter(|digits| digits.len() == 3 && digits.bytes().all(|b| b.is_ascii_digit()))
+            .and_then(|digits| digits.parse().ok())
+            .unwrap_or_else(|| panic!("{}", event_type.signature_id()))
+    }
+
+    #[test]
+    fn identifiers_rise_in_the_catalogues_order_and_the_test_comes_last() {
+        let numbers: Vec<u16> = SecurityEventType::ALL.iter().map(|t| number(*t)).collect();
+        assert!(
+            numbers.windows(2).all(|pair| pair[0] < pair[1]),
+            "{numbers:?}"
+        );
+        assert_eq!(numbers.first(), Some(&2));
+        assert_eq!(
+            SecurityEventType::ALL.last(),
+            Some(&SecurityEventType::PingTest)
+        );
+        assert_eq!(numbers.last(), Some(&999));
+        // A new type takes the next number: none skipped but the two retired ones, below the test's.
+        let issued: Vec<u16> = numbers[..numbers.len() - 1].to_vec();
+        let expected: Vec<u16> = (2..=44).filter(|n| *n != 4).collect();
+        assert_eq!(issued, expected);
+    }
+
+    #[test]
+    fn each_type_is_read_back_from_its_wire_name_and_nothing_else() {
+        for event_type in SecurityEventType::ALL {
+            assert_eq!(
+                SecurityEventType::from_wire(event_type.wire_name()),
+                Some(*event_type)
+            );
+            assert_eq!(
+                SecurityEventType::from_wire(&event_type.wire_name().to_lowercase()),
+                None,
+                "{event_type:?}: a queued row is read as written"
+            );
+        }
+        for unknown in ["", "VECTI-SEC-002", "CriticalKevDetected", "PING_TEST "] {
+            assert_eq!(SecurityEventType::from_wire(unknown), None, "{unknown:?}");
+        }
+    }
+
+    #[test]
+    fn the_severity_and_outcome_of_each_type_are_frozen() {
+        use Outcome::{Detected as D, Failure as F, Success as S};
+        #[rustfmt::skip]
+        let expected = [
+            (2, 10, D), (3, 7, F), (5, 5, S), (6, 6, S), (7, 7, F), (8, 7, F), (9, 7, F),
+            (10, 6, S), (11, 6, S), (12, 5, S), (13, 4, S), (14, 6, S), (15, 8, F), (16, 5, S),
+            (17, 4, F), (18, 10, F), (19, 6, S), (20, 8, F), (21, 6, S), (22, 6, S), (23, 5, F),
+            (24, 6, S), (25, 5, S), (26, 5, F), (27, 5, F), (28, 7, S), (29, 8, D), (30, 6, D),
+            (31, 6, S), (32, 4, S), (33, 6, F), (34, 6, S), (35, 5, S), (36, 5, F), (37, 4, D),
+            (38, 4, D), (39, 7, F), (40, 2, S), (41, 4, S), (42, 6, S), (43, 4, S), (44, 8, D),
+            (999, 1, S),
+        ];
+        let actual: Vec<(u16, u8, Outcome)> = SecurityEventType::ALL
+            .iter()
+            .map(|t| (number(*t), t.cef_severity(), t.outcome()))
+            .collect();
+        assert_eq!(actual, expected);
+    }
+
+    #[test]
+    fn the_outcomes_are_three_lower_case_words() {
+        assert_eq!(
+            Outcome::ALL
+                .iter()
+                .map(|o| o.wire_name())
+                .collect::<Vec<_>>(),
+            ["success", "failure", "detected"]
+        );
+    }
+}

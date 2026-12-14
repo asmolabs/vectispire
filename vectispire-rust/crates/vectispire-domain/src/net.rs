@@ -117,10 +117,12 @@ fn is_global_v4(address: Ipv4Addr) -> bool {
         [0 | 10 | 127, ..] => false,
         [100, 64..=127, ..] => false, // carrier-grade NAT, 100.64.0.0/10
         [169, 254, ..] | [172, 16..=31, ..] | [192, 168, ..] => false,
-        [192, 0, ..] => false,       // 192.0.0.0/24 and 192.0.2.0/24
-        [198, 18 | 19, ..] => false, // benchmarking
-        [198, 51, ..] | [203, 0, ..] => false,
-        [first, ..] => first < 224, // multicast and reserved above
+        // 192.0.0.0/24 (protocol assignments) and the three documentation networks, each a /24. Java
+        // refused the /16 around each, and with it public servers: 192.0.32.0/24 is ICANN's, and APNIC
+        // allocates 203.0.0.0/16 to ordinary networks.
+        [192, 0, 0 | 2, _] | [198, 51, 100, _] | [203, 0, 113, _] => false,
+        [198, 18 | 19, ..] => false, // benchmarking, 198.18.0.0/15
+        [first, ..] => first < 224,  // multicast and reserved above
     }
 }
 
@@ -565,5 +567,127 @@ mod tests {
             literal("fe80::1"),
             "a numeric zone is the address"
         );
+    }
+
+    /// Every range [`is_global`] refuses, from its first address to its last, and the address on each side
+    /// that is public — directly, mapped into IPv6 and through NAT64: a range one address too short lets a
+    /// webhook reach an internal service, one address too long refuses somebody's public server.
+    #[test]
+    fn every_range_from_its_first_address_to_its_last_and_its_public_neighbours() {
+        let v4 = |text: &str| -> Ipv4Addr { text.parse().unwrap_or_else(|_| panic!("{text}")) };
+        let spellings = |address: Ipv4Addr| {
+            [
+                IpAddr::V4(address),
+                IpAddr::V6(address.to_ipv6_mapped()),
+                literal(&format!("64:ff9b::{address}")),
+            ]
+        };
+        let ranges = [
+            ("0.0.0.0", "0.255.255.255", None, Some("1.0.0.0")),
+            (
+                "10.0.0.0",
+                "10.255.255.255",
+                Some("9.255.255.255"),
+                Some("11.0.0.0"),
+            ),
+            (
+                "100.64.0.0",
+                "100.127.255.255",
+                Some("100.63.255.255"),
+                Some("100.128.0.0"),
+            ),
+            (
+                "127.0.0.0",
+                "127.255.255.255",
+                Some("126.255.255.255"),
+                Some("128.0.0.0"),
+            ),
+            (
+                "169.254.0.0",
+                "169.254.255.255",
+                Some("169.253.255.255"),
+                Some("169.255.0.0"),
+            ),
+            (
+                "172.16.0.0",
+                "172.31.255.255",
+                Some("172.15.255.255"),
+                Some("172.32.0.0"),
+            ),
+            (
+                "192.0.0.0",
+                "192.0.0.255",
+                Some("191.255.255.255"),
+                Some("192.0.1.0"),
+            ),
+            (
+                "192.0.2.0",
+                "192.0.2.255",
+                Some("192.0.1.255"),
+                Some("192.0.3.0"),
+            ),
+            (
+                "192.168.0.0",
+                "192.168.255.255",
+                Some("192.167.255.255"),
+                Some("192.169.0.0"),
+            ),
+            (
+                "198.18.0.0",
+                "198.19.255.255",
+                Some("198.17.255.255"),
+                Some("198.20.0.0"),
+            ),
+            (
+                "198.51.100.0",
+                "198.51.100.255",
+                Some("198.51.99.255"),
+                Some("198.51.101.0"),
+            ),
+            (
+                "203.0.113.0",
+                "203.0.113.255",
+                Some("203.0.112.255"),
+                Some("203.0.114.0"),
+            ),
+            (
+                "224.0.0.0",
+                "255.255.255.255",
+                Some("223.255.255.255"),
+                None,
+            ),
+        ];
+        for (first, last, before, after) in ranges {
+            for inside in [first, last] {
+                for address in spellings(v4(inside)) {
+                    assert!(!is_global(address), "{address} is in {first}–{last}");
+                }
+            }
+            for outside in [before, after].into_iter().flatten() {
+                for address in spellings(v4(outside)) {
+                    assert!(is_global(address), "{address} is outside {first}–{last}");
+                }
+            }
+        }
+        let v6 = |text: &str| IpAddr::V6(text.parse().unwrap_or_else(|_| panic!("{text}")));
+        for (first, last) in [
+            ("fc00::", "fdff:ffff:ffff:ffff:ffff:ffff:ffff:ffff"),
+            ("fe80::", "febf:ffff:ffff:ffff:ffff:ffff:ffff:ffff"),
+            ("fec0::", "feff:ffff:ffff:ffff:ffff:ffff:ffff:ffff"),
+            ("2001:db8::", "2001:db8:ffff:ffff:ffff:ffff:ffff:ffff"),
+            ("ff00::", "ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff"),
+        ] {
+            assert!(
+                !is_global(v6(first)) && !is_global(v6(last)),
+                "{first}–{last}"
+            );
+        }
+        for public in [
+            "fbff:ffff:ffff:ffff:ffff:ffff:ffff:ffff",
+            "2001:db7:ffff:ffff:ffff:ffff:ffff:ffff",
+            "2001:db9::",
+        ] {
+            assert!(is_global(v6(public)), "{public}");
+        }
     }
 }

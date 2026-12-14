@@ -337,6 +337,7 @@ Deliberate, each with its reason; a difference not written here is a bug.
 | A team's own channel (`PUT /api/v1/teams/{id}/webhook`) | the switch held for the write; a team deleted meanwhile is a foreign key's 500 | the switch held, and the team's row locked first: "Team not found." | one refusal for a team gone, as for every other route naming one |
 | Outbound guard, an IPv6 literal with a zone (`http://[fe80::1%25eth0]/`) | `InetAddress.ofLiteral` refuses it unless the machine has an interface by that name; the text then resolves to nothing and passes every policy but `INTERNAL_REQUIRED` | the address is read whatever the zone, and refused as link-local | the refusal must not depend on the machine's interfaces (`net::parse_literal`); declared in `tests/java_parity.rs` (`STRICTER_THAN_THE_JVM`) |
 | Outbound guard, a name the C resolver reads as an address (`0x7f.0.0.1`, `0x7f000001`) | `getAllByName` resolves nothing | the system resolver answers the address it names (`127.0.0.1`), which is checked like any other | it can only add a refusal, and `git` reaches exactly that address |
+| Outbound guard, what is public (`net::is_global`) | `192.0.0.0/16`, `198.51.0.0/16` and `203.0.0.0/16` refused as not public | the reserved `/24`s alone: `192.0.0.0/24`, `192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24` | the rest of each `/16` is ordinary public space (`192.0.32.0/24` is ICANN's, APNIC allocates `203.0.0.0/16`): a webhook to a public server was refused under `Policy::PublicOnly`. Found by the range-bounds test (13/12/2026) |
 | Reserved endpoints, the database URL | `spring.datasource.url`, JDBC only | a sqlx URL (`mysql://`, `postgres://`), which this control plane also accepts, is read as its JDBC form | Java never sees that form; refusing it would stop a start Rust otherwise accepts |
 | Reserved endpoints, a port written with non-ASCII digits (`KUBERNETES_SERVICE_PORT=٤٤٣`) | read (`Character.digit`) | refused: the start stops | fail closed on a value no deployment writes |
 | Reserved endpoints, a host compared by name | `String.equalsIgnoreCase` (simple case mappings) | the same, from the full mappings where they are one character | differs only on Greek letters with a subscript iota, never in a host name |
@@ -913,6 +914,13 @@ scripts/test-databases.sh mysql --features vectispire-server/agent-docker-tests 
 scripts/test-databases.sh mysql --features vectispire-server/agent-docker-tests --test report_docker_e2e
 # all of the above at once, as rust.yml's `docker` job runs them (`scanning` or `server` for one half)
 scripts/test-docker.sh
+
+# the coverage per crate, as rust.yml's `coverage` job measures it — never a threshold before 2.0.0; the steps
+# are in docs/en/CI_RUST.md, and the instrumented build is a second target directory: check the disk first
+eval "$(cargo llvm-cov show-env --sh)" && cargo llvm-cov clean --workspace
+cargo test --workspace && scripts/test-databases.sh mysql
+cargo llvm-cov report --ignore-filename-regex '/(tests|benches|examples)/|/tests\.rs$' --json --summary-only \
+  --output-path coverage/summary.json && python3 scripts/coverage-summary.py coverage/summary.json
 
 # the server — `jdbc:mysql://…` or `jdbc:postgresql://…`, as for the Java control plane
 # (both required: the start refuses without a database or without a key that seals)

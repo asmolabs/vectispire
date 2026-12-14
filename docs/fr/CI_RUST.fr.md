@@ -1,0 +1,58 @@
+# Le pipeline de l'implémentation Rust
+
+*English version: [`docs/en/CI_RUST.md`](../en/CI_RUST.md).*
+
+L'implémentation Rust de [`vectispire-rust/`](../../vectispire-rust/) est vérifiée par son propre workflow,
+[`.github/workflows/rust.yml`](../../.github/workflows/rust.yml), à chaque push sur `rust-2` et à chaque pull
+request qui touche l'arbre Rust. Chaque `uses:` est épinglé sur un commit, chaque image sur une empreinte, et
+chaque outil cargo sur la version que nomme [`security/tools.txt`](../../vectispire-rust/security/tools.txt).
+Chaque job tourne sans `vectispire-java/` : l'arbre Rust se suffit. Les raisons de chaque job sont dans le
+commentaire qui le précède, dans le workflow.
+
+## Les jobs
+
+| Job | Ce qu'il exécute |
+|---|---|
+| `secrets` | gitleaks sur l'historique poussé, avec le `.gitleaks.toml` du dépôt |
+| `api-compat` | le `contracts/openapi.json` commité contre le dernier tag `v2.*`, qui refuse un changement cassant pour un client sauf si `contracts/accepted-breaks.txt` en donne la raison |
+| `checks` | le formatage, clippy avec chaque avertissement en erreur, la compilation de toutes les cibles, les tests sans base de données, `cargo deny` et les trois SBOM CycloneDX |
+| `vulnerabilities` | Grype sur ces SBOM, le même Grype que celui avec lequel l'agent audite les cibles |
+| `browser` | l'interface construite pour le navigateur avec dx, puis la suite navigateur (axe-core compris) |
+| `databases` | les suites de stockage et HTTP sur MySQL 9.4 et 8.4, PostgreSQL 17 et 19, et une base Java convertie d'un moteur à l'autre (`scripts/test-databases.sh`) |
+| `coverage` | la couverture des tests sans base et des suites sur MySQL 9.4, par crate — ci-dessous |
+| `kubernetes`, `docker` | les exécuteurs de l'agent contre k3s et contre un vrai démon Docker |
+| `vault`, `clamav` | la garde des clés contre un vrai Vault, l'antivirus contre un vrai clamd |
+| `image` | les deux images construites et démarrées contre une vraie MySQL |
+| `restore`, `upgrade-drill` | une sauvegarde restaurée avec ses clés ; les données de la version précédente relues par ce commit |
+| `previous-agent` | l'agent de la version précédente contre le plan de contrôle de ce commit |
+
+## Couverture
+
+Le job `coverage` instrumente une seule compilation avec
+[cargo-llvm-cov](https://github.com/taiki-e/cargo-llvm-cov) (version de `tools.txt`, sur le composant
+`llvm-tools` de la chaîne d'outils), lance `cargo test --workspace`, puis `scripts/test-databases.sh mysql`, et
+rapporte ce qu'ils ont exécuté :
+
+- le rapport HTML et le résumé JSON, dans l'artefact `rust-coverage`, gardé 30 jours ;
+- un tableau par crate (lignes, lignes couvertes, pourcentage de lignes et de fonctions) dans le résumé du
+  job, écrit par [`scripts/coverage-summary.py`](../../vectispire-rust/scripts/coverage-summary.py).
+
+Les sources de test (`tests/`, `tests.rs`) sont exclues des chiffres. **Aucun pourcentage ne fait échouer le
+job.** Un seuil fixé avant toute mesure serait une supposition. Un seuil par crate, qui ne peut que monter,
+viendra après la 2.0.0, à partir des premiers chiffres. Un test qui échoue fait toujours échouer le job.
+
+La même mesure sur une machine, depuis `vectispire-rust/` :
+
+```bash
+security/install-tools.sh cargo-llvm-cov && export PATH="$(security/install-tools.sh --bin):$PATH"
+rustup component add llvm-tools-preview
+eval "$(cargo llvm-cov show-env --sh)"
+cargo llvm-cov clean --workspace
+cargo test --workspace
+scripts/test-databases.sh mysql
+cargo llvm-cov report --ignore-filename-regex '/(tests|benches|examples)/|/tests\.rs$' --json --summary-only --output-path coverage/summary.json
+python3 scripts/coverage-summary.py coverage/summary.json
+```
+
+La compilation instrumentée occupe son propre répertoire de cibles, en plus de l'habituel. Vérifiez l'espace
+disque libre avant de la lancer.

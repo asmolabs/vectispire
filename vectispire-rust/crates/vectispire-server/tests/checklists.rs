@@ -2707,3 +2707,503 @@ async fn the_checklist_service_is_called_without_a_request() {
             .is_empty()
     );
 }
+
+/// `PUT …/versions/{ordinal}/pairs`: who may pair a draft's items, what is refused before anything is read,
+/// and a pairing that gives the added item the removed one's key — so a project's answer follows it.
+#[tokio::test]
+async fn a_draft_s_reworded_item_is_paired_with_the_one_it_replaces() {
+    let app = App::new("pairs").await;
+    app.published("release").await;
+    let before: Vec<String> = app.version("release", 1).await["items"]
+        .as_array()
+        .expect("items")
+        .iter()
+        .map(|item| item["itemKey"].as_str().expect("key").to_owned())
+        .collect();
+    let derived = app
+        .call(
+            Method::POST,
+            "/api/v1/checklist-templates/release/versions/1/derive",
+            &app.lead,
+            None,
+        )
+        .await;
+    assert_eq!(derived.status, StatusCode::CREATED, "{}", derived.body);
+    // Every line reworded: the control is read from the objective's column, so each key is new.
+    let mut reworded = App::layout();
+    reworded["columns"]["control"] = json!("B");
+    reworded["columns"]["objective"] = json!("C");
+    let confirmed = app
+        .call(
+            Method::PUT,
+            "/api/v1/checklist-templates/release/versions/2/layout?revision=1",
+            &app.lead,
+            Some(reworded),
+        )
+        .await;
+    assert_eq!(confirmed.status, StatusCode::OK, "{}", confirmed.body);
+    let added: Vec<String> = confirmed.body["items"]
+        .as_array()
+        .expect("items")
+        .iter()
+        .map(|item| item["itemKey"].as_str().expect("key").to_owned())
+        .collect();
+    assert!(
+        added.iter().all(|key| !before.contains(key)),
+        "{added:?} {before:?}"
+    );
+    let path = "/api/v1/checklist-templates/release/versions/2/pairs?revision=2";
+    let one = json!({"pairs": [{"added": added[0], "removed": before[0]}]});
+
+    // Who may: anonymous 401; a role that writes no governance 403, the auditor's included.
+    let anonymous = app
+        .send(
+            Method::PUT,
+            path,
+            None,
+            Some(("application/json", one.to_string().into_bytes())),
+        )
+        .await;
+    assert_eq!(anonymous.status, StatusCode::UNAUTHORIZED);
+    for token in [&app.user, &app.auditor] {
+        let refused = app.call(Method::PUT, path, token, Some(one.clone())).await;
+        assert_eq!(refused.status, StatusCode::FORBIDDEN, "{}", refused.body);
+    }
+
+    // Refused at the edge, then against the versions.
+    let unstated = app
+        .call(Method::PUT, path, &app.lead, Some(json!({})))
+        .await;
+    assert_eq!(
+        (unstated.status, unstated.detail()),
+        (
+            StatusCode::BAD_REQUEST,
+            "State the pairs — an empty list clears them."
+        )
+    );
+    let half = app
+        .call(
+            Method::PUT,
+            path,
+            &app.lead,
+            Some(json!({"pairs": [{"added": added[0]}]})),
+        )
+        .await;
+    assert_eq!(half.status, StatusCode::BAD_REQUEST, "{}", half.body);
+    let kept = app
+        .call(
+            Method::PUT,
+            path,
+            &app.lead,
+            Some(json!({"pairs": [{"added": before[1], "removed": before[0]}]})),
+        )
+        .await;
+    assert_eq!(kept.status, StatusCode::BAD_REQUEST, "{}", kept.body);
+    assert!(
+        kept.detail()
+            .starts_with("An item paired by hand must be one the new version adds"),
+        "{}",
+        kept.detail()
+    );
+    let twice = app
+        .call(
+            Method::PUT,
+            path,
+            &app.lead,
+            Some(json!({"pairs": [
+                {"added": added[0], "removed": before[0]},
+                {"added": added[1], "removed": before[0]}
+            ]})),
+        )
+        .await;
+    assert_eq!(twice.status, StatusCode::BAD_REQUEST, "{}", twice.body);
+    assert!(
+        twice.detail().ends_with("is paired twice."),
+        "{}",
+        twice.detail()
+    );
+    let stale = app
+        .call(
+            Method::PUT,
+            "/api/v1/checklist-templates/release/versions/2/pairs?revision=1",
+            &app.lead,
+            Some(one.clone()),
+        )
+        .await;
+    assert_eq!(stale.status, StatusCode::CONFLICT, "{}", stale.body);
+    let published = app
+        .call(
+            Method::PUT,
+            "/api/v1/checklist-templates/release/versions/1/pairs?revision=2",
+            &app.lead,
+            Some(one.clone()),
+        )
+        .await;
+    assert_eq!(
+        (published.status, published.code()),
+        (StatusCode::CONFLICT, "checklist-template-not-draft")
+    );
+    let missing = app
+        .call(
+            Method::PUT,
+            "/api/v1/checklist-templates/release/versions/9/pairs?revision=1",
+            &app.lead,
+            Some(one.clone()),
+        )
+        .await;
+    assert_eq!(missing.status, StatusCode::NOT_FOUND);
+    // A first version follows nothing: there is nothing to pair with.
+    let first = app
+        .import("first", &app.lead, &book(jvm::WORKBOOK_BASE64))
+        .await;
+    assert_eq!(first.status, StatusCode::CREATED, "{}", first.body);
+    let laid_out = app
+        .call(
+            Method::PUT,
+            "/api/v1/checklist-templates/first/versions/1/layout?revision=1",
+            &app.lead,
+            Some(App::layout()),
+        )
+        .await;
+    assert_eq!(laid_out.status, StatusCode::OK, "{}", laid_out.body);
+    let alone = app
+        .call(
+            Method::PUT,
+            "/api/v1/checklist-templates/first/versions/1/pairs?revision=2",
+            &app.lead,
+            Some(json!({"pairs": []})),
+        )
+        .await;
+    assert_eq!(alone.status, StatusCode::CONFLICT, "{}", alone.body);
+    assert!(
+        alone
+            .detail()
+            .contains("there is nothing to pair its items with"),
+        "{}",
+        alone.detail()
+    );
+    assert_eq!(app.audited("CHECKLIST_TEMPLATE_ITEMS_PAIRED").await, 0);
+
+    // Paired: the added item takes the removed one's key, the others keep theirs; the pairs are stored.
+    let paired = app.call(Method::PUT, path, &app.lead, Some(one)).await;
+    assert_eq!(paired.status, StatusCode::OK, "{}", paired.body);
+    let keys: Vec<&str> = paired.body["items"]
+        .as_array()
+        .expect("items")
+        .iter()
+        .map(|item| item["itemKey"].as_str().expect("key"))
+        .collect();
+    assert_eq!(keys[0], before[0]);
+    assert_eq!(
+        keys[1..],
+        added[1..].iter().map(String::as_str).collect::<Vec<_>>()[..]
+    );
+    assert_eq!(
+        paired.body["pairs"],
+        json!([{"added": added[0], "removed": before[0]}])
+    );
+    assert_eq!(paired.body["version"]["revision"], 3);
+    assert_eq!(app.audited("CHECKLIST_TEMPLATE_ITEMS_PAIRED").await, 1);
+    // An empty list clears them: every key is the one read again.
+    let cleared = app
+        .call(
+            Method::PUT,
+            "/api/v1/checklist-templates/release/versions/2/pairs?revision=3",
+            &app.ciso,
+            Some(json!({"pairs": []})),
+        )
+        .await;
+    assert_eq!(cleared.status, StatusCode::OK, "{}", cleared.body);
+    assert_eq!(cleared.body["pairs"], json!([]));
+    assert_eq!(cleared.body["items"][0]["itemKey"], added[0]);
+}
+
+/// `GET …/checklists/context`, `GET …/checklists/offered` and `POST …/checklists/{revision}/reopen`, behind
+/// the whole-project guard: what the page reads before a checklist exists, the versions it may open, and a
+/// signed-off revision reopened as the next one with its answers carried.
+#[tokio::test]
+async fn the_context_the_offer_and_a_reopening_behind_the_project_guard() {
+    let app = App::new("reopen").await;
+    let project = fixtures::project(&app.db, "Ledger", now())
+        .await
+        .expect("project");
+    let first = fixtures::repository(&app.db, "https://git.example/ledger.git", "ledger")
+        .await
+        .expect("repo");
+    let second = fixtures::repository(&app.db, "https://git.example/ledger-ui.git", "ledger-ui")
+        .await
+        .expect("repo");
+    for repository in [first, second] {
+        fixtures::file_in_project(&app.db, true, repository, project)
+            .await
+            .expect("filed");
+    }
+    let base = format!("/api/v1/projects/{project}/checklists");
+
+    // Before anything is published: the project named, no revision; nothing offered.
+    let context = app
+        .call(Method::GET, &format!("{base}/context"), &app.auditor, None)
+        .await;
+    assert_eq!(context.status, StatusCode::OK, "{}", context.body);
+    assert_eq!(
+        context.body,
+        json!({"projectId": project, "projectName": "Ledger", "latestRevision": null, "latestEdition": null})
+    );
+    let offered = app
+        .call(Method::GET, &format!("{base}/offered"), &app.auditor, None)
+        .await;
+    assert_eq!(
+        (offered.status, offered.body.clone()),
+        (StatusCode::OK, json!([]))
+    );
+    app.published("release").await;
+    let offered = app
+        .call(Method::GET, &format!("{base}/offered"), &app.user, None)
+        .await;
+    assert_eq!(offered.status, StatusCode::OK, "{}", offered.body);
+    let versions = offered.body.as_array().expect("versions");
+    assert_eq!(versions.len(), 1, "{}", offered.body);
+    assert_eq!(
+        (
+            versions[0]["templateSlug"].clone(),
+            versions[0]["version"].clone(),
+            versions[0]["itemCount"].clone()
+        ),
+        (json!("release"), json!(1), json!(5))
+    );
+
+    // Who may read: anonymous 401; an account granted part of the project, or a project that does not
+    // exist, 404 alike; an id that is not one, 400.
+    vectispire_storage::settings::put(&app.db, "target_visibility", "assigned")
+        .await
+        .expect("partitioned");
+    let user: i64 = fixtures::scalar(&app.db, "select id from t_user where username = 'user'")
+        .await
+        .expect("id");
+    fixtures::grant(&app.db, Some(user), None, "repository", first)
+        .await
+        .expect("grant");
+    for read in ["context", "offered"] {
+        let anonymous = app
+            .send(Method::GET, &format!("{base}/{read}"), None, None)
+            .await;
+        assert_eq!(anonymous.status, StatusCode::UNAUTHORIZED, "{read}");
+        let partial = app
+            .call(Method::GET, &format!("{base}/{read}"), &app.user, None)
+            .await;
+        assert_eq!(
+            (partial.status, partial.detail()),
+            (StatusCode::NOT_FOUND, "Project not found."),
+            "{read}"
+        );
+        let absent = app
+            .call(
+                Method::GET,
+                &format!("/api/v1/projects/999999/checklists/{read}"),
+                &app.lead,
+                None,
+            )
+            .await;
+        assert_eq!(absent.status, StatusCode::NOT_FOUND, "{read}");
+        let invalid = app
+            .call(
+                Method::GET,
+                &format!("/api/v1/projects/ledger/checklists/{read}"),
+                &app.lead,
+                None,
+            )
+            .await;
+        assert_eq!(
+            (invalid.status, invalid.detail()),
+            (StatusCode::BAD_REQUEST, "Invalid project id: \"ledger\"."),
+            "{read}"
+        );
+    }
+    fixtures::grant(&app.db, Some(user), None, "repository", second)
+        .await
+        .expect("grant");
+
+    // A revision signed off: opened, every line answered yes, submitted, signed by an independent CISO.
+    let opened = app
+        .call(
+            Method::POST,
+            &base,
+            &app.user,
+            Some(json!({"template": "release", "version": 1})),
+        )
+        .await;
+    assert_eq!(opened.status, StatusCode::CREATED, "{}", opened.body);
+    let mut edition = 1;
+    for line in opened.body["lines"].as_array().expect("lines") {
+        let item = line["itemId"].as_i64().expect("id");
+        let answered = app
+            .call(
+                Method::POST,
+                &format!("{base}/1/items/{item}/answers"),
+                &app.user,
+                Some(json!({"value": "yes", "edition": edition})),
+            )
+            .await;
+        assert_eq!(answered.status, StatusCode::CREATED, "{}", answered.body);
+        edition += 1;
+    }
+    let reopen = format!("{base}/1/reopen");
+    // A draft is not reopened.
+    let draft = app
+        .call(
+            Method::POST,
+            &reopen,
+            &app.user,
+            Some(json!({"edition": edition})),
+        )
+        .await;
+    assert_eq!(
+        (draft.status, draft.code()),
+        (StatusCode::CONFLICT, "checklist-not-signed-off"),
+        "{}",
+        draft.body
+    );
+    let submitted = app
+        .call(
+            Method::POST,
+            &format!("{base}/1/submission"),
+            &app.user,
+            Some(json!({"edition": edition})),
+        )
+        .await;
+    assert_eq!(submitted.status, StatusCode::OK, "{}", submitted.body);
+    edition += 1;
+    let signed = app
+        .call(
+            Method::POST,
+            &format!("{base}/1/sign-off"),
+            &app.ciso,
+            Some(json!({"edition": edition})),
+        )
+        .await;
+    assert_eq!(signed.status, StatusCode::OK, "{}", signed.body);
+    let context = app
+        .call(Method::GET, &format!("{base}/context"), &app.user, None)
+        .await;
+    assert_eq!(context.body["latestRevision"], 1);
+    let edition = context.body["latestEdition"].as_i64().expect("edition");
+
+    // Who may reopen: anonymous 401, the auditor 403, an account outside the project 404.
+    let anonymous = app
+        .send(
+            Method::POST,
+            &reopen,
+            None,
+            Some((
+                "application/json",
+                json!({"edition": edition}).to_string().into_bytes(),
+            )),
+        )
+        .await;
+    assert_eq!(anonymous.status, StatusCode::UNAUTHORIZED);
+    let auditor = app
+        .call(
+            Method::POST,
+            &reopen,
+            &app.auditor,
+            Some(json!({"edition": edition})),
+        )
+        .await;
+    assert_eq!(auditor.status, StatusCode::FORBIDDEN);
+    app_sql(
+        &app,
+        &format!("delete from t_user_target where user_id = {user} and target_id = {second}"),
+    )
+    .await;
+    let outside = app
+        .call(
+            Method::POST,
+            &reopen,
+            &app.user,
+            Some(json!({"edition": edition})),
+        )
+        .await;
+    assert_eq!(
+        (outside.status, outside.detail()),
+        (StatusCode::NOT_FOUND, "Project not found.")
+    );
+
+    // Refused: no edition, an edition not the one read, a revision that is not a number or does not exist.
+    let unread = app
+        .call(Method::POST, &reopen, &app.lead, Some(json!({})))
+        .await;
+    assert_eq!(unread.status, StatusCode::BAD_REQUEST, "{}", unread.body);
+    let stale = app
+        .call(
+            Method::POST,
+            &reopen,
+            &app.lead,
+            Some(json!({"edition": edition - 1})),
+        )
+        .await;
+    assert_eq!(
+        (stale.status, stale.code()),
+        (StatusCode::CONFLICT, "checklist-changed"),
+        "{}",
+        stale.body
+    );
+    let word = app
+        .call(
+            Method::POST,
+            &format!("{base}/first/reopen"),
+            &app.lead,
+            Some(json!({"edition": edition})),
+        )
+        .await;
+    assert_eq!(word.status, StatusCode::BAD_REQUEST, "{}", word.body);
+    let absent = app
+        .call(
+            Method::POST,
+            &format!("{base}/9/reopen"),
+            &app.lead,
+            Some(json!({"edition": edition})),
+        )
+        .await;
+    assert_eq!(absent.status, StatusCode::NOT_FOUND, "{}", absent.body);
+    assert_eq!(app.audited("CHECKLIST_REOPENED").await, 0);
+
+    // Reopened: revision 2 on the same version, every answer carried; the signed one untouched.
+    let reopened = app
+        .call(
+            Method::POST,
+            &reopen,
+            &app.lead,
+            Some(json!({"edition": edition})),
+        )
+        .await;
+    assert_eq!(reopened.status, StatusCode::CREATED, "{}", reopened.body);
+    assert_eq!(reopened.body["checklist"]["revision"], 2);
+    assert_eq!(reopened.body["checklist"]["status"], "draft");
+    assert_eq!(reopened.body["checklist"]["supersedesRevision"], 1);
+    let lines = reopened.body["lines"].as_array().expect("lines");
+    assert_eq!(lines.len(), 5);
+    assert!(
+        lines.iter().all(|line| line["answer"]["value"] == "yes"),
+        "{}",
+        reopened.body
+    );
+    let signed_still = app
+        .call(Method::GET, &format!("{base}/1"), &app.auditor, None)
+        .await;
+    assert_eq!(signed_still.body["checklist"]["status"], "signed_off");
+    assert_eq!(app.audited("CHECKLIST_REOPENED").await, 1);
+    // Reopened once: revision 1 has been followed, revision 2 is a draft.
+    let again = app
+        .call(
+            Method::POST,
+            &reopen,
+            &app.lead,
+            Some(json!({"edition": edition + 1})),
+        )
+        .await;
+    assert_eq!(again.status, StatusCode::CONFLICT, "{}", again.body);
+    let context = app
+        .call(Method::GET, &format!("{base}/context"), &app.auditor, None)
+        .await;
+    assert_eq!(context.body["latestRevision"], 2);
+}

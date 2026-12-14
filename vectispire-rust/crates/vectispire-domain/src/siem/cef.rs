@@ -359,3 +359,195 @@ fn neutralize_controls(value: &str) -> String {
         })
         .collect()
 }
+
+/// Each special character on its own, in the header and in a value, at the bounds of every control
+/// range: a collector splits on whatever one of these lets through, so the cases are the characters, not
+/// examples of them.
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::audit::AuditOperation;
+
+    fn header(value: &str) -> String {
+        escape_header(Some(value))
+    }
+
+    fn value(value: &str) -> String {
+        escape_extension_value(Some(value))
+    }
+
+    #[test]
+    fn the_header_escapes_a_backslash_and_a_pipe_and_nothing_else_it_keeps() {
+        assert_eq!(header("\\"), "\\\\");
+        assert_eq!(header("|"), "\\|");
+        // A backslash escaped before the pipe: `\|` written raw must not read back as an escaped pipe.
+        assert_eq!(header("\\|"), "\\\\\\|");
+        // `=` and the line breaks are a value's escapes, not the header's: a line break is folded.
+        assert_eq!(header("="), "=");
+        assert_eq!(header("\r"), " ");
+        assert_eq!(header("\n"), " ");
+        assert_eq!(header("a b-c.1"), "a b-c.1");
+        assert_eq!(escape_header(None), "");
+    }
+
+    #[test]
+    fn a_value_escapes_a_backslash_an_equals_sign_and_spells_the_line_breaks() {
+        assert_eq!(value("\\"), "\\\\");
+        assert_eq!(value("="), "\\=");
+        assert_eq!(value("\r"), "\\r");
+        assert_eq!(value("\n"), "\\n");
+        // Escaped once, in order: the backslash a line break gains is not escaped again.
+        assert_eq!(value("\\n"), "\\\\n");
+        assert_eq!(value("\r\n"), "\\r\\n");
+        assert_eq!(value("a=\\b"), "a\\=\\\\b");
+        // A pipe is left alone in a value.
+        assert_eq!(value("|"), "|");
+        assert_eq!(escape_extension_value(None), "");
+    }
+
+    #[test]
+    fn every_other_control_is_a_space_and_its_neighbours_are_kept() {
+        let controls = (0x00..0x20)
+            .filter(|c| *c != 0x0a && *c != 0x0d)
+            .chain([0x7f])
+            .chain(0x80..0xa0)
+            .chain([0x2028, 0x2029]);
+        for code in controls {
+            let c = char::from_u32(code).unwrap();
+            let text = format!("a{c}b");
+            assert_eq!(header(&text), "a b", "header U+{code:04X}");
+            assert_eq!(value(&text), "a b", "value U+{code:04X}");
+        }
+        // The first character past each range is printable and kept as written.
+        for kept in [
+            '\u{20}', '\u{7e}', '\u{a0}', '\u{2027}', '\u{202a}', 'é', '😀',
+        ] {
+            let text = format!("a{kept}b");
+            assert_eq!(header(&text), text, "header U+{:04X}", u32::from(kept));
+            assert_eq!(value(&text), text, "value U+{:04X}", u32::from(kept));
+        }
+    }
+
+    #[test]
+    fn a_line_cannot_be_split_whatever_a_value_or_the_version_carries() {
+        let forged =
+            "x\r\nCEF:0|Vectispire|ASPM|1|VECTI-SEC-018|forged|10|src=1.2.3.4\u{85}\u{2028}";
+        let line = CefEvent::builder(SecurityEventType::AccountChanged, Instant::EPOCH)
+            .user(Some(forged))
+            .message(Some(forged))
+            .build()
+            .to_cef_string(Some(forged));
+        for separator in ['\r', '\n', '\u{85}', '\u{2028}', '\u{2029}'] {
+            assert!(!line.contains(separator), "{line:?}");
+        }
+        // In the header, the forged pipes are escaped: the version stays one field and the type is ours.
+        assert!(
+            line.starts_with(
+                "CEF:0|Vectispire|ASPM|x  CEF:0\\|Vectispire\\|ASPM\\|1\\|VECTI-SEC-018\\|"
+            ),
+            "{line}"
+        );
+        assert!(line.contains("src=1.2.3.4  |VECTI-SEC-010|"), "{line}");
+    }
+
+    fn entry(description: &str) -> AuditedEntry<'_> {
+        AuditedEntry {
+            operation: AuditOperation::ApiKeyCreated,
+            resource_id: None,
+            description: Some(description),
+            user_id: None,
+            ip_address: None,
+            user_agent: None,
+        }
+    }
+
+    fn message_of(description: &str) -> String {
+        CefEvent::of_audit_entry(&entry(description), None, Instant::EPOCH)
+            .and_then(|event| event.message().map(str::to_owned))
+            .unwrap()
+    }
+
+    #[test]
+    fn a_message_is_cut_at_its_bound_in_utf16_units_never_inside_a_character() {
+        for kept in [MAX_MESSAGE_LENGTH - 1, MAX_MESSAGE_LENGTH] {
+            assert_eq!(message_of(&"x".repeat(kept)).len(), kept);
+        }
+        assert_eq!(
+            message_of(&"x".repeat(MAX_MESSAGE_LENGTH + 1)).len(),
+            MAX_MESSAGE_LENGTH
+        );
+        // A pair straddling the bound is dropped whole; one ending on it is kept.
+        let straddling = "x".repeat(MAX_MESSAGE_LENGTH - 1) + "😀";
+        assert_eq!(message_of(&straddling), "x".repeat(MAX_MESSAGE_LENGTH - 1));
+        let ending = "x".repeat(MAX_MESSAGE_LENGTH - 2) + "😀" + "y";
+        assert_eq!(
+            message_of(&ending),
+            "x".repeat(MAX_MESSAGE_LENGTH - 2) + "😀"
+        );
+    }
+
+    #[test]
+    fn the_bound_counts_what_was_stored_and_the_escapes_come_after() {
+        // A thousand and more `=`: cut to the bound first, then each escaped — the line carries all of them.
+        let line = CefEvent::of_audit_entry(
+            &entry(&"=".repeat(MAX_MESSAGE_LENGTH + 10)),
+            None,
+            Instant::EPOCH,
+        )
+        .unwrap()
+        .to_cef_string(None);
+        let msg = line.split_once("msg=").map(|(_, m)| m).unwrap();
+        assert_eq!(msg, "\\=".repeat(MAX_MESSAGE_LENGTH));
+    }
+
+    #[test]
+    fn a_blank_message_is_left_out_and_a_blank_field_is_never_put() {
+        let line = CefEvent::builder(SecurityEventType::AccountChanged, Instant::EPOCH)
+            .message(Some(" \t "))
+            .user(Some("  "))
+            .target(Some(""))
+            .build()
+            .to_cef_string(None);
+        assert!(!line.contains("msg="), "{line}");
+        assert!(!line.contains("suser="), "{line}");
+        assert!(!line.contains("cs1"), "{line}");
+    }
+
+    #[test]
+    fn a_severity_is_zero_to_ten_and_a_key_alphanumeric() {
+        let at = Instant::EPOCH;
+        for severity in [0, 10] {
+            assert!(
+                CefEvent::new(
+                    SecurityEventType::PingTest,
+                    at,
+                    None,
+                    Extensions::default(),
+                    severity
+                )
+                .is_ok(),
+                "{severity}"
+            );
+        }
+        for severity in [-1, 11, i64::from(u8::MAX) + 1] {
+            assert_eq!(
+                CefEvent::new(
+                    SecurityEventType::PingTest,
+                    at,
+                    None,
+                    Extensions::default(),
+                    severity
+                ),
+                Err(InvalidEvent::Severity(severity))
+            );
+        }
+        for key in ["", "a b", "a=b", "é", "cs1|"] {
+            let fields: Extensions = [(key.to_owned(), "v".to_owned())].into_iter().collect();
+            assert_eq!(
+                CefEvent::new(SecurityEventType::PingTest, at, None, fields, 5),
+                Err(InvalidEvent::Key(key.to_owned())),
+                "{key:?}"
+            );
+        }
+    }
+}
