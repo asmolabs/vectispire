@@ -342,6 +342,17 @@ exacts de PwC**, qui disent par où commencer.
       sur `users::change_own_password`, dont les trois essais tombaient dans la même rafale d'évictions, à 6 ms
       d'écart. `rerun_on_eviction` fait maintenant six essais, espacés de 25 à 400 ms avec un aléa ; douze
       passages de la suite `http` sur MySQL 9.4 sans échec, contre un sur trois ou quatre avant.
+- [x] L'échec intermittent de `the_audit_chain_holds_under_concurrent_writers` (14/12/2026) : **pas le chaînage**
+      — 300 écritures par 4 écrivains sur 16 connexions gardent une seule chaîne sur PostgreSQL 17 et MySQL 9.4 —
+      mais le plafond du serveur de test partagé : `max_connections` à 100 sur PostgreSQL, dépassé par plusieurs
+      campagnes à la fois ; le refus (`too many clients`, 53300) est réessayé en silence par sqlx jusqu'au délai
+      d'acquisition, puis rapporté `Busy::PoolExhausted`. Reproduit sur un serveur à soi (96 connexions tenues :
+      échec en 10 s ; à `max_connections=500`, vert). `scripts/test-databases.sh` porte le plafond à 500 (PostgreSQL
+      et MySQL), persisté sur un serveur déjà démarré et dit tant qu'il n'a pas redémarré ; 30 passages verts sur
+      `postgres17` et `mysql`.
+- [x] Un réglage `VECTISPIRE_FORGES_DISCOVERY_TRACKED_BRANCHES` défini et vide ne suit **aucune** branche (pas la
+      liste par défaut), comme Java : écrit dans `ARCHITECTURE.md` (« Differences with Java ») et le guide fr/en ;
+      le refus d'un nom dit « none » au lieu d'une liste vide.
 - [ ] **Une première exécution de la CI** : `rust.yml` n'a jamais tourné (rien n'est poussé) ; ses jobs requis
       à réinscrire dans la règle de la branche.
 

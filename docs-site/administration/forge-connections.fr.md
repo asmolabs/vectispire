@@ -300,7 +300,7 @@ nomme que si le jeton peut le lire). Un dépôt dans l'espace personnel d'un uti
 
 **Branches suivies.** Outre la branche par défaut, une découverte demande à la forge si chaque dépôt porte les
 branches que l'installation suit — `main`, `master` et `develop`, sauf si `VECTISPIRE_FORGES_DISCOVERY_TRACKED_BRANCHES`
-en nomme d'autres (séparées par des virgules, dix au plus ; vide n'en suit aucune) — une requête par dépôt et par
+en nomme d'autres (séparées par des virgules, dix au plus) — une requête par dépôt et par
 branche (GitLab `GET /projects/:id/repository/branches/:branch`, GitHub `GET /repos/:owner/:repo/branches/:branch`).
 Un 200 vaut *présente*, un 404 *absente* ; toute autre réponse laisse la branche **inconnue**, jamais absente. Un
 dépôt n'est redemandé que s'il est nouveau, si sa dernière activité ou sa branche par défaut a bougé, ou si la
@@ -309,6 +309,13 @@ découverte ou une forge qui ne répond plus termine **la lecture des branches, 
 termine `completed`, son détail dit combien de dépôts n'ont pas été lus, et la découverte suivante les demande.
 Le tableau montre les branches présentes, celle par défaut étoilée (`main ★, develop`), et `+ inconnu` quand
 l'une n'a pas eu de réponse.
+
+**Un réglage vide ne suit aucune branche.** `VECTISPIRE_FORGES_DISCOVERY_TRACKED_BRANCHES` défini à une valeur vide
+(ou faite d'espaces) n'est pas la liste par défaut — seule une variable absente l'est : la découverte ne demande à
+la forge **aucune** branche, seule la branche par défaut qu'elle nomme est connue, et le filtre `branches` comme les
+`branches` d'un import refusent tout nom autre que `default`. C'est la façon de couper la lecture des branches et
+d'importer chaque dépôt sur sa seule branche par défaut. La 1.x se comportait de même avec un
+`vectispire.forges.discovery.tracked-branches` vide.
 
 **Ses états.**
 
