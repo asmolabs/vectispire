@@ -62,6 +62,15 @@ class Verdict(unittest.TestCase):
         before = {"r": [{"id": 1, "v": "a"}, {"id": 2, "v": "b"}]}
         self.assertEqual(run(before, {"r": [{"id": 2, "v": "b"}, {"id": 1, "v": "a"}]}).problems, [])
 
+    def test_an_entry_without_an_id_is_matched_by_its_issue(self):
+        # The exceptions register: one entry per issue, no `id`. A member added is allowed, a value changed is not.
+        before = {"exceptions": {"entries": [{"issueId": 3, "decision": "not_affected", "actor": "operator"}]}}
+        after = copy(before)
+        after["exceptions"]["entries"][0]["approval"] = "legacy"
+        self.assertEqual(run(before, after).problems, [])
+        after["exceptions"]["entries"][0]["actor"] = "somebody"
+        self.assertEqual(run(before, after).problems, ["exceptions.entries[3].actor: 'operator' became 'somebody'"])
+
     def test_a_volatile_member_is_not_compared(self):
         before = {"k": [{"id": "x", "isExpired": False}]}
         self.assertEqual(run(before, {"k": [{"id": "x", "isExpired": True}]}).problems, [])

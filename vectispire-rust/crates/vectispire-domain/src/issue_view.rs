@@ -73,7 +73,7 @@ pub struct IssueView {
     /// decided, and once a later decision, an expiry or the rule's revocation replaced it.
     #[serde(default)]
     pub triage_rule_id: Option<i64>,
-    /// Who asked for the exception the issue waits on or carries, and when (lot I §4, V10). `null` on a
+    /// Who asked for the exception the issue waits on or carries, and when (lot I §4, V12). `null` on a
     /// decision that asked nothing, and on an exception granted before 2.1.
     #[serde(default)]
     pub triage_requested_by: Option<String>,

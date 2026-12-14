@@ -265,7 +265,7 @@ pub async fn java_installation(url: &str, name: &str) -> Installation {
     // The route answers with the issue as Rust reads it, which names a column of Rust's own (V3,
     // `suppressed_in_source`): lent to the Java database for the call, and taken back before anything
     // converts it — the Java schema stays Java's, the write and its audit entry are the route's.
-    // V10's acceptance columns are lent the same way: the route writes them with every decision.
+    // V12's acceptance columns are lent the same way: the route writes them with every decision.
     // Rust's `${ts}`: a timestamp read in UTC, which PostgreSQL spells with its time zone — lent as anything
     // else, the route's write is refused by the driver and the call answers 500.
     let ts = match db.engine() {

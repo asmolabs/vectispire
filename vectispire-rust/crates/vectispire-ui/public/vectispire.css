@@ -3340,7 +3340,12 @@ svg .fade,
   animation: pulse 1.8s ease-out infinite;
 }
 
-/* "Reduce motion" stops everything, and loses nothing: every animation ends where the static page would be. */
+/* "Reduce motion" stops everything, and loses nothing: every animation ends where the static page would be.
+   **Transitions are removed, not shortened.** `transition-property` is `all` on every element until a rule narrows
+   it, so a duration of 0.01ms on `*` gave every element a transition of every property — the inherited text colour
+   included. On a theme change the text that only inherits its colour (a table's row headers, a list's items) kept
+   the old theme's until the next frame, and axe, reading the dashboard right after the switch to dark on a busy
+   runner, measured light text on the dark card: 1.01:1. A duration of zero starts no transition at all. */
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -3348,7 +3353,7 @@ svg .fade,
     animation-duration: 0.01ms !important;
     animation-delay: 0s !important;
     animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+    transition: none !important;
     scroll-behavior: auto !important;
   }
 

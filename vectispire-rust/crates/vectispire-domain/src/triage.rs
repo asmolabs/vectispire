@@ -294,7 +294,7 @@ pub struct Queued {
 
 wire_enum! {
     /// How the exception an issue or a standing rule carries was approved — `t_issue.triage_approval`,
-    /// `t_triage_rule.approval` (V10). Absent while nothing is approved.
+    /// `t_triage_rule.approval` (V12). Absent while nothing is approved.
     pub enum Approval {
         /// A second person approved what somebody else asked for, under the rules of 2.1 and later: the
         /// author and the approver are both recorded, and differ.

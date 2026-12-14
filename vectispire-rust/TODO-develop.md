@@ -310,7 +310,7 @@ exacts de PwC**, qui disent par où commencer.
       permanentes du lot G entrent dans ce cadre. Fait le 14/12/2026 : `not_affected` / `will_not_fix` toujours
       demandés (quel que soit le rôle et le réglage, qui ne gouverne plus que `fixed`), approuvés par un autre
       compte d'un rôle qui approuve le triage ; demandeur, approbateur, leurs dates et `four_eyes` / `legacy` sur
-      l'issue (V10) ; même règle pour les règles permanentes, les prolongations et l'import VEX ; l'attente ne
+      l'issue (V12) ; même règle pour les règles permanentes, les prolongations et l'import VEX ; l'attente ne
       masque rien ; l'expiration (tâche de maintenance, testée en composition) auditée `ISSUE_TRIAGE_EXPIRED` ;
       les acceptations d'avant 2.1 marquées `legacy`, jamais quatre yeux ; écran « Approbations en attente ».
 - [x] Les exports complets du lot H avec tout l'historique de triage : l'échantillon que l'auditeur testera

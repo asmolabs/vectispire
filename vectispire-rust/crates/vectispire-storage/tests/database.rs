@@ -2609,9 +2609,9 @@ async fn the_integration_keys_are_paged_in_sql_without_exactly_the_agents_keys()
 }
 
 #[tokio::test]
-async fn v10_marks_every_standing_acceptance_legacy_and_names_who_asked_for_a_waiting_one() {
-    let db = fresh("acceptance_v10").await;
-    migrate::migrate_until(&db, 9).await.expect("up to V9");
+async fn v12_marks_every_standing_acceptance_legacy_and_names_who_asked_for_a_waiting_one() {
+    let db = fresh("acceptance_v12").await;
+    migrate::migrate_until(&db, 11).await.expect("up to V11");
     let repository = fixtures::repository(&db, "https://example.test/acc.git", "acc")
         .await
         .expect("repository");
@@ -2666,8 +2666,8 @@ async fn v10_marks_every_standing_acceptance_legacy_and_names_who_asked_for_a_wa
         .expect("rule");
     }
     assert_eq!(
-        migrate::migrate_until(&db, 10).await.expect("V10").applied,
-        vec![10]
+        migrate::migrate_until(&db, 12).await.expect("V12").applied,
+        vec![12]
     );
     // Every accepted risk kept, marked legacy — never four-eyes, and no approver invented; nothing else touched.
     assert_eq!(
@@ -2707,5 +2707,58 @@ async fn v10_marks_every_standing_acceptance_legacy_and_names_who_asked_for_a_wa
         .await
         .expect("rules"),
         ["active legacy bob", "pending_approval - -", "retired legacy bob"]
+    );
+}
+
+/// The four-eyes acceptance was merged as V10 below rust-2's V11 (4d28f47f8), and is V12 since: a database the
+/// merge migrated — V10 then V11 in its history — starts, its row moved to V12 and nothing run twice.
+#[tokio::test]
+async fn a_database_migrated_by_the_merge_keeps_the_four_eyes_acceptance_under_v12() {
+    let db = fresh("renumbered_v10").await;
+    migrate::migrate(&db).await.expect("migrated");
+    let rank_11 = fixtures::scalar(
+        &db,
+        // `count`, not the column: an `int` PostgreSQL will not read as the fixture's `bigint`.
+        "select count(*) from vectispire_schema_history where installed_rank <= (select installed_rank from vectispire_schema_history where version = 11)",
+    )
+    .await
+    .expect("V11");
+    // As the merge recorded it: the acceptance under V10, before the anchors' V11.
+    fixtures::execute(
+        &db,
+        "update vectispire_schema_history set version = 10, script = 'V10__four_eyes_acceptance.sql', \
+         installed_rank = installed_rank + 100 where version = 12",
+    )
+    .await
+    .expect("as merged");
+    fixtures::execute(
+        &db,
+        &format!(
+            "update vectispire_schema_history set installed_rank = {rank_11} + 1 where version = 11"
+        ),
+    )
+    .await
+    .expect("V11 after it");
+    fixtures::execute(
+        &db,
+        &format!(
+            "update vectispire_schema_history set installed_rank = {rank_11} where version = 10"
+        ),
+    )
+    .await
+    .expect("V10 before it");
+    assert_eq!(
+        migrate::migrate(&db).await.expect("starts").applied,
+        Vec::<u32>::new(),
+        "nothing run again"
+    );
+    assert_eq!(
+        fixtures::texts(
+            &db,
+            "select concat(version, ' ', script) from vectispire_schema_history where version >= 10 order by installed_rank"
+        )
+        .await
+        .expect("history"),
+        ["12 V12__four_eyes_acceptance.sql", "11 V11__audit_anchors.sql"]
     );
 }

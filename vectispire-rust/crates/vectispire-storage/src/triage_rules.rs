@@ -242,7 +242,7 @@ pub async fn insert(db: &Database, proposed: &Proposed<'_>) -> Result<Rule> {
     } = *proposed;
     // Always waiting for a second person (lot I §4): a rule is an exception standing for every issue it will
     // settle, and its proposer never approves it — an approver's own proposal and four-eyes switched off
-    // included. 2.0 made such a proposal active at once; V10 marks those rules `legacy`.
+    // included. 2.0 made such a proposal active at once; V12 marks those rules `legacy`.
     let state = TriageRuleState::PendingApproval;
     let (repository_id, project_id) = match scope {
         RuleScope::Repository(id) => (Some(id), None),
