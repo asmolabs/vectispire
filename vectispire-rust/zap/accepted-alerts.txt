@@ -1,0 +1,13 @@
+# Medium and high ZAP alerts accepted on the running Vectispire 2, read by vectispire-rust/zap/gate.py
+# (vectispire-rust/scripts/zap-scan.sh).
+#
+# One line per acceptance, four fields separated by " | " — Java's format (ci/zap/accepted-alerts.txt):
+#
+#   <ZAP plugin id> | <path regex, matched against the whole path> | <ZAP's alert name> | <why it is accepted>
+#
+# An acceptance names the paths its reason covers, never more: the same alert on any other path is new and fails
+# the run. A line that matched nothing in a run is reported as a warning — if the alert was fixed, the line comes
+# out. Low and informational alerts are printed and not gated.
+
+
+40018 | /api/v1/solutions(/[0-9]+)? | SQL Injection | A false positive of the boolean comparison, reproduced by hand on 14/12/2026: a solution's name is unique case aside, so the first request carrying a name answers 201 and every later one 409 ("ZAP AND 1=1" 201, "ZAP AND 1=2" 201, the same two again 409, and a plain name behaves the same) — ZAP compares answers to values it sends more than once and reads the 409 as "data restricted by 1=2". No SQL is built from the name: it is bound in every statement that reads or writes it (vectispire-storage solutions.rs, `create_solution`, `update_solution`: `upper(name) = upper(?)`). Raised with Medium confidence on POST and PATCH, never on a read.

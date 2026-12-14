@@ -1,0 +1,68 @@
+# **OWASP ZAP against Vectispire 2**, the dynamic scan (vectispire-rust/scripts/zap-scan.sh): this commit's image on
+# a fresh MySQL, on a network with no way out, accounts of seven roles signed in; ZAP's passive rules over the
+# interface and every operation of the contract, its active rules — injection, XSS, path traversal, file inclusion,
+# template and command injection, XXE, 403 bypass — over the API with the operator's session; one account's session
+# against another's targets. Fails on a medium or high alert not accepted in vectispire-rust/zap/accepted-alerts.txt
+# with its reason, on a run that saw too little, on an active scan that ran out of budget, on a session that did not
+# survive and on a target readable — or distinguishable from an absent one — by an account it is not granted to.
+# The reports are the job's artifact, kept 30 days.
+#
+# **It is not the penetration test.** An automated scan finds what its rules look for; the independent test by
+# people is a separate item and is not done (docs/en/CI_RUST.md, "DAST").
+#
+# **Its own workflow**, as precision.yml: it needs a schedule, and a schedule in rust.yml would run every job of it.
+# **The schedule and the manual trigger work from the default branch only** (GitHub's rule): until this file is on
+# `main`, the nightly does not happen and the "Run workflow" button is not offered; the push trigger below is the one
+# that runs. It fires on a push to `rust-2` that changed what the scan itself is made of or the surface it attacks —
+# the contract, the headers, the image —, not on every route change: the scan takes about twenty minutes and the
+# image's release build longer.
+#
+# Every `uses:` is pinned to a commit SHA and every image to a digest, as in rust.yml.
+name: zap-rust
+
+on:
+  schedule:
+    - cron: '43 1 * * *'
+  workflow_dispatch:
+  push:
+    branches: [rust-2]
+    paths:
+      - 'vectispire-rust/zap/**'
+      - 'vectispire-rust/scripts/zap-scan.sh'
+      - 'vectispire-rust/contracts/openapi.json'
+      - 'vectispire-rust/crates/vectispire-server/src/headers.rs'
+      - 'vectispire-rust/Dockerfile'
+      - '.github/workflows/zap-rust.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: zap-rust-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  zap:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: the gate's own tests
+        working-directory: vectispire-rust/zap
+        run: python3 -m unittest -v test_gate
+      - name: this commit's control plane image
+        run: docker build --build-arg GITHUB_SHA -f vectispire-rust/Dockerfile -t vectispire-rust:zap .
+      - name: ZAP, passive and active, signed in; the cross-account check
+        env:
+          REPORT_DIR: ${{ runner.temp }}/zap-report
+        run: ./vectispire-rust/scripts/zap-scan.sh vectispire-rust:zap
+      - name: the reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: zap-rust-report
+          path: ${{ runner.temp }}/zap-report/
+          retention-days: 30
+          if-no-files-found: warn

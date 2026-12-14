@@ -213,7 +213,8 @@ That these bytes were built and signed by Vectispire's release workflow at that 
 provenance names, and that the SBOM describes those bytes. Not that the code is free of defects — the
 [ASVS level 2 register](../reference/asvs-register.md) is the assessment of that, the
 [control description](control-description.md) its limits; an independent penetration test of 2.0.0 has not
-been performed yet. The release builds for x86-64 only.
+been performed yet. An automated dynamic scan (OWASP ZAP, signed in, nightly) runs against the control
+plane; it is not a penetration test, and is not presented as one. The release builds for x86-64 only.
 
 ## Limits
 

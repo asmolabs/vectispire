@@ -687,6 +687,29 @@ report are the ones the scans' own evidence recorded.
   scanning crate, the rules or the truth, by hand); `release-rust.yml`'s `precision` job, whose report is signed and
   attached to the release. The first report and its commentary: `docs-site/guide/measured-precision.md`.
 
+## Dynamic scan, OWASP ZAP (14/12/2026)
+
+**The running control plane, attacked as a stranger with a session would** (`scripts/zap-scan.sh`,
+`.github/workflows/zap-rust.yml`, `zap/`): Java's nightly `zap` baseline carried, plus the active half and a
+cross-account check. This commit's image on a fresh MySQL 9.4, on an `--internal` Docker network; seven roles
+provisioned through the API as people sign in (password changed, second factor where the role needs one); ZAP driven
+through its API — passive over the whole contract and the interface spidered by a headless browser, then active over
+`/api/v1` with a policy of its own (`zap/scan.py`'s `RULES`: the injection families, traversal, inclusion, XXE, SSTI,
+redirect), injecting into the query, the body and the path. `zap/gate.py` refuses a medium or high alert that
+`zap/accepted-alerts.txt` does not list with its reason for that path, a run under its floors (a refused session reads
+as a clean report), an active scan that ran out of budget; `scripts/zap-scan.sh` refuses a session that did not
+survive and an account that reads — or tells from an absent one — a target granted to another.
+
+- **Taken out of the contract before ZAP imports it**: the operations that end the scan's session (`zap/scan.py`'s
+  `NEVER_SENT`). ZAP's OpenAPI import sends without asking its own exclusions — the first run sent
+  `DELETE /auth/session` and everything after it was answered 401, then 429; the gate's floor of 2xx answers said so.
+- **The session is not sent where another credential is read** (agent protocol, SCIM, metrics): a session there is
+  a refused credential, and `bearer_ceiling` locks the client out — correctly.
+- **Differs from an installation in one setting**: `VECTISPIRE_SECURITY_LOGIN_ATTEMPTS_PER_WINDOW`, raised so the
+  injections into `/auth/login` reach the code behind the throttle. Four-eyes is off only while the accounts are made.
+- **Not a penetration test**, and never presented as one: the independent test by people stays open
+  (`docs-site/guide/control-description.md`).
+
 ## Metrics (12/12/2026)
 
 `GET /actuator/prometheus` (`server::metrics`) serves Prometheus' text format: the requests by route template, method
