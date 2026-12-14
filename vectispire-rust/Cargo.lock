@@ -4619,6 +4619,7 @@ version = "2.0.0"
 dependencies = [
  "axum",
  "base64 0.22.1",
+ "crc32fast",
  "hex",
  "http",
  "http-body",

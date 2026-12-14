@@ -14,6 +14,7 @@ use super::config_files;
 use super::container::{Containers, StepFailure};
 use super::dependencies;
 use super::evidence::{self, Recorder};
+use super::excerpts;
 use super::iac;
 use super::images::ScannerImages;
 use super::manifest;
@@ -179,6 +180,7 @@ struct Collected {
     api_contracts: Option<Vec<vectispire_domain::scan_artifacts::ApiContract>>,
     plugins: Vec<PluginStep>,
     failures: Vec<Failure>,
+    asvs_excerpts: Option<vectispire_domain::asvs_excerpts::AsvsExcerpts>,
 }
 
 impl Collected {
@@ -203,6 +205,7 @@ impl Collected {
 
     fn build(self, elapsed: Duration) -> ScanArtifacts {
         ScanArtifacts {
+            asvs_excerpts: None,
             sbom: self.sbom,
             project: self.project,
             languages: self.languages,
@@ -346,6 +349,21 @@ impl<C: Containers> ContainerExecutor<C> {
         if let Some(discovery) = artifacts.record("api discovery", discovered) {
             artifacts.api_endpoints = Some(discovery.endpoints);
             artifacts.api_contracts = Some(discovery.contracts);
+        }
+
+        // Decision 0051 §4: the excerpts a model may be shown, read from the tree as it was cloned — before any
+        // scanner writes into the workspace. Off unless the project asked for them.
+        if task.asvs_excerpts {
+            let root = scan_root.clone();
+            let read = blocking(move || excerpts::read(&root))
+                .await
+                .unwrap_or_else(|| {
+                    Err(StepFailure::of(
+                        "asvs-excerpts",
+                        "The excerpts' walk was interrupted.",
+                    ))
+                });
+            artifacts.asvs_excerpts = artifacts.record("asvs-excerpts", read);
         }
 
         let images = &self.settings.images;

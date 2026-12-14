@@ -210,3 +210,105 @@ pub async fn chat(
     }
     ai::read_chat(model.provider, &response.body).map_err(|e| ModelError::Failed(e.to_string()))
 }
+
+/// What one checklist suggestion's call sent and received (decision 0051 §6): the body as sent, the raw answer,
+/// the text read from it, and the model's identity.
+#[derive(Debug, Clone)]
+pub struct Exchanged {
+    pub request: serde_json::Value,
+    /// The raw body received, when one came with a 2xx.
+    pub response: Option<String>,
+    pub outcome: Result<String, ModelError>,
+    pub identity: Option<String>,
+}
+
+/// One checklist suggestion's call: temperature 0, a fixed seed, JSON asked for — through the same guard and
+/// pinned door as every model call, and nothing else. **Never fails**: what went wrong is the exchange's
+/// outcome, which the caller records as a failed chapter — no suggestion, never an empty one.
+pub async fn chat_fixed(
+    state: &AppState,
+    model: &ModelSettings,
+    messages: &[Message],
+    (temperature, seed): (f64, i64),
+) -> Exchanged {
+    let request = ai::chat_body_fixed(model.provider, &model.model, messages, temperature, seed);
+    let mut exchanged = Exchanged {
+        request: request.clone(),
+        response: None,
+        outcome: Err(ModelError::Disabled(model.integration())),
+        identity: None,
+    };
+    if !model.provider_enabled {
+        return exchanged;
+    }
+    let url = match validated_url(state, model).await {
+        Ok(url) => url,
+        Err(refused) => {
+            exchanged.outcome = Err(refused);
+            return exchanged;
+        }
+    };
+    let headers = authentication(state, model).await;
+    let label = model.provider.wire_name();
+    let body = request.to_string();
+    let response = door(state, model)
+        .call(Call {
+            method: Method::Post,
+            url: &format!("{url}{}", ai::chat_path(model.provider)),
+            policy: model.policy(),
+            label,
+            headers: &headers,
+            body: Some(&body),
+            trust: None,
+        })
+        .await;
+    let response = match response {
+        Ok(response) => response,
+        Err(failed) => {
+            exchanged.outcome = Err(ModelError::Failed(failed.to_string()));
+            return exchanged;
+        }
+    };
+    if !(200..300).contains(&response.status) {
+        exchanged.outcome = Err(ModelError::Failed(format!(
+            "{label}: HTTP {}.",
+            response.status
+        )));
+        return exchanged;
+    }
+    exchanged.identity = match ai::answered_model(model.provider, &response.body) {
+        Some(identity) => Some(identity),
+        None => ollama_digest(state, model, &url, &headers).await,
+    };
+    exchanged.outcome = ai::read_chat(model.provider, &response.body)
+        .map_err(|e| ModelError::Failed(e.to_string()));
+    exchanged.response = Some(response.body);
+    exchanged
+}
+
+/// The digest Ollama's catalogue lists for the configured tag, read through the same door; `None` when it
+/// cannot be had — the request then records the tag alone, as no identity.
+async fn ollama_digest(
+    state: &AppState,
+    model: &ModelSettings,
+    url: &str,
+    headers: &[(String, String)],
+) -> Option<String> {
+    if model.provider != AiProvider::Ollama {
+        return None;
+    }
+    let response = door(state, model)
+        .call(Call {
+            method: Method::Get,
+            url: &format!("{url}{}", ai::models_path(model.provider)),
+            policy: model.policy(),
+            label: model.provider.wire_name(),
+            headers,
+            body: None,
+            trust: None,
+        })
+        .await
+        .ok()?;
+    let payload: serde_json::Value = serde_json::from_str(&response.body).ok()?;
+    ai::model_digest(&payload, &model.model)
+}

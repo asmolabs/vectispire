@@ -144,6 +144,7 @@ pub async fn answer(
             Some(given.value),
         )
     });
+    let from = from_suggestion(ctx, &checklist, &item, request, &given).await?;
     let me = person(actor);
     let written = write_line(ctx, &checklist, item.id, seen, |_| {
         Ok(LineWrite::Answer(NewAnswer {
@@ -153,6 +154,7 @@ pub async fn answer(
             by: me,
             confirmed_from: None,
             measurement: stored.as_ref(),
+            suggestion: from.as_ref().map(|(s, _)| s.id),
         }))
     })
     .await?;
@@ -160,7 +162,7 @@ pub async fn answer(
         AuditOperation::ChecklistAnswered,
         project.resource(checklist.revision),
         format!(
-            "Checklist of project \"{}\", revision {}, line {} (row {}): answered {}{}{}.",
+            "Checklist of project \"{}\", revision {}, line {} (row {}): answered {}{}{}{}.",
             project.name,
             checklist.revision,
             item.position,
@@ -174,11 +176,96 @@ pub async fn answer(
                 ", resting on its measurement — {}, evidence sha256 {}",
                 m.measurement.described(),
                 &m.measurement.evidence_digest()[..12]
+            )),
+            from.as_ref().map_or_else(String::new, |(s, r)| format!(
+                ", written by the person from the model's suggestion {} ({} {}, prompt sha256 {}){}",
+                s.id,
+                r.provider,
+                r.model_identity.as_deref().unwrap_or(&r.model),
+                &r.prompt_version[..12.min(r.prompt_version.len())],
+                if crate::checklists::suggestions::as_suggested(
+                    s,
+                    Some(given.value),
+                    given.comment.as_deref(),
+                ) {
+                    ", unchanged"
+                } else {
+                    ", edited"
+                }
             ))
         ),
     ))
     .await;
     view(ctx, project, &written).await
+}
+
+/// The model's suggestion an answer is written from (decision 0051 §3), when the request names one: of this
+/// revision and line, not dismissed, on a line no rule measures. **The answer stays the person's**: this only
+/// names what it was written from. An unsupported suggestion offers no one-click acceptance — the person's
+/// own comment is required, never the model's rationale taken as it is.
+async fn from_suggestion(
+    ctx: &Context<'_>,
+    checklist: &ChecklistRow,
+    item: &ItemRow,
+    request: &AnswerRequest,
+    given: &GivenAnswer,
+) -> Outcome<
+    Option<(
+        vectispire_domain::checklists::suggestions::SuggestionRow,
+        vectispire_domain::checklists::suggestions::RequestRow,
+    )>,
+> {
+    let Some(id) = request.suggestion_id else {
+        return Ok(None);
+    };
+    if request
+        .measurement_digest
+        .as_deref()
+        .is_some_and(|d| !d.trim().is_empty())
+    {
+        return Err(Failure::invalid(
+            "An answer rests on a measurement or is written from a suggestion, not both.",
+        ));
+    }
+    let not_found = || {
+        Failure::not_found(crate::checklists::suggestions::no_suggestion(
+            checklist.revision,
+            id,
+        ))
+    };
+    let suggestion = vectispire_storage::checklist_suggestions::suggestion(ctx.db, id)
+        .await?
+        .filter(|s| s.checklist_id == checklist.id && s.item_id == item.id)
+        .ok_or_else(not_found)?;
+    if item.bound_rule.is_some() {
+        return Err(Failure::invalid(format!(
+            "Line {} is measured by a rule: its measurement answers it, not a model.",
+            item.position
+        )));
+    }
+    if suggestion.dismissed_at.is_some() {
+        return Err(Conflict::new(
+            Cause::SuggestionDismissed,
+            format!("Suggestion {id} was dismissed: an answer is not written from it."),
+        )
+        .into());
+    }
+    let as_suggested = suggestion.value.known().and_then(|v| v.answer()) == Some(given.value)
+        && given.comment.as_deref().map(str::trim).unwrap_or("") == suggestion.rationale.trim();
+    if !suggestion.one_click() && as_suggested {
+        return Err(Conflict::new(
+            Cause::SuggestionUnsupported,
+            format!(
+                "Suggestion {id} rests on no citation that could be checked: write your own comment to answer from it."
+            ),
+        )
+        .into());
+    }
+    let request_row =
+        vectispire_storage::checklist_suggestions::request(ctx.db, suggestion.request_id)
+            .await?
+            .ok_or_else(not_found)?;
+    Ok(Some((suggestion, request_row)))
 }
 
 /// The measurements the person was shown, by line: refused unless each names a measured line of the revision
@@ -382,6 +469,7 @@ pub async fn confirm(
             by: me,
             confirmed_from: Some(carried.id),
             measurement: None,
+            suggestion: None,
         });
         confirmed = Some((carried, given));
         Ok(write)

@@ -1659,6 +1659,7 @@ async fn a_repository_is_scanned_in_pods_as_the_runner_composes_it() {
         scan_id: 1,
         attempt: 1,
         task: ScanTask {
+            asvs_excerpts: false,
             target: Target::Repository(RepositoryTarget {
                 url: daemon.url.clone(),
                 branch: "main".to_owned(),

@@ -394,6 +394,8 @@ fn purge(target: ScanTarget) -> Vec<(&'static str, Scope)> {
         ("t_issue", Scope::Own(column)),
         ("t_component", Scope::Through("scan_id", "t_scan")),
         ("t_ai_review_result", Scope::Through("scan_id", "t_scan")),
+        // The source excerpts a scan read for a model (decision 0051 §4): code, gone with the scan.
+        ("t_scan_asvs_excerpts", Scope::Through("scan_id", "t_scan")),
         ("t_scan", Scope::Own(column)),
     ]);
     steps

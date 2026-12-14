@@ -77,6 +77,10 @@ name = "asvs_workbooks"
 required-features = ["db-tests"]
 
 [[test]]
+name = "checklist_suggestions"
+required-features = ["db-tests"]
+
+[[test]]
 name = "plugins"
 required-features = ["db-tests"]
 
@@ -254,6 +258,7 @@ path = "src/main.rs"
 
 [dependencies]
 axum.workspace = true
+crc32fast.workspace = true
 base64.workspace = true
 miniz_oxide.workspace = true
 pdf-writer.workspace = true
@@ -276,7 +281,7 @@ sha2.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time", "sync", "net", "io-util", "signal"] }
 tokio-rustls.workspace = true
-tokio-util.workspace = true
+tokio-util = { workspace = true, features = ["io"] }
 tower.workspace = true
 tower-http.workspace = true
 tracing.workspace = true

@@ -559,6 +559,12 @@ impl AfterScans {
         }
     }
 
+    /// The single lane a model is used in: the OWASP reports' writer, and a checklist's suggestion requests
+    /// (decision 0051 §4) — a local model answers one request at a time.
+    pub async fn lane(&self) -> tokio::sync::MutexGuard<'_, ()> {
+        self.turn.lock().await
+    }
+
     fn held(&self) -> std::sync::MutexGuard<'_, BTreeMap<i64, i64>> {
         self.held
             .lock()

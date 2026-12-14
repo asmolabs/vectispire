@@ -56,8 +56,9 @@ const BY_ISSUE: [(&str, &str); 4] = [
 /// What hangs off the scans, then the scans. The findings by scan go before the issues (with the findings
 /// by issue): a finding hangs off both.
 const BY_SCAN_BEFORE_ISSUES: (&str, &str) = ("t_finding", "scan_id");
-const BY_SCAN: [(&str, &str); 4] = [
+const BY_SCAN: [(&str, &str); 5] = [
     ("t_component", "scan_id"),
+    ("t_scan_asvs_excerpts", "scan_id"),
     ("t_scan_evidence", "scan_id"),
     ("t_ai_review_result", "scan_id"),
     ("t_scan", "id"),

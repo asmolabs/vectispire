@@ -92,6 +92,15 @@ pub async fn take(
         .map_err(|error| ApiError::internal(&error))?
     {
         results::Recorded::NoLongerYours => Ok(Taken::NoLongerYours),
-        results::Recorded::Accepted { .. } => Ok(Taken::Accepted),
+        results::Recorded::Accepted { .. } => {
+            // After the scan's own commit, and never failing it (decision 0051 §4).
+            if let (ScanTarget::Repository(repository), Some(excerpts)) =
+                (target, artifacts.asvs_excerpts.as_ref())
+            {
+                crate::checklists::suggestions::keep_excerpts(state, scan, repository.0, excerpts)
+                    .await;
+            }
+            Ok(Taken::Accepted)
+        }
     }
 }

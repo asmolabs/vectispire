@@ -64,6 +64,7 @@ fn answer(id: i64, item: i64, value: ChecklistAnswer, comment: Option<&str>) -> 
         answered_by_kind: super::super::answers::AnswerAuthor::Person.into(),
         answered_at: at(),
         measurement_id: None,
+        suggestion_id: None,
         carried_from_id: None,
         carried_by: None,
         carried_by_id: None,

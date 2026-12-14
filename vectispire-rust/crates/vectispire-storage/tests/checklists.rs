@@ -145,8 +145,14 @@ async fn a_moved_edition_writes_nothing_and_two_openings_open_one_revision() {
         id: 1,
         name: "lead",
     };
+    let template_id = store::version_by_id(&db, version_id)
+        .await
+        .expect("read")
+        .expect("version")
+        .template_id;
     let opening = || Opening {
         project_id: project,
+        template_id,
         version_id,
         revision: 1,
         previous: None,
@@ -180,6 +186,7 @@ async fn a_moved_edition_writes_nothing_and_two_openings_open_one_revision() {
         by: opener,
         confirmed_from: None,
         measurement: None,
+        suggestion: None,
     });
     assert_eq!(
         store::write_line(&db, &checklist, &answer, now())

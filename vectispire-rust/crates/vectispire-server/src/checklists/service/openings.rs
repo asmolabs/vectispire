@@ -42,12 +42,17 @@ async fn open_revision(
     carried: &Carried,
     who: Person<'_>,
 ) -> Outcome<ChecklistRow> {
-    let next = previous.map_or(1, |p| p.revision + 1);
+    // One numbering per project, whatever the template (decision 0051 §2): the next number is the project's,
+    // and the revision this one follows — superseded when open — is only ever of the same template.
+    let next = store::latest(ctx.db, project.id)
+        .await?
+        .map_or(1, |l| l.revision + 1);
     let open = previous.map(|p| (p, p.status().is_ok_and(ChecklistStatus::is_open)));
     let opened = store::open(
         ctx.db,
         &Opening {
             project_id: project.id,
+            template_id: version.template_id,
             version_id: version.id,
             revision: next,
             previous: open,
@@ -63,10 +68,73 @@ async fn open_revision(
             .await?
             .ok_or_else(|| Failure::Defect(format!("Checklist {id} is gone."))),
         Opened::Stale => {
-            let latest = store::latest(ctx.db, project.id).await?;
+            let latest = store::latest_of_template(ctx.db, project.id, version.template_id).await?;
             Err(decisions::opened_meanwhile(latest.as_ref(), next).into())
         }
     }
+}
+
+/// The revision of another template a first revision carries from, when the request names one (decision 0051,
+/// settled question 1): only onto a template the project has no revision of, and only from a template it has.
+async fn carried_from(
+    ctx: &Context<'_>,
+    project: &Project,
+    latest: Option<&ChecklistRow>,
+    request: &OpenRequest,
+    template_id: i64,
+) -> Outcome<Option<ChecklistRow>> {
+    let Some(slug) = request
+        .carry_from
+        .as_deref()
+        .map(vectispire_kernel::text::java_strip)
+        .filter(|s| !s.is_empty())
+    else {
+        return Ok(None);
+    };
+    if latest.is_some() {
+        return Err(Failure::invalid(
+            "Answers are carried from another template only into a template's first revision; this project already has one on it.",
+        ));
+    }
+    let other = store::template(ctx.db, slug).await?.ok_or_else(|| {
+        Failure::not_found(vectispire_domain::checklists::template::no_template(slug))
+    })?;
+    if other.id == template_id {
+        return Err(Failure::invalid(
+            "\"carryFrom\" names another template than the one opened.",
+        ));
+    }
+    store::latest_of_template(ctx.db, project.id, other.id)
+        .await?
+        .map(Some)
+        .ok_or_else(|| {
+            Failure::invalid(format!(
+                "The project has no checklist on \"{slug}\" to carry answers from."
+            ))
+        })
+}
+
+/// What a first revision carries from another template's revision: by key, as between two versions of one
+/// template — the ASVS identifiers are the same in its three workbooks.
+async fn carry_across(
+    ctx: &Context<'_>,
+    previous: &ChecklistRow,
+    version: &VersionRow,
+) -> Outcome<Carried> {
+    let from = version_of(ctx, previous).await?;
+    let offers = version
+        .read_layout()
+        .map_err(Failure::defect)?
+        .is_some_and(|l| l.offers_not_applicable());
+    revision::carry(
+        true,
+        &store::items(ctx.db, from.id).await?,
+        &store::items(ctx.db, version.id).await?,
+        offers,
+        &store::answers(ctx.db, previous.id).await?,
+        &store::evidence(ctx.db, previous.id).await?,
+    )
+    .map_err(Failure::defect)
 }
 
 /// Vectispire's answers right after a revision was opened, moved or reopened: after the opening's own
@@ -133,7 +201,8 @@ pub async fn open(
         )
         .into());
     }
-    let latest = store::latest(ctx.db, project.id).await?;
+    // The template's own history: another template's open revision stays open beside it (decision 0051 §2).
+    let latest = store::latest_of_template(ctx.db, project.id, template.id).await?;
     decisions::require_openable(
         latest.as_ref(),
         request.edition,
@@ -152,9 +221,11 @@ pub async fn open(
         );
         return Err(refused.into());
     }
-    let carried = match &latest {
-        Some(previous) => carry_onto(ctx, previous, &version).await?,
-        None => Carried::default(),
+    let carried_from = carried_from(ctx, project, latest.as_ref(), request, template.id).await?;
+    let carried = match (&latest, &carried_from) {
+        (Some(previous), _) => carry_onto(ctx, previous, &version).await?,
+        (None, Some(other)) => carry_across(ctx, other, &version).await?,
+        (None, None) => Carried::default(),
     };
     let opened = open_revision(
         ctx,
@@ -179,10 +250,20 @@ pub async fn open(
         ),
         None => (
             AuditOperation::ChecklistOpened,
-            format!(
-                "Checklist of project \"{}\" opened on version {ordinal} of \"{}\", revision {}.",
-                project.name, template.slug, opened.revision
-            ),
+            match &carried_from {
+                Some(other) => format!(
+                    "Checklist of project \"{}\" opened on version {ordinal} of \"{}\", revision {}, carrying by key from revision {} on another template{}",
+                    project.name,
+                    template.slug,
+                    opened.revision,
+                    other.revision,
+                    carried.describe()
+                ),
+                None => format!(
+                    "Checklist of project \"{}\" opened on version {ordinal} of \"{}\", revision {}.",
+                    project.name, template.slug, opened.revision
+                ),
+            },
         ),
     };
     ctx.record(actor.record(operation, project.resource(opened.revision), line))
@@ -208,7 +289,10 @@ pub async fn reopen(
     let seen = revision::require_edition(request.edition)?;
     // Read only once the status allows a reopening, as the refusals' order has it.
     let latest = if signed.status.is(ChecklistStatus::SignedOff) {
-        store::latest(ctx.db, project.id).await?
+        let template = store::template_of_checklist(ctx.db, signed.id)
+            .await?
+            .ok_or_else(|| Failure::Defect(format!("Checklist {} is gone.", signed.id)))?;
+        store::latest_of_template(ctx.db, project.id, template).await?
     } else {
         None
     };

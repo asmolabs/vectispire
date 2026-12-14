@@ -67,6 +67,13 @@ struct Body<'a> {
         schemars(with = "Option<serde_json::Map<String, Value>>")
     )]
     evidence: Option<Value>,
+    /// Decision 0051 §4's excerpts — left out when absent, so a body without them is the bytes it was.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(
+        feature = "schema",
+        schemars(with = "Option<serde_json::Map<String, Value>>")
+    )]
+    asvs_excerpts: Option<Value>,
 }
 
 impl<'a> From<&'a ScanArtifacts> for Body<'a> {
@@ -85,6 +92,10 @@ impl<'a> From<&'a ScanArtifacts> for Body<'a> {
             failures: each(&artifacts.failures),
             duration: artifacts.duration.map(super::ScanDuration::to_iso8601),
             evidence: artifacts.evidence.as_ref().map(crate::scan_evidence::write),
+            asvs_excerpts: artifacts
+                .asvs_excerpts
+                .as_ref()
+                .map(crate::asvs_excerpts::AsvsExcerpts::to_value),
         }
     }
 }

@@ -201,6 +201,9 @@ pub struct AnswerRow {
     pub answered_by_kind: Lenient<AnswerAuthor>,
     pub answered_at: Instant,
     pub measurement_id: Option<i64>,
+    /// The model's suggestion a person accepted or edited into this answer (decision 0051 §3): the answer is
+    /// the person's, and this names what it was written from.
+    pub suggestion_id: Option<i64>,
     pub carried_from_id: Option<i64>,
     pub carried_by: Option<String>,
     pub carried_by_id: Option<i64>,
@@ -630,6 +633,9 @@ pub struct AnswerView {
     pub answered_by_kind: Lenient<AnswerAuthor>,
     pub answered_at: Instant,
     pub measurement_id: Option<i64>,
+    /// The suggestion a person accepted or edited into this answer, when one was (decision 0051 §3).
+    #[serde(default)]
+    pub suggestion_id: Option<i64>,
     pub carried_from_id: Option<i64>,
     pub carried_by: Option<String>,
     pub carried_at: Option<Instant>,
@@ -649,6 +655,7 @@ impl From<&AnswerRow> for AnswerView {
             answered_by_kind: row.answered_by_kind.clone(),
             answered_at: row.answered_at,
             measurement_id: row.measurement_id,
+            suggestion_id: row.suggestion_id,
             carried_from_id: row.carried_from_id,
             carried_by: row.carried_by.clone(),
             carried_at: row.carried_at,
@@ -762,8 +769,25 @@ pub struct ChecklistView {
 pub struct ProjectContext {
     pub project_id: i64,
     pub project_name: String,
+    /// The newest revision of the template the request named — or, with none named, the project's newest.
     pub latest_revision: Option<i64>,
     pub latest_edition: Option<i64>,
+    /// Each template the project has revisions on, with its newest one (decision 0051 §2: one open revision
+    /// per template), oldest template first.
+    #[serde(default)]
+    pub templates: Vec<TemplateLatest>,
+}
+
+/// A template's newest revision on a project.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct TemplateLatest {
+    pub template_slug: String,
+    pub template_name: String,
+    pub revision: i64,
+    pub edition: i64,
+    pub status: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

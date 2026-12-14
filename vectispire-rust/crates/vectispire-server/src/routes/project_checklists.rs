@@ -28,6 +28,7 @@
 use super::accounts::{ListQuery, path_id};
 use crate::auth::{Actor, AnyAccount, Caller, Requirement, Writer};
 use crate::checklists::service::{self, Context, FileProof, Project};
+use crate::checklists::suggestions;
 use crate::error::ApiResult;
 use crate::extract::{Body, Params, RawBody};
 use crate::state::AppState;
@@ -37,10 +38,13 @@ use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use vectispire_domain::checklists::contacts::{Candidate, ContactsView};
 use vectispire_domain::checklists::decisions;
+use vectispire_domain::checklists::progress::ProgressView;
 use vectispire_domain::checklists::requests::{
-    AnswerRequest, AsMeasuredRequest, AsMeasuredView, ContactRequest, EditionRequest, FileQuery,
-    LinkRequest, OpenRequest, ReturnRequest,
+    AnswerRequest, AsMeasuredRequest, AsMeasuredView, BundleQuery, ContactRequest, EditionRequest,
+    ExcerptsRequest, ExcerptsView, FileQuery, LinkRequest, OpenRequest, ReturnRequest,
+    SuggestRequest,
 };
+use vectispire_domain::checklists::suggestions::{RequestView, SuggestionsView};
 use vectispire_domain::checklists::views::{
     ChecklistView, LineHistory, MeasurementsView, OfferedVersion, ProjectContext, RevisionSummary,
 };
@@ -82,9 +86,12 @@ pub async fn context(
     State(state): State<AppState>,
     caller: Caller<AnyAccount>,
     Path(raw): Path<String>,
+    Params(query): Params<TemplateQuery>,
 ) -> ApiResult<Json<ProjectContext>> {
     let (ctx, _, project) = guarded(&state, &caller, &raw).await?;
-    Ok(Json(service::context(&ctx, project).await?))
+    Ok(Json(
+        service::context(&ctx, project, query.template.as_deref()).await?,
+    ))
 }
 
 /// `GET …/checklists/offered`: the published versions a checklist may be opened on, by slug then number,
@@ -93,9 +100,19 @@ pub async fn offered(
     State(state): State<AppState>,
     caller: Caller<AnyAccount>,
     Path(raw): Path<String>,
+    Params(query): Params<TemplateQuery>,
 ) -> ApiResult<Json<Vec<OfferedVersion>>> {
     let (ctx, _, _) = guarded(&state, &caller, &raw).await?;
-    Ok(Json(service::offered(&ctx).await?))
+    Ok(Json(
+        service::offered(&ctx, query.template.as_deref()).await?,
+    ))
+}
+
+/// `?template=`: the template a route about "the" open checklist is asked about (decision 0051 §2) — optional
+/// while a project has one.
+#[derive(Debug, Default, serde::Deserialize, schemars::JsonSchema)]
+pub struct TemplateQuery {
+    pub template: Option<String>,
 }
 
 /// `GET …/checklists/{revision}`: a revision whole.
@@ -365,6 +382,139 @@ pub async fn sign_off(
     Ok(Json(
         service::sign_off(&ctx, &actor, &project, &number, &request).await?,
     ))
+}
+
+// ------------------------------------------------------------------ progress, suggestions, bundle (decision 0051)
+
+/// `GET …/checklists/progress?template=`: each signed-off revision of one template and its open one, per
+/// domain the lines met by who answered them, and the lines that changed from one revision to the next.
+pub async fn progress(
+    State(state): State<AppState>,
+    caller: Caller<AnyAccount>,
+    Path(raw): Path<String>,
+    Params(query): Params<TemplateQuery>,
+) -> ApiResult<Json<ProgressView>> {
+    let (ctx, _, project) = guarded(&state, &caller, &raw).await?;
+    Ok(Json(
+        crate::checklists::progress::read(&ctx, &project, query.template.as_deref()).await?,
+    ))
+}
+
+/// `GET …/checklists/excerpts`: whether the project's scans read source excerpts for a model.
+pub async fn excerpts(
+    State(state): State<AppState>,
+    caller: Caller<AnyAccount>,
+    Path(raw): Path<String>,
+) -> ApiResult<Json<ExcerptsView>> {
+    let (ctx, _, project) = guarded(&state, &caller, &raw).await?;
+    Ok(Json(suggestions::excerpts(&ctx, &project).await?))
+}
+
+/// `PUT …/checklists/excerpts` `{enabled}`: the project's next scans read source excerpts for a model, or stop.
+pub async fn set_excerpts(
+    State(state): State<AppState>,
+    caller: Caller<Writer>,
+    Path(raw): Path<String>,
+    Body(request): Body<ExcerptsRequest>,
+) -> ApiResult<Json<ExcerptsView>> {
+    let (ctx, actor, project) = guarded(&state, &caller, &raw).await?;
+    Ok(Json(
+        suggestions::set_excerpts(&ctx, &actor, &project, &request).await?,
+    ))
+}
+
+/// `GET …/checklists/{revision}/suggestions`: what a model may be asked about, the requests made, and each
+/// line's newest suggestion — a model's, never an answer.
+pub async fn suggestions_of(
+    State(state): State<AppState>,
+    caller: Caller<AnyAccount>,
+    Path((raw, number)): Path<(String, String)>,
+) -> ApiResult<Json<SuggestionsView>> {
+    let (_, _, project) = guarded(&state, &caller, &raw).await?;
+    Ok(Json(suggestions::view(&state, &project, &number).await?))
+}
+
+/// `POST …/checklists/{revision}/suggestion-requests` `{chapters}`: a model asked to suggest answers to these
+/// chapters of a draft — 202, the run continuing in the background.
+pub async fn request_suggestions(
+    State(state): State<AppState>,
+    caller: Caller<Writer>,
+    Path((raw, number)): Path<(String, String)>,
+    Body(request): Body<SuggestRequest>,
+) -> ApiResult<(StatusCode, Json<RequestView>)> {
+    let (_, actor, project) = guarded(&state, &caller, &raw).await?;
+    let view = suggestions::request(&state, &actor, &project, &number, &request).await?;
+    Ok((StatusCode::ACCEPTED, Json(view)))
+}
+
+/// `POST …/checklists/{revision}/suggestions/{suggestion_id}/dismissal`: a suggestion set aside, kept and
+/// attributed.
+pub async fn dismiss_suggestion(
+    State(state): State<AppState>,
+    caller: Caller<Writer>,
+    Path((raw, number, suggestion)): Path<(String, String, String)>,
+) -> ApiResult<Json<SuggestionsView>> {
+    let (_, actor, project) = guarded(&state, &caller, &raw).await?;
+    Ok(Json(
+        suggestions::dismiss(&state, &actor, &project, (&number, &suggestion)).await?,
+    ))
+}
+
+/// `GET …/checklists/{revision}/suggestion-requests/{request_id}/exchange`: what the model was sent and what
+/// it answered, signed — source code, audited with its reader.
+pub async fn suggestion_exchange(
+    State(state): State<AppState>,
+    caller: Caller<AnyAccount>,
+    Path((raw, number, request)): Path<(String, String, String)>,
+) -> ApiResult<Response> {
+    let (_, actor, project) = guarded(&state, &caller, &raw).await?;
+    let (name, content) =
+        suggestions::export_exchange(&state, &actor, &project, (&number, &request)).await?;
+    Ok(zip_response(axum::body::Body::from(content), None, &name))
+}
+
+/// `GET …/checklists/{revision}/bundle?exchanges=`: the revision's document, evidence, measurements and
+/// signed manifest — with its model exchanges only when asked — streamed, its length stated first.
+pub async fn bundle(
+    State(state): State<AppState>,
+    caller: Caller<AnyAccount>,
+    Path((raw, number)): Path<(String, String)>,
+    Params(query): Params<BundleQuery>,
+) -> ApiResult<Response> {
+    let (_, actor, project) = guarded(&state, &caller, &raw).await?;
+    let built = crate::checklists::bundle::build(
+        &state,
+        &actor,
+        &project,
+        &number,
+        query.exchanges.unwrap_or(false),
+    )
+    .await?;
+    Ok(zip_response(
+        built.body,
+        Some(built.length),
+        &built.file_name,
+    ))
+}
+
+fn zip_response(body: axum::body::Body, length: Option<u64>, name: &str) -> Response {
+    let mut response = (StatusCode::OK, body).into_response();
+    let headers = response.headers_mut();
+    headers.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("application/zip"),
+    );
+    headers.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    if let Some(length) = length {
+        headers.insert(header::CONTENT_LENGTH, HeaderValue::from(length));
+    }
+    if let Ok(value) = HeaderValue::from_str(&attachment(name)) {
+        headers.insert(header::CONTENT_DISPOSITION, value);
+    }
+    response
 }
 
 // ------------------------------------------------------------------ contacts (decision 0044)

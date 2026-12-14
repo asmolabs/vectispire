@@ -42,10 +42,11 @@ fn refusal(pairs: &[(&str, Option<&str>)], writer: Role, snapshot: &Snapshot) ->
 
 #[test]
 fn the_catalogue_has_every_java_key_once_but_semgrep_s_switch() {
-    // Java's 55, less `sast_enabled`: Semgrep runs on every scan.
-    assert_eq!(Setting::ALL.len(), 54);
+    // Java's 55, less `sast_enabled`: Semgrep runs on every scan; and the two of a model's checklist
+    // suggestions, Rust's own (decision 0051).
+    assert_eq!(Setting::ALL.len(), 56);
     let keys: BTreeSet<&str> = Setting::ALL.iter().map(|s| s.key()).collect();
-    assert_eq!(keys.len(), 54);
+    assert_eq!(keys.len(), 56);
 }
 
 #[test]

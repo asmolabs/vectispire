@@ -42,6 +42,8 @@ pub struct Rows<'a> {
     pub answers: &'a [AnswerRow],
     pub evidence: &'a [EvidenceRow],
     pub measured: &'a BTreeMap<i64, Measured>,
+    /// By answer id: the answers written from a model's suggestion.
+    pub suggested: &'a BTreeMap<i64, statement::Suggested>,
     pub signed: bool,
     pub product_version: Option<&'a str>,
     pub now: Instant,
@@ -61,7 +63,10 @@ pub fn statement(rows: &Rows<'_>) -> Statement {
                 .filter(|a| a.item_id == item.id)
                 .collect();
             given.sort_by_key(|a| a.id);
-            let history: Vec<Answer> = given.iter().map(|row| answer(row, rows.words)).collect();
+            let history: Vec<Answer> = given
+                .iter()
+                .map(|row| answer(row, rows.words, rows.suggested))
+                .collect();
             let current = history.last().filter(|a| !a.withdrawn).cloned();
             let measurement = rows.measured.get(&item.id).cloned();
             let reconciliation = match &measurement {
@@ -148,7 +153,11 @@ pub fn statement(rows: &Rows<'_>) -> Statement {
     }
 }
 
-fn answer(row: &AnswerRow, words: &AnswerWords) -> Answer {
+fn answer(
+    row: &AnswerRow,
+    words: &AnswerWords,
+    suggested: &BTreeMap<i64, statement::Suggested>,
+) -> Answer {
     Answer {
         id: row.id,
         value: row.value.to_string(),
@@ -164,6 +173,7 @@ fn answer(row: &AnswerRow, words: &AnswerWords) -> Answer {
         carried_at: row.carried_at,
         needs_confirmation: row.needs_confirmation,
         withdrawn: row.withdrawn,
+        suggested: suggested.get(&row.id).cloned(),
     }
 }
 

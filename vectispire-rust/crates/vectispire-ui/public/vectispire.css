@@ -3387,3 +3387,32 @@ svg .fade,
     position: static;
   }
 }
+
+/* ---------------------------------------------------------------- a model's suggestion (decision 0051) */
+
+/* Set apart from the line's answer by a dashed border: a model's, never an answer. */
+.suggestion {
+  margin: var(--space-3) 0;
+  padding: var(--space-3) var(--space-4);
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.suggestion blockquote {
+  margin: var(--space-2) 0;
+  padding-left: var(--space-3);
+  border-left: 2px solid var(--border);
+}
+
+.suggestion figure {
+  margin: var(--space-2) 0;
+}
+
+.suggestion pre {
+  margin: var(--space-1) 0 0;
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

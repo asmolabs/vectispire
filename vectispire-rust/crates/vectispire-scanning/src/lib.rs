@@ -33,6 +33,7 @@ pub mod container;
 pub mod dependencies;
 pub mod docker;
 pub mod evidence;
+pub mod excerpts;
 pub mod executor;
 pub mod iac;
 pub mod images;

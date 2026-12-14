@@ -122,6 +122,19 @@ signalé au SIEM comme paramètre de sécurité. Désactivé, plus rien n'est r�
 réponses déjà écrites restent jusqu'à ce que quelqu'un y réponde par-dessus, et la réponse « comme
 mesuré » en un clic demeure.
 
+**Laisser un modèle suggérer des réponses aux checklists** (`checklist_ai_suggestions`, **désactivé
+par défaut**) permet à une personne de demander au [modèle](#revue-par-ia) configuré de
+suggérer des réponses à une checklist ASVS, chapitre par chapitre, à partir d'extraits du code source
+du projet. Il envoie du code source au fournisseur configuré plus bas — lisez ce que cette section dit
+d'OpenAI avant de l'activer. Une suggestion n'est jamais une réponse : voir
+[Les suggestions d'un modèle](../guide/security-checklists.fr.md#les-suggestions-dun-modele).
+L'intégration du fournisseur doit aussi être activée ; désactivé, aucune demande n'est envoyée et les
+suggestions déjà faites restent lisibles. **Garder un échange avec le modèle sur lequel aucune réponse
+ne repose (jours)** (`checklist_suggestion_retention_days`, 90) est la durée pendant laquelle le code
+envoyé et la réponse brute du modèle sont gardés quand aucune réponse d'une révision approuvée n'en a
+été écrite ; zéro les garde. Ce sont deux paramètres de sécurité : seul un gouverneur de plateforme
+les change.
+
 ## Rétention
 
 Combien de temps les scans et leurs artefacts bruts sont conservés, et — à part — combien de

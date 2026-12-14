@@ -2755,7 +2755,7 @@ async fn a_database_migrated_by_the_merge_keeps_the_four_eyes_acceptance_under_v
     assert_eq!(
         fixtures::texts(
             &db,
-            "select concat(version, ' ', script) from vectispire_schema_history where version >= 10 order by installed_rank"
+            "select concat(version, ' ', script) from vectispire_schema_history where version between 10 and 12 order by installed_rank"
         )
         .await
         .expect("history"),

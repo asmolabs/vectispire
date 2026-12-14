@@ -939,6 +939,60 @@ pub async fn latest(db: &Database, project_id: i64) -> Result<Option<ChecklistRo
         .next())
 }
 
+/// The project's newest revision on one template (decision 0051 §2: a project holds one open revision per
+/// template, and opening, moving and reopening follow only that template's history).
+pub async fn latest_of_template(
+    db: &Database,
+    project_id: i64,
+    template_id: i64,
+) -> Result<Option<ChecklistRow>> {
+    let row: Option<ChecklistRecord> = on!(db, |pool, engine| {
+        sqlx::query_as(&engine.sql(&format!(
+            "{} where project_id = ? and template_id = ? order by revision desc limit 1",
+            checklist_select(engine)
+        )))
+        .bind(project_id)
+        .bind(template_id)
+        .fetch_optional(pool)
+        .await?
+    });
+    Ok(row.map(Into::into))
+}
+
+/// The templates a project has revisions on, by id, oldest first by their first revision.
+pub async fn templates_of_project(db: &Database, project_id: i64) -> Result<Vec<i64>> {
+    let rows: Vec<(i64, i64)> = on!(db, |pool, engine| {
+        sqlx::query_as(&engine.sql(&format!(
+            "select template_id, {} as first from t_checklist where project_id = ? group by template_id order by first",
+            engine.as_bigint("min(revision)")
+        )))
+        .bind(project_id)
+        .fetch_all(pool)
+        .await?
+    });
+    Ok(rows.into_iter().map(|(t, _)| t).collect())
+}
+
+/// The template a revision is on — its column, written at opening (decision 0051 §2).
+pub async fn template_of_checklist(db: &Database, checklist_id: i64) -> Result<Option<i64>> {
+    Ok(on!(db, |pool, engine| {
+        sqlx::query_scalar(&engine.sql("select template_id from t_checklist where id = ?"))
+            .bind(checklist_id)
+            .fetch_optional(pool)
+            .await?
+    }))
+}
+
+/// The revision an answer row belongs to.
+pub async fn checklist_of_answer(db: &Database, answer_id: i64) -> Result<Option<i64>> {
+    Ok(on!(db, |pool, engine| {
+        sqlx::query_scalar(&engine.sql("select checklist_id from t_checklist_answer where id = ?"))
+            .bind(answer_id)
+            .fetch_optional(pool)
+            .await?
+    }))
+}
+
 /// A page of a project's revisions, newest first — the whole history without a window. The page is cut by
 /// the statement: a project's history is read a page at a time, whatever its length.
 pub async fn checklists_page(
@@ -1026,6 +1080,7 @@ struct AnswerRecord {
     answered_by_kind: String,
     answered_at: time::OffsetDateTime,
     measurement_id: Option<i64>,
+    suggestion_id: Option<i64>,
     carried_from_id: Option<i64>,
     carried_by: Option<String>,
     carried_by_id: Option<i64>,
@@ -1048,6 +1103,7 @@ impl From<AnswerRecord> for AnswerRow {
             answered_by_kind: Lenient::read(r.answered_by_kind),
             answered_at: at(r.answered_at),
             measurement_id: r.measurement_id,
+            suggestion_id: r.suggestion_id,
             carried_from_id: r.carried_from_id,
             carried_by: r.carried_by,
             carried_by_id: r.carried_by_id,
@@ -1064,7 +1120,7 @@ pub async fn answers(db: &Database, checklist_id: i64) -> Result<Vec<AnswerRow>>
     let rows: Vec<AnswerRecord> = on!(db, |pool, engine| {
         sqlx::query_as(&engine.sql(&format!(
             "select id, checklist_id, item_id, answer_value, answer_comment, answered_by, answered_by_id,
-                    answered_by_kind, answered_at, measurement_id, carried_from_id, carried_by, carried_by_id, carried_at,
+                    answered_by_kind, answered_at, measurement_id, suggestion_id, carried_from_id, carried_by, carried_by_id, carried_at,
                     {confirm} as needs_confirmation, {withdrawn} as withdrawn, {edition} as edition
                from t_checklist_answer where checklist_id = ? order by id",
             confirm = engine.flag("needs_confirmation"),
@@ -1173,6 +1229,8 @@ pub async fn file(db: &Database, file_id: i64) -> Result<Option<(String, Vec<u8>
 #[derive(Debug)]
 pub struct Opening<'a> {
     pub project_id: i64,
+    /// The version's template: the open slot is the project's *and the template's* (decision 0051 §2).
+    pub template_id: i64,
     pub version_id: i64,
     pub revision: i64,
     /// The revision it follows, superseded when open, at the edition read.
@@ -1240,8 +1298,8 @@ async fn open_once(db: &Database, o: &Opening<'_>) -> Result<Opened> {
             (false, Opened::Stale)
         } else {
             const OPEN: &str = "insert into t_checklist (project_id, template_version_id, revision, status, edition,
-                    open_slot, author_id, author, opened_at, opened_by, supersedes_id)
-                values (?, ?, ?, ?, 1, 1, ?, ?, ?, ?, ?)";
+                    open_slot, author_id, author, opened_at, opened_by, supersedes_id, template_id)
+                values (?, ?, ?, ?, 1, 1, ?, ?, ?, ?, ?, ?)";
             let id = within!(tx, |conn, engine| inserted!(conn, engine, OPEN, |q| q
                 .bind(o.project_id)
                 .bind(o.version_id)
@@ -1251,15 +1309,16 @@ async fn open_once(db: &Database, o: &Opening<'_>) -> Result<Opened> {
                 .bind(o.opener.name)
                 .bind(o.now.offset_date_time())
                 .bind(o.opener.name)
-                .bind(o.previous.map(|(p, _)| p.id))));
+                .bind(o.previous.map(|(p, _)| p.id))
+                .bind(o.template_id)));
             for carried in o.answers {
                 let a = &carried.source;
                 within!(tx, |conn, engine| {
                     sqlx::query(&engine.sql(
                         "insert into t_checklist_answer (checklist_id, item_id, answer_value, answer_comment, answered_by,
                              answered_by_id, answered_by_kind, answered_at, carried_from_id, carried_by, carried_by_id,
-                             carried_at, needs_confirmation, withdrawn, edition)
-                         values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)",
+                             carried_at, needs_confirmation, withdrawn, edition, suggestion_id)
+                         values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)",
                     ))
                     .bind(id)
                     .bind(carried.item_id)
@@ -1276,6 +1335,8 @@ async fn open_once(db: &Database, o: &Opening<'_>) -> Result<Opened> {
                     .bind(o.now.offset_date_time())
                     .bind(carried.needs_confirmation)
                     .bind(false)
+                    // A carried answer still rests on the suggestion its person accepted: the document names it.
+                    .bind(a.suggestion_id)
                     .execute(&mut *conn)
                     .await?
                 .rows_affected()
@@ -1331,6 +1392,8 @@ pub struct NewAnswer<'a> {
     pub by: Person<'a>,
     pub confirmed_from: Option<i64>,
     pub measurement: Option<&'a NewMeasurement>,
+    /// The model's suggestion the person accepted or edited (decision 0051 §3) — the answer stays theirs.
+    pub suggestion: Option<i64>,
 }
 
 /// A proof attached to a line.
@@ -1509,8 +1572,8 @@ async fn insert_answer(
 ) -> Result<i64> {
     const INSERT: &str = "insert into t_checklist_answer (checklist_id, item_id, answer_value, answer_comment,
             answered_by, answered_by_id, answered_by_kind, answered_at, measurement_id, carried_from_id,
-            needs_confirmation, withdrawn, edition)
-        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+            needs_confirmation, withdrawn, edition, suggestion_id)
+        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
     Ok(within!(tx, |conn, engine| inserted!(
         conn,
         engine,
@@ -1529,6 +1592,7 @@ async fn insert_answer(
             .bind(false)
             .bind(false)
             .bind(edition)
+            .bind(answer.suggestion)
     )))
 }
 

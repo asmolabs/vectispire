@@ -218,6 +218,7 @@ fn repository_task(scan_id: i64, private_key: Option<&str>, rules: Option<&str>)
         scan_id,
         attempt: 1,
         task: ScanTask {
+            asvs_excerpts: false,
             target: Target::Repository(RepositoryTarget {
                 url: "https://git.example/team/api.git".into(),
                 branch: "main".into(),
@@ -249,6 +250,7 @@ fn manifest() -> Value {
 
 fn found_nothing() -> ScanArtifacts {
     ScanArtifacts {
+        asvs_excerpts: None,
         sbom: None,
         project: None,
         languages: None,

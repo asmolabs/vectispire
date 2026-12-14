@@ -222,6 +222,7 @@ async fn run(agent: &Agent<Scripted>, stop: impl std::future::Future<Output = ()
 
 fn one_vulnerability() -> ScanArtifacts {
     ScanArtifacts {
+        asvs_excerpts: None,
         sbom: None,
         project: None,
         languages: None,

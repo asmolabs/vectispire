@@ -1290,5 +1290,149 @@ words! {
         DigestOf => "evidence sha256 {{digest}}", "preuves sha256 {{digest}}";
         /// (new)
         Prepare => "Prepare the download", "Préparer le téléchargement";
+        /// (new) Decision 0051: the panel of a model's suggestions.
+        STitle => "A model's suggestions", "Suggestions d'un modèle";
+        /// (new)
+        SIntro => "A model reads excerpts of the project's source and suggests an answer, with the code it rests on. A suggestion is never an answer: it counts for nothing until a person writes an answer from it, and that answer is the person's.", "Un modèle lit des extraits du code source du projet et suggère une réponse, avec le code sur lequel elle repose. Une suggestion n'est jamais une réponse : elle ne compte pour rien tant qu'une personne n'en a pas écrit une réponse, et cette réponse est celle de la personne.";
+        /// (new)
+        SOff => "Suggestions are off on this installation: a platform governor switches them on, with the model's provider.", "Les suggestions sont désactivées sur cette installation : un gouverneur de la plateforme les active, avec le fournisseur du modèle.";
+        /// (new)
+        SExcerptsOn => "The project's scans read source excerpts for a model.", "Les scans du projet lisent des extraits du code source pour un modèle.";
+        /// (new)
+        SExcerptsOff => "The project's scans read no source excerpt: a model has nothing to read.", "Les scans du projet ne lisent aucun extrait du code source : un modèle n'a rien à lire.";
+        /// (new)
+        SExcerptsEnable => "Read source excerpts at the next scans", "Lire des extraits du code aux prochains scans";
+        /// (new)
+        SExcerptsDisable => "Stop reading source excerpts", "Ne plus lire d'extraits du code";
+        /// (new)
+        SChapters => "Chapters to ask about", "Chapitres à soumettre";
+        /// (new)
+        SChapter => "{{chapter}} — {{lines}} line(s)", "{{chapter}} — {{lines}} ligne(s)";
+        /// (new)
+        SChapterNoExcerpts => "{{chapter}} — {{lines}} line(s), no excerpt read: not sent", "{{chapter}} — {{lines}} ligne(s), aucun extrait lu : non envoyé";
+        /// (new)
+        SAskBtn => "Ask the model", "Interroger le modèle";
+        /// (new)
+        SAsked => "The model is asked; its suggestions appear here as each chapter ends.", "Le modèle est interrogé ; ses suggestions apparaissent ici à la fin de chaque chapitre.";
+        /// (new)
+        SRequests => "Requests", "Demandes";
+        /// (new)
+        SRequest => "Request {{id}} by {{who}} on {{at}} — {{model}}, prompt {{prompt}}", "Demande {{id}} de {{who}} le {{at}} — {{model}}, consigne {{prompt}}";
+        /// (new)
+        SStatusRunning => "running", "en cours";
+        /// (new)
+        SStatusCompleted => "completed", "terminée";
+        /// (new)
+        SStatusInterrupted => "interrupted", "interrompue";
+        /// (new)
+        SOutcomeSuggested => "{{chapter}}: {{count}} suggestion(s)", "{{chapter}} : {{count}} suggestion(s)";
+        /// (new)
+        SOutcomeFailed => "{{chapter}}: no suggestion — the model failed ({{error}})", "{{chapter}} : aucune suggestion — le modèle a échoué ({{error}})";
+        /// (new)
+        SOutcomeNoExcerpts => "{{chapter}}: not sent, no excerpt read", "{{chapter}} : non envoyé, aucun extrait lu";
+        /// (new)
+        SOutcomeNothing => "{{chapter}}: nothing to ask", "{{chapter}} : rien à demander";
+        /// (new)
+        SExchangeBtn => "Download what was sent and answered", "Télécharger ce qui a été envoyé et répondu";
+        /// (new) The marker every suggestion carries.
+        SMarker => "Model's suggestion — not an answer", "Suggestion d'un modèle — pas une réponse";
+        /// (new)
+        SBy => "{{model}}, {{at}}", "{{model}}, {{at}}";
+        /// (new)
+        SValueYes => "suggests: yes", "suggère : oui";
+        /// (new)
+        SValueNo => "suggests: no", "suggère : non";
+        /// (new)
+        SValueNotApplicable => "suggests: not applicable", "suggère : non applicable";
+        /// (new)
+        SValueUndetermined => "cannot tell", "ne peut pas trancher";
+        /// (new)
+        SSupported => "rests on quoted code", "repose sur du code cité";
+        /// (new)
+        SUnsupported => "unsupported — no quote checked: write your own reason", "non étayée — aucune citation vérifiée : écrivez votre propre motif";
+        /// (new)
+        SCitationsDropped => "{{dropped}} citation(s) of {{offered}} dropped: not found in the code sent", "{{dropped}} citation(s) sur {{offered}} écartée(s) : introuvable(s) dans le code envoyé";
+        /// (new)
+        SCitation => "{{repository}} — {{path}}, lines {{start}}–{{end}}", "{{repository}} — {{path}}, lignes {{start}}–{{end}}";
+        /// (new)
+        SAcceptBtn => "Answer as suggested", "Répondre comme suggéré";
+        /// (new)
+        SEditBtn => "Write an answer from it", "En écrire une réponse";
+        /// (new)
+        SDismissBtn => "Dismiss", "Écarter";
+        /// (new)
+        SDismissed => "Dismissed by {{who}} on {{at}}", "Écartée par {{who}} le {{at}}";
+        /// (new)
+        SAccepted => "The current answer was written from this suggestion.", "La réponse actuelle a été écrite à partir de cette suggestion.";
+        /// (new)
+        SFromSuggestion => "Written from a model's suggestion: the answer is yours, and names it.", "Écrite à partir de la suggestion d'un modèle : la réponse est la vôtre, et la nomme.";
+        /// (new)
+        SNone => "No suggestion yet.", "Aucune suggestion pour l'instant.";
+        /// (new) The progress view.
+        GTitle => "Progress across revisions", "Progression d'une révision à l'autre";
+        /// (new)
+        GIntro => "Each revision of this template, chapter by chapter: the lines met, who answered them — a person, Vectispire's measurement, a person from a model's suggestion — and what changed since the revision before.", "Chaque révision de ce modèle, chapitre par chapitre : les lignes satisfaites, qui y a répondu — une personne, la mesure de Vectispire, une personne à partir de la suggestion d'un modèle — et ce qui a changé depuis la révision précédente.";
+        /// (new)
+        GShowBtn => "Show the progress", "Afficher la progression";
+        /// (new)
+        GRevision => "Revision {{revision}} — {{status}}, version {{version}}", "Révision {{revision}} — {{status}}, version {{version}}";
+        /// (new)
+        GCarried => "opened from revision {{revision}} of {{template}}", "ouverte depuis la révision {{revision}} de {{template}}";
+        /// (new)
+        GDomain => "Chapter", "Chapitre";
+        /// (new)
+        GLines => "Lines", "Lignes";
+        /// (new)
+        GYes => "Yes (person / measured / from a suggestion)", "Oui (personne / mesuré / depuis une suggestion)";
+        /// (new)
+        GNo => "No", "Non";
+        /// (new)
+        GNotApplicable => "Not applicable", "Non applicable";
+        /// (new)
+        GUnanswered => "Unanswered", "Sans réponse";
+        /// (new)
+        GAgreement => "Suggested / kept / reworded / answered otherwise", "Suggérées / gardées / reformulées / autrement répondues";
+        /// (new)
+        GChanges => "Changes since the revision before", "Changements depuis la révision précédente";
+        /// (new)
+        GNoChange => "No answer changed.", "Aucune réponse n'a changé.";
+        /// (new)
+        GChange => "{{key}}: {{from}} → {{to}}", "{{key}} : {{from}} → {{to}}";
+        /// (new)
+        GRegression => "regression", "régression";
+        /// (new)
+        GImprovement => "improvement", "amélioration";
+        /// (new)
+        GNewlyNotApplicable => "now not applicable", "désormais non applicable";
+        /// (new)
+        GTextChanged => "line reworded", "ligne reformulée";
+        /// (new) The evidence bundle.
+        BBundleBtn => "Download the evidence bundle", "Télécharger le paquet de preuves";
+        /// (new)
+        BBundleExchangesBtn => "…with the model exchanges", "…avec les échanges avec le modèle";
+        /// (new) The refusals of decision 0051's routes.
+        SConflictOff => "Suggestions are off on this installation.", "Les suggestions sont désactivées sur cette installation.";
+        /// (new)
+        SConflictRunning => "A request is still running on this project: the model answers one at a time. Ask again once it ends.", "Une demande est encore en cours sur ce projet : le modèle répond à une demande à la fois. Redemandez quand elle se termine.";
+        /// (new)
+        SConflictDismissed => "This suggestion was dismissed: it is no longer answered from.", "Cette suggestion a été écartée : on n'en écrit plus de réponse.";
+        /// (new)
+        SConflictUnsupported => "This suggestion quotes no code that was checked: write your own reason before answering from it.", "Cette suggestion ne cite aucun code vérifié : écrivez votre propre motif avant d'en écrire une réponse.";
+        /// (new)
+        BConflictTooLarge => "The bundle would exceed what one archive holds: download the document and the proofs one by one.", "Le paquet dépasserait ce qu'une archive contient : téléchargez le document et les preuves un par un.";
+        /// (new) Two templates side by side.
+        OTemplates => "Open checklists", "Checklists ouvertes";
+        /// (new)
+        OTemplate => "{{name}} — revision {{revision}} ({{status}})", "{{name}} — révision {{revision}} ({{status}})";
+        /// (new)
+        OShowBtn => "Show", "Afficher";
+        /// (new)
+        OAnotherTitle => "Open another template", "Ouvrir un autre modèle";
+        /// (new)
+        OAnotherExplain => "A project holds one open revision per template: another template opens beside this one.", "Un projet tient une révision ouverte par modèle : un autre modèle s'ouvre à côté de celui-ci.";
+        /// (new)
+        OCarryFrom => "Carry the answers of", "Reprendre les réponses de";
+        /// (new)
+        OCarryNone => "nothing — start empty", "rien — partir de zéro";
     }
 }

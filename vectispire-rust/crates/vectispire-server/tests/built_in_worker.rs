@@ -54,6 +54,7 @@ fn test_key() -> vectispire_crypto::EncryptionKey {
 
 fn one_vulnerability() -> ScanArtifacts {
     ScanArtifacts {
+        asvs_excerpts: None,
         sbom: None,
         project: None,
         languages: None,

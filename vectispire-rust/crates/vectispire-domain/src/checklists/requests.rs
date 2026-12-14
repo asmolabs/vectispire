@@ -18,6 +18,11 @@ pub struct OpenRequest {
     pub version: Option<i64>,
     /// The latest revision's edition, when moving it: what the person read.
     pub edition: Option<i64>,
+    /// Decision 0051, settled question 1: the first revision on a template may carry, by key, the answers of
+    /// the project's newest revision on another template (an ASVS level to the next) — named by its slug. The
+    /// lines whose text is unchanged are carried as current, the others to be confirmed.
+    #[serde(default)]
+    pub carry_from: Option<String>,
 }
 
 /// A write that names only the edition its writer read.
@@ -38,6 +43,43 @@ pub struct AnswerRequest {
     /// The measurement the person read, when the answer rests on it.
     pub measurement_digest: Option<String>,
     pub edition: Option<i64>,
+    /// The model's suggestion the person accepts or edits (decision 0051 §3): the answer is the person's, and
+    /// names it.
+    #[serde(default)]
+    pub suggestion_id: Option<i64>,
+}
+
+/// `POST …/checklists/{revision}/suggestion-requests`: the chapters a model is asked about.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SuggestRequest {
+    /// ASVS chapters, `V1` to `V17`.
+    pub chapters: Option<Vec<String>>,
+}
+
+/// `PUT …/checklists/excerpts`: whether the project's scans read source excerpts for a model.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ExcerptsRequest {
+    pub enabled: Option<bool>,
+}
+
+/// What a project's ask for excerpts is.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct ExcerptsView {
+    pub enabled: bool,
+}
+
+/// `?exchanges=`: a bundle with the model exchanges behind its accepted suggestions — source code.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct BundleQuery {
+    pub exchanges: Option<bool>,
 }
 
 /// A measured line the person was shown, by the digest of the evidence they read.

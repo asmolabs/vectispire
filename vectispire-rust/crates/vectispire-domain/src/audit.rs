@@ -102,6 +102,18 @@ wire_enum! {
         ChecklistSignOffRefused => "CHECKLIST_SIGN_OFF_REFUSED",
         ChecklistReopened => "CHECKLIST_REOPENED",
         ChecklistExported => "CHECKLIST_EXPORTED",
+        /// A person asked a model to suggest answers to chapters of a revision (decision 0051 §8).
+        ChecklistSuggestionsRequested => "CHECKLIST_SUGGESTIONS_REQUESTED",
+        /// A request ended, with each chapter's outcome — nobody's act.
+        ChecklistSuggestionsCompleted => "CHECKLIST_SUGGESTIONS_COMPLETED",
+        /// A person dismissed a model's suggestion.
+        ChecklistSuggestionDismissed => "CHECKLIST_SUGGESTION_DISMISSED",
+        /// A model exchange — source code — was downloaded, by a named reader.
+        ChecklistSuggestionExchangeExported => "CHECKLIST_SUGGESTION_EXCHANGE_EXPORTED",
+        /// A revision's bundle — document, evidence, measurements, optionally its exchanges — downloaded.
+        ChecklistBundleExported => "CHECKLIST_BUNDLE_EXPORTED",
+        /// A project's scans asked, or no longer asked, to read excerpts for a model.
+        ChecklistExcerptsChanged => "CHECKLIST_EXCERPTS_CHANGED",
         ProjectExported => "PROJECT_EXPORTED",
         /// A scan's evidence bundle — each scanner's provenance and raw output, secret values removed on the
         /// executor, one signed manifest (decision 0049 §4) — left the platform.

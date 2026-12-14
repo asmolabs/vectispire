@@ -11,6 +11,7 @@ mod audit_log;
 mod auth;
 mod backlog_url;
 mod certified_scope;
+mod checklist_suggestions;
 mod checklist_templates;
 mod compliance;
 mod compliance_history;
@@ -84,6 +85,10 @@ pub use backlog_url::{
 };
 pub use certified_scope::{
     Candidate, CertifiedScope, ScopeChoices, ScopeSummary, fresh_share, in_scope, unaccounted,
+};
+pub use checklist_suggestions::{
+    ProgressPanel, SuggestionAct, SuggestionCard, SuggestionsPanel, one_click, outcome_words,
+    proposed_words,
 };
 pub use checklist_templates::{
     Act, ChecklistTemplates, EvidenceEdit, ItemsTable, LayoutDraft, LayoutProblem, PairingTable,

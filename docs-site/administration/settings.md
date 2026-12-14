@@ -113,6 +113,17 @@ parameter: **only a platform governor changes it**, and a change is audited and 
 as a security setting. Switched off, nothing new is answered automatically; the answers already
 written stay until somebody answers over them, and answering as measured in one click remains.
 
+**Let a model suggest checklist answers** (`checklist_ai_suggestions`, **off by default**) lets a
+person ask the configured [model](#ai-review) to suggest answers to an ASVS checklist, chapter by
+chapter, from excerpts of the project's source code. It sends source code to the provider configured
+below — read what that section says about OpenAI before switching it on. A suggestion is never an
+answer: see [A model's suggestions](../guide/security-checklists.md#a-models-suggestions). The
+provider's integration must be enabled too; switched off, no request is sent and the suggestions
+already made stay readable. **Keep a model exchange no answer rests on (days)**
+(`checklist_suggestion_retention_days`, 90) is how long the code sent and the model's raw answer are
+kept when no answer of a signed-off revision was written from them; zero keeps them. Both are
+security settings: only a platform governor changes them.
+
 ## Retention
 
 How long scans and their raw artefacts are kept, and — apart from them — how long the evidence

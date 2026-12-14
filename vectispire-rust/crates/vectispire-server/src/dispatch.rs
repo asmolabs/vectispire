@@ -408,6 +408,14 @@ async fn repository_task(
         Some(project) => tasks::plugins_for_project(&state.db, project).await?,
         None => Vec::new(),
     };
+    // Decision 0051 §4: only a project that asked for them has its scans read excerpts for a model.
+    let asvs_excerpts = match repository.project_id {
+        Some(project) => {
+            vectispire_storage::checklist_suggestions::excerpts_requested(&state.db, project)
+                .await?
+        }
+        None => false,
+    };
     Ok(Ok(ScanTask {
         target: Target::Repository(RepositoryTarget {
             url: repository.url.clone(),
@@ -419,6 +427,7 @@ async fn repository_task(
         rules_hash: active.map(|a| a.content_hash),
         steps,
         plugins,
+        asvs_excerpts,
     }))
 }
 

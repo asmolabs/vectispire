@@ -16,10 +16,13 @@ use crate::session::{Bearer, Credential};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use vectispire_domain::checklists::contacts::{Candidate, ContactsView};
+use vectispire_domain::checklists::progress::ProgressView;
 use vectispire_domain::checklists::requests::{
-    AnswerRequest, AsMeasuredRequest, AsMeasuredView, ContactRequest, EditionRequest, FileQuery,
-    LinkRequest, OpenRequest, ReturnRequest,
+    AnswerRequest, AsMeasuredRequest, AsMeasuredView, ContactRequest, EditionRequest,
+    ExcerptsRequest, ExcerptsView, FileQuery, LinkRequest, OpenRequest, ReturnRequest,
+    SuggestRequest,
 };
+use vectispire_domain::checklists::suggestions::{RequestView, SuggestionsView};
 use vectispire_domain::checklists::template::{
     DeriveRequest, EvidenceRequest, PairsRequest, PublishRequest, RulesRequest,
 };
@@ -636,6 +639,133 @@ impl Api {
     ) -> Checked<Vec<u8>> {
         self.bytes(&revision_path(project, revision, "/document"), token)
             .await
+    }
+
+    // ---------------------------------------------------------------- decision 0051
+
+    /// A revision's suggestions: what may be asked, the requests made, each line's newest suggestion.
+    pub async fn checklist_suggestions(
+        &self,
+        token: &Bearer,
+        project: i64,
+        revision: i64,
+    ) -> Checked<SuggestionsView> {
+        self.read(&revision_path(project, revision, "/suggestions"), token)
+            .await
+    }
+
+    /// A model asked about `chapters` — the run goes on in the background.
+    pub async fn request_suggestions(
+        &self,
+        token: &Bearer,
+        project: i64,
+        revision: i64,
+        chapters: Vec<String>,
+    ) -> Checked<RequestView> {
+        let request = SuggestRequest {
+            chapters: Some(chapters),
+        };
+        self.write(
+            reqwest::Method::POST,
+            &revision_path(project, revision, "/suggestion-requests"),
+            &request,
+            token,
+        )
+        .await
+    }
+
+    pub async fn dismiss_suggestion(
+        &self,
+        token: &Bearer,
+        project: i64,
+        revision: i64,
+        suggestion: i64,
+    ) -> Checked<SuggestionsView> {
+        let path = revision_path(
+            project,
+            revision,
+            &format!("/suggestions/{suggestion}/dismissal"),
+        );
+        self.checked(self.http.post(self.url(&path)), token).await
+    }
+
+    /// A request's exchanges with the model, signed, as bytes to save.
+    pub async fn suggestion_exchange(
+        &self,
+        token: &Bearer,
+        project: i64,
+        revision: i64,
+        request: i64,
+    ) -> Checked<Vec<u8>> {
+        self.bytes(
+            &revision_path(
+                project,
+                revision,
+                &format!("/suggestion-requests/{request}/exchange"),
+            ),
+            token,
+        )
+        .await
+    }
+
+    /// The revision's evidence bundle, as bytes to save.
+    pub async fn checklist_bundle(
+        &self,
+        token: &Bearer,
+        project: i64,
+        revision: i64,
+        exchanges: bool,
+    ) -> Checked<Vec<u8>> {
+        let rest = if exchanges {
+            "/bundle?exchanges=true"
+        } else {
+            "/bundle"
+        };
+        self.bytes(&revision_path(project, revision, rest), token)
+            .await
+    }
+
+    /// The progress of one template's revisions.
+    pub async fn checklist_progress(
+        &self,
+        token: &Bearer,
+        project: i64,
+        template: &str,
+    ) -> Checked<ProgressView> {
+        self.read(
+            &format!(
+                "/api/v1/projects/{project}/checklists/progress?template={}",
+                encoded(template)
+            ),
+            token,
+        )
+        .await
+    }
+
+    pub async fn checklist_excerpts(&self, token: &Bearer, project: i64) -> Checked<ExcerptsView> {
+        self.read(
+            &format!("/api/v1/projects/{project}/checklists/excerpts"),
+            token,
+        )
+        .await
+    }
+
+    pub async fn set_checklist_excerpts(
+        &self,
+        token: &Bearer,
+        project: i64,
+        enabled: bool,
+    ) -> Checked<ExcerptsView> {
+        let request = ExcerptsRequest {
+            enabled: Some(enabled),
+        };
+        self.write(
+            reqwest::Method::PUT,
+            &format!("/api/v1/projects/{project}/checklists/excerpts"),
+            &request,
+            token,
+        )
+        .await
     }
 
     pub async fn checklist_contacts(&self, token: &Bearer, project: i64) -> Checked<ContactsView> {

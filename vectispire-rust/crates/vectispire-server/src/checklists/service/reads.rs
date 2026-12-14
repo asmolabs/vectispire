@@ -13,7 +13,7 @@ use vectispire_domain::checklists::answers::{
 use vectispire_domain::checklists::views::{
     AnswerView, ChecklistView, EvidenceRow, EvidenceView, ItemRow, LineHistory, MeasuredLineView,
     MeasurementRow, MeasurementView, MeasurementsView, OfferedVersion, ProjectContext,
-    RevisionSummary, Unrenderable, VersionRef, current_answers,
+    RevisionSummary, TemplateLatest, Unrenderable, VersionRef, current_answers,
 };
 use vectispire_domain::checklists::{Cause, Members, decisions, revision};
 use vectispire_domain::paging::ListWindow;
@@ -66,13 +66,47 @@ pub async fn list(
 ///
 /// # Errors
 /// The storage's failure.
-pub async fn context(ctx: &Context<'_>, project: Project) -> Outcome<ProjectContext> {
-    let latest = store::latest(ctx.db, project.id).await?;
+pub async fn context(
+    ctx: &Context<'_>,
+    project: Project,
+    template: Option<&str>,
+) -> Outcome<ProjectContext> {
+    let mut templates = Vec::new();
+    for id in store::templates_of_project(ctx.db, project.id).await? {
+        let (Some(row), Some(latest)) = (
+            store::template_by_id(ctx.db, id).await?,
+            store::latest_of_template(ctx.db, project.id, id).await?,
+        ) else {
+            continue;
+        };
+        templates.push(TemplateLatest {
+            template_slug: row.slug,
+            template_name: row.name,
+            revision: latest.revision,
+            edition: latest.edition,
+            status: latest.status.as_str().to_owned(),
+        });
+    }
+    // Named, the template's own newest revision (decision 0051 §2); omitted, the project's newest — what a
+    // client written before several templates could be open reads, unchanged while the project has one.
+    let latest = match template
+        .map(vectispire_kernel::text::java_strip)
+        .filter(|s| !s.is_empty())
+    {
+        Some(slug) => {
+            let row = store::template(ctx.db, slug).await?.ok_or_else(|| {
+                Failure::not_found(vectispire_domain::checklists::template::no_template(slug))
+            })?;
+            store::latest_of_template(ctx.db, project.id, row.id).await?
+        }
+        None => store::latest(ctx.db, project.id).await?,
+    };
     Ok(ProjectContext {
         project_id: project.id,
         project_name: project.name,
         latest_revision: latest.as_ref().map(|c| c.revision),
         latest_edition: latest.as_ref().map(|c| c.edition),
+        templates,
     })
 }
 
@@ -81,7 +115,10 @@ pub async fn context(ctx: &Context<'_>, project: Project) -> Outcome<ProjectCont
 ///
 /// # Errors
 /// The storage's failure; a defect when a version's layout or workbook no longer reads.
-pub async fn offered(ctx: &Context<'_>) -> Outcome<Vec<OfferedVersion>> {
+pub async fn offered(ctx: &Context<'_>, only: Option<&str>) -> Outcome<Vec<OfferedVersion>> {
+    let only = only
+        .map(vectispire_kernel::text::java_strip)
+        .filter(|s| !s.is_empty());
     let mut published: BTreeMap<i64, Vec<_>> = BTreeMap::new();
     for version in store::published_versions(ctx.db).await? {
         published
@@ -91,6 +128,9 @@ pub async fn offered(ctx: &Context<'_>) -> Outcome<Vec<OfferedVersion>> {
     }
     let mut offered = Vec::new();
     for template in store::templates(ctx.db).await? {
+        if only.is_some_and(|slug| slug != template.slug) {
+            continue;
+        }
         for version in published.remove(&template.id).unwrap_or_default() {
             let unrenderable =
                 checks::unrenderable(ctx, &template, &version, Cause::VersionUnrenderable)

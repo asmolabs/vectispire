@@ -22,6 +22,7 @@
 //! JVM (`parity/Checklists.java`, `tests/java_parity_checklists.rs`). The routes are the screens'.
 
 pub mod answers;
+pub mod bundle;
 pub mod cells;
 pub mod contacts;
 pub mod decisions;
@@ -32,6 +33,7 @@ pub mod layout;
 pub mod maven;
 pub mod measurement;
 pub mod pairing;
+pub mod progress;
 pub mod reminder;
 pub mod render;
 pub mod requests;
@@ -39,6 +41,7 @@ pub mod revision;
 pub mod rule;
 pub mod statement;
 pub mod stored;
+pub mod suggestions;
 pub mod template;
 pub mod text;
 pub mod views;
@@ -87,6 +90,16 @@ wire_enum! {
         TemplateRetired => "checklist-template-retired",
         TemplateNothingToPair => "checklist-template-nothing-to-pair",
         TemplateUnrenderable => "checklist-template-unrenderable",
+        /// Decision 0051: `checklist_ai_suggestions` is off, or the configured provider is disabled.
+        SuggestionsOff => "checklist-suggestions-off",
+        /// A request for suggestions is still running on the project: a local model answers one at a time.
+        SuggestionsRunning => "checklist-suggestions-running",
+        /// The suggestion was dismissed: an answer is not written from it.
+        SuggestionDismissed => "checklist-suggestion-dismissed",
+        /// An unsupported suggestion offers no one-click acceptance: the person writes their own comment.
+        SuggestionUnsupported => "checklist-suggestion-unsupported",
+        /// A revision's bundle past what one zip without ZIP64 holds.
+        BundleTooLarge => "checklist-bundle-too-large",
         /// `ApproverNotIndependentException.CAUSE`.
         ApproverNotIndependent => "approver-not-independent",
     }

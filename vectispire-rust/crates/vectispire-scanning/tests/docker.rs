@@ -189,6 +189,7 @@ fn assignment(url: &str, steps: &[Step]) -> Assignment {
         scan_id: 1,
         attempt: 1,
         task: ScanTask {
+            asvs_excerpts: false,
             target: Target::Repository(RepositoryTarget {
                 url: url.to_owned(),
                 branch: "main".to_owned(),

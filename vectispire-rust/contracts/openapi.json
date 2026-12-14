@@ -9469,6 +9469,17 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "template",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
           }
         ],
         "responses": {
@@ -9501,9 +9512,9 @@
         "x-vectispire-requirement": "AnyAccount"
       }
     },
-    "/api/v1/projects/{id}/checklists/offered": {
+    "/api/v1/projects/{id}/checklists/excerpts": {
       "get": {
-        "operationId": "project_checklists_offered",
+        "operationId": "project_checklists_excerpts",
         "tags": [
           "project_checklists"
         ],
@@ -9523,10 +9534,178 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ExcerptsView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "A refusal, as an RFC 9457 problem carrying its code.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-vectispire-requirement": "AnyAccount"
+      },
+      "put": {
+        "operationId": "project_checklists_set_excerpts",
+        "tags": [
+          "project_checklists"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExcerptsRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExcerptsView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "A refusal, as an RFC 9457 problem carrying its code.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-vectispire-requirement": "Writer"
+      }
+    },
+    "/api/v1/projects/{id}/checklists/offered": {
+      "get": {
+        "operationId": "project_checklists_offered",
+        "tags": [
+          "project_checklists"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "template",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
                   "type": "array",
                   "items": {
                     "$ref": "#/components/schemas/OfferedVersion"
                   }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "A refusal, as an RFC 9457 problem carrying its code.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-vectispire-requirement": "AnyAccount"
+      }
+    },
+    "/api/v1/projects/{id}/checklists/progress": {
+      "get": {
+        "operationId": "project_checklists_progress",
+        "tags": [
+          "project_checklists"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "template",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProgressView"
                 }
               }
             }
@@ -9666,6 +9845,70 @@
           }
         ],
         "x-vectispire-requirement": "Writer"
+      }
+    },
+    "/api/v1/projects/{id}/checklists/{revision}/bundle": {
+      "get": {
+        "operationId": "project_checklists_bundle",
+        "tags": [
+          "project_checklists"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "revision",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "exchanges",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "A body the handler builds itself.",
+            "content": {
+              "*/*": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "description": "A refusal, as an RFC 9457 problem carrying its code.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-vectispire-requirement": "AnyAccount",
+        "x-vectispire-untyped": true
       }
     },
     "/api/v1/projects/{id}/checklists/{revision}/document": {
@@ -10530,6 +10773,247 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ChecklistView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "A refusal, as an RFC 9457 problem carrying its code.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-vectispire-requirement": "Writer"
+      }
+    },
+    "/api/v1/projects/{id}/checklists/{revision}/suggestion-requests": {
+      "post": {
+        "operationId": "project_checklists_request_suggestions",
+        "tags": [
+          "project_checklists"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "revision",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SuggestRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "A refusal, as an RFC 9457 problem carrying its code.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-vectispire-requirement": "Writer"
+      }
+    },
+    "/api/v1/projects/{id}/checklists/{revision}/suggestion-requests/{request_id}/exchange": {
+      "get": {
+        "operationId": "project_checklists_suggestion_exchange",
+        "tags": [
+          "project_checklists"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "revision",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "request_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "A body the handler builds itself.",
+            "content": {
+              "*/*": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "description": "A refusal, as an RFC 9457 problem carrying its code.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-vectispire-requirement": "AnyAccount",
+        "x-vectispire-untyped": true
+      }
+    },
+    "/api/v1/projects/{id}/checklists/{revision}/suggestions": {
+      "get": {
+        "operationId": "project_checklists_suggestions_of",
+        "tags": [
+          "project_checklists"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "revision",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuggestionsView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "A refusal, as an RFC 9457 problem carrying its code.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-vectispire-requirement": "AnyAccount"
+      }
+    },
+    "/api/v1/projects/{id}/checklists/{revision}/suggestions/{suggestion_id}/dismissal": {
+      "post": {
+        "operationId": "project_checklists_dismiss_suggestion",
+        "tags": [
+          "project_checklists"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "revision",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "suggestion_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuggestionsView"
                 }
               }
             }
@@ -19864,6 +20348,35 @@
         ],
         "description": "One agent as the administration screen lists it."
       },
+      "AgreementCounts": {
+        "type": "object",
+        "properties": {
+          "suggested": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Lines answered that had a suggestion."
+          },
+          "acceptedUnchanged": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "acceptedWithOtherComment": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "answeredOtherwise": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "required": [
+          "suggested",
+          "acceptedUnchanged",
+          "acceptedWithOtherComment",
+          "answeredOtherwise"
+        ],
+        "description": "The agreement rate's counts for a domain."
+      },
       "AiProvider": {
         "type": "string",
         "enum": [
@@ -19989,6 +20502,15 @@
               "null"
             ],
             "format": "int64"
+          },
+          "suggestionId": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The model's suggestion the person accepts or edits (decision 0051 §3): the answer is the person's, and\nnames it.",
+            "default": null
           }
         },
         "description": "`POST …/items/{item}/answers`."
@@ -20044,6 +20566,15 @@
             ],
             "format": "int64"
           },
+          "suggestionId": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The suggestion a person accepted or edited into this answer, when one was (decision 0051 §3).",
+            "default": null
+          },
           "carriedFromId": {
             "type": [
               "integer",
@@ -20084,6 +20615,7 @@
           "answeredByKind",
           "answeredAt",
           "measurementId",
+          "suggestionId",
           "carriedFromId",
           "carriedBy",
           "carriedAt",
@@ -21631,6 +22163,23 @@
           "name"
         ]
       },
+      "CarriedFrom": {
+        "type": "object",
+        "properties": {
+          "templateSlug": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "required": [
+          "templateSlug",
+          "revision"
+        ],
+        "description": "A revision of another template the first one carried its answers from — an ASVS level changed (settled\nquestion 1), shown as a marker."
+      },
       "Catalogue": {
         "type": "object",
         "properties": {
@@ -21785,6 +22334,31 @@
         ],
         "description": "What a control measures, which decides how it is scored."
       },
+      "ChangeKind": {
+        "oneOf": [
+          {
+            "type": "string",
+            "const": "regression",
+            "description": "*Yes* became *no*."
+          },
+          {
+            "type": "string",
+            "const": "improvement",
+            "description": "*No* became *yes*."
+          },
+          {
+            "type": "string",
+            "const": "newly-not-applicable",
+            "description": "Newly *not applicable*."
+          },
+          {
+            "type": "string",
+            "const": "text-changed",
+            "description": "The requirement's text changed between the two versions: shown as changed, never as a regression."
+          }
+        ],
+        "description": "How a line changed from one revision to the next."
+      },
       "ChangePasswordRequest": {
         "type": "object",
         "properties": {
@@ -21889,6 +22463,86 @@
           "supportedEvents"
         ]
       },
+      "ChapterAvailability": {
+        "type": "object",
+        "properties": {
+          "chapter": {
+            "type": "string"
+          },
+          "lines": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Lines a model may be asked about: an ASVS identifier, no rule bound."
+          },
+          "excerpts": {
+            "type": "boolean",
+            "description": "A scan of a repository of the project read excerpts for it."
+          }
+        },
+        "required": [
+          "chapter",
+          "lines",
+          "excerpts"
+        ],
+        "description": "What a chapter offers to ask about on a revision."
+      },
+      "ChapterOutcome": {
+        "oneOf": [
+          {
+            "type": "string",
+            "const": "suggested",
+            "description": "The model answered, and its answer was read."
+          },
+          {
+            "type": "string",
+            "const": "failed",
+            "description": "The model did not answer, or its answer did not parse: no suggestion — absent, never empty."
+          },
+          {
+            "type": "string",
+            "const": "no-excerpts",
+            "description": "No scan of the project's repositories read excerpts for this chapter: nothing was sent."
+          },
+          {
+            "type": "string",
+            "const": "nothing-to-suggest",
+            "description": "Every line of the chapter is measured by a rule: its measurement answers it, no model is asked."
+          }
+        ],
+        "description": "What became of one chapter of a request."
+      },
+      "ChapterResult": {
+        "type": "object",
+        "properties": {
+          "outcome": {
+            "$ref": "#/components/schemas/ChapterOutcome"
+          },
+          "suggestions": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "exchangeSha256": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The SHA-256 of the sealed exchange, when one was kept."
+          }
+        },
+        "required": [
+          "outcome",
+          "suggestions",
+          "error",
+          "exchangeSha256"
+        ],
+        "description": "What one chapter of a request came to."
+      },
       "ChecklistAnswer": {
         "oneOf": [
           {
@@ -21986,6 +22640,43 @@
           "readyToSubmit",
           "lines"
         ]
+      },
+      "Citation": {
+        "type": "object",
+        "properties": {
+          "repositoryId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "repository": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "startLine": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0
+          },
+          "endLine": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0
+          },
+          "quote": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "repositoryId",
+          "repository",
+          "path",
+          "startLine",
+          "endLine",
+          "quote"
+        ],
+        "description": "A citation that was checked against what was sent."
       },
       "Compatibility": {
         "type": "string",
@@ -23849,6 +24540,44 @@
         ],
         "description": "`GET /api/v1/report-documents/{sha256}`."
       },
+      "DomainProgress": {
+        "type": "object",
+        "properties": {
+          "domain": {
+            "type": "string"
+          },
+          "lines": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "yes": {
+            "$ref": "#/components/schemas/Split"
+          },
+          "no": {
+            "$ref": "#/components/schemas/Split"
+          },
+          "notApplicable": {
+            "$ref": "#/components/schemas/Split"
+          },
+          "unanswered": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "agreement": {
+            "$ref": "#/components/schemas/AgreementCounts"
+          }
+        },
+        "required": [
+          "domain",
+          "lines",
+          "yes",
+          "no",
+          "notApplicable",
+          "unanswered",
+          "agreement"
+        ],
+        "description": "One domain of one revision."
+      },
       "Dossier": {
         "type": "object",
         "properties": {
@@ -24619,6 +25348,31 @@
           "approvedAt",
           "approval"
         ]
+      },
+      "ExcerptsRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          }
+        },
+        "description": "`PUT …/checklists/excerpts`: whether the project's scans read source excerpts for a model."
+      },
+      "ExcerptsView": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled"
+        ],
+        "description": "What a project's ask for excerpts is."
       },
       "Executor": {
         "type": "object",
@@ -29200,6 +29954,44 @@
         ],
         "description": "Whose an entry is."
       },
+      "LineChange": {
+        "type": "object",
+        "properties": {
+          "itemKey": {
+            "type": "string"
+          },
+          "domain": {
+            "type": "string"
+          },
+          "control": {
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ChangeKind"
+          },
+          "from": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "to": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "itemKey",
+          "domain",
+          "control",
+          "kind",
+          "from",
+          "to"
+        ],
+        "description": "A line that changed between two consecutive revisions."
+      },
       "LineHistory": {
         "type": "object",
         "properties": {
@@ -29247,6 +30039,129 @@
           "evidence_expired"
         ],
         "description": "What keeps a line from a submission."
+      },
+      "LineSuggestion": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "requestId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "itemId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "itemKey": {
+            "type": "string"
+          },
+          "chapter": {
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProposedValue"
+              },
+              {
+                "type": "string"
+              }
+            ]
+          },
+          "rationale": {
+            "type": "string"
+          },
+          "citations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Citation"
+            }
+          },
+          "citationsOffered": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "citationsKept": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "support": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Support"
+              },
+              {
+                "type": "string"
+              }
+            ]
+          },
+          "provider": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "modelIdentity": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "promptVersion": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "dismissedBy": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "dismissedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "accepted": {
+            "type": "boolean",
+            "description": "The line's current answer was written from this suggestion."
+          },
+          "bound": {
+            "type": "boolean",
+            "description": "Measured by a rule: its measurement answers it, and it is never suggested — kept for a line bound\nafter the suggestion was made."
+          }
+        },
+        "required": [
+          "id",
+          "requestId",
+          "itemId",
+          "itemKey",
+          "chapter",
+          "value",
+          "rationale",
+          "citations",
+          "citationsOffered",
+          "citationsKept",
+          "support",
+          "provider",
+          "model",
+          "modelIdentity",
+          "promptVersion",
+          "createdAt",
+          "dismissedBy",
+          "dismissedAt",
+          "accepted",
+          "bound"
+        ],
+        "description": "A line's newest suggestion, clearly a model's."
       },
       "LineView": {
         "type": "object",
@@ -30683,6 +31598,14 @@
             ],
             "format": "int64",
             "description": "The latest revision's edition, when moving it: what the person read."
+          },
+          "carryFrom": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Decision 0051, settled question 1: the first revision on a template may carry, by key, the answers of\nthe project's newest revision on another template (an ASVS level to the next) — named by its slug. The\nlines whose text is unchanged are carried as current, the others to be confirmed.",
+            "default": null
           }
         },
         "description": "`POST /api/v1/projects/{id}/checklists`: open — or move to — the template version named."
@@ -32166,6 +33089,30 @@
         ],
         "description": "One run that produced the document a digest names."
       },
+      "ProgressView": {
+        "type": "object",
+        "properties": {
+          "templateSlug": {
+            "type": "string"
+          },
+          "templateName": {
+            "type": "string"
+          },
+          "revisions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RevisionProgress"
+            },
+            "description": "Oldest first: every signed-off revision, then the open one."
+          }
+        },
+        "required": [
+          "templateSlug",
+          "templateName",
+          "revisions"
+        ],
+        "description": "`GET /api/v1/projects/{id}/checklists/progress`."
+      },
       "ProjectChangeRequest": {
         "type": "object",
         "properties": {
@@ -32271,7 +33218,8 @@
               "integer",
               "null"
             ],
-            "format": "int64"
+            "format": "int64",
+            "description": "The newest revision of the template the request named — or, with none named, the project's newest."
           },
           "latestEdition": {
             "type": [
@@ -32279,13 +33227,22 @@
               "null"
             ],
             "format": "int64"
+          },
+          "templates": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TemplateLatest"
+            },
+            "description": "Each template the project has revisions on, with its newest one (decision 0051 §2: one open revision\nper template), oldest template first.",
+            "default": []
           }
         },
         "required": [
           "projectId",
           "projectName",
           "latestRevision",
-          "latestEdition"
+          "latestEdition",
+          "templates"
         ]
       },
       "ProjectDetail": {
@@ -32650,6 +33607,16 @@
           "header",
           "answerValues"
         ]
+      },
+      "ProposedValue": {
+        "type": "string",
+        "enum": [
+          "YES",
+          "NO",
+          "NOT_APPLICABLE",
+          "UNDETERMINED"
+        ],
+        "description": "What a model proposes for a line."
       },
       "PublishRequest": {
         "type": "object",
@@ -34037,6 +35004,115 @@
         ],
         "description": "`t_account_request.kind`."
       },
+      "RequestStatus": {
+        "oneOf": [
+          {
+            "type": "string",
+            "enum": [
+              "running",
+              "completed"
+            ]
+          },
+          {
+            "type": "string",
+            "const": "interrupted",
+            "description": "The process stopped, or the run outlived any wait for the model: what it finished is kept."
+          }
+        ],
+        "description": "Where a request stands."
+      },
+      "RequestView": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "chapters": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "sources": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SourceRef"
+            }
+          },
+          "provider": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "modelIdentity": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "promptVersion": {
+            "type": "string"
+          },
+          "parameters": {
+            "type": "string"
+          },
+          "inputSha256": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RequestStatus"
+              },
+              {
+                "type": "string"
+              }
+            ]
+          },
+          "outcomes": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ChapterResult"
+            }
+          },
+          "requestedBy": {
+            "type": "string"
+          },
+          "requestedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "completedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "chapters",
+          "sources",
+          "provider",
+          "model",
+          "modelIdentity",
+          "promptVersion",
+          "parameters",
+          "inputSha256",
+          "status",
+          "outcomes",
+          "requestedBy",
+          "requestedAt",
+          "completedAt"
+        ],
+        "description": "A request as the page shows it."
+      },
       "ReturnRequest": {
         "type": "object",
         "additionalProperties": false,
@@ -34082,6 +35158,67 @@
           }
         },
         "description": "`POST /api/v1/exceptions/{issueId}/reviews`'s body."
+      },
+      "RevisionProgress": {
+        "type": "object",
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "status": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "openedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "signedOffAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "carriedFrom": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CarriedFrom"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "domains": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DomainProgress"
+            }
+          },
+          "changes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LineChange"
+            },
+            "description": "The lines that changed since the previous revision of the list; empty for the first."
+          }
+        },
+        "required": [
+          "revision",
+          "status",
+          "version",
+          "openedAt",
+          "signedOffAt",
+          "carriedFrom",
+          "domains",
+          "changes"
+        ],
+        "description": "One revision's progress."
       },
       "RevisionSummary": {
         "type": "object",
@@ -36686,7 +37823,9 @@
           "sla_low_days",
           "triage_four_eyes_required",
           "four_eyes_independence_days",
-          "checklist_auto_answer"
+          "checklist_auto_answer",
+          "checklist_ai_suggestions",
+          "checklist_suggestion_retention_days"
         ],
         "description": "A setting, by the key `t_setting` stores it under."
       },
@@ -37410,6 +38549,58 @@
         ],
         "description": "What a declared source may deliver (`t_sarif_source.kinds`, comma-separated)."
       },
+      "SourceRef": {
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "repositoryId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "repository": {
+            "type": "string"
+          },
+          "scanId": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "required": [
+          "label",
+          "repositoryId",
+          "repository",
+          "scanId"
+        ],
+        "description": "A repository read, and the scan its excerpts came from."
+      },
+      "Split": {
+        "type": "object",
+        "properties": {
+          "person": {
+            "type": "integer",
+            "format": "int64",
+            "description": "A person, on their own."
+          },
+          "measurement": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Vectispire, from a measurement."
+          },
+          "suggestion": {
+            "type": "integer",
+            "format": "int64",
+            "description": "A person accepting or editing a model's suggestion."
+          }
+        },
+        "required": [
+          "person",
+          "measurement",
+          "suggestion"
+        ],
+        "description": "Counts of one answer value, by who gave it."
+      },
       "SshKeyChoice": {
         "type": "object",
         "properties": {
@@ -37647,6 +38838,70 @@
           "name",
           "digest"
         ]
+      },
+      "SuggestRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "chapters": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "ASVS chapters, `V1` to `V17`."
+          }
+        },
+        "description": "`POST …/checklists/{revision}/suggestion-requests`: the chapters a model is asked about."
+      },
+      "SuggestionsView": {
+        "type": "object",
+        "properties": {
+          "available": {
+            "type": "boolean",
+            "description": "`checklist_ai_suggestions` is on and the configured provider's integration is enabled."
+          },
+          "excerptsRequested": {
+            "type": "boolean",
+            "description": "The project asks its scans for excerpts."
+          },
+          "chapters": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChapterAvailability"
+            }
+          },
+          "requests": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RequestView"
+            }
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LineSuggestion"
+            }
+          }
+        },
+        "required": [
+          "available",
+          "excerptsRequested",
+          "chapters",
+          "requests",
+          "lines"
+        ],
+        "description": "`GET …/checklists/{revision}/suggestions`."
+      },
+      "Support": {
+        "type": "string",
+        "enum": [
+          "supported",
+          "unsupported"
+        ],
+        "description": "Whether a suggestion rests on a citation that was checked."
       },
       "TargetCompliance": {
         "type": "object",
@@ -38141,6 +39396,36 @@
           "notified"
         ],
         "description": "A team on the screen. **Never its webhook's URL** — a bearer capability: whoever reads it can post in\nthe channel where the team awaits Vectispire's alerts. Whether it has one, only."
+      },
+      "TemplateLatest": {
+        "type": "object",
+        "properties": {
+          "templateSlug": {
+            "type": "string"
+          },
+          "templateName": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "edition": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "templateSlug",
+          "templateName",
+          "revision",
+          "edition",
+          "status"
+        ],
+        "description": "A template's newest revision on a project."
       },
       "TemplateVersionStatus": {
         "type": "string",
