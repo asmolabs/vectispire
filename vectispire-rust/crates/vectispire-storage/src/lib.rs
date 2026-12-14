@@ -76,6 +76,7 @@ pub mod retention;
 pub mod rule_sets;
 pub mod sarif_sources;
 pub mod sbom_diff;
+pub mod scan_coverage;
 pub mod scan_evidence;
 pub mod scans;
 pub mod scheduler;

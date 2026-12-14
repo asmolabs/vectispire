@@ -189,6 +189,10 @@ name = "forges"
 required-features = ["db-tests"]
 
 [[test]]
+name = "scan_coverage"
+required-features = ["db-tests"]
+
+[[test]]
 name = "signing"
 required-features = ["db-tests"]
 

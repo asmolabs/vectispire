@@ -109,6 +109,17 @@ requirement!(
     AuditLogReader, |role| role.can_read_audit_log(), audit_reader = true
 );
 requirement!(
+    /// The scan coverage report (lot I §2): any account, on the targets it sees — and the audit reader, on every
+    /// target, since the completeness of the perimeter is the question it is there to answer. Dates and names
+    /// only: the report says nothing of any finding.
+    CoverageReader, |_role| true, audit_reader = true
+);
+requirement!(
+    /// The forges' inventory against the targets: what an imported forge holds that no target files. The roles
+    /// that see every target, and the audit reader — a list of repositories nobody was granted is the estate's.
+    EstateInventoryReader, |role| role.has_global_security_scope() || role.is_confined_to_audit_log(), audit_reader = true
+);
+requirement!(
     /// `@RequiresAdministrator`.
     Administrator, |role| role.is_administrative()
 );

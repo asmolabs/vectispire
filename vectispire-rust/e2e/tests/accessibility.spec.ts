@@ -42,6 +42,8 @@ const SCREENS = [
     '/certified-scope',
     '/gate-verdicts',
     `/scans/${SCAN}`,
+    // Is the perimeter complete (lot I §2): each scanner's coverage, and the forges' inventory below it.
+    '/scan-coverage',
     // Governance and administration (lot 3): the gate's policies written, the SIEM export, the trackers' webhooks,
     // the licences' release switch and the export schema.
     '/gate-policies',
