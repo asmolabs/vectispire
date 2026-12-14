@@ -344,6 +344,8 @@ impl Run {
                 rules_hash: placed.hash.clone(),
                 steps,
                 plugins: Vec::new(),
+                // The measured scanners only: no excerpts for a model.
+                asvs_excerpts: false,
             },
             credentials: Credentials::default(),
         };
