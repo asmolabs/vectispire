@@ -17,9 +17,8 @@ pub use checklists::{
     Checked, EVIDENCE_LIMIT, PickedFile, Refused, Step, TargetExport, WORKBOOK_LIMIT, WORKBOOK_TYPE,
 };
 pub use evidence::{
-    Document, EstateExport, IMAGE_SBOM_PROBES, PUBLIC_KEY, ScanExport, TargetDocument,
-    VERDICT_PAGE, Verdict, VerdictCounts, VerdictPage, VerifyBody, history_pdf, latest_of,
-    verdicts_path,
+    Document, EstateExport, PUBLIC_KEY, ScanExport, TargetDocument, VERDICT_PAGE, Verdict,
+    VerdictCounts, VerdictPage, VerifyBody, history_pdf, verdicts_path,
 };
 pub use exploration::encoded;
 pub use governance::{AuditFilter, PolicyTarget, TicketProvider};

@@ -11,7 +11,7 @@ use super::{Api, ApiResult, Checked, encoded};
 use crate::session::Bearer;
 use serde::{Deserialize, Serialize};
 use vectispire_domain::compliance::scope::{ScopeMembership, ScopeView};
-use vectispire_domain::scan_view::{LatestSbom, ScanSummary};
+use vectispire_domain::scan_view::LatestSbom;
 use vectispire_domain::signing::{CosignCliHelper, VerifyResponse};
 use vectispire_domain::target::ScanTarget;
 use vectispire_kernel::instant::Instant;
@@ -247,28 +247,6 @@ pub fn verdicts_path(limit: u32, cursor: Option<&str>) -> String {
     }
 }
 
-/// How many completed scans of an image are read, newest first, to find one carrying an SBOM — Angular's
-/// bound for a repository before the server answered it in one request. Past it the dialog says that none of
-/// those carried one, which stays true.
-pub const IMAGE_SBOM_PROBES: usize = 5;
-
-/// An image's latest SBOM, from scans already read: `probed` holds the completed scans examined, newest first,
-/// each with whether it carries an SBOM — the rule the repositories' route applies on the server
-/// (`LatestSbom::of`).
-#[must_use]
-pub fn latest_of(probed: &[(ScanSummary, bool)]) -> LatestSbom {
-    let source = probed.iter().find(|(_, has)| *has).map(|(scan, _)| scan);
-    let newer_without_sbom = match (probed.first(), source) {
-        (Some((newest, _)), Some(found)) if newest.id != found.id => Some(newest.clone()),
-        _ => None,
-    };
-    LatestSbom {
-        scan: source.cloned(),
-        newer_without_sbom,
-        completed_examined: i64::try_from(probed.len()).unwrap_or(i64::MAX),
-    }
-}
-
 impl Api {
     /// A document, read with the session and answered as bytes — or the refusal, read.
     pub async fn document(&self, token: &Bearer, document: &Document) -> Checked<Vec<u8>> {
@@ -316,29 +294,25 @@ impl Api {
         self.get(&verdicts_path(VERDICT_PAGE, cursor), token).await
     }
 
-    /// An image's latest SBOM: its newest scans, then the completed ones' details one by one until one
-    /// carries an SBOM, [`IMAGE_SBOM_PROBES`] at most. The server answers this for a repository in one request;
-    /// for an image no route does, and a scan's summary does not say whether it carries one.
-    pub async fn image_latest_sbom(&self, token: &Bearer, container: i64) -> ApiResult<LatestSbom> {
-        let history: Vec<ScanSummary> = self
+    /// An image's latest SBOM, named by `GET /api/v1/containers/{id}/sbom/latest` in one request — `None` when
+    /// the image has none: the route answers that with a 404, as it answers a hidden image, and the dialog is
+    /// only opened from a row the caller sees.
+    pub async fn image_latest_sbom(
+        &self,
+        token: &Bearer,
+        container: i64,
+    ) -> ApiResult<Option<LatestSbom>> {
+        match self
             .get(
-                &format!("/api/v1/scans?container_id={container}&limit=50"),
+                &format!("/api/v1/containers/{container}/sbom/latest"),
                 token,
             )
-            .await?;
-        let mut probed = Vec::new();
-        for scan in history
-            .into_iter()
-            .filter(|scan| scan.status.as_str() == "completed")
-            .take(IMAGE_SBOM_PROBES)
+            .await
         {
-            let has = self.scan(token, scan.id).await?.has_sbom;
-            probed.push((scan, has));
-            if has {
-                break;
-            }
+            Ok(answer) => Ok(Some(answer)),
+            Err(failure) if failure.status == 404 => Ok(None),
+            Err(failure) => Err(failure),
         }
-        Ok(latest_of(&probed))
     }
 }
 
@@ -347,11 +321,9 @@ mod tests {
     #![allow(clippy::expect_used)]
 
     use super::{
-        Document, EstateExport, ScanExport, TargetDocument, VerifyBody, history_pdf, latest_of,
-        verdicts_path,
+        Document, EstateExport, ScanExport, TargetDocument, VerifyBody, history_pdf, verdicts_path,
     };
     use serde_json::json;
-    use vectispire_domain::scan_view::ScanSummary;
     use vectispire_domain::target::ScanTarget;
     use vectispire_kernel::ids::{ContainerId, RepositoryId};
 
@@ -488,34 +460,5 @@ mod tests {
         };
         assert_eq!(body(None), json!({"payload": "{}", "signature": "c2ln"}));
         assert_eq!(body(Some("PEM"))["publicKey"], "PEM");
-    }
-
-    fn scan(id: i64) -> ScanSummary {
-        serde_json::from_value(json!({"id": id, "status": "completed", "branch": "main",
-            "createdAt": "2026-11-27T09:54:34Z", "durationMs": 1000, "findingsCount": 0,
-            "newIssuesCount": 0, "resolvedIssuesCount": 0, "error": null, "claimedBy": null,
-            "attempts": 1, "notBefore": null, "targetKind": "container", "targetId": 9,
-            "targetName": "nginx:1.27"}))
-        .expect("scan")
-    }
-
-    /// The repositories' rule, for an image: the newest completed scan carrying an SBOM, the newer one without
-    /// said, and with none the number of completed scans examined.
-    #[test]
-    fn an_image_s_latest_sbom_follows_the_repositories_rule() {
-        let none = latest_of(&[]);
-        assert_eq!((none.scan, none.completed_examined), (None, 0));
-
-        let newest = latest_of(&[(scan(5), true)]);
-        assert_eq!(newest.scan.map(|s| s.id), Some(5));
-        assert_eq!(newest.newer_without_sbom, None);
-
-        let older = latest_of(&[(scan(5), false), (scan(4), false), (scan(3), true)]);
-        assert_eq!(older.scan.map(|s| s.id), Some(3));
-        assert_eq!(older.newer_without_sbom.map(|s| s.id), Some(5));
-        assert_eq!(older.completed_examined, 3);
-
-        let without = latest_of(&[(scan(5), false), (scan(4), false)]);
-        assert_eq!((without.scan, without.completed_examined), (None, 2));
     }
 }

@@ -33,13 +33,9 @@ words! {
         TargetCsaf => "CSAF 2.0", "CSAF 2.0";
 
         // An image's latest SBOM.
-        ImageLookupFailed => "This image's scans could not be read.", "Les scans de cette image n’ont pas pu être lus.";
-        ImageNoCompleted => "This image has no completed scan among its latest 50, so there is no SBOM to download yet. A pending, running or failed scan has none.",
-            "Cette image n’a aucun scan terminé parmi ses 50 derniers : il n’y a pas encore de SBOM à télécharger. Un scan en attente, en cours ou en échec n’en a pas.";
-        ImageNoneOne => "The newest completed scan of this image carries no SBOM: its inventory step produced none. Open that scan to see why.",
-            "Le dernier scan terminé de cette image ne porte aucun SBOM : son étape d’inventaire n’en a pas produit. Ouvrez ce scan pour en voir la raison.";
-        ImageNoneOther => "None of the {{count}} newest completed scans of this image carries an SBOM: their inventory step produced none. Open one of them to see why.",
-            "Aucun des {{count}} derniers scans terminés de cette image ne porte de SBOM : leur étape d’inventaire n’en a pas produit. Ouvrez l’un d’eux pour en voir la raison.";
+        ImageLookupFailed => "This image's SBOM could not be looked up.", "Le SBOM de cette image n’a pas pu être recherché.";
+        ImageNoSbom => "No completed scan among this image's latest 50 carries an SBOM, so there is none to download. A pending, running or failed scan has none; open one of the image's scans to see why.",
+            "Aucun scan terminé parmi les 50 derniers de cette image ne porte de SBOM : il n’y en a pas à télécharger. Un scan en attente, en cours ou en échec n’en a pas ; ouvrez l’un des scans de l’image pour en voir la raison.";
 
         // The compliance screen's exports.
         ExportsTitle => "Exports and signatures", "Exports et signatures";

@@ -11,8 +11,13 @@
 //! looking for a permission. Anybody here reads the runs and downloads a produced document.
 //!
 //! **A file is read with the session, then handed to the browser to save**: a link to the route would carry no
-//! session. A run in progress is not polled — Angular asked every five seconds; here the list is read again on
-//! request and after every gesture, which says the same thing without a timer the browser build does not have.
+//! session.
+//!
+//! **A run under way is followed**, as Angular followed it: the list is read again every [`POLL_MILLIS`] while a
+//! run is queued or running, and no longer once none is — the wait paused while the tab is hidden, picked up
+//! within a second of its return ([`crate::timer`]). Each change of a run's state is said in a polite live region,
+//! so a screen reader hears "produced" without the table being read again. The list is also read on request and
+//! after every gesture.
 
 use super::failure_text;
 use super::project_checklist::save_href;
@@ -22,6 +27,7 @@ use crate::api::{Api, ApiFailure};
 use crate::i18n::projects::ProjectWords;
 use crate::i18n::{Lang, fill};
 use crate::session::{Bearer, use_session};
+use crate::timer::{page_hidden, sleep};
 use dioxus::prelude::*;
 use std::collections::BTreeSet;
 use vectispire_domain::project_export::may_export;
@@ -159,6 +165,49 @@ pub fn busy_plugins(runs: &[RunView]) -> BTreeSet<String> {
     runs.iter()
         .filter(|run| RunState::from_wire(&run.state).is_some_and(|s| !s.ended()))
         .map(|run| run.plugin_id.clone())
+        .collect()
+}
+
+/// How long the list waits before it is read again while a run is under way — Angular's five seconds.
+pub const POLL_MILLIS: i32 = 5_000;
+
+/// How often a hidden tab is looked at again: its return picks the reading up within this, not a whole period.
+const HIDDEN_RECHECK_MILLIS: i32 = 1_000;
+
+/// Whether the list is followed: some run is queued or running. A state this version does not know is not
+/// followed — it may never end, and a timer that never stops is worse than a reload button.
+#[must_use]
+pub fn under_way(runs: &[RunView]) -> bool {
+    !busy_plugins(runs).is_empty()
+}
+
+/// What changed between two readings of the list, one sentence a run: a run whose state moved, and a run that
+/// was not there before. Nothing for the first reading — the table says it — and nothing for a run that left.
+#[must_use]
+pub fn run_changes(
+    lang: Lang,
+    before: &[RunView],
+    after: &[RunView],
+    activations: &[ReportPluginActivationView],
+) -> Vec<String> {
+    after
+        .iter()
+        .filter(|run| {
+            before
+                .iter()
+                .find(|old| old.id == run.id)
+                .is_none_or(|old| old.state != run.state)
+        })
+        .map(|run| {
+            fill(
+                ProjectWords::RunChanged.get(lang),
+                &[
+                    ("id", &run.id.to_string()),
+                    ("name", &plugin_name(activations, &run.plugin_id)),
+                    ("state", &state_words(lang, &run.state)),
+                ],
+            )
+        })
         .collect()
 }
 
@@ -313,6 +362,17 @@ pub fn ReportRunsTable(
     }
 }
 
+/// Whether the list is being followed, said, and the polite live region its changes are announced in — a pure
+/// component. The region is there from the first render, empty until a change: one added with its text is not
+/// read by every screen reader.
+#[component]
+pub fn RunsFollow(lang: Lang, following: bool, changes: String) -> Element {
+    rsx! {
+        if following { p { class: "hint", {ProjectWords::RunsAutoRefresh.get(lang)} } }
+        p { class: "visually-hidden", aria_live: "polite", "{changes}" }
+    }
+}
+
 /// A file read and ready to save, or being read.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Saving {
@@ -357,6 +417,41 @@ pub fn ProjectReports(lang: Lang, project: i64, partial: bool) -> Element {
     let mut busy = use_signal(|| None::<String>);
     let mut to_activate = use_signal(String::new);
     let mut saving = use_signal(|| None::<Saving>);
+    // The last reading, to tell what changed; `None` until the first, which announces nothing.
+    let mut seen = use_signal(|| None::<Vec<RunView>>);
+    let mut changes = use_signal(String::new);
+    use_effect(move || {
+        let Some(now) = runs.loaded() else {
+            return;
+        };
+        let before = seen.peek().clone();
+        if let Some(before) = before {
+            let said = run_changes(l, &before, &now, &activations.loaded().unwrap_or_default());
+            if !said.is_empty() {
+                changes.set(said.join(" "));
+            }
+        }
+        seen.set(Some(now));
+    });
+    // Each reading of the list cancels the wait in flight and, while a run is under way, starts the next: one
+    // timer at most, whoever read the list last — this, the reload button or a gesture. A task, not a resource:
+    // it reads nothing, it only asks `runs` to read again.
+    let mut wait = use_signal(|| None::<dioxus::core::Task>);
+    use_effect(move || {
+        let follow = runs.loaded().is_some_and(|list| under_way(&list));
+        if let Some(task) = wait.write().take() {
+            task.cancel();
+        }
+        if follow {
+            wait.set(Some(spawn(async move {
+                sleep(POLL_MILLIS).await;
+                while page_hidden() {
+                    sleep(HIDDEN_RECHECK_MILLIS).await;
+                }
+                runs.restart();
+            })));
+        }
+    });
 
     if partial {
         return rsx! {
@@ -671,6 +766,7 @@ pub fn ProjectReports(lang: Lang, project: i64, partial: bool) -> Element {
                     h3 { {ProjectWords::RunsTitle.get(l)} }
                     button { r#type: "button", class: "link", onclick: move |_| runs.restart(), {ProjectWords::RunsReload.get(l)} }
                 }
+                RunsFollow { lang: l, following: !under_way.is_empty(), changes: changes() }
                 {Loaded::of(l, runs).lead(ProjectWords::ReportsErrorLoad.get(l)).show(|list| rsx! {
                     ReportRunsTable { lang: l, runs: list.clone(), activations: activations_now.clone(), busy: downloading,
                         on_download: download.clone() }

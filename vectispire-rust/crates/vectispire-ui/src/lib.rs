@@ -15,5 +15,6 @@ pub mod page;
 pub mod pages;
 pub mod session;
 pub mod theme;
+pub mod timer;
 
 pub use app::App;

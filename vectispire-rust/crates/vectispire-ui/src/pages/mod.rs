@@ -124,7 +124,8 @@ pub use issues::{
     JsonCopyBar, TriageDraft, TriageForm, View, deadline_share,
 };
 pub use latest_sbom::{
-    ImageSbomPanel, LatestSbomDialog, LatestSbomPanel, SbomLooking, SbomSave, SbomSource,
+    ImageSbomPanel, ImageWithoutSbom, LatestSbomDialog, LatestSbomPanel, SbomLooking, SbomSave,
+    SbomSource,
 };
 pub use licenses::{LicenseTable, Licenses};
 pub use loaded::{
@@ -154,8 +155,8 @@ pub use project_checklist::{
 };
 pub use project_plugins::{Fit, ProjectPluginList, ProjectPlugins, fit};
 pub use project_reports::{
-    ProjectReports, ReportRunsTable, activatable, busy_plugins, reason_words as run_reason_words,
-    size_words, state_words,
+    POLL_MILLIS, ProjectReports, ReportRunsTable, RunsFollow, activatable, busy_plugins,
+    reason_words as run_reason_words, run_changes, size_words, state_words, under_way,
 };
 pub use remediation::{CoverageNote, DebtSummary, DistributionTable, FixesTable, Remediation};
 pub use repositories::Repositories;

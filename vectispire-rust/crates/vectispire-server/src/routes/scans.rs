@@ -1,5 +1,5 @@
 //! `/api/v1/scans` — the history, one scan's detail, its SBOM, its provenance and its signed evidence —
-//! and a repository's latest SBOM. **CI/CD contracts**: Java's paging (`limit` brought within 1–200, an
+//! and a repository's or an image's latest SBOM. **CI/CD contracts**: Java's paging (`limit` brought within 1–200, an
 //! `offset` on a page boundary), names and sentences.
 //!
 //! **The detail is the scan's findings, not the target's backlog**: an issue seen three scans ago and
@@ -28,7 +28,7 @@ use vectispire_domain::scan_view::{
 use vectispire_domain::target::ScanTarget;
 use vectispire_domain::visibility::Visibility;
 use vectispire_kernel::digest::sha256_hex;
-use vectispire_kernel::ids::RepositoryId;
+use vectispire_kernel::ids::{ContainerId, RepositoryId};
 use vectispire_storage::{api_inventory, scan_evidence, scans, targets};
 
 /// The history's ceiling: a larger `limit` is brought within, as it always was.
@@ -143,6 +143,31 @@ pub async fn latest_sbom(
     let history = scans::history(&state.db, &visible, Some(repository.0), None, window).await?;
     let names = targets::names(&state.db).await?;
     Ok(Json(LatestSbom::of(&history, &names)))
+}
+
+/// `GET /api/v1/containers/{id}/sbom/latest`: an image's latest SBOM — the repositories' rule
+/// ([`latest_sbom`]) over the image's fifty newest scans. The screen read the image's scans, then their details
+/// one by one, five at most, because a scan's summary does not say whether it carries one.
+///
+/// Every refusal is the same 404: a hidden image, an absent one — and one with no completed scan carrying an
+/// SBOM in the window, since there is then nothing to name. A visible image's answer always has `scan`.
+pub async fn container_latest_sbom(
+    State(state): State<AppState>,
+    caller: Caller<AnyAccount, ReadScope>,
+    Path(id): Path<String>,
+) -> ApiResult<Json<LatestSbom>> {
+    let container = ContainerId(query_param::path_id(&id)?);
+    let visible = caller.allowance(&state).await?.visibility;
+    visible.require(ScanTarget::Container(container))?;
+    let window = ListWindow::new(LATEST_SBOM_WINDOW, 0)?;
+    // An absent image has no scans: the history is empty and the answer is the 404 below, no lookup needed.
+    let history = scans::history(&state.db, &visible, None, Some(container.0), window).await?;
+    let names = targets::names(&state.db).await?;
+    let answer = LatestSbom::of(&history, &names);
+    if answer.scan.is_none() {
+        return Err(ApiError::not_found("This image has no SBOM."));
+    }
+    Ok(Json(answer))
 }
 
 /// What a scan's provenance says: `t_scan`'s side and each record, the target named as the history names it.

@@ -76,12 +76,14 @@ test.describe("a project's reports", () => {
         const row = runs.locator('tbody tr').first();
         await expect(row).toContainText('Acme report');
         await expect(row.locator('.tag')).toHaveText(/^(Waiting|Running|Produced|Failed|Refused)$/);
-        // No timer reads the runs again: the reader does, until the executor has claimed the run and ended it —
-        // refused (no signer) or failed (an image on `.invalid`), with its reason under the state.
-        await expect(async () => {
-            await page.getByRole('button', { name: 'Read the runs again' }).click();
-            await expect(row.locator('.tag')).toHaveText(/^(Failed|Refused)$/, { timeout: 2_000 });
-        }).toPass({ timeout: 90_000 });
+        // Nobody clicks: the page reads the runs again on its own, every five seconds while one is under way, until
+        // the executor has claimed the run and ended it — refused (no signer) or failed (an image on `.invalid`),
+        // with its reason under the state. A timer that never fired would leave the row as it was requested.
+        await expect(row.locator('.tag')).toHaveText(/^(Failed|Refused)$/, { timeout: 90_000 });
+        // The end said in the polite live region, which a screen reader hears without reading the table again.
+        await expect(
+            page.locator('.visually-hidden[aria-live="polite"]').filter({ hasText: /from Acme report: (Failed|Refused)\./ }),
+        ).toHaveCount(1);
         await expect(row.locator('td').nth(1).locator('small').first()).not.toBeEmpty();
 
         const found = [
