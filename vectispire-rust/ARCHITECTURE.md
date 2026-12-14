@@ -660,6 +660,33 @@ or one with unreadable namespaces, is `incomplete`.
 `EstateInventoryReader` (the roles with the global security scope, and the audit reader; anyone else 403). Tested on both
 engines in `server/tests/scan_coverage.rs`, on a fake GitLab over TLS for the inventory.
 
+## Measured precision (14/12/2026)
+
+**What the scanners find on projects whose flaws are known, measured at every release** (lot I §1): an auditor's
+first doubt is the false positive, and a claim of precision nobody can rerun is not evidence. `vectispire-precision`,
+a binary of `vectispire-scanning` (`crates/vectispire-scanning/precision/`, outside its library: never linked into the agent or the server),
+fetches OWASP Benchmark, Juice Shop and WebGoat at the commits `precision/benchmarks.json` pins, checks each checkout
+is that commit, serves it on the loopback and scans it with **`ContainerExecutor` over Docker — the executor an agent
+runs**, the pinned images, the clone, the parsers. What is measured is what ships; the versions and digests in the
+report are the ones the scans' own evidence recorded.
+
+- **Source analysis in three rule configurations**, each built by the control plane's own code: the bundled rules
+  alone (a fresh installation), the upstream catalogue with the default filters of lot I §1 (`rule_catalogue::select`),
+  and the same with the audit and low-confidence rules kept — so the filters are measured, not asserted.
+- **OWASP Benchmark is scored as its scorecard scores a tool**: a test case is reported when a finding stands in its
+  file and its rule declares the case's CWE or a listed equivalent (`cwe.rs`, few and one-way: CWE-327 does not
+  report CWE-328). TP, FN, FP, TN, precision, recall and TPR − FPR per category and averaged.
+- **Juice Shop and WebGoat have no negatives**: their truth is a short committed file (`precision/truth/`), every
+  entry citing its challenge or lesson, saying what it leaves out. Detected and missed only; a finding outside the
+  list is *unclassified*, never called a false positive.
+- **Never a silent skip**: a fetch that fails, a commit that differs, a truth whose digest moved or whose line is
+  past its file's end, a step that came back absent — each fails the run. The one absence recorded is source analysis
+  with the bundled rules on a project in a language they hold no rule for: semgrep examines no file, the step is
+  absent (`sast::mostly_failed`), and the report says **not run**, never "nothing found".
+- `.github/workflows/precision.yml` (weekly from the default branch, on the pushes and pull requests that move the
+  scanning crate, the rules or the truth, by hand); `release-rust.yml`'s `precision` job, whose report is signed and
+  attached to the release. The first report and its commentary: `docs-site/guide/measured-precision.md`.
+
 ## Metrics (12/12/2026)
 
 `GET /actuator/prometheus` (`server::metrics`) serves Prometheus' text format: the requests by route template, method

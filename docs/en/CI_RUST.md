@@ -26,6 +26,13 @@ it, in the workflow.
 | `restore`, `upgrade-drill` | a backup restored with its keys; the previous release's data read back by this commit |
 | `previous-agent` | the previous release's agent against this commit's control plane |
 
+**Measured precision** has its own workflow, [`.github/workflows/precision.yml`](../../.github/workflows/precision.yml):
+the scanners, run by the shipped executor, on OWASP Benchmark, Juice Shop and WebGoat at pinned commits, scored
+against their ground truth ([`vectispire-rust/precision/`](../../vectispire-rust/precision/README.md)). Weekly from the
+default branch, on the pushes and pull requests that move the scanning crate, the rules or the truth, and by hand;
+`release-rust.yml` runs it too and attaches the signed report to the release. A benchmark that cannot be fetched
+fails it.
+
 ## Coverage
 
 The `coverage` job instruments one build with

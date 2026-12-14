@@ -251,9 +251,17 @@ exacts de PwC**, qui disent par où commencer.
       téléversement, `includeAuditRules` / `includeLowConfidenceRules`, `auditRulesLeftOut` /
       `lowConfidenceRulesLeftOut` dans la réponse ; l'écran des jeux de règles (lecture du catalogue, choix des
       langages, acceptation, case « tout garder » au téléversement) ; tests HTTP sur un faux amont local.
-- [ ] La précision **mesurée**, pas affirmée : à chaque release, l'outil passé sur des projets aux failles
+- [x] La précision **mesurée**, pas affirmée : à chaque release, l'outil passé sur des projets aux failles
       connues (OWASP Benchmark, Juice Shop, WebGoat) ; détectés, manqués et faux positifs publiés par scanner,
-      versions exactes des scanners comprises.
+      versions exactes des scanners comprises. Fait le 14/12/2026 : `vectispire-precision` (binaire de
+      `vectispire-scanning`, `precision/`) fait tourner l'exécuteur Docker livré sur les trois projets à des
+      commits épinglés et vérifiés, la SAST en trois configurations (règles fournies, catalogue filtré, catalogue
+      complet), notée contre `expectedresults-1.2.csv` du Benchmark et deux listes relues (`precision/truth/`) ;
+      JSON et Markdown ; workflow `precision.yml` (hebdomadaire, push, PR, à la main) et job `precision` de
+      `release-rust.yml` (rapport signé joint à la release) ; jamais de saut silencieux. Première mesure :
+      Benchmark +26,8 (catalogue filtré, précision 65,5 %, rappel 68,6 %) et +44,0 (complet) ; Juice Shop SAST
+      4/13, secrets 3/4, dépendances 3/3 ; WebGoat SAST 7/15 (8/15), secrets 1/1, dépendances 1/1 ; règles
+      fournies seules : SAST non exécutée (aucun fichier examiné). `docs-site/guide/measured-precision{,.fr}.md`.
 - [ ] L'outil de chaque issue visible et filtrable (lot H) : un auditeur ne juge pas Trivy comme Semgrep.
 
 **2. Le périmètre est-il complet ?** (un « vert » qui cache un scan non fait est le risque majeur)

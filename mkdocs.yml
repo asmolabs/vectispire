@@ -130,6 +130,7 @@ plugins:
             History and evidence: Historique et preuves
             Attestation: Attestation
             Security checklists: Checklists de sécurité
+            Measured precision: Précision mesurée
             Exports: Exports
             Control description: Description du contrôle
             "Auditor's guide": "Guide de l'auditeur"
@@ -219,6 +220,7 @@ nav:
       - History and evidence: guide/history.md
       - Attestation: guide/attestation.md
       - Security checklists: guide/security-checklists.md
+      - Measured precision: guide/measured-precision.md
       - Exports: guide/exports.md
       - Control description: guide/control-description.md
       - "Auditor's guide": guide/auditors.md
