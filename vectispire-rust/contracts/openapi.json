@@ -21042,7 +21042,7 @@
               "string",
               "null"
             ],
-            "description": "Who asked for the exception the issue waits on or carries, and when (lot I §4, V10). `null` on a\ndecision that asked nothing, and on an exception granted before 2.1.",
+            "description": "Who asked for the exception the issue waits on or carries, and when (lot I §4, V12). `null` on a\ndecision that asked nothing, and on an exception granted before 2.1.",
             "default": null
           },
           "triageRequestedAt": {
@@ -27808,7 +27808,7 @@
               "string",
               "null"
             ],
-            "description": "Who asked for the exception the issue waits on or carries, and when (lot I §4, V10). `null` on a\ndecision that asked nothing, and on an exception granted before 2.1.",
+            "description": "Who asked for the exception the issue waits on or carries, and when (lot I §4, V12). `null` on a\ndecision that asked nothing, and on an exception granted before 2.1.",
             "default": null
           },
           "triageRequestedAt": {
@@ -28352,7 +28352,7 @@
               "string",
               "null"
             ],
-            "description": "Who asked for the exception the issue waits on or carries, and when (lot I §4, V10). `null` on a\ndecision that asked nothing, and on an exception granted before 2.1.",
+            "description": "Who asked for the exception the issue waits on or carries, and when (lot I §4, V12). `null` on a\ndecision that asked nothing, and on an exception granted before 2.1.",
             "default": null
           },
           "triageRequestedAt": {
