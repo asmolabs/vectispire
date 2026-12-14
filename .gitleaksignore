@@ -219,3 +219,12 @@ e75f60917cd673ff6a4945814c310731f24fa3b9:vectispire-rust/crates/vectispire-crypt
 e75f60917cd673ff6a4945814c310731f24fa3b9:vectispire-rust/crates/vectispire-crypto/tests/java_parity_cosign.rs:private-key:215
 e75f60917cd673ff6a4945814c310731f24fa3b9:vectispire-rust/crates/vectispire-crypto/tests/java_parity_cosign.rs:private-key:32
 eae1a9931393983d6ccb6b3b096431c3636e55fb:vectispire-rust/crates/vectispire-server/tests/agent_e2e.rs:generic-api-key:99
+
+# The four hits of the first push of rust-2 since lots B to R and the screen parity (14/12/2026), each read:
+# the upgrade drill's GitLab integration token, which says in its own text that it is not one; the agent
+# screen's example key; the one-time token dialog's render fixture (the same value as above); and the password a
+# test sends to show it is never read back. Quoted here they would be findings of this file.
+c1691cd891d7d1b68653da4b651785cc3069daf2:vectispire-rust/scripts/upgrade-drill.sh:gitlab-pat:426
+297dd38c1ec1b6f8dc143da5761b657c01e0d1bb:vectispire-rust/crates/vectispire-ui/src/pages/agents.rs:generic-api-key:304
+3b349583445a383d7d262d6d7e531ac89072cd7a:vectispire-rust/crates/vectispire-ui/tests/render.rs:generic-api-key:850
+77ff44ef6add139f9a76d408a6588e34a6a3bdb6:vectispire-rust/crates/vectispire-domain/src/account_admin.rs:generic-api-key:867
