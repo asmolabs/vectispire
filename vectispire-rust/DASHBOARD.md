@@ -12,7 +12,7 @@ python3 vectispire-rust/scripts/dashboard.py --record   # et ajoute le commit co
 ## En bref _(généré)_
 
 <!-- generated:overview -->
-État au 14/12/2026, `52a8b91e3` sur `rust-2` + 1 fichier(s) non commités.
+État au 14/12/2026, `22d588e37` sur `rust-2` + 1 fichier(s) non commités.
 
 | Indicateur | Valeur | Progression |
 |---|---|---|
@@ -20,8 +20,8 @@ python3 vectispire-rust/scripts/dashboard.py --record   # et ajoute le commit co
 | Contrats externes (agent, CI/CD, entrants) | 70 / 70 | ████████████████████ 100 % |
 | Exigences ASVS niveau 2 implémentées | 178 / 201 applicables | ██████████████████░░ 89 % |
 | Exigences ASVS partielles / à faire | 16 / 0 | |
-| Tests (déclarés) | 2587 | |
-| Lignes de Rust (`src/`) | 262591 | |
+| Tests (déclarés) | 2590 | |
+| Lignes de Rust (`src/`) | 262702 | |
 <!-- /generated:overview -->
 
 ## Décisions en attente
@@ -266,9 +266,9 @@ Le registre complet: [`ASVS_RUST.fr.md`](../docs/architecture/security/fr/ASVS_R
 | `domain` | 1161 | 109646 |
 | `kernel` | 16 | 1392 |
 | `scanning` | 121 | 14135 |
-| `server` | 772 | 54272 |
+| `server` | 773 | 54301 |
 | `storage` | 135 | 37910 |
-| `ui` | 276 | 39042 |
+| `ui` | 278 | 39124 |
 
 _Déclarés, pas exécutés: les suites base de données tournent par `scripts/test-databases.sh` sur MySQL 9.4, PostgreSQL 17.6 et 19.0._
 <!-- /generated:tests -->
@@ -333,6 +333,7 @@ Un relevé par commit, ajouté par `--record`; l'écart avec le relevé précéd
 | 2026-12-13 | `9c9df8c23` | 322 (+0) | 70 (+0) | 178 / 16 / 0 | 2399 (+88) | 247921 (+8355) |
 | 2026-12-14 | `4030779ef` | 322 (+0) | 70 (+0) | 178 / 16 / 0 | 2542 (+143) | 260518 (+12597) |
 | 2026-12-14 | `52a8b91e3` | 322 (+0) | 70 (+0) | 178 / 16 / 0 | 2587 (+45) | 262591 (+2073) |
+| 2026-12-14 | `22d588e37` | 322 (+0) | 70 (+0) | 178 / 16 / 0 | 2590 (+3) | 262702 (+111) |
 <!-- /generated:history -->
 
 ## Commits _(généré)_
@@ -340,7 +341,12 @@ Un relevé par commit, ajouté par `--record`; l'écart avec le relevé précéd
 <!-- generated:commits -->
 | Date | Commit | Sujet |
 |---|---|---|
+| 2026-12-14 | `22d588e37` | Merge claude/f-sbom-rapports-dc0fa9: an image's latest SBOM by one route, report runs refreshing themselves |
+| 2026-12-14 | `78fd71b0a` | docs(rust): dashboard — finishing touches, quality and load shedding merged, four engines green |
 | 2026-12-14 | `52a8b91e3` | test(rust-e2e): the audit log row names the gate policy change in words |
+| 2026-12-14 | `8bb24a5f6` | Follow the report runs with a cancelled task, not a resource |
+| 2026-12-14 | `8e636a868` | Follow a project's report runs while one is under way |
+| 2026-12-14 | `fdcb19fb7` | Name an image's latest SBOM on the server |
 | 2026-12-14 | `d8e4d7f61` | Merge claude/f-delestage-ddafcb |
 | 2026-12-14 | `98d7ffd9c` | Merge claude/f-qualite-c21546 |
 | 2026-12-14 | `6beee0b77` | Merge claude/f-finitions-b438cb |
@@ -365,9 +371,4 @@ Un relevé par commit, ajouté par `--record`; l'écart avec le relevé précéd
 | 2026-12-13 | `3edecb8c2` | Merge claude/p-catalogue-c97502 |
 | 2026-12-13 | `634a6bb37` | Merge claude/semgrep-toujours-15e8ef |
 | 2026-12-13 | `09797a5db` | feat(rust-ui): the backlog's filter is its address, and the figures that count issues open their list |
-| 2026-12-13 | `09f4176de` | feat(rust-ui): projects, repositories, remediation, OWASP and exposure catch up with Angular |
-| 2026-12-13 | `3bb7802e7` | feat(rust-ui): governance and administration written from the screen |
-| 2026-12-13 | `0f4af3e13` | feat(rust-ui): downloads, exports and the evidence screens |
-| 2026-12-13 | `050c088e8` | feat(rust-ui): the remaining screens take the visual system; three readings mended |
-| 2026-12-13 | `a51be5784` | feat(rust-ui): a scan's page in the visual system — state and figures, scanner timeline, evidence card |
 <!-- /generated:commits -->
