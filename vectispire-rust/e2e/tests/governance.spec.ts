@@ -41,7 +41,8 @@ test.describe('the gate policies', () => {
         await filters.getByRole('button', { name: 'Filter' }).click();
         const rows = page.locator('table tbody tr');
         await expect(rows).toHaveCount(1);
-        await expect(rows.first()).toContainText('GATE_POLICY_UPDATED');
+        // The operation is shown in words since the log reads them out (59e7a9c24); the filter still sends its code.
+        await expect(rows.first()).toContainText('Gate policy changed');
         await expect(rows.first()).toContainText('fail on medium');
         await filters.getByRole('button', { name: 'Clear the filters' }).click();
         await expect(rows).not.toHaveCount(1);

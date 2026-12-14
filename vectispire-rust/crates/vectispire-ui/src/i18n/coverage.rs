@@ -8,6 +8,7 @@ words! {
         Subtitle => "For every target you see, when each scanner last produced a result. A target whose verdict is green may hide a scanner that never ran or has failed for weeks: this screen shows it.",
             "Pour chaque cible que vous voyez, quand chaque scanner a produit un résultat pour la dernière fois. Une cible au verdict vert peut cacher un scanner qui n’a jamais tourné ou échoue depuis des semaines : cet écran le montre.";
         Filters => "Filters", "Filtres";
+        TableRegion => "Coverage per target and scanner", "Couverture par cible et par scanner";
         Window => "Stale after (days)", "Périmé après (jours)";
         WindowHelp => "From 1 to 3650. A scanner without a success in this many days is flagged.",
             "De 1 à 3650. Un scanner sans succès depuis ce nombre de jours est signalé.";

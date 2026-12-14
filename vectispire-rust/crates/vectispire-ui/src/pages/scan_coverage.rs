@@ -236,7 +236,9 @@ pub fn CoverageTable(lang: Lang, items: Vec<TargetCoverage>) -> Element {
         if items.is_empty() {
             p { class: "muted", {Words::Empty.get(l)} }
         } else {
-            div { class: "table-scroll",
+            // A region the keyboard can reach: the cells hold no link, so without it a table wider than the
+            // screen scrolls for the mouse only (axe: scrollable-region-focusable).
+            div { class: "table-scroll", tabindex: "0", role: "region", aria_label: Words::TableRegion.get(l),
             table { class: "coverage",
                 thead { tr {
                     th { scope: "col", {Words::ColTarget.get(l)} }
