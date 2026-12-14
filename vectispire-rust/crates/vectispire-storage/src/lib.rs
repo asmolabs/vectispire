@@ -24,6 +24,7 @@ pub mod api_keys;
 pub mod attack_paths;
 pub mod attestation;
 pub mod audit;
+pub mod audit_anchor;
 pub mod backlog;
 pub mod blast_radius;
 pub mod checklist_facts;

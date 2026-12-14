@@ -117,6 +117,10 @@ name = "scan_evidence"
 required-features = ["db-tests"]
 
 [[test]]
+name = "audit_anchoring"
+required-features = ["db-tests"]
+
+[[test]]
 name = "housekeeping"
 required-features = ["db-tests"]
 
@@ -283,11 +287,15 @@ vectispire-crypto.workspace = true
 vectispire-domain = { workspace = true, features = ["schema"] }
 vectispire-kernel = { workspace = true, features = ["schema"] }
 vectispire-storage.workspace = true
+# The offline verifier, run by `vectispire verify` — the same code as the standalone `vectispire-verify`.
+vectispire-verify.workspace = true
 webpki-roots.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]
 http-body-util = "0.1"
+# A time-stamping authority made in the test (tests/audit_anchoring.rs): nothing in the binary can mint a token.
+vectispire-crypto = { workspace = true, features = ["test-authority"] }
 # The real agent against this control plane, end to end (tests/agent_e2e.rs, tests/agent_docker_e2e.rs): a test
 # dependency only — the binary links the scanning library, never the agent.
 vectispire-agent.workspace = true

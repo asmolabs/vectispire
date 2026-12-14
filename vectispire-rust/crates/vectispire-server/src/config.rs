@@ -102,6 +102,9 @@ pub struct Config {
     pub instance: crate::state::Instance,
     /// Where CISA's KEV catalogue and FIRST's EPSS file are read from (`VECTISPIRE_KEV_*`, `VECTISPIRE_EPSS_*`).
     pub threat_feeds: crate::threat_feeds::FeedSources,
+    /// The time-stamping authority the audit chain's head is anchored with (`VECTISPIRE_AUDIT_TSA_URL`,
+    /// `…_CERT_FILE`, `…_ALLOW_PRIVATE`, `VECTISPIRE_AUDIT_ANCHOR_INTERVAL`); `None`: no URL, no anchoring.
+    pub audit_anchoring: Option<crate::audit_anchoring::AnchorSettings>,
     /// The mail relay (`VECTISPIRE_MAIL_*`); `None`: no host, no relay. `Debug` never shows its password.
     pub mail: Option<crate::mail::Relay>,
     /// `VECTISPIRE_VEX_AUTHOR`: the author a VEX document names when the caller names none; unset, the brand.
@@ -146,6 +149,7 @@ impl std::fmt::Debug for Config {
             .field("antivirus", &self.antivirus)
             .field("instance", &self.instance)
             .field("threat_feeds", &self.threat_feeds)
+            .field("audit_anchoring", &self.audit_anchoring)
             .field("mail", &self.mail)
             .field("vex_author", &self.vex_author)
             .field("tracked_branches", &self.tracked_branches)
@@ -254,6 +258,7 @@ impl Config {
                     reason: "must be true or false".to_owned(),
                 },
             )?,
+            audit_anchoring: audit_anchoring(env, read_file)?,
             // The relay's pinned CA is checked current at the start: the configuration is read at the start.
             mail: crate::mail::Relay::from_lookup(
                 env,
@@ -557,6 +562,60 @@ fn worker_settings(
         labels: vectispire_domain::agent::labels(env("VECTISPIRE_WORKER_LABELS").as_deref()),
         interval,
     })
+}
+
+/// `VECTISPIRE_AUDIT_TSA_*`: unset URL, no anchoring. A URL without a pinned certificate stops the start — a
+/// token nobody can verify is no anchor — and so does a certificate file that holds none.
+fn audit_anchoring(
+    env: &dyn Fn(&str) -> Option<String>,
+    read_file: &dyn Fn(&str) -> Option<String>,
+) -> Result<Option<crate::audit_anchoring::AnchorSettings>, ConfigError> {
+    use crate::audit_anchoring::{DEFAULT_INTERVAL, MIN_INTERVAL};
+    let Some(url) = env("VECTISPIRE_AUDIT_TSA_URL")
+        .map(|u| u.trim().to_owned())
+        .filter(|u| !u.is_empty())
+    else {
+        return Ok(None);
+    };
+    const CERT: &str = "VECTISPIRE_AUDIT_TSA_CERT_FILE";
+    let path = env(CERT)
+        .map(|p| p.trim().to_owned())
+        .filter(|p| !p.is_empty())
+        .ok_or_else(|| ConfigError::Invalid {
+            name: CERT,
+            reason:
+                "the TSA's certificate, or its CA's, is pinned when VECTISPIRE_AUDIT_TSA_URL is set"
+                    .to_owned(),
+        })?;
+    let trusted = read_file(&path)
+        .map(|pem| vectispire_crypto::timestamp::certificates_from_pem(&pem))
+        .filter(|found| !found.is_empty())
+        .ok_or_else(|| ConfigError::Invalid {
+            name: CERT,
+            reason: format!("{path} cannot be read or holds no PEM certificate"),
+        })?;
+    let policy = if boolean(env, "VECTISPIRE_AUDIT_TSA_ALLOW_PRIVATE", false)? {
+        vectispire_domain::outbound::Policy::InternalAllowed
+    } else {
+        vectispire_domain::outbound::Policy::PublicOnly
+    };
+    let interval = match spring_duration(env, "VECTISPIRE_AUDIT_ANCHOR_INTERVAL")? {
+        None => DEFAULT_INTERVAL,
+        Some(d) => u64::try_from(d.whole_milliseconds())
+            .ok()
+            .map(std::time::Duration::from_millis)
+            .filter(|d| *d >= MIN_INTERVAL)
+            .ok_or_else(|| ConfigError::Invalid {
+                name: "VECTISPIRE_AUDIT_ANCHOR_INTERVAL",
+                reason: "at least one minute".to_owned(),
+            })?,
+    };
+    Ok(Some(crate::audit_anchoring::AnchorSettings {
+        url,
+        trusted,
+        policy,
+        interval,
+    }))
 }
 
 /// Spring's reading of a boolean setting (`StringToBooleanConverter`): `true`, `on`, `yes`, `1` and their

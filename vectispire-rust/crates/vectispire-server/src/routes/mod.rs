@@ -384,6 +384,7 @@ fn api() -> Routes {
             get(audit::operation_types),
         )
         .route("/api/v1/audit-log/verify", get(audit::verify))
+        .route("/api/v1/audit-log/anchors", get(audit::anchors))
         .route(
             "/api/v1/repositories",
             get(repositories::list).post(target_admin::create_repository),

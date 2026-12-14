@@ -75,6 +75,15 @@ pub async fn page(
     }))
 }
 
+/// `GET /api/v1/audit-log/anchors`: every anchor of the chain, oldest first, with its token — what an auditor
+/// verifies a log against, offline (`vectispire-verify --anchors … --tsa-cert …`). The audit log's readers.
+pub async fn anchors(
+    State(state): State<AppState>,
+    _caller: Caller<AuditLogReader>,
+) -> ApiResult<Json<vectispire_domain::audit_anchor::AnchorsDocument>> {
+    Ok(Json(crate::audit_anchoring::document(&state.db).await?))
+}
+
 pub async fn operation_types(
     State(state): State<AppState>,
     _caller: Caller<AuditLogReader>,

@@ -1790,6 +1790,42 @@
         "x-vectispire-requirement": "AuditLogReader"
       }
     },
+    "/api/v1/audit-log/anchors": {
+      "get": {
+        "operationId": "audit_anchors",
+        "tags": [
+          "audit"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnchorsDocument"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "A refusal, as an RFC 9457 problem carrying its code.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-vectispire-requirement": "AuditLogReader"
+      }
+    },
     "/api/v1/audit-log/operation-types": {
       "get": {
         "operationId": "audit_operation_types",
@@ -19636,6 +19672,86 @@
           "openai"
         ],
         "description": "`AiProvider`: where the model review sends what it sends."
+      },
+      "Anchor": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "anchoredAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the control plane asked; the TSA's own time is `genTime`."
+          },
+          "chainedEntries": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0
+          },
+          "heads": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "statement": {
+            "type": "string",
+            "description": "The text stamped, exactly."
+          },
+          "imprint": {
+            "type": "string",
+            "description": "Its SHA-256, hexadecimal."
+          },
+          "tsaUrl": {
+            "type": "string",
+            "description": "The TSA asked."
+          },
+          "genTime": {
+            "type": "string",
+            "description": "The time the TSA states, ISO-8601, as its token spells it."
+          },
+          "token": {
+            "type": "string",
+            "description": "The `TimeStampToken`, DER, base64."
+          }
+        },
+        "required": [
+          "id",
+          "anchoredAt",
+          "chainedEntries",
+          "heads",
+          "statement",
+          "imprint",
+          "tsaUrl",
+          "genTime",
+          "token"
+        ],
+        "description": "One stored anchor, as exported."
+      },
+      "AnchorsDocument": {
+        "type": "object",
+        "properties": {
+          "schema": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "anchors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Anchor"
+            }
+          }
+        },
+        "required": [
+          "schema",
+          "version",
+          "anchors"
+        ],
+        "description": "Every anchor, oldest first."
       },
       "AnswerAuthor": {
         "type": "string",

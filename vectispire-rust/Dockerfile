@@ -93,8 +93,9 @@ COPY vectispire-rust/ ./
 ARG GITHUB_SHA=
 RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
     --mount=type=cache,target=/src/target,id=vectispire-server-target,sharing=locked \
-    cargo build --release --locked -p vectispire-server --bin vectispire \
-    && cp target/release/vectispire /vectispire
+    cargo build --release --locked -p vectispire-server --bin vectispire -p vectispire-verify --bin vectispire-verify \
+    && cp target/release/vectispire /vectispire \
+    && cp target/release/vectispire-verify /vectispire-verify
 
 # --- The image that runs ---------------------------------------------------------------------------------------------
 FROM ${RUNTIME_IMAGE}
@@ -118,6 +119,9 @@ RUN install -d -o 1000 -g 1000 -m 0750 /var/lib/vectispire/audit
 
 WORKDIR /app
 COPY --from=build /vectispire /usr/local/bin/vectispire
+# The offline verifier an auditor is handed (`vectispire-verify`, no database driver linked): carried here so the
+# release takes its bytes out of the image it signed, as it takes the control plane's.
+COPY --from=build /vectispire-verify /usr/local/bin/vectispire-verify
 COPY --from=ui /ui /app/ui
 # The image is a redistribution: Apache-2.0 clause 4 asks for the licence and the notice in every copy.
 COPY LICENSE NOTICE ./

@@ -720,7 +720,86 @@ through the route, no entry naming the person left, the chain intact with `erase
 caught), `server/tests/scim.rs` (the directory's deletion), `server/tests/housekeeping.rs`
 `decided_account_requests_go_past_the_evidence_window` and the composition.
 
-## Eight crates, and what each may not do
+## The offline verifier (14/12/2026)
+
+An auditor is handed a scan's evidence package, a project export, the compliance evidence bundle or the audit log,
+and the question is whether they can check it **without the installation** — no account, no server, no database,
+nothing but the public key they pinned beforehand. `vectispire-verify` answers it, in two forms:
+
+- **a crate of its own, `vectispire-verify`, library and binary**, whose graph holds the domain, crypto and the
+  kernel and nothing else: no storage, no SQL driver, no runtime, no HTTP client or server, no TLS, no interface
+  (`vectispire-verify/tests/footprint.rs` reads `cargo tree` with every feature and every target and fails on
+  any of them). An auditor is asked to trust a binary that reads files; that it *cannot* open a connection is
+  worth more than that it does not, and it is what makes it a small download attached to the release
+  (`release-rust.yml`, signed with its own Sigstore bundle);
+- **`vectispire verify`**, a subcommand of the control plane's binary calling the same `cli::run`, so that an
+  operator inside the image has it without a second download — the image also carries the standalone binary at
+  `/usr/local/bin/vectispire-verify`.
+
+Rejected: the subcommand alone (the auditor would run a binary linking two SQL drivers, a web server and a TLS
+stack to read a zip), and a script around `cosign` and `sha256sum` (it checks a signature and the digests, but
+not the audit chain nor an RFC 3161 token, and every auditor would rewrite it).
+
+It reuses the domain's own definitions — the audit chain's hash (`audit::verify_chain`), the export's line
+format (`evidence_bundle::AuditLine`), the bounded zip reader of the imports — so that the verifier and the
+writer cannot drift apart. Its verdicts are exit codes an auditor's script can read: **0** valid, **1** invalid
+(a signature, a digest, a link or an anchor that does not hold, a file added, an archive damaged), **2**
+unreadable (not one of these documents, a key that cannot be read or was not given), **64** a usage error;
+`--json` gives the report whole.
+
+**A signed document is verified against a key given on the command line, never one found inside it**: the
+bundle's `00_vectispire_public_key.pub` and the evidence package's `VERIFY.txt` are not read. A key other than
+the one the manifest names is answered with that name, so that after a rotation the auditor knows which key to
+fetch (`/api/v1/crypto/public-keys/<keyId>.pub`).
+
+**What the export gained, backwards-compatibly**: `erasedBy` on an audit line whose description was erased
+(written only when present, so the bytes of every other line — and Java's parity test — are unchanged), and
+section 16 of the bundle (manifest 1.6), the anchors. **A reordering is seen** because the export lists the
+chain in its order and the writer gives strictly increasing timestamps along it (head + 1 ms under the head's
+row lock): `audit::out_of_order` names the first entry whose timestamp goes back, or whose predecessor comes
+after it. A deleted row breaks the next entry's link (*vanished*); a changed byte breaks its own hash; the first
+broken link is reported with its position in the file.
+
+## Anchoring the audit chain (14/12/2026)
+
+A hash chain detects a change in the middle. It does not detect **its newest entries deleted**, nor **the whole
+log rewritten** by someone holding the database: what remains is a valid chain. The mirror
+(`VECTISPIRE_AUDIT_MIRROR`) is a second copy, but one an auditor cannot verify. So the head is anchored outside.
+
+**RFC 3161, not the SIEM.** Both were considered; the time-stamping authority was chosen because its answer is
+**a proof the offline verifier can check** — a token signed by a third party, over an imprint of our choosing,
+dated by it, a few kilobytes, verifiable with the authority's certificate alone. The SIEM receives every security event
+already and stays the alarm, but what it holds
+belongs to the SIEM's operator, is read with its tools, and dates nothing the verifier can check. Emitting the
+head to it as well would add an event, not a proof.
+
+- **What is stamped** is a statement, plain text so an auditor can read it: `vectispire-audit-anchor/1`, the
+  number of entries chained, each head (`audit_anchor::statement`); the imprint is its SHA-256. The count is what
+  catches a log rewritten with the same head: the verifier walks back from each head and must find exactly that
+  many entries.
+- **When**: every `VECTISPIRE_AUDIT_ANCHOR_INTERVAL` (1 h by default, at least 1 min), a supervised maintenance
+  job (`maintenance::JOBS`, `audit-anchoring`), and only when the head has moved since the last anchor — an idle
+  installation does not ask the authority every hour.
+- **How it leaves**: through the pinned outbound door (`pinned::OutboundBinary`): the guard checked, DNS pinned,
+  no redirect, no proxy, the reply bounded to 256 KiB, a private address refused unless
+  `VECTISPIRE_AUDIT_TSA_ALLOW_PRIVATE`.
+- **What is kept**: a token only once it carries the nonce sent and verifies against the pinned certificate
+  (`VECTISPIRE_AUDIT_TSA_CERT_FILE`, required with the URL) — an authority that answers with somebody else's
+  signature, an old token or a rejection stores nothing. `t_audit_anchor` (V11) holds the statement, the token,
+  the authority's time and the URL (served with its credentials redacted).
+- **No audit entry per anchor**: it would move the head it had just stamped, and the next anchor would always
+  have something new to stamp.
+
+The RFC 3161 token is read by a DER reader written for it (`vectispire_crypto::timestamp`) rather than a CMS
+library: the structure is small and fixed, every field the signature does not cover is checked strictly (an
+altered byte anywhere in the token outside the carried CA copy is refused — a test flips each one), and the
+signature is ring's (RSA PKCS#1 v1.5, ECDSA P-256/P-384). The signer must hold the time-stamping extended key
+usage, be valid at the token's time and chain to a pinned certificate. **No revocation is checked**, offline as
+on the server: a verifier that cannot reach the network cannot ask, and the documentation says so. The tests run
+against an authority made in the test (`timestamp::authority`, behind the `test-authority` feature), its CA
+generated there.
+
+## Nine crates, and what each may not do
 
 ```
 vectispire-kernel   the vocabulary below everything: wire_enum!/Lenient, text (Java's string rules), instant, digest,
@@ -743,6 +822,9 @@ vectispire-storage          │   the only crate that speaks SQL (sqlx: MySQL an
    ▲                        │
 vectispire-server  ─────────┘   axum: HTTP, authentication, authorization, serves the UI; its built-in worker and
                                 its report plugins run on vectispire-scanning — the agent is a test dependency only
+
+vectispire-verify   (library + binary) — domain, crypto and kernel only: the offline verifier, no storage, no
+                    runtime, no network (tests/footprint.rs); the server links it for `vectispire verify`
 ```
 
 Every crate but crypto also depends on the kernel directly, and names a kernel item by its kernel path
@@ -757,7 +839,7 @@ module still says what they mean.
 | `AgentWireFormatTest`: the agent writes what the contract publishes | `ScanArtifacts::to_body` is compared byte for byte with what Jackson 2.22.4 writes from the Java records (`parity/AgentWire.java` → `vectispire-agent/tests/java_parity.rs`), and its Ed25519 signature with BouncyCastle's. The agent holds the wire types of `vectispire_domain` — the same ones the server reads — so the two ends cannot drift apart. |
 | `AgentLoopTest`, `AgentProtocolTest`: the loop's decisions | `vectispire-agent/tests/protocol.rs` against a fake control plane, and `vectispire-server/tests/agent_e2e.rs` against the real one on a real database. |
 | `ArchitectureTest`: only `persistence` speaks SQL | `sqlx` is a dependency of `vectispire-storage` alone, and `deny.toml` bans it from any other crate's graph (`cargo deny check bans`). |
-| The domain depends on no framework | `vectispire-kernel` depends on `serde`/`serde_json`, `time` (behind `instant::Instant`), `sha2`, `hmac`, `hex`, `thiserror`, `uuid`, and `zeroize` and `subtle` (`secret::Secret`, wiped and compared in constant time) — nothing else, held by `vectispire-kernel/tests/light.rs` — **an allow-list** of the crates the kernel's graph may hold (42 on 10/12/2026), a new one, direct or brought by an update, failing until it is listed with its reason; crypto's graph by a deny-list (no domain, storage, reader, regex, runtime or network). Both crates also `#![warn(unreachable_pub)]`: their public surface is what every crate may rely on (the other crates held some 520 such items that day, 427 of them the server's — not yet narrowed) and by `deny.toml` (only storage, the server, scanning, the agent and the UI may name `vectispire-domain`). `vectispire-domain` adds pure libraries only — `base64`, `crc32fast`, `regex`, `unicode-normalization`, `x509-cert` (a pinned CA read), and the bounded readers' `quick-xml` and `miniz_oxide`; the UI builds both for wasm32, which a framework dependency would break. Nothing in them that compiles there may panic there: `Instant::now` is not compiled for wasm32 (`SystemTime::now` panics in a browser, so the interface calling it fails to compile instead), and `uuid` carries no generator — `v4` is asked by storage, the server and the agent, the crates that mint ids, so the browser build needs no JavaScript entropy source for code it never runs. |
+| The domain depends on no framework | `vectispire-kernel` depends on `serde`/`serde_json`, `time` (behind `instant::Instant`), `sha2`, `hmac`, `hex`, `thiserror`, `uuid`, and `zeroize` and `subtle` (`secret::Secret`, wiped and compared in constant time) — nothing else, held by `vectispire-kernel/tests/light.rs` — **an allow-list** of the crates the kernel's graph may hold (42 on 10/12/2026), a new one, direct or brought by an update, failing until it is listed with its reason; crypto's graph by a deny-list (no domain, storage, reader, regex, runtime or network). Both crates also `#![warn(unreachable_pub)]`: their public surface is what every crate may rely on (the other crates held some 520 such items that day, 427 of them the server's — not yet narrowed) and by `deny.toml` (only storage, the server, scanning, the agent, the UI and the verifier may name `vectispire-domain`). `vectispire-domain` adds pure libraries only — `base64`, `crc32fast`, `regex`, `unicode-normalization`, `x509-cert` (a pinned CA read), and the bounded readers' `quick-xml` and `miniz_oxide`; the UI builds both for wasm32, which a framework dependency would break. Nothing in them that compiles there may panic there: `Instant::now` is not compiled for wasm32 (`SystemTime::now` panics in a browser, so the interface calling it fails to compile instead), and `uuid` carries no generator — `v4` is asked by storage, the server and the agent, the crates that mint ids, so the browser build needs no JavaScript entropy source for code it never runs. |
 | Spring Modulith: no cycle between modules | **The domain's top-level modules form a DAG** — `vectispire-domain/tests/module_graph.rs` reads every `crate::` path (and every `super::` chain reaching the root) outside comments, literals and test code, and fails on any cycle, naming each edge and its files; its list of accepted cycles is empty. A shared vocabulary sits in a leaf below its readers (`brand`, `day`, `notification_channel`, `ticket_provider`, `owasp_tag`, `jackson_json::java_double_text`, `target_view::LastScan`), an aggregate above what it gathers (`evidence_bundle`, `scope_compliance`). A 17-module cycle (`password_policy` reading `report::Brand`, `settings` ↔ `tickets`, `scope` ↔ `scorecard`, …) was cut so. |
 | `controllersHoldNoPersistenceApi` | Handlers receive storage *repositories* (typed functions), never a pool or a query string. |
 | Services answer `…View` records | The wire types live in `vectispire_domain::api` — **one** definition for the server and the UI, where Java and TypeScript had two kept in step by a generator. |
@@ -766,7 +848,7 @@ module still says what they mean.
 
 ## Modules in Java → modules in Rust
 
-The twenty-eight Java modules become modules (not crates) inside the eight crates: a crate is a
+The twenty-eight Java modules become modules (not crates) inside the nine crates: a crate is a
 compile-time boundary worth its build cost only where it carries a security or portability
 property (the agent's isolation, the domain's purity, SQL in one place, crypto's independence from the domain) — or says what a binary links: the
 scanning library is a crate of its own so that the control plane links the executors and not the agent. Inside a crate, Rust's

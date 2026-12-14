@@ -438,6 +438,9 @@ pub const JOBS: &[(&str, Start)] = &[
     // Vault's token looked at each minute: its file read again, renewed at half its life, a refused one put in
     // the probe. Idle where Vault holds no custody; each instance tends its own token.
     ("vault-token", crate::kms::spawn_token_watch),
+    // The audit chain's head stamped by the configured time-stamping authority, at its interval; idle without
+    // one. Two instances may stamp one head twice: a duplicate anchor, harmless to every reader.
+    ("audit-anchoring", crate::audit_anchoring::spawn),
 ];
 
 #[cfg(test)]
@@ -679,6 +682,6 @@ mod tests {
         let names: Vec<&str> = JOBS.iter().map(|(name, _)| *name).collect();
         let distinct: std::collections::BTreeSet<&str> = names.iter().copied().collect();
         assert_eq!(names.len(), distinct.len(), "{names:?}");
-        assert_eq!(names.len(), 20, "{names:?}");
+        assert_eq!(names.len(), 21, "{names:?}");
     }
 }

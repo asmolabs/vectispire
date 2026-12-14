@@ -148,6 +148,11 @@ bundle carries: whoever alters a bundle replaces that file too. Fetch the key fr
 envelope signed over the specification's pre-authentication encoding, so `cosign verify-attestation`
 and in-toto verifiers check it as they would any other.
 
+**The whole bundle is verified in one command, offline**: `vectispire-verify` checks the manifest's
+signature, every section, the detached signatures, then the audit log's chain (section 02) against its
+anchors at a time-stamping authority (section 16, `16_audit_chain_anchors.json`) —
+[Auditor's guide](auditors.md).
+
 **Pin the predicate type, and read the counts in findings.** A scan's statement — in the bundle's
 `04_attestations/`, or from `GET /api/v1/attestations/scans/{scanId}` — carries the predicate type
 `https://vectispire.dev/attestation/v2`. Its `findings` counts **findings**, one per place a tool

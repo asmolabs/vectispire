@@ -338,6 +338,7 @@ async fn the_audit_reader_reaches_the_trail_and_its_own_account_only() {
         (Method::GET, "/api/v1/audit-log"),
         (Method::GET, "/api/v1/audit-log/operation-types"),
         (Method::GET, "/api/v1/audit-log/verify"),
+        (Method::GET, "/api/v1/audit-log/anchors"),
         // Lot I §2: whether the perimeter is complete is the audit reader's question — dates and names, no finding.
         (Method::GET, "/api/v1/scan-coverage"),
         (Method::GET, "/api/v1/scan-coverage.csv"),

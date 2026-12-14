@@ -272,11 +272,16 @@ exacts de PwC**, qui disent par où commencer.
 **3. Les preuves sont-elles intègres et rejouables ?**
 - [ ] Le paquet de preuves signé de chaque scan (lot F) : commit et digest d'image scannés, version de chaque
       scanner, sa sortie brute.
-- [ ] Un **vérificateur hors ligne** remis à l'auditeur (binaire `vectispire-verify` ou commande du CLI) : il
+- [x] Un **vérificateur hors ligne** remis à l'auditeur (binaire `vectispire-verify` ou commande du CLI) : il
       vérifie la signature d'un paquet de preuves, d'un export, et la chaîne du journal d'audit, sans accès au
-      serveur.
-- [ ] Ancrage externe de la chaîne d'audit (horodatage RFC 3161, ou envoi au SIEM déjà en place) : même un
-      administrateur de la base ne peut la réécrire sans que cela se voie.
+      serveur. Fait le 14/12/2026 : les deux — la crate `vectispire-verify` (binaire autonome sans pilote de base
+      ni réseau, joint à la version) et `vectispire verify` ; codes de sortie 0/1/2, `--json`, premier maillon
+      rompu nommé (ARCHITECTURE.md « The offline verifier », `docs-site/guide/auditors.md`).
+- [x] Ancrage externe de la chaîne d'audit (horodatage RFC 3161, ou envoi au SIEM déjà en place) : même un
+      administrateur de la base ne peut la réécrire sans que cela se voie. Fait le 14/12/2026 : RFC 3161
+      (`VECTISPIRE_AUDIT_TSA_URL`), jeton vérifié avant d'être gardé (V11, `t_audit_anchor`), servi par
+      `GET /api/v1/audit-log/anchors` et en section 16 du paquet de conformité, vérifié hors ligne ; le SIEM
+      écarté comme preuve (ARCHITECTURE.md « Anchoring the audit chain »).
 
 **4. Les exceptions sont-elles maîtrisées ?** (le cœur d'un audit de contrôles)
 - [ ] Chaque risque accepté avec justification, auteur, approbateur (quatre yeux), date et échéance — les règles

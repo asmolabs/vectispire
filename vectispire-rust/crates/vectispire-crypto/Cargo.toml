@@ -7,6 +7,11 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[features]
+# A time-stamping authority made on the spot (`timestamp::authority`), for the tests of the crates that verify
+# tokens: nothing in a deployment can mint one.
+test-authority = []
+
 [dependencies]
 # Named only for its `zeroize` feature: aes-gcm's AES keeps its round keys otherwise.
 aes-gcm.workspace = true

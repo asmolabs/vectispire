@@ -5,6 +5,7 @@
 #   scripts/test-image.sh <control plane image> <agent image>
 #
 # What a green run proves, each a defect a build alone does not show:
+# - the offline verifier runs in the image, standalone and as `vectispire verify`;
 # - the binary starts on the runtime image (its glibc, its libraries), migrates an empty database and says UP —
 #   through the image's own HEALTHCHECK, `vectispire probe`;
 # - the interface is in the image and served on the API's origin: `index.html` with its stylesheet, the module
@@ -53,6 +54,13 @@ docker rm -f "$agent" "$plane" "$db" > /dev/null 2>&1 || true
 docker volume rm "$audit" > /dev/null 2>&1 || true
 docker network rm "$network" > /dev/null 2>&1 || true
 docker network create "$network" > /dev/null
+
+# The offline verifier is in the image twice, standalone and as the control plane's subcommand, and runs there:
+# an auditor told it is shipped finds it starting on the runtime's libraries.
+docker run --rm --entrypoint vectispire-verify "$image" --help | grep -q 'exit status: 0 valid' \
+  || fail "vectispire-verify does not run in the image"
+docker run --rm "$image" verify --help | grep -q 'exit status: 0 valid' \
+  || fail "vectispire verify does not run in the image"
 
 docker run -d --name "$db" --network "$network" \
   -e MYSQL_ROOT_PASSWORD=rust-test -e MYSQL_DATABASE=vectispire \

@@ -131,6 +131,7 @@ plugins:
             Attestation: Attestation
             Security checklists: Checklists de sécurité
             Exports: Exports
+            "Auditor's guide": "Guide de l'auditeur"
             Integrations: Intégrations
             CI policy gate: Barrière CI
             CI examples: Exemples CI
@@ -217,6 +218,7 @@ nav:
       - Attestation: guide/attestation.md
       - Security checklists: guide/security-checklists.md
       - Exports: guide/exports.md
+      - "Auditor's guide": guide/auditors.md
   - Integrations:
       - CI policy gate: integrations/ci-gate.md
       - CI examples: integrations/ci-examples.md

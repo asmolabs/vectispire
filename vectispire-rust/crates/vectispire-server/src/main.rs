@@ -32,6 +32,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             let code = reseal_secrets_command(std::env::args().skip(2)).await;
             std::process::exit(i32::from(code));
         }
+        Some("verify") => {
+            // The offline verifier, as `vectispire-verify` runs it: no configuration read, no database opened.
+            let args: Vec<String> = std::env::args().skip(2).collect();
+            let code =
+                vectispire_verify::cli::run(&args, &mut std::io::stdout(), &mut std::io::stderr());
+            std::process::exit(i32::from(code));
+        }
         Some(PROBE) => {
             // The port the instance listens on, read as a start reads it; nothing else of the configuration, which
             // the probe's environment — the container's — holds whole, secrets included.
@@ -117,6 +124,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .evidence_raw_cap(config.evidence_raw_cap)
         .controls(config.controls)
         .threat_feeds(config.threat_feeds)
+        .audit_anchoring(config.audit_anchoring)
         .mail(config.mail)
         .reports(report_executor(&config.reports, &instance)?)
         .worker(built_in_worker(&config.worker, &instance)?)
