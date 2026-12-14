@@ -14,14 +14,14 @@ Elle vérifie quatre sortes de documents :
 
 ## Obtenir l'outil
 
-Le binaire est joint à chaque version, `vectispire-verify-<version>-linux-<arch>`, avec un bundle Sigstore.
+Le binaire est joint à chaque version, `vectispire-verify-<version>-linux-x86_64`, avec un bundle Sigstore (la version n'est construite que pour x86-64).
 Vérifiez-le avant de l'exécuter — l'identité est le workflow de publication à ce tag :
 
 ```bash
-cosign verify-blob --bundle vectispire-verify-2.0.0-linux-amd64.cosign.bundle \
+cosign verify-blob --bundle vectispire-verify-2.0.0-linux-x86_64.cosign.bundle \
   --certificate-identity https://github.com/asmolabs/vectispire/.github/workflows/release-rust.yml@refs/tags/v2.0.0 \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-  vectispire-verify-2.0.0-linux-amd64
+  vectispire-verify-2.0.0-linux-x86_64
 ```
 
 Il ne lie aucun pilote de base de données, aucun client HTTP, aucun runtime réseau : il lit les fichiers
@@ -100,6 +100,127 @@ Un ancrage qui ne tient pas rend le verdict **INVALID**, et dit lequel — *la t
 le journal*, ce sont les entrées les plus récentes supprimées, ou la chaîne réécrite après lui. Sans
 `--tsa-cert`, les ancrages sont confrontés au journal mais leurs jetons sont déclarés **non vérifiés**, et
 ne font pas le verdict.
+
+## Vérifier Vectispire lui-même {#verifying-vectispire-itself}
+
+Les vérifications ci-dessus font confiance à la clé de l'installation. Que l'installation exécute bien le
+logiciel publié — et de quoi ce logiciel est fait — se vérifie contre la version elle-même, signée par la
+signature sans clé de GitHub (Sigstore) sous une seule identité : le workflow `release-rust.yml` au tag de
+la version. Aucune clé durable à nous n'intervient : une signature sous cette identité veut dire que ce
+fichier de workflow, exécuté dans ce dépôt pour ce tag, l'a produite. Qui peut pousser un tag et modifier
+le workflow pourrait en produire une — c'est pourquoi la provenance (étape 4) nomme le commit construit,
+à comparer avec celui du tag.
+
+| | |
+|---|---|
+| **Émetteur** | `https://token.actions.githubusercontent.com` |
+| **Identité, une version** | `https://github.com/asmolabs/vectispire/.github/workflows/release-rust.yml@refs/tags/v2.0.0` |
+| **Identité, toute 2.x** | `--certificate-identity-regexp '^https://github\.com/asmolabs/vectispire/\.github/workflows/release-rust\.yml@refs/tags/v2\.'` |
+
+Une signature du `release.yml` de Java (1.x) ne se vérifie pas contre elle, ni l'inverse.
+
+### Ce que porte une version
+
+| Artefact | Signé par | Attesté |
+|---|---|---|
+| `ghcr.io/asmolabs/vectispire`, le plan de contrôle et l'interface (linux/amd64) | `cosign sign` sur le **digest** | un SBOM CycloneDX (`cosign attest --type cyclonedx`, type de prédicat `https://cyclonedx.org/bom`) ; la provenance de build SLSA (type de prédicat `https://slsa.dev/provenance/v1`) |
+| `ghcr.io/asmolabs/vectispire-agent`, l'agent (linux/amd64) | idem | idem |
+| `vectispire-<version>-linux-x86_64`, `vectispire-agent-…`, `vectispire-verify-…` (joints à la version) | un bundle Sigstore chacun (`<fichier>.cosign.bundle`) | la provenance de build SLSA |
+| `vectispire-image.cdx.json`, `vectispire-agent-image.cdx.json` — les SBOM des images, tels qu'attestés | un bundle Sigstore chacun | |
+| `vectispire-rust-server.cdx.json`, `-agent`, `-verify`, `-ui` — les crates de chaque binaire, d'après `Cargo.lock` | un bundle Sigstore chacun | |
+
+Les deux sortes de SBOM répondent à deux questions. Le **SBOM d'une image** (Syft sur l'image) liste les
+paquets Debian et les fichiers de l'environnement d'exécution ; il ne liste pas les crates Rust compilées
+dans les binaires, qui ne portent aucune métadonnée de paquet. Les **SBOM des binaires** (cargo-cyclonedx
+sur `Cargo.lock`, dépendances de build écartées) listent ces crates, avec leurs versions, purls et licences.
+Un inventaire de Vectispire, c'est les deux.
+
+### 1. Prendre le digest de ce qui tourne
+
+Vérifiez l'image que l'installation exécute réellement, pas un tag : un tag bouge, un digest nomme des
+octets.
+
+```bash
+docker inspect --format '{{index .RepoDigests 0}}' <conteneur>          # Docker, Compose
+kubectl get pod <pod> -o jsonpath='{.status.containerStatuses[*].imageID}'  # Kubernetes
+```
+
+Les notes de version donnent les deux digests. L'installation dit aussi de quel commit elle a été
+construite — `GET /api/v1/build`, et le pied de chaque écran —, que la provenance nomme aussi (étape 4).
+
+### 2. La signature de l'image
+
+```bash
+IMAGE=ghcr.io/asmolabs/vectispire@sha256:<digest>
+cosign verify "$IMAGE" \
+  --certificate-identity https://github.com/asmolabs/vectispire/.github/workflows/release-rust.yml@refs/tags/v2.0.0 \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
+
+De même pour `ghcr.io/asmolabs/vectispire-agent@sha256:<digest>`, l'image de chaque agent.
+
+### 3. Le SBOM attesté
+
+```bash
+cosign verify-attestation --type cyclonedx "$IMAGE" \
+  --certificate-identity https://github.com/asmolabs/vectispire/.github/workflows/release-rust.yml@refs/tags/v2.0.0 \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  | jq -r '.payload' | base64 -d | jq '.predicate' > vectispire-image.cdx.json
+
+jq '.components | length' vectispire-image.cdx.json                                  # combien de composants
+jq -r '.components[] | "\(.type)\t\(.name)\t\(.version)"' vectispire-image.cdx.json  # lesquels
+```
+
+La commande n'affiche rien si la signature de l'attestation ne tient pas pour cette identité et ce digest ;
+le SBOM décrit alors exactement l'image vérifiée. Le workflow de publication lance la même commande avant
+de publier quoi que ce soit.
+
+### 4. La provenance du build
+
+La provenance dit quel workflow, à quel commit et sur quel runner, a construit l'image. C'est une
+attestation d'artefact GitHub, vérifiée avec la CLI de GitHub :
+
+```bash
+gh attestation verify "oci://$IMAGE" --repo asmolabs/vectispire \
+  --signer-workflow asmolabs/vectispire/.github/workflows/release-rust.yml \
+  --source-ref refs/tags/v2.0.0 --deny-self-hosted-runners
+
+gh attestation verify "oci://$IMAGE" --repo asmolabs/vectispire --format json \
+  | jq '.[0].verificationResult.statement.predicate.buildDefinition.resolvedDependencies'
+```
+
+La seconde commande montre le commit extrait par le build ; ce doit être celui que dit
+`GET /api/v1/build`. Pour les binaires, donnez le fichier au lieu de `oci://…`. Pour garder la preuve dans
+vos papiers de travail et la revérifier plus tard sans le registre, `gh attestation download` enregistre le
+bundle d'attestation et `gh attestation trusted-root` la racine de confiance, pour
+`gh attestation verify --bundle … --custom-trusted-root …`.
+
+### 5. Les binaires et les fichiers SBOM
+
+Chaque fichier joint a son bundle à côté de lui sur la page de la version :
+
+```bash
+for file in vectispire-verify-2.0.0-linux-x86_64 vectispire-2.0.0-linux-x86_64 \
+            vectispire-agent-2.0.0-linux-x86_64 vectispire-image.cdx.json vectispire-agent-image.cdx.json \
+            vectispire-rust-server.cdx.json vectispire-rust-agent.cdx.json \
+            vectispire-rust-verify.cdx.json vectispire-rust-ui.cdx.json; do
+  cosign verify-blob --bundle "$file.cosign.bundle" \
+    --certificate-identity https://github.com/asmolabs/vectispire/.github/workflows/release-rust.yml@refs/tags/v2.0.0 \
+    --certificate-oidc-issuer https://token.actions.githubusercontent.com "$file"
+done
+jq -r '.components[] | "\(.name)\t\(.version)\t\(.purl)"' vectispire-rust-server.cdx.json
+```
+
+`cosign` joint la racine de confiance publique de Sigstore à sa première exécution ; `vectispire-verify`
+lui-même, une fois vérifié, ne fait aucun appel réseau.
+
+### Ce que cela prouve, et ce que cela ne prouve pas
+
+Que ces octets ont été construits et signés par le workflow de publication de Vectispire à ce tag, depuis
+le commit que nomme la provenance, et que le SBOM décrit ces octets. Pas que le code est sans défaut — le
+[registre ASVS niveau 2](../reference/asvs-register.fr.md) en est l'évaluation, la
+[description du contrôle](control-description.fr.md) en dit les limites ; aucun test d'intrusion
+indépendant de la 2.0.0 n'a encore été réalisé. La version n'est construite que pour x86-64.
 
 ## Limites
 

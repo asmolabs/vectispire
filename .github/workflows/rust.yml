@@ -21,6 +21,9 @@ on:
     paths:
       - 'vectispire-rust/**'
       - 'docs/architecture/security/**'
+      # The register's copy on the user-guide site, which `checks` holds to the source.
+      - 'docs-site/reference/asvs-register*'
+      - 'scripts/check-asvs-published.py'
       # The ASVS workbooks the importer's tests read as they are published (`tests/asvs_workbooks.rs`).
       - 'docs-site/assets/asvs/**'
       - '.github/workflows/rust.yml'
@@ -146,7 +149,10 @@ jobs:
           "$(./security/install-tools.sh --bin)/cargo-deny" check
       - name: the ASVS register — every requirement assessed, every proof existing, nothing stale
         working-directory: .
-        run: python3 vectispire-rust/security/asvs/register.py --check
+        run: |
+          python3 vectispire-rust/security/asvs/register.py --check
+          # The copy the user-guide site publishes for auditors, the source byte for byte under its header.
+          python3 scripts/check-asvs-published.py
       # **The SBOM of each binary that ships** (ASVS V15.1.2): the control plane and the agent for the Linux
       # target their images run, the interface for the browser's — vectispire-scanning, a library, has none of its
       # own: its components are in both binaries'. cargo-cyclonedx at the version tools.txt pins, from Cargo.lock's

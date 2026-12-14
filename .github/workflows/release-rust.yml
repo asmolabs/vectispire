@@ -140,6 +140,32 @@ jobs:
             echo "$name: $(grep -o '"bom-ref"' "$name-image.cdx.json" | wc -l) components"
           done
 
+      # **The SBOM of each binary, from Cargo.lock** — what the images' SBOMs cannot say. Syft reads the Debian packages
+      # and files of an image, but a Rust binary built without cargo-auditable carries no list of its crates, so the
+      # image's SBOM names the runtime and not the code Vectispire is made of. These are rust.yml's `checks` SBOMs
+      # (cargo-cyclonedx at the version security/tools.txt pins, build-time dependencies aside), for the target the
+      # images run and the browser's, attached and signed so that an auditor holds Vectispire's own components too.
+      - name: the SBOMs of the Rust binaries
+        working-directory: vectispire-rust
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          ./security/install-tools.sh cargo-cyclonedx
+          export PATH="$(./security/install-tools.sh --bin):$PATH"
+          cargo cyclonedx --format json --spec-version 1.5 --describe binaries --no-build-deps \
+            --target x86_64-unknown-linux-gnu
+          mv crates/vectispire-server/vectispire_bin.cdx.json ../vectispire-rust-server.cdx.json
+          mv crates/vectispire-agent/vectispire-agent_bin.cdx.json ../vectispire-rust-agent.cdx.json
+          mv crates/vectispire-verify/vectispire-verify_bin.cdx.json ../vectispire-rust-verify.cdx.json
+          cargo cyclonedx --format json --spec-version 1.5 --describe binaries --no-build-deps \
+            --target wasm32-unknown-unknown
+          mv crates/vectispire-ui/vectispire-ui_bin.cdx.json ../vectispire-rust-ui.cdx.json
+          find crates -name '*.cdx.json' -delete
+          for sbom in ../vectispire-rust-*.cdx.json; do
+            components=$(python3 -c 'import json,sys; print(len(json.load(open(sys.argv[1])).get("components", [])))' "$sbom")
+            echo "$sbom: $components components"
+            [ "$components" -gt 0 ] || { echo "::error::$sbom lists no component"; exit 1; }
+          done
+
       - name: the release notes, both languages
         run: |
           numbers="${VERSION%%-*}"
@@ -167,6 +193,7 @@ jobs:
       - name: checksums of everything handed over
         run: |
           sha256sum vectispire-image.tar vectispire-agent-image.tar vectispire-image.cdx.json vectispire-agent-image.cdx.json \
+            vectispire-rust-server.cdx.json vectispire-rust-agent.cdx.json vectispire-rust-verify.cdx.json vectispire-rust-ui.cdx.json \
             "vectispire-$VERSION-linux-$ARCH" "vectispire-agent-$VERSION-linux-$ARCH" \
             "vectispire-verify-$VERSION-linux-$ARCH" \
             RELEASE-NOTES.en.md RELEASE-NOTES.fr.md \
@@ -181,6 +208,7 @@ jobs:
             vectispire-agent-image.tar
             vectispire-image.cdx.json
             vectispire-agent-image.cdx.json
+            vectispire-rust-*.cdx.json
             vectispire-${{ env.VERSION }}-linux-${{ env.ARCH }}
             vectispire-agent-${{ env.VERSION }}-linux-${{ env.ARCH }}
             vectispire-verify-${{ env.VERSION }}-linux-${{ env.ARCH }}
@@ -251,6 +279,8 @@ jobs:
       - name: sign every file a consumer downloads, and verify each with the command they run
         run: |
           for file in "$CORE_BIN" "$AGENT_BIN" "$VERIFY_BIN" vectispire-image.cdx.json vectispire-agent-image.cdx.json \
+                      vectispire-rust-server.cdx.json vectispire-rust-agent.cdx.json vectispire-rust-verify.cdx.json \
+                      vectispire-rust-ui.cdx.json \
                       RELEASE-NOTES.en.md RELEASE-NOTES.fr.md \
                       asvs-5.0.0-L1.xlsx asvs-5.0.0-L2.xlsx asvs-5.0.0-L3.xlsx; do
             cosign sign-blob --yes --bundle "$file.cosign.bundle" "$file"
@@ -288,6 +318,10 @@ jobs:
             cosign verify --certificate-identity "$IDENTITY" \
               --certificate-oidc-issuer https://token.actions.githubusercontent.com "$NAMESPACE/$name@$digest" > /dev/null
             cosign attest --yes --predicate "$name-image.cdx.json" --type cyclonedx "$NAMESPACE/$name@$digest"
+            # Read back with the command the auditor's guide gives (docs-site/guide/auditors.md), before anything
+            # is published: an attestation that does not verify is a promise the release cannot keep.
+            cosign verify-attestation --type cyclonedx --certificate-identity "$IDENTITY" \
+              --certificate-oidc-issuer https://token.actions.githubusercontent.com "$NAMESPACE/$name@$digest" > /dev/null
             echo "$name -> $digest: signed, verified, SBOM attested"
             echo "${slot}_DIGEST=$digest" >> "$GITHUB_ENV"
           done
@@ -315,7 +349,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          set -- "$CORE_BIN" "$AGENT_BIN" "oci://$NAMESPACE/vectispire@$CORE_DIGEST" "oci://$NAMESPACE/vectispire-agent@$AGENT_DIGEST"
+          set -- "$CORE_BIN" "$AGENT_BIN" "$VERIFY_BIN" "oci://$NAMESPACE/vectispire@$CORE_DIGEST" "oci://$NAMESPACE/vectispire-agent@$AGENT_DIGEST"
           for subject in "$@"; do
             gh attestation verify "$subject" --repo "$GITHUB_REPOSITORY" \
               --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release-rust.yml" \
@@ -370,7 +404,8 @@ jobs:
               cosign verify --certificate-identity $IDENTITY \\
                 --certificate-oidc-issuer https://token.actions.githubusercontent.com $NAMESPACE/vectispire@$CORE_DIGEST
 
-          **Binaries** (Linux, glibc) and the images' SBOMs, attached with a Sigstore bundle each — among them
+          **Binaries** (Linux, glibc), the images' SBOMs and the SBOMs of the Rust binaries from Cargo.lock
+          (\`vectispire-rust-*.cdx.json\`), attached with a Sigstore bundle each — among them
           \`vectispire-verify\`, the offline verifier an auditor runs on a scan's evidence package, a signed export
           or the audit log and its anchors (\`docs-site/guide/auditors.md\`).
 
@@ -385,6 +420,10 @@ jobs:
             "$VERIFY_BIN" "$VERIFY_BIN.cosign.bundle" \
             vectispire-image.cdx.json vectispire-image.cdx.json.cosign.bundle \
             vectispire-agent-image.cdx.json vectispire-agent-image.cdx.json.cosign.bundle \
+            vectispire-rust-server.cdx.json vectispire-rust-server.cdx.json.cosign.bundle \
+            vectispire-rust-agent.cdx.json vectispire-rust-agent.cdx.json.cosign.bundle \
+            vectispire-rust-verify.cdx.json vectispire-rust-verify.cdx.json.cosign.bundle \
+            vectispire-rust-ui.cdx.json vectispire-rust-ui.cdx.json.cosign.bundle \
             asvs-5.0.0-L1.xlsx asvs-5.0.0-L1.xlsx.cosign.bundle \
             asvs-5.0.0-L2.xlsx asvs-5.0.0-L2.xlsx.cosign.bundle \
             asvs-5.0.0-L3.xlsx asvs-5.0.0-L3.xlsx.cosign.bundle

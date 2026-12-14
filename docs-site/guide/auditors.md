@@ -14,14 +14,14 @@ It verifies four kinds of document:
 
 ## Getting the tool
 
-The binary is attached to each release as `vectispire-verify-<version>-linux-<arch>`, with a Sigstore bundle.
+The binary is attached to each release as `vectispire-verify-<version>-linux-x86_64`, with a Sigstore bundle (the release is built on x86-64 only).
 Check it before running it — the identity is the release workflow at that tag:
 
 ```bash
-cosign verify-blob --bundle vectispire-verify-2.0.0-linux-amd64.cosign.bundle \
+cosign verify-blob --bundle vectispire-verify-2.0.0-linux-x86_64.cosign.bundle \
   --certificate-identity https://github.com/asmolabs/vectispire/.github/workflows/release-rust.yml@refs/tags/v2.0.0 \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-  vectispire-verify-2.0.0-linux-amd64
+  vectispire-verify-2.0.0-linux-x86_64
 ```
 
 It links no database driver, no HTTP client and no network runtime: it reads the files you name and nothing
@@ -96,6 +96,124 @@ were chained up to it. For each anchor, the verifier checks:
 An anchor that does not hold makes the verdict **INVALID**, and says which — *the head it stamped is no
 longer in the log* is newest entries deleted, or the chain rewritten after it. Without `--tsa-cert`, the
 anchors are compared with the log but their tokens are reported **unchecked**, and do not make the verdict.
+
+## Verifying Vectispire itself {#verifying-vectispire-itself}
+
+The checks above trust the installation's key. Whether the installation runs the software that was
+released — and what that software is made of — is checked against the release itself, signed by GitHub's
+keyless signing (Sigstore) under one identity: the workflow `release-rust.yml` at the release's tag. No
+long-lived key of ours is involved: a signature under that identity means that this workflow file, run in
+this repository for that tag, produced it. Whoever can push a tag and edit the workflow could make one —
+which is why the provenance (step 4) names the commit built, for you to compare with the tag's.
+
+| | |
+|---|---|
+| **Issuer** | `https://token.actions.githubusercontent.com` |
+| **Identity, one release** | `https://github.com/asmolabs/vectispire/.github/workflows/release-rust.yml@refs/tags/v2.0.0` |
+| **Identity, any 2.x** | `--certificate-identity-regexp '^https://github\.com/asmolabs/vectispire/\.github/workflows/release-rust\.yml@refs/tags/v2\.'` |
+
+A signature by Java's `release.yml` (1.x) does not verify against it, nor the reverse.
+
+### What a release carries
+
+| Artefact | Signed by | Attested |
+|---|---|---|
+| `ghcr.io/asmolabs/vectispire`, the control plane and interface (linux/amd64) | `cosign sign` on the **digest** | a CycloneDX SBOM (`cosign attest --type cyclonedx`, predicate type `https://cyclonedx.org/bom`); SLSA build provenance (predicate type `https://slsa.dev/provenance/v1`) |
+| `ghcr.io/asmolabs/vectispire-agent`, the agent (linux/amd64) | the same | the same |
+| `vectispire-<version>-linux-x86_64`, `vectispire-agent-…`, `vectispire-verify-…` (release assets) | a Sigstore bundle each (`<file>.cosign.bundle`) | SLSA build provenance |
+| `vectispire-image.cdx.json`, `vectispire-agent-image.cdx.json` — the images' SBOMs, as attested | a Sigstore bundle each | |
+| `vectispire-rust-server.cdx.json`, `-agent`, `-verify`, `-ui` — the crates of each binary, from `Cargo.lock` | a Sigstore bundle each | |
+
+The two kinds of SBOM answer different questions. An **image's SBOM** (Syft over the image) lists the Debian
+packages and files of the runtime; it does not list the Rust crates compiled into the binaries, which carry
+no package metadata. The **binaries' SBOMs** (cargo-cyclonedx over `Cargo.lock`, build-time dependencies
+left out) list those crates, with their versions, purls and licences. An inventory of Vectispire is both.
+
+### 1. Take the digest from what runs
+
+Verify the image the installation actually runs, not a tag: a tag moves, a digest names bytes.
+
+```bash
+docker inspect --format '{{index .RepoDigests 0}}' <container>          # Docker, Compose
+kubectl get pod <pod> -o jsonpath='{.status.containerStatuses[*].imageID}'  # Kubernetes
+```
+
+The release notes list both digests. The installation also states the commit it was built from —
+`GET /api/v1/build`, and the footer of every screen — which the provenance names too (step 4).
+
+### 2. The image's signature
+
+```bash
+IMAGE=ghcr.io/asmolabs/vectispire@sha256:<digest>
+cosign verify "$IMAGE" \
+  --certificate-identity https://github.com/asmolabs/vectispire/.github/workflows/release-rust.yml@refs/tags/v2.0.0 \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
+
+The same for `ghcr.io/asmolabs/vectispire-agent@sha256:<digest>`, the image of each agent.
+
+### 3. The attested SBOM
+
+```bash
+cosign verify-attestation --type cyclonedx "$IMAGE" \
+  --certificate-identity https://github.com/asmolabs/vectispire/.github/workflows/release-rust.yml@refs/tags/v2.0.0 \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  | jq -r '.payload' | base64 -d | jq '.predicate' > vectispire-image.cdx.json
+
+jq '.components | length' vectispire-image.cdx.json                                  # how many components
+jq -r '.components[] | "\(.type)\t\(.name)\t\(.version)"' vectispire-image.cdx.json  # what they are
+```
+
+The command prints nothing unless the attestation's signature holds for that identity and that digest; the
+SBOM then describes exactly the image you verified. The release workflow runs the same command before it
+publishes anything.
+
+### 4. The build provenance
+
+The provenance says which workflow, at which commit and on which runner, built the image. It is a GitHub
+artifact attestation, verified with GitHub's CLI:
+
+```bash
+gh attestation verify "oci://$IMAGE" --repo asmolabs/vectispire \
+  --signer-workflow asmolabs/vectispire/.github/workflows/release-rust.yml \
+  --source-ref refs/tags/v2.0.0 --deny-self-hosted-runners
+
+gh attestation verify "oci://$IMAGE" --repo asmolabs/vectispire --format json \
+  | jq '.[0].verificationResult.statement.predicate.buildDefinition.resolvedDependencies'
+```
+
+The second command shows the commit the build checked out; it should be the one `GET /api/v1/build`
+states. For the binaries, give the file instead of `oci://…`. To keep the proof with your working papers
+and verify it again later without the registry, `gh attestation download` saves the attestation bundle
+and `gh attestation trusted-root` the trust root, for `gh attestation verify --bundle …
+--custom-trusted-root …`.
+
+### 5. The binaries and the SBOM files
+
+Each release asset has its bundle beside it on the release page:
+
+```bash
+for file in vectispire-verify-2.0.0-linux-x86_64 vectispire-2.0.0-linux-x86_64 \
+            vectispire-agent-2.0.0-linux-x86_64 vectispire-image.cdx.json vectispire-agent-image.cdx.json \
+            vectispire-rust-server.cdx.json vectispire-rust-agent.cdx.json \
+            vectispire-rust-verify.cdx.json vectispire-rust-ui.cdx.json; do
+  cosign verify-blob --bundle "$file.cosign.bundle" \
+    --certificate-identity https://github.com/asmolabs/vectispire/.github/workflows/release-rust.yml@refs/tags/v2.0.0 \
+    --certificate-oidc-issuer https://token.actions.githubusercontent.com "$file"
+done
+jq -r '.components[] | "\(.name)\t\(.version)\t\(.purl)"' vectispire-rust-server.cdx.json
+```
+
+`cosign` reaches Sigstore's public trust root the first time it runs; `vectispire-verify` itself, once
+verified, makes no network call.
+
+### What this proves, and what it does not
+
+That these bytes were built and signed by Vectispire's release workflow at that tag, from the commit the
+provenance names, and that the SBOM describes those bytes. Not that the code is free of defects — the
+[ASVS level 2 register](../reference/asvs-register.md) is the assessment of that, the
+[control description](control-description.md) its limits; an independent penetration test of 2.0.0 has not
+been performed yet. The release builds for x86-64 only.
 
 ## Limits
 
