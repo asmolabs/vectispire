@@ -476,6 +476,10 @@ fn api() -> Routes {
             "/api/v1/repositories/{id}/sbom/latest",
             get(scans::latest_sbom),
         )
+        .route(
+            "/api/v1/containers/{id}/sbom/latest",
+            get(scans::container_latest_sbom),
+        )
         .route("/api/v1/scans/{id}/provenance", get(scans::provenance))
         .route("/api/v1/scans/{id}/evidence", get(scans::evidence))
         .route("/api/v1/issues", get(issues::list))

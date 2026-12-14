@@ -3958,6 +3958,56 @@
         "x-vectispire-requirement": "Administrator"
       }
     },
+    "/api/v1/containers/{id}/sbom/latest": {
+      "get": {
+        "operationId": "scans_container_latest_sbom",
+        "tags": [
+          "scans"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LatestSbom"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "A refusal, as an RFC 9457 problem carrying its code.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "x-vectispire-requirement": "AnyAccount",
+        "x-vectispire-api-key-scope": "read"
+      }
+    },
     "/api/v1/containers/{id}/scan": {
       "post": {
         "operationId": "containers_trigger_scan",

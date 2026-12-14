@@ -1,6 +1,6 @@
 //! A repository's or an image's latest SBOM, asked from its row. The dialog names first the scan the documents come from —
-//! the newest completed scan carrying one, the CLI's rule, answered by `GET /api/v1/repositories/{id}/sbom/latest`
-//! in one request — and only then offers that scan's Syft SBOM or its CycloneDX document with VEX. A document
+//! the newest completed scan carrying one, the CLI's rule, answered in one request by
+//! `GET /api/v1/repositories/{id}/sbom/latest` or `GET /api/v1/containers/{id}/sbom/latest` — and only then offers that scan's Syft SBOM or its CycloneDX document with VEX. A document
 //! is read with the session and handed to the browser to save: a link to the route would carry no session.
 
 use super::Dialog;
@@ -40,8 +40,8 @@ pub fn LatestSbomPanel(
     }
 }
 
-/// An image's dialog: the same documents and the same rule, the source found from the image's scans
-/// (`Api::image_latest_sbom`) — no route names it for an image.
+/// An image's dialog: the same documents and the same rule, the source named by the image's own route
+/// (`Api::image_latest_sbom`), which answers an image without an SBOM with a 404 rather than the reason.
 #[component]
 pub fn ImageSbomPanel(
     lang: Lang,
@@ -61,9 +61,10 @@ fn SbomPanel(lang: Lang, target: ScanTarget, name: String, on_close: EventHandle
     let l = lang;
     let session = use_session();
     let api = use_context::<Api>();
+    // `None` is an image without an SBOM: its route says only that, where a repository's says why.
     let lookup = use_api(move |api, token| async move {
         match target {
-            ScanTarget::Repository(id) => api.latest_sbom(&token, id.0).await,
+            ScanTarget::Repository(id) => api.latest_sbom(&token, id.0).await.map(Some),
             ScanTarget::Container(id) => api.image_latest_sbom(&token, id.0).await,
         }
     });
@@ -71,6 +72,7 @@ fn SbomPanel(lang: Lang, target: ScanTarget, name: String, on_close: EventHandle
     let mut save = use_signal(|| SbomSave::Idle);
     let source = lookup
         .loaded()
+        .flatten()
         .and_then(|answer| answer.scan.map(|scan| scan.id));
     let fetch = move |(scan, document): (i64, ScanDocument)| {
         save.set(SbomSave::Preparing(document));
@@ -98,7 +100,10 @@ fn SbomPanel(lang: Lang, target: ScanTarget, name: String, on_close: EventHandle
         LatestSbomDialog { lang: l, name, source, save: save(), on_save: fetch, on_close,
             {Loaded::of(l, lookup).lead(failed)
                 .pending(rsx! { SbomLooking { lang: l } })
-                .show(|answer| rsx! { SbomSource { lang: l, answer: answer.clone(), on_open: open, image } })}
+                .show(|answer| match answer {
+                    Some(answer) => rsx! { SbomSource { lang: l, answer: answer.clone(), on_open: open } },
+                    None => rsx! { ImageWithoutSbom { lang: l } },
+                })}
         }
     }
 }
@@ -148,6 +153,13 @@ pub fn LatestSbomDialog(
     }
 }
 
+/// An image without an SBOM, as its route answers it — a 404 that says no more. A pure component; the sentence
+/// says "this image", where the repository's would send its reader looking for one.
+#[component]
+pub fn ImageWithoutSbom(lang: Lang) -> Element {
+    rsx! { p { class: "notice", {EvidenceWords::ImageNoSbom.get(lang)} } }
+}
+
 /// The wait, said as what is being looked for.
 #[component]
 pub fn SbomLooking(lang: Lang) -> Element {
@@ -160,27 +172,13 @@ pub fn SbomLooking(lang: Lang) -> Element {
 /// The number is a real link — it opens in a new tab, and says where it goes — whose click `on_open` routes
 /// in place.
 #[component]
-pub fn SbomSource(
-    lang: Lang,
-    answer: LatestSbom,
-    on_open: EventHandler<i64>,
-    #[props(default)] image: bool,
-) -> Element {
+pub fn SbomSource(lang: Lang, answer: LatestSbom, on_open: EventHandler<i64>) -> Element {
     let l = lang;
-    // An image's three sentences say "this image": the repository's would send its reader looking for one.
-    let (no_completed, none_one, none_other) = if image {
-        (
-            EvidenceWords::ImageNoCompleted.get(l),
-            EvidenceWords::ImageNoneOne.get(l),
-            EvidenceWords::ImageNoneOther.get(l),
-        )
-    } else {
-        (
-            Text::SbomNoCompleted.get(l),
-            Text::SbomNoneOne.get(l),
-            Text::SbomNoneOther.get(l),
-        )
-    };
+    let (no_completed, none_one, none_other) = (
+        Text::SbomNoCompleted.get(l),
+        Text::SbomNoneOne.get(l),
+        Text::SbomNoneOther.get(l),
+    );
     match (&answer.scan, answer.completed_examined) {
         (Some(scan), _) => rsx! {
             p {

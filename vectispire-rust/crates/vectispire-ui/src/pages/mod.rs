@@ -124,7 +124,8 @@ pub use issues::{
     JsonCopyBar, TriageDraft, TriageForm, View, deadline_share,
 };
 pub use latest_sbom::{
-    ImageSbomPanel, LatestSbomDialog, LatestSbomPanel, SbomLooking, SbomSave, SbomSource,
+    ImageSbomPanel, ImageWithoutSbom, LatestSbomDialog, LatestSbomPanel, SbomLooking, SbomSave,
+    SbomSource,
 };
 pub use licenses::{LicenseTable, Licenses};
 pub use loaded::{

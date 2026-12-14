@@ -1719,6 +1719,93 @@ async fn a_repositorys_latest_sbom_names_its_scan_and_hides_what_the_caller_may_
     );
 }
 
+/// `GET /api/v1/containers/{id}/sbom/latest` — the repositories' rule for an image, one request where the
+/// screen probed five scans: the newest completed scan carrying an SBOM, not an older one; no SBOM, a hidden
+/// image and an absent one are each a 404.
+#[tokio::test]
+async fn an_images_latest_sbom_names_its_newest_scan_and_hides_what_the_caller_may_not_see() {
+    let app = App::new("image_latest_sbom").await;
+    let admin_id = app.account("admin", Role::Admin).await;
+    let admin = app.token("admin").await;
+    let mine = app.container("team/mine", "1.0").await;
+    let bare = app.container("team/bare", "1.0").await;
+    let theirs = app.container("team/theirs", "1.0").await;
+    let of_image = |container, created_at, sbom| HistoryScan {
+        repository: None,
+        container: Some(container),
+        sbom,
+        ..scan_of(0, created_at)
+    };
+    let document = Some(r#"{"artifacts":[]}"#);
+    let older = app.scan(of_image(mine, days_ago(9), document)).await;
+    let source = app.scan(of_image(mine, days_ago(7), document)).await;
+    let without = app.scan(of_image(mine, days_ago(5), None)).await;
+    app.scan(HistoryScan {
+        status: "failed",
+        ..of_image(mine, days_ago(3), document)
+    })
+    .await;
+    app.scan(of_image(bare, days_ago(2), None)).await;
+    app.scan(of_image(theirs, days_ago(1), document)).await;
+    let latest = |id: i64| format!("/api/v1/containers/{id}/sbom/latest");
+
+    let found = app.get(&latest(mine), As::Bearer(&admin)).await;
+    assert_eq!(found.status, StatusCode::OK, "{}", found.text);
+    assert_eq!(
+        keys(&found.body),
+        set(&["scan", "newerWithoutSbom", "completedExamined"])
+    );
+    assert_eq!(
+        (
+            found.body["scan"]["id"].as_i64(),
+            found.body["newerWithoutSbom"]["id"].as_i64(),
+            found.body["completedExamined"].as_i64()
+        ),
+        (Some(source), Some(without), Some(3))
+    );
+    assert_ne!(
+        Some(older),
+        found.body["scan"]["id"].as_i64(),
+        "the newest, not the first"
+    );
+    assert_eq!(found.body["scan"]["targetKind"], "container");
+    assert_eq!(found.body["scan"]["targetId"], mine);
+
+    // An image whose completed scans carried none: nothing to name.
+    assert_eq!(
+        problem(&app.get(&latest(bare), As::Bearer(&admin)).await),
+        (
+            StatusCode::NOT_FOUND,
+            "not-found",
+            "This image has no SBOM."
+        )
+    );
+
+    // A key restricted to one image: the others are refused as absent, never forbidden.
+    let reader = app
+        .key("ci", Some(admin_id), "read", Some(("container", mine)))
+        .await;
+    assert_eq!(
+        app.get(&latest(mine), As::Bearer(&reader)).await.body["scan"]["id"].as_i64(),
+        Some(source)
+    );
+    // In the words of an absence, the repositories' — the history's own filter would also hide the scans, but
+    // its "no SBOM" would then tell a hidden image from an absent one to a reader the deployment widens.
+    let absent = app.get(&latest(theirs + 1000), As::Bearer(&reader)).await;
+    assert_eq!(
+        problem(&absent),
+        (StatusCode::NOT_FOUND, "not-found", "Target not found.")
+    );
+    for hidden in [theirs, bare] {
+        let refused = app.get(&latest(hidden), As::Bearer(&reader)).await;
+        assert_eq!(problem(&refused), problem(&absent), "image {hidden}");
+    }
+    assert_eq!(
+        app.get(&latest(mine), As::Nobody).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+}
+
 // ---- the backlog -------------------------------------------------------------------------------------
 
 #[tokio::test]

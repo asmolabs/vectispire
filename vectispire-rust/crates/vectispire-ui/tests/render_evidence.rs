@@ -17,8 +17,8 @@ use vectispire_kernel::instant::Instant;
 use vectispire_ui::api::{Document, Verdict};
 use vectispire_ui::i18n::Lang;
 use vectispire_ui::pages::{
-    Candidate, DownloadsView, Fetch, Offer, SbomSource, ScopeChoices, ScopeSummary, VerdictFigures,
-    VerdictTable, VerificationAnswer,
+    Candidate, DownloadsView, Fetch, ImageWithoutSbom, Offer, SbomSource, ScopeChoices,
+    ScopeSummary, VerdictFigures, VerdictTable, VerificationAnswer,
 };
 
 fn render(app: fn() -> Element) -> String {
@@ -350,18 +350,20 @@ fn sbom(examined: i64) -> LatestSbom {
     .expect("answer")
 }
 
+/// An image's route answers "no SBOM" with a 404 and no reason: the dialog says so of the image, in both
+/// languages, where a repository's still tells its cases apart.
 #[test]
 fn an_image_s_sbom_dialog_speaks_of_the_image() {
     fn host() -> Element {
         rsx! {
-            SbomSource { lang: Lang::En, answer: sbom(0), on_open: move |_| {}, image: true }
-            SbomSource { lang: Lang::En, answer: sbom(3), on_open: move |_| {}, image: true }
+            ImageWithoutSbom { lang: Lang::En }
+            ImageWithoutSbom { lang: Lang::Fr }
             SbomSource { lang: Lang::En, answer: sbom(1), on_open: move |_| {} }
         }
     }
     let html = render(host);
-    assert!(html.contains("This image has no completed scan"), "{html}");
-    assert!(html.contains("None of the 3 newest completed scans of this image"));
+    assert!(html.contains("latest 50 carries an SBOM"), "{html}");
+    assert!(html.contains("Aucun scan terminé parmi les 50 derniers de cette image"));
     // The repository's dialog is unchanged.
     assert!(html.contains("The newest completed scan of this repository"));
 }
