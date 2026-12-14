@@ -9,6 +9,7 @@ members = [
     "crates/vectispire-scanning",
     "crates/vectispire-agent",
     "crates/vectispire-ui",
+    "crates/vectispire-verify",
 ]
 
 [workspace.package]
@@ -42,6 +43,7 @@ vectispire-scanning = { path = "crates/vectispire-scanning" }
 vectispire-agent = { path = "crates/vectispire-agent" }
 vectispire-ui = { path = "crates/vectispire-ui" }
 vectispire-server = { path = "crates/vectispire-server" }
+vectispire-verify = { path = "crates/vectispire-verify" }
 
 # `zeroize`: the GHASH key is wiped once derived, and since 0.11 the feature carries down to `aes` (the round keys,
 # wiped when the cipher drops), which 0.10's did not — `aes` was asked for beside it until then.
@@ -179,8 +181,10 @@ overflow-checks = true
 # "the `__wasm_bindgen_unstable` custom section is missing". wasm-opt drops the names and debug sections after
 # wasm-bindgen, where it is safe.
 #
-# Optimised for size, here only: every visitor downloads the module, and the interface's work is a page's.
+# Optimised for size, here only: every visitor downloads the module, and the interface's work is a page's. `"z"`
+# rather than `"s"` (14/12/2026, dx 0.7.10, wasm-opt -Oz after it either way): 7,748,480 → 6,960,245 bytes, brotli
+# 1,812,201 → 1,655,505 — what wasm-opt cannot undo is LLVM's inlining, and `"z"` does less of it.
 [profile.wasm-release]
 inherits = "release"
-opt-level = "s"
+opt-level = "z"
 strip = "none"

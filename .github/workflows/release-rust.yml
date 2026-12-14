@@ -114,13 +114,14 @@ jobs:
         run: ./vectispire-rust/scripts/test-image.sh "$NAMESPACE/vectispire:$VERSION" "$NAMESPACE/vectispire-agent:$VERSION"
 
       # The binaries as release assets too, for a host that runs no containers — taken out of the images, so they
-      # are the bytes the images carry. Linux, glibc, the runner's architecture.
+      # are the bytes the images carry. Linux, glibc, the runner's architecture. `vectispire-verify` is the offline
+      # verifier an auditor runs (no database driver, no network): carried by the control plane's image.
       - name: the images as archives, and the binaries out of them
         run: |
           docker save -o vectispire-image.tar "$NAMESPACE/vectispire:$VERSION"
           docker save -o vectispire-agent-image.tar "$NAMESPACE/vectispire-agent:$VERSION"
           arch="$(uname -m)"
-          for pair in "vectispire:vectispire" "vectispire-agent:vectispire-agent"; do
+          for pair in "vectispire:vectispire" "vectispire-agent:vectispire-agent" "vectispire:vectispire-verify"; do
             image="${pair%%:*}" binary="${pair##*:}"
             id="$(docker create "$NAMESPACE/$image:$VERSION")"
             docker cp "$id:/usr/local/bin/$binary" "$binary-$VERSION-linux-$arch"
@@ -137,6 +138,32 @@ jobs:
               anchore/syft@sha256:1288ea4c8b38767b4e620c1e312c8cb26b6e887a99b4f07ab6cd19fc6f225026 \
               scan "docker-archive:/work/$name-image.tar" -o cyclonedx-json > "$name-image.cdx.json"
             echo "$name: $(grep -o '"bom-ref"' "$name-image.cdx.json" | wc -l) components"
+          done
+
+      # **The SBOM of each binary, from Cargo.lock** — what the images' SBOMs cannot say. Syft reads the Debian packages
+      # and files of an image, but a Rust binary built without cargo-auditable carries no list of its crates, so the
+      # image's SBOM names the runtime and not the code Vectispire is made of. These are rust.yml's `checks` SBOMs
+      # (cargo-cyclonedx at the version security/tools.txt pins, build-time dependencies aside), for the target the
+      # images run and the browser's, attached and signed so that an auditor holds Vectispire's own components too.
+      - name: the SBOMs of the Rust binaries
+        working-directory: vectispire-rust
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          ./security/install-tools.sh cargo-cyclonedx
+          export PATH="$(./security/install-tools.sh --bin):$PATH"
+          cargo cyclonedx --format json --spec-version 1.5 --describe binaries --no-build-deps \
+            --target x86_64-unknown-linux-gnu
+          mv crates/vectispire-server/vectispire_bin.cdx.json ../vectispire-rust-server.cdx.json
+          mv crates/vectispire-agent/vectispire-agent_bin.cdx.json ../vectispire-rust-agent.cdx.json
+          mv crates/vectispire-verify/vectispire-verify_bin.cdx.json ../vectispire-rust-verify.cdx.json
+          cargo cyclonedx --format json --spec-version 1.5 --describe binaries --no-build-deps \
+            --target wasm32-unknown-unknown
+          mv crates/vectispire-ui/vectispire-ui_bin.cdx.json ../vectispire-rust-ui.cdx.json
+          find crates -name '*.cdx.json' -delete
+          for sbom in ../vectispire-rust-*.cdx.json; do
+            components=$(python3 -c 'import json,sys; print(len(json.load(open(sys.argv[1])).get("components", [])))' "$sbom")
+            echo "$sbom: $components components"
+            [ "$components" -gt 0 ] || { echo "::error::$sbom lists no component"; exit 1; }
           done
 
       - name: the release notes, both languages
@@ -163,12 +190,35 @@ jobs:
             fi
           done
 
+      # **The CLI the interface's CI/CD snippets download** — `release.yml` attaches it to a 1.x release for the same
+      # reason. The snippets (`vectispire-ui`'s `pages::repository_tools`) fetch `vectispire-cli.sh` from this tag's
+      # assets and run it only when its SHA-256 is the `CLI_SCRIPT_SHA256` the interface pins: a release without the
+      # asset ships snippets that fail in someone else's pipeline, and one whose pin is not the script's digest ships
+      # snippets that refuse to run. Both are checked here, before anything is signed; the tracked blob too.
+      - name: the CLI the interface's snippets pin
+        run: |
+          cp scripts/vectispire-cli.sh vectispire-cli.sh
+          if [ "$(git hash-object vectispire-cli.sh)" != "$(git rev-parse HEAD:scripts/vectispire-cli.sh)" ]; then
+            echo "::error::vectispire-cli.sh is not the script this commit tracks."
+            exit 1
+          fi
+          pinned="$(sed -n '/CLI_SCRIPT_SHA256: &str =/{n;s/^ *"\([0-9a-f]\{64\}\)";.*/\1/p;}' \
+            vectispire-rust/crates/vectispire-ui/src/pages/repository_tools.rs)"
+          actual="$(sha256sum vectispire-cli.sh | cut -d' ' -f1)"
+          if [ -z "$pinned" ] || [ "$pinned" != "$actual" ]; then
+            echo "::error::the interface pins the CLI at '${pinned:-nothing}', the script's digest is $actual."
+            exit 1
+          fi
+          echo "the snippets pin vectispire-cli.sh at $actual"
+
       - name: checksums of everything handed over
         run: |
           sha256sum vectispire-image.tar vectispire-agent-image.tar vectispire-image.cdx.json vectispire-agent-image.cdx.json \
+            vectispire-rust-server.cdx.json vectispire-rust-agent.cdx.json vectispire-rust-verify.cdx.json vectispire-rust-ui.cdx.json \
             "vectispire-$VERSION-linux-$ARCH" "vectispire-agent-$VERSION-linux-$ARCH" \
+            "vectispire-verify-$VERSION-linux-$ARCH" \
             RELEASE-NOTES.en.md RELEASE-NOTES.fr.md \
-            asvs-5.0.0-L1.xlsx asvs-5.0.0-L2.xlsx asvs-5.0.0-L3.xlsx > SHA256SUMS
+            asvs-5.0.0-L1.xlsx asvs-5.0.0-L2.xlsx asvs-5.0.0-L3.xlsx vectispire-cli.sh > SHA256SUMS
           cat SHA256SUMS
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -179,19 +229,56 @@ jobs:
             vectispire-agent-image.tar
             vectispire-image.cdx.json
             vectispire-agent-image.cdx.json
+            vectispire-rust-*.cdx.json
             vectispire-${{ env.VERSION }}-linux-${{ env.ARCH }}
             vectispire-agent-${{ env.VERSION }}-linux-${{ env.ARCH }}
+            vectispire-verify-${{ env.VERSION }}-linux-${{ env.ARCH }}
             RELEASE-NOTES.en.md
             RELEASE-NOTES.fr.md
             asvs-5.0.0-L1.xlsx
             asvs-5.0.0-L2.xlsx
             asvs-5.0.0-L3.xlsx
+            vectispire-cli.sh
             SHA256SUMS
           retention-days: 7
           if-no-files-found: error
 
+  # **The release's measured precision** (lot I §1, `.github/workflows/precision.yml`): the scanners this release pins,
+  # run by its own executor on OWASP Benchmark, Juice Shop and WebGoat at the commits `vectispire-rust/precision/`
+  # pins, scored against their ground truth. Attached to the release beside the binaries, signed like them. **A
+  # benchmark that cannot be fetched fails the release** rather than publish a report with a hole in it. Read-only,
+  # like `build`: it compiles and runs the tree's code, so it holds nothing to publish with.
+  precision:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: vectispire-rust
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: the pinned toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - name: the scanners on the benchmarks
+        env:
+          TMPDIR: /tmp
+        run: |
+          cargo run --release --locked -p vectispire-scanning --bin vectispire-precision -- --out precision-out
+          cd precision-out
+          sha256sum precision-report.json precision-report.md > PRECISION-SHA256SUMS
+          cat PRECISION-SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-rust-precision
+          path: vectispire-rust/precision-out/
+          retention-days: 7
+          if-no-files-found: error
+
   publish:
-    needs: build
+    needs: [build, precision]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -205,9 +292,14 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release-rust-build
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-rust-precision
 
       - name: the files are the ones the build produced
-        run: sha256sum --check --strict SHA256SUMS
+        run: |
+          sha256sum --check --strict SHA256SUMS
+          sha256sum --check --strict PRECISION-SHA256SUMS
 
       # cosign pinned and checked before it is installed, as `release.yml` does and for its reason: a substituted
       # binary would sign with this project's genuine identity.
@@ -229,14 +321,16 @@ jobs:
         run: |
           # Named before any bundle exists beside them: a glob taken later would catch the bundles too.
           for file in vectispire-agent-*-linux-*; do AGENT_BIN="$file"; done
+          for file in vectispire-verify-*-linux-*; do VERIFY_BIN="$file"; done
           for file in vectispire-*-linux-*; do
-            case "$file" in vectispire-agent-*) ;; *) CORE_BIN="$file" ;; esac
+            case "$file" in vectispire-agent-* | vectispire-verify-*) ;; *) CORE_BIN="$file" ;; esac
           done
           VERSION="${CORE_BIN#vectispire-}"
           VERSION="${VERSION%-linux-*}"
           {
             echo "CORE_BIN=$CORE_BIN"
             echo "AGENT_BIN=$AGENT_BIN"
+            echo "VERIFY_BIN=$VERIFY_BIN"
             echo "VERSION=$VERSION"
             echo "ROLLING=$ROLLING"
             echo "NAMESPACE=$(echo "$NAMESPACE" | tr '[:upper:]' '[:lower:]')"
@@ -245,9 +339,12 @@ jobs:
 
       - name: sign every file a consumer downloads, and verify each with the command they run
         run: |
-          for file in "$CORE_BIN" "$AGENT_BIN" vectispire-image.cdx.json vectispire-agent-image.cdx.json \
+          for file in "$CORE_BIN" "$AGENT_BIN" "$VERIFY_BIN" vectispire-image.cdx.json vectispire-agent-image.cdx.json \
+                      vectispire-rust-server.cdx.json vectispire-rust-agent.cdx.json vectispire-rust-verify.cdx.json \
+                      vectispire-rust-ui.cdx.json \
                       RELEASE-NOTES.en.md RELEASE-NOTES.fr.md \
-                      asvs-5.0.0-L1.xlsx asvs-5.0.0-L2.xlsx asvs-5.0.0-L3.xlsx; do
+                      asvs-5.0.0-L1.xlsx asvs-5.0.0-L2.xlsx asvs-5.0.0-L3.xlsx vectispire-cli.sh \
+                      precision-report.json precision-report.md; do
             cosign sign-blob --yes --bundle "$file.cosign.bundle" "$file"
             cosign verify-blob --bundle "$file.cosign.bundle" \
               --certificate-identity "$IDENTITY" \
@@ -261,6 +358,7 @@ jobs:
           subject-path: |
             ${{ env.CORE_BIN }}
             ${{ env.AGENT_BIN }}
+            ${{ env.VERIFY_BIN }}
 
       # Only on a tag: a rehearsal runs from a branch, and publishing `:<branch>` is not something anybody asked for.
       - name: push the images, sign them by digest, attest their SBOM, verify
@@ -282,6 +380,10 @@ jobs:
             cosign verify --certificate-identity "$IDENTITY" \
               --certificate-oidc-issuer https://token.actions.githubusercontent.com "$NAMESPACE/$name@$digest" > /dev/null
             cosign attest --yes --predicate "$name-image.cdx.json" --type cyclonedx "$NAMESPACE/$name@$digest"
+            # Read back with the command the auditor's guide gives (docs-site/guide/auditors.md), before anything
+            # is published: an attestation that does not verify is a promise the release cannot keep.
+            cosign verify-attestation --type cyclonedx --certificate-identity "$IDENTITY" \
+              --certificate-oidc-issuer https://token.actions.githubusercontent.com "$NAMESPACE/$name@$digest" > /dev/null
             echo "$name -> $digest: signed, verified, SBOM attested"
             echo "${slot}_DIGEST=$digest" >> "$GITHUB_ENV"
           done
@@ -309,7 +411,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          set -- "$CORE_BIN" "$AGENT_BIN" "oci://$NAMESPACE/vectispire@$CORE_DIGEST" "oci://$NAMESPACE/vectispire-agent@$AGENT_DIGEST"
+          set -- "$CORE_BIN" "$AGENT_BIN" "$VERIFY_BIN" "oci://$NAMESPACE/vectispire@$CORE_DIGEST" "oci://$NAMESPACE/vectispire-agent@$AGENT_DIGEST"
           for subject in "$@"; do
             gh attestation verify "$subject" --repo "$GITHUB_REPOSITORY" \
               --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release-rust.yml" \
@@ -326,6 +428,8 @@ jobs:
             *.cdx.json
             RELEASE-NOTES.*.md
             asvs-5.0.0-L*.xlsx
+            vectispire-cli.sh
+            precision-report.*
             *.cosign.bundle
           retention-days: 90
 
@@ -364,18 +468,37 @@ jobs:
               cosign verify --certificate-identity $IDENTITY \\
                 --certificate-oidc-issuer https://token.actions.githubusercontent.com $NAMESPACE/vectispire@$CORE_DIGEST
 
-          **Binaries** (Linux, glibc) and the images' SBOMs, attached with a Sigstore bundle each.
+          **Binaries** (Linux, glibc), the images' SBOMs and the SBOMs of the Rust binaries from Cargo.lock
+          (\`vectispire-rust-*.cdx.json\`), attached with a Sigstore bundle each — among them
+          \`vectispire-verify\`, the offline verifier an auditor runs on a scan's evidence package, a signed export
+          or the audit log and its anchors (\`docs-site/guide/auditors.md\`).
 
           **OWASP ASVS 5.0.0 checklist workbooks** — \`asvs-5.0.0-L1.xlsx\`, \`-L2\` and \`-L3\`, each with its
           Sigstore bundle: templates to import (\`docs-site/guide/security-checklists.md\`). They are an
           adaptation of OWASP ASVS and are distributed under CC BY-SA 4.0, not the Apache License.
+
+          **\`vectispire-cli.sh\`**, with its Sigstore bundle: the CLI the interface's CI/CD snippets download and run
+          only at the SHA-256 they pin.
+
+          **Measured precision** — \`precision-report.md\` and \`precision-report.json\`, each with its Sigstore
+          bundle: this release's scanners, at the versions and digests listed there, run on OWASP Benchmark, Juice
+          Shop and WebGoat at pinned commits; detected, missed and (on the Benchmark) false positives, per scanner
+          (\`docs-site/guide/measured-precision.md\`).
           NOTES
           } > notes.md
           gh release create "$GITHUB_REF_NAME" ${prerelease:+"$prerelease"} --title "Vectispire $VERSION" \
             --notes-file notes.md \
             "$CORE_BIN" "$CORE_BIN.cosign.bundle" "$AGENT_BIN" "$AGENT_BIN.cosign.bundle" \
+            "$VERIFY_BIN" "$VERIFY_BIN.cosign.bundle" \
             vectispire-image.cdx.json vectispire-image.cdx.json.cosign.bundle \
             vectispire-agent-image.cdx.json vectispire-agent-image.cdx.json.cosign.bundle \
+            vectispire-rust-server.cdx.json vectispire-rust-server.cdx.json.cosign.bundle \
+            vectispire-rust-agent.cdx.json vectispire-rust-agent.cdx.json.cosign.bundle \
+            vectispire-rust-verify.cdx.json vectispire-rust-verify.cdx.json.cosign.bundle \
+            vectispire-rust-ui.cdx.json vectispire-rust-ui.cdx.json.cosign.bundle \
             asvs-5.0.0-L1.xlsx asvs-5.0.0-L1.xlsx.cosign.bundle \
             asvs-5.0.0-L2.xlsx asvs-5.0.0-L2.xlsx.cosign.bundle \
-            asvs-5.0.0-L3.xlsx asvs-5.0.0-L3.xlsx.cosign.bundle
+            asvs-5.0.0-L3.xlsx asvs-5.0.0-L3.xlsx.cosign.bundle \
+            vectispire-cli.sh vectispire-cli.sh.cosign.bundle \
+            precision-report.md precision-report.md.cosign.bundle \
+            precision-report.json precision-report.json.cosign.bundle

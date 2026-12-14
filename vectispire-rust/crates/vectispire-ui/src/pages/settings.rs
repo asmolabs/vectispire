@@ -193,6 +193,7 @@ pub fn Settings() -> Element {
     let token = move || Bearer::of(&session());
     let role = session().map(|s| s.role());
     let administers = role.is_some_and(Role::is_administrative);
+    // A security lead changes the settings and tests the model endpoint; anyone else reads them.
     let tests_model = role.is_some_and(Role::can_write_governance);
     let mut catalogue = use_api(move |api, token| async move { api.settings(&token).await });
     let mut credentials = use_api(move |api, token| {
@@ -304,7 +305,10 @@ pub fn Settings() -> Element {
             {Loaded::of(l, catalogue).worded(|failure| refused(Words::SettingsErrorLoad, failure)).show(|read| rsx! {
                     SettingsCatalogue { lang: l, settings: read.settings.clone(), draft: draft(), role,
                         on_edit: move |(key, value): (Setting, String)| { draft.write().insert(key, value); } }
-                    button { r#type: "button", onclick: save.clone(), {Words::SettingsSave.get(l)} }
+                    // Only to whom the server lets save (`SecurityLead`): offered to an auditor, it answered 403.
+                    if tests_model {
+                        button { r#type: "button", onclick: save.clone(), {Words::SettingsSave.get(l)} }
+                    }
                 })}
             if tests_model {
                 button { r#type: "button", onclick: test_model, {Words::SettingsTestModel.get(l)} }
@@ -328,7 +332,8 @@ pub fn Settings() -> Element {
                         input { r#type: "password", autocomplete: "off", aria_label: title.get(l),
                             value: typed().get(&credential).cloned().unwrap_or_default(),
                             oninput: move |e| { typed.write().insert(credential, e.value()); } }
-                        button { r#type: "button",
+                        // Four "Save" side by side: each named by what it saves, its visible word first (WCAG 2.5.3).
+                        button { r#type: "button", aria_label: format!("{} — {}", Words::SettingsSave.get(l), title.get(l)),
                             onclick: { let store = store_credential.clone(); move |_| store(credential) },
                             {Words::SettingsSave.get(l)} }
                     }

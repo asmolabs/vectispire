@@ -955,11 +955,13 @@ async fn a_vex_document_is_a_triage_decision_by_whoever_uploads_it() {
     assert_eq!(body["statementsProcessed"], 2);
     assert_eq!(body["triagedIssues"], 2, "{body}");
     assert_eq!(body["appliedCves"], json!(["CVE-2021-44228"]));
-    assert_eq!(body["pendingApproval"], false);
+    // Lot I §4: a `not_affected` is an exception, and the import is a request whoever uploads it — the CISO's
+    // included. Nothing is hidden until a second person approves.
+    assert_eq!(body["pendingApproval"], true);
     let status_of = |id: i64| format!("select triage_status from t_issue where id = {id}");
     assert_eq!(
         fixtures::texts(&app.db, &status_of(open)).await.expect("s"),
-        vec!["not_affected".to_owned()]
+        vec!["pending_approval".to_owned()]
     );
     assert_eq!(
         fixtures::texts(&app.db, &status_of(resolved))
@@ -979,7 +981,7 @@ async fn a_vex_document_is_a_triage_decision_by_whoever_uploads_it() {
         fixtures::texts(&app.db, &status_of(other))
             .await
             .expect("s"),
-        vec!["not_affected".to_owned()]
+        vec!["pending_approval".to_owned()]
     );
     assert_eq!(
         fixtures::texts(
@@ -1002,7 +1004,7 @@ async fn a_vex_document_is_a_triage_decision_by_whoever_uploads_it() {
     .expect("audit");
     assert!(
         description[0].starts_with(
-            "VEX import: 2 issue(s) triaged not affected for 1 vulnerability — CVE-2021-44228"
+            "VEX import: 2 issue(s) triaged not affected (pending approval) for 1 vulnerability — CVE-2021-44228"
         ),
         "{description:?}"
     );

@@ -38,10 +38,11 @@ ARG ESBUILD_VERSION=0.27.3
 ARG ESBUILD_SHA256_amd64=066e20cdb882994160e18524a552b97e03648eb9aa0c7cdf5680a6493be65ab2
 ARG ESBUILD_SHA256_arm64=04f0bfb132b8b0800c23b22caa9ad7a7adf41e2434c027fc8571318b9904712f
 # `pkg-config` and OpenSSL's headers are dx's to compile (its own HTTP client), in this stage only: nothing of them
-# reaches the image that runs, whose binary links no OpenSSL.
+# reaches the image that runs, whose binary links no OpenSSL. `brotli` writes the `.br` beside each file of the build
+# (scripts/precompress-ui.sh) — in this stage too: the image carries what it wrote, not the tool.
 # hadolint ignore=DL3008
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates curl pkg-config libssl-dev \
+    && apt-get install -y --no-install-recommends brotli ca-certificates curl pkg-config libssl-dev \
     && rm -rf /var/lib/apt/lists/*
 RUN set -eu; \
     case "$BUILDARCH" in \
@@ -73,13 +74,15 @@ COPY vectispire-rust/ ./
 WORKDIR /src/crates/vectispire-ui
 # `--debug-symbols false`: dx's own flag, true by default, which overrides Dioxus.toml — the standard library's DWARF
 # would ship to every browser. The page and its files are copied out of the cache mount, which the next stage cannot
-# read.
+# read, then each given its `.br` and `.gz`, which the control plane serves to a browser that accepts them: the
+# module is downloaded at about a quarter of its size, and nothing is compressed per request.
 RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
     --mount=type=cache,target=/src/target,id=vectispire-ui-target,sharing=locked \
     rm -rf /src/target/dx \
     && dx build --release --features web --locked --debug-symbols false \
     && cp -R /src/target/dx/vectispire-ui/release/web/public /ui \
-    && ls /ui/index.html /ui/vectispire.css /ui/assets/*.wasm > /dev/null
+    && /src/scripts/precompress-ui.sh /ui \
+    && ls /ui/index.html /ui/vectispire.css /ui/assets/*.wasm /ui/assets/*.wasm.br /ui/assets/*.wasm.gz > /dev/null
 
 # --- The control plane -----------------------------------------------------------------------------------------------
 # On the image's own platform: a native build, no cross linker to keep in step with the runtime's glibc.
@@ -93,8 +96,9 @@ COPY vectispire-rust/ ./
 ARG GITHUB_SHA=
 RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
     --mount=type=cache,target=/src/target,id=vectispire-server-target,sharing=locked \
-    cargo build --release --locked -p vectispire-server --bin vectispire \
-    && cp target/release/vectispire /vectispire
+    cargo build --release --locked -p vectispire-server --bin vectispire -p vectispire-verify --bin vectispire-verify \
+    && cp target/release/vectispire /vectispire \
+    && cp target/release/vectispire-verify /vectispire-verify
 
 # --- The image that runs ---------------------------------------------------------------------------------------------
 FROM ${RUNTIME_IMAGE}
@@ -118,6 +122,9 @@ RUN install -d -o 1000 -g 1000 -m 0750 /var/lib/vectispire/audit
 
 WORKDIR /app
 COPY --from=build /vectispire /usr/local/bin/vectispire
+# The offline verifier an auditor is handed (`vectispire-verify`, no database driver linked): carried here so the
+# release takes its bytes out of the image it signed, as it takes the control plane's.
+COPY --from=build /vectispire-verify /usr/local/bin/vectispire-verify
 COPY --from=ui /ui /app/ui
 # The image is a redistribution: Apache-2.0 clause 4 asks for the licence and the notice in every copy.
 COPY LICENSE NOTICE ./

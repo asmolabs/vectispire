@@ -97,6 +97,7 @@ fn the_audit_trail_section_is_the_jvm_s_to_the_byte() {
             user_agent: Some("curl/8 \"x\" \u{1}".into()),
             previous_hash: Some("a".repeat(64)),
             entry_hash: Some("b".repeat(64)),
+            erased_by: None,
         },
         AuditLine {
             id: "00000000-0000-0000-0000-000000000001"
@@ -111,6 +112,7 @@ fn the_audit_trail_section_is_the_jvm_s_to_the_byte() {
             user_agent: None,
             previous_hash: None,
             entry_hash: None,
+            erased_by: None,
         },
     ];
     let expected: String = AUDIT_LINES.iter().map(|line| format!("{line}\n")).collect();

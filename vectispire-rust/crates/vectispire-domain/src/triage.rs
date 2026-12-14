@@ -198,12 +198,26 @@ impl Decision {
         })
     }
 
-    /// Sends a settling decision to the approval queue when its author cannot approve — **both**
-    /// settling statuses and the acceptance, asked of [`TriageStatus::is_settled`] rather than listed.
+    /// Sends a settling decision to the approval queue when its author cannot settle it alone, **on the issue as
+    /// read**: whether a decision is an approval depends on what the issue waits for.
+    ///
+    /// - An **exception** (`not_affected`, `will_not_fix`) always takes two people (lot I §4): it settles only as
+    ///   the approval, by a role that approves, of a request waiting on the issue — whose author the storage then
+    ///   refuses as the approver. Anything else queues it, an approver's own decision and a decision under
+    ///   four-eyes switched off included: the setting never lets one person accept a risk alone.
+    /// - A **`fixed`** settles when four-eyes lets its author settle ([`Authority::settles_alone`]), and queues
+    ///   otherwise, as it always has: the next scan contradicts a fix that was not one.
+    /// - Nothing that settles nothing is ever queued.
+    ///
     /// The status asked for travels with the queue, so the approver grants it or turns it down.
     #[must_use]
-    pub fn queued(self, can_approve: bool) -> Queued {
-        if can_approve || !self.status.is_settled() {
+    pub fn queued_on(self, current: &Current, authority: Authority) -> Queued {
+        let direct = if self.status.is_exception() {
+            authority.approves && current.status.is(TriageStatus::PendingApproval)
+        } else {
+            !self.status.is_settled() || authority.settles_alone
+        };
+        if direct {
             return Queued {
                 decision: self,
                 requested: None,
@@ -278,6 +292,43 @@ pub struct Queued {
     pub requested: Option<TriageStatus>,
 }
 
+wire_enum! {
+    /// How the exception an issue or a standing rule carries was approved — `t_issue.triage_approval`,
+    /// `t_triage_rule.approval` (V12). Absent while nothing is approved.
+    pub enum Approval {
+        /// A second person approved what somebody else asked for, under the rules of 2.1 and later: the
+        /// author and the approver are both recorded, and differ.
+        FourEyes => "four_eyes",
+        /// Approved before 2.1 recorded the approval: one person may have both asked and settled, and no
+        /// second person can be named. Kept as it was, never read as four-eyes.
+        Legacy => "legacy",
+    }
+}
+
+/// What the person deciding may do alone: settle a `fixed` (four-eyes off, or a role that approves), and
+/// approve a request somebody else made (a role that approves, whatever the setting).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Authority {
+    pub settles_alone: bool,
+    pub approves: bool,
+}
+
+impl Authority {
+    /// A tracker's word, a VEX document's statement: a request, which approves nothing.
+    pub const REQUEST_ONLY: Self = Self {
+        settles_alone: false,
+        approves: false,
+    };
+
+    #[must_use]
+    pub fn of(role: crate::role::Role, four_eyes: FourEyes) -> Self {
+        Self {
+            settles_alone: four_eyes.can_approve(role),
+            approves: role.can_approve_triage(),
+        }
+    }
+}
+
 /// Who may settle directly: the four-eyes rule and its independence window, from the settings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FourEyes {
@@ -302,7 +353,8 @@ impl FourEyes {
         }
     }
 
-    /// With four-eyes on, only a role that approves settles directly.
+    /// With four-eyes on, only a role that approves settles a `fixed` directly. An exception never settles
+    /// directly ([`Decision::queued_on`]).
     #[must_use]
     pub fn can_approve(self, role: crate::role::Role) -> bool {
         !self.required || role.can_approve_triage()
@@ -322,6 +374,9 @@ pub struct Current {
     /// As stored: a value this version does not know is kept, never coerced.
     pub status: Lenient<TriageStatus>,
     pub requested_status: Option<Lenient<TriageStatus>>,
+    /// Who asked for the status the issue waits for, and when (`triage_requested_by`, `_at`).
+    pub requested_by: Option<String>,
+    pub requested_at: Option<Instant>,
 }
 
 impl Current {
@@ -444,15 +499,55 @@ pub struct Transition {
     pub expires_at: Option<Instant>,
     /// Kept while the issue waits, cleared by any other decision.
     pub requested: Option<TriageStatus>,
+    /// The request and its approval, as the issue keeps them after this decision.
+    pub acceptance: Acceptance,
+}
+
+/// The request an issue waits on or was settled by, and its approval — `t_issue.triage_requested_by`, `_at`,
+/// `triage_approved_by`, `_at`, `triage_approval`. All empty on a decision that neither asks nor approves.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Acceptance {
+    pub requested_by: Option<String>,
+    pub requested_at: Option<Instant>,
+    pub approved_by: Option<String>,
+    pub approved_at: Option<Instant>,
+    pub approval: Option<Approval>,
+}
+
+impl Acceptance {
+    /// What a decision leaves: a request names its author; an approval keeps the request it answers and names
+    /// its approver; anything else — a direct `fixed`, a refusal, a return under review — clears both, since
+    /// the issue no longer carries what they approved.
+    #[must_use]
+    pub fn after(current: &Current, origin: TriageOrigin, decision: &Decision) -> Self {
+        if decision.status == TriageStatus::PendingApproval {
+            return Self {
+                requested_by: Some(decision.triaged_by.clone()),
+                requested_at: Some(decision.triaged_at),
+                ..Self::default()
+            };
+        }
+        if origin == TriageOrigin::Approval {
+            return Self {
+                requested_by: current.requested_by.clone(),
+                requested_at: current.requested_at,
+                approved_by: Some(decision.triaged_by.clone()),
+                approved_at: Some(decision.triaged_at),
+                approval: Some(Approval::FourEyes),
+            };
+        }
+        Self::default()
+    }
 }
 
 impl Transition {
     #[must_use]
     pub fn of(current: &Current, queued: &Queued) -> Self {
         let decision = &queued.decision;
+        let origin = current.origin_of(decision);
         Self {
             from_status: current.from_status(),
-            origin: current.origin_of(decision),
+            origin,
             status: decision.status,
             justification: decision.justification,
             comment: decision.comment.clone(),
@@ -460,6 +555,7 @@ impl Transition {
             at: decision.triaged_at,
             expires_at: decision.expires_at,
             requested: queued.requested,
+            acceptance: Acceptance::after(current, origin, decision),
         }
     }
 }

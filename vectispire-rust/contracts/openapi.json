@@ -1790,6 +1790,103 @@
         "x-vectispire-requirement": "AuditLogReader"
       }
     },
+    "/api/v1/audit-log/anchors": {
+      "get": {
+        "operationId": "audit_anchors",
+        "tags": [
+          "audit"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnchorsDocument"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "A refusal, as an RFC 9457 problem carrying its code.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-vectispire-requirement": "AuditLogReader"
+      }
+    },
+    "/api/v1/audit-log/dossier.zip": {
+      "get": {
+        "operationId": "audit_dossier_export",
+        "tags": [
+          "audit_dossier"
+        ],
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "The first day of the period, `YYYY-MM-DD`, UTC."
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "The last day of the period, included whole, `YYYY-MM-DD`, UTC."
+            }
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "A body the handler builds itself.",
+            "content": {
+              "*/*": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "description": "A refusal, as an RFC 9457 problem carrying its code.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-vectispire-requirement": "AuditLogReader",
+        "x-vectispire-untyped": true
+      }
+    },
     "/api/v1/audit-log/operation-types": {
       "get": {
         "operationId": "audit_operation_types",
@@ -4771,6 +4868,144 @@
           }
         ],
         "x-vectispire-requirement": "AnyAccount"
+      }
+    },
+    "/api/v1/exceptions/pending": {
+      "get": {
+        "operationId": "exceptions_pending",
+        "tags": [
+          "exceptions"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PendingApprovals"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "A refusal, as an RFC 9457 problem carrying its code.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-vectispire-requirement": "AnyAccount"
+      }
+    },
+    "/api/v1/exceptions/{id}/approve": {
+      "post": {
+        "operationId": "exceptions_approve",
+        "tags": [
+          "exceptions"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IssueView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "A refusal, as an RFC 9457 problem carrying its code.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-vectispire-requirement": "Writer"
+      }
+    },
+    "/api/v1/exceptions/{id}/refuse": {
+      "post": {
+        "operationId": "exceptions_refuse",
+        "tags": [
+          "exceptions"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefuseRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IssueView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "A refusal, as an RFC 9457 problem carrying its code.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-vectispire-requirement": "Writer"
       }
     },
     "/api/v1/exceptions/{id}/reviews": {
@@ -14571,6 +14806,275 @@
         "x-vectispire-requirement": "AnyAccount"
       }
     },
+    "/api/v1/scan-coverage": {
+      "get": {
+        "operationId": "scan_coverage_report",
+        "tags": [
+          "scan_coverage"
+        ],
+        "parameters": [
+          {
+            "name": "staleAfterDays",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64",
+              "description": "A scanner whose last success is older than this many days is stale (1 to 3650; 30 when absent)."
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "`never_scanned`, `scanner_never_run`, `failing`, `stale`, or `covered` (no flag); every target when absent."
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "`repository` or `container`; both when absent."
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoverageReport"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "A refusal, as an RFC 9457 problem carrying its code.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-vectispire-requirement": "CoverageReader"
+      }
+    },
+    "/api/v1/scan-coverage.csv": {
+      "get": {
+        "operationId": "scan_coverage_report_csv",
+        "tags": [
+          "scan_coverage"
+        ],
+        "parameters": [
+          {
+            "name": "staleAfterDays",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "A body the handler builds itself.",
+            "content": {
+              "*/*": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "description": "A refusal, as an RFC 9457 problem carrying its code.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-vectispire-requirement": "CoverageReader",
+        "x-vectispire-untyped": true
+      }
+    },
+    "/api/v1/scan-coverage/forges": {
+      "get": {
+        "operationId": "scan_coverage_forges",
+        "tags": [
+          "scan_coverage"
+        ],
+        "parameters": [
+          {
+            "name": "staleAfterDays",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForgeInventoryReport"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "A refusal, as an RFC 9457 problem carrying its code.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-vectispire-requirement": "EstateInventoryReader"
+      }
+    },
+    "/api/v1/scan-coverage/forges.csv": {
+      "get": {
+        "operationId": "scan_coverage_forges_csv",
+        "tags": [
+          "scan_coverage"
+        ],
+        "parameters": [
+          {
+            "name": "staleAfterDays",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "A body the handler builds itself.",
+            "content": {
+              "*/*": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "description": "A refusal, as an RFC 9457 problem carrying its code.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-vectispire-requirement": "EstateInventoryReader",
+        "x-vectispire-untyped": true
+      }
+    },
     "/api/v1/scans": {
       "get": {
         "operationId": "scans_history",
@@ -16818,6 +17322,72 @@
         "x-vectispire-requirement": "AnyAccount",
         "x-vectispire-api-key-scope": "export",
         "x-vectispire-untyped": true
+      }
+    },
+    "/api/v1/targets/{kind}/{id}/scan-coverage": {
+      "get": {
+        "operationId": "scan_coverage_target",
+        "tags": [
+          "scan_coverage"
+        ],
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "staleAfterDays",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TargetCoverage"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "A refusal, as an RFC 9457 problem carrying its code.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-vectispire-requirement": "CoverageReader"
       }
     },
     "/api/v1/targets/{kind}/{id}/vex": {
@@ -19815,6 +20385,86 @@
         ],
         "description": "`AiProvider`: where the model review sends what it sends."
       },
+      "Anchor": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "anchoredAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the control plane asked; the TSA's own time is `genTime`."
+          },
+          "chainedEntries": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0
+          },
+          "heads": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "statement": {
+            "type": "string",
+            "description": "The text stamped, exactly."
+          },
+          "imprint": {
+            "type": "string",
+            "description": "Its SHA-256, hexadecimal."
+          },
+          "tsaUrl": {
+            "type": "string",
+            "description": "The TSA asked."
+          },
+          "genTime": {
+            "type": "string",
+            "description": "The time the TSA states, ISO-8601, as its token spells it."
+          },
+          "token": {
+            "type": "string",
+            "description": "The `TimeStampToken`, DER, base64."
+          }
+        },
+        "required": [
+          "id",
+          "anchoredAt",
+          "chainedEntries",
+          "heads",
+          "statement",
+          "imprint",
+          "tsaUrl",
+          "genTime",
+          "token"
+        ],
+        "description": "One stored anchor, as exported."
+      },
+      "AnchorsDocument": {
+        "type": "object",
+        "properties": {
+          "schema": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "anchors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Anchor"
+            }
+          }
+        },
+        "required": [
+          "schema",
+          "version",
+          "anchors"
+        ],
+        "description": "Every anchor, oldest first."
+      },
       "AnswerAuthor": {
         "type": "string",
         "enum": [
@@ -20919,6 +21569,46 @@
             "description": "The standing triage rule whose decision the issue carries (decision 0050): set when a scan or an\nimport created the issue and the rule settled it, with `triagedBy` null. `null` on every issue a person\ndecided, and once a later decision, an expiry or the rule's revocation replaced it.",
             "default": null
           },
+          "triageRequestedBy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Who asked for the exception the issue waits on or carries, and when (lot I §4, V12). `null` on a\ndecision that asked nothing, and on an exception granted before 2.1.",
+            "default": null
+          },
+          "triageRequestedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "default": null
+          },
+          "triageApprovedBy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The second person who approved it, and when; never `triageRequestedBy` (four-eyes).",
+            "default": null
+          },
+          "triageApprovedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "default": null
+          },
+          "triageApproval": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`four_eyes`, or `legacy` for an exception granted before 2.1 recorded its approval — one person may\nhave decided alone. `null` while nothing is approved.",
+            "default": null
+          },
           "targetKind": {
             "$ref": "#/components/schemas/TargetKind"
           },
@@ -20998,6 +21688,11 @@
           "ticketUrl",
           "suppressedInSource",
           "triageRuleId",
+          "triageRequestedBy",
+          "triageRequestedAt",
+          "triageApprovedBy",
+          "triageApprovedAt",
+          "triageApproval",
           "targetKind",
           "targetName",
           "slaDueAt",
@@ -22789,6 +23484,50 @@
         ],
         "description": "`GET /api/v1/rule-sets/coverage`."
       },
+      "CoverageCounts": {
+        "type": "object",
+        "properties": {
+          "targets": {
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          },
+          "covered": {
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          },
+          "neverScanned": {
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          },
+          "scannerNeverRun": {
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          },
+          "failing": {
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          },
+          "stale": {
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "targets",
+          "covered",
+          "neverScanned",
+          "scannerNeverRun",
+          "failing",
+          "stale"
+        ],
+        "description": "How many of the targets read carry each flag — over every target the reader sees, whatever the filter."
+      },
       "CoverageImportView": {
         "type": "object",
         "properties": {
@@ -22936,6 +23675,54 @@
           "gaps"
         ],
         "description": "The reason of one line, with the values its sentence is made of — never inside a sentence, where a\ntranslation could not reorder them."
+      },
+      "CoverageReport": {
+        "type": "object",
+        "properties": {
+          "generatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "staleAfterDays": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/CoverageCounts"
+          },
+          "total": {
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0,
+            "description": "How many targets the filter admits."
+          },
+          "limit": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0
+          },
+          "offset": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TargetCoverage"
+            }
+          }
+        },
+        "required": [
+          "generatedAt",
+          "staleAfterDays",
+          "counts",
+          "total",
+          "limit",
+          "offset",
+          "items"
+        ],
+        "description": "The report: the counts, then one page of the targets the filter admits."
       },
       "CoverageState": {
         "oneOf": [
@@ -24255,6 +25042,17 @@
         ],
         "description": "Where the control's evidence lives — which decides whether a measurement here is about it."
       },
+      "EvidenceTool": {
+        "type": "string",
+        "enum": [
+          "syft",
+          "grype",
+          "gitleaks",
+          "semgrep",
+          "checkov"
+        ],
+        "description": "The scanners whose runs a scan keeps evidence of (decision 0049 §1), and how each one's output is\nkept. The plugins, the signature check and the matcher's database download run through the same\nexecutor and are not among them: the decision covers the five built-in scanners."
+      },
       "EvidenceView": {
         "type": "object",
         "properties": {
@@ -24483,6 +25281,46 @@
             "format": "int64",
             "description": "The standing triage rule whose decision the issue carries, listed among [`Register::rules`] as one\nexception; `None` on an exception a person decided.",
             "default": null
+          },
+          "requestedBy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Who asked for the exception and when (lot I §4) — on a request waiting, its author; `None` on an\nexception granted before 2.1, whose author the issue did not record apart from its approver.",
+            "default": null
+          },
+          "requestedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "default": null
+          },
+          "approvedBy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The second person who approved it, and when; `None` while it waits, and on a legacy exception.",
+            "default": null
+          },
+          "approvedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "default": null
+          },
+          "approval": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`four_eyes`: approved by somebody other than its author, both named. `legacy`: granted before 2.1\nrecorded approvals — one person may have decided alone, and no second person is named. `None` while it\nwaits, and on an issue a standing rule settled (the rule carries its own approval).",
+            "default": null
           }
         },
         "required": [
@@ -24503,7 +25341,12 @@
           "lapsed",
           "lastReviewedAt",
           "lastReviewedBy",
-          "ruleId"
+          "ruleId",
+          "requestedBy",
+          "requestedAt",
+          "approvedBy",
+          "approvedAt",
+          "approval"
         ]
       },
       "ExcerptsRequest": {
@@ -24904,6 +25747,31 @@
           "total"
         ],
         "description": "Counted in findings: `total` is every finding of the scan, never less than any category."
+      },
+      "Flag": {
+        "oneOf": [
+          {
+            "type": "string",
+            "const": "never_scanned",
+            "description": "Not one finished scan."
+          },
+          {
+            "type": "string",
+            "const": "scanner_never_run",
+            "description": "Scanned, but at least one of its scanners never ran."
+          },
+          {
+            "type": "string",
+            "const": "failing",
+            "description": "At least one scanner without a success in the window whose latest attempt failed."
+          },
+          {
+            "type": "string",
+            "const": "stale",
+            "description": "At least one scanner whose last success is older than the window."
+          }
+        ],
+        "description": "What a target is flagged for — the report's filters."
       },
       "FleetSummary": {
         "type": "object",
@@ -25810,6 +26678,116 @@
           "branch"
         ],
         "description": "One target an import created."
+      },
+      "ForgeInventory": {
+        "type": "object",
+        "properties": {
+          "connectionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ForgeKind"
+          },
+          "baseUrl": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/InventoryStatus"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why the status is not `complete`: the listing's own words, or that none finished."
+          },
+          "discoveryId": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The listing read: its id and when it finished."
+          },
+          "listedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "listingStale": {
+            "type": "boolean",
+            "description": "The listing finished before the report's window."
+          },
+          "listingInProgress": {
+            "type": "boolean",
+            "description": "A listing is queued or running now."
+          },
+          "listed": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint",
+            "minimum": 0,
+            "description": "How many repositories the listing holds; `None` when unknown."
+          },
+          "missing": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/MissingRepository"
+            },
+            "description": "The forge's repositories no target files — by import or by the same clone address. **`None` when the\nstatus is `unknown`**: an empty list would say that nothing is missing."
+          }
+        },
+        "required": [
+          "connectionId",
+          "name",
+          "kind",
+          "baseUrl",
+          "status",
+          "reason",
+          "discoveryId",
+          "listedAt",
+          "listingStale",
+          "listingInProgress",
+          "listed",
+          "missing"
+        ],
+        "description": "One forge connection's inventory against the targets."
+      },
+      "ForgeInventoryReport": {
+        "type": "object",
+        "properties": {
+          "generatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "staleAfterDays": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "forges": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ForgeInventory"
+            }
+          }
+        },
+        "required": [
+          "generatedAt",
+          "staleAfterDays",
+          "forges"
+        ],
+        "description": "The inventory section."
       },
       "ForgeKind": {
         "type": "string",
@@ -27189,6 +28167,26 @@
         ],
         "description": "One integration as the registry answers it."
       },
+      "InventoryStatus": {
+        "oneOf": [
+          {
+            "type": "string",
+            "const": "complete",
+            "description": "A completed listing that read every namespace: what it lists missing is all that is missing."
+          },
+          {
+            "type": "string",
+            "const": "incomplete",
+            "description": "A listing that stopped at a bound or could not read some namespaces: what it lists missing is\nmissing, and there may be more."
+          },
+          {
+            "type": "string",
+            "const": "unknown",
+            "description": "No listing finished, or the latest failed — the forge did not answer: nothing is known, **never**\n\"nothing missing\"."
+          }
+        ],
+        "description": "What a forge's latest listing lets the report say."
+      },
       "InventoryWire": {
         "type": "string",
         "enum": [
@@ -27559,6 +28557,46 @@
             "description": "The standing triage rule whose decision the issue carries (decision 0050): set when a scan or an\nimport created the issue and the rule settled it, with `triagedBy` null. `null` on every issue a person\ndecided, and once a later decision, an expiry or the rule's revocation replaced it.",
             "default": null
           },
+          "triageRequestedBy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Who asked for the exception the issue waits on or carries, and when (lot I §4, V12). `null` on a\ndecision that asked nothing, and on an exception granted before 2.1.",
+            "default": null
+          },
+          "triageRequestedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "default": null
+          },
+          "triageApprovedBy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The second person who approved it, and when; never `triageRequestedBy` (four-eyes).",
+            "default": null
+          },
+          "triageApprovedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "default": null
+          },
+          "triageApproval": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`four_eyes`, or `legacy` for an exception granted before 2.1 recorded its approval — one person may\nhave decided alone. `null` while nothing is approved.",
+            "default": null
+          },
           "targetKind": {
             "$ref": "#/components/schemas/TargetKind"
           },
@@ -27626,6 +28664,11 @@
           "ticketUrl",
           "suppressedInSource",
           "triageRuleId",
+          "triageRequestedBy",
+          "triageRequestedAt",
+          "triageApprovedBy",
+          "triageApprovedAt",
+          "triageApproval",
           "targetKind",
           "targetName",
           "sightings",
@@ -28057,6 +29100,46 @@
             "format": "int64",
             "description": "The standing triage rule whose decision the issue carries (decision 0050): set when a scan or an\nimport created the issue and the rule settled it, with `triagedBy` null. `null` on every issue a person\ndecided, and once a later decision, an expiry or the rule's revocation replaced it.",
             "default": null
+          },
+          "triageRequestedBy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Who asked for the exception the issue waits on or carries, and when (lot I §4, V12). `null` on a\ndecision that asked nothing, and on an exception granted before 2.1.",
+            "default": null
+          },
+          "triageRequestedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "default": null
+          },
+          "triageApprovedBy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The second person who approved it, and when; never `triageRequestedBy` (four-eyes).",
+            "default": null
+          },
+          "triageApprovedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "default": null
+          },
+          "triageApproval": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`four_eyes`, or `legacy` for an exception granted before 2.1 recorded its approval — one person may\nhave decided alone. `null` while nothing is approved.",
+            "default": null
           }
         },
         "required": [
@@ -28106,7 +29189,12 @@
           "ticketAttachedBy",
           "ticketUrl",
           "suppressedInSource",
-          "triageRuleId"
+          "triageRuleId",
+          "triageRequestedBy",
+          "triageRequestedAt",
+          "triageApprovedBy",
+          "triageApprovedAt",
+          "triageApproval"
         ],
         "description": "An issue as it crosses the API: the row's fields, and none of the row."
       },
@@ -29965,6 +31053,54 @@
         },
         "description": "`POST /api/v1/auth/mfa/verify` — Java's spelling, `mfa_token` beside the login's `mfa_code`."
       },
+      "MissingRepository": {
+        "type": "object",
+        "properties": {
+          "fullPath": {
+            "type": "string"
+          },
+          "webUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "defaultBranch": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "archived": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "fork": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "lastActivityAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "fullPath",
+          "webUrl",
+          "defaultBranch",
+          "archived",
+          "fork",
+          "lastActivityAt"
+        ],
+        "description": "A repository of the forge that no target files."
+      },
       "Movement": {
         "type": "string",
         "enum": [
@@ -30474,6 +31610,21 @@
         },
         "description": "`POST /api/v1/projects/{id}/checklists`: open — or move to — the template version named."
       },
+      "Outcome": {
+        "oneOf": [
+          {
+            "type": "string",
+            "const": "succeeded",
+            "description": "Its result was recorded — an empty result is a result."
+          },
+          {
+            "type": "string",
+            "const": "failed",
+            "description": "Its result is absent and the step, or the scan, failed."
+          }
+        ],
+        "description": "How the latest attempt of a scanner ended."
+      },
       "OwaspScope": {
         "type": "object",
         "properties": {
@@ -30673,6 +31824,33 @@
           "mustChangePassword",
           "revokedApiKeys"
         ]
+      },
+      "PendingApprovals": {
+        "type": "object",
+        "properties": {
+          "issues": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExceptionEntry"
+            }
+          },
+          "rules": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TriageRuleView"
+            }
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "More issues wait than the page holds: the oldest are not listed."
+          }
+        },
+        "required": [
+          "issues",
+          "rules",
+          "truncated"
+        ],
+        "description": "`GET /api/v1/exceptions/pending`: the four-eyes queue the reader sees — the exceptions waiting on an issue,\nand the standing rules waiting for their second person. Nothing in it hides anything yet."
       },
       "PendingScan": {
         "type": "object",
@@ -32711,6 +33889,20 @@
           "P3_ROUTINE"
         ]
       },
+      "RefuseRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          }
+        },
+        "description": "`POST /api/v1/exceptions/{issueId}/refuse`: why the request is turned down — optional, kept in the history."
+      },
       "Register": {
         "type": "object",
         "properties": {
@@ -34293,6 +35485,14 @@
             "type": "integer",
             "format": "int64",
             "description": "How many issues carry the rule's decision now."
+          },
+          "approval": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`four_eyes` or `legacy`, as on an issue; `None` while the rule waits.",
+            "default": null
           }
         },
         "required": [
@@ -34310,7 +35510,8 @@
           "approvedBy",
           "approvedAt",
           "expiresAt",
-          "issues"
+          "issues",
+          "approval"
         ],
         "description": "A standing triage rule as one exception of the register: one decision, approved once, standing for every\nissue it settled — each of which is listed too, naming the rule."
       },
@@ -35356,6 +36557,75 @@
           "targetId",
           "targetName"
         ]
+      },
+      "ScannerCoverage": {
+        "type": "object",
+        "properties": {
+          "scanner": {
+            "$ref": "#/components/schemas/EvidenceTool"
+          },
+          "state": {
+            "$ref": "#/components/schemas/ScannerState"
+          },
+          "lastOutcome": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Outcome"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How its latest attempt ended; `None` when it never ran."
+          },
+          "lastSuccessAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "lastFailureAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "scanner",
+          "state",
+          "lastOutcome",
+          "lastSuccessAt",
+          "lastFailureAt"
+        ],
+        "description": "One scanner on one target."
+      },
+      "ScannerState": {
+        "oneOf": [
+          {
+            "type": "string",
+            "const": "current",
+            "description": "Succeeded within the window."
+          },
+          {
+            "type": "string",
+            "const": "stale",
+            "description": "Last succeeded before the window, and its latest attempt did not fail: no longer asked, or the\ntarget no longer scanned."
+          },
+          {
+            "type": "string",
+            "const": "failing",
+            "description": "No success within the window, and its latest attempt failed."
+          },
+          {
+            "type": "string",
+            "const": "never_run",
+            "description": "Never succeeded and never failed: not one finished scan ran it."
+          }
+        ],
+        "description": "A scanner's standing on a target, against the report's window."
       },
       "Scenario": {
         "oneOf": [
@@ -37709,6 +38979,56 @@
         ],
         "description": "One target's row of the matrix."
       },
+      "TargetCoverage": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/TargetKind"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string"
+          },
+          "location": {
+            "type": "string",
+            "description": "The repository's URL with any credential removed, or the image's reference."
+          },
+          "lastScanAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "flags": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Flag"
+            },
+            "description": "Empty when every scanner is current."
+          },
+          "scanners": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ScannerCoverage"
+            },
+            "description": "The scanners its kind is examined by, in a fixed order."
+          }
+        },
+        "required": [
+          "kind",
+          "id",
+          "name",
+          "location",
+          "lastScanAt",
+          "flags",
+          "scanners"
+        ],
+        "description": "One target's coverage."
+      },
       "TargetGrant": {
         "type": "object",
         "properties": {
@@ -39031,6 +40351,14 @@
             ],
             "format": "date-time"
           },
+          "approval": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "How it was approved: `four_eyes` — by somebody other than its proposer, from 2.1 always — or `legacy`,\nmade active under 2.0, when an approver's own proposal was active at once. `null` while it waits.",
+            "default": null
+          },
           "endedBy": {
             "type": [
               "string",
@@ -39070,6 +40398,7 @@
           "proposedAt",
           "approvedBy",
           "approvedAt",
+          "approval",
           "endedBy",
           "endedAt",
           "endedReason"

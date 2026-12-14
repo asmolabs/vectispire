@@ -19,6 +19,23 @@ use vectispire_kernel::lenient::Lenient;
 /// The history's page: the CI/CD route's default.
 const PAGE: u32 = 50;
 
+/// What the scan was, in one line: its target, its branch (an image has none), when, how long it ran and what
+/// kind of project it found — Angular's header said the last two, and a slow or misdetected scan is read there.
+fn subtitle(scan: &ScanSummary, project_type: Option<&str>) -> String {
+    let mut parts = vec![scan.target_name.clone()];
+    if !scan.branch.is_empty() {
+        parts.push(scan.branch.clone());
+    }
+    parts.push(minute(scan.created_at));
+    if let Some(ms) = scan.duration_ms.filter(|ms| *ms > 0) {
+        parts.push(format!("{} s", (ms + 500) / 1000));
+    }
+    if let Some(kind) = project_type.filter(|k| !k.is_empty()) {
+        parts.push(kind.to_owned());
+    }
+    parts.join(" · ")
+}
+
 /// The history's page — a pure component. `on_open` asks the page to show one scan.
 #[component]
 pub fn ScanTable(lang: Lang, rows: Vec<ScanSummary>, on_open: EventHandler<i64>) -> Element {
@@ -50,6 +67,10 @@ pub fn ScanTable(lang: Lang, rows: Vec<ScanSummary>, on_open: EventHandler<i64>)
                             td {
                                 span { class: "tag scan-{scan.status}", {scan_status(l, scan.status.as_str())} }
                                 if let Some(error) = &scan.error { div { class: "muted", "{error}" } }
+                                // A queued scan held back after a failed attempt: "Queued" alone read as stuck.
+                                if let (Some(at), true) = (scan.not_before, scan.status.is(ScanStatus::Pending)) {
+                                    div { class: "muted", {fill(Text::ScansRetryAt.get(l), &[("time", &minute(at))])} }
+                                }
                             }
                             td { "{scan.findings_count}" }
                             td { "{scan.new_issues_count}" }
@@ -196,7 +217,7 @@ pub fn ScanSheet(lang: Lang, detail: ScanDetailView) -> Element {
         div { class: "page-head",
             div {
                 h1 { {Text::ScansScanTitle.get(l)} " #{scan.id}" }
-                p { class: "subtitle", "{scan.target_name} · {scan.branch} · {minute(scan.created_at)}" }
+                p { class: "subtitle", {subtitle(scan, detail.project_type.as_deref())} }
             }
             p { class: "scan-state",
                 span { class: "visually-hidden", {Text::ScansState.get(l)} " " }

@@ -160,6 +160,13 @@ wire_enum! {
         /// A scan or an import created issues a standing triage rule settled: one entry per scan and rule, with
         /// the count. No actor: nobody looked at those issues.
         TriageRuleApplied => "TRIAGE_RULE_APPLIED",
+        /// Triage decisions reached their review date and came back under review — written by the maintenance
+        /// turn, with no actor, one entry per turn that expired any, naming the issues (lot I §4). Each issue's
+        /// history holds its own expiry.
+        IssueTriageExpired => "ISSUE_TRIAGE_EXPIRED",
+        /// An audit dossier for a period — exceptions and their decisions, the triage decisions, the audit trail
+        /// and its verification, coverage and scanner versions, one signed manifest — left the platform.
+        AuditDossierExported => "AUDIT_DOSSIER_EXPORTED",
         /// An uploaded file the antivirus found malware in, refused with nothing stored
         /// (`vectispire_server::antivirus`).
         UploadInfected => "UPLOAD_INFECTED",
@@ -217,6 +224,9 @@ impl VerifiableEntry {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Verification {
     pub broken: Option<String>,
+    /// The id of the entry the break was found at — what the offline verifier reports as the first broken
+    /// link; `None` when the chain holds.
+    pub broken_entry: Option<String>,
     pub unverifiable: usize,
     pub erased: usize,
 }
@@ -255,8 +265,9 @@ pub fn verify_chain(entries: &[VerifiableEntry]) -> Verification {
     let by_id: HashMap<&str, &VerifiableEntry> =
         chained.iter().map(|e| (e.id.trim(), *e)).collect();
     let mut erased = 0;
-    let broken = |reason: String| Verification {
+    let broken = |id: &str, reason: String| Verification {
         broken: Some(reason),
+        broken_entry: Some(id.trim().to_owned()),
         unverifiable,
         erased: 0,
     };
@@ -266,10 +277,13 @@ pub fn verify_chain(entries: &[VerifiableEntry]) -> Verification {
             .iter()
             .find(|e| e.hash().is_none() && e.entry.timestamp.is_some_and(|at| at > oldest));
         if let Some(entry) = late_unhashed {
-            return broken(format!(
-                "Entry {} has no hash although the chaining had started: the row was inserted or modified.",
-                entry.id
-            ));
+            return broken(
+                &entry.id,
+                format!(
+                    "Entry {} has no hash although the chaining had started: the row was inserted or modified.",
+                    entry.id
+                ),
+            );
         }
     }
 
@@ -280,10 +294,13 @@ pub fn verify_chain(entries: &[VerifiableEntry]) -> Verification {
                     && by.entry.timestamp >= entry.entry.timestamp
             });
             if !recorded {
-                return broken(format!(
-                    "Entry {}: it is marked erased by \"{erasure}\", which is no erasure recorded in the chain.",
-                    entry.id
-                ));
+                return broken(
+                    &entry.id,
+                    format!(
+                        "Entry {}: it is marked erased by \"{erasure}\", which is no erasure recorded in the chain.",
+                        entry.id
+                    ),
+                );
             }
         }
     }
@@ -292,27 +309,84 @@ pub fn verify_chain(entries: &[VerifiableEntry]) -> Verification {
         if entry.erasure().is_some() {
             erased += 1;
         } else if entry.hash() != Some(compute_entry_hash(&entry.entry).as_str()) {
-            return broken(format!(
-                "Entry {}: its own content no longer matches its hash.",
-                entry.id
-            ));
+            return broken(
+                &entry.id,
+                format!(
+                    "Entry {}: its own content no longer matches its hash.",
+                    entry.id
+                ),
+            );
         }
         // A `None` predecessor is a root: one per branch, one branch per instance that wrote at
         // the same moment as another.
         if let Some(previous) = entry.entry.previous_hash.as_deref()
             && !known.contains(previous)
         {
-            return broken(format!(
-                "Entry {}: its predecessor \"{previous}\" has vanished from the log — an earlier entry was deleted.",
-                entry.id
-            ));
+            return broken(
+                &entry.id,
+                format!(
+                    "Entry {}: its predecessor \"{previous}\" has vanished from the log — an earlier entry was deleted.",
+                    entry.id
+                ),
+            );
         }
     }
     Verification {
         broken: None,
+        broken_entry: None,
         unverifiable,
         erased,
     }
+}
+
+/// Where an exported log is out of the order it was written in, if it is: `(entry id, reason)`.
+///
+/// [`verify_chain`] reads the log as a set — it is how the table is read, in no order of its own. A file is
+/// a sequence, and the writer's: oldest first, each entry dated strictly after its predecessor
+/// (`storage::audit`'s monotonic clock and the chain's lock). So in an export each entry's timestamp is at
+/// least the one before it, and the entry it links to comes before it — a row moved elsewhere in the file
+/// breaks one or the other, though no hash changed. A tie on the millisecond is tolerated either way: the
+/// file orders ties by id, which says nothing of which was written first.
+#[must_use]
+pub fn out_of_order(entries: &[VerifiableEntry]) -> Option<(String, String)> {
+    let mut seen: HashSet<&str> = HashSet::new();
+    let mut latest: Option<Instant> = None;
+    for entry in entries {
+        let at = entry.entry.timestamp;
+        if let (Some(at), Some(latest)) = (at, latest)
+            && at < latest
+        {
+            return Some((
+                entry.id.trim().to_owned(),
+                format!(
+                    "Entry {} is dated before the entry above it: the file is not in the order the log was written.",
+                    entry.id.trim()
+                ),
+            ));
+        }
+        latest = latest.max(at);
+        if let Some(previous) = entry.entry.previous_hash.as_deref()
+            && let Some(hash) = entry.hash()
+        {
+            let tied = entries
+                .iter()
+                .find(|e| e.hash() == Some(previous))
+                .is_some_and(|p| p.entry.timestamp == at);
+            if !seen.contains(previous) && !tied {
+                return Some((
+                    entry.id.trim().to_owned(),
+                    format!(
+                        "Entry {} links to an entry that comes after it in the file: rows were moved.",
+                        entry.id.trim()
+                    ),
+                ));
+            }
+            seen.insert(hash);
+        } else if let Some(hash) = entry.hash() {
+            seen.insert(hash);
+        }
+    }
+    None
 }
 
 /// Re-links entries in the order given, each onto the previous one's new hash — the repair an
@@ -366,12 +440,40 @@ mod tests {
     }
 
     #[test]
+    fn an_export_moved_out_of_order_is_seen() {
+        let chain = rebuild_chain(&[entry(1, "a"), entry(2, "b"), entry(3, "c")]);
+        assert_eq!(out_of_order(&chain), None);
+        let mut swapped = chain.clone();
+        swapped.swap(1, 2);
+        // Still a valid chain as a set: only the order says the file was edited.
+        assert!(verify_chain(&swapped).broken.is_none());
+        assert_eq!(
+            out_of_order(&swapped).map(|(id, _)| id),
+            Some("e3".to_owned())
+        );
+        // Two entries on one millisecond are listed by id, which may put the later one first.
+        let mut tied = chain.clone();
+        tied[2].entry.timestamp = tied[1].entry.timestamp;
+        let mut tied = rebuild_chain(&tied);
+        tied.swap(1, 2);
+        assert_eq!(out_of_order(&tied), None);
+    }
+
+    #[test]
+    fn a_break_names_its_entry() {
+        let mut chain = rebuild_chain(&[entry(1, "a"), entry(2, "b"), entry(3, "c")]);
+        chain[1].entry.description = Some("edited".into());
+        assert_eq!(verify_chain(&chain).broken_entry.as_deref(), Some("e2"));
+    }
+
+    #[test]
     fn a_rebuilt_chain_verifies() {
         let chain = rebuild_chain(&[entry(1, "a"), entry(2, "b"), entry(3, "c")]);
         assert_eq!(
             verify_chain(&chain),
             Verification {
                 broken: None,
+                broken_entry: None,
                 unverifiable: 0,
                 erased: 0,
             }
@@ -400,6 +502,7 @@ mod tests {
             verify_chain(&chain),
             Verification {
                 broken: None,
+                broken_entry: None,
                 unverifiable: 0,
                 erased: 1,
             }
@@ -498,6 +601,7 @@ mod tests {
             verify_chain(&rows),
             Verification {
                 broken: None,
+                broken_entry: None,
                 unverifiable: 1,
                 erased: 0,
             }

@@ -1,5 +1,5 @@
 //! The audit log's operations in words — Angular's `audit_log.operations.*`, where it had the operation, and
-//! Vectispire 2's own for the sixteen it added (the sessions screen, account requests, standing triage rules,
+//! Vectispire 2's own for the ones it added (the sessions screen, account requests, standing triage rules,
 //! the antivirus, the request bound…).
 //!
 //! **An exhaustive `match`, not a table.** An operation added to [`AuditOperation`] without its words does
@@ -337,6 +337,13 @@ pub const fn words(operation: AuditOperation) -> (&'static str, &'static str) {
             "Triage rule applied to new issues",
             "Règle de tri appliquée à de nouveaux constats",
         ),
+        AuditOperation::IssueTriageExpired => (
+            "Triage decisions reached their review date",
+            "Décisions de tri arrivées à leur date de revue",
+        ),
+        AuditOperation::AuditDossierExported => {
+            ("Audit dossier exported", "Dossier d'audit exporté")
+        }
         AuditOperation::UploadInfected => ("Infected upload refused", "Fichier infecté refusé"),
         AuditOperation::RequestCut => (
             "Change stopped at its time limit",

@@ -28,7 +28,7 @@ pub struct PageQuery {
     offset: Option<i64>,
 }
 
-fn view(entry: StoredEntry) -> ApiResult<AuditEntryView> {
+pub(super) fn view(entry: StoredEntry) -> ApiResult<AuditEntryView> {
     Ok(AuditEntryView {
         id: entry.uuid()?,
         timestamp: entry.timestamp,
@@ -75,6 +75,15 @@ pub async fn page(
     }))
 }
 
+/// `GET /api/v1/audit-log/anchors`: every anchor of the chain, oldest first, with its token — what an auditor
+/// verifies a log against, offline (`vectispire-verify --anchors … --tsa-cert …`). The audit log's readers.
+pub async fn anchors(
+    State(state): State<AppState>,
+    _caller: Caller<AuditLogReader>,
+) -> ApiResult<Json<vectispire_domain::audit_anchor::AnchorsDocument>> {
+    Ok(Json(crate::audit_anchoring::document(&state.db).await?))
+}
+
 pub async fn operation_types(
     State(state): State<AppState>,
     _caller: Caller<AuditLogReader>,
@@ -90,6 +99,11 @@ pub async fn verify(
     State(state): State<AppState>,
     _caller: Caller<AuditLogReader>,
 ) -> ApiResult<Json<AuditVerification>> {
+    Ok(Json(verified(&state).await?.1))
+}
+
+/// The whole trail in chain order and its verification — the route's answer, and the audit dossier's.
+pub async fn verified(state: &AppState) -> ApiResult<(Vec<StoredEntry>, AuditVerification)> {
     let entries = audit::all_in_chain_order(&state.db).await?;
     let verifiable: Vec<_> = entries.iter().map(StoredEntry::verifiable).collect();
     let result = verify_chain(&verifiable);
@@ -126,7 +140,7 @@ pub async fn verify(
             .build();
         crate::siem::publish(&state.db, &event, now).await;
     }
-    Ok(Json(AuditVerification {
+    let verification = AuditVerification {
         intact,
         broken: result.broken,
         total,
@@ -140,5 +154,6 @@ pub async fn verify(
         missing_from_mirror: comparison.missing_from_mirror,
         missing_from_table: comparison.missing_from_table,
         checked_at: state.clock.now(),
-    }))
+    };
+    Ok((entries, verification))
 }

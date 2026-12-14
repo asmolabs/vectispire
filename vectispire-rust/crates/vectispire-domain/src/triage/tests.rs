@@ -141,6 +141,24 @@ fn a_comment_is_kept_as_typed_blank_is_none_and_it_is_bounded() {
     );
 }
 
+fn current(status: &str, requested: Option<&str>) -> Current {
+    Current {
+        status: Lenient::read(status),
+        requested_status: requested.map(Lenient::read),
+        requested_by: requested.map(|_| "alice".to_owned()),
+        requested_at: requested.map(|_| now()),
+    }
+}
+
+const APPROVER: Authority = Authority {
+    settles_alone: true,
+    approves: true,
+};
+const NO_FOUR_EYES_USER: Authority = Authority {
+    settles_alone: true,
+    approves: false,
+};
+
 #[test]
 fn a_non_approver_s_settling_decision_is_queued_with_what_it_asked() {
     for status in ["not_affected", "will_not_fix", "fixed"] {
@@ -150,20 +168,132 @@ fn a_non_approver_s_settling_decision_is_queued_with_what_it_asked() {
             ..request(status)
         };
         let decision = decide(&asked).expect(status);
-        let queued = decision.clone().queued(false);
+        let queued = decision
+            .clone()
+            .queued_on(&current("under_review", None), Authority::REQUEST_ONLY);
         assert_eq!(queued.decision.status, TriageStatus::PendingApproval);
         assert_eq!(queued.requested.map(TriageStatus::wire_name), Some(status));
         assert_eq!(queued.decision.expires_at, decision.expires_at);
-        assert_eq!(decision.clone().queued(true).requested, None);
     }
     // Nothing settling, nothing queued.
     let affected = decide(&request("affected"))
         .expect("affected")
-        .queued(false);
+        .queued_on(&current("under_review", None), Authority::REQUEST_ONLY);
     assert_eq!(
         (affected.decision.status, affected.requested),
         (TriageStatus::Affected, None)
     );
+}
+
+/// Lot I §4: an accepted risk always names two people. An approver's own exception and anybody's with four-eyes
+/// switched off wait for a second person; only the approval of a request waiting on the issue settles one.
+#[test]
+fn an_exception_never_settles_on_its_author_s_word_alone() {
+    let accepted = TriageRequest {
+        expires_in_days: Some(10),
+        ..request("will_not_fix")
+    };
+    let cleared = TriageRequest {
+        justification: Some("component_not_present".to_owned()),
+        ..request("not_affected")
+    };
+    for asked in [accepted, cleared] {
+        let decision = decide(&asked).expect("valid");
+        for authority in [APPROVER, NO_FOUR_EYES_USER] {
+            for status in [
+                "under_review",
+                "affected",
+                "not_affected",
+                "will_not_fix",
+                "",
+            ] {
+                let queued = decision
+                    .clone()
+                    .queued_on(&current(status, None), authority);
+                assert_eq!(
+                    queued.decision.status,
+                    TriageStatus::PendingApproval,
+                    "{status}: an exception decided directly"
+                );
+                assert_eq!(queued.requested, Some(decision.status));
+            }
+        }
+        // The approval: an approver answering a request waiting on the issue.
+        let waiting = current("pending_approval", Some(decision.status.wire_name()));
+        let approval = decision.clone().queued_on(&waiting, APPROVER);
+        assert_eq!(
+            (approval.decision.status, approval.requested),
+            (decision.status, None)
+        );
+        // Somebody who may not approve re-asks rather than approves, even with four-eyes off.
+        let again = decision.clone().queued_on(&waiting, NO_FOUR_EYES_USER);
+        assert_eq!(again.decision.status, TriageStatus::PendingApproval);
+    }
+    // A fix stays under the setting: settled by whoever may settle alone.
+    let fixed = decide(&request("fixed")).expect("fixed");
+    assert_eq!(
+        fixed
+            .clone()
+            .queued_on(&current("under_review", None), NO_FOUR_EYES_USER)
+            .decision
+            .status,
+        TriageStatus::Fixed
+    );
+    assert_eq!(
+        fixed
+            .queued_on(&current("under_review", None), Authority::REQUEST_ONLY)
+            .decision
+            .status,
+        TriageStatus::PendingApproval
+    );
+}
+
+#[test]
+fn the_acceptance_names_the_author_then_the_approver() {
+    let asked = TriageRequest {
+        expires_in_days: Some(10),
+        ..request("will_not_fix")
+    };
+    let decision = decide(&asked).expect("valid");
+    let under_review = current("under_review", None);
+    let asking = Transition::of(
+        &under_review,
+        &decision.clone().queued_on(&under_review, APPROVER),
+    );
+    assert_eq!(
+        asking.acceptance,
+        Acceptance {
+            requested_by: Some("alice".to_owned()),
+            requested_at: Some(now()),
+            ..Acceptance::default()
+        }
+    );
+    let waiting = Current {
+        requested_by: Some("bob".to_owned()),
+        ..current("pending_approval", Some("will_not_fix"))
+    };
+    let later = now() + Duration::days(2);
+    let approver = Decision {
+        triaged_by: "carol".to_owned(),
+        triaged_at: later,
+        ..decision.clone()
+    };
+    let approval = Transition::of(&waiting, &approver.queued_on(&waiting, APPROVER));
+    assert_eq!(approval.origin, TriageOrigin::Approval);
+    assert_eq!(
+        approval.acceptance,
+        Acceptance {
+            requested_by: Some("bob".to_owned()),
+            requested_at: Some(now()),
+            approved_by: Some("carol".to_owned()),
+            approved_at: Some(later),
+            approval: Some(Approval::FourEyes),
+        }
+    );
+    // Turned down: the issue carries nothing any more, so neither request nor approval.
+    let refusal = decide(&request("under_review")).expect("refusal");
+    let refused = Transition::of(&waiting, &refusal.queued_on(&waiting, APPROVER));
+    assert_eq!(refused.acceptance, Acceptance::default());
 }
 
 #[test]
@@ -219,10 +349,7 @@ fn an_approval_is_two_people_and_grants_what_was_asked() {
     assert_eq!(require_second_pair(None, "carol"), Ok(()));
     assert_eq!(require_second_pair(Some(" "), "carol"), Ok(()));
 
-    let waiting = Current {
-        status: Lenient::read("pending_approval"),
-        requested_status: Some(Lenient::read("will_not_fix")),
-    };
+    let waiting = current("pending_approval", Some("will_not_fix"));
     assert_eq!(
         require_as_requested(&waiting, TriageStatus::NotAffected),
         Err(Refusal::ApprovalDiffers {
@@ -252,19 +379,15 @@ fn an_approval_is_two_people_and_grants_what_was_asked() {
 
 #[test]
 fn the_transition_names_its_origin_and_the_status_it_left() {
-    let waiting = Current {
-        status: Lenient::read("pending_approval"),
-        requested_status: Some(Lenient::read("fixed")),
-    };
-    let fixed = decide(&request("fixed")).expect("fixed").queued(true);
+    let waiting = current("pending_approval", Some("fixed"));
+    let fixed = decide(&request("fixed"))
+        .expect("fixed")
+        .queued_on(&waiting, APPROVER);
     let transition = Transition::of(&waiting, &fixed);
     assert_eq!(transition.origin, TriageOrigin::Approval);
     assert_eq!(transition.from_status, "pending_approval");
     assert_eq!(transition.requested, None);
-    let blank = Current {
-        status: Lenient::read(""),
-        requested_status: None,
-    };
+    let blank = current("", None);
     let manual = Transition::of(&blank, &fixed);
     assert_eq!(
         (manual.origin, manual.from_status.as_str()),

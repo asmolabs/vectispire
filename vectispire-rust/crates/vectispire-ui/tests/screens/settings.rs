@@ -1,0 +1,117 @@
+//! Settings: the catalogue as the server builds it for the reader, each credential said configured or not —
+//! never its value —, the tracker token's health; what an administrator may change and a reader may not.
+
+use crate::stand::{Server, render, text};
+use serde_json::json;
+use vectispire_domain::role::Role;
+use vectispire_domain::settings::{Catalogue, Snapshot};
+use vectispire_ui::i18n::Lang;
+
+fn settings(reader: Role) -> Server {
+    let mut snapshot = Snapshot::default();
+    snapshot.stored.insert(
+        "notification_webhook_url".into(),
+        "https://hooks.example/vectispire".into(),
+    );
+    let catalogue = Catalogue::for_reader(&snapshot, reader);
+    Server::new()
+        .ok("/api/v1/settings", serde_json::to_value(catalogue).expect("catalogue"))
+        .ok("/api/v1/settings/ticket-token", json!({
+            "configured": true, "expiresAt": "2027-01-10T00:00:00Z", "expirySource": "reported",
+            "refusedStatus": null, "refusedSince": null, "checkedAt": "2026-12-01T06:00:00Z", "state": "active",
+            "integration": "jira"}))
+        .ok("/api/v1/settings/webhook-secret", json!({"configured": true}))
+        .ok("/api/v1/settings/ai-openai-key", json!({"configured": false}))
+        .ok("/api/v1/settings/ticket-webhook-secret", json!({"configured": false}))
+}
+
+#[test]
+fn an_administrator_reads_and_changes_every_setting_and_credential() {
+    let screen = render("/settings", Role::Admin, Lang::En, settings(Role::Admin));
+    let main = text(screen.main());
+    for expected in [
+        "Settings What Vectispire looks at, what it keeps, and what it announces.",
+        // The catalogue's groups, each setting with its explanation and where its value comes from.
+        "Require double validation (Four-Eyes approval) for VEX triage",
+        "Critical: days to remediate",
+        "Raw payloads kept per target",
+        "Default value — never set.",
+        // A credential is said configured or not, never shown; the tracker token's expiry with it.
+        "Tracker access token — configured Expires on 2027-01-10",
+        "Webhook signing secret — configured",
+        "OpenAI API key — none",
+        "Inbound webhook secret — none",
+    ] {
+        assert!(main.contains(expected), "{expected}: {main}");
+    }
+    // The stored value is in its field, for the administrator to change.
+    assert!(
+        screen
+            .main()
+            .contains(r#"value="https://hooks.example/vectispire""#),
+        "{}",
+        screen.main()
+    );
+    assert_eq!(
+        screen.buttons(),
+        [
+            "Save",
+            "Test the model endpoint",
+            "Save — Tracker access token",
+            "Save — Webhook signing secret",
+            "Save — OpenAI API key",
+            "Save — Inbound webhook secret",
+        ]
+    );
+}
+
+#[test]
+fn a_reader_sees_the_settings_withheld_values_aside_and_changes_nothing() {
+    let screen = render(
+        "/settings",
+        Role::Auditor,
+        Lang::En,
+        settings(Role::Auditor),
+    );
+    // Nothing to save, no credential to type: the server would refuse every one of them.
+    assert!(screen.buttons().is_empty(), "{:?}", screen.buttons());
+    assert!(
+        !screen.main().contains(r#"type="password""#),
+        "{}",
+        screen.main()
+    );
+    let main = text(screen.main());
+    assert!(
+        main.contains("Webhook URL Withheld: only an administrator reads it."),
+        "{main}"
+    );
+    assert!(!main.contains("hooks.example"), "{main}");
+    assert!(main.contains("Tracker access token — configured"), "{main}");
+}
+
+#[test]
+fn the_settings_read_in_french() {
+    let main = text(render("/settings", Role::Admin, Lang::Fr, settings(Role::Admin)).main());
+    for expected in ["Paramètres", "Identifiants", "configuré", "aucun"] {
+        assert!(main.contains(expected), "{expected}: {main}");
+    }
+}
+
+#[test]
+fn an_unreadable_credential_is_a_failure_never_none() {
+    // "none" would invite an administrator to type over a secret that is there.
+    let failing = settings(Role::Admin).refuses("/api/v1/settings/ai-openai-key", 403);
+    let screen = render("/settings", Role::Admin, Lang::En, failing);
+    let main = text(screen.main());
+    assert!(main.contains("Access denied."), "{main}");
+    assert!(
+        !main.contains("OpenAI API key — none")
+            && !main.contains("Webhook signing secret — configured"),
+        "{main}"
+    );
+    assert!(
+        !screen.buttons().iter().any(|b| b.starts_with("Save — ")),
+        "{:?}",
+        screen.buttons()
+    );
+}

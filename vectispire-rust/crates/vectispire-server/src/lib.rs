@@ -7,6 +7,7 @@
 pub mod agent_auth;
 pub mod ai;
 pub mod antivirus;
+pub mod audit_anchoring;
 pub mod audit_mirror;
 pub mod auth;
 pub mod bearer_ceiling;

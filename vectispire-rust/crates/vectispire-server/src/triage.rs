@@ -27,6 +27,15 @@ pub async fn expire_stale(state: &AppState) -> Vec<i64> {
                     count = expired.len(),
                     "maintenance: triage decision(s) returned under review"
                 );
+                // Audited, with no actor: an accepted risk that stops hiding an issue is a step of the exception's
+                // life an auditor reads in the trail, not only in each issue's history (lot I §4).
+                state
+                    .audit(Record::new(
+                        AuditOperation::IssueTriageExpired,
+                        format!("{} issues", expired.len()),
+                        expiry_description(&expired),
+                    ))
+                    .await;
             }
             expired
         }
@@ -35,6 +44,29 @@ pub async fn expire_stale(state: &AppState) -> Vec<i64> {
             Vec::new()
         }
     }
+}
+
+/// The expiry's audit sentence: the issues named, the first [`NAMED`] of them, the rest counted — an entry
+/// is never purged, and a turn that expires thousands must not write a description as long as the backlog.
+#[must_use]
+pub fn expiry_description(expired: &[i64]) -> String {
+    const NAMED: usize = 100;
+    let named = expired
+        .iter()
+        .take(NAMED)
+        .map(i64::to_string)
+        .collect::<Vec<_>>()
+        .join(", ");
+    let more = expired.len().saturating_sub(NAMED);
+    format!(
+        "{} triage decision(s) reached their review date and came back under review, their approval lapsed: issues {named}{}",
+        expired.len(),
+        if more > 0 {
+            format!(" and {more} more")
+        } else {
+            String::new()
+        }
+    )
 }
 
 /// Marks lapsed every standing triage rule whose review date has come (decision 0050 §6) — **before** the

@@ -11,6 +11,7 @@ mod api_inventory;
 mod api_keys;
 mod attestations;
 mod audit;
+mod audit_dossier;
 mod auth;
 mod badges;
 mod build;
@@ -46,6 +47,7 @@ mod report_plugins;
 mod repositories;
 mod rule_sets;
 mod sarif_sources;
+mod scan_coverage;
 mod scan_trigger;
 mod scans;
 mod scim;
@@ -267,11 +269,23 @@ pub fn router(state: AppState, ui_dir: Option<&Path>) -> Router {
     let api = api().into_router(&state).with_state(state);
     let app = match ui_dir {
         // The interface's routes are the client's: an unknown path under `/` is the page, which
-        // routes it; an unknown path under `/api` is a 404 problem (`api`'s last route).
+        // routes it; an unknown path under `/api` is a 404 problem (`api`'s last route). A file's `.br` or `.gz`,
+        // written beside it at build time (scripts/precompress-ui.sh), is served to a client that accepts it — the
+        // module is a quarter of its size in brotli — and the raw file otherwise. Nothing is compressed per request,
+        // and no API answer is: their bodies carry secrets beside attacker-chosen text (BREACH).
         Some(dir) => api.fallback_service(
             tower::ServiceBuilder::new()
                 .layer(axum::middleware::from_fn(ui_cache_control))
-                .service(ServeDir::new(dir).fallback(ServeFile::new(dir.join("index.html")))),
+                .service(
+                    ServeDir::new(dir)
+                        .precompressed_br()
+                        .precompressed_gzip()
+                        .fallback(
+                            ServeFile::new(dir.join("index.html"))
+                                .precompressed_br()
+                                .precompressed_gzip(),
+                        ),
+                ),
         ),
         None => api.fallback(no_such_route),
     };
@@ -323,6 +337,13 @@ async fn ui_cache_control(
 ) -> axum::response::Response {
     let path = request.uri().path().to_owned();
     let mut response = next.run(request).await;
+    // The same path answers brotli, gzip or the raw bytes by the request's `Accept-Encoding` (the build's
+    // `.br`/`.gz`, scripts/precompress-ui.sh), and tower-http's `ServeDir` does not say so: a shared cache that
+    // kept the brotli answer would hand it to a client that cannot read it.
+    response.headers_mut().append(
+        axum::http::header::VARY,
+        axum::http::HeaderValue::from_static("accept-encoding"),
+    );
     if response.status().is_success() {
         let page = response
             .headers()
@@ -383,6 +404,8 @@ fn api() -> Routes {
             get(audit::operation_types),
         )
         .route("/api/v1/audit-log/verify", get(audit::verify))
+        .route("/api/v1/audit-log/anchors", get(audit::anchors))
+        .route("/api/v1/audit-log/dossier.zip", get(audit_dossier::export))
         .route(
             "/api/v1/repositories",
             get(repositories::list).post(target_admin::create_repository),
@@ -428,6 +451,17 @@ fn api() -> Routes {
         .route(
             "/api/v1/compliance/frameworks/{framework}",
             get(compliance::framework),
+        )
+        .route("/api/v1/scan-coverage", get(scan_coverage::report))
+        .route("/api/v1/scan-coverage.csv", get(scan_coverage::report_csv))
+        .route("/api/v1/scan-coverage/forges", get(scan_coverage::forges))
+        .route(
+            "/api/v1/scan-coverage/forges.csv",
+            get(scan_coverage::forges_csv),
+        )
+        .route(
+            "/api/v1/targets/{kind}/{id}/scan-coverage",
+            get(scan_coverage::target),
         )
         .route("/api/v1/compliance/scope", get(compliance::certified_scope))
         .route(
@@ -749,6 +783,9 @@ fn api() -> Routes {
         .route("/api/v1/threat-intel/sync", post(threat_intel::sync))
         .route("/api/v1/exceptions", get(exceptions::register))
         .route("/api/v1/exceptions/{id}/reviews", post(exceptions::review))
+        .route("/api/v1/exceptions/pending", get(exceptions::pending))
+        .route("/api/v1/exceptions/{id}/approve", post(exceptions::approve))
+        .route("/api/v1/exceptions/{id}/refuse", post(exceptions::refuse))
         .route(
             "/api/v1/vex/ingest",
             imports::bounded::<{ vectispire_domain::vex_ingest::BODY_LIMIT }>(post(

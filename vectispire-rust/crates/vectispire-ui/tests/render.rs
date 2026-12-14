@@ -1397,8 +1397,8 @@ fn the_image_table_reads_in_both_languages() {
         "every hour",
         "2 outstanding",
         // The last scan's state in words, as a tag, in a cell that does not wrap — never the wire's `pending`.
-        // The figure opens the image's own backlog.
-        r#"<td class="last-scan"><span class="tag scan-pending">Queued</span><small><a href="/issues?container_id=3">2 outstanding<span class="visually-hidden"> — issues of ghcr.io/org/app:1.0</span></a></small></td>"#,
+        // The tag leads to that scan; the figure opens the image's own backlog.
+        r#"<td class="last-scan"><a href="/scans/9"><span class="tag scan-pending">Queued</span></a><small><a href="/issues?container_id=3">2 outstanding<span class="visually-hidden"> — issues of ghcr.io/org/app:1.0</span></a></small></td>"#,
         "Edit org/app:1.0",
         "Tier 2 · Operational",
     ] {

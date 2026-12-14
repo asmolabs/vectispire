@@ -235,14 +235,28 @@ Décision : « semgrep doit toujours être actif, pas de bouton pour l'empêcher
         ne l'étaient jamais.
   - [x] Couverture mesurée en CI : job `coverage` de `rust.yml` (`cargo-llvm-cov` épinglé dans
         `security/tools.txt`), tests sans base et suites sur MySQL 9.4, rapport en artefact, tableau par crate
-        dans le résumé du job (`scripts/coverage-summary.py`), **sans seuil**. Le seuil par crate, qui ne peut
-        que monter, viendra **après la 2.0.0**, à partir de la première mesure.
-        Mesure locale du 14/12/2026 (cargo test + campagne MySQL 9) : lignes 83,2 % au total — crypto 97,6,
-        kernel 96,9, domain 93,9, storage 92,2, server 88,5, agent 88,4, scanning 48,8 (suites Docker et k8s non
-        comptées), ui 35,0. `docs/{en,fr}/CI_RUST*`.
-  - [ ] Tests de rendu des écrans principaux ; une image Rust (Dockerfile) démarrée contre une vraie MySQL en
-        CI ; `vectispire-domain` découpé et `vectispire-server` rangé en `http/`, `services/`, `infra/` (le
-        découpage est reporté après la 2.0.0).
+        dans le résumé du job (`scripts/coverage-summary.py`). `docs/{en,fr}/CI_RUST*`.
+  - [x] **Un plancher de couverture par crate, qui ne fait que monter** (14/12/2026) :
+        `vectispire-rust/coverage-floors.txt`, le job `coverage` échoue sous un plancher, pour un crate mesuré sans
+        plancher ou un plancher sans crate ; avant la mesure, le fichier est comparé à la base du changement — un
+        plancher baissé sans `# lowered: <pourquoi>` nouveau sur sa ligne, ou disparu sans `# retired:`, fait
+        échouer le job (`scripts/coverage_floors.py`, 24 tests, 16 mutants tués). Planchers fixés environ un point
+        sous la mesure locale complète du 14/12/2026 (cargo test + campagne MySQL 9, lignes 83,5 % au total) :
+        crypto 97,0, kernel 96,9, domain 93,9, storage 91,2, server 88,6, agent 88,4, verify 86,5, scanning 48,8
+        (suites Docker et k8s non comptées), ui 43,0.
+  - [x] **Tests de rendu des écrans principaux** (14/12/2026, `vectispire-ui/tests/screens/`, 45 tests) : chaque
+        écran rendu entier (routeur, requêtes, état final) contre un faux serveur HTTP local — tableau de bord,
+        backlog et page d'issue, dépôts, images, projet, historique et détail d'analyse, journal d'audit,
+        politiques de gate, couverture des analyses, comptes et rôles, réglages ; données réalistes, états vides,
+        refus 403 et 404, les deux langues, ce que chaque rôle voit et peut faire ; 12 mutants tués. Couverture de
+        lignes de l'UI 36,6 % → 43,0 %. Défauts trouvés et corrigés : la courbe de tendance vide (axe sans point)
+        et ses graduations répétées, le sous-titre d'une analyse sans durée ni branche, l'état d'une analyse en
+        attente de nouvel essai, la colonne « corrigeable seulement » des surcharges de gate, le bouton
+        Enregistrer du catalogue offert à qui ne peut pas écrire, les boutons Enregistrer des identifiants sans nom
+        accessible distinct, la dernière analyse d'une cible sans lien vers elle, le bouton OWASP sans nom
+        accessible, l'UUID d'un identifiant inconnu affiché à la place de son type.
+  - [ ] Une image Rust (Dockerfile) démarrée contre une vraie MySQL en CI ; `vectispire-domain` découpé et
+        `vectispire-server` rangé en `http/`, `services/`, `infra/` (le découpage est reporté après la 2.0.0).
 
 ## Lot I — faciliter l'adoption par les auditeurs (suite de l'audit PwC du 11/12/2026, proposé)
 
@@ -259,42 +273,89 @@ exacts de PwC**, qui disent par où commencer.
       téléversement, `includeAuditRules` / `includeLowConfidenceRules`, `auditRulesLeftOut` /
       `lowConfidenceRulesLeftOut` dans la réponse ; l'écran des jeux de règles (lecture du catalogue, choix des
       langages, acceptation, case « tout garder » au téléversement) ; tests HTTP sur un faux amont local.
-- [ ] La précision **mesurée**, pas affirmée : à chaque release, l'outil passé sur des projets aux failles
+- [x] La précision **mesurée**, pas affirmée : à chaque release, l'outil passé sur des projets aux failles
       connues (OWASP Benchmark, Juice Shop, WebGoat) ; détectés, manqués et faux positifs publiés par scanner,
-      versions exactes des scanners comprises.
+      versions exactes des scanners comprises. Fait le 14/12/2026 : `vectispire-precision` (binaire de
+      `vectispire-scanning`, `precision/`) fait tourner l'exécuteur Docker livré sur les trois projets à des
+      commits épinglés et vérifiés, la SAST en trois configurations (règles fournies, catalogue filtré, catalogue
+      complet), notée contre `expectedresults-1.2.csv` du Benchmark et deux listes relues (`precision/truth/`) ;
+      JSON et Markdown ; workflow `precision.yml` (hebdomadaire, push, PR, à la main) et job `precision` de
+      `release-rust.yml` (rapport signé joint à la release) ; jamais de saut silencieux. Première mesure :
+      Benchmark +26,8 (catalogue filtré, précision 65,5 %, rappel 68,6 %) et +44,0 (complet) ; Juice Shop SAST
+      4/13, secrets 3/4, dépendances 3/3 ; WebGoat SAST 7/15 (8/15), secrets 1/1, dépendances 1/1 ; règles
+      fournies seules : SAST non exécutée (aucun fichier examiné). `docs-site/guide/measured-precision{,.fr}.md`.
 - [ ] L'outil de chaque issue visible et filtrable (lot H) : un auditeur ne juge pas Trivy comme Semgrep.
 
 **2. Le périmètre est-il complet ?** (un « vert » qui cache un scan non fait est le risque majeur)
-- [ ] Rapport de couverture : pour chaque dépôt et chaque image, le dernier scan réussi **par scanner** ; ce qui
+- [x] Rapport de couverture : pour chaque dépôt et chaque image, le dernier scan réussi **par scanner** ; ce qui
       n'a jamais été scanné, ou a échoué depuis plus de N jours, mis en avant. La distinction absent / vide
-      existe dans le code : la montrer.
-- [ ] L'inventaire comparé au parc déclaré (forges importées) : un dépôt de la forge jamais importé est
-      signalé.
+      existe dans le code : la montrer. Fait (14/12/2026, 2.1) : `GET /api/v1/scan-coverage` (+ `.csv`,
+      `/targets/{kind}/{id}/scan-coverage`), chaque scanner intégré `current` / `stale` / `failing` / `never_run`
+      selon `staleAfterDays` (30 par défaut), lu dans `examined_types`, les échecs d'étape et le SBOM de chaque
+      scan terminé — sans migration ; un échec jamais lu comme un succès vide ; visibilité dans la requête, 404
+      pour une cible cachée, le lecteur d'audit sur toutes les cibles ; l'écran « Couverture des scans ».
+- [x] L'inventaire comparé au parc déclaré (forges importées) : un dépôt de la forge jamais importé est
+      signalé. Fait (14/12/2026, 2.1) : `GET /api/v1/scan-coverage/forges` (+ `.csv`) lit la dernière liste
+      (découverte) de chaque connexion, faite par la porte sortante épinglée ; une forge qui n'a pas répondu ou
+      jamais listée est `unknown`, sans liste — jamais « rien ne manque » ; testé sur une fausse forge GitLab.
 
 **3. Les preuves sont-elles intègres et rejouables ?**
 - [ ] Le paquet de preuves signé de chaque scan (lot F) : commit et digest d'image scannés, version de chaque
       scanner, sa sortie brute.
-- [ ] Un **vérificateur hors ligne** remis à l'auditeur (binaire `vectispire-verify` ou commande du CLI) : il
+- [x] Un **vérificateur hors ligne** remis à l'auditeur (binaire `vectispire-verify` ou commande du CLI) : il
       vérifie la signature d'un paquet de preuves, d'un export, et la chaîne du journal d'audit, sans accès au
-      serveur.
-- [ ] Ancrage externe de la chaîne d'audit (horodatage RFC 3161, ou envoi au SIEM déjà en place) : même un
-      administrateur de la base ne peut la réécrire sans que cela se voie.
+      serveur. Fait le 14/12/2026 : les deux — la crate `vectispire-verify` (binaire autonome sans pilote de base
+      ni réseau, joint à la version) et `vectispire verify` ; codes de sortie 0/1/2, `--json`, premier maillon
+      rompu nommé (ARCHITECTURE.md « The offline verifier », `docs-site/guide/auditors.md`).
+- [x] Ancrage externe de la chaîne d'audit (horodatage RFC 3161, ou envoi au SIEM déjà en place) : même un
+      administrateur de la base ne peut la réécrire sans que cela se voie. Fait le 14/12/2026 : RFC 3161
+      (`VECTISPIRE_AUDIT_TSA_URL`), jeton vérifié avant d'être gardé (V11, `t_audit_anchor`), servi par
+      `GET /api/v1/audit-log/anchors` et en section 16 du paquet de conformité, vérifié hors ligne ; le SIEM
+      écarté comme preuve (ARCHITECTURE.md « Anchoring the audit chain »).
 
 **4. Les exceptions sont-elles maîtrisées ?** (le cœur d'un audit de contrôles)
-- [ ] Chaque risque accepté avec justification, auteur, approbateur (quatre yeux), date et échéance — les règles
-      permanentes du lot G entrent dans ce cadre.
-- [ ] Les exports complets du lot H avec tout l'historique de triage : l'échantillon que l'auditeur testera.
+- [x] Chaque risque accepté avec justification, auteur, approbateur (quatre yeux), date et échéance — les règles
+      permanentes du lot G entrent dans ce cadre. Fait le 14/12/2026 : `not_affected` / `will_not_fix` toujours
+      demandés (quel que soit le rôle et le réglage, qui ne gouverne plus que `fixed`), approuvés par un autre
+      compte d'un rôle qui approuve le triage ; demandeur, approbateur, leurs dates et `four_eyes` / `legacy` sur
+      l'issue (V12) ; même règle pour les règles permanentes, les prolongations et l'import VEX ; l'attente ne
+      masque rien ; l'expiration (tâche de maintenance, testée en composition) auditée `ISSUE_TRIAGE_EXPIRED` ;
+      les acceptations d'avant 2.1 marquées `legacy`, jamais quatre yeux ; écran « Approbations en attente ».
+- [x] Les exports complets du lot H avec tout l'historique de triage : l'échantillon que l'auditeur testera
+      (`306b27b98` : la colonne `triage_history` lit tout l'historique de chaque issue, sans limite ; le
+      14/12/2026, le CSV complet nomme aussi demandeur, approbateur et type d'approbation).
 - [x] Un accès direct et limité de l'auditeur : le rôle `AUDIT_READER` (fait, `432dd48ab`), plutôt que des
       captures d'écran.
-- [ ] Un « dossier d'audit » exportable en une fois pour une période : exceptions, décisions, journal
-      d'audit et sa vérification, couverture, versions des scanners.
+- [x] Un « dossier d'audit » exportable en une fois pour une période : exceptions, décisions, journal
+      d'audit et sa vérification, couverture, versions des scanners. Fait le 14/12/2026 :
+      `GET /api/v1/audit-log/dossier.zip?from=&to=`, une archive au manifeste signé comme les exports
+      (`VERIFY.txt`), lecteurs de gouvernance et `AUDIT_READER`, tout le parc ; la couverture lit le dernier scan
+      de chaque cible en attendant le rapport du §2 (point d'accroche `COVERAGE_LAST_SCAN`).
 
 **5. La confiance dans l'outil lui-même**
-- [ ] Un test d'intrusion indépendant de Vectispire.
-- [ ] Le registre ASVS niveau 2 publié (déjà tenu : mécanisme et test pour chaque exigence).
-- [ ] Le SBOM de Vectispire et ses images signées (cosign), vérifiables par l'auditeur.
-- [ ] Une fiche « description du contrôle » (fr, en) : ce que l'outil garantit, ses limites connues, sa
-      correspondance avec ISO 27001 (A.8.8, A.8.28), NIS2 et DORA.
+- [ ] Un test d'intrusion indépendant de Vectispire. **Reste ouvert** : il demande un cabinet extérieur ; la fiche
+      de contrôle et le guide de l'auditeur disent qu'il n'a pas encore été réalisé.
+- [x] Le registre ASVS niveau 2 publié (déjà tenu : mécanisme et test pour chaque exigence). — Fait le 14/12/2026 :
+      `docs-site/reference/asvs-register{,.fr}.md` (nav *Référence*), le registre généré tel quel sous un en-tête
+      (version de l'ASVS et du produit, date du registre publié, lecture d'une ligne) ;
+      `scripts/check-asvs-published.py` échoue quand la copie et la source diffèrent (prouvé sur une différence
+      voulue de chaque côté), lancé par `docs-consistency` (`ci.yml`) et `checks` (`rust.yml`) ; `--write` republie.
+- [x] Le SBOM de Vectispire et ses images signées (cosign), vérifiables par l'auditeur. — Fait le 14/12/2026 :
+      section « Vérifier Vectispire lui-même » du guide de l'auditeur (fr, en) — identité et émetteur, digest pris
+      de ce qui tourne, `cosign verify`, `cosign verify-attestation --type cyclonedx` et lecture du SBOM,
+      `gh attestation verify` de la provenance SLSA, `cosign verify-blob` des binaires et des SBOM. Trois écarts de
+      `release-rust.yml` corrigés : le SBOM syft d'une image ne liste pas les crates Rust (pas de cargo-auditable),
+      donc les SBOM cargo-cyclonedx des quatre binaires sont maintenant joints et signés ; l'attestation SBOM est
+      relue par `cosign verify-attestation` avant publication ; la provenance de `vectispire-verify` est vérifiée
+      comme les deux autres binaires. Le guide nommait le binaire `linux-amd64` : c'est `linux-x86_64`
+      (`uname -m`). **Jamais exécuté** (rien n'est poussé).
+- [x] Une fiche « description du contrôle » (fr, en) : ce que l'outil garantit, ses limites connues, sa
+      correspondance avec ISO 27001 (A.8.8, A.8.28), NIS2 et DORA. — Fait le 14/12/2026 :
+      `docs-site/guide/control-description{,.fr}.md` (nav *Guide*) — périmètre, barrière verte, absent / vide,
+      quatre yeux et règles permanentes, chaîne d'audit et ancrage, preuves et vérificateur hors ligne, limites
+      connues (angles morts des scanners, précision non mesurée, pas de révocation, ce qui dépend de la
+      configuration, compteurs par processus), correspondance ISO 27001 (A.8.8, A.8.28, A.8.29, A.8.25, A.8.9,
+      A.5.21, A.5.17, A.8.15), NIS2 art. 21 §2 d, e, f, DORA art. 8, 9, 24–25, 28 et RTS 2024/1774 art. 10.
 
 **Ordre recommandé** : 1 et 2 d'abord (ils répondent directement à la défiance), puis H, F et G qui portent
 3 et 4, enfin le vérificateur hors ligne et la fiche de contrôle.
@@ -329,6 +390,17 @@ exacts de PwC**, qui disent par où commencer.
       sur `users::change_own_password`, dont les trois essais tombaient dans la même rafale d'évictions, à 6 ms
       d'écart. `rerun_on_eviction` fait maintenant six essais, espacés de 25 à 400 ms avec un aléa ; douze
       passages de la suite `http` sur MySQL 9.4 sans échec, contre un sur trois ou quatre avant.
+- [x] L'échec intermittent de `the_audit_chain_holds_under_concurrent_writers` (14/12/2026) : **pas le chaînage**
+      — 300 écritures par 4 écrivains sur 16 connexions gardent une seule chaîne sur PostgreSQL 17 et MySQL 9.4 —
+      mais le plafond du serveur de test partagé : `max_connections` à 100 sur PostgreSQL, dépassé par plusieurs
+      campagnes à la fois ; le refus (`too many clients`, 53300) est réessayé en silence par sqlx jusqu'au délai
+      d'acquisition, puis rapporté `Busy::PoolExhausted`. Reproduit sur un serveur à soi (96 connexions tenues :
+      échec en 10 s ; à `max_connections=500`, vert). `scripts/test-databases.sh` porte le plafond à 500 (PostgreSQL
+      et MySQL), persisté sur un serveur déjà démarré et dit tant qu'il n'a pas redémarré ; 30 passages verts sur
+      `postgres17` et `mysql`.
+- [x] Un réglage `VECTISPIRE_FORGES_DISCOVERY_TRACKED_BRANCHES` défini et vide ne suit **aucune** branche (pas la
+      liste par défaut), comme Java : écrit dans `ARCHITECTURE.md` (« Differences with Java ») et le guide fr/en ;
+      le refus d'un nom dit « none » au lieu d'une liste vide.
 - [ ] **Une première exécution de la CI** : `rust.yml` n'a jamais tourné (rien n'est poussé) ; ses jobs requis
       à réinscrire dans la règle de la branche.
 

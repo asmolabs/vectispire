@@ -409,6 +409,24 @@ const COLUMNS: &[Column] = &[
         header: "triage_expires_at",
         value: |c, _| instant(c.issue.triage_expires_at),
     },
+    // Who asked for the exception and who approved it (lot I §4): `four_eyes`, or `legacy` for an acceptance
+    // from before 2.1 that names no second person — the sample an auditor tests reads both.
+    Column {
+        header: "triage_requested_by",
+        value: |c, _| text(c.issue.triage_requested_by.as_ref()),
+    },
+    Column {
+        header: "triage_approved_by",
+        value: |c, _| text(c.issue.triage_approved_by.as_ref()),
+    },
+    Column {
+        header: "triage_approved_at",
+        value: |c, _| instant(c.issue.triage_approved_at),
+    },
+    Column {
+        header: "triage_approval",
+        value: |c, _| text(c.issue.triage_approval.as_ref()),
+    },
     Column {
         header: "triage_history",
         value: |c, l| {

@@ -262,7 +262,8 @@ pub fn PolicyTable(
                         }
                         td { {threshold(l, row.fail_on_severity.as_deref())} }
                         td { {fails(l, row.fail_on_kev)} }
-                        td { {if row.fixable_only { Text::GatePoliciesCounted.get(l) } else { "—" }} }
+                        // Yes or a dash, as Angular said it — "counted" read as if fixable findings were what the gate counts.
+                        td { {if row.fixable_only { Gov::GateYes.get(l) } else { "—" }} }
                         td { {counted(l, row.include_triaged)} }
                         td { {counted(l, row.include_ai_review)} }
                         td { {counted(l, row.include_plugins)} }

@@ -2607,3 +2607,158 @@ async fn the_integration_keys_are_paged_in_sql_without_exactly_the_agents_keys()
             .is_empty()
     );
 }
+
+#[tokio::test]
+async fn v12_marks_every_standing_acceptance_legacy_and_names_who_asked_for_a_waiting_one() {
+    let db = fresh("acceptance_v12").await;
+    migrate::migrate_until(&db, 11).await.expect("up to V11");
+    let repository = fixtures::repository(&db, "https://example.test/acc.git", "acc")
+        .await
+        .expect("repository");
+    let now = Instant::utc(2026, 6, 1, 12, 0, 0).expect("instant");
+    for (fingerprint, status) in [
+        ("a", "not_affected"),
+        ("b", "will_not_fix"),
+        ("c", "pending_approval"),
+        ("d", "under_review"),
+        ("e", "fixed"),
+    ] {
+        fixtures::issue(
+            &db,
+            &fixtures::IssueFixture {
+                repository,
+                fingerprint,
+                kind: "vulnerability",
+                severity: "high",
+                identifier: "CVE-1",
+                kev: false,
+                fix_versions: None,
+                triage_status: status,
+                state: "open",
+            },
+            now,
+        )
+        .await
+        .expect("issue");
+    }
+    // As 2.0.0 left them: one name, the last decider's, and the date of that decision.
+    fixtures::execute(
+        &db,
+        "update t_issue set triaged_by = 'alice', triaged_at = '2026-01-01 00:00:00'",
+    )
+    .await
+    .expect("decided");
+    for (state, approved_by, approved_at) in [
+        ("active", "'bob'", "'2026-01-02 00:00:00'"),
+        ("pending_approval", "null", "null"),
+        ("retired", "'bob'", "'2026-01-02 00:00:00'"),
+    ] {
+        fixtures::execute(
+            &db,
+            &format!(
+                "insert into t_triage_rule (state, finding_type, path_glob, repository_id, status, comment, expires_at,
+                                            proposed_by, proposed_at, approved_by, approved_at)
+                 values ('{state}', 'secret', '**', {repository}, 'not_affected', 'Fixtures.', '2026-09-01 00:00:00',
+                         'alice', '2026-01-01 00:00:00', {approved_by}, {approved_at})"
+            ),
+        )
+        .await
+        .expect("rule");
+    }
+    assert_eq!(
+        migrate::migrate_until(&db, 12).await.expect("V12").applied,
+        vec![12]
+    );
+    // Every accepted risk kept, marked legacy — never four-eyes, and no approver invented; nothing else touched.
+    assert_eq!(
+        fixtures::texts(
+            &db,
+            "select concat(fingerprint, ' ', triage_status, ' ', coalesce(triage_approval, '-'), ' ',
+                           coalesce(triage_approved_by, '-'), ' ', coalesce(triage_requested_by, '-'), ' ',
+                           coalesce(triaged_by, '-'))
+               from t_issue order by fingerprint"
+        )
+        .await
+        .expect("issues"),
+        [
+            "a not_affected legacy - - alice",
+            "b will_not_fix legacy - - alice",
+            "c pending_approval - - alice alice",
+            "d under_review - - - alice",
+            "e fixed - - - alice",
+        ]
+    );
+    assert_eq!(
+        fixtures::scalar(
+            &db,
+            "select count(*) from t_issue where fingerprint = 'c' and triage_requested_at is not null"
+        )
+        .await
+        .expect("requested at"),
+        1,
+        "the request keeps the date it was made"
+    );
+    // Each rule ever approved is legacy; the waiting one stays waiting, to be approved under the new rule.
+    assert_eq!(
+        fixtures::texts(
+            &db,
+            "select concat(state, ' ', coalesce(approval, '-'), ' ', coalesce(approved_by, '-')) from t_triage_rule order by id"
+        )
+        .await
+        .expect("rules"),
+        ["active legacy bob", "pending_approval - -", "retired legacy bob"]
+    );
+}
+
+/// The four-eyes acceptance was merged as V10 below rust-2's V11 (4d28f47f8), and is V12 since: a database the
+/// merge migrated — V10 then V11 in its history — starts, its row moved to V12 and nothing run twice.
+#[tokio::test]
+async fn a_database_migrated_by_the_merge_keeps_the_four_eyes_acceptance_under_v12() {
+    let db = fresh("renumbered_v10").await;
+    migrate::migrate(&db).await.expect("migrated");
+    let rank_11 = fixtures::scalar(
+        &db,
+        // `count`, not the column: an `int` PostgreSQL will not read as the fixture's `bigint`.
+        "select count(*) from vectispire_schema_history where installed_rank <= (select installed_rank from vectispire_schema_history where version = 11)",
+    )
+    .await
+    .expect("V11");
+    // As the merge recorded it: the acceptance under V10, before the anchors' V11.
+    fixtures::execute(
+        &db,
+        "update vectispire_schema_history set version = 10, script = 'V10__four_eyes_acceptance.sql', \
+         installed_rank = installed_rank + 100 where version = 12",
+    )
+    .await
+    .expect("as merged");
+    fixtures::execute(
+        &db,
+        &format!(
+            "update vectispire_schema_history set installed_rank = {rank_11} + 1 where version = 11"
+        ),
+    )
+    .await
+    .expect("V11 after it");
+    fixtures::execute(
+        &db,
+        &format!(
+            "update vectispire_schema_history set installed_rank = {rank_11} where version = 10"
+        ),
+    )
+    .await
+    .expect("V10 before it");
+    assert_eq!(
+        migrate::migrate(&db).await.expect("starts").applied,
+        Vec::<u32>::new(),
+        "nothing run again"
+    );
+    assert_eq!(
+        fixtures::texts(
+            &db,
+            "select concat(version, ' ', script) from vectispire_schema_history where version >= 10 order by installed_rank"
+        )
+        .await
+        .expect("history"),
+        ["12 V12__four_eyes_acceptance.sql", "11 V11__audit_anchors.sql"]
+    );
+}

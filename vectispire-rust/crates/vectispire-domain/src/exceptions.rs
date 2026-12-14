@@ -44,6 +44,12 @@ pub struct ExceptedIssue {
     pub expires_at: Option<Instant>,
     /// The standing triage rule whose decision the issue carries (decision 0050); `None` when a person decided.
     pub rule_id: Option<i64>,
+    pub requested_by: Option<String>,
+    pub requested_at: Option<Instant>,
+    pub approved_by: Option<String>,
+    pub approved_at: Option<Instant>,
+    /// `four_eyes` or `legacy` ([`crate::triage::Approval`]), as stored.
+    pub approval: Option<String>,
 }
 
 /// One history entry of an excepted issue, oldest first.
@@ -86,6 +92,22 @@ pub struct ExceptionEntry {
     /// exception; `None` on an exception a person decided.
     #[serde(default)]
     pub rule_id: Option<i64>,
+    /// Who asked for the exception and when (lot I §4) — on a request waiting, its author; `None` on an
+    /// exception granted before 2.1, whose author the issue did not record apart from its approver.
+    #[serde(default)]
+    pub requested_by: Option<String>,
+    #[serde(default)]
+    pub requested_at: Option<Instant>,
+    /// The second person who approved it, and when; `None` while it waits, and on a legacy exception.
+    #[serde(default)]
+    pub approved_by: Option<String>,
+    #[serde(default)]
+    pub approved_at: Option<Instant>,
+    /// `four_eyes`: approved by somebody other than its author, both named. `legacy`: granted before 2.1
+    /// recorded approvals — one person may have decided alone, and no second person is named. `None` while it
+    /// waits, and on an issue a standing rule settled (the rule carries its own approval).
+    #[serde(default)]
+    pub approval: Option<String>,
 }
 
 impl ExceptionEntry {
@@ -130,6 +152,11 @@ impl ExceptionEntry {
             last_reviewed_at: reviewed.map(|r| r.occurred_at),
             last_reviewed_by: reviewed.and_then(|r| r.actor.clone()),
             rule_id: issue.rule_id,
+            requested_by: issue.requested_by,
+            requested_at: issue.requested_at,
+            approved_by: issue.approved_by,
+            approved_at: issue.approved_at,
+            approval: issue.approval,
         }
     }
 }
@@ -185,6 +212,30 @@ pub struct RuleException {
     pub expires_at: Instant,
     /// How many issues carry the rule's decision now.
     pub issues: i64,
+    /// `four_eyes` or `legacy`, as on an issue; `None` while the rule waits.
+    #[serde(default)]
+    pub approval: Option<String>,
+}
+
+/// `GET /api/v1/exceptions/pending`: the four-eyes queue the reader sees — the exceptions waiting on an issue,
+/// and the standing rules waiting for their second person. Nothing in it hides anything yet.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct PendingApprovals {
+    pub issues: Vec<ExceptionEntry>,
+    pub rules: Vec<TriageRuleView>,
+    /// More issues wait than the page holds: the oldest are not listed.
+    pub truncated: bool,
+}
+
+/// `POST /api/v1/exceptions/{issueId}/refuse`: why the request is turned down — optional, kept in the history.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RefuseRequest {
+    #[serde(default)]
+    pub reason: Option<String>,
 }
 
 impl RuleException {
@@ -218,6 +269,7 @@ impl RuleException {
             approved_at: rule.approved_at,
             expires_at: rule.expires_at,
             issues,
+            approval: rule.approval.clone(),
         }
     }
 }
@@ -421,6 +473,11 @@ mod tests {
             triaged_at: Some(at(1)),
             expires_at: expires,
             rule_id: None,
+            requested_by: None,
+            requested_at: None,
+            approved_by: None,
+            approved_at: None,
+            approval: None,
         }
     }
 

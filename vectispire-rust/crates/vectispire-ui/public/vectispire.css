@@ -1792,7 +1792,12 @@ td.path {
 /* Triage, deadlines and a scan's state: the word again, a tint to scan a column by. */
 .tag.triage-affected,
 .tag.sla-overdue,
-.tag.scan-failed {
+.tag.scan-failed,
+.tag.coverage-failing,
+.tag.coverage-never_run,
+.tag.flag-never_scanned,
+.tag.flag-failing,
+.tag.inventory-unknown {
   background: var(--danger-soft);
   color: var(--danger-ink);
 }
@@ -1800,7 +1805,11 @@ td.path {
 .tag.triage-pending_approval,
 .tag.sla-due_soon,
 .tag.scan-pending,
-.tag.scan-scanning {
+.tag.scan-scanning,
+.tag.coverage-stale,
+.tag.flag-stale,
+.tag.flag-scanner_never_run,
+.tag.inventory-incomplete {
   background: var(--warning-soft);
   color: var(--warning-ink);
 }
@@ -1808,6 +1817,8 @@ td.path {
 .tag.triage-not_affected,
 .tag.triage-fixed,
 .tag.passed,
+.tag.coverage-current,
+.tag.inventory-complete,
 .tag.scan-completed,
 .tag.sla-on_track,
 .tag.sla-within {
@@ -3329,7 +3340,12 @@ svg .fade,
   animation: pulse 1.8s ease-out infinite;
 }
 
-/* "Reduce motion" stops everything, and loses nothing: every animation ends where the static page would be. */
+/* "Reduce motion" stops everything, and loses nothing: every animation ends where the static page would be.
+   **Transitions are removed, not shortened.** `transition-property` is `all` on every element until a rule narrows
+   it, so a duration of 0.01ms on `*` gave every element a transition of every property — the inherited text colour
+   included. On a theme change the text that only inherits its colour (a table's row headers, a list's items) kept
+   the old theme's until the next frame, and axe, reading the dashboard right after the switch to dark on a busy
+   runner, measured light text on the dark card: 1.01:1. A duration of zero starts no transition at all. */
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -3337,7 +3353,7 @@ svg .fade,
     animation-duration: 0.01ms !important;
     animation-delay: 0s !important;
     animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+    transition: none !important;
     scroll-behavior: auto !important;
   }
 

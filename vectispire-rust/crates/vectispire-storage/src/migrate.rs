@@ -95,6 +95,75 @@ pub fn checksum(sql: &str) -> String {
     vectispire_kernel::digest::sha256_hex(normalised)
 }
 
+/// A version renamed after it had been applied somewhere, its file unchanged: the history row is moved to
+/// the new number when its script and checksum are exactly the file's, never otherwise.
+///
+/// **Only ever before a release, and only for a merge.** Two branches each took the next free number; the
+/// one merged second landed below a version the trunk already carried, and the migrator refuses an
+/// out-of-order version (rightly: it would run on a schema it was never written against). Renumbering the
+/// file above the trunk's lets a database migrated before the merge take it, and this entry lets a database
+/// migrated by the merge itself keep it — both are installations of an unreleased commit, and neither has
+/// another way forward than a restore. A version released is never renumbered.
+struct Renumbered {
+    from: u32,
+    script: &'static str,
+    to: u32,
+}
+
+const RENUMBERED: &[Renumbered] = &[
+    // The four-eyes acceptance was V10 on its branch, merged (4d28f47f8) after rust-2 had applied V11.
+    Renumbered {
+        from: 10,
+        script: "V10__four_eyes_acceptance.sql",
+        to: 12,
+    },
+];
+
+/// The history rows [`RENUMBERED`] moves: `(installed rank, migration it becomes)`. A row whose checksum
+/// differs from the file is left for [`validate`] to refuse, and nothing is moved onto a version already
+/// recorded.
+fn renumbering<'a>(applied: &[Applied], migrations: &'a [Migration]) -> Vec<(i32, &'a Migration)> {
+    RENUMBERED
+        .iter()
+        .filter_map(|r| {
+            let row = applied.iter().find(|a| {
+                a.kind == KIND_SQL
+                    && a.version == i32::try_from(r.from).ok()
+                    && a.script == r.script
+            })?;
+            let target = migrations.iter().find(|m| m.version == r.to)?;
+            let taken = applied
+                .iter()
+                .any(|a| a.version == i32::try_from(r.to).ok());
+            (!taken && row.checksum.as_deref() == Some(target.checksum.as_str()))
+                .then_some((row.installed_rank, target))
+        })
+        .collect()
+}
+
+async fn renumber(db: &Database, migrations: &[Migration]) -> Result<()> {
+    let applied = read_history(db).await?;
+    for (rank, migration) in renumbering(&applied, migrations) {
+        on!(db, |pool, engine| {
+            sqlx::query(&engine.sql(
+                "update vectispire_schema_history set version = ?, description = ?, script = ? where installed_rank = ?",
+            ))
+            .bind(version_column(Some(migration.version)))
+            .bind(&migration.description)
+            .bind(migration.script)
+            .bind(rank)
+            .execute(pool)
+            .await?;
+        });
+        tracing::warn!(
+            version = migration.version,
+            script = migration.script,
+            "a migration applied under its former number is recorded under its new one"
+        );
+    }
+    Ok(())
+}
+
 /// What a run did.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Report {
@@ -153,7 +222,7 @@ enum Import {
     InProgress,
 }
 
-#[derive(Debug, sqlx::FromRow)]
+#[derive(Debug, Clone, sqlx::FromRow)]
 struct Applied {
     installed_rank: i32,
     version: Option<i32>,
@@ -169,6 +238,7 @@ const KIND_REACHED: &str = "BASELINE_REACHED";
 const KIND_IMPORT: &str = "JAVA_IMPORT";
 
 async fn apply_pending(db: &Database, migrations: &[Migration], import: Import) -> Result<Report> {
+    renumber(db, migrations).await?;
     let applied = read_history(db).await?;
     let future = validate(&applied, migrations, import)?;
     let highest_applied = applied
@@ -578,6 +648,33 @@ mod tests {
         assert!(refusal.to_string().contains("did not finish"), "{refusal}");
         assert!(validate(&history, &all, Import::InProgress).is_ok());
         assert!(validate(&[import(1), row(2, &all[0])], &all, Import::MustBeFinished).is_ok());
+    }
+
+    #[test]
+    fn a_renumbered_version_moves_only_when_its_file_is_the_same() {
+        let all = migrations(Engine::MySql).expect("well-formed");
+        let twelve = all.iter().find(|m| m.version == 12).expect("V12");
+        assert_eq!(twelve.script, "V12__four_eyes_acceptance.sql");
+        let mut before = row(11, twelve);
+        before.version = Some(10);
+        before.script = "V10__four_eyes_acceptance.sql".to_owned();
+        let moved = renumbering(std::slice::from_ref(&before), &all);
+        assert_eq!(
+            moved
+                .iter()
+                .map(|(rank, m)| (*rank, m.version))
+                .collect::<Vec<_>>(),
+            vec![(11, 12)]
+        );
+        // Another file under the old number, or the new number already recorded: nothing moves, and
+        // `validate` says what is wrong.
+        let mut changed = before.clone();
+        changed.checksum = Some("0".repeat(64));
+        assert!(renumbering(&[changed], &all).is_empty());
+        assert!(renumbering(&[before.clone(), row(12, twelve)], &all).is_empty());
+        // A history without the old number has nothing to move: V12 is simply pending.
+        let eleven = all.iter().find(|m| m.version == 11).expect("V11");
+        assert!(renumbering(&[row(11, eleven)], &all).is_empty());
     }
 
     #[test]

@@ -33,7 +33,11 @@ execute".
 
 `not affected`, `will not fix` and `fixed` **settle** the issue: it stops failing the gate and leaves
 the backlog's figures. Under [four-eyes](../administration/four-eyes.md), somebody who may not approve
-only requests them — the issue waits in `pending approval`, still counted, until an approver grants it.
+only requests `fixed` — the issue waits in `pending approval`, still counted, until an approver grants it.
+**`not affected` and `will not fix` always wait for a second person**, whoever asks — an administrator
+too — and whatever the setting (2.1): the dialog says *request* rather than *save*, the issue page shows
+who asked and, once approved, who approved, and the request is approved from the issue or from
+**Findings → Pending approvals** ([Accepted risks: always four eyes](../administration/four-eyes.md#accepted-risks-always-four-eyes)).
 The row says what was asked for, and an approver opening it finds that status and the proposed review
 date already chosen: the request is granted as asked or turned down, never granted as something else.
 
@@ -92,9 +96,10 @@ a CVE…), a path pattern (`*` within a directory, `**` across them; brackets an
 tool for plugin and imported findings, and the decision itself — the status, its justification and a
 comment — with a **review date**, at most a year away. Each issue it settles takes that date.
 
-**Approved like the decision it repeats.** A rule goes to approval exactly where the decision would:
-under [four-eyes](../administration/four-eyes.md#standing-triage-rules) it waits for a second person,
-who must be independent of the proposer. Proposing needs write access and sight of every repository the
+**Approved like the decision it repeats.** A rule is a standing acceptance, so it always waits for a
+second person, whoever proposes it and whatever the four-eyes setting (2.1); under
+[four-eyes](../administration/four-eyes.md#standing-triage-rules) that person must also be independent of
+the proposer. Proposing needs write access and sight of every repository the
 scope covers; an absent or invisible rule answers as not found. An API key cannot propose one.
 
 **Secrets are allowed, narrowly.** A rule about secrets names the **exact rule id**, a path that names a

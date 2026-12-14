@@ -39,6 +39,36 @@ journaux où vous pouvez ajouter sans pouvoir éditer.
 Désactivé signifie que le journal n'a qu'une copie — et l'écran de vérification le dit, plutôt
 que de laisser entendre une garantie qu'il ne peut pas donner.
 
+## Ancrer la chaîne auprès d'une autorité d'horodatage {#anchoring}
+
+```bash
+VECTISPIRE_AUDIT_TSA_URL=https://tsa.example.org/tsr
+VECTISPIRE_AUDIT_TSA_CERT_FILE=/etc/vectispire/tsa-ca.pem
+```
+
+Une chaîne montre une modification au milieu ; elle ne peut pas montrer **ses entrées les plus récentes
+supprimées**, ni le journal réécrit en entier par qui tient la base — ce qui reste est toujours une chaîne
+valide. Avec une autorité d'horodatage (RFC 3161) configurée, le plan de contrôle lui envoie la tête de la
+chaîne toutes les heures (`VECTISPIRE_AUDIT_ANCHOR_INTERVAL`), seulement quand la tête a bougé, et garde
+le jeton qu'elle répond : la signature d'un tiers, datée par lui, sur la tête et le nombre d'entrées
+chaînées jusqu'à elle.
+
+Un jeton n'est gardé qu'une fois vérifié contre le certificat épinglé dans `VECTISPIRE_AUDIT_TSA_CERT_FILE`
+et porteur du nonce envoyé ; la requête sort par la même porte que toutes les autres, refusée vers une
+adresse privée sauf `VECTISPIRE_AUDIT_TSA_ALLOW_PRIVATE=true`. Aucun ancrage n'écrit d'entrée d'audit :
+elle déplacerait la tête qu'il vient d'horodater.
+
+Les ancrages sont servis aux lecteurs du journal par `GET /api/v1/audit-log/anchors`, et le paquet de
+preuves les porte en `16_audit_chain_anchors.json`. Un auditeur y confronte le journal exporté hors ligne,
+avec, de l'installation, rien d'autre que le certificat de l'autorité
+([Guide de l'auditeur](../guide/auditors.fr.md)).
+
+**Pourquoi une autorité d'horodatage, et pas le SIEM.** Le [SIEM](../integrations/siem.fr.md) reçoit déjà
+chaque événement de sécurité, et reste l'alarme quand la chaîne se rompt. Mais ce qu'il contient ne peut
+pas être montré à un auditeur comme une preuve : son contenu appartient à l'exploitant du SIEM, illisible
+par un vérificateur, et sa date est celle du collecteur. Un jeton d'horodatage est une petite signature
+autonome que chacun peut vérifier hors ligne.
+
 ## Filtrer
 
 Trois filtres restreignent la liste, et seulement la liste :
@@ -52,6 +82,32 @@ La vérification de la chaîne au-dessus **n'est jamais filtrée** : elle porte 
 que trois entrées restées à l'écran ne se lisent jamais comme trois entrées vérifiées. Si la liste des
 opérations ne peut pas être lue, l'écran le dit à côté du filtre, et l'utilisateur et la recherche
 filtrent toujours.
+
+## Le dossier d'audit d'une période {#the-audit-dossier-of-a-period}
+
+Ce qu'un auditeur qui teste le contrôle des exceptions demande, en une archive : sous le journal,
+**Dossier d'audit** prend deux dates, incluses, à cinq ans d'écart au plus, et télécharge
+`vectispire-audit-dossier-{from}-{to}.zip` (`GET /api/v1/audit-log/dossier.zip?from=AAAA-MM-JJ&to=AAAA-MM-JJ`).
+Il contient, un fichier chacun :
+
+- `exceptions.json` — les exceptions en vigueur au moment où il est pris, chacune avec son demandeur, son
+  approbateur et les deux dates — ou marquée `legacy`, approuvée avant la 2.1 sans seconde personne
+  enregistrée —, sa justification et sa date de réexamen ;
+- `triage_rules.json` — les règles de triage permanentes vivantes pendant la période, avec leur auteur et
+  leur approbateur ;
+- `triage_decisions.json` — chaque décision de triage de la période, tirée de l'historique de chaque issue ;
+- `audit_log.json` et `audit_verification.json` — les entrées de la période, chacune avec son empreinte et
+  celle de la précédente, et la vérification de **toute** la chaîne au moment où le dossier est pris (les
+  entrées d'une période ne se vérifient pas sans celles d'avant), comparée au miroir s'il est configuré ;
+- `coverage.json` — le dernier scan et le dernier scan terminé de chaque cible, les cibles jamais examinées
+  comptées ;
+- `scanner_versions.json` — les scanners et versions que les scans de la période ont exécutés.
+
+`dossier.json` liste chaque fichier avec son SHA-256 et est signé avec la clé documentaire de la
+plateforme, comme les exports et les preuves d'un scan : `VERIFY.txt` détaille les deux commandes qui le
+vérifient hors ligne (`cosign verify-blob`, puis `sha256sum --check`). Le dossier couvre **tout le parc**,
+comme le journal lui-même, et est servi aux mêmes lecteurs : les rôles de gouvernance et le lecteur
+d'audit. Chaque dossier pris est enregistré comme `AUDIT_DOSSIER_EXPORTED`, avec l'empreinte du manifeste.
 
 ## Quoi vérifier, et quand
 

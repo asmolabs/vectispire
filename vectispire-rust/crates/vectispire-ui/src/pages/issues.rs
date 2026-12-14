@@ -17,6 +17,7 @@ use super::words::{
 use super::{Loaded, LoadedValue, answered, use_api};
 use crate::api::{Api, ApiFailure, BacklogFilter};
 use crate::app::{Route, use_lang};
+use crate::i18n::approvals::Words as ApprovalWords;
 use crate::i18n::issue_filters::FilterWords;
 use crate::i18n::triage_rules::Words as RuleWords;
 use crate::i18n::{Lang, Text, fill};
@@ -32,7 +33,7 @@ use vectispire_domain::issue_view::{
 use vectispire_domain::owasp::coverage::CATEGORIES;
 use vectispire_domain::sla::SlaState;
 use vectispire_domain::target::TargetKind;
-use vectispire_domain::triage::{BulkTriageRequest, MAX_REVIEW_DAYS, TriageRequest};
+use vectispire_domain::triage::{Approval, BulkTriageRequest, MAX_REVIEW_DAYS, TriageRequest};
 use vectispire_kernel::lenient::Lenient;
 
 /// A page of the backlog: the server's default, well inside its ceiling.
@@ -309,7 +310,15 @@ pub fn TriageForm(
     let l = lang;
     let mut form = use_signal(|| draft.clone());
     let current = form();
-    let submit_label = if can_approve {
+    // An exception always waits for a second person (lot I §4): only answering somebody else's request with
+    // what it asked settles one, so the button says "request" for the rest whatever the role.
+    let exception =
+        TriageStatus::lenient(current.status.as_str()).is_some_and(TriageStatus::is_exception);
+    let approving = current
+        .requested
+        .as_ref()
+        .is_some_and(|requested| requested.as_str() == current.status.as_str());
+    let submit_label = if can_approve && (!exception || approving) {
         Text::CommonSave.get(l)
     } else {
         Text::IssuesTriageRequest.get(l)
@@ -343,6 +352,9 @@ pub fn TriageForm(
             }
             if let Some(requested) = &current.requested {
                 small { class: "hint", {fill(Text::IssuesTriageRequestedHint.get(l), &[("status", &triage_status(l, requested.as_str()))])} }
+            }
+            if exception && !approving {
+                small { class: "hint", {ApprovalWords::TriageHint.get(l)} }
             }
             if current.needs_justification() {
                 label { {Text::IssuesTriageReason.get(l)} " *"
@@ -386,6 +398,34 @@ pub fn TriageForm(
     }
 }
 
+/// Who asked for the exception the issue waits on or carries and who approved it, or that it predates the record
+/// (lot I §4) — nothing on an issue that carries no exception.
+#[must_use]
+pub fn acceptance_lines(l: Lang, issue: &IssueView) -> Vec<String> {
+    let status = TriageStatus::lenient(issue.triage_status.as_str());
+    let carries = status.is_some_and(|s| s.is_exception() || s == TriageStatus::PendingApproval);
+    if !carries {
+        return Vec::new();
+    }
+    let mut lines = Vec::new();
+    if let (Some(by), Some(at)) = (&issue.triage_requested_by, issue.triage_requested_at) {
+        lines.push(fill(
+            ApprovalWords::IssueRequest.get(l),
+            &[("requester", by), ("at", &day(at))],
+        ));
+    }
+    if let (Some(by), Some(at)) = (&issue.triage_approved_by, issue.triage_approved_at) {
+        lines.push(fill(
+            ApprovalWords::IssueApproval.get(l),
+            &[("approver", by), ("at", &day(at))],
+        ));
+    }
+    if issue.triage_approval.as_deref() == Some(Approval::Legacy.wire_name()) {
+        lines.push(ApprovalWords::IssueLegacy.get(l).to_owned());
+    }
+    lines
+}
+
 /// The triage cell: the status, what a waiting request asks, who decided, until when, the ticket.
 fn triage_cell(l: Lang, issue: &IssueView) -> Element {
     let requested = issue
@@ -400,6 +440,9 @@ fn triage_cell(l: Lang, issue: &IssueView) -> Element {
         }
         if let Some(by) = &issue.triaged_by {
             div { class: "muted", {fill(Text::IssuesTriagedBy.get(l), &[("name", by)])} }
+        }
+        for line in acceptance_lines(l, issue) {
+            div { class: "muted", "{line}" }
         }
         if let Some(until) = issue.triage_expires_at {
             div { {fill(Text::IssuesReviewOn.get(l), &[("date", &day(until))])} }

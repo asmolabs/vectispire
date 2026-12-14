@@ -4653,6 +4653,7 @@ dependencies = [
  "vectispire-kernel",
  "vectispire-scanning",
  "vectispire-storage",
+ "vectispire-verify",
  "webpki-roots",
  "zeroize",
 ]
@@ -4680,6 +4681,7 @@ version = "2.0.0"
 dependencies = [
  "base64 0.22.1",
  "dioxus",
+ "dioxus-history",
  "dioxus-ssr",
  "reqwest",
  "serde",
@@ -4691,6 +4693,21 @@ dependencies = [
  "vectispire-kernel",
  "wasm-bindgen-futures",
  "web-sys",
+]
+
+[[package]]
+name = "vectispire-verify"
+version = "2.0.0"
+dependencies = [
+ "base64 0.22.1",
+ "hex",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "uuid",
+ "vectispire-crypto",
+ "vectispire-domain",
+ "vectispire-kernel",
 ]
 
 [[package]]

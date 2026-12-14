@@ -422,6 +422,9 @@ pub const fn signalled_by(operation: AuditOperation) -> Option<SecurityEventType
         // when it is accepted, as `SETTING_UPDATED`.
         | Op::SettingRefused
         | Op::IssueTriaged
+        // A review date passing decides nothing; the dossier is read by auditors, not attackers' tooling.
+        | Op::IssueTriageExpired
+        | Op::AuditDossierExported
         | Op::ScanTriggered
         | Op::AiReviewRequested
         | Op::ReportExported

@@ -40,9 +40,11 @@ macro_rules! words {
 }
 
 pub mod access;
+pub mod approvals;
 pub mod audit_operations;
 pub mod checklists;
 pub mod configuration;
+pub mod coverage;
 pub mod evidence;
 pub mod exploration;
 pub mod governance;

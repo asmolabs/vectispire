@@ -24,6 +24,8 @@ pub mod api_keys;
 pub mod attack_paths;
 pub mod attestation;
 pub mod audit;
+pub mod audit_anchor;
+pub mod audit_dossier;
 pub mod backlog;
 pub mod blast_radius;
 pub mod checklist_facts;
@@ -77,6 +79,7 @@ pub mod retention;
 pub mod rule_sets;
 pub mod sarif_sources;
 pub mod sbom_diff;
+pub mod scan_coverage;
 pub mod scan_evidence;
 pub mod scans;
 pub mod scheduler;
@@ -135,7 +138,10 @@ pub enum StorageError {
 /// Why the database could not serve a request in time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum Busy {
-    /// Every connection of the pool was in use for the whole acquire timeout.
+    /// Every connection of the pool was in use for the whole acquire timeout — **or the server refused new
+    /// ones**: PostgreSQL's `too many clients` (53300), its `max_connections` reached by every client
+    /// together, is retried by sqlx in silence until the same timeout and reported as this. A pool that is
+    /// not full yet still ends here, so look at the server's count before resizing the pool.
     #[error("no connection was free within the pool's acquire timeout")]
     PoolExhausted,
     /// The statement ran past the session's statement timeout ([`PoolSettings::statement_timeout`]).

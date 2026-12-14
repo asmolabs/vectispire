@@ -21,6 +21,9 @@ on:
     paths:
       - 'vectispire-rust/**'
       - 'docs/architecture/security/**'
+      # The register's copy on the user-guide site, which `checks` holds to the source.
+      - 'docs-site/reference/asvs-register*'
+      - 'scripts/check-asvs-published.py'
       # The ASVS workbooks the importer's tests read as they are published (`tests/asvs_workbooks.rs`).
       - 'docs-site/assets/asvs/**'
       - '.github/workflows/rust.yml'
@@ -146,7 +149,10 @@ jobs:
           "$(./security/install-tools.sh --bin)/cargo-deny" check
       - name: the ASVS register — every requirement assessed, every proof existing, nothing stale
         working-directory: .
-        run: python3 vectispire-rust/security/asvs/register.py --check
+        run: |
+          python3 vectispire-rust/security/asvs/register.py --check
+          # The copy the user-guide site publishes for auditors, the source byte for byte under its header.
+          python3 scripts/check-asvs-published.py
       # **The SBOM of each binary that ships** (ASVS V15.1.2): the control plane and the agent for the Linux
       # target their images run, the interface for the browser's — vectispire-scanning, a library, has none of its
       # own: its components are in both binaries'. cargo-cyclonedx at the version tools.txt pins, from Cargo.lock's
@@ -325,20 +331,32 @@ jobs:
           grep -q '<link rel="stylesheet" href="/vectispire.css">' "$out/index.html"
           ls "$out"/assets/*.wasm "$out"/assets/*.js "$out"/vectispire.css > /dev/null
           wc -c "$out"/index.html "$out"/vectispire.css "$out"/assets/*
-      # **The module's size budget**: every visitor downloads it before the first screen. Set at the size measured
-      # when the budget was introduced plus about 15 %, so a dependency, a feature or a profile that bloats it
-      # fails here and is decided on — raise the number in the same change, with the reason in its message.
-      - name: the module within its size budget
+      # Each text file of the build beside its `.br` and `.gz`, as the image has them (scripts/precompress-ui.sh): what
+      # the control plane serves to a browser that accepts them, so the suite below runs on what visitors download.
+      - name: the build precompressed, brotli and gzip
+        run: |
+          command -v brotli > /dev/null || { sudo apt-get update && sudo apt-get install -y --no-install-recommends brotli; }
+          ./scripts/precompress-ui.sh target/dx/vectispire-ui/release/web/public
+          ls target/dx/vectispire-ui/release/web/public/assets/*.wasm.br target/dx/vectispire-ui/release/web/public/index.html.br > /dev/null
+      # **The module's size budgets**: every visitor downloads it before the first screen. Each set at the size
+      # measured when it was last decided plus about 15 %, so a dependency, a feature or a profile that bloats it
+      # fails here and is decided on — raise the number in the same change, with the reason in its message. Two:
+      # the raw module, what the browser compiles, and its brotli, what a browser downloads.
+      - name: the module within its size budgets
         env:
-          WASM_BUDGET_BYTES: '6940000' # 6,034,453 bytes on 10/12/2026 (dx 0.7.10, rustc 1.99.1), plus 15 %
+          WASM_BUDGET_BYTES: '8005000' # 6,960,245 bytes on 14/12/2026 (opt-level "z"; 6,959,151 in the image, on Linux), plus 15 %
+          WASM_BROTLI_BUDGET_BYTES: '1904000' # 1,655,505 bytes on 14/12/2026, brotli 11, plus 15 %
         run: |
           out=target/dx/vectispire-ui/release/web/public
           modules=$(ls "$out"/assets/*.wasm | wc -l)
           [ "$modules" -eq 1 ] || { echo "::error::expected one module, found $modules"; exit 1; }
           size=$(wc -c < "$out"/assets/*.wasm)
-          echo "module: $size bytes, budget $WASM_BUDGET_BYTES"
+          packed=$(wc -c < "$out"/assets/*.wasm.br)
+          echo "module: $size bytes, budget $WASM_BUDGET_BYTES; brotli: $packed bytes, budget $WASM_BROTLI_BUDGET_BYTES"
           [ "$size" -le "$WASM_BUDGET_BYTES" ] || {
             echo "::error::the module is $size bytes, over its budget of $WASM_BUDGET_BYTES"; exit 1; }
+          [ "$packed" -le "$WASM_BROTLI_BUDGET_BYTES" ] || {
+            echo "::error::the module's brotli is $packed bytes, over its budget of $WASM_BROTLI_BUDGET_BYTES"; exit 1; }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: rust-ui
@@ -397,12 +415,16 @@ jobs:
       - name: the storage and HTTP suites on ${{ matrix.engine }}
         run: ./scripts/test-databases.sh ${{ matrix.engine }}
 
-  # **Coverage, measured and never judged — yet** (review of 11/12/2026): what the tests without a database and the
-  # storage and HTTP suites on MySQL 9.4 execute, per crate, with cargo-llvm-cov at the version tools.txt pins. The
-  # report (HTML and the JSON summary) is an artefact and the table per crate is the job's summary. **No percentage
-  # fails this job**: a threshold set before the first measurement would be a guess, and one set too high is lowered
-  # by whoever it blocks. A threshold per crate that may only rise comes after 2.0.0, from the first figures
-  # (TODO-develop.md). A failing test still fails it — those are `checks`' and `databases`' verdicts as well.
+  # **Coverage, measured, and held to a floor per crate that only rises** (review of 11/12/2026; floors from
+  # 14/12/2026): what the tests without a database and the storage and HTTP suites on MySQL 9.4 execute, per crate,
+  # with cargo-llvm-cov at the version tools.txt pins. The report (HTML and the JSON summary) is an artefact and the
+  # table per crate, each beside its floor, is the job's summary. A crate below its floor in coverage-floors.txt fails
+  # the job, and so do a measured crate without a floor and a floor whose crate was not measured — a suite that did not
+  # run must not pass for one that covers nothing new. One global figure would let a well-covered crate pay for a
+  # neglected one. **A floor only rises**: raising one is a one-line commit; lowering one, or removing a crate's, is
+  # refused against the floors of the commit this one follows unless its line says why (`# lowered: …`, `# retired:
+  # …`), which a reviewer then reads (scripts/coverage_floors.py). A failing test still fails it — those are
+  # `checks`' and `databases`' verdicts as well.
   #
   # One instrumented build for both runs: `show-env` puts the instrumentation in the environment, so the script a
   # developer runs (test-databases.sh, which calls `cargo test` itself) is measured unchanged. The test sources
@@ -416,8 +438,29 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # The commit this one follows, whose floors the change is compared with.
+          fetch-depth: 0
           # No job pushes: the token is not left in .git/config for a build script or a test to read.
           persist-credentials: false
+      # Before the instrumented build: a floor lowered without its reason fails at once. The base is the pull request's,
+      # or the commit the push moved the branch from; a branch's first push has none, and that is said. A base the
+      # history no longer holds (a forced push) fails, said: its floors cannot be read, and skipping would pass.
+      - name: the floors' own tests, and a floor only rises
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          (cd scripts && python3 -m unittest -v test_coverage_floors)
+          if [ -z "$BASE" ] || [ "$BASE" = 0000000000000000000000000000000000000000 ]; then
+            echo "no commit before this one: the floors are compared with nothing"
+          elif git cat-file -e "$BASE:vectispire-rust/coverage-floors.txt" 2>/dev/null; then
+            git show "$BASE:vectispire-rust/coverage-floors.txt" > "$RUNNER_TEMP/previous-floors.txt"
+            python3 scripts/coverage-summary.py --floors coverage-floors.txt --previous "$RUNNER_TEMP/previous-floors.txt"
+          elif git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            echo "no floors at $BASE: these are the first"
+          else
+            echo "::error::$BASE is not in the history (a forced push?): the floors before this change cannot be read"
+            exit 1
+          fi
       - name: the pinned toolchain, and LLVM's profile tools
         run: |
           rustup show active-toolchain || rustup toolchain install
@@ -441,15 +484,17 @@ jobs:
           cargo llvm-cov clean --workspace
           cargo test --workspace --locked
           ./scripts/test-databases.sh mysql
-      - name: the report, and the table per crate in the job's summary
+      - name: the report, the table per crate in the job's summary, and the floors
         if: ${{ !cancelled() }}
         run: |
+          # The verdict is the script's, not tee's: without pipefail a crate below its floor passed.
+          set -o pipefail
           eval "$(cargo llvm-cov show-env --sh)"
           ignored='/(tests|benches|examples)/|/tests\.rs$'
           mkdir -p coverage
           cargo llvm-cov report --ignore-filename-regex "$ignored" --json --summary-only --output-path coverage/summary.json
           cargo llvm-cov report --ignore-filename-regex "$ignored" --html --output-dir coverage
-          python3 scripts/coverage-summary.py coverage/summary.json | tee -a "$GITHUB_STEP_SUMMARY"
+          python3 scripts/coverage-summary.py coverage/summary.json --floors coverage-floors.txt | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:

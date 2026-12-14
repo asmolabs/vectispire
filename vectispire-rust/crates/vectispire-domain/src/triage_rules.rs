@@ -657,6 +657,10 @@ pub struct TriageRuleView {
     /// Who made the rule active; `null` while it waits, and on a rule refused.
     pub approved_by: Option<String>,
     pub approved_at: Option<Instant>,
+    /// How it was approved: `four_eyes` — by somebody other than its proposer, from 2.1 always — or `legacy`,
+    /// made active under 2.0, when an approver's own proposal was active at once. `null` while it waits.
+    #[serde(default)]
+    pub approval: Option<String>,
     /// Who refused, retired or revoked it; `null` while it stands, and on a lapse, which nobody decided.
     pub ended_by: Option<String>,
     pub ended_at: Option<Instant>,

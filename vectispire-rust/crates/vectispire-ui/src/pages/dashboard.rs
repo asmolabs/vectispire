@@ -292,6 +292,10 @@ pub fn BacklogBySeverity(lang: Lang, counts: BTreeMap<String, i64>, quality: i64
 #[component]
 pub fn TrendChart(lang: Lang, trends: Trends) -> Element {
     let l = lang;
+    // A window without a day is no chart: drawn, its axis read "1 1 1 1 0" over two blank dates.
+    if trends.points.is_empty() {
+        return rsx! { p { {Words::Nothing.get(l)} } };
+    }
     let (w, h, pad) = (640.0_f64, 190.0_f64, 0.0_f64);
     let left = 36.0;
     let opens: Vec<u64> = trends.points.iter().map(|p| p.open).collect();
@@ -305,6 +309,15 @@ pub fn TrendChart(lang: Lang, trends: Trends) -> Element {
             .max()
             .unwrap_or(0),
     );
+    // The axis' five figures, a figure already said left blank: under four, integer steps repeat ("2 1 1 0 0").
+    let ticks: Vec<String> = (0..=4_u64)
+        .map(|i| top - i * top / 4)
+        .scan(None, |previous, value| {
+            let shown = (*previous != Some(value)).then(|| value.to_string());
+            *previous = Some(value);
+            Some(shown.unwrap_or_default())
+        })
+        .collect();
     let plot = w - left;
     let open_line = charts::line(&opens, plot, h, pad, top);
     let open_area = charts::area(&opens, plot, h, pad, top);
@@ -346,9 +359,9 @@ pub fn TrendChart(lang: Lang, trends: Trends) -> Element {
                     }
                 }
                 g { class: "axis",
-                    for i in 0..=4_u32 {
+                    for (i, tick) in (0_u32..).zip(ticks.iter()) {
                         text { key: "{i}", x: "28", y: format!("{:.1}", f64::from(i).mul_add(h / 4.0, 4.0)), text_anchor: "end",
-                            {(top - u64::from(i) * top / 4).to_string()}
+                            "{tick}"
                         }
                     }
                     text { x: "{left}", y: "210", "{first}" }

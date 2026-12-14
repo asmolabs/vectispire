@@ -92,8 +92,9 @@ fn the_superuser_is_offered_every_screen_once_and_no_group_is_empty() {
     unique.sort();
     unique.dedup();
     assert_eq!(unique.len(), offered.len(), "a screen listed twice");
-    // The 43 screens the menu reaches (the rest are opened from a row: an issue, a scan, a project, a rule).
-    assert_eq!(offered.len(), 43);
+    // The 45 screens the menu reaches (the rest are opened from a row: an issue, a scan, a project, a rule). The
+    // scan coverage and the approvals each raised it from 43 on their own branch; merged, both are offered.
+    assert_eq!(offered.len(), 45);
     // An ordinary account's menu has no Administration group at all, rather than an empty heading.
     assert!(
         menu(Lang::En, Some(Role::User))
@@ -103,8 +104,28 @@ fn the_superuser_is_offered_every_screen_once_and_no_group_is_empty() {
 }
 
 #[test]
-fn the_audit_reader_is_offered_the_audit_log_alone() {
-    assert_eq!(routes(Some(Role::AuditReader)), vec![Route::AuditLog {}]);
+fn the_audit_reader_is_offered_the_audit_log_and_the_scan_coverage_alone() {
+    assert_eq!(
+        routes(Some(Role::AuditReader)),
+        vec![Route::AuditLog {}, Route::ScanCoverage {}]
+    );
+}
+
+/// The scan coverage report is every account's, as the server serves it (`Caller<CoverageReader>`).
+#[test]
+fn the_scan_coverage_is_offered_to_every_role() {
+    for role in [
+        None,
+        Some(Role::User),
+        Some(Role::SecurityChampion),
+        Some(Role::Auditor),
+        Some(Role::Ciso),
+        Some(Role::Admin),
+        Some(Role::Superuser),
+        Some(Role::AuditReader),
+    ] {
+        assert!(routes(role).contains(&Route::ScanCoverage {}), "{role:?}");
+    }
 }
 
 /// The menu's search: a filter on the entries offered, accents and case folded, never an empty group shown.

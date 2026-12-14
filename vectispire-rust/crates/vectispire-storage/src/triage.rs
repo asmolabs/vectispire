@@ -14,8 +14,8 @@ use vectispire_domain::exports::disposition::VexJustification;
 use vectispire_domain::issue::TriageStatus;
 use vectispire_domain::target::ScanTarget;
 use vectispire_domain::triage::{
-    AccountGesture, Current, FOUR_EYES_REQUIRED, FourEyes, INDEPENDENCE_DAYS, Queued, Refusal,
-    Transition, TriageOrigin, is_expired, require_as_requested, require_second_pair,
+    AccountGesture, Authority, Current, Decision, FOUR_EYES_REQUIRED, FourEyes, INDEPENDENCE_DAYS,
+    Refusal, Transition, TriageOrigin, is_expired, require_as_requested, require_second_pair,
 };
 use vectispire_domain::visibility::Visibility;
 use vectispire_kernel::instant::Instant;
@@ -65,14 +65,16 @@ pub async fn four_eyes(db: &Database) -> Result<FourEyes> {
     ))
 }
 
-/// Records `queued` on every issue of `ids` — each id once, in that order — or on none: an issue
+/// Records `decision` on every issue of `ids` — each id once, in that order — or on none: an issue
 /// absent or outside `visible` is [`Refusal::NotFound`] before anything is written, and any refusal
-/// rolls the whole decision back.
+/// rolls the whole decision back. Whether it settles, approves or waits is decided on each issue as read
+/// ([`Decision::queued_on`]): one bulk decision can approve the requests it meets and ask for the rest.
 pub async fn decide(
     db: &Database,
     ids: &[i64],
     visible: &Visibility,
-    queued: &Queued,
+    decision: &Decision,
+    authority: Authority,
     approver: Approver<'_>,
     four_eyes: FourEyes,
 ) -> Result<Vec<Triaged>, TriageFailure> {
@@ -83,7 +85,8 @@ pub async fn decide(
             &mut (&mut transaction).into(),
             ids,
             visible,
-            queued,
+            decision,
+            authority,
             Some(approver),
             four_eyes,
         )
@@ -96,7 +99,11 @@ pub async fn decide(
 /// A request from no account — a tracker's word, queued for a person to approve (`IssueTriageService.triage`
 /// with `canApprove = false`, as the webhook calls it). Every issue is in reach: the integration's secret
 /// is its whole allowance. A decision that would approve a request is refused: a tracker is not an approver.
-pub async fn request(db: &Database, id: i64, queued: &Queued) -> Result<Triaged, TriageFailure> {
+pub async fn request(
+    db: &Database,
+    id: i64,
+    decision: &Decision,
+) -> Result<Triaged, TriageFailure> {
     let four_eyes = four_eyes(db).await?;
     on!(db, |pool, _engine| {
         let mut transaction = pool.begin().await?;
@@ -104,7 +111,8 @@ pub async fn request(db: &Database, id: i64, queued: &Queued) -> Result<Triaged,
             &mut (&mut transaction).into(),
             &[id],
             &Visibility::Everything,
-            queued,
+            decision,
+            Authority::REQUEST_ONLY,
             None,
             four_eyes,
         )
@@ -114,12 +122,12 @@ pub async fn request(db: &Database, id: i64, queued: &Queued) -> Result<Triaged,
     })
 }
 
-/// One cleared identifier of a VEX import: the decision its statement carries, queued for approval when the
-/// importer cannot settle.
+/// One cleared identifier of a VEX import: the decision its statement carries — a request, always: an import
+/// approves nothing (lot I §4), so each `not_affected` waits for a second person.
 #[derive(Debug, Clone)]
 pub struct VexClearance {
     pub identifier: String,
-    pub queued: Queued,
+    pub decision: Decision,
 }
 
 /// What an import decided.
@@ -189,7 +197,8 @@ pub async fn import_vex(
                 &mut (&mut transaction).into(),
                 &ids,
                 visible,
-                &clearance.queued,
+                &clearance.decision,
+                Authority::REQUEST_ONLY,
                 Some(approver),
                 four_eyes,
             )
@@ -213,6 +222,8 @@ struct HeldRow {
     triage_expires_at: Option<time::OffsetDateTime>,
     last_seen_scan_id: Option<i64>,
     triage_rule_id: Option<i64>,
+    triage_requested_by: Option<String>,
+    triage_requested_at: Option<time::OffsetDateTime>,
 }
 
 /// An issue as a decision read it, and the revision its write must name.
@@ -237,6 +248,8 @@ impl From<HeldRow> for Held {
             current: Current {
                 status: Lenient::read(row.triage_status.unwrap_or_default()),
                 requested_status: row.triage_requested_status.map(Lenient::read),
+                requested_by: row.triage_requested_by,
+                requested_at: row.triage_requested_at.map(Instant::from),
             },
             justification: row.triage_justification,
             expires_at: row.triage_expires_at.map(Instant::from),
@@ -248,13 +261,16 @@ impl From<HeldRow> for Held {
 
 const HELD_COLUMNS: &str =
     "id, revision, repo_id, container_id, triage_status, triage_justification,
-    triage_requested_status, triage_expires_at, last_seen_scan_id, triage_rule_id";
+    triage_requested_status, triage_expires_at, last_seen_scan_id, triage_rule_id, triage_requested_by,
+    triage_requested_at";
 
+#[allow(clippy::too_many_arguments)]
 async fn decide_in(
     tx: &mut InTransaction<'_, '_>,
     ids: &[i64],
     visible: &Visibility,
-    queued: &Queued,
+    decision: &Decision,
+    authority: Authority,
     approver: Option<Approver<'_>>,
     four_eyes: FourEyes,
 ) -> Result<Vec<Triaged>, TriageFailure> {
@@ -289,7 +305,8 @@ async fn decide_in(
     }
     let mut triaged = Vec::with_capacity(held.len());
     for issue in held {
-        let transition = Transition::of(&issue.current, queued);
+        let queued = decision.clone().queued_on(&issue.current, authority);
+        let transition = Transition::of(&issue.current, &queued);
         if transition.origin == TriageOrigin::Approval {
             let approver = approver.ok_or(Refusal::NotAnApprover)?;
             require_an_independent_approver(tx, &issue, approver, four_eyes, transition.at).await?;
@@ -372,7 +389,8 @@ async fn write(
         sqlx::query(&engine.sql(
             "update t_issue set triage_status = ?, triage_justification = ?, triage_comment = ?, triaged_by = ?,
                     triaged_at = ?, triage_expires_at = ?, triage_requested_status = ?, triage_rule_id = null,
-                    revision = revision + 1
+                    triage_requested_by = ?, triage_requested_at = ?, triage_approved_by = ?, triage_approved_at = ?,
+                    triage_approval = ?, revision = revision + 1
               where id = ? and revision = ?",
         ))
         .bind(transition.status.wire_name())
@@ -382,6 +400,11 @@ async fn write(
         .bind(transition.at.offset_date_time())
         .bind(transition.expires_at.map(Instant::offset_date_time))
         .bind(transition.requested.map(TriageStatus::wire_name))
+        .bind(&transition.acceptance.requested_by)
+        .bind(transition.acceptance.requested_at.map(Instant::offset_date_time))
+        .bind(&transition.acceptance.approved_by)
+        .bind(transition.acceptance.approved_at.map(Instant::offset_date_time))
+        .bind(transition.acceptance.approval.map(|a| a.wire_name()))
         .bind(issue.id)
         .bind(issue.revision)
         .execute(&mut *conn)
@@ -465,7 +488,9 @@ async fn expire_in(tx: &mut InTransaction<'_, '_>, now: Instant) -> Result<Vec<i
         let updated = within!(tx, |conn, engine| {
             sqlx::query(&engine.sql(
                 "update t_issue set triage_status = ?, triage_expires_at = null, triage_requested_status = null,
-                        triage_rule_id = null, revision = revision + 1
+                        triage_rule_id = null, triage_requested_by = null, triage_requested_at = null,
+                        triage_approved_by = null, triage_approved_at = null, triage_approval = null,
+                        revision = revision + 1
                   where id = ? and revision = ?",
             ))
             .bind(TriageStatus::UnderReview.wire_name())

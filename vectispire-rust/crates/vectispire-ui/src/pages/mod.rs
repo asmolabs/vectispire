@@ -6,6 +6,7 @@ mod accounts;
 mod admin;
 mod agents;
 mod api_keys;
+mod approvals;
 mod audit_log;
 mod auth;
 mod backlog_url;
@@ -38,6 +39,7 @@ mod repositories;
 mod repository_apis;
 mod rule_sets;
 mod sarif_sources;
+mod scan_coverage;
 mod scan_evidence;
 mod scans;
 mod sessions;
@@ -67,6 +69,10 @@ pub use accounts::{AccountAction, AccountTable, Accounts};
 pub use admin::{Confirm, Dialog, GrantEditor, Grantee, GrantsPanel, SecretOnce};
 pub use agents::{AgentAction, AgentTable, Agents, ConcurrencyForm, concurrency_of};
 pub use api_keys::{ApiKeyTable, ApiKeys, IssueKeyForm};
+pub use approvals::{
+    Approvals, AuditDossier, Awaiting, DossierDownload, PendingTable, acceptance_line, same_person,
+    takes_dossier,
+};
 pub use audit_log::{AuditFilters, AuditLog, filter_refusal};
 pub use auth::{
     Arrival, ChangePassword, Login, LoginLanding, ProviderChoice, SecondStep, SecondStepForm,
@@ -172,6 +178,10 @@ pub use repository_tools::{
 };
 pub use rule_sets::{RuleSetTable, RuleSets, coverage_line, impact_line, uploaded_line};
 pub use sarif_sources::{DeclareSourceForm, SarifSources, SourceAction, SourceTable, usable_keys};
+pub use scan_coverage::{
+    COLUMNS as COVERAGE_COLUMNS, CoverageFigures, CoverageTable, ForgeInventoryView, ScanCoverage,
+    reads_forge_inventory, window_of,
+};
 pub use scan_evidence::{
     EvidenceDownload, EvidenceSave, ProvenanceCard, ScanEvidence, offers_evidence,
 };

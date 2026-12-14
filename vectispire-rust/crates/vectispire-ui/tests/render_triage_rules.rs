@@ -42,6 +42,7 @@ fn rule(state: &str) -> TriageRuleView {
         ended_by: None,
         ended_at: None,
         ended_reason: None,
+        approval: None,
     }
 }
 
@@ -263,6 +264,7 @@ fn a_rules_page_says_who_decided_it_and_what_it_would_match() {
     let lapsed = TriageRuleView {
         ended_at: Some(at("2026-09-01T00:00:00Z")),
         ended_reason: Some("Its review date passed.".to_owned()),
+        approval: None,
         ..rule("lapsed")
     };
     let en = sheet(
@@ -350,6 +352,11 @@ fn the_register_names_the_rule_where_it_would_name_a_person() {
             triaged_at: Some(at("2026-06-01T09:00:00Z")),
             expires_at: Some(at("2026-09-01T00:00:00Z")),
             rule_id: Some(42),
+            requested_by: None,
+            requested_at: None,
+            approved_by: None,
+            approved_at: None,
+            approval: None,
         },
         &[],
         at("2026-06-02T00:00:00Z"),

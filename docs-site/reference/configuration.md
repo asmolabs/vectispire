@@ -226,7 +226,7 @@ The outbox's interval, `VECTISPIRE_RELAY_INTERVAL`, is under [SIEM export](#siem
 | `VECTISPIRE_REPORT_CONCURRENCY` | `2` | How many [report runs](../administration/report-plugins.md#requesting-a-report) this instance of the control plane carries out at once — each a pull, a signature check and a container of up to five minutes. Report plugins run on the control plane's container endpoint, under the built-in worker's switch: with `VECTISPIRE_EMBEDDED_WORKER=false` there is none, and a report request is refused. The plugins' mirror is `VECTISPIRE_PLUGIN_REGISTRY` above. |
 | `VECTISPIRE_REPORT_INTERVAL` | `10s` | How often it looks for waiting report runs, and for runs an executor left behind. |
 | `VECTISPIRE_DISCOVERY_CONCURRENCY` | `2` | How many [forge discoveries](../administration/forge-connections.md#discovering-repositories) this control-plane instance runs at once — each a listing of up to thirty minutes, sleeping on the forge's rate limits. Discoveries run on every instance, whatever `VECTISPIRE_EMBEDDED_WORKER` says, and never on an agent. |
-| `VECTISPIRE_FORGES_DISCOVERY_TRACKED_BRANCHES` | `main,master,develop` | The branches a [forge discovery](../administration/forge-connections.md#discovering-repositories) asks each repository about, comma-separated, at most ten; blank asks none. A name the forge refuses, or `default` (the import's word for the default branch), stops the start naming the variable. 1.x's `vectispire.forges.discovery.tracked-branches`. |
+| `VECTISPIRE_FORGES_DISCOVERY_TRACKED_BRANCHES` | `main,master,develop` | The branches a [forge discovery](../administration/forge-connections.md#discovering-repositories) asks each repository about, comma-separated, at most ten. Set and blank asks **none** — not the default list, which only an unset variable gives: [no branch is tracked](../administration/forge-connections.md#discovering-repositories), as in 1.x. A name the forge refuses, or `default` (the import's word for the default branch), stops the start naming the variable. 1.x's `vectispire.forges.discovery.tracked-branches`. |
 | `VECTISPIRE_DISCOVERY_INTERVAL` | `5s` | How often it looks for waiting discoveries, and for runs an instance left behind. |
 
 ## Threat intelligence
@@ -254,6 +254,10 @@ issues' scores are refreshed from it, so the gate, the scorecards and the EPSS r
 | Variable | Notes |
 |---|---|
 | `VECTISPIRE_AUDIT_MIRROR` | A path where each audit entry is appended as one JSON line, outside the database it watches. Off means the log has one copy, and the verification screen says so. |
+| `VECTISPIRE_AUDIT_TSA_URL` | An RFC 3161 time-stamping authority the audit chain's head is sent to, so that deleting the newest entries or rewriting the log is seen offline ([anchoring](../administration/audit-log.md#anchoring)). Off by default. |
+| `VECTISPIRE_AUDIT_TSA_CERT_FILE` | The authority's certificate, or its CA's, in PEM — required with the URL: a token that does not verify against it is not kept. |
+| `VECTISPIRE_AUDIT_TSA_ALLOW_PRIVATE` | `true` lets the authority sit on a private address; `false` by default, as for every other outbound request. |
+| `VECTISPIRE_AUDIT_ANCHOR_INTERVAL` | How often the head is stamped when it has moved: `1h` by default, `1m` at least. |
 
 ## SIEM export
 

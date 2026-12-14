@@ -3,6 +3,7 @@
 mod access;
 mod checklists;
 mod configuration;
+mod coverage;
 mod evidence;
 mod exploration;
 mod governance;
@@ -16,6 +17,7 @@ mod projects;
 pub use checklists::{
     Checked, EVIDENCE_LIMIT, PickedFile, Refused, Step, TargetExport, WORKBOOK_LIMIT, WORKBOOK_TYPE,
 };
+pub use coverage::{COVERAGE_PAGE, CoverageQuery, forges_csv};
 pub use evidence::{
     Document, EstateExport, PUBLIC_KEY, ScanExport, TargetDocument, VERDICT_PAGE, Verdict,
     VerdictCounts, VerdictPage, VerifyBody, history_pdf, verdicts_path,
@@ -313,6 +315,17 @@ impl Api {
     pub fn ending(end: SessionEnd) -> Self {
         Self {
             end: Some(end),
+            ..Self::default()
+        }
+    }
+
+    /// A client of the server at `base` (`http://127.0.0.1:…`), which ends no session — a screen's render test
+    /// (`tests/screens.rs`), whose answers come from a local stand-in rather than the page's own origin. Not for
+    /// the application: there the origin is the page's, and a `401` signs out.
+    #[must_use]
+    pub fn at(base: impl Into<String>) -> Self {
+        Self {
+            base: base.into(),
             ..Self::default()
         }
     }

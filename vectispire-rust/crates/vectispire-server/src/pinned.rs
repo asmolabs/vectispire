@@ -786,6 +786,81 @@ impl OutboundDownload {
     }
 }
 
+/// One binary POST through the same door — the guard asked at the call, the connection pinned to what it
+/// checked, no redirect, no proxy, bounded in size and time — and its 2xx answer's bytes. What an RFC 3161
+/// time-stamp request is (`crate::audit_anchoring`): DER both ways, which the JSON doors would mangle.
+#[derive(Debug, Clone)]
+pub struct OutboundBinary {
+    guard: OutboundGuard,
+    timeout: Duration,
+}
+
+impl OutboundBinary {
+    #[must_use]
+    pub const fn new(guard: OutboundGuard, timeout: Duration) -> Self {
+        Self { guard, timeout }
+    }
+
+    /// Posts `body` as `content_type` and answers the 2xx body, at most `max_bytes`.
+    ///
+    /// # Errors
+    /// [`SendError::Refused`] when the guard refuses the URL, [`SendError::Status`] for a status outside 2xx
+    /// (a redirect included: never followed), [`SendError::Transport`] for no answer or one past `max_bytes`.
+    pub async fn post(
+        &self,
+        url: &str,
+        policy: Policy,
+        label: &str,
+        (content_type, accept): (&str, &str),
+        body: &[u8],
+        max_bytes: u64,
+    ) -> Result<Vec<u8>, SendError> {
+        let destination = checked(&self.guard, url, policy, label).await?;
+        let transport = |reason: String| SendError::Transport {
+            label: label.to_owned(),
+            reason,
+        };
+        if destination.addresses.is_empty() {
+            return Err(transport(format!(
+                "the host {} does not resolve, so no checked address exists to send to.",
+                destination.host
+            )));
+        }
+        let parsed = reqwest::Url::parse(&destination.url).map_err(|e| transport(e.to_string()))?;
+        let pin = Pinned::of(&parsed, &destination)
+            .map_err(|unchecked| transport(unchecked.sentence()))?;
+        let client = client(pin, self.timeout, &[]).map_err(|e| transport(describe(e)))?;
+        let request = client
+            .post(parsed)
+            .header(CONTENT_TYPE, content_type)
+            .header(reqwest::header::ACCEPT, accept)
+            .header(USER_AGENT, AGENT)
+            .body(body.to_vec())
+            .build()
+            .map_err(|e| transport(describe(e)))?;
+        let deadline = self.timeout.saturating_mul(DEADLINE_IN_TIMEOUTS);
+        let (status, _, answer) =
+            tokio::time::timeout(deadline, read_bytes(&client, request, max_bytes))
+                .await
+                .map_err(|_| {
+                    transport(format!(
+                        "no complete answer within {} s; the request was abandoned.",
+                        deadline.as_secs()
+                    ))
+                })?
+                .map_err(transport)?;
+        if (200..300).contains(&status) {
+            Ok(answer)
+        } else {
+            Err(SendError::Status {
+                label: label.to_owned(),
+                status,
+                rate_limited: status == 429,
+            })
+        }
+    }
+}
+
 /// [`read`], the body kept as bytes and the `Location` header with it.
 async fn read_bytes(
     client: &reqwest::Client,

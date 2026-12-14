@@ -378,6 +378,23 @@ async fn a_scan_keeps_how_it_was_made_and_serves_it_signed_to_the_export_s_roles
         key.verify(manifest, &String::from_utf8_lossy(&files[1].1)),
         "evidence.json.sig verifies"
     );
+    // The package as the server made it, verified offline as an auditor does (`vectispire-verify`).
+    let offline = vectispire_verify::verify(
+        "evidence.zip",
+        &reply.bytes,
+        &vectispire_verify::Inputs {
+            public_key: Some(published.text()),
+            ..vectispire_verify::Inputs::default()
+        },
+    );
+    assert_eq!(
+        (offline.kind, offline.verdict),
+        (
+            vectispire_verify::Kind::ScanEvidence,
+            vectispire_verify::Verdict::Valid
+        ),
+        "{offline:#?}"
+    );
     let document: Value = serde_json::from_slice(manifest).expect("manifest");
     assert_eq!(document["schema"], "vectispire-scan-evidence");
     assert_eq!(document["signing_key_id"], key.key_id());

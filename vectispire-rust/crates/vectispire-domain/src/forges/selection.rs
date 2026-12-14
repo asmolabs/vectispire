@@ -291,7 +291,7 @@ fn branch_filter(
         return refused(format!(
             "\"{}\" is not a tracked branch: discoveries read {}.",
             untracked.chars().take(60).collect::<String>(),
-            tracked.names().join(", ")
+            tracked.listed()
         ));
     }
     Ok(names)
@@ -1851,7 +1851,7 @@ fn requested_branches(
             return refused(format!(
                 "\"{}\" is not a branch an import can name: {DEFAULT_WORD}, or one of the branches discoveries read — {}.",
                 name.chars().take(60).collect::<String>(),
-                tracked.names().join(", ")
+                tracked.listed()
             ));
         };
         if !names.iter().any(|n| n == name) {
@@ -2420,6 +2420,41 @@ mod tests {
                 &tracked,
             )
             .is_err()
+        );
+    }
+
+    /// An installation that tracks no branch (`VECTISPIRE_FORGES_DISCOVERY_TRACKED_BRANCHES` set and blank, as Java's
+    /// empty property): `default` is the one branch an import names, any other is refused and the sentence says none
+    /// is tracked, rather than listing nothing.
+    #[test]
+    fn with_no_tracked_branch_only_the_default_one_is_named() {
+        let none = TrackedBranches::parse(Some("")).expect("none");
+        let filter = SelectionFilter::parse(
+            &SelectionFilters {
+                branches: Some(vec!["main".into()]),
+                ..SelectionFilters::default()
+            },
+            &none,
+        )
+        .expect_err("main is not tracked");
+        assert!(
+            filter
+                .0
+                .ends_with("discoveries read none, the installation tracking no branch."),
+            "{}",
+            filter.0
+        );
+        assert_eq!(
+            requested_branches(Some(&["Default".into()]), &none).expect("default"),
+            ["default"]
+        );
+        let import = requested_branches(Some(&["main".into()]), &none).expect_err("refused");
+        assert!(
+            import
+                .0
+                .ends_with("— none, the installation tracking no branch."),
+            "{}",
+            import.0
         );
     }
 

@@ -236,7 +236,7 @@ L'intervalle de l'outbox, `VECTISPIRE_RELAY_INTERVAL`, est sous [Export SIEM](#e
 | `VECTISPIRE_REPORT_CONCURRENCY` | `2` | Combien d'[exécutions de rapport](../administration/report-plugins.fr.md#demander-un-rapport) cette instance du plan de contrôle mène à la fois — chacune un pull, une vérification de signature et un conteneur de jusqu'à cinq minutes. Les plugins de rapport s'exécutent sur le point d'accès conteneur du plan de contrôle, sous l'interrupteur du worker intégré : avec `VECTISPIRE_EMBEDDED_WORKER=false` il n'y en a pas, et une demande de rapport est refusée. Le miroir des plugins est `VECTISPIRE_PLUGIN_REGISTRY` ci-dessus. |
 | `VECTISPIRE_REPORT_INTERVAL` | `10s` | À quelle fréquence il cherche les exécutions de rapport en attente, et celles qu'un exécuteur a laissées. |
 | `VECTISPIRE_DISCOVERY_CONCURRENCY` | `2` | Combien de [découvertes de forge](../administration/forge-connections.fr.md#decouvrir-les-depots) cette instance du plan de contrôle mène à la fois — chacune un listage de jusqu'à trente minutes, qui dort sur les limites de débit de la forge. Les découvertes tournent sur chaque instance, quoi que dise `VECTISPIRE_EMBEDDED_WORKER`, et jamais sur un agent. |
-| `VECTISPIRE_FORGES_DISCOVERY_TRACKED_BRANCHES` | `main,master,develop` | Les branches sur lesquelles une [découverte de forge](../administration/forge-connections.fr.md#decouvrir-les-depots) interroge chaque dépôt, séparées par des virgules, dix au plus ; vide n'en demande aucune. Un nom que la forge refuserait, ou `default` (le mot de l'import pour la branche par défaut), arrête le démarrage en nommant la variable. Le `vectispire.forges.discovery.tracked-branches` de 1.x. |
+| `VECTISPIRE_FORGES_DISCOVERY_TRACKED_BRANCHES` | `main,master,develop` | Les branches sur lesquelles une [découverte de forge](../administration/forge-connections.fr.md#decouvrir-les-depots) interroge chaque dépôt, séparées par des virgules, dix au plus. Définie et vide, elle n'en demande **aucune** — pas la liste par défaut, que seule une variable absente donne : [aucune branche n'est suivie](../administration/forge-connections.fr.md#decouvrir-les-depots), comme en 1.x. Un nom que la forge refuserait, ou `default` (le mot de l'import pour la branche par défaut), arrête le démarrage en nommant la variable. Le `vectispire.forges.discovery.tracked-branches` de 1.x. |
 | `VECTISPIRE_DISCOVERY_INTERVAL` | `5s` | À quelle fréquence elle cherche les découvertes en attente, et celles qu'une instance a laissées en route. |
 
 ## Threat intelligence
@@ -266,6 +266,10 @@ si bien que la barrière, les scorecards et le classement EPSS lisent ceux du jo
 | Variable | Notes |
 |---|---|
 | `VECTISPIRE_AUDIT_MIRROR` | Un chemin où chaque entrée d'audit est ajoutée comme une ligne JSON, hors de la base de données qu'elle surveille. Désactivé signifie que le journal n'a qu'une copie, et l'écran de vérification le dit. |
+| `VECTISPIRE_AUDIT_TSA_URL` | Une autorité d'horodatage RFC 3161 à qui la tête de la chaîne d'audit est envoyée, pour que la suppression des entrées les plus récentes ou la réécriture du journal se voie hors ligne ([ancrage](../administration/audit-log.fr.md#anchoring)). Désactivé par défaut. |
+| `VECTISPIRE_AUDIT_TSA_CERT_FILE` | Le certificat de l'autorité, ou celui de son AC, en PEM — obligatoire avec l'URL : un jeton qui ne se vérifie pas contre lui n'est pas gardé. |
+| `VECTISPIRE_AUDIT_TSA_ALLOW_PRIVATE` | `true` permet à l'autorité d'être sur une adresse privée ; `false` par défaut, comme pour toute autre requête sortante. |
+| `VECTISPIRE_AUDIT_ANCHOR_INTERVAL` | La fréquence à laquelle la tête est horodatée quand elle a bougé : `1h` par défaut, `1m` au moins. |
 
 ## Export SIEM
 
