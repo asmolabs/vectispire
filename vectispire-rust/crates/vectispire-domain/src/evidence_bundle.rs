@@ -14,8 +14,9 @@ use sha2::{Digest, Sha256};
 use vectispire_kernel::instant::Instant;
 
 /// The manifest's generation: 1.1 added sections 09–12, 1.2 section 13, 1.3 section 14, 1.4 the withheld
-/// sections, 1.5 section 15. An archive opened in two years says which generation produced it.
-pub const MANIFEST_VERSION: &str = "1.5";
+/// sections, 1.5 section 15, 1.6 section 16 (the audit chain's anchors, Rust 2.1). An archive opened in two years
+/// says which generation produced it.
+pub const MANIFEST_VERSION: &str = "1.6";
 
 /// Who generated the bundle when no account is named — Java's fallback.
 pub const ANONYMOUS_GENERATOR: &str = "ciso@vectispire.internal";
@@ -157,6 +158,11 @@ pub struct AuditLine {
     pub user_agent: Option<String>,
     pub previous_hash: Option<String>,
     pub entry_hash: Option<String>,
+    /// The erasure that pseudonymised the entry (`t_audit_log.erased_by`), **written only when there is one**:
+    /// an offline verifier needs it to accept an erased entry, and a log with no erasure keeps the bytes Java
+    /// wrote. Rust's own addition (2.1), read as absent by a reader that does not know it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub erased_by: Option<String>,
 }
 
 /// `AuditLogQueryService.asJsonLines`: every entry, oldest first, each written and followed by `\n`.

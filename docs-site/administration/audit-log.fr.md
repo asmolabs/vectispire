@@ -39,6 +39,36 @@ journaux où vous pouvez ajouter sans pouvoir éditer.
 Désactivé signifie que le journal n'a qu'une copie — et l'écran de vérification le dit, plutôt
 que de laisser entendre une garantie qu'il ne peut pas donner.
 
+## Ancrer la chaîne auprès d'une autorité d'horodatage {#anchoring}
+
+```bash
+VECTISPIRE_AUDIT_TSA_URL=https://tsa.example.org/tsr
+VECTISPIRE_AUDIT_TSA_CERT_FILE=/etc/vectispire/tsa-ca.pem
+```
+
+Une chaîne montre une modification au milieu ; elle ne peut pas montrer **ses entrées les plus récentes
+supprimées**, ni le journal réécrit en entier par qui tient la base — ce qui reste est toujours une chaîne
+valide. Avec une autorité d'horodatage (RFC 3161) configurée, le plan de contrôle lui envoie la tête de la
+chaîne toutes les heures (`VECTISPIRE_AUDIT_ANCHOR_INTERVAL`), seulement quand la tête a bougé, et garde
+le jeton qu'elle répond : la signature d'un tiers, datée par lui, sur la tête et le nombre d'entrées
+chaînées jusqu'à elle.
+
+Un jeton n'est gardé qu'une fois vérifié contre le certificat épinglé dans `VECTISPIRE_AUDIT_TSA_CERT_FILE`
+et porteur du nonce envoyé ; la requête sort par la même porte que toutes les autres, refusée vers une
+adresse privée sauf `VECTISPIRE_AUDIT_TSA_ALLOW_PRIVATE=true`. Aucun ancrage n'écrit d'entrée d'audit :
+elle déplacerait la tête qu'il vient d'horodater.
+
+Les ancrages sont servis aux lecteurs du journal par `GET /api/v1/audit-log/anchors`, et le paquet de
+preuves les porte en `16_audit_chain_anchors.json`. Un auditeur y confronte le journal exporté hors ligne,
+avec, de l'installation, rien d'autre que le certificat de l'autorité
+([Guide de l'auditeur](../guide/auditors.fr.md)).
+
+**Pourquoi une autorité d'horodatage, et pas le SIEM.** Le [SIEM](../integrations/siem.fr.md) reçoit déjà
+chaque événement de sécurité, et reste l'alarme quand la chaîne se rompt. Mais ce qu'il contient ne peut
+pas être montré à un auditeur comme une preuve : son contenu appartient à l'exploitant du SIEM, illisible
+par un vérificateur, et sa date est celle du collecteur. Un jeton d'horodatage est une petite signature
+autonome que chacun peut vérifier hors ligne.
+
 ## Filtrer
 
 Trois filtres restreignent la liste, et seulement la liste :

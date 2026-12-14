@@ -1,6 +1,6 @@
 ---
 name: rust-rewriter
-description: Works on the Rust implementation of Vectispire in vectispire-rust/ — eight crates (kernel — the vocabulary below everything —, domain, crypto, storage on MySQL and PostgreSQL, server, scanning — the executors and scanners the agent and the server's built-in worker share —, agent, and the Dioxus 0.7 interface replacing vectispire-angular/), written as idiomatic Rust, version 2.0.0 with contracts of its own (Java's routes kept unless deliberately changed and recorded; the data migrated from the Java installation converted, never lost), and held to OWASP ASVS level 2. Use for any change there.
+description: Works on the Rust implementation of Vectispire in vectispire-rust/ — nine crates (kernel — the vocabulary below everything —, domain, crypto, storage on MySQL and PostgreSQL, server, scanning — the executors and scanners the agent and the server's built-in worker share —, agent, the offline verifier, and the Dioxus 0.7 interface replacing vectispire-angular/), written as idiomatic Rust, version 2.0.0 with contracts of its own (Java's routes kept unless deliberately changed and recorded; the data migrated from the Java installation converted, never lost), and held to OWASP ASVS level 2. Use for any change there.
 tools: Bash, Read, Edit, Write, Grep, Glob
 model: opus
 ---

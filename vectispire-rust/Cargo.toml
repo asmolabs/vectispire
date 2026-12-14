@@ -9,6 +9,7 @@ members = [
     "crates/vectispire-scanning",
     "crates/vectispire-agent",
     "crates/vectispire-ui",
+    "crates/vectispire-verify",
 ]
 
 [workspace.package]
@@ -42,6 +43,7 @@ vectispire-scanning = { path = "crates/vectispire-scanning" }
 vectispire-agent = { path = "crates/vectispire-agent" }
 vectispire-ui = { path = "crates/vectispire-ui" }
 vectispire-server = { path = "crates/vectispire-server" }
+vectispire-verify = { path = "crates/vectispire-verify" }
 
 # `zeroize`: the GHASH key is wiped once derived, and since 0.11 the feature carries down to `aes` (the round keys,
 # wiped when the cipher drops), which 0.10's did not — `aes` was asked for beside it until then.

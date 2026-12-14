@@ -254,6 +254,10 @@ issues' scores are refreshed from it, so the gate, the scorecards and the EPSS r
 | Variable | Notes |
 |---|---|
 | `VECTISPIRE_AUDIT_MIRROR` | A path where each audit entry is appended as one JSON line, outside the database it watches. Off means the log has one copy, and the verification screen says so. |
+| `VECTISPIRE_AUDIT_TSA_URL` | An RFC 3161 time-stamping authority the audit chain's head is sent to, so that deleting the newest entries or rewriting the log is seen offline ([anchoring](../administration/audit-log.md#anchoring)). Off by default. |
+| `VECTISPIRE_AUDIT_TSA_CERT_FILE` | The authority's certificate, or its CA's, in PEM — required with the URL: a token that does not verify against it is not kept. |
+| `VECTISPIRE_AUDIT_TSA_ALLOW_PRIVATE` | `true` lets the authority sit on a private address; `false` by default, as for every other outbound request. |
+| `VECTISPIRE_AUDIT_ANCHOR_INTERVAL` | How often the head is stamped when it has moved: `1h` by default, `1m` at least. |
 
 ## SIEM export
 

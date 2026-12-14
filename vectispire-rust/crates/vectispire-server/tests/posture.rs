@@ -780,7 +780,7 @@ async fn the_evidence_bundle_is_verifiable_and_narrowed() {
     );
     let manifest_bytes = read_entry(&zip, "manifest.json").expect("a manifest");
     let manifest: Value = serde_json::from_slice(&manifest_bytes).expect("json");
-    assert_eq!(manifest["version"], "1.5");
+    assert_eq!(manifest["version"], "1.6");
     assert_eq!(manifest["generatedBy"], "lead (API key archiver)");
     assert_eq!(manifest["auditChainStatus"], "VERIFIED_INTACT");
     let files = manifest["files"].as_array().expect("files");
@@ -811,6 +811,7 @@ async fn the_evidence_bundle_is_verifiable_and_narrowed() {
         "12_control_coverage.json",
         "13_statement_of_applicability.json",
         "14_compliance_progression.json",
+        "16_audit_chain_anchors.json",
     ] {
         assert!(
             paths.contains(&expected),
@@ -853,6 +854,25 @@ async fn the_evidence_bundle_is_verifiable_and_narrowed() {
     let signature = String::from_utf8(read_entry(&zip, "manifest.json.sig").expect("signature"))
         .expect("utf-8");
     assert!(key.verify(&manifest_bytes, &signature));
+    // The whole archive verified offline, as an auditor does: every file against the signed manifest, the
+    // detached signatures beside the VEX documents, the audit trail's chain end to end.
+    let offline = vectispire_verify::verify(
+        "bundle.zip",
+        &zip,
+        &vectispire_verify::Inputs {
+            public_key: Some(public.clone()),
+            ..vectispire_verify::Inputs::default()
+        },
+    );
+    assert_eq!(
+        (offline.kind, offline.verdict),
+        (
+            vectispire_verify::Kind::EvidenceBundle,
+            vectispire_verify::Verdict::Valid
+        ),
+        "{offline:#?}"
+    );
+    assert!(offline.audit_log.is_some_and(|log| log.entries > 0));
     let mut tampered = manifest_bytes.clone();
     tampered.push(b' ');
     assert!(!key.verify(&tampered, &signature));
@@ -899,6 +919,7 @@ async fn the_evidence_bundle_is_verifiable_and_narrowed() {
         vec![
             "02_immutable_audit_log.jsonl",
             "14_compliance_progression.json",
+            "16_audit_chain_anchors.json",
         ]
     );
     let register: Value = serde_json::from_slice(

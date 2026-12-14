@@ -338,6 +338,7 @@ async fn the_audit_reader_reaches_the_trail_and_its_own_account_only() {
         (Method::GET, "/api/v1/audit-log"),
         (Method::GET, "/api/v1/audit-log/operation-types"),
         (Method::GET, "/api/v1/audit-log/verify"),
+        (Method::GET, "/api/v1/audit-log/anchors"),
         (Method::GET, "/api/v1/auth/me"),
         (Method::DELETE, "/api/v1/auth/session"),
         (Method::POST, "/api/v1/auth/change-password"),

@@ -125,6 +125,9 @@ pub struct Egress {
     /// The antivirus every upload is scanned by before it is read or stored (`VECTISPIRE_CLAMAV_ADDRESS`,
     /// [`crate::antivirus`]); off by default — the state a test starts from.
     pub antivirus: crate::antivirus::Antivirus,
+    /// The time-stamping authority the audit chain's head is anchored with (`VECTISPIRE_AUDIT_TSA_*`,
+    /// [`crate::audit_anchoring`]); `None`: the chain is not anchored.
+    pub audit_anchoring: Option<Arc<crate::audit_anchoring::AnchorSettings>>,
 }
 
 /// What runs beside the requests.
@@ -293,6 +296,7 @@ pub struct Builder {
     sign_in_bucket: crate::sign_in_bucket::SignInBucket,
     pipeline: Option<crate::pipeline::PipelineSettings>,
     threat_feeds: crate::threat_feeds::FeedSources,
+    audit_anchoring: Option<crate::audit_anchoring::AnchorSettings>,
     rule_catalogue: crate::rule_catalogue::CatalogueSource,
     owasp_reports: crate::owasp::AfterScans,
     reports: crate::reports::Reports,
@@ -337,6 +341,7 @@ impl AppState {
             sign_in_bucket: crate::sign_in_bucket::SignInBucket::default(),
             pipeline: None,
             threat_feeds: crate::threat_feeds::FeedSources::default(),
+            audit_anchoring: None,
             rule_catalogue: crate::rule_catalogue::CatalogueSource::default(),
             owasp_reports: crate::owasp::AfterScans::default(),
             reports: crate::reports::Reports::default(),
@@ -464,6 +469,15 @@ impl Builder {
     /// The request pipeline's bounds.
     pub fn pipeline(mut self, settings: crate::pipeline::PipelineSettings) -> Self {
         self.pipeline = Some(settings);
+        self
+    }
+
+    /// The time-stamping authority the audit chain is anchored with — the deployment's, or a test's.
+    pub fn audit_anchoring(
+        mut self,
+        settings: Option<crate::audit_anchoring::AnchorSettings>,
+    ) -> Self {
+        self.audit_anchoring = settings;
         self
     }
 
@@ -623,6 +637,7 @@ impl Builder {
                 )),
                 mail: self.mail.map(Arc::new),
                 antivirus: self.antivirus,
+                audit_anchoring: self.audit_anchoring.map(Arc::new),
             }),
             work: Arc::new(Work {
                 queue: vectispire_domain::queue::Policy::default(),

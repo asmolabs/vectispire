@@ -26,6 +26,7 @@ pub mod api_key;
 pub mod api_key_admin;
 pub mod attack_paths;
 pub mod audit;
+pub mod audit_anchor;
 pub mod audit_mirror;
 pub mod backlog;
 pub mod backlog_query;

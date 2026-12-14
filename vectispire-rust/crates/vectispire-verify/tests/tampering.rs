@@ -1,0 +1,588 @@
+//! Every document the verifier reads, valid, then altered the ways an auditor must see: one byte of a package,
+//! of an export, of a chain row; a row moved, a row deleted, the newest rows deleted after an anchor, an anchor
+//! forged or edited. Each alteration has to change the verdict — a verifier that says "valid" to a tampered
+//! file is worse than none.
+
+#![allow(clippy::expect_used, clippy::unwrap_used, clippy::too_many_lines)]
+
+use base64::Engine as _;
+use sha2::{Digest, Sha256};
+use vectispire_crypto::cosign::SigningKey;
+use vectispire_crypto::timestamp::authority::Authority;
+use vectispire_domain::audit::{Entry, VerifiableEntry, rebuild_chain};
+use vectispire_domain::audit_anchor::{self, Anchor, AnchorsDocument};
+use vectispire_domain::checklists::document_zip::{Entry as ZipEntry, write};
+use vectispire_domain::evidence_bundle::{self, AuditLine, Bundle};
+use vectispire_kernel::instant::Instant;
+use vectispire_verify::{AnchorStatus, Inputs, Kind, Verdict, verify};
+
+const GEN_TIME: &str = "20261214100000Z";
+
+struct Fixture {
+    key: SigningKey,
+    tsa: Authority,
+}
+
+impl Fixture {
+    fn new() -> Self {
+        Self {
+            key: SigningKey::generate().expect("key"),
+            tsa: Authority::new("Fixture").expect("tsa"),
+        }
+    }
+
+    fn inputs(&self) -> Inputs {
+        Inputs {
+            public_key: Some(self.key.public().to_pem()),
+            tsa_certificates: vec![self.tsa.ca_certificate().to_vec()],
+            ..Inputs::default()
+        }
+    }
+}
+
+fn sha256(bytes: &[u8]) -> String {
+    hex::encode(Sha256::digest(bytes))
+}
+
+// ------------------------------------------------------------------------------------------ the scan's evidence
+
+fn scan_evidence(key: &SigningKey, raw: &[u8]) -> (Vec<u8>, Vec<u8>) {
+    let manifest = serde_json::to_vec_pretty(&serde_json::json!({
+        "schema": "vectispire-scan-evidence",
+        "schema_version": "1.0",
+        "signing_key_id": key.key_id(),
+        "files": [{ "path": "raw/trivy.json", "sha256": sha256(raw), "bytes": raw.len(), "source": "trivy" }],
+    }))
+    .expect("json");
+    let signature = key.sign(&manifest);
+    let entries = vec![
+        ZipEntry::of("evidence.json", manifest.clone()),
+        ZipEntry::of("evidence.json.sig", signature.into_bytes()),
+        ZipEntry::of("raw/trivy.json", raw.to_vec()),
+        ZipEntry::of("VERIFY.txt", b"cosign verify-blob ...".to_vec()),
+    ];
+    (write(&entries), manifest)
+}
+
+#[test]
+fn a_scan_evidence_package_verifies() {
+    let fixture = Fixture::new();
+    let (zip, _) = scan_evidence(&fixture.key, br#"{"Results":[]}"#);
+    let report = verify("evidence.zip", &zip, &fixture.inputs());
+    assert_eq!(report.kind, Kind::ScanEvidence);
+    assert_eq!(report.verdict, Verdict::Valid, "{report:#?}");
+}
+
+#[test]
+fn one_byte_of_a_packaged_output_changed_is_seen() {
+    let fixture = Fixture::new();
+    let (_, manifest) = scan_evidence(&fixture.key, br#"{"Results":[]}"#);
+    // The archive rebuilt around the altered file, its CRC right: what someone who meant it would do.
+    let zip = write(&[
+        ZipEntry::of("evidence.json", manifest.clone()),
+        ZipEntry::of(
+            "evidence.json.sig",
+            fixture.key.sign(&manifest).into_bytes(),
+        ),
+        ZipEntry::of("raw/trivy.json", br#"{"Results":{}}"#.to_vec()),
+    ]);
+    let report = verify("evidence.zip", &zip, &fixture.inputs());
+    assert_eq!(report.verdict, Verdict::Invalid);
+    assert!(
+        report
+            .checks
+            .iter()
+            .any(|c| !c.ok && c.name == "raw/trivy.json"),
+        "{report:#?}"
+    );
+}
+
+#[test]
+fn one_byte_of_the_archive_flipped_is_seen() {
+    let fixture = Fixture::new();
+    let (zip, _) = scan_evidence(&fixture.key, br#"{"Results":[]}"#);
+    // The first byte of the raw output's data, just past its local header's name (deflated or not).
+    let name = b"raw/trivy.json";
+    let raw_at = zip
+        .windows(name.len())
+        .position(|w| w == name)
+        .expect("its header")
+        + name.len();
+    let mut flipped = zip.clone();
+    flipped[raw_at + 1] ^= 0x20;
+    let report = verify("evidence.zip", &flipped, &fixture.inputs());
+    assert_eq!(report.verdict, Verdict::Invalid, "{report:#?}");
+    assert!(report.checks[0].detail.contains("altered or is damaged"));
+}
+
+#[test]
+fn a_manifest_edited_no_longer_verifies() {
+    let fixture = Fixture::new();
+    let raw = br#"{"Results":[]}"#;
+    let (_, manifest) = scan_evidence(&fixture.key, raw);
+    let signature = fixture.key.sign(&manifest);
+    let mut edited = manifest.clone();
+    let at = edited.iter().position(|b| *b == b'1').expect("a version");
+    edited[at] = b'2';
+    let zip = write(&[
+        ZipEntry::of("evidence.json", edited),
+        ZipEntry::of("evidence.json.sig", signature.into_bytes()),
+        ZipEntry::of("raw/trivy.json", raw.to_vec()),
+    ]);
+    let report = verify("evidence.zip", &zip, &fixture.inputs());
+    assert_eq!(report.verdict, Verdict::Invalid);
+    assert!(
+        report
+            .checks
+            .iter()
+            .any(|c| !c.ok && c.name == "signature of evidence.json")
+    );
+}
+
+#[test]
+fn a_file_added_or_doubled_is_seen() {
+    let fixture = Fixture::new();
+    let raw = br#"{"Results":[]}"#;
+    let (_, manifest) = scan_evidence(&fixture.key, raw);
+    let signed = |extra: ZipEntry| {
+        write(&[
+            ZipEntry::of("evidence.json", manifest.clone()),
+            ZipEntry::of(
+                "evidence.json.sig",
+                fixture.key.sign(&manifest).into_bytes(),
+            ),
+            ZipEntry::of("raw/trivy.json", raw.to_vec()),
+            extra,
+        ])
+    };
+    let added = verify(
+        "e.zip",
+        &signed(ZipEntry::of("raw/extra.json", b"{}".to_vec())),
+        &fixture.inputs(),
+    );
+    assert_eq!(added.verdict, Verdict::Invalid);
+    assert!(
+        added
+            .checks
+            .iter()
+            .any(|c| !c.ok && c.name == "raw/extra.json")
+    );
+    let doubled = verify(
+        "e.zip",
+        &signed(ZipEntry::of("raw/trivy.json", b"{}".to_vec())),
+        &fixture.inputs(),
+    );
+    assert_eq!(doubled.verdict, Verdict::Invalid);
+    assert!(
+        doubled.checks[0].detail.contains("two entries"),
+        "{doubled:#?}"
+    );
+}
+
+#[test]
+fn another_key_is_named_and_refused() {
+    let fixture = Fixture::new();
+    let (zip, _) = scan_evidence(&fixture.key, b"{}");
+    let other = SigningKey::generate().expect("key");
+    let report = verify(
+        "e.zip",
+        &zip,
+        &Inputs {
+            public_key: Some(other.public().to_pem()),
+            ..Inputs::default()
+        },
+    );
+    assert_eq!(report.verdict, Verdict::Invalid);
+    assert!(
+        report
+            .checks
+            .iter()
+            .any(|c| c.detail.contains(&fixture.key.key_id())),
+        "{report:#?}"
+    );
+}
+
+// ---------------------------------------------------------------------------------------- the project export
+
+#[test]
+fn a_project_export_verifies_and_one_changed_byte_does_not() {
+    let fixture = Fixture::new();
+    let export =
+        br#"{"schema":"vectispire-project-export","schema_version":"1.1","issues":[]}"#.to_vec();
+    let signature = fixture.key.sign(&export);
+    let zip = |json: Vec<u8>| {
+        write(&[
+            ZipEntry::of("export.json", json),
+            ZipEntry::of("export.json.sig", signature.clone().into_bytes()),
+        ])
+    };
+    let valid = verify("p.zip", &zip(export.clone()), &fixture.inputs());
+    assert_eq!(
+        (valid.kind, valid.verdict),
+        (Kind::ProjectExport, Verdict::Valid),
+        "{valid:#?}"
+    );
+    for at in 0..export.len() {
+        let mut altered = export.clone();
+        altered[at] ^= 0x01;
+        assert_ne!(
+            verify("p.zip", &zip(altered), &fixture.inputs()).verdict,
+            Verdict::Valid,
+            "byte {at} altered and accepted"
+        );
+    }
+}
+
+// ------------------------------------------------------------------------------------------- the audit chain
+
+fn chain(count: u128) -> Vec<VerifiableEntry> {
+    let rows: Vec<VerifiableEntry> = (1..=count)
+        .map(|n| VerifiableEntry {
+            id: uuid::Uuid::from_u128(n).to_string(),
+            entry_hash: None,
+            entry: Entry {
+                previous_hash: None,
+                timestamp: Instant::from_unix_millis(1_765_000_000_000 + (n as i64) * 1000),
+                operation_type: "LOGIN_SUCCESS".into(),
+                resource_id: Some(format!("account-{n}")),
+                user_id: Some("alice@example.test".into()),
+                ip_address: Some("192.0.2.1".into()),
+                user_agent: None,
+                description: Some(format!("Signed in, {n}")),
+            },
+            erased_by: None,
+        })
+        .collect();
+    rebuild_chain(&rows)
+}
+
+fn exported(entries: &[VerifiableEntry]) -> Vec<u8> {
+    let lines: Vec<AuditLine> = entries
+        .iter()
+        .map(|e| AuditLine {
+            id: uuid::Uuid::parse_str(&e.id).expect("uuid"),
+            description: e.entry.description.clone().unwrap_or_default(),
+            operation_type: e.entry.operation_type.clone(),
+            resource_id: e.entry.resource_id.clone().unwrap_or_default(),
+            timestamp: e.entry.timestamp.expect("dated"),
+            user_id: e.entry.user_id.clone(),
+            ip_address: e.entry.ip_address.clone(),
+            user_agent: e.entry.user_agent.clone(),
+            previous_hash: e.entry.previous_hash.clone(),
+            entry_hash: e.entry_hash.clone(),
+            erased_by: e.erased_by.clone(),
+        })
+        .collect();
+    evidence_bundle::audit_lines(&lines).expect("lines")
+}
+
+fn anchor(tsa: &Authority, entries: &[VerifiableEntry], id: i64) -> Anchor {
+    let heads = audit_anchor::heads(entries);
+    let chained_entries = audit_anchor::chained(entries);
+    let statement = audit_anchor::statement(&heads, chained_entries);
+    let token = tsa.stamp(&audit_anchor::imprint(&statement), None, GEN_TIME);
+    Anchor {
+        id,
+        anchored_at: Instant::from_unix_millis(1_765_700_000_000).expect("instant"),
+        chained_entries,
+        heads,
+        imprint: hex::encode(audit_anchor::imprint(&statement)),
+        statement,
+        tsa_url: "http://tsa.test/".into(),
+        gen_time: "2026-12-14T10:00:00Z".into(),
+        token: base64::engine::general_purpose::STANDARD.encode(token),
+    }
+}
+
+fn anchors(list: Vec<Anchor>) -> Vec<u8> {
+    serde_json::to_vec(&AnchorsDocument::of(list)).expect("json")
+}
+
+fn with_anchors(fixture: &Fixture, document: Vec<u8>) -> Inputs {
+    Inputs {
+        anchors: Some(document),
+        ..fixture.inputs()
+    }
+}
+
+#[test]
+fn an_anchored_log_verifies_end_to_end() {
+    let fixture = Fixture::new();
+    let log = chain(6);
+    let document = anchors(vec![
+        anchor(&fixture.tsa, &log[..3], 1),
+        anchor(&fixture.tsa, &log, 2),
+    ]);
+    let report = verify(
+        "audit.jsonl",
+        &exported(&log),
+        &with_anchors(&fixture, document),
+    );
+    assert_eq!(
+        (report.kind, report.verdict),
+        (Kind::AuditLog, Verdict::Valid),
+        "{report:#?}"
+    );
+    assert!(
+        report
+            .anchors
+            .iter()
+            .all(|a| a.status == AnchorStatus::Verified)
+    );
+    assert_eq!(report.audit_log.as_ref().map(|l| l.verified), Some(6));
+}
+
+#[test]
+fn one_byte_of_a_chain_row_changed_is_the_first_broken_link() {
+    let fixture = Fixture::new();
+    let log = chain(5);
+    let text = exported(&log);
+    let at = text
+        .windows(b"Signed in, 3".len())
+        .position(|w| w == b"Signed in, 3")
+        .expect("row 3");
+    let mut altered = text.clone();
+    altered[at] = b's';
+    let report = verify("audit.jsonl", &altered, &fixture.inputs());
+    assert_eq!(report.verdict, Verdict::Invalid);
+    let link = report.first_broken_link.expect("a broken link");
+    assert_eq!((link.position, link.entry), (3, log[2].id.clone()));
+}
+
+#[test]
+fn a_row_moved_is_seen() {
+    let fixture = Fixture::new();
+    let mut log = chain(5);
+    log.swap(1, 3);
+    let report = verify("audit.jsonl", &exported(&log), &fixture.inputs());
+    assert_eq!(report.verdict, Verdict::Invalid);
+    assert_eq!(report.first_broken_link.map(|l| l.position), Some(2));
+}
+
+#[test]
+fn a_row_deleted_is_seen() {
+    let fixture = Fixture::new();
+    let mut log = chain(5);
+    log.remove(2);
+    let report = verify("audit.jsonl", &exported(&log), &fixture.inputs());
+    assert_eq!(report.verdict, Verdict::Invalid);
+    let link = report.first_broken_link.expect("broken");
+    assert!(link.reason.contains("vanished"), "{link:?}");
+}
+
+#[test]
+fn the_newest_rows_deleted_after_an_anchor_are_seen() {
+    let fixture = Fixture::new();
+    let log = chain(5);
+    let document = anchors(vec![anchor(&fixture.tsa, &log, 1)]);
+    // Without its anchor, a log cut short is a valid log: the reason anchors exist.
+    assert_eq!(
+        verify("a.jsonl", &exported(&log[..4]), &fixture.inputs()).verdict,
+        Verdict::Valid
+    );
+    let report = verify(
+        "a.jsonl",
+        &exported(&log[..4]),
+        &with_anchors(&fixture, document),
+    );
+    assert_eq!(report.verdict, Verdict::Invalid);
+    assert_eq!(report.anchors[0].status, AnchorStatus::Failed);
+}
+
+#[test]
+fn a_chain_rewritten_whole_is_seen_by_its_anchor() {
+    let fixture = Fixture::new();
+    let log = chain(4);
+    let document = anchors(vec![anchor(&fixture.tsa, &log, 1)]);
+    let mut rewritten = log.clone();
+    rewritten[1].entry.description = Some("nothing happened".into());
+    let rewritten = rebuild_chain(&rewritten);
+    let report = verify(
+        "a.jsonl",
+        &exported(&rewritten),
+        &with_anchors(&fixture, document),
+    );
+    assert_eq!(report.verdict, Verdict::Invalid, "{report:#?}");
+    assert!(report.first_broken_link.is_none(), "the chain itself holds");
+}
+
+#[test]
+fn a_forged_anchor_is_seen() {
+    let fixture = Fixture::new();
+    let log = chain(4);
+    // Stamped by an authority the auditor did not pin.
+    let forger = Authority::new("Fixture").expect("forger");
+    let report = verify(
+        "a.jsonl",
+        &exported(&log),
+        &with_anchors(&fixture, anchors(vec![anchor(&forger, &log, 1)])),
+    );
+    assert_eq!(report.verdict, Verdict::Invalid);
+    assert!(
+        report.anchors[0].detail.contains("not a pinned one"),
+        "{report:#?}"
+    );
+    // A token borrowed from another statement.
+    let mut borrowed = anchor(&fixture.tsa, &log, 1);
+    borrowed.token = anchor(&fixture.tsa, &log[..2], 2).token;
+    let report = verify(
+        "a.jsonl",
+        &exported(&log),
+        &with_anchors(&fixture, anchors(vec![borrowed])),
+    );
+    assert_eq!(report.verdict, Verdict::Invalid);
+    // Its stated time edited.
+    let mut redated = anchor(&fixture.tsa, &log, 1);
+    redated.gen_time = "2026-01-01T00:00:00Z".into();
+    let report = verify(
+        "a.jsonl",
+        &exported(&log),
+        &with_anchors(&fixture, anchors(vec![redated])),
+    );
+    assert_eq!(report.verdict, Verdict::Invalid);
+    // One byte of its token.
+    let mut flipped = anchor(&fixture.tsa, &log, 1);
+    let mut token = base64::engine::general_purpose::STANDARD
+        .decode(&flipped.token)
+        .expect("b64");
+    let last = token.len() - 3;
+    token[last] ^= 0x01;
+    flipped.token = base64::engine::general_purpose::STANDARD.encode(token);
+    let report = verify(
+        "a.jsonl",
+        &exported(&log),
+        &with_anchors(&fixture, anchors(vec![flipped])),
+    );
+    assert_eq!(report.verdict, Verdict::Invalid);
+}
+
+#[test]
+fn an_anchor_without_a_pinned_tsa_is_held_but_not_vouched_for() {
+    let fixture = Fixture::new();
+    let log = chain(3);
+    let inputs = Inputs {
+        tsa_certificates: Vec::new(),
+        ..with_anchors(&fixture, anchors(vec![anchor(&fixture.tsa, &log, 1)]))
+    };
+    let report = verify("a.jsonl", &exported(&log), &inputs);
+    assert_eq!(report.verdict, Verdict::Valid);
+    assert_eq!(report.anchors[0].status, AnchorStatus::Unchecked);
+}
+
+// ------------------------------------------------------------------------------------- the evidence bundle
+
+fn bundle(fixture: &Fixture, log: &[VerifiableEntry], anchored: &[Anchor]) -> Vec<u8> {
+    let mut bundle = Bundle::default();
+    bundle.add(evidence_bundle::AUDIT_LOG, "the audit trail", exported(log));
+    bundle.add(
+        audit_anchor::SECTION,
+        "the anchors",
+        anchors(anchored.to_vec()),
+    );
+    let vex = b"{\"@context\":\"https://openvex.dev/ns\"}".to_vec();
+    bundle.add("05_openvex_advisory.json", "VEX", vex.clone());
+    bundle.add(
+        "05_openvex_advisory.json.sig",
+        "its signature",
+        fixture.key.sign(&vex).into_bytes(),
+    );
+    let manifest = bundle.manifest(
+        Instant::from_unix_millis(1_765_700_000_000).expect("instant"),
+        None,
+        true,
+        Some(log.len() as u64),
+    );
+    let manifest = vectispire_kernel::jackson_json::to_jackson_pretty_vec(&manifest).expect("json");
+    let signature = fixture.key.sign(&manifest);
+    bundle.zip(&manifest, &signature)
+}
+
+#[test]
+fn an_evidence_bundle_verifies_its_files_its_chain_and_its_anchors() {
+    let fixture = Fixture::new();
+    let log = chain(4);
+    let zip = bundle(&fixture, &log, &[anchor(&fixture.tsa, &log, 1)]);
+    let report = verify("bundle.zip", &zip, &fixture.inputs());
+    assert_eq!(
+        (report.kind, report.verdict),
+        (Kind::EvidenceBundle, Verdict::Valid),
+        "{report:#?}"
+    );
+    assert!(
+        report
+            .checks
+            .iter()
+            .any(|c| c.ok && c.name == "signature of 05_openvex_advisory.json")
+    );
+    assert_eq!(report.anchors[0].status, AnchorStatus::Verified);
+}
+
+#[test]
+fn a_bundle_signed_over_a_broken_chain_still_fails() {
+    // The installation's own signature does not make a broken chain whole: the verifier rechecks it.
+    let fixture = Fixture::new();
+    let mut log = chain(4);
+    log[2].entry.user_id = Some("mallory@example.test".into());
+    let report = verify(
+        "bundle.zip",
+        &bundle(&fixture, &log, &[]),
+        &fixture.inputs(),
+    );
+    assert_eq!(report.verdict, Verdict::Invalid);
+    assert_eq!(report.first_broken_link.map(|l| l.position), Some(3));
+}
+
+// --------------------------------------------------------------------------------------- the command line
+
+#[test]
+fn the_exit_codes_tell_valid_invalid_unreadable_and_usage_apart() {
+    let fixture = Fixture::new();
+    let dir = std::env::temp_dir().join(format!("vectispire-verify-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("dir");
+    let path = |name: &str| dir.join(name).to_string_lossy().into_owned();
+    let (zip, _) = scan_evidence(&fixture.key, b"{}");
+    std::fs::write(path("valid.zip"), &zip).expect("write");
+    let mut altered = zip.clone();
+    let at = altered.len() / 3;
+    altered[at] ^= 0xFF;
+    std::fs::write(path("altered.zip"), &altered).expect("write");
+    std::fs::write(path("key.pem"), fixture.key.public().to_pem()).expect("write");
+    std::fs::write(path("notes.txt"), b"nothing signed here").expect("write");
+    let run = |args: &[&str]| {
+        let args: Vec<String> = args.iter().map(|a| (*a).to_owned()).collect();
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let code = vectispire_verify::cli::run(&args, &mut out, &mut err);
+        (code, String::from_utf8_lossy(&out).into_owned())
+    };
+    let key = path("key.pem");
+    assert_eq!(run(&[&path("valid.zip"), "--key", &key]).0, 0);
+    assert_eq!(run(&[&path("altered.zip"), "--key", &key]).0, 1);
+    assert_eq!(run(&[&path("notes.txt"), "--key", &key]).0, 2);
+    assert_eq!(run(&[&path("missing.zip"), "--key", &key]).0, 2);
+    assert_eq!(
+        run(&[&path("valid.zip")]).0,
+        2,
+        "a signed document without the key"
+    );
+    assert_eq!(
+        run(&[
+            &path("valid.zip"),
+            "--key",
+            &key,
+            "--kind",
+            "project-export"
+        ])
+        .0,
+        2
+    );
+    assert_eq!(run(&["--frobnicate"]).0, 64);
+    assert_eq!(run(&[]).0, 64);
+    let (code, json) = run(&[&path("valid.zip"), "--key", &key, "--json"]);
+    assert_eq!(code, 0);
+    let parsed: serde_json::Value = serde_json::from_str(&json).expect("json");
+    assert_eq!(parsed["verdict"], "valid");
+    assert_eq!(parsed["kind"], "scan-evidence");
+    let (_, human) = run(&[&path("altered.zip"), "--key", &key]);
+    assert!(human.ends_with("INVALID\n"), "{human}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
