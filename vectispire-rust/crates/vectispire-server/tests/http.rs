@@ -4687,13 +4687,12 @@ async fn saturated_the_instance_sheds_at_once_and_a_waiting_agent_does_not_count
     );
     assert_ne!(app.status_of(during).await, "pending");
     let second = poll(&keys[1], 6);
-    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    // Waited for rather than slept on: a fixed 200 ms lost the race on a loaded runner (PostgreSQL 17, 14/12/2026).
+    until("the arrival was admitted and waits", || {
+        pipeline.shedding().waiting == 1
+    })
+    .await;
     assert_eq!(pipeline.in_flight(), 2, "still saturated");
-    assert_eq!(
-        pipeline.shedding().waiting,
-        1,
-        "the arrival was admitted and waits"
-    );
 
     // Freed — the clients gone —, the permits come back and the instance serves again.
     for (sender, answer) in stalled {

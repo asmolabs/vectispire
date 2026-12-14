@@ -56,7 +56,11 @@ fn the_log_says_its_chain_then_each_entry() {
         "{}",
         screen.main()
     );
-    assert_eq!(screen.buttons(), ["Filter", "Previous", "Next"]);
+    // The period's audit dossier is offered beside the log to whoever may read it.
+    assert_eq!(
+        screen.buttons(),
+        ["Download the dossier", "Filter", "Previous", "Next"]
+    );
 }
 
 #[test]
