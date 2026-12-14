@@ -18,10 +18,10 @@ The binary is attached to each release as `vectispire-verify-<version>-linux-<ar
 Check it before running it — the identity is the release workflow at that tag:
 
 ```bash
-cosign verify-blob --bundle vectispire-verify-2.1.0-linux-amd64.cosign.bundle \
-  --certificate-identity https://github.com/asmolabs/vectispire/.github/workflows/release-rust.yml@refs/tags/v2.1.0 \
+cosign verify-blob --bundle vectispire-verify-2.0.0-linux-amd64.cosign.bundle \
+  --certificate-identity https://github.com/asmolabs/vectispire/.github/workflows/release-rust.yml@refs/tags/v2.0.0 \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-  vectispire-verify-2.1.0-linux-amd64
+  vectispire-verify-2.0.0-linux-amd64
 ```
 
 It links no database driver, no HTTP client and no network runtime: it reads the files you name and nothing

@@ -18,10 +18,10 @@ Le binaire est joint à chaque version, `vectispire-verify-<version>-linux-<arch
 Vérifiez-le avant de l'exécuter — l'identité est le workflow de publication à ce tag :
 
 ```bash
-cosign verify-blob --bundle vectispire-verify-2.1.0-linux-amd64.cosign.bundle \
-  --certificate-identity https://github.com/asmolabs/vectispire/.github/workflows/release-rust.yml@refs/tags/v2.1.0 \
+cosign verify-blob --bundle vectispire-verify-2.0.0-linux-amd64.cosign.bundle \
+  --certificate-identity https://github.com/asmolabs/vectispire/.github/workflows/release-rust.yml@refs/tags/v2.0.0 \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-  vectispire-verify-2.1.0-linux-amd64
+  vectispire-verify-2.0.0-linux-amd64
 ```
 
 Il ne lie aucun pilote de base de données, aucun client HTTP, aucun runtime réseau : il lit les fichiers
