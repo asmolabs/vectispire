@@ -143,9 +143,9 @@ mod tests {
     #[test]
     fn each_filter_narrows_and_an_empty_one_keeps_everything() {
         let rows = vec![
-            endpoint(1, "GET", "/api/users", "PUBLIC", false),
-            endpoint(2, "post", "/api/users", "INTERNAL", true),
-            endpoint(3, "PUT", "/api/pay", "UNKNOWN", true),
+            endpoint(1, "GET", "/v2/users", "PUBLIC", false),
+            endpoint(2, "post", "/v2/users", "INTERNAL", true),
+            endpoint(3, "PUT", "/v2/pay", "UNKNOWN", true),
         ];
         assert_eq!(
             ids(&filter_endpoints(&rows, &EndpointFilter::default())),
