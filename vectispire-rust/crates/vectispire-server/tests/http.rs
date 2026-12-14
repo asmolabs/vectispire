@@ -4774,3 +4774,127 @@ async fn the_api_contract_is_served_to_a_signed_in_account_only() {
     assert_eq!(served["openapi"], "3.1.0");
     assert!(served["paths"]["/v3/api-docs"]["get"].is_object());
 }
+
+/// The interface's files as the build leaves them after scripts/precompress-ui.sh: each beside its `.br` and
+/// `.gz`, the bytes of each telling which one was served.
+fn precompressed_build(name: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!(
+        "vectispire-ui-precompressed-{name}-{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("assets")).expect("build dir");
+    for (file, bytes) in [
+        ("index.html", "<!DOCTYPE html><title>raw page</title>"),
+        ("assets/ui-0123abcd.wasm", "raw module"),
+        ("assets/ui-0123abcd.js", "raw loader"),
+    ] {
+        std::fs::write(dir.join(file), bytes).expect("raw");
+        std::fs::write(dir.join(format!("{file}.br")), format!("br {file}")).expect("br");
+        std::fs::write(dir.join(format!("{file}.gz")), format!("gz {file}")).expect("gz");
+    }
+    dir
+}
+
+/// What a browser downloads: brotli where it is accepted, gzip next, the raw file to a client that accepts neither —
+/// under the original's type and cache policy, with `Vary: Accept-Encoding` and the security headers unchanged. The
+/// page answered for a screen's path is compressed too. And no API answer is compressed, whatever is accepted.
+#[tokio::test]
+async fn the_interface_is_served_precompressed_by_what_the_client_accepts() {
+    let app = App::new("ui_precompressed").await;
+    let dir = precompressed_build("http");
+    let served = router(app.state.clone(), Some(&dir))
+        .layer(MockConnectInfo(SocketAddr::from(([10, 0, 0, 7], 4242))));
+    let get = |path: &'static str, accept: Option<&'static str>| {
+        let served = served.clone();
+        async move {
+            let mut request = Request::builder().uri(path);
+            if let Some(accept) = accept {
+                request = request.header(header::ACCEPT_ENCODING, accept);
+            }
+            let response = served
+                .oneshot(request.body(Body::empty()).expect("request"))
+                .await
+                .expect("response");
+            let (status, headers) = (response.status(), response.headers().clone());
+            let body = response
+                .into_body()
+                .collect()
+                .await
+                .expect("body")
+                .to_bytes();
+            (status, headers, String::from_utf8_lossy(&body).into_owned())
+        }
+    };
+    let module = "/assets/ui-0123abcd.wasm";
+    for (accept, encoding, body) in [
+        (
+            Some("gzip, deflate, br, zstd"),
+            Some("br"),
+            "br assets/ui-0123abcd.wasm",
+        ),
+        (
+            Some("br;q=0.5, gzip"),
+            Some("gzip"),
+            "gz assets/ui-0123abcd.wasm",
+        ),
+        (Some("gzip"), Some("gzip"), "gz assets/ui-0123abcd.wasm"),
+        (Some("identity"), None, "raw module"),
+        (None, None, "raw module"),
+    ] {
+        let (status, headers, served) = get(module, accept).await;
+        assert_eq!(status, StatusCode::OK, "{accept:?}");
+        assert_eq!(served, body, "{accept:?}");
+        assert_eq!(
+            headers
+                .get(header::CONTENT_ENCODING)
+                .map(|v| v.to_str().expect("ascii")),
+            encoding,
+            "{accept:?}"
+        );
+        assert_eq!(
+            headers[header::CONTENT_TYPE],
+            "application/wasm",
+            "{accept:?}"
+        );
+        assert_eq!(
+            headers[header::CACHE_CONTROL],
+            "public, max-age=31536000, immutable",
+            "{accept:?}"
+        );
+        assert_eq!(headers[header::VARY], "accept-encoding", "{accept:?}");
+        assert!(
+            headers.contains_key(header::CONTENT_SECURITY_POLICY),
+            "{accept:?}"
+        );
+    }
+
+    // The page, at its own path and as the answer for a screen's: compressed, and still revalidated on every load.
+    for path in ["/", "/index.html", "/issues/42"] {
+        let (status, headers, served) = get(path, Some("gzip, br")).await;
+        assert_eq!(status, StatusCode::OK, "{path}");
+        assert_eq!(served, "br index.html", "{path}");
+        assert_eq!(headers[header::CONTENT_ENCODING], "br", "{path}");
+        assert!(
+            headers[header::CONTENT_TYPE]
+                .to_str()
+                .expect("ascii")
+                .starts_with("text/html"),
+            "{path}"
+        );
+        assert_eq!(headers[header::CACHE_CONTROL], "no-cache", "{path}");
+        let (_, headers, served) = get(path, None).await;
+        assert_eq!(served, "<!DOCTYPE html><title>raw page</title>", "{path}");
+        assert!(!headers.contains_key(header::CONTENT_ENCODING), "{path}");
+    }
+
+    // An API answer is never compressed: none is configured, and its bodies carry secrets beside attacker-chosen text.
+    let (status, headers, _) = get("/api/v1/auth/methods", Some("gzip, br")).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(!headers.contains_key(header::CONTENT_ENCODING));
+    let (status, headers, _) = get("/api/v1/no-such-route", Some("gzip, br")).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert!(!headers.contains_key(header::CONTENT_ENCODING));
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

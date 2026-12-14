@@ -325,20 +325,32 @@ jobs:
           grep -q '<link rel="stylesheet" href="/vectispire.css">' "$out/index.html"
           ls "$out"/assets/*.wasm "$out"/assets/*.js "$out"/vectispire.css > /dev/null
           wc -c "$out"/index.html "$out"/vectispire.css "$out"/assets/*
-      # **The module's size budget**: every visitor downloads it before the first screen. Set at the size measured
-      # when the budget was introduced plus about 15 %, so a dependency, a feature or a profile that bloats it
-      # fails here and is decided on — raise the number in the same change, with the reason in its message.
-      - name: the module within its size budget
+      # Each text file of the build beside its `.br` and `.gz`, as the image has them (scripts/precompress-ui.sh): what
+      # the control plane serves to a browser that accepts them, so the suite below runs on what visitors download.
+      - name: the build precompressed, brotli and gzip
+        run: |
+          command -v brotli > /dev/null || { sudo apt-get update && sudo apt-get install -y --no-install-recommends brotli; }
+          ./scripts/precompress-ui.sh target/dx/vectispire-ui/release/web/public
+          ls target/dx/vectispire-ui/release/web/public/assets/*.wasm.br target/dx/vectispire-ui/release/web/public/index.html.br > /dev/null
+      # **The module's size budgets**: every visitor downloads it before the first screen. Each set at the size
+      # measured when it was last decided plus about 15 %, so a dependency, a feature or a profile that bloats it
+      # fails here and is decided on — raise the number in the same change, with the reason in its message. Two:
+      # the raw module, what the browser compiles, and its brotli, what a browser downloads.
+      - name: the module within its size budgets
         env:
-          WASM_BUDGET_BYTES: '8780000' # 7,634,920 bytes on 14/12/2026 (UI 2.0 and the screen parity), plus 15 %
+          WASM_BUDGET_BYTES: '8005000' # 6,960,245 bytes on 14/12/2026 (opt-level "z"; 6,959,151 in the image, on Linux), plus 15 %
+          WASM_BROTLI_BUDGET_BYTES: '1904000' # 1,655,505 bytes on 14/12/2026, brotli 11, plus 15 %
         run: |
           out=target/dx/vectispire-ui/release/web/public
           modules=$(ls "$out"/assets/*.wasm | wc -l)
           [ "$modules" -eq 1 ] || { echo "::error::expected one module, found $modules"; exit 1; }
           size=$(wc -c < "$out"/assets/*.wasm)
-          echo "module: $size bytes, budget $WASM_BUDGET_BYTES"
+          packed=$(wc -c < "$out"/assets/*.wasm.br)
+          echo "module: $size bytes, budget $WASM_BUDGET_BYTES; brotli: $packed bytes, budget $WASM_BROTLI_BUDGET_BYTES"
           [ "$size" -le "$WASM_BUDGET_BYTES" ] || {
             echo "::error::the module is $size bytes, over its budget of $WASM_BUDGET_BYTES"; exit 1; }
+          [ "$packed" -le "$WASM_BROTLI_BUDGET_BYTES" ] || {
+            echo "::error::the module's brotli is $packed bytes, over its budget of $WASM_BROTLI_BUDGET_BYTES"; exit 1; }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: rust-ui

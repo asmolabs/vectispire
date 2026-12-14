@@ -268,11 +268,23 @@ pub fn router(state: AppState, ui_dir: Option<&Path>) -> Router {
     let api = api().into_router(&state).with_state(state);
     let app = match ui_dir {
         // The interface's routes are the client's: an unknown path under `/` is the page, which
-        // routes it; an unknown path under `/api` is a 404 problem (`api`'s last route).
+        // routes it; an unknown path under `/api` is a 404 problem (`api`'s last route). A file's `.br` or `.gz`,
+        // written beside it at build time (scripts/precompress-ui.sh), is served to a client that accepts it — the
+        // module is a quarter of its size in brotli — and the raw file otherwise. Nothing is compressed per request,
+        // and no API answer is: their bodies carry secrets beside attacker-chosen text (BREACH).
         Some(dir) => api.fallback_service(
             tower::ServiceBuilder::new()
                 .layer(axum::middleware::from_fn(ui_cache_control))
-                .service(ServeDir::new(dir).fallback(ServeFile::new(dir.join("index.html")))),
+                .service(
+                    ServeDir::new(dir)
+                        .precompressed_br()
+                        .precompressed_gzip()
+                        .fallback(
+                            ServeFile::new(dir.join("index.html"))
+                                .precompressed_br()
+                                .precompressed_gzip(),
+                        ),
+                ),
         ),
         None => api.fallback(no_such_route),
     };
@@ -324,6 +336,13 @@ async fn ui_cache_control(
 ) -> axum::response::Response {
     let path = request.uri().path().to_owned();
     let mut response = next.run(request).await;
+    // The same path answers brotli, gzip or the raw bytes by the request's `Accept-Encoding` (the build's
+    // `.br`/`.gz`, scripts/precompress-ui.sh), and tower-http's `ServeDir` does not say so: a shared cache that
+    // kept the brotli answer would hand it to a client that cannot read it.
+    response.headers_mut().append(
+        axum::http::header::VARY,
+        axum::http::HeaderValue::from_static("accept-encoding"),
+    );
     if response.status().is_success() {
         let page = response
             .headers()

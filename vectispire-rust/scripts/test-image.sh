@@ -9,7 +9,8 @@
 # - the binary starts on the runtime image (its glibc, its libraries), migrates an empty database and says UP —
 #   through the image's own HEALTHCHECK, `vectispire probe`;
 # - the interface is in the image and served on the API's origin: `index.html` with its stylesheet, the module
-#   as `application/wasm`, an unknown screen path answered by the page;
+#   as `application/wasm` — in brotli or gzip to a client that accepts it, raw otherwise —, an unknown screen path
+#   answered by the page;
 # - it runs as 1000:1000, not root;
 # - the audit mirror writes into a fresh named volume, as the composition mounts one — the directory's owner is
 #   what an empty volume inherits;
@@ -118,6 +119,20 @@ for module in $(curl -sSf "$base$loader" | grep -o '[A-Za-z0-9_.-]*\.wasm' | sor
   esac
 done
 [ -n "$served" ] || fail "the loader's module is not served as application/wasm"
+# The image carries each file's `.br` and `.gz` (scripts/precompress-ui.sh): brotli to a browser that accepts it,
+# gzip to one that accepts only that, the raw module to a client that asks for neither — every answer saying it
+# varies by `Accept-Encoding`. A build that lost the compressed files would still serve, and every visitor would
+# download four times the bytes.
+raw="$(curl -sSf "$base/assets/$served" | wc -c | tr -d ' ')"
+for encoding in br gzip; do
+  curl -sSf -D "$work/$encoding.headers" -o "$work/$encoding.body" -H "Accept-Encoding: $encoding" "$base/assets/$served"
+  grep -qi "^content-encoding: $encoding" "$work/$encoding.headers" || fail "the module is not served with $encoding"
+  grep -qi '^vary: .*accept-encoding' "$work/$encoding.headers" || fail "the $encoding module does not vary by Accept-Encoding"
+  [ "$(wc -c < "$work/$encoding.body" | tr -d ' ')" -lt "$raw" ] || fail "the $encoding module is not smaller than the raw one"
+done
+curl -sSf -D "$work/raw.headers" -o /dev/null "$base/assets/$served"
+! grep -qi '^content-encoding:' "$work/raw.headers" || fail "the module is compressed for a client that accepts no encoding"
+echo "module: $raw bytes, $(wc -c < "$work/br.body" | tr -d ' ') in brotli, $(wc -c < "$work/gzip.body" | tr -d ' ') in gzip"
 curl -sSf "$base/issues/42" | grep -q '<link rel="stylesheet" href="/vectispire.css">' \
   || fail "a screen's path is not answered by the page"
 

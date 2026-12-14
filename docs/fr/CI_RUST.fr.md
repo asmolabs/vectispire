@@ -17,7 +17,7 @@ commentaire qui le précède, dans le workflow.
 | `api-compat` | le `contracts/openapi.json` commité contre le dernier tag `v2.*`, qui refuse un changement cassant pour un client sauf si `contracts/accepted-breaks.txt` en donne la raison |
 | `checks` | le formatage, clippy avec chaque avertissement en erreur, la compilation de toutes les cibles, les tests sans base de données, `cargo deny` et les trois SBOM CycloneDX |
 | `vulnerabilities` | Grype sur ces SBOM, le même Grype que celui avec lequel l'agent audite les cibles |
-| `browser` | l'interface construite pour le navigateur avec dx, puis la suite navigateur (axe-core compris) |
+| `browser` | l'interface construite pour le navigateur avec dx et précompressée (`.br`, `.gz` à côté de chaque fichier, que le plan de contrôle sert au navigateur qui les accepte), le module tenu à deux budgets de taille — brut et brotli, ce que télécharge un visiteur —, puis la suite navigateur (axe-core compris) |
 | `databases` | les suites de stockage et HTTP sur MySQL 9.4 et 8.4, PostgreSQL 17 et 19, et une base Java convertie d'un moteur à l'autre (`scripts/test-databases.sh`) |
 | `coverage` | la couverture des tests sans base et des suites sur MySQL 9.4, par crate — ci-dessous |
 | `kubernetes`, `docker` | les exécuteurs de l'agent contre k3s et contre un vrai démon Docker |
