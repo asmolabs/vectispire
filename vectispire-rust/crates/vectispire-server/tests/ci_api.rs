@@ -366,6 +366,13 @@ const ISSUE_VIEW: &[&str] = &[
     "triagedAt",
     "triageExpiresAt",
     "triageRequestedStatus",
+    // Who asked for an exception and who approved it, with both dates — `four_eyes`, or `legacy` for an
+    // acceptance from before 2.1 that names no second person (lot I §4).
+    "triageRequestedBy",
+    "triageRequestedAt",
+    "triageApprovedBy",
+    "triageApprovedAt",
+    "triageApproval",
     // The standing triage rule whose decision the issue carries (decision 0050).
     "triageRuleId",
     "isDirectDependency",

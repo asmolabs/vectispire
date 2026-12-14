@@ -265,9 +265,20 @@ pub async fn java_installation(url: &str, name: &str) -> Installation {
     // The route answers with the issue as Rust reads it, which names a column of Rust's own (V3,
     // `suppressed_in_source`): lent to the Java database for the call, and taken back before anything
     // converts it — the Java schema stays Java's, the write and its audit entry are the route's.
+    // V10's acceptance columns are lent the same way: the route writes them with every decision.
+    // Rust's `${ts}`: a timestamp read in UTC, which PostgreSQL spells with its time zone — lent as anything
+    // else, the route's write is refused by the driver and the call answers 500.
+    let ts = match db.engine() {
+        vectispire_storage::Engine::MySql => "timestamp(6) null",
+        vectispire_storage::Engine::Postgres => "timestamp with time zone",
+    };
     fixtures::execute(
         &db,
-        "alter table t_issue add column suppressed_in_source varchar(500)",
+        &format!(
+            "alter table t_issue add column suppressed_in_source varchar(500), add column triage_requested_by varchar(255),
+                                 add column triage_requested_at {ts}, add column triage_approved_by varchar(255),
+                                 add column triage_approved_at {ts}, add column triage_approval varchar(16)"
+        ),
     )
     .await
     .expect("lent");
@@ -280,10 +291,30 @@ pub async fn java_installation(url: &str, name: &str) -> Installation {
                         "comment": "Behind the gateway — « été »."})),
         )
         .await;
-    fixtures::execute(&db, "alter table t_issue drop column suppressed_in_source")
-        .await
-        .expect("taken back");
     assert_eq!(triaged.status, StatusCode::OK, "{}", triaged.body);
+    // 2.1 queues an accepted risk for a second person; Java 1.0 settled an administrator's at once. The row
+    // and its history entry are made what Java wrote, so the conversion meets a Java acceptance — which V10
+    // must mark legacy, never four-eyes.
+    for statement in [
+        format!(
+            "update t_issue set triage_status = 'not_affected', triage_requested_status = null where id = {issue}"
+        ),
+        format!(
+            "update t_issue_triage_event set to_status = 'not_affected', requested_status = null where issue_id = {issue}"
+        ),
+    ] {
+        fixtures::execute(&db, &statement)
+            .await
+            .expect("as Java wrote it");
+    }
+    fixtures::execute(
+        &db,
+        "alter table t_issue drop column suppressed_in_source, drop column triage_requested_by,
+                             drop column triage_requested_at, drop column triage_approved_by,
+                             drop column triage_approved_at, drop column triage_approval",
+    )
+    .await
+    .expect("taken back");
     fixtures::execute(
         &db,
         "alter table t_session drop column public_id, drop column second_factor",
@@ -519,6 +550,14 @@ pub async fn assert_converted(source: &Installation, target: &Database) {
         .await;
     assert_eq!(issue.status, StatusCode::OK, "{}", issue.body);
     assert_eq!(issue.body["triageStatus"], "not_affected", "{}", issue.body);
+    // Java's acceptance arrives kept and marked legacy: no approver invented, never read as four-eyes.
+    assert_eq!(issue.body["triageApproval"], "legacy", "{}", issue.body);
+    assert_eq!(
+        issue.body["triageApprovedBy"],
+        Value::Null,
+        "{}",
+        issue.body
+    );
     assert_eq!(
         issue.body["triageJustification"],
         "vulnerable_code_not_in_execute_path"

@@ -85,6 +85,8 @@ pub const LONG_ROUTES: &[(Method, &str)] = &[
     (Method::GET, "/api/v1/repositories/{id}/apis/export/openapi"),
     (Method::GET, "/api/v1/compliance/export.pdf"),
     (Method::GET, "/api/v1/compliance/evidence-bundle.zip"),
+    // Verifies the whole audit chain and reads a period's decisions and entries (lot I §4).
+    (Method::GET, "/api/v1/audit-log/dossier.zip"),
     (Method::GET, "/api/v1/owasp/coverage/export.csv"),
     (
         Method::GET,

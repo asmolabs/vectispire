@@ -154,6 +154,7 @@ pub fn AuditLog() -> Element {
                     p { class: "error", role: "alert", {Text::AuditLogChainBroken.get(l)} " " {v.broken.clone().unwrap_or_default()} }
                 }
             })}
+            super::AuditDossier {}
             {Loaded::of(l, operations).pending(filters(Some(Vec::new()))).refusal(move |_| Some(filters(None))).show(|names| filters(Some(names.clone())))}
             {Loaded::of(l, page).lead(Text::AuditLogErrorLoad.get(l)).show(|entries| {
                     if entries.items.is_empty() {

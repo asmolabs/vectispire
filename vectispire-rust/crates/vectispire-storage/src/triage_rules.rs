@@ -36,7 +36,7 @@ const WITHDRAWAL_PAGE: i64 = 500;
 
 const COLUMNS: &str = "id, state, finding_type, identifier, path_glob, tool, repository_id, project_id, status,
     justification, comment, expires_at, proposed_by, proposed_by_id, proposed_at, approved_by, approved_at,
-    ended_by, ended_at, ended_reason, revision";
+    ended_by, ended_at, ended_reason, revision, approval";
 
 #[derive(sqlx::FromRow)]
 struct RuleRow {
@@ -61,6 +61,7 @@ struct RuleRow {
     ended_at: Option<OffsetDateTime>,
     ended_reason: Option<String>,
     revision: i64,
+    approval: Option<String>,
 }
 
 /// A rule as stored: what the API shows, the proposer's account id the approver's independence reads, and
@@ -92,6 +93,7 @@ impl From<RuleRow> for Rule {
                 proposed_at: r.proposed_at.into(),
                 approved_by: r.approved_by,
                 approved_at: r.approved_at.map(Instant::from),
+                approval: r.approval,
                 ended_by: r.ended_by,
                 ended_at: r.ended_at.map(Instant::from),
                 ended_reason: r.ended_reason,
@@ -227,8 +229,6 @@ pub struct Proposed<'a> {
     pub proposed_by: &'a str,
     pub proposed_by_id: i64,
     pub at: Instant,
-    /// Active at once — its proposer may settle alone and it is not about secrets — rather than waiting.
-    pub active: bool,
 }
 
 /// Writes a new rule; the rule as stored.
@@ -239,23 +239,18 @@ pub async fn insert(db: &Database, proposed: &Proposed<'_>) -> Result<Rule> {
         proposed_by,
         proposed_by_id,
         at,
-        active,
     } = *proposed;
-    let state = if active {
-        TriageRuleState::Active
-    } else {
-        TriageRuleState::PendingApproval
-    };
+    // Always waiting for a second person (lot I §4): a rule is an exception standing for every issue it will
+    // settle, and its proposer never approves it — an approver's own proposal and four-eyes switched off
+    // included. 2.0 made such a proposal active at once; V10 marks those rules `legacy`.
+    let state = TriageRuleState::PendingApproval;
     let (repository_id, project_id) = match scope {
         RuleScope::Repository(id) => (Some(id), None),
         RuleScope::Project(id) => (None, Some(id)),
     };
-    let approved_by = active.then_some(proposed_by);
-    let approved_at = active.then(|| at.offset_date_time());
     let sql = "insert into t_triage_rule (state, finding_type, identifier, path_glob, tool, repository_id, project_id,
-                   status, justification, comment, expires_at, proposed_by, proposed_by_id, proposed_at, approved_by,
-                   approved_at, revision)
-               values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)";
+                   status, justification, comment, expires_at, proposed_by, proposed_by_id, proposed_at, revision)
+               values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)";
     macro_rules! bound {
         ($query:expr) => {
             $query
@@ -273,8 +268,6 @@ pub async fn insert(db: &Database, proposed: &Proposed<'_>) -> Result<Rule> {
                 .bind(proposed_by)
                 .bind(proposed_by_id)
                 .bind(at.offset_date_time())
-                .bind(approved_by)
-                .bind(approved_at)
         };
     }
     let id: i64 = match db.pool() {
@@ -315,12 +308,13 @@ pub async fn activate(
 ) -> Result<Gesture<Rule>> {
     let updated = on!(db, |pool, engine| {
         sqlx::query(&engine.sql(
-            "update t_triage_rule set state = ?, approved_by = ?, approved_at = ?, revision = revision + 1
+            "update t_triage_rule set state = ?, approved_by = ?, approved_at = ?, approval = ?, revision = revision + 1
               where id = ? and revision = ?",
         ))
         .bind(TriageRuleState::Active.wire_name())
         .bind(approver)
         .bind(at.offset_date_time())
+        .bind(vectispire_domain::triage::Approval::FourEyes.wire_name())
         .bind(rule.view.id)
         .bind(rule.revision)
         .execute(pool)

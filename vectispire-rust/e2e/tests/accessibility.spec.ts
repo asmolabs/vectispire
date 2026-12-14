@@ -25,6 +25,8 @@ const SCREENS = [
     '/solutions',
     `/projects/${PROJECT}`,
     '/remediation',
+    // The four-eyes queue of exceptions waiting for a second person (lot I §4).
+    '/approvals',
     '/owasp',
     '/attack-surface',
     '/attack-paths',

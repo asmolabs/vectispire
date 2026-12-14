@@ -112,6 +112,15 @@ impl TriageStatus {
         matches!(self, Self::NotAffected | Self::WillNotFix | Self::Fixed)
     }
 
+    /// An exception: a settled status that is not a fix — the product said not to be affected, or the risk
+    /// accepted. **Always two people** (lot I §4): its author never approves it, whatever the four-eyes setting
+    /// and whatever the author's role, and until a second person does it is `pending_approval` and hides
+    /// nothing. A `fixed` is the next scan's to contradict, and stays under the setting.
+    #[must_use]
+    pub const fn is_exception(self) -> bool {
+        matches!(self, Self::NotAffected | Self::WillNotFix)
+    }
+
     /// Java's `fromWireName`: trimmed and case-folded.
     #[must_use]
     pub fn lenient(value: &str) -> Option<Self> {

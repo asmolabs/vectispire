@@ -14,8 +14,8 @@ use crate::pages::{
     ScanDetail, Scans, Teams,
 };
 use crate::pages::{
-    AttackPaths, AttackSurface, BlastRadius, ComponentInventory, Exceptions, HistoryDossier,
-    NotificationCenter, ScanQueue, ThreatIntel, TriageHistory,
+    Approvals, AttackPaths, AttackSurface, BlastRadius, ComponentInventory, Exceptions,
+    HistoryDossier, NotificationCenter, ScanQueue, ThreatIntel, TriageHistory,
 };
 use crate::pages::{CertifiedScope, GateVerdicts};
 use crate::pages::{ChecklistTemplates, ProjectChecklist};
@@ -144,6 +144,8 @@ pub enum Route {
         HistoryDossier { id: i64 },
         #[route("/exceptions")]
         Exceptions {},
+        #[route("/approvals")]
+        Approvals {},
         #[route("/triage-rules")]
         TriageRules {},
         #[route("/triage-rules/:id")]

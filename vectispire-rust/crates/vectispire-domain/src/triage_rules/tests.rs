@@ -441,6 +441,7 @@ fn view() -> TriageRuleView {
         proposed_at: now(),
         approved_by: Some("bob".into()),
         approved_at: Some(now()),
+        approval: Some("four_eyes".to_owned()),
         ended_by: None,
         ended_at: None,
         ended_reason: None,

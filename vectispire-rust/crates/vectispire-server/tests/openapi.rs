@@ -153,6 +153,7 @@ fn the_untyped_answers_are_the_known_ones() {
         .collect();
     let expected = [
         "GET /api/v1/agent/jobs",
+        "GET /api/v1/audit-log/dossier.zip",
         "POST /api/v1/auth/session/exchange",
         "GET /api/v1/compliance/evidence-bundle.zip",
         "GET /api/v1/compliance/export.pdf",

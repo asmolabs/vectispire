@@ -6,6 +6,7 @@ mod accounts;
 mod admin;
 mod agents;
 mod api_keys;
+mod approvals;
 mod audit_log;
 mod auth;
 mod backlog_url;
@@ -66,6 +67,10 @@ pub use accounts::{AccountAction, AccountTable, Accounts};
 pub use admin::{Confirm, Dialog, GrantEditor, Grantee, GrantsPanel, SecretOnce};
 pub use agents::{AgentAction, AgentTable, Agents, ConcurrencyForm, concurrency_of};
 pub use api_keys::{ApiKeyTable, ApiKeys, IssueKeyForm};
+pub use approvals::{
+    Approvals, AuditDossier, Awaiting, DossierDownload, PendingTable, acceptance_line, same_person,
+    takes_dossier,
+};
 pub use audit_log::{AuditFilters, AuditLog, filter_refusal};
 pub use auth::{
     Arrival, ChangePassword, Login, LoginLanding, ProviderChoice, SecondStep, SecondStepForm,

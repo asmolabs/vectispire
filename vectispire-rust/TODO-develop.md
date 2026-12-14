@@ -265,13 +265,23 @@ exacts de PwC**, qui disent par où commencer.
       administrateur de la base ne peut la réécrire sans que cela se voie.
 
 **4. Les exceptions sont-elles maîtrisées ?** (le cœur d'un audit de contrôles)
-- [ ] Chaque risque accepté avec justification, auteur, approbateur (quatre yeux), date et échéance — les règles
-      permanentes du lot G entrent dans ce cadre.
-- [ ] Les exports complets du lot H avec tout l'historique de triage : l'échantillon que l'auditeur testera.
+- [x] Chaque risque accepté avec justification, auteur, approbateur (quatre yeux), date et échéance — les règles
+      permanentes du lot G entrent dans ce cadre. Fait le 14/12/2026 : `not_affected` / `will_not_fix` toujours
+      demandés (quel que soit le rôle et le réglage, qui ne gouverne plus que `fixed`), approuvés par un autre
+      compte d'un rôle qui approuve le triage ; demandeur, approbateur, leurs dates et `four_eyes` / `legacy` sur
+      l'issue (V10) ; même règle pour les règles permanentes, les prolongations et l'import VEX ; l'attente ne
+      masque rien ; l'expiration (tâche de maintenance, testée en composition) auditée `ISSUE_TRIAGE_EXPIRED` ;
+      les acceptations d'avant 2.1 marquées `legacy`, jamais quatre yeux ; écran « Approbations en attente ».
+- [x] Les exports complets du lot H avec tout l'historique de triage : l'échantillon que l'auditeur testera
+      (`306b27b98` : la colonne `triage_history` lit tout l'historique de chaque issue, sans limite ; le
+      14/12/2026, le CSV complet nomme aussi demandeur, approbateur et type d'approbation).
 - [x] Un accès direct et limité de l'auditeur : le rôle `AUDIT_READER` (fait, `432dd48ab`), plutôt que des
       captures d'écran.
-- [ ] Un « dossier d'audit » exportable en une fois pour une période : exceptions, décisions, journal
-      d'audit et sa vérification, couverture, versions des scanners.
+- [x] Un « dossier d'audit » exportable en une fois pour une période : exceptions, décisions, journal
+      d'audit et sa vérification, couverture, versions des scanners. Fait le 14/12/2026 :
+      `GET /api/v1/audit-log/dossier.zip?from=&to=`, une archive au manifeste signé comme les exports
+      (`VERIFY.txt`), lecteurs de gouvernance et `AUDIT_READER`, tout le parc ; la couverture lit le dernier scan
+      de chaque cible en attendant le rapport du §2 (point d'accroche `COVERAGE_LAST_SCAN`).
 
 **5. La confiance dans l'outil lui-même**
 - [ ] Un test d'intrusion indépendant de Vectispire.

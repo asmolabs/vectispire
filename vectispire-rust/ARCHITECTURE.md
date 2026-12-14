@@ -286,7 +286,7 @@ Deliberate, each with its reason; a difference not written here is a bug.
 | A breached password (`breached_passwords`, `VECTISPIRE_BREACHED_PASSWORDS_FILE`) | accepted | refused (400 `password-breached`) at every door that sets one, when the operator gives Have I Been Pwned's SHA-1 list ordered by hash; searched on disk, offline; a file that fails stops the start, a lookup that fails sets nothing (500) | ASVS V6.2.12; a file and not HIBP's range API, since an installation on an internal network has no way out and setting a password must not depend on a third party |
 | Who reads the certified scope and the gate's verdict register (`GET /api/v1/compliance/scope`, `GET /api/v1/gate/verdicts`; `routes::compliance::certified_scope`, `routes::verdicts::register`) | any signed-in account on the server (`@RequiresAccount`; the register also a `read` key of any owner); only the interface's `governance-read` route guard and menu withheld them | `Caller<GovernanceReader>` on both, the register still taking a `read` key acting with its owner's role — an ordinary account, a security champion, or a key one of them holds, 403; the menu offers both screens to the governance readers alone (`menu.rs`) | the scope says what a certification covers and how much of it is left out, the register every refusal and the policy that made it: an assessment's evidence. A permission withheld by the client alone is not withheld — the route answered whoever called it. The CI pipeline's verdict, `POST /api/v1/gate`, is not this route and is unchanged |
 | The audit log's operations on screen (`i18n::audit_operations`, `pages::audit_log`) | `audit_log.operations.*`, a key per operation, a missing one shown as its key | each `AuditOperation` in words in both languages by an exhaustive `match` — an operation added without its words does not compile, `tests/audit_operations.rs` refuses an empty, coded or shared label —, the filter's choices in reading order with the code still sent; a code this build does not know shown as it came | an operation the interface forgot used to surface as a key nobody reads, and Rust's sixteen operations of its own had no words at all |
-| Reading the audit trail without seeing the estate (`Role::AuditReader`, `AUDIT_READER`) | the auditor reads the trail and sees every target | a role that reads the audit log, its operation types and its verification, and manages its own account (password, second factor, sessions) — every other route answers it `404 no-such-route` as an unserved path does, audited `ACCESS_DENIED` (`auth::Requirement::OPEN_TO_THE_AUDIT_READER`, `tests/http.rs` sweeping the router); privileged (never bound by single sign-on nor granted by SCIM); its menu the audit log alone | reviewing what the administrators did does not require reading the estate's vulnerabilities; the auditor keeps its meaning |
+| Reading the audit trail without seeing the estate (`Role::AuditReader`, `AUDIT_READER`) | the auditor reads the trail and sees every target | a role that reads the audit log, its operation types, its verification and the audit dossier of a period, and manages its own account (password, second factor, sessions) — every other route answers it `404 no-such-route` as an unserved path does, audited `ACCESS_DENIED` (`auth::Requirement::OPEN_TO_THE_AUDIT_READER`, `tests/http.rs` sweeping the router); privileged (never bound by single sign-on nor granted by SCIM); its menu the audit log alone | reviewing what the administrators did does not require reading the estate's vulnerabilities; the auditor keeps its meaning |
 | The tool on the issues (`IssueView::detected_by`, `GET /api/v1/issues/tools`, `tool` on `GET /api/v1/issues`) | the tool stored on each issue and shown nowhere; no filter by tool | the backlog and the issue's page show the tool (a plugin's name for it, else the scanner or the import's source); `tool` filters the backlog in SQL before the page is cut, exactly, case aside — additive on a CI/CD route: a client that does not send it reads what it read | an auditor judges a finding by the tool that reported it, and the false positives of one tool are triaged together |
 | An issue's page (`pages::issues::IssueSheet`, `IssueRemediation`) | the advisor reached from the threats screen only | the issue's page says who detected it and which scans saw it first and last, offers the proposed remediation on request (the advisor, `POST /ai-advisor/explain/issue/{id}`; never on opening, the model being asked when review is on) and everything the server answered as folded JSON text | the remediation belongs where the decision is taken; a model call per page view would cost what nobody asked for |
 | Complete exports of a target (`exports::complete`, `report::issues`, `GET /api/v1/targets/{kind}/{id}/issues-complete.csv` and `…/issues-report.pdf`, `?language=en|fr&state=`) | `issues.csv` (25 columns, no tool, description, comment or remediation) and `posture.pdf` (a four-column table), nothing else | two routes beside Java's, which stay as pipelines read them: a CSV of every field, the remediation (this product's, never a model's) and the whole triage history, formulas neutralised; a PDF of one block per issue, most severe first, a block starting a page when it would not fit (`report::Step::Room`), 1,000 blocks at most with the rest said to be in the CSV; refused as the other exports (404 for a hidden target), on the long deadline | what an auditor tests is the complete record of each decision; changing Java's CI/CD files would break whoever reads their columns by position |
@@ -570,6 +570,65 @@ Deliberate, each with its reason; a difference not written here is a bug.
 | A repository's imports, CI/CD snippets and badge (the interface, `pages::repository_tools`) | three dialogs over the repositories screen, the badge inside the scorecard's | three buttons on each row, each opening one panel above the table; the snippets identical, built in the browser, the CLI pinned by `CLI_SCRIPT_SHA256` (checked against `scripts/vectispire-cli.sh` by a unit test) and fetched from this release's `v2.Y.Z` | one panel at a time keeps the table readable at a phone's width; a pin that drifted from the script would make every pipeline refuse the CLI |
 | The OWASP weekly window (the interface, `pages::owasp_weekly`) | the last N weeks computed from the browser's date | counted back from the server's current week, read from its default answer | a browser's clock in another time zone, or wrong, would ask for a window the server's weeks do not line up with |
 | Attack paths (the interface, `exploration::AttackPathCard`) | an interactive topology graph, a path focused by highlighting it | the paths and nodes as lists: **Focus on the graph** marks the nodes a path crosses (`aria-current`, a bar and bold type), **Inspect** opens a node's detail in place, **Show only exploitable critical paths** keeps the directly exploitable paths and their nodes (`critical_nodes`) | a graph is read by the eye alone; a list is read by a screen reader and a keyboard, and the heuristic's nodes are few |
+| Who settles an accepted risk (`triage::Decision::queued_on`, `triage::Authority`, `routes::exceptions::{approve, refuse, pending}`) | an approver's `not_affected` or `will_not_fix` settled at once, and with four-eyes off anybody's did; the issue kept the last decider's name only | always a request (`pending_approval`), whoever asks and whatever `triage_four_eyes_required` says, settled only by **another** account of a role that approves triage; the issue records the requester, the approver, both dates and `triage_approval` (`four_eyes`, or `legacy` for what V10 found settled); the same for a standing rule's proposal and for an extension; a VEX import requests; a lapse audited `ISSUE_TRIAGE_EXPIRED` | an exception is the one decision an auditor tests for two people; the switch now governs `fixed` alone (14/12/2026) |
+| The audit dossier of a period (`GET /api/v1/audit-log/dossier.zip`; `routes::audit_dossier`, `domain::audit_dossier`) | — | one zip signed as the exports are: exceptions with their two people, the rules, the period's triage decisions, the period's audit entries with the whole chain's verification, coverage, scanner versions; `Caller<AuditLogReader>`, the whole estate | what an auditor asks for, in one file whose every byte is pinned by a signed manifest (14/12/2026) |
+
+## Four-eyes risk acceptance and the audit dossier (14/12/2026)
+
+Lot I §4, after the audit of 11/12/2026: *are the exceptions under control?*
+
+**An accepted risk always takes two people.** `not_affected` and `will_not_fix` are exceptions
+(`TriageStatus::is_exception`): `Decision::queued_on` queues them as `pending_approval` for **every** author
+— an administrator, a CISO, a champion — and settles one only when the issue already waits and the actor's
+role approves triage (`Authority::approves`); the storage then refuses the requester as the approver
+(`require_second_pair`, the name read from the history, trimmed, case aside) and, under four-eyes, an approver
+the requester administered (`require_an_independent_approver`). `triage_four_eyes_required` now governs `fixed`
+alone. Three doors, one rule: `POST /api/v1/issues/{id}/triage` (deciding again with the asked status is the
+approval), `POST /api/v1/exceptions/{id}/approve` (granted as asked — status, justification, comment, review
+date — 409 `exception-not-pending` on an issue that waits for nothing or whose date has passed) and the bulk
+route. `POST /api/v1/exceptions/{id}/refuse` returns the issue under review with the reason in its history:
+an approver turns down, the author withdraws, anybody else 403. Visibility first, so a hidden issue is 404.
+
+**Decided here**:
+
+- *Which role approves*: the roles that approve triage (`Role::can_approve_triage` — administrator, CISO,
+  security champion), as every other four-eyes gesture of the product. Not the governance writers as such:
+  the platform governor may switch the control off, so it never acts under it (the four-eyes page explains
+  why), and the auditor and the audit reader cause nothing.
+- *An extension is a second person's too* (`exceptions::review`, `Change::Set`): a new date is a new term
+  for the risk. Confirming and revoking stay open to the requester — they extend nothing.
+- *A VEX import requests* (`VexClearance`, `Authority::REQUEST_ONLY`): a document is nobody's second pair.
+- *A standing rule is always proposed* (`triage_rules::Proposed` lost `active`): the rule is a standing
+  acceptance; `activate` records `approval = 'four_eyes'`.
+- *Pending hides nothing*: a waiting issue is not settled, so the backlog, the gate, the SLAs, the
+  dashboard and VEX (`under investigation`) count it as before; `vex_ingest` leaves it alone.
+
+**Recorded on the issue** (V10, `schema/common/V10__four_eyes_acceptance.sql`): `triage_requested_by`,
+`triage_requested_at`, `triage_approved_by`, `triage_approved_at`, `triage_approval` (`four_eyes` /
+`legacy`), and `t_triage_rule.approval`. `Transition::acceptance` writes them with every decision; a
+request clears an earlier approval, an approval keeps the request, anything else clears all five. The
+expiry clears them too, and `triage::expire_stale` audits the lapse (`ISSUE_TRIAGE_EXPIRED`, no actor, the
+issues named, the first hundred) — `MaintenanceJobsTest`'s rule: `tests/triage.rs` runs the maintenance the
+binary starts and reads the entry.
+
+**Legacy, never four-eyes.** V10 marks every settled `not_affected` / `will_not_fix` and every rule ever
+approved `legacy`, invents no approver, and names the author of a request still waiting as its requester. The
+step runs after a Java conversion too, so Java's acceptances arrive the same way. A legacy acceptance is shown
+(*approved before 2.1, no second person recorded*), counted apart in the dossier, and lapses at its date like
+any other; re-approving it is a new request.
+
+**The audit dossier** (`GET /api/v1/audit-log/dossier.zip?from=&to=`, both days included, UTC, at most
+1830): seven JSON parts under `dossier.json`, which lists each with its SHA-256 and size and is signed by the
+platform's document key (`documents.signing`, as the exports and a scan's evidence), `VERIFY.txt` spelling the
+`cosign verify-blob` and `sha256sum --check` that check it offline. The audit part carries the **whole**
+chain's verification (`routes::audit::verified`, the mirror compared) beside the period's entries, since a
+period cannot be verified apart from what precedes it. *Who*: `Caller<AuditLogReader>` — the governance
+readers and the audit reader, the readers of the trail it accompanies. *Scope*: the whole estate, as the
+trail; a dossier cut to one account's visibility would read as complete to whoever tests the control.
+*Coverage*: until the coverage report of lot I §2 is in this build, each target's last scan and last
+completed scan (`COVERAGE_LAST_SCAN`, the hook a manifest names); the scanner versions are read from the
+period's evidence (`t_scan_evidence`) and, for findings without it, from the issues' tools. Each dossier
+taken is audited `AUDIT_DOSSIER_EXPORTED` with the manifest's digest.
 
 ## Metrics (12/12/2026)
 

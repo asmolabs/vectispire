@@ -48,6 +48,11 @@ struct Row {
     triaged_at: Option<time::OffsetDateTime>,
     triage_expires_at: Option<time::OffsetDateTime>,
     triage_rule_id: Option<i64>,
+    triage_requested_by: Option<String>,
+    triage_requested_at: Option<time::OffsetDateTime>,
+    triage_approved_by: Option<String>,
+    triage_approved_at: Option<time::OffsetDateTime>,
+    triage_approval: Option<String>,
 }
 
 /// One page of the register, newest decision first — a decision with no date last on both engines — each
@@ -58,18 +63,56 @@ pub async fn page(
     window: ListWindow,
     names: &TargetNames,
 ) -> Result<Vec<(ExceptedIssue, Vec<HistoryEntry>)>> {
+    read(
+        db,
+        visible,
+        &format!("i.triage_status in ({})", statuses()),
+        window,
+        names,
+    )
+    .await
+}
+
+/// The four-eyes queue the reader sees: every exception waiting for a second person, newest request first, at
+/// most `window`'s page.
+pub async fn pending(
+    db: &Database,
+    visible: &Visibility,
+    window: ListWindow,
+    names: &TargetNames,
+) -> Result<Vec<(ExceptedIssue, Vec<HistoryEntry>)>> {
+    read(
+        db,
+        visible,
+        &format!(
+            "i.triage_status = '{}'",
+            TriageStatus::PendingApproval.wire_name()
+        ),
+        window,
+        names,
+    )
+    .await
+}
+
+async fn read(
+    db: &Database,
+    visible: &Visibility,
+    condition: &str,
+    window: ListWindow,
+    names: &TargetNames,
+) -> Result<Vec<(ExceptedIssue, Vec<HistoryEntry>)>> {
     if visible.is_empty() {
         return Ok(Vec::new());
     }
     let text = format!(
         "select i.id, i.identifier, i.severity, i.repo_id, i.container_id, i.triage_status, i.triage_requested_status,
                 i.triage_justification, i.triage_comment, i.triaged_by, i.triaged_at, i.triage_expires_at,
-                i.triage_rule_id
+                i.triage_rule_id, i.triage_requested_by, i.triage_requested_at, i.triage_approved_by,
+                i.triage_approved_at, i.triage_approval
            from t_issue i
-          where i.triage_status in ({}) and {}
+          where {condition} and {}
           order by case when i.triaged_at is null then 1 else 0 end, i.triaged_at desc, i.id desc
           limit ? offset ?",
-        statuses(),
         narrowed(visible)
     );
     let rows: Vec<Row> = on!(db, |pool, engine| {
@@ -111,6 +154,11 @@ pub async fn page(
                 triaged_at: row.triaged_at.map(Instant::from),
                 expires_at: row.triage_expires_at.map(Instant::from),
                 rule_id: row.triage_rule_id,
+                requested_by: row.triage_requested_by,
+                requested_at: row.triage_requested_at.map(Instant::from),
+                approved_by: row.triage_approved_by,
+                approved_at: row.triage_approved_at.map(Instant::from),
+                approval: row.triage_approval,
             },
             history
                 .into_iter()
@@ -175,6 +223,7 @@ struct Held {
     triage_expires_at: Option<time::OffsetDateTime>,
     last_seen_scan_id: Option<i64>,
     triage_rule_id: Option<i64>,
+    triage_requested_by: Option<String>,
 }
 
 /// Why a review was not written.
@@ -209,7 +258,7 @@ pub async fn review(
         let mut tx = pool.begin().await?;
         let held: Option<Held> = sqlx::query_as(&engine.sql(
             "select revision, repo_id, container_id, triage_status, triage_justification, triage_expires_at,
-                    last_seen_scan_id, triage_rule_id
+                    last_seen_scan_id, triage_rule_id, triage_requested_by
                from t_issue where id = ?",
         ))
         .bind(issue_id)
@@ -223,6 +272,14 @@ pub async fn review(
             expiry,
             clears_request,
         } = decision.applied_to(held.triage_status.as_deref())?;
+        // An extension is a new term for the risk: the four-eyes rule that granted it holds for the new term
+        // too, so whoever asked for the exception does not extend it alone (lot I §4).
+        if matches!(expiry, Change::Set(_)) {
+            vectispire_domain::triage::require_second_pair(
+                held.triage_requested_by.as_deref(),
+                actor,
+            )?;
+        }
         let expires_at = match expiry {
             Change::Kept => held.triage_expires_at.map(Instant::from),
             Change::Set(at) => Some(at),
@@ -236,8 +293,10 @@ pub async fn review(
                 .and_then(TriageStatus::from_wire)
                 != Some(to)
         {
+            // A revocation takes back what was approved: the request and its approval go with it.
             let request_clause = if clears_request {
-                ", triage_requested_status = null"
+                ", triage_requested_status = null, triage_requested_by = null, triage_requested_at = null,
+                   triage_approved_by = null, triage_approved_at = null, triage_approval = null"
             } else {
                 ""
             };

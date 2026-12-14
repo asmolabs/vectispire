@@ -6,6 +6,7 @@
 
 use crate::api::BacklogFilter;
 use crate::app::Route;
+use crate::i18n::approvals::Words as ApprovalWords;
 use crate::i18n::checklists::Words as ChecklistWords;
 use crate::i18n::configuration::Words as ConfigurationWords;
 use crate::i18n::evidence::Words as EvidenceWords;
@@ -123,6 +124,7 @@ pub fn menu(lang: Lang, role: Option<Role>) -> Vec<MenuGroup> {
                     Route::Exceptions {},
                     ExplorationWords::MenuExceptions.get(l),
                 ),
+                (Route::Approvals {}, ApprovalWords::Menu.get(l)),
                 (Route::TriageRules {}, RuleWords::Menu.get(l)),
                 (
                     Route::TriageHistory {},
