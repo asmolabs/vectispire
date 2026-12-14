@@ -334,9 +334,12 @@ if [ -n "$FROM_TAG" ] && [ -z "$FROM_COMMIT" ]; then
   FROM_NAME="$FROM_TAG"
 else
   if [ -z "$FROM_COMMIT" ]; then
-    newest="$(git log -1 --format=%H HEAD -- "$SCHEMA_DIR")"
+    # First parent only: through a merge, the newest commit to touch the schema may be on the merged branch, whose
+    # parent is a state of that branch no installation ever ran (a migration numbered before it was renumbered on
+    # merge — 03e7e8fc1, 14/12/2026). On the line this commit descends from, the merge itself is the change.
+    newest="$(git log -1 --first-parent --format=%H HEAD -- "$SCHEMA_DIR")"
     [ -n "$newest" ] || fail "no commit changed $SCHEMA_DIR — the fallback has nothing to start from"
-    FROM_COMMIT="$newest^"
+    FROM_COMMIT="$newest^1"
     why="the parent of $(git log -1 --format='%h (%s)' "$newest"), the newest commit that changed the schema"
   else
     why="named by FROM_COMMIT"

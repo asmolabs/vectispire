@@ -361,8 +361,12 @@ impl Transit {
                     Renewal::Expiring(left) => TokenState::NotRenewable(left),
                     Renewal::Renew => match self.renew(&token).await {
                         // Vault grants no more than the maximum TTL: a lease no longer than what was left is a
-                        // token that will end whatever is renewed.
-                        Ok(lease) if lease <= facts.ttl => TokenState::AtMaximum(lease),
+                        // token that will end whatever is renewed. Vault states both in whole seconds, the look-up's
+                        // remainder cut down and the renewal's lease taken a moment later, so a capped token's lease
+                        // can read one second over what was left: a second's grace, or it is reported renewed.
+                        Ok(lease) if lease <= facts.ttl + Duration::from_secs(1) => {
+                            TokenState::AtMaximum(lease)
+                        }
                         Ok(lease) => TokenState::Renewed(lease),
                         Err(failed) => TokenState::RenewalFailed {
                             left: facts.ttl,
