@@ -213,3 +213,20 @@ fn a_provenance_reads_its_details_and_whether_its_output_is_kept() {
     assert_eq!(serialized["rawKept"], false);
     assert_eq!(serialized["startedAt"], "2026-12-01T10:00:00Z");
 }
+
+#[test]
+fn inflate_record_verifies_the_output_and_leaves_absent_or_syft_as_none() {
+    let grype = record(11, "grype", Some("{\"matches\":[1]}"));
+    assert_eq!(
+        bundle::inflate_record(&grype).expect("ok").as_deref(),
+        Some(b"{\"matches\":[1]}".as_slice())
+    );
+    let syft = record(10, "syft", Some("{}"));
+    assert_eq!(bundle::inflate_record(&syft).expect("syft"), None);
+    let absent = record(13, "checkov", None);
+    assert_eq!(bundle::inflate_record(&absent).expect("absent"), None);
+
+    let mut altered = grype;
+    altered.raw_sha256 = Some("0".repeat(64));
+    assert!(bundle::inflate_record(&altered).is_err());
+}

@@ -131,8 +131,9 @@ pub use gate_verdicts::{GateVerdicts, VerdictFigures, VerdictTable, refusal_rate
 pub use integrations::{IntegrationTable, Integrations};
 pub use issue_tickets::{IssueTickets, TicketLinkTable, TicketReference};
 pub use issues::{
-    IssueAction, IssueDetail, IssuePreview, IssueSheet, IssueTable, Issues, JsonCopied,
-    JsonCopyBar, TriageDraft, TriageForm, View, deadline_share,
+    IssueAction, IssueDetail, IssuePreview, IssueRawOutputCard, IssueSheet, IssueTable, Issues,
+    JsonCopied, JsonCopyBar, RawOutputState, RawPreview, TriageDraft, TriageForm, View,
+    deadline_share, issue_scanner_tool, latest_issue_scan,
 };
 pub use latest_sbom::{
     ImageSbomPanel, ImageWithoutSbom, LatestSbomDialog, LatestSbomPanel, SbomLooking, SbomSave,

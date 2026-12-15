@@ -227,8 +227,16 @@ tool, its version when the tool declares one, and the scans that saw it first an
   with the suggested VEX status, its justification where the status takes one, and its statement marked
   *[AI suggestion]*; nothing is decided until you submit the form. A suggestion of *under investigation*,
   which is no triage status, becomes *under review*.
-- **All the data (JSON)**, folded: everything the server answered about the issue, as text, for whoever
-  needs it whole — to quote it in a ticket or compare it with the scanner's own report.
+- **All the data (JSON)**, folded: everything the server answered about the issue, as text, with **Copy the
+  JSON** to put it on the clipboard (refusal or browser restriction reported), for whoever needs it whole — to
+  quote it in a ticket or compare it with the scanner's own report.
+- **Raw scanner output**, when the issue comes from a built-in scanner (`syft`, `grype`, `gitleaks`, `semgrep`,
+  `checkov`): the provenance recorded on the most recent scan that observed it, and — for write accounts and
+  auditors (or any reader for Syft's SBOM) — **View raw output** (inline up to 512 KiB) and **Download raw
+  output** (`GET /api/v1/scans/{id}/evidence/{tool}`, redacted for Gitleaks, Semgrep and Checkov on the
+  executor). If the executor reported no evidence, that scanner did not run in the scan, or retention removed
+  the output, the page says why rather than showing an empty block. The platform governor reads the provenance
+  only.
 
 ## History
 

@@ -172,9 +172,14 @@ Demande du 11/12/2026, pas dans `develop`. Campagne verte sur les quatre serveur
       sur les écrans des dépôts et des images.
 - [x] Tests (HTTP sur les quatre serveurs, rendu, domaine), mutations vérifiées, docs fr et en,
       `ARCHITECTURE.md`.
-- [ ] **Reste** : la sortie brute du scanner pour une issue — viendra avec le lot F (sortie brute par
-      exécution de scanner), l'extraction de l'enregistrement d'une issue étant à concevoir ensuite. Build
-      navigateur complet et essai à la main de l'écran non faits.
+- [x] **Sortie brute du scanner et essai navigateur de la page d'issue** (15/12/2026) :
+      `GET /api/v1/scans/{id}/evidence/{tool}` (visibilité 404 avant 403 gouverneur, portée `export`, SHA-256
+      vérifié avant envoi, audité `SCAN_EVIDENCE_EXPORTED`) et carte **Sortie brute du scanner**
+      (`IssueRawOutputCard` sur `pages::issues`, vue en ligne jusqu'à 512 Kio et téléchargement pour le dernier
+      scan qui a vu l'issue, étape absente ou non gardée dite telle quelle selon 0007). Garde sur
+      `navigator.clipboard` absent hors contexte sûr, `pre` focalisables au clavier (`tabindex="0"`), annonce
+      répétée de `JsonCopy` et essai complet dans Chromium (fr/en, clair/sombre)
+      (`e2e/tests/issue-evidence.spec.ts`).
 - [x] **Bouton « Copier le JSON »** sur la page d'une issue (13/12/2026) : le presse-papiers du navigateur, comme
       les URL de webhook ; l'issue (copié ou refus) annoncée dans une région `aria-live` présente avant la copie.
 

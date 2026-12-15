@@ -39,5 +39,21 @@ words! {
         Exit => "exit {{code}}", "sortie {{code}}";
         EvidenceTitle => "Evidence", "Preuves";
         DownloadFailed => "The download failed:", "Le téléchargement a échoué :";
+        IssueRawTitle => "Raw scanner output", "Sortie brute du scanner";
+        IssueRawExplain => "From the most recent scan that saw this issue (#{{scan}}), recorded by {{tool}}.", "Issu du dernier scan qui a observé cette issue (n° {{scan}}), consigné par {{tool}}.";
+        IssueRawScanLink => "Open scan #{{scan}}", "Ouvrir le scan n° {{scan}}";
+        IssueRawNoScan => "This issue is not attached to a scan, so there is no scanner output to show.", "Cette issue n’est rattachée à aucun scan : aucune sortie de scanner n’est disponible.";
+        IssueRawStepAbsent => "Scan #{{scan}} recorded no run of {{tool}}: that step did not run or left no record.", "Le scan n° {{scan}} n’a consigné aucune exécution de {{tool}} : cette étape n’a pas tourné ou n’a laissé aucun enregistrement.";
+        IssueRawNotKept => "The raw output of {{tool}} was not kept for scan #{{scan}}: {{reason}}", "La sortie brute de {{tool}} n’a pas été gardée pour le scan n° {{scan}} : {{reason}}";
+        IssueRawNotKeptNoReason => "The raw output of {{tool}} was not kept for scan #{{scan}}.", "La sortie brute de {{tool}} n’a pas été gardée pour le scan n° {{scan}}.";
+        IssueRawReserved => "Raw scanner outputs are reserved for write accounts and auditors; the platform governor reads the provenance only.", "Les sorties brutes des scanners sont réservées aux comptes en écriture et aux auditeurs ; le gouverneur de plateforme ne lit que la provenance.";
+        IssueRawView => "View raw output", "Afficher la sortie brute";
+        IssueRawHide => "Hide raw output", "Masquer la sortie brute";
+        IssueRawDownload => "Download raw output", "Télécharger la sortie brute";
+        IssueRawLoading => "Reading the scanner output…", "Lecture de la sortie du scanner…";
+        IssueRawLoadFailed => "Could not load the scanner output:", "Impossible de charger la sortie du scanner :";
+        IssueRawTooLargeInline => "This output is {{bytes}} bytes — too large to display in the page. Save it with the link above.", "Cette sortie fait {{bytes}} octets — trop volumineuse pour l’afficher dans la page. Enregistrez-la avec le lien ci-dessus.";
+        IssueRawInvalidUtf8 => "This output is not UTF-8 text. Save it with the link above.", "Cette sortie n’est pas du texte UTF-8. Enregistrez-la avec le lien ci-dessus.";
+        IssueRawSbomHint => "This finding comes from the scan’s software inventory (Syft SBOM).", "Ce constat provient de l’inventaire logiciel du scan (SBOM Syft).";
     }
 }

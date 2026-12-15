@@ -601,7 +601,7 @@ fn an_issue_reads_with_its_sightings_and_its_history() {
         "First seen by scan #1, last by scan #2",
         // Everything the server answered, as text in a folded block.
         "<details class=\"raw\"><summary>All the data (JSON)</summary><div class=\"actions\"><button type=\"button\">Copy the JSON</button>",
-        "<pre><code>{",
+        "<pre tabindex=\"0\" role=\"region\" aria-label=\"All the data (JSON)\"><code>{",
     ] {
         assert!(en.contains(expected), "{expected} missing from {en}");
     }

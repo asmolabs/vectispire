@@ -108,7 +108,11 @@ done
 
 # One repository and two open issues on it, one critical and on the KEV list, one high: the backlog, the dashboard's counts and
 # the issue's screen then draw their tables, badges and facts rather than their empty states.
-docker exec -i -e MYSQL_PWD=rust-browser-test "$db" mysql -uvectispire -h127.0.0.1 vectispire <<'SQL'
+raw_payload='{"matches":[{"vulnerability":{"id":"CVE-2026-0001","severity":"Critical","fix":{"versions":["1.0.1"],"state":"fixed"}},"artifact":{"name":"left-pad","version":"1.0.0","purl":"pkg:npm/left-pad@1.0.0"}}],"descriptor":{"name":"grype","version":"0.87.0"}}'
+read -r raw_hex raw_sha raw_bytes <<EOF
+$(python3 -c 'import gzip, hashlib, sys; b = sys.argv[1].encode(); print(gzip.compress(b).hex(), hashlib.sha256(b).hexdigest(), len(b))' "$raw_payload")
+EOF
+docker exec -i -e MYSQL_PWD=rust-browser-test "$db" mysql -uvectispire -h127.0.0.1 vectispire <<SQL
 INSERT INTO t_repository (url, branch, name) VALUES ('https://git.example.test/shop/checkout.git', 'main', 'checkout');
 INSERT INTO t_issue (repo_id, fingerprint, type, identifier, package_name, package_version, purl, source, severity,
                      is_kev, cvss_score, fix_state, fix_versions, description, first_seen_at, last_seen_at)
@@ -117,7 +121,7 @@ VALUES (LAST_INSERT_ID(), SHA2('wcag-seed-1', 256), 'vulnerability', 'CVE-2026-0
         'A seeded issue for the accessibility suite.', NOW(6), NOW(6));
 -- A second, high and not exploited: the dashboard's "high" figure opens the list of it alone (backlog-links.spec.ts).
 -- Its severity spelt as the backlog writes it, in lower case: the one spelling every write and schema V9 keep, on
--- which the list's filters and the backlog's order (`severity_rank`) rely.
+-- which the list's filters and the backlog's order (\`severity_rank\`) rely.
 INSERT INTO t_issue (repo_id, fingerprint, type, identifier, package_name, package_version, purl, source, severity,
                      is_kev, cvss_score, fix_state, fix_versions, description, first_seen_at, last_seen_at)
 SELECT repo_id, SHA2('wcag-seed-2', 256), 'vulnerability', 'CVE-2026-0002', 'right-pad', '2.0.0',
@@ -131,11 +135,25 @@ INSERT INTO t_project (solution_id, name, created_at) VALUES (LAST_INSERT_ID(), 
 INSERT INTO t_project (solution_id, name, created_at) SELECT solution_id, 'Ledger', NOW(6) FROM t_project WHERE name = 'Checkout';
 INSERT INTO t_user (username, role, is_active, created_at, updated_at, must_change_password)
 VALUES ('grantee', 'USER', b'1', NOW(6), NOW(6), b'0');
--- A completed scan of the repository with no SBOM, and two verdicts of the gate on it: the scan's documents
--- (four, the SBOM said absent, the attestation refused with the server's reason) and the verdict register (a
--- refusal and a pass, the "refusals only" filter) draw their rows rather than their empty states.
-INSERT INTO t_scan (repo_id, branch, status, created_at, attempts)
-SELECT id, 'main', 'completed', NOW(6), 1 FROM t_repository WHERE name = 'checkout';
+-- A completed scan of the repository with no SBOM, grype raw evidence attached to CVE-2026-0001, and two
+-- verdicts of the gate on it: the scan's documents (four, the SBOM said absent, the attestation refused with
+-- the server's reason), the issue's raw scanner output card, and the verdict register draw their rows rather
+-- than their empty states.
+INSERT INTO t_scan (repo_id, branch, status, created_at, attempts, evidence_reported, scanned_commit)
+SELECT id, 'main', 'completed', NOW(6), 1, b'1', '0123456789abcdef0123456789abcdef01234567'
+FROM t_repository WHERE name = 'checkout';
+SET @seeded_scan = LAST_INSERT_ID();
+UPDATE t_issue SET first_seen_scan_id = @seeded_scan, last_seen_scan_id = @seeded_scan
+WHERE identifier = 'CVE-2026-0001';
+INSERT INTO t_finding (scan_id, issue_id, type, severity, identifier, package_name, package_version, purl, source, is_kev, created_at)
+SELECT @seeded_scan, id, 'vulnerability', 'critical', identifier, package_name, package_version, purl, source, is_kev, NOW(6)
+FROM t_issue WHERE identifier = 'CVE-2026-0001';
+INSERT INTO t_scan_evidence (scan_id, tool, image_ref, image_digest, tool_version, started_at, ended_at,
+                             exit_code, details, raw, raw_sha256, raw_bytes, raw_absent_reason)
+VALUES (@seeded_scan, 'grype', 'anchore/grype:v0.87.0',
+        'sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', '0.87.0',
+        NOW(6) - INTERVAL 1 MINUTE, NOW(6), 0, '{"databaseGeneration":"v6"}',
+        UNHEX('$raw_hex'), '$raw_sha', $raw_bytes, NULL);
 INSERT INTO t_gate_verdict (id, repo_id, passed, evaluated, violations, high_count, fail_on_severity,
                             policy_source, policy_version, relaxations_ignored, decided_at, decided_by)
 SELECT '6f1c1d6e-0000-4000-8000-000000000001', id, false, 12, 2, 2, 'HIGH', 'global', 4, true,

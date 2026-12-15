@@ -6,9 +6,12 @@
 
 use dioxus::prelude::*;
 use serde_json::json;
+use vectispire_contracts::scan_evidence::EvidenceTool;
 use vectispire_domain::scan_evidence_bundle::{ScanProvenance, file_name};
 use vectispire_ui::i18n::Lang;
-use vectispire_ui::pages::{EvidenceDownload, EvidenceSave, ProvenanceCard};
+use vectispire_ui::pages::{
+    EvidenceDownload, EvidenceSave, IssueRawOutputCard, ProvenanceCard, RawOutputState, RawPreview,
+};
 
 fn grype() -> serde_json::Value {
     json!({"tool": "grype", "imageRef": "anchore/grype:v0.87.0",
@@ -208,6 +211,173 @@ fn the_download_says_where_the_zip_stands() {
             && failed.contains(
                 "The download failed: A scan&#39;s evidence is taken by a write account or an auditor."
             ),
+        "{failed}"
+    );
+}
+
+// ----------------------------------------------------------------------------- raw scanner output on an issue
+
+#[derive(Props, Clone, PartialEq)]
+struct IssueRawProps {
+    lang: Lang,
+    scan: i64,
+    tool: EvidenceTool,
+    provenance: ScanProvenance,
+    can_export: bool,
+    can_read_sbom: bool,
+    fetch: RawOutputState,
+}
+
+#[allow(non_snake_case)]
+fn IssueRawHost(props: IssueRawProps) -> Element {
+    rsx! {
+        IssueRawOutputCard {
+            lang: props.lang,
+            scan: props.scan,
+            tool: props.tool,
+            provenance: props.provenance,
+            can_export: props.can_export,
+            can_read_sbom: props.can_read_sbom,
+            fetch: props.fetch,
+            on_view: move |()| {},
+            on_download: move |()| {},
+            on_hide: move |()| {},
+        }
+    }
+}
+
+fn issue_raw(props: IssueRawProps) -> String {
+    let mut dom = VirtualDom::new_with_props(IssueRawHost, props);
+    dom.rebuild_in_place();
+    dioxus_ssr::render(&dom)
+}
+
+#[test]
+fn issue_raw_output_shows_kept_absent_and_viewed_states() {
+    // 1. Executor reported no evidence -> notice, no buttons, no <pre>.
+    let unrecorded = issue_raw(IssueRawProps {
+        lang: Lang::En,
+        scan: 42,
+        tool: EvidenceTool::Grype,
+        provenance: provenance("repository", false, &[]),
+        can_export: true,
+        can_read_sbom: true,
+        fetch: RawOutputState::Idle,
+    });
+    assert!(unrecorded.contains("reported no evidence"), "{unrecorded}");
+    assert!(!unrecorded.contains("View raw output"), "{unrecorded}");
+    assert!(!unrecorded.contains("<pre"), "{unrecorded}");
+
+    // 2. Step absent (semgrep did not run) -> absent notice (decision 0007), no buttons.
+    let absent = issue_raw(IssueRawProps {
+        lang: Lang::Fr,
+        scan: 42,
+        tool: EvidenceTool::Semgrep,
+        provenance: provenance("repository", true, &[grype()]),
+        can_export: true,
+        can_read_sbom: true,
+        fetch: RawOutputState::Idle,
+    });
+    assert!(
+        absent.contains("n’a consigné aucune exécution de semgrep"),
+        "{absent}"
+    );
+    assert!(!absent.contains("Afficher la sortie brute"), "{absent}");
+
+    // 3. Output removed by retention -> absent reason, no buttons.
+    let removed = issue_raw(IssueRawProps {
+        lang: Lang::En,
+        scan: 42,
+        tool: EvidenceTool::Gitleaks,
+        provenance: provenance("repository", true, &[gitleaks()]),
+        can_export: true,
+        can_read_sbom: true,
+        fetch: RawOutputState::Idle,
+    });
+    assert!(
+        removed.contains("removed by retention on 2026-12-10"),
+        "{removed}"
+    );
+    assert!(!removed.contains("Download raw output"), "{removed}");
+
+    // 4. Kept, but governor (can_export = false) -> reserved message, no buttons.
+    let governor = issue_raw(IssueRawProps {
+        lang: Lang::En,
+        scan: 42,
+        tool: EvidenceTool::Grype,
+        provenance: provenance("repository", true, &[grype()]),
+        can_export: false,
+        can_read_sbom: true,
+        fetch: RawOutputState::Idle,
+    });
+    assert!(
+        governor.contains("reserved for write accounts and auditors"),
+        "{governor}"
+    );
+    assert!(!governor.contains("View raw output"), "{governor}");
+
+    // 5. Kept and viewed -> Save link, Hide button, Copy button with live region, and <pre> content.
+    let viewed = issue_raw(IssueRawProps {
+        lang: Lang::En,
+        scan: 42,
+        tool: EvidenceTool::Grype,
+        provenance: provenance("repository", true, &[grype()]),
+        can_export: true,
+        can_read_sbom: true,
+        fetch: RawOutputState::Viewed {
+            file: "vectispire-scan-42-grype.json".into(),
+            href: "data:application/octet-stream;base64,e30=".into(),
+            preview: RawPreview::of(br#"{"matches":["CVE-1"]}"#),
+        },
+    });
+    assert!(viewed.contains("Hide raw output"), "{viewed}");
+    assert!(
+        viewed.contains(r#"download="vectispire-scan-42-grype.json""#),
+        "{viewed}"
+    );
+    assert!(
+        viewed.contains("Copy the JSON") && viewed.contains(r#"aria-live="polite""#),
+        "{viewed}"
+    );
+    assert!(
+        viewed
+            .contains(r#"<pre tabindex="0" role="region" aria-label="Raw scanner output"><code>"#)
+            && viewed.contains("CVE-1"),
+        "{viewed}"
+    );
+
+    // 6. Oversized output -> inline ceiling notice + save link, no <pre>.
+    let huge = vec![b'a'; 600 * 1024];
+    assert!(matches!(RawPreview::of(&huge), RawPreview::TooLarge(_)));
+    let too_large = issue_raw(IssueRawProps {
+        lang: Lang::Fr,
+        scan: 42,
+        tool: EvidenceTool::Grype,
+        provenance: provenance("repository", true, &[grype()]),
+        can_export: true,
+        can_read_sbom: true,
+        fetch: RawOutputState::Viewed {
+            file: "vectispire-scan-42-grype.json".into(),
+            href: "data:application/octet-stream;base64,YQ==".into(),
+            preview: RawPreview::of(&huge),
+        },
+    });
+    assert!(too_large.contains("trop volumineuse"), "{too_large}");
+    assert!(!too_large.contains("<pre"), "{too_large}");
+
+    // 7. Failed fetch -> role="alert".
+    let failed = issue_raw(IssueRawProps {
+        lang: Lang::En,
+        scan: 42,
+        tool: EvidenceTool::Grype,
+        provenance: provenance("repository", true, &[grype()]),
+        can_export: true,
+        can_read_sbom: true,
+        fetch: RawOutputState::Failed("Access denied.".into()),
+    });
+    assert!(
+        failed.contains(r#"role="alert""#)
+            && failed.contains("Could not load the scanner output: Access denied."),
         "{failed}"
     );
 }

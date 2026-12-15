@@ -245,8 +245,16 @@ l'outil, sa version quand l'outil la déclare, et les scans qui l'ont vue en pre
   justification quand le statut en prend une, et son énoncé marqué *[Suggestion IA]* ; rien n'est décidé
   avant l'envoi du formulaire. Une suggestion *under investigation*, qui n'est pas un statut de triage,
   devient *en examen*.
-- **Toutes les données (JSON)**, repliées : tout ce que le serveur a répondu sur l'issue, en texte, pour qui
-  en a besoin en entier — pour la citer dans un ticket ou la comparer au rapport du scanner.
+- **Toutes les données (JSON)**, repliées : tout ce que le serveur a répondu sur l'issue, en texte, avec
+  **Copier le JSON** pour le placer dans le presse-papiers (refus ou restriction du navigateur signalés),
+  pour qui en a besoin en entier — pour la citer dans un ticket ou la comparer au rapport du scanner.
+- **Sortie brute du scanner**, quand l'issue vient d'un scanner intégré (`syft`, `grype`, `gitleaks`, `semgrep`,
+  `checkov`) : la provenance consignée pour le dernier scan qui l'a vue et — pour les comptes en écriture et
+  les auditeurs (ou tout lecteur pour le SBOM Syft) — **Afficher la sortie brute** (dans la page jusqu'à
+  512 Kio) et **Télécharger la sortie brute** (`GET /api/v1/scans/{id}/evidence/{tool}`, caviardée sur
+  l'exécutant pour Gitleaks, Semgrep et Checkov). Si l'exécutant n'a rien rapporté, si ce scanner n'a pas
+  tourné dans ce scan ou si la rétention a retiré la sortie, la page en donne la raison plutôt que de montrer
+  un bloc vide. Le gouverneur de plateforme ne lit que la provenance.
 
 ## Historique
 

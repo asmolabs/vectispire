@@ -19,6 +19,7 @@ use vectispire_domain::audit::AuditOperation;
 use vectispire_domain::paging::ListWindow;
 use vectispire_domain::project_export::may_export;
 use vectispire_domain::query_param;
+use vectispire_domain::scan_evidence::EvidenceTool;
 use vectispire_domain::scan_evidence_bundle::ToolProvenanceExt;
 use vectispire_domain::scan_evidence_bundle::{
     self as bundle, ScanFacts, ScanProvenance, ToolProvenance,
@@ -330,4 +331,107 @@ pub async fn evidence(
     .map_err(|e| ApiError::internal(&e))?;
     headers.insert(header::CONTENT_DISPOSITION, disposition);
     Ok(response)
+}
+
+/// `GET /api/v1/scans/{id}/evidence/{tool}`: one scanner's kept raw output from a scan (decision 0049 §2),
+/// decompressed and verified against its recorded SHA-256 and size before serving.
+///
+/// **Visibility first, then role, then the record**: an absent or hidden scan answers `404 Scan not found.`,
+/// the platform governor answers `403` after the scan is proven visible, and an absent scanner step or an
+/// unkept output answers `404` naming why — never an empty body (decision 0007). Audited
+/// `SCAN_EVIDENCE_EXPORTED`.
+pub async fn tool_evidence(
+    State(state): State<AppState>,
+    caller: Caller<AnyAccount, ExportScope>,
+    Path((id, tool_name)): Path<(String, String)>,
+) -> ApiResult<Response> {
+    let id = query_param::path_id(&id)?;
+    let visible = caller.allowance(&state).await?.visibility;
+    let scan = visible_scan(&state, &visible, id).await?;
+    if !may_export(caller.account.role) {
+        return Err(ApiError::forbidden(EVIDENCE_REFUSED));
+    }
+    let tool = EvidenceTool::from_wire(&tool_name)
+        .ok_or_else(|| ApiError::not_found("No evidence for that scanner."))?;
+    let read = scan_evidence::read_tool(&state.db, id, tool)
+        .await?
+        .ok_or_else(|| ApiError::not_found(SCAN_NOT_FOUND))?;
+    let (bytes, sha256) = match read {
+        scan_evidence::ToolRead::Sbom(Some(sbom)) => {
+            let bytes = sbom.into_bytes();
+            let sha256 = sha256_hex(&bytes);
+            (bytes, sha256)
+        }
+        scan_evidence::ToolRead::Sbom(None) => {
+            return Err(ApiError::not_found("This scan produced no SBOM."));
+        }
+        scan_evidence::ToolRead::Tool {
+            reported: false, ..
+        } => {
+            return Err(ApiError::not_found(
+                "The executor that ran this scan reported no evidence.",
+            ));
+        }
+        scan_evidence::ToolRead::Tool {
+            reported: true,
+            record: None,
+        } => {
+            return Err(ApiError::not_found(
+                "This scan recorded no run for that scanner.",
+            ));
+        }
+        scan_evidence::ToolRead::Tool {
+            record: Some(record),
+            ..
+        } => {
+            let record = *record;
+            let bytes =
+                bundle::inflate_record(&record)
+                    .map_err(|tampered| ApiError::internal(&tampered))?
+                    .ok_or_else(|| {
+                        ApiError::not_found(record.raw_absent_reason.unwrap_or_else(|| {
+                            "No raw output is kept for this scanner.".to_owned()
+                        }))
+                    })?;
+            let sha256 = record.raw_sha256.unwrap_or_else(|| sha256_hex(&bytes));
+            (bytes, sha256)
+        }
+    };
+    let names = targets::names(&state.db).await?;
+    let target_kind = if scan.repo_id.is_some() {
+        "repository"
+    } else {
+        "container"
+    };
+    let target_name = names.of(scan.repo_id, scan.container_id);
+    let file_name = format!("vectispire-scan-{id}-{}", tool.file_name());
+    state
+        .audit(caller.record(
+            AuditOperation::ScanEvidenceExported,
+            id.to_string(),
+            format!(
+                "Raw scanner output downloaded, SHA-256 {sha256}: scan {id} of {target_kind} \"{target_name}\", scanner {}, file {file_name}.",
+                tool.wire_name(),
+            ),
+        ))
+        .await;
+    let disposition = HeaderValue::from_str(&format!(
+        "attachment; filename=\"{file_name}\"; filename*=UTF-8''{file_name}"
+    ))
+    .map_err(|e| ApiError::internal(&e))?;
+    Ok((
+        [
+            (
+                header::CONTENT_TYPE,
+                HeaderValue::from_static("application/json"),
+            ),
+            (
+                header::X_CONTENT_TYPE_OPTIONS,
+                HeaderValue::from_static("nosniff"),
+            ),
+            (header::CONTENT_DISPOSITION, disposition),
+        ],
+        bytes,
+    )
+        .into_response())
 }

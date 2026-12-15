@@ -9,7 +9,7 @@
 //! cannot trace.
 
 use crate::{Database, InTransaction, Result, flag, on, within};
-use vectispire_domain::scan_evidence::{Admission, ScanEvidence, admit};
+use vectispire_domain::scan_evidence::{Admission, EvidenceTool, ScanEvidence, admit};
 use vectispire_domain::scan_evidence_bundle::StoredRecord;
 use vectispire_kernel::instant::Instant;
 
@@ -137,6 +137,63 @@ pub async fn read(db: &Database, scan_id: i64, with_outputs: bool) -> Result<Opt
             },
             sbom: examined.sbom,
             records: rows.into_iter().map(StoredRecord::from).collect(),
+        }))
+    })
+}
+
+/// One scanner's stored evidence for a scan: Syft's SBOM, or another scanner's newest record beside whether
+/// the executor reported any evidence at all.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ToolRead {
+    Sbom(Option<String>),
+    Tool {
+        reported: bool,
+        record: Option<Box<StoredRecord>>,
+    },
+}
+
+/// Reads only the requested scanner's record (or the scan's SBOM for Syft) without loading other scanners'
+/// compressed outputs. Returns `None` when no such scan exists.
+pub async fn read_tool(
+    db: &Database,
+    scan_id: i64,
+    tool: EvidenceTool,
+) -> Result<Option<ToolRead>> {
+    on!(db, |pool, engine| {
+        let mut transaction = pool.begin().await?;
+        let sbom = if tool == EvidenceTool::Syft {
+            "sbom"
+        } else {
+            "null"
+        };
+        let examined: Option<ExaminedRow> = sqlx::query_as(&engine.sql(&format!(
+            "select scanned_commit, scanned_image_digest, {} as evidence_reported, {sbom} as sbom
+               from t_scan where id = ?",
+            engine.flag("evidence_reported")
+        )))
+        .bind(scan_id)
+        .fetch_optional(&mut *transaction)
+        .await?;
+        let Some(examined) = examined else {
+            return Ok(None);
+        };
+        if tool == EvidenceTool::Syft {
+            transaction.commit().await?;
+            return Ok(Some(ToolRead::Sbom(examined.sbom)));
+        }
+        let row: Option<RecordRow> = sqlx::query_as(&engine.sql(
+            "select id, tool, image_ref, image_digest, tool_version, started_at, ended_at, exit_code, details,
+                    raw, raw_sha256, raw_bytes, raw_absent_reason
+               from t_scan_evidence where scan_id = ? and tool = ? order by id desc limit 1",
+        ))
+        .bind(scan_id)
+        .bind(tool.wire_name())
+        .fetch_optional(&mut *transaction)
+        .await?;
+        transaction.commit().await?;
+        Ok(Some(ToolRead::Tool {
+            reported: flag(examined.evidence_reported),
+            record: row.map(StoredRecord::from).map(Box::new),
         }))
     })
 }

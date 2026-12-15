@@ -9,16 +9,20 @@
 //! for one that does not — the information arriving before the decision rather than after it.
 
 use super::backlog_url::{iso_day, owasp_category};
+use super::downloads::reads_documents;
 use super::failure_text;
+use super::project_checklist::save_href;
+use super::scan_evidence::offers_evidence;
 use super::words::{
     day, deadline, finding_type, issue_state, justification, minute, safe_href, severity,
     triage_status,
 };
 use super::{Loaded, LoadedValue, answered, use_api};
-use crate::api::{Api, ApiFailure, BacklogFilter};
+use crate::api::{Api, ApiFailure, BacklogFilter, scan_tool_output};
 use crate::app::{Route, use_lang};
 use crate::i18n::approvals::Words as ApprovalWords;
 use crate::i18n::issue_filters::FilterWords;
+use crate::i18n::scan_evidence::Words as ScanWords;
 use crate::i18n::triage_rules::Words as RuleWords;
 use crate::i18n::{Lang, Text, fill};
 use crate::session::Bearer;
@@ -31,6 +35,8 @@ use vectispire_contracts::issue_view::{
     BacklogEntry, IssueDetail as IssueDetailView, IssueView, TriageDecision,
 };
 use vectispire_contracts::owasp::coverage::CATEGORIES;
+use vectispire_contracts::scan_evidence::EvidenceTool;
+use vectispire_contracts::scan_evidence_bundle::ScanProvenance;
 use vectispire_contracts::sla::SlaState;
 use vectispire_contracts::target::TargetKind;
 use vectispire_contracts::triage::{Approval, BulkTriageRequest, MAX_REVIEW_DAYS, TriageRequest};
@@ -1383,10 +1389,270 @@ pub fn IssueSheet(lang: Lang, detail: IssueDetailView) -> Element {
             }
         }
         // Everything the server answered, for whoever wants it all — text in a `pre`, never markup.
+        // Focusable and named so a keyboard reader can reach and scroll long JSON (WCAG 2.1.1).
         details { class: "raw",
             summary { {Text::IssuesAllData.get(l)} }
-            JsonCopy { lang: l, text: json.clone() }
-            pre { code { "{json}" } }
+            JsonCopy { key: "{issue.id}", lang: l, text: json.clone() }
+            pre { tabindex: "0", role: "region", aria_label: Text::IssuesAllData.get(l), code { "{json}" } }
+        }
+    }
+}
+
+/// Inline preview ceiling: larger raw outputs stay available via the download link without freezing the tab.
+const MAX_INLINE_RAW_BYTES: usize = 512 * 1024;
+
+/// The most recent scan where `detail` appeared: `last_seen_scan_id`, falling back to its newest sighting.
+#[must_use]
+pub fn latest_issue_scan(detail: &IssueDetailView) -> Option<i64> {
+    detail
+        .issue
+        .last_seen_scan_id
+        .or_else(|| detail.sightings.first().map(|s| s.scan_id))
+}
+
+/// The built-in scanner (`syft`, `grype`, `gitleaks`, `semgrep`, `checkov`) that reported `issue`, if any.
+#[must_use]
+pub fn issue_scanner_tool(issue: &IssueView) -> Option<EvidenceTool> {
+    issue.source.as_deref().and_then(EvidenceTool::from_wire)
+}
+
+/// What a fetched raw output looks like when viewed inline.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RawPreview {
+    Text(String),
+    TooLarge(usize),
+    Binary,
+}
+
+impl RawPreview {
+    /// Formats fetched bytes for inline display: valid UTF-8 up to [`MAX_INLINE_RAW_BYTES`], pretty-printed
+    /// when valid JSON fits the same ceiling.
+    #[must_use]
+    pub fn of(bytes: &[u8]) -> Self {
+        if bytes.len() > MAX_INLINE_RAW_BYTES {
+            return Self::TooLarge(bytes.len());
+        }
+        let Ok(text) = std::str::from_utf8(bytes) else {
+            return Self::Binary;
+        };
+        if let Ok(value) = serde_json::from_str::<serde_json::Value>(text)
+            && let Ok(pretty) = serde_json::to_string_pretty(&value)
+            && pretty.len() <= MAX_INLINE_RAW_BYTES
+        {
+            return Self::Text(pretty);
+        }
+        Self::Text(text.to_owned())
+    }
+}
+
+/// State of viewing or downloading one scanner's raw output on an issue page.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RawOutputState {
+    Idle,
+    Loading,
+    DownloadReady {
+        file: String,
+        href: String,
+    },
+    Viewed {
+        file: String,
+        href: String,
+        preview: RawPreview,
+    },
+    Failed(String),
+}
+
+/// One scanner's raw output card for the most recent scan that detected an issue — a pure component.
+///
+/// An absent evidence report, an absent scanner step, or an unkept output is always shown as absent with
+/// its reason, never as empty output (decision 0007).
+#[component]
+pub fn IssueRawOutputCard(
+    lang: Lang,
+    scan: i64,
+    tool: EvidenceTool,
+    provenance: ScanProvenance,
+    can_export: bool,
+    can_read_sbom: bool,
+    fetch: RawOutputState,
+    on_view: EventHandler<()>,
+    on_download: EventHandler<()>,
+    on_hide: EventHandler<()>,
+) -> Element {
+    let l = lang;
+    let missing = ScanWords::Missing.get(l);
+    let scan_str = scan.to_string();
+    let tool_name = tool.wire_name();
+    let scan_link = rsx! {
+        p {
+            super::RouteLink { to: Route::ScanDetail { id: scan },
+                {fill(ScanWords::IssueRawScanLink.get(l), &[("scan", &scan_str)])} }
+        }
+    };
+    if !provenance.reported {
+        return rsx! {
+            p { class: "notice", role: "status", {ScanWords::NotReported.get(l)} }
+            {scan_link}
+        };
+    }
+    let Some(record) = provenance
+        .tools
+        .iter()
+        .rfind(|entry| entry.tool == tool_name)
+    else {
+        return rsx! {
+            p { class: "notice", role: "status",
+                {fill(ScanWords::IssueRawStepAbsent.get(l), &[("scan", &scan_str), ("tool", tool_name)])} }
+            {scan_link}
+        };
+    };
+    let busy = fetch == RawOutputState::Loading;
+    let viewing = matches!(fetch, RawOutputState::Viewed { .. });
+    let may_fetch = if tool == EvidenceTool::Syft {
+        can_read_sbom
+    } else {
+        can_export && record.raw_kept
+    };
+    rsx! {
+        p { class: "muted", {fill(ScanWords::IssueRawExplain.get(l), &[("scan", &scan_str), ("tool", &record.tool)])} }
+        dl { class: "facts",
+            dt { {ScanWords::ColTool.get(l)} }
+            dd { "{record.tool}" }
+            dt { {ScanWords::ColVersion.get(l)} }
+            dd { {record.tool_version.clone().unwrap_or_else(|| missing.to_owned())} }
+            dt { {ScanWords::ColExit.get(l)} }
+            dd { {record.exit_code.map_or_else(|| ScanWords::Stopped.get(l).to_owned(), |code| code.to_string())} }
+            if let Some(bytes) = record.raw_bytes {
+                dt { {ScanWords::ColRaw.get(l)} }
+                dd { {fill(ScanWords::RawKept.get(l), &[("bytes", &bytes.to_string())])} }
+            }
+            if let Some(sha) = &record.raw_sha256 {
+                dt { "SHA-256" }
+                dd { code { "{sha}" } }
+            }
+        }
+        {scan_link}
+        if tool == EvidenceTool::Syft {
+            p { class: "muted", {ScanWords::IssueRawSbomHint.get(l)} }
+        } else if !record.raw_kept {
+            p { class: "notice", role: "status",
+                {match &record.raw_absent_reason {
+                    Some(reason) => fill(ScanWords::IssueRawNotKept.get(l), &[("tool", tool_name), ("scan", &scan_str), ("reason", reason)]),
+                    None => fill(ScanWords::IssueRawNotKeptNoReason.get(l), &[("tool", tool_name), ("scan", &scan_str)]),
+                }} }
+        } else if !can_export {
+            p { class: "muted", {ScanWords::IssueRawReserved.get(l)} }
+        }
+        if may_fetch {
+            div { class: "actions",
+                if viewing {
+                    button { r#type: "button", class: "secondary", onclick: move |_| on_hide.call(()),
+                        {ScanWords::IssueRawHide.get(l)} }
+                } else {
+                    button { r#type: "button", disabled: busy, onclick: move |_| on_view.call(()),
+                        {ScanWords::IssueRawView.get(l)} }
+                }
+                button { r#type: "button", class: "secondary", disabled: busy, onclick: move |_| on_download.call(()),
+                    {ScanWords::IssueRawDownload.get(l)} }
+            }
+            match fetch {
+                RawOutputState::Idle => rsx! {},
+                RawOutputState::Loading => rsx! { p { class: "muted", role: "status", {ScanWords::IssueRawLoading.get(l)} } },
+                RawOutputState::Failed(message) => rsx! {
+                    p { class: "error", role: "alert", {ScanWords::IssueRawLoadFailed.get(l)} " {message}" }
+                },
+                RawOutputState::DownloadReady { file, href } => rsx! {
+                    p { class: "download", role: "status",
+                        a { href: "{href}", download: "{file}", {fill(Text::ExportsSave.get(l), &[("file", &file)])} } }
+                },
+                RawOutputState::Viewed { file, href, preview } => rsx! {
+                    p { class: "download", role: "status",
+                        a { href: "{href}", download: "{file}", {fill(Text::ExportsSave.get(l), &[("file", &file)])} } }
+                    match preview {
+                        RawPreview::Text(text) => rsx! {
+                            JsonCopy { key: "{scan}-{tool_name}", lang: l, text: text.clone() }
+                            pre { tabindex: "0", role: "region", aria_label: ScanWords::IssueRawTitle.get(l), code { "{text}" } }
+                        },
+                        RawPreview::TooLarge(bytes) => rsx! {
+                            p { class: "notice", role: "status",
+                                {fill(ScanWords::IssueRawTooLargeInline.get(l), &[("bytes", &bytes.to_string())])} }
+                        },
+                        RawPreview::Binary => rsx! {
+                            p { class: "notice", role: "status", {ScanWords::IssueRawInvalidUtf8.get(l)} }
+                        },
+                    }
+                },
+            }
+        }
+    }
+}
+
+/// Fetches provenance for `scan` and offers viewing or downloading `tool`'s raw output.
+#[component]
+fn IssueScannerOutput(lang: Lang, scan: Option<i64>, tool: EvidenceTool) -> Element {
+    let l = lang;
+    let Some(scan) = scan else {
+        return rsx! {
+            section { class: "card", aria_labelledby: "issue-scanner-output",
+                h2 { id: "issue-scanner-output", {ScanWords::IssueRawTitle.get(l)} }
+                p { class: "notice", role: "status", {ScanWords::IssueRawNoScan.get(l)} }
+            }
+        };
+    };
+    let session = use_session();
+    let api = use_context::<Api>();
+    let provenance =
+        use_api(move |api, token| async move { api.scan_provenance(&token, scan).await });
+    let mut fetch = use_signal(|| RawOutputState::Idle);
+    let role = session().map(|s| s.role());
+    let can_export = offers_evidence(role);
+    let can_read_sbom = reads_documents(role);
+    let document = scan_tool_output(scan, tool);
+    let mut take = move |view: bool| {
+        fetch.set(RawOutputState::Loading);
+        let api = api.clone();
+        let token = Bearer::of(&session());
+        let document = document.clone();
+        spawn(async move {
+            match api.document(&token, &document).await {
+                Ok(bytes) => {
+                    let href = save_href(&bytes);
+                    let file = document.file;
+                    if view {
+                        let preview = RawPreview::of(&bytes);
+                        fetch.set(RawOutputState::Viewed {
+                            file,
+                            href,
+                            preview,
+                        });
+                    } else {
+                        fetch.set(RawOutputState::DownloadReady { file, href });
+                    }
+                }
+                Err(refused) => {
+                    fetch.set(RawOutputState::Failed(failure_text(l, &refused.failure)));
+                }
+            }
+        });
+    };
+    rsx! {
+        section { class: "card", aria_labelledby: "issue-scanner-output",
+            h2 { id: "issue-scanner-output", {ScanWords::IssueRawTitle.get(l)} }
+            {Loaded::of(l, provenance).lead(ScanWords::LoadFailed.get(l))
+                .show(|found| rsx! {
+                    IssueRawOutputCard {
+                        lang: l,
+                        scan,
+                        tool,
+                        provenance: found.clone(),
+                        can_export,
+                        can_read_sbom,
+                        fetch: fetch(),
+                        on_view: { let mut take = take.clone(); move |()| take(true) },
+                        on_download: move |()| take(false),
+                        on_hide: move |()| fetch.set(RawOutputState::Idle),
+                    }
+                })}
         }
     }
 }
@@ -1426,10 +1692,18 @@ fn JsonCopy(lang: Lang, text: String) -> Element {
         JsonCopyBar { lang, copied: copied(),
             on_copy: move |()| {
                 let text = text.clone();
-                // A second copy says its own outcome, even when it is the same as the first's.
+                #[cfg(target_arch = "wasm32")]
+                let had_message = copied.peek().is_some();
+                // Clear before copying, then yield across a browser paint on repeat clicks so the live region
+                // mutates in the DOM and a screen reader announces the second copy even with the same words.
                 copied.set(None);
                 spawn(async move {
-                    copied.set(Some(if super::ticket_sync::copy(text).await {
+                    let ok = super::ticket_sync::copy(text).await;
+                    #[cfg(target_arch = "wasm32")]
+                    if had_message {
+                        crate::timer::sleep(50).await;
+                    }
+                    copied.set(Some(if ok {
                         JsonCopied::Done
                     } else {
                         JsonCopied::Refused
@@ -1539,6 +1813,21 @@ pub fn IssueDetail(id: i64) -> Element {
             Link { to: NavigationTarget::Internal(super::backlog_address(&BacklogFilter::default())), {Text::IssuesBackToIssues.get(l)} }
             {Loaded::of(l, detail).lead(Text::IssuesDetailLoadFailed.get(l)).show(|found| rsx! {
                     IssueSheet { lang: l, detail: found.clone() }
+                    if let Some(tool) = issue_scanner_tool(&found.issue) {
+                        {
+                            let scan = latest_issue_scan(found);
+                            let scan_key = scan.map_or_else(|| "none".to_owned(), |id| id.to_string());
+                            let tool_name = tool.wire_name();
+                            rsx! {
+                                IssueScannerOutput {
+                                    key: "{found.issue.id}-{scan_key}-{tool_name}",
+                                    lang: l,
+                                    scan,
+                                    tool,
+                                }
+                            }
+                        }
+                    }
                     if can_triage {
                         IssueRemediation { lang: l, id,
                             on_apply: {
