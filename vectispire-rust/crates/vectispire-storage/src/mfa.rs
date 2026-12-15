@@ -9,7 +9,7 @@
 //! counted by the database (`count_attempt`), never read, incremented and written back.
 
 use crate::eviction::rerun_on_eviction;
-use crate::{Database, Result, flag, on};
+use crate::{Database, Result, StorageError, flag, on};
 use vectispire_domain::mfa::CHALLENGES_PER_ACCOUNT;
 use vectispire_kernel::instant::Instant;
 use vectispire_kernel::text::truncate_utf16;
@@ -362,37 +362,66 @@ pub async fn remember_challenge(
     cap: i64,
     now: Instant,
 ) -> Result<bool> {
-    let live: i64 = on!(db, |pool, engine| {
+    const ATTEMPTS: u32 = 5;
+    for attempt in 1..=ATTEMPTS {
+        match rerun_on_eviction(|| {
+            remember_challenge_once(db, token_hash, account, expires_at, origin, cap, now)
+        })
+        .await
+        {
+            Err(StorageError::Database(error))
+                if attempt < ATTEMPTS && crate::is_lock_failure(&error) =>
+            {
+                tokio::time::sleep(std::time::Duration::from_millis(10 * u64::from(attempt))).await;
+            }
+            outcome => return outcome,
+        }
+    }
+    Err(StorageError::Corrupt(format!(
+        "mfa remember_challenge for account {account} could not settle after {ATTEMPTS} attempts"
+    )))
+}
+
+async fn remember_challenge_once(
+    db: &Database,
+    token_hash: &str,
+    account: i64,
+    expires_at: Instant,
+    origin: ChallengeOrigin<'_>,
+    cap: i64,
+    now: Instant,
+) -> Result<bool> {
+    on!(db, |pool, engine| {
+        let mut tx = pool.begin().await?;
         sqlx::query(&engine.sql("delete from t_mfa_challenge where expires_at < ?"))
             .bind(now.offset_date_time())
-            .execute(pool)
+            .execute(&mut *tx)
             .await?;
         // Every challenge lives as long: the latest to expire is the newest. Two sign-ins of one account at
         // the same instant may each keep one more than the bound — never a growth a loop can drive.
         let held: Vec<String> = sqlx::query_scalar(&engine.sql(
-            "select token_hash from t_mfa_challenge where user_id = ? order by expires_at desc, token_hash",
+            "select token_hash from t_mfa_challenge where user_id = ? order by expires_at desc, token_hash for update",
         ))
         .bind(account)
-        .fetch_all(pool)
+        .fetch_all(&mut *tx)
         .await?;
         for oldest in held.iter().skip(CHALLENGES_PER_ACCOUNT.saturating_sub(1)) {
             sqlx::query(&engine.sql("delete from t_mfa_challenge where token_hash = ?"))
                 .bind(oldest)
-                .execute(pool)
+                .execute(&mut *tx)
                 .await?;
         }
-        sqlx::query_scalar(&engine.sql(&format!(
+        let live: i64 = sqlx::query_scalar(&engine.sql(&format!(
             "select {} from t_mfa_challenge where expires_at > ?",
             engine.as_bigint("count(*)")
         )))
         .bind(now.offset_date_time())
-        .fetch_one(pool)
-        .await?
-    });
-    if live >= cap {
-        return Ok(false);
-    }
-    on!(db, |pool, engine| {
+        .fetch_one(&mut *tx)
+        .await?;
+        if live >= cap {
+            tx.commit().await?;
+            return Ok(false);
+        }
         sqlx::query(&engine.sql(
             "insert into t_mfa_challenge (token_hash, user_id, expires_at, attempts, user_agent, ip_address)
              values (?, ?, ?, 0, ?, ?)",
@@ -404,8 +433,9 @@ pub async fn remember_challenge(
         // password had been accepted — a 500 for an account with a second factor.
         .bind(origin.user_agent.map(|v| truncate_utf16(v, 255)))
         .bind(origin.ip_address.map(|v| truncate_utf16(v, 64)))
-        .execute(pool)
+        .execute(&mut *tx)
         .await?;
+        tx.commit().await?;
         Ok(true)
     })
 }
@@ -425,20 +455,40 @@ pub async fn challenge(db: &Database, token_hash: &str) -> Result<Option<Challen
 /// Counts one presentation **before the code is checked**, by the database, and reads the count back:
 /// codes sent together each see the ones before them. `None` when the challenge is gone meanwhile.
 pub async fn count_attempt(db: &Database, token_hash: &str) -> Result<Option<i64>> {
+    const ATTEMPTS: u32 = 5;
+    for attempt in 1..=ATTEMPTS {
+        match rerun_on_eviction(|| count_attempt_once(db, token_hash)).await {
+            Err(StorageError::Database(error))
+                if attempt < ATTEMPTS && crate::is_lock_failure(&error) =>
+            {
+                tokio::time::sleep(std::time::Duration::from_millis(10 * u64::from(attempt))).await;
+            }
+            outcome => return outcome,
+        }
+    }
+    Err(StorageError::Corrupt(
+        "mfa count_attempt could not settle after 5 attempts".into(),
+    ))
+}
+
+async fn count_attempt_once(db: &Database, token_hash: &str) -> Result<Option<i64>> {
     on!(db, |pool, engine| {
+        let mut tx = pool.begin().await?;
         sqlx::query(
             &engine.sql("update t_mfa_challenge set attempts = attempts + 1 where token_hash = ?"),
         )
         .bind(token_hash)
-        .execute(pool)
+        .execute(&mut *tx)
         .await?;
-        Ok(sqlx::query_scalar(&engine.sql(&format!(
+        let count: Option<i64> = sqlx::query_scalar(&engine.sql(&format!(
             "select {} from t_mfa_challenge where token_hash = ?",
             engine.as_bigint("attempts")
         )))
         .bind(token_hash)
-        .fetch_optional(pool)
-        .await?)
+        .fetch_optional(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(count)
     })
 }
 

@@ -434,3 +434,40 @@ async fn a_try_is_given_back_and_never_below_zero() {
     }
     assert_eq!(attempts().await, 0);
 }
+
+#[tokio::test]
+async fn concurrent_count_attempts_are_monotonic_and_distinct() {
+    let db = migrated("concurrent_attempts").await;
+    let ada = users::insert(&db, "ada", None, Role::User, "x", false, now())
+        .await
+        .expect("account");
+    assert!(
+        mfa::remember_challenge(
+            &db,
+            "ada-concurrent",
+            ada,
+            now() + Duration::minutes(5),
+            ORIGIN,
+            100,
+            now(),
+        )
+        .await
+        .expect("stored")
+    );
+    let mut handles = Vec::new();
+    for _ in 0..8 {
+        let db = db.clone();
+        handles.push(tokio::spawn(async move {
+            mfa::count_attempt(&db, "ada-concurrent")
+                .await
+                .expect("counted")
+                .expect("challenge present")
+        }));
+    }
+    let mut counts = Vec::new();
+    for handle in handles {
+        counts.push(handle.await.expect("join"));
+    }
+    counts.sort_unstable();
+    assert_eq!(counts, vec![1, 2, 3, 4, 5, 6, 7, 8]);
+}

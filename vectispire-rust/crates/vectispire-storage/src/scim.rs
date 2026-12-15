@@ -145,6 +145,15 @@ pub async fn create(
     password_hash: &str,
     now: Instant,
 ) -> Result<i64> {
+    rerun_on_eviction(|| create_once(db, account, password_hash, now)).await
+}
+
+async fn create_once(
+    db: &Database,
+    account: &NewProvisionedAccount,
+    password_hash: &str,
+    now: Instant,
+) -> Result<i64> {
     macro_rules! bound {
         ($query:expr) => {
             $query
@@ -417,15 +426,18 @@ pub async fn create_group(
     members: &[MemberRef],
     now: Instant,
 ) -> Result<GroupWrite> {
-    group_transaction!(db, |tx| {
-        if name_taken(&mut tx, name, None).await? {
-            GroupWrite::NameTaken
-        } else {
-            let id = insert_team(&mut tx, name, now).await?;
-            join_all(&mut tx, id, members).await?;
-            written(&mut tx, id).await?
-        }
+    rerun_on_eviction(|| async {
+        group_transaction!(db, |tx| {
+            if name_taken(&mut tx, name, None).await? {
+                GroupWrite::NameTaken
+            } else {
+                let id = insert_team(&mut tx, name, now).await?;
+                join_all(&mut tx, id, members).await?;
+                written(&mut tx, id).await?
+            }
+        })
     })
+    .await
 }
 
 /// Replaces the name, when one is given, and **the whole membership** — a document without `members`
@@ -436,22 +448,25 @@ pub async fn replace_group(
     name: Option<&GroupName>,
     members: &[MemberRef],
 ) -> Result<GroupWrite> {
-    group_transaction!(db, |tx| {
-        if !lock_team(&mut tx, id).await? {
-            GroupWrite::Absent
-        } else if let Some(name) = name
-            && name_taken(&mut tx, name, Some(id)).await?
-        {
-            GroupWrite::NameTaken
-        } else {
-            if let Some(name) = name {
-                rename(&mut tx, id, name).await?;
+    rerun_on_eviction(|| async {
+        group_transaction!(db, |tx| {
+            if !lock_team(&mut tx, id).await? {
+                GroupWrite::Absent
+            } else if let Some(name) = name
+                && name_taken(&mut tx, name, Some(id)).await?
+            {
+                GroupWrite::NameTaken
+            } else {
+                if let Some(name) = name {
+                    rename(&mut tx, id, name).await?;
+                }
+                leave(&mut tx, id, None).await?;
+                join_all(&mut tx, id, members).await?;
+                written(&mut tx, id).await?
             }
-            leave(&mut tx, id, None).await?;
-            join_all(&mut tx, id, members).await?;
-            written(&mut tx, id).await?
-        }
+        })
     })
+    .await
 }
 
 /// Applies a PATCH's steps in order, in one transaction: the first refusal — a refused value, a name another
@@ -461,13 +476,19 @@ pub async fn patch_group(
     id: i64,
     steps: Vec<std::result::Result<GroupStep, ScimRefusal>>,
 ) -> Result<GroupWrite> {
-    group_transaction!(db, |tx| {
-        if lock_team(&mut tx, id).await? {
-            apply(&mut tx, id, steps).await?
-        } else {
-            GroupWrite::Absent
+    rerun_on_eviction(|| {
+        let steps = steps.clone();
+        async move {
+            group_transaction!(db, |tx| {
+                if lock_team(&mut tx, id).await? {
+                    apply(&mut tx, id, steps).await?
+                } else {
+                    GroupWrite::Absent
+                }
+            })
         }
     })
+    .await
 }
 
 async fn apply(
@@ -518,6 +539,10 @@ async fn apply(
 /// Deletes a team with its memberships, its grants and its channel, in one transaction; its name, or `None`
 /// when there was none — idempotent, as RFC 7644 lets it be.
 pub async fn delete_group(db: &Database, id: i64) -> Result<Option<String>> {
+    rerun_on_eviction(|| delete_group_once(db, id)).await
+}
+
+async fn delete_group_once(db: &Database, id: i64) -> Result<Option<String>> {
     on!(db, |pool, engine| {
         let mut transaction = pool.begin().await?;
         let name: Option<String> =

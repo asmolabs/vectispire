@@ -433,3 +433,179 @@ async fn reseal_and_migrate_resolve_dns_hostname_vault_and_refuse_reserved_datab
 
     vault_task.abort();
 }
+
+#[tokio::test]
+async fn a_rotation_reseals_every_store_in_the_census() {
+    use vectispire_domain::encryption_census::Store;
+    use vectispire_storage::signing::{self, Row};
+
+    let app = Installation::new("all_fourteen_stores").await;
+    let old = Keyring::from(key(1));
+    let now = Instant::utc(2026, 10, 1, 10, 0, 0).expect("instant");
+
+    // 1-4: Place::Column (SshKeys, GitTokens, ForgeConnections, SiemAuthorization)
+    let ssh_id = "11111111-1111-4111-8111-111111111111";
+    let ssh_sealed = old
+        .seal("ssh-private-key", &Context::ssh_private_key(ssh_id))
+        .expect("seal ssh");
+    fixtures::execute(
+        &app.db,
+        &format!(
+            "insert into t_ssh_key (id, name, private_key, created_at)
+             values ('{ssh_id}', 'deploy', '{ssh_sealed}', '2026-10-01 10:00:00')"
+        ),
+    )
+    .await
+    .expect("ssh key");
+
+    let git_id = "22222222-2222-4222-8222-222222222222";
+    let git_sealed = old
+        .seal("git-pat", &Context::git_token(git_id))
+        .expect("seal git");
+    fixtures::execute(
+        &app.db,
+        &format!(
+            "insert into t_git_token (id, name, host, token, created_at)
+             values ('{git_id}', 'ci', 'github.com', '{git_sealed}', '2026-10-01 10:00:00')"
+        ),
+    )
+    .await
+    .expect("git token");
+
+    let forge_id = "33333333-3333-4333-8333-333333333333";
+    let forge_sealed = old
+        .seal("forge-pat", &Context::forge_connection(forge_id))
+        .expect("seal forge");
+    fixtures::execute(
+        &app.db,
+        &format!(
+            "insert into t_forge_connection (id, name, kind, edition, base_url, internal_network, token, credential_kind, probed_at, created_at, created_by, updated_at, updated_by)
+             values ('{forge_id}', 'gh', 'github', 'cloud', 'https://api.github.com', false, '{forge_sealed}', 'pat', '2026-10-01 10:00:00', '2026-10-01 10:00:00', 'admin', '2026-10-01 10:00:00', 'admin')"
+        ),
+    )
+    .await
+    .expect("forge connection");
+
+    let siem_sealed = old
+        .seal("Bearer siem-secret", &Context::siem_auth_header())
+        .expect("seal siem");
+    fixtures::execute(&app.db, "delete from t_siem_config")
+        .await
+        .expect("clear siem");
+    fixtures::execute(
+        &app.db,
+        &format!(
+            "insert into t_siem_config (id, enabled, protocol, auth_header, min_severity, created_at, updated_at)
+             values (1, false, 'WEBHOOK', '{siem_sealed}', 'HIGH', '2026-10-01 10:00:00', '2026-10-01 10:00:00')"
+        ),
+    )
+    .await
+    .expect("siem config");
+
+    // 5-6: Place::Mfa (TotpSecrets, TotpBackupCodes)
+    let hash =
+        vectispire_crypto::hash_password_with("a long enough passphrase", 64, 1, 1).expect("hash");
+    let alice = users::insert(&app.db, "alice", None, Role::User, &hash, false, now)
+        .await
+        .expect("alice");
+    let totp_sealed = old
+        .seal("JBSWY3DPEHPK3PXP", &Context::totp_secret(alice))
+        .expect("seal totp");
+    let codes_sealed = old
+        .seal("12345678", &Context::mfa_backup_codes(alice))
+        .expect("seal codes");
+    vectispire_storage::mfa::enable(&app.db, alice, &totp_sealed, &codes_sealed, 0, now)
+        .await
+        .expect("enable mfa");
+
+    // 7-10: Place::Setting (TrackerToken, TrackerWebhookSecret, NotificationSigningSecret, OpenaiKey)
+    for (setting, plain, ctx) in [
+        (Setting::TicketToken, "t-tok", Context::ticket_token()),
+        (
+            Setting::TicketWebhookSecret,
+            "t-wh",
+            Context::ticket_webhook_secret(),
+        ),
+        (
+            Setting::NotificationWebhookSecret,
+            "n-wh",
+            Context::notification_webhook_secret(),
+        ),
+        (Setting::AiReviewOpenaiKey, "sk-test", Context::openai_key()),
+    ] {
+        let sealed = old.seal(plain, &ctx).expect("seal setting");
+        settings::put(&app.db, setting.key(), &sealed)
+            .await
+            .expect("put setting");
+    }
+
+    // 11-12: Place::Signing (DocumentSigningKey, PublishedSigningKeys)
+    let signing_key = old
+        .seal("ed25519-priv", &Context::document_signing_key())
+        .expect("seal signing key");
+    signing::store_if_absent(&app.db, Row::StoredKey, &signing_key)
+        .await
+        .expect("store signing key");
+    let published_keys = old
+        .seal("[\"ed25519-pub\"]", &Context::document_signing_keys())
+        .expect("seal published keys");
+    signing::store_if_absent(&app.db, Row::SealedRecord, &published_keys)
+        .await
+        .expect("store published keys");
+
+    // 13-14: Place::Suggestion (AsvsExcerpts, SuggestionExchanges)
+    let scan_id = 42_i64;
+    let excerpts_sealed = old
+        .seal("{\"excerpts\":[]}", &Context::scan_excerpts(scan_id))
+        .expect("seal excerpts");
+    fixtures::execute(
+        &app.db,
+        &format!(
+            "insert into t_scan_asvs_excerpts (scan_id, repository_id, chapters, size_bytes, truncated, sha256, sealed, created_at)
+             values ({scan_id}, 1, 'V2', 15, false, '0000000000000000000000000000000000000000000000000000000000000000', '{excerpts_sealed}', '2026-10-01 10:00:00')"
+        ),
+    )
+    .await
+    .expect("excerpts");
+
+    let request_id = 77_i64;
+    let chapter = "V2";
+    let exchange_sealed = old
+        .seal(
+            "{\"prompt\":\"hi\"}",
+            &Context::suggestion_exchange(request_id, chapter),
+        )
+        .expect("seal exchange");
+    fixtures::execute(
+        &app.db,
+        &format!(
+            "insert into t_checklist_suggestion_exchange (request_id, chapter, sha256, sealed, created_at)
+             values ({request_id}, '{chapter}', '1111111111111111111111111111111111111111111111111111111111111111', '{exchange_sealed}', '2026-10-01 10:00:00')"
+        ),
+    )
+    .await
+    .expect("exchange");
+
+    let rotating = [
+        ("ENCRYPTION_KEY", material(2)),
+        ("VECTISPIRE_PREVIOUS_ENCRYPTION_KEYS", material(1)),
+    ];
+    let check = app.run(&rotating, &["--check"]);
+    assert_eq!(check.status.code(), Some(1), "{}", said(&check));
+    assert!(
+        said(&check).contains("14 value(s) remain under a previous key"),
+        "{}",
+        said(&check)
+    );
+
+    let run = app.run(&rotating, &[]);
+    assert_eq!(run.status.code(), Some(0), "{}", said(&run));
+    let out = said(&run);
+    for store in Store::ALL {
+        let expected = format!("{}: 1 re-sealed", store.wire_name());
+        assert!(out.contains(&expected), "missing `{expected}` in:\n{out}");
+    }
+
+    let after = app.run(&[("ENCRYPTION_KEY", material(2))], &["--check"]);
+    assert_eq!(after.status.code(), Some(0), "{}", said(&after));
+}

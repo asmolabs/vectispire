@@ -43,15 +43,55 @@ async fn who_can_fill(
         .collect())
 }
 
-/// The profiles the newest revision's lines name, each with the account linked to it and what would keep it
-/// from being reminded — in detail to a caller who may relink it — and whether it is `caller`'s.
+/// The profiles the newest revision of each template names, each with the account linked to it and
+/// what would keep it from being reminded — in detail to a caller who may relink it — and whether
+/// it is `caller`'s.
 async fn view(
     ctx: &Context<'_>,
     project: &Project,
     detailed: bool,
     caller: i64,
 ) -> Outcome<ContactsView> {
-    let Some(latest) = store::latest(ctx.db, project.id).await? else {
+    let templates = store::templates_of_project(ctx.db, project.id).await?;
+    if templates.is_empty() {
+        return Ok(ContactsView {
+            project_id: project.id,
+            revision: None,
+            draft: false,
+            profiles: Vec::new(),
+        });
+    }
+    let mut revision: Option<i64> = None;
+    let mut draft = false;
+    let mut open: BTreeMap<String, usize> = BTreeMap::new();
+    let mut linked: BTreeMap<String, i64> = BTreeMap::new();
+    let mut all_lines = Vec::new();
+    for template_id in templates {
+        let Some(latest) = store::latest_of_template(ctx.db, project.id, template_id).await? else {
+            continue;
+        };
+        revision = Some(revision.map_or(latest.revision, |r| r.max(latest.revision)));
+        let is_draft = latest.status.is(ChecklistStatus::Draft);
+        draft |= is_draft;
+        let lines = store::items(ctx.db, latest.template_version_id).await?;
+        if is_draft {
+            let answers_rows = store::answers(ctx.db, latest.id).await?;
+            let current = current_answers(&answers_rows);
+            for line in &lines {
+                if current.get(&line.id).is_some_and(|a| !a.needs_confirmation) {
+                    continue;
+                }
+                for profile in profiles::of(&line.contact) {
+                    *open.entry(profile.key).or_default() += 1;
+                }
+            }
+        }
+        for (profile, account_id) in store::contacts(ctx.db, project.id, template_id).await? {
+            linked.entry(profile).or_insert(account_id);
+        }
+        all_lines.extend(lines);
+    }
+    let Some(revision) = revision else {
         return Ok(ContactsView {
             project_id: project.id,
             revision: None,
@@ -59,25 +99,6 @@ async fn view(
             profiles: Vec::new(),
         });
     };
-    let draft = latest.status.is(ChecklistStatus::Draft);
-    let lines = store::items(ctx.db, latest.template_version_id).await?;
-    let answers_rows = store::answers(ctx.db, latest.id).await?;
-    let current = current_answers(&answers_rows);
-    let mut open: BTreeMap<String, usize> = BTreeMap::new();
-    if draft {
-        for line in &lines {
-            if current.get(&line.id).is_some_and(|a| !a.needs_confirmation) {
-                continue;
-            }
-            for profile in profiles::of(&line.contact) {
-                *open.entry(profile.key).or_default() += 1;
-            }
-        }
-    }
-    let linked: BTreeMap<String, i64> = store::contacts(ctx.db, project.id)
-        .await?
-        .into_iter()
-        .collect();
     let ids: Vec<i64> = linked.values().copied().collect();
     let accounts: BTreeMap<i64, vectispire_storage::users::Account> =
         vectispire_storage::users::find_by_ids(ctx.db, &ids)
@@ -92,7 +113,7 @@ async fn view(
         .collect();
     let fill = who_can_fill(ctx, &active, project).await?;
     let mut views = Vec::new();
-    for profile in profiles::of_all(lines.iter().map(|l| l.contact.as_str())) {
+    for profile in profiles::of_all(all_lines.iter().map(|l| l.contact.as_str())) {
         let open_lines = open.get(&profile.key).copied().unwrap_or(0);
         let Some(account_id) = linked.get(&profile.key).copied() else {
             views.push(ContactView {
@@ -132,7 +153,7 @@ async fn view(
     }
     Ok(ContactsView {
         project_id: project.id,
-        revision: Some(latest.revision),
+        revision: Some(revision),
         draft,
         profiles: views,
     })
@@ -195,18 +216,31 @@ pub async fn link_contact(
     request: &ContactRequest,
 ) -> Outcome<ContactsView> {
     let key = profiles::key_of(profile);
-    let named = match store::latest(ctx.db, project.id).await? {
-        Some(latest) => profiles::of_all(
-            store::items(ctx.db, latest.template_version_id)
-                .await?
-                .iter()
-                .map(|l| l.contact.as_str()),
-        )
-        .into_iter()
-        .find(|p| !key.is_empty() && p.key == key),
-        None => None,
+    let mut matching_templates = Vec::new();
+    let mut named = None;
+    if !key.is_empty() {
+        for template_id in store::templates_of_project(ctx.db, project.id).await? {
+            let Some(latest) = store::latest_of_template(ctx.db, project.id, template_id).await?
+            else {
+                continue;
+            };
+            let found = profiles::of_all(
+                store::items(ctx.db, latest.template_version_id)
+                    .await?
+                    .iter()
+                    .map(|l| l.contact.as_str()),
+            )
+            .into_iter()
+            .find(|p| p.key == key);
+            if let Some(profile_info) = found {
+                matching_templates.push(template_id);
+                if named.is_none() {
+                    named = Some(profile_info);
+                }
+            }
+        }
     }
-    .ok_or_else(|| {
+    let named = named.ok_or_else(|| {
         Failure::not_found(format!(
             "The checklist of project \"{}\" names no profile \"{}\".",
             project.name,
@@ -231,16 +265,27 @@ pub async fn link_contact(
             "Account {account_id} cannot be linked: it does not exist, is deactivated, or cannot fill in this project's checklist."
         )));
     }
-    let previous = store::link(
-        ctx.db,
-        project.id,
-        &named.key,
-        account_id,
-        &actor.username,
-        ctx.now(),
-    )
-    .await?;
-    if previous != Some(account_id) {
+    let mut previous = None;
+    let mut changed = false;
+    for template_id in matching_templates {
+        let prev = store::link(
+            ctx.db,
+            project.id,
+            template_id,
+            &named.key,
+            account_id,
+            &actor.username,
+            ctx.now(),
+        )
+        .await?;
+        if prev != Some(account_id) {
+            changed = true;
+            if previous.is_none() {
+                previous = prev;
+            }
+        }
+    }
+    if changed {
         ctx.record(actor.record(
             AuditOperation::ChecklistContactChanged,
             format!("{}/contacts/{}", project.id, named.key),
@@ -271,7 +316,7 @@ pub async fn unlink_contact(
 ) -> Outcome<ContactsView> {
     let key = profiles::key_of(profile);
     if !key.is_empty()
-        && let Some(account) = store::unlink(ctx.db, project.id, &key).await?
+        && let Some(account) = store::unlink(ctx.db, project.id, None, &key).await?
     {
         ctx.record(actor.record(
             AuditOperation::ChecklistContactChanged,

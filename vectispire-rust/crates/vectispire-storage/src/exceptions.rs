@@ -274,12 +274,29 @@ pub async fn review(
     actor: &str,
     now: Instant,
 ) -> Result<(), ReviewFailure> {
+    crate::eviction::rerun_on_eviction(|| async {
+        match review_once(db, issue_id, visible, decision, actor, now).await {
+            Err(ReviewFailure::Storage(error)) => Err(error),
+            other => Ok(other),
+        }
+    })
+    .await?
+}
+
+async fn review_once(
+    db: &Database,
+    issue_id: i64,
+    visible: &Visibility,
+    decision: &ReviewDecision,
+    actor: &str,
+    now: Instant,
+) -> Result<(), ReviewFailure> {
     on!(db, |pool, engine| {
         let mut tx = pool.begin().await?;
         let held: Option<Held> = sqlx::query_as(&engine.sql(
             "select revision, repo_id, container_id, triage_status, triage_justification, triage_expires_at,
                     last_seen_scan_id, triage_rule_id, triage_requested_by
-               from t_issue where id = ?",
+               from t_issue where id = ? for update",
         ))
         .bind(issue_id)
         .fetch_optional(&mut *tx)
@@ -305,41 +322,33 @@ pub async fn review(
             Change::Set(at) => Some(at),
             Change::Cleared => None,
         };
-        if expiry != Change::Kept
-            || clears_request
-            || held
-                .triage_status
-                .as_deref()
-                .and_then(TriageStatus::from_wire)
-                != Some(to)
-        {
-            // A revocation takes back what was approved: the request and its approval go with it.
-            let request_clause = if clears_request {
-                ", triage_requested_status = null, triage_requested_by = null, triage_requested_at = null,
-                   triage_approved_by = null, triage_approved_at = null, triage_approval = null"
-            } else {
-                ""
-            };
-            // Nor does the issue carry a standing rule's decision once a person revoked it (decision 0050).
-            let rule_clause = if to == TriageStatus::UnderReview {
-                ", triage_rule_id = null"
-            } else {
-                ""
-            };
-            let updated = sqlx::query(&engine.sql(&format!(
-                "update t_issue set triage_status = ?, triage_expires_at = ?{request_clause}{rule_clause}, revision = revision + 1
-                  where id = ? and revision = ?"
-            )))
-            .bind(to.wire_name())
-            .bind(expires_at.map(Instant::offset_date_time))
-            .bind(issue_id)
-            .bind(held.revision)
-            .execute(&mut *tx)
-            .await?
-            .rows_affected();
-            if updated != 1 {
-                return Err(Refusal::ChangedMeanwhile.into());
-            }
+        // A revocation takes back what was approved: the request and its approval go with it.
+        let request_clause = if clears_request {
+            ", triage_requested_status = null, triage_requested_by = null, triage_requested_at = null,
+               triage_approved_by = null, triage_approved_at = null, triage_approval = null"
+        } else {
+            ""
+        };
+        // Nor does the issue carry a standing rule's decision once a person revoked it (decision 0050).
+        let rule_clause = if to == TriageStatus::UnderReview {
+            ", triage_rule_id = null"
+        } else {
+            ""
+        };
+        // Always bump revision even on pure confirmations so concurrent revocations/edits cannot be missed.
+        let updated = sqlx::query(&engine.sql(&format!(
+            "update t_issue set triage_status = ?, triage_expires_at = ?{request_clause}{rule_clause}, revision = revision + 1
+              where id = ? and revision = ?"
+        )))
+        .bind(to.wire_name())
+        .bind(expires_at.map(Instant::offset_date_time))
+        .bind(issue_id)
+        .bind(held.revision)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+        if updated != 1 {
+            return Err(Refusal::ChangedMeanwhile.into());
         }
         // A row written before triage ever ran carries no status: `under_review` is what it behaves as.
         let from = held

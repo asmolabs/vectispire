@@ -1,8 +1,9 @@
 //! The gate's tables: stored policies (`t_gate_policy`, versioned, one active per scope) and the
 //! verdict register (`t_gate_verdict`) — and the reads a verdict is made of.
 
+use crate::eviction::rerun_on_eviction;
 use crate::narrowing::targets_in;
-use crate::{Database, Engine, Result, flag, on};
+use crate::{Database, Engine, Result, StorageError, flag, is_lock_failure, on};
 use std::collections::HashMap;
 use vectispire_domain::api::PolicyKind;
 use vectispire_domain::gate::{GateIssue, GatePolicy, PolicyScope, PolicyVersion, StoredPolicy};
@@ -83,15 +84,13 @@ pub async fn active_policies(db: &Database) -> Result<Vec<PolicyVersion>> {
     let rows: Vec<PolicyRow> = on!(db, |pool, engine| {
         let sql = format!(
             "select target_kind, target_id, version, fail_on_severity, {}, {}, {}, {}, {}, {}, note, created_by, created_at
-               from t_gate_policy where {} = 1 order by id",
+               from t_gate_policy where is_active is true order by id",
             alias(engine, "fail_on_kev"),
             alias(engine, "fixable_only"),
             alias(engine, "include_triaged"),
             alias(engine, "include_ai_review"),
             alias(engine, "fail_on_uncovered_languages"),
             alias(engine, "include_plugins"),
-            // `is_active` is nullable: null is not active.
-            engine.flag("coalesce(is_active, false)"),
         );
         sqlx::query_as::<_, PolicyRow>(sqlx::AssertSqlSafe(sql))
             .fetch_all(pool)
@@ -108,7 +107,8 @@ fn alias(engine: Engine, column: &str) -> String {
 }
 
 /// A new active version for the scope: the previous one superseded, the version one past the
-/// highest, in one transaction.
+/// highest, in one transaction. Concurrent stores race on `uq_gate_policy_version` or
+/// `uq_gate_policy_active` and retry cleanly.
 pub async fn store(
     db: &Database,
     scope: PolicyScope,
@@ -117,18 +117,54 @@ pub async fn store(
     author: &str,
     now: Instant,
 ) -> Result<PolicyVersion> {
+    const ATTEMPTS: u32 = 8;
     let note = note
         .map(vectispire_kernel::text::java_trim)
         .filter(|n| !n.is_empty() && !vectispire_kernel::text::java_strip(n).is_empty());
     let (kind, id) = (scope.kind(), scope.id());
     let severity = policy.fail_on_severity.map(Severity::wire_name);
-    let version: i32 = on!(db, |pool, engine| {
+    for attempt in 1..=ATTEMPTS {
+        match rerun_on_eviction(|| store_once(db, scope, policy, note, author, now, severity)).await
+        {
+            Err(StorageError::Database(error))
+                if attempt < ATTEMPTS && is_store_contention(&error) =>
+            {
+                tokio::time::sleep(std::time::Duration::from_millis(10 * u64::from(attempt))).await;
+            }
+            outcome => return outcome,
+        }
+    }
+    Err(StorageError::Corrupt(format!(
+        "gate policy store for {kind} {id} could not settle after {ATTEMPTS} attempts"
+    )))
+}
+
+fn is_store_contention(error: &sqlx::Error) -> bool {
+    is_lock_failure(error)
+        || error
+            .as_database_error()
+            .is_some_and(sqlx::error::DatabaseError::is_unique_violation)
+}
+
+async fn store_once(
+    db: &Database,
+    scope: PolicyScope,
+    policy: &GatePolicy,
+    note: Option<&str>,
+    author: &str,
+    now: Instant,
+    severity: Option<&'static str>,
+) -> Result<PolicyVersion> {
+    let (kind, id) = (scope.kind(), scope.id());
+    let row: PolicyRow = on!(db, |pool, engine| {
         let mut transaction = pool.begin().await?;
-        sqlx::query(&engine.sql("update t_gate_policy set is_active = false where target_kind = ? and target_id = ? and is_active = true"))
-            .bind(kind)
-            .bind(id)
-            .execute(&mut *transaction)
-            .await?;
+        sqlx::query(&engine.sql(
+            "update t_gate_policy set is_active = null where target_kind = ? and target_id = ? and is_active = true",
+        ))
+        .bind(kind)
+        .bind(id)
+        .execute(&mut *transaction)
+        .await?;
         let highest: i64 = sqlx::query_scalar(&engine.sql(&format!(
             "select {} from t_gate_policy where target_kind = ? and target_id = ?",
             engine.as_bigint("coalesce(max(version), 0)")
@@ -140,6 +176,7 @@ pub async fn store(
         let highest = i32::try_from(highest).map_err(|_| {
             crate::StorageError::Corrupt(format!("policy version {highest} past i32"))
         })?;
+        let version = highest + 1;
         sqlx::query(&engine.sql(
             "insert into t_gate_policy (target_kind, target_id, version, is_active, fail_on_severity, fail_on_kev, fixable_only,
                  include_triaged, include_ai_review, fail_on_uncovered_languages, include_plugins, note, created_by, created_at)
@@ -147,7 +184,7 @@ pub async fn store(
         ))
         .bind(kind)
         .bind(id)
-        .bind(highest + 1)
+        .bind(version)
         .bind(severity)
         .bind(policy.fail_on_kev)
         .bind(policy.fixable_only)
@@ -160,30 +197,47 @@ pub async fn store(
         .bind(now.offset_date_time())
         .execute(&mut *transaction)
         .await?;
+        let sql = format!(
+            "select target_kind, target_id, version, fail_on_severity, {}, {}, {}, {}, {}, {}, note, created_by, created_at
+               from t_gate_policy where target_kind = ? and target_id = ? and version = ?",
+            alias(engine, "fail_on_kev"),
+            alias(engine, "fixable_only"),
+            alias(engine, "include_triaged"),
+            alias(engine, "include_ai_review"),
+            alias(engine, "fail_on_uncovered_languages"),
+            alias(engine, "include_plugins"),
+        );
+        let row: PolicyRow = sqlx::query_as::<_, PolicyRow>(&engine.sql(&sql))
+            .bind(kind)
+            .bind(id)
+            .bind(version)
+            .fetch_one(&mut *transaction)
+            .await?;
         transaction.commit().await?;
-        highest + 1
+        row
     });
-    active_policies(db)
-        .await?
-        .into_iter()
-        .find(|v| v.scope == scope && v.stored.version == version)
-        .ok_or_else(|| {
-            crate::StorageError::Corrupt(format!(
-                "the policy just stored for {kind} {id} is not active"
-            ))
-        })
+    row.into_version().ok_or_else(|| {
+        crate::StorageError::Corrupt(format!(
+            "the policy just stored for {kind} {id} has an unknown kind"
+        ))
+    })
 }
 
 /// The scope's active version superseded; whether there was one.
 pub async fn clear(db: &Database, scope: PolicyScope) -> Result<bool> {
-    on!(db, |pool, engine| {
-        let done = sqlx::query(&engine.sql("update t_gate_policy set is_active = false where target_kind = ? and target_id = ? and is_active = true"))
+    rerun_on_eviction(|| async {
+        on!(db, |pool, engine| {
+            let done = sqlx::query(&engine.sql(
+                "update t_gate_policy set is_active = null where target_kind = ? and target_id = ? and is_active = true",
+            ))
             .bind(scope.kind())
             .bind(scope.id())
             .execute(pool)
             .await?;
-        Ok(done.rows_affected() > 0)
+            Ok(done.rows_affected() > 0)
+        })
     })
+    .await
 }
 
 #[derive(sqlx::FromRow)]

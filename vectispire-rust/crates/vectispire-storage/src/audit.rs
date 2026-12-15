@@ -528,14 +528,18 @@ where
         query.push(" and user_id = ").push_bind(user);
     }
     if let Some(search) = &filter.search {
-        let pattern = format!("%{}%", search.to_lowercase());
+        let escaped = search
+            .to_lowercase()
+            .replace('!', "!!")
+            .replace('%', "!%")
+            .replace('_', "!_");
+        let pattern = format!("%{escaped}%");
         query
             .push(" and (lower(description) like ")
-            .push_bind(pattern.clone());
-        query
-            .push(" or lower(resource_id) like ")
+            .push_bind(pattern.clone())
+            .push(" escape '!' or lower(resource_id) like ")
             .push_bind(pattern)
-            .push(")");
+            .push(" escape '!')");
     }
 }
 

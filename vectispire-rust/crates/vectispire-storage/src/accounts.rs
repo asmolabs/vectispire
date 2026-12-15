@@ -284,18 +284,21 @@ pub async fn create(
     administrator: i64,
     now: Instant,
 ) -> Result<i64> {
-    on!(db, |pool, _engine| {
-        let mut transaction = pool.begin().await?;
-        let id = create_in(
-            &mut (&mut transaction).into(),
-            account,
-            &[administrator],
-            now,
-        )
-        .await?;
-        transaction.commit().await?;
-        Ok(id)
+    rerun_on_eviction(|| async {
+        on!(db, |pool, _engine| {
+            let mut transaction = pool.begin().await?;
+            let id = create_in(
+                &mut (&mut transaction).into(),
+                account,
+                &[administrator],
+                now,
+            )
+            .await?;
+            transaction.commit().await?;
+            Ok(id)
+        })
     })
+    .await
 }
 
 /// [`create`] in the caller's transaction, every account behind it recorded as having created it — the
