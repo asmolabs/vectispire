@@ -215,8 +215,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // The changes whose clients went away, and every audit entry still being written — the jobs' just
     // aborted included: they run on tasks the runtime would drop with the process, the entry with them.
     vectispire_server::pipeline::drain(&state.work.tasks, TASKS_GRACE).await;
-    // The scanner containers a stopped scan left being removed, so none outlives the process unswept.
-    state.work.worker.settle(REMOVALS_GRACE).await;
+    // The scanner and report plugin containers a stopped run left being removed, so none outlives the process unswept.
+    let _ = tokio::join!(
+        state.work.worker.settle(REMOVALS_GRACE),
+        state.work.reports.settle(REMOVALS_GRACE),
+    );
     tracing::info!("stopped");
     Ok(())
 }
@@ -227,7 +230,7 @@ const SHUTDOWN_GRACE: std::time::Duration = std::time::Duration::from_secs(35);
 const JOBS_GRACE: std::time::Duration = std::time::Duration::from_secs(10);
 /// How long the detached changes and the audit appends are waited for after that.
 const TASKS_GRACE: std::time::Duration = std::time::Duration::from_secs(15);
-/// How long the built-in worker's container removals are waited for after that.
+/// How long the built-in worker's and report plugins' container removals are waited for after that.
 const REMOVALS_GRACE: std::time::Duration = std::time::Duration::from_secs(15);
 
 /// `vectispire migrate`: its log on standard output, a line per step, timestamped; the libraries' own
@@ -235,7 +238,9 @@ const REMOVALS_GRACE: std::time::Duration = std::time::Duration::from_secs(15);
 /// refusal), 1 when the target was written and is left marked unfinished.
 async fn migrate_command(arguments: impl Iterator<Item = String>) -> u8 {
     use std::io::Write as _;
-    use vectispire_server::config::{encryption_keys, read_secret, vault_settings};
+    use vectispire_server::config::{
+        encryption_keys, outbound_settings_for, read_secret, vault_settings,
+    };
     use vectispire_server::migration::{self, Arguments, Endpoint, Side};
 
     tracing_subscriber::fmt()
@@ -259,9 +264,16 @@ async fn migrate_command(arguments: impl Iterator<Item = String>) -> u8 {
         let arguments = Arguments::parse(arguments)?;
         let from = Endpoint::parse(&arguments.from, Side::From, &secret)?;
         let to = Endpoint::parse(&arguments.to, Side::To, &secret)?;
+        let mut databases = vec![arguments.from.as_str(), arguments.to.as_str()];
+        let configured = env("VECTISPIRE_DB_URL")
+            .filter(|url| !url.chars().all(vectispire_kernel::text::is_java_whitespace));
+        if let Some(configured) = configured.as_deref() {
+            databases.push(configured);
+        }
+        let outbound = outbound_settings_for(&env, &databases)?;
         let keys = encryption_keys(&secret)?;
         let vault = vault_settings(&env, &secret, &files)?;
-        let guard = Outbound::unrestricted().guard;
+        let guard = Outbound::new(outbound, Arc::new(SystemResolver)).guard;
         let keys = custody(keys, vault, &guard)
             .await
             .map_err(|refused| migration::MigrationError::Refused(refused.to_string()))?;
@@ -483,7 +495,9 @@ const RESEAL_SECRETS: &str = "reseal-secrets";
 /// no configured key opens remain.
 async fn reseal_secrets_command(arguments: impl Iterator<Item = String>) -> u8 {
     use std::io::Write as _;
-    use vectispire_server::config::{database_url, encryption_keys, read_secret, vault_settings};
+    use vectispire_server::config::{
+        database_url, encryption_keys, outbound_settings, read_secret, vault_settings,
+    };
     use vectispire_server::reseal;
 
     tracing_subscriber::fmt()
@@ -517,18 +531,19 @@ async fn reseal_secrets_command(arguments: impl Iterator<Item = String>) -> u8 {
     let settings = database_url(&env, &files).and_then(|url| {
         Ok((
             url,
+            outbound_settings(&env)?,
             encryption_keys(&secret)?,
             vault_settings(&env, &secret, &files)?,
         ))
     });
-    let (url, keys, vault) = match settings {
+    let (url, outbound, keys, vault) = match settings {
         Ok(read) => read,
         Err(refused) => {
             log(&format!("{refused}: nothing was done"));
             return 2;
         }
     };
-    let guard = Outbound::unrestricted().guard;
+    let guard = Outbound::new(outbound, Arc::new(SystemResolver)).guard;
     let keys = match custody(keys, vault, &guard).await {
         Ok(keys) => keys,
         Err(refused) => {

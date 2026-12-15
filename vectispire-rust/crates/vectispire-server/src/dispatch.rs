@@ -64,8 +64,9 @@ impl Drop for Receipt {
     fn drop(&mut self) {
         let Some(scan) = self.scan.take() else { return };
         let (state, worker) = (self.state.clone(), std::mem::take(&mut self.worker));
-        // A drop cannot await: the requeue runs on its own task, which outlives the request.
-        tokio::spawn(async move {
+        // A drop cannot await: the requeue runs on its own task, tracked on `state.work.tasks` so `pipeline::drain`
+        // waits for dropped long-poll claims to go back into the queue during shutdown.
+        self.state.work.tasks.spawn(async move {
             match queue::requeue(&state.db, scan, &worker).await {
                 Ok(true) => tracing::info!(
                     scan,

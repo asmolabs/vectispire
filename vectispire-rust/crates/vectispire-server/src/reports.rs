@@ -28,7 +28,7 @@ use axum::http::StatusCode;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use tokio::sync::Semaphore;
 use vectispire_domain::audit::AuditOperation;
 use vectispire_domain::project_export as doc;
 use vectispire_domain::report_output::{self, Verdict};
@@ -52,6 +52,15 @@ pub type Rendering<'a> = Pin<Box<dyn Future<Output = Outcome> + Send + 'a>>;
 /// shape — and says what came of it. A trait so that a test hands in its own.
 pub trait ReportExecutor: Send + Sync + std::fmt::Debug {
     fn render<'a>(&'a self, manifest: &'a ReportPluginManifest, export: &'a [u8]) -> Rendering<'a>;
+
+    /// Waits, at most `grace`, for the removal of the containers its stopped runs left; `true` when there is
+    /// nothing left to wait for.
+    fn settle(
+        &self,
+        _grace: std::time::Duration,
+    ) -> Pin<Box<dyn Future<Output = bool> + Send + '_>> {
+        Box::pin(std::future::ready(true))
+    }
 }
 
 /// The control plane's container endpoint: the Docker backend the agent's executor uses.
@@ -80,6 +89,11 @@ impl DockerExecutor {
         .map_err(|refused| refused.to_string())?;
         Ok(Self { docker, mirror })
     }
+
+    /// Waits, at most `grace`, for the removal of the containers its stopped runs left.
+    pub async fn settle(&self, grace: std::time::Duration) -> bool {
+        self.docker.settle(grace).await
+    }
 }
 
 impl ReportExecutor for DockerExecutor {
@@ -90,6 +104,13 @@ impl ReportExecutor for DockerExecutor {
             manifest,
             export,
         ))
+    }
+
+    fn settle(
+        &self,
+        grace: std::time::Duration,
+    ) -> Pin<Box<dyn Future<Output = bool> + Send + '_>> {
+        Box::pin(self.docker.settle(grace))
     }
 }
 
@@ -128,13 +149,12 @@ pub fn standard_lease() -> Duration {
 #[derive(Debug, Clone)]
 pub struct Reports {
     executor: Option<Arc<dyn ReportExecutor>>,
-    concurrency: usize,
     interval: std::time::Duration,
     lease: Duration,
     /// What this executor calls itself in `claimed_by`: the host and a unique suffix, so two instances on
     /// one host never share a claim; the name cut to what the column holds with the suffix.
     owner: String,
-    in_flight: Arc<AtomicUsize>,
+    slots: Arc<Semaphore>,
 }
 
 impl Default for Reports {
@@ -157,13 +177,13 @@ impl Reports {
         settings: &ReportSettings,
         instance: &crate::state::Instance,
     ) -> Self {
+        let concurrency = settings.concurrency.max(1);
         Self {
             executor,
-            concurrency: settings.concurrency.max(1),
             interval: settings.interval,
             lease: standard_lease(),
             owner: instance.claimant("report"),
-            in_flight: Arc::new(AtomicUsize::new(0)),
+            slots: Arc::new(Semaphore::new(concurrency)),
         }
     }
 
@@ -189,6 +209,15 @@ impl Reports {
     #[must_use]
     pub const fn lease(&self) -> Duration {
         self.lease
+    }
+
+    /// Waits, at most `grace`, for the removal of the containers its stopped runs left — alongside the built-in
+    /// worker's at shutdown. `true` when there is nothing left to wait for.
+    pub async fn settle(&self, grace: std::time::Duration) -> bool {
+        match &self.executor {
+            Some(executor) => executor.settle(grace).await,
+            None => true,
+        }
     }
 }
 
@@ -298,17 +327,57 @@ pub async fn drain(state: &AppState) -> vectispire_storage::Result<usize> {
     Ok(carried)
 }
 
-/// Carries the run out, its lease renewed every third of it until it ends — on a task of its own, which the
-/// run's long container cannot hold up.
-async fn carry_out(state: &AppState, run_id: i64) {
-    let period = (state.work.reports.lease.whole_milliseconds() / 3).max(1_000);
-    let period = std::time::Duration::from_millis(u64::try_from(period).unwrap_or(1_000));
-    let keeper = {
-        let state = state.clone();
-        tokio::spawn(async move {
+/// The lease of a running report renewed at a fixed period until it ends; stopped on drop so a panic in
+/// [`execute`] or an aborted [`carry_out`] cannot leave a background task renewing a dead run's lease forever.
+struct LeaseKeeper(tokio::task::JoinHandle<()>);
+
+impl LeaseKeeper {
+    fn start<R, Fut>(period: std::time::Duration, mut renew: R) -> Self
+    where
+        R: FnMut() -> Fut + Send + 'static,
+        Fut: Future<Output = ()> + Send + 'static,
+    {
+        Self(tokio::spawn(async move {
             let mut tick = tokio::time::interval_at(tokio::time::Instant::now() + period, period);
             loop {
                 tick.tick().await;
+                renew().await;
+            }
+        }))
+    }
+}
+
+impl Drop for LeaseKeeper {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
+fn renewal_period(lease: Duration) -> std::time::Duration {
+    let period = (lease.whole_milliseconds() / 3).max(1_000);
+    std::time::Duration::from_millis(u64::try_from(period).unwrap_or(1_000))
+}
+
+async fn carry_out_every<R, Fut, W>(period: std::time::Duration, renew: R, work: W)
+where
+    R: FnMut() -> Fut + Send + 'static,
+    Fut: Future<Output = ()> + Send + 'static,
+    W: Future<Output = ()>,
+{
+    let _keeper = LeaseKeeper::start(period, renew);
+    work.await;
+}
+
+/// Carries the run out, its lease renewed every third of it until it ends — on a task of its own, which the
+/// run's long container cannot hold up.
+async fn carry_out(state: &AppState, run_id: i64) {
+    let period = renewal_period(state.work.reports.lease);
+    let renewal_state = state.clone();
+    carry_out_every(
+        period,
+        move || {
+            let state = renewal_state.clone();
+            async move {
                 let until = state.clock.now() + state.work.reports.lease;
                 match store::renew(&state.db, run_id, &state.work.reports.owner, until).await {
                     Ok(true) => {}
@@ -320,10 +389,10 @@ async fn carry_out(state: &AppState, run_id: i64) {
                     Err(error) => tracing::warn!(run = run_id, %error, "Lease renewal failed"),
                 }
             }
-        })
-    };
-    execute(state, run_id, &state.work.reports.owner).await;
-    keeper.abort();
+        },
+        execute(state, run_id, &state.work.reports.owner),
+    )
+    .await;
 }
 
 /// The worker: claims what the pool has room for and hands each run over; returns at once. Idle where there
@@ -344,17 +413,21 @@ pub fn spawn(state: AppState, pulse: crate::maintenance::Pulse) -> tokio::task::
                 tracing::error!(%error, "The report turn failed");
                 continue;
             }
-            let in_flight = Arc::clone(&state.work.reports.in_flight);
-            while in_flight.load(Ordering::SeqCst) < state.work.reports.concurrency {
+            let slots = Arc::clone(&state.work.reports.slots);
+            while let Ok(permit) = Arc::clone(&slots).try_acquire_owned() {
                 match claim(&state).await {
                     Ok(Some(id)) => {
-                        in_flight.fetch_add(1, Ordering::SeqCst);
-                        let state = state.clone();
-                        let in_flight = Arc::clone(&in_flight);
-                        tokio::spawn(async move {
-                            carry_out(&state, id).await;
-                            in_flight.fetch_sub(1, Ordering::SeqCst);
-                        });
+                        let run_state = state.clone();
+                        crate::maintenance::spawn_in_slot(
+                            &state.work.tasks,
+                            state.work.shutdown.clone(),
+                            permit,
+                            "report-worker",
+                            id,
+                            async move {
+                                carry_out(&run_state, id).await;
+                            },
+                        );
                     }
                     Ok(None) => break,
                     Err(error) => {
@@ -977,4 +1050,256 @@ fn provenance(
         },
         claim: report_package::CLAIM,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::expect_used, clippy::panic)]
+
+    use super::*;
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use tokio_util::sync::CancellationToken;
+    use tokio_util::task::TaskTracker;
+
+    #[derive(Debug)]
+    struct StubExecutor {
+        removals: TaskTracker,
+    }
+
+    impl ReportExecutor for StubExecutor {
+        fn render<'a>(&'a self, _: &'a ReportPluginManifest, _: &'a [u8]) -> Rendering<'a> {
+            Box::pin(std::future::ready(Outcome::Produced(Vec::new())))
+        }
+
+        fn settle(
+            &self,
+            grace: std::time::Duration,
+        ) -> Pin<Box<dyn Future<Output = bool> + Send + '_>> {
+            Box::pin(async move {
+                self.removals.close();
+                let settled = tokio::time::timeout(grace, self.removals.wait())
+                    .await
+                    .is_ok();
+                self.removals.reopen();
+                settled
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn a_panicking_report_task_releases_its_slot_and_aborts_its_lease_keeper_on_drop() {
+        let executor: Arc<dyn ReportExecutor> = Arc::new(StubExecutor {
+            removals: TaskTracker::new(),
+        });
+        let reports = Reports::new(
+            Some(executor),
+            &ReportSettings {
+                concurrency: 1,
+                ..ReportSettings::default()
+            },
+        );
+        let tasks = TaskTracker::new();
+        let shutdown = CancellationToken::new();
+        let renewals = Arc::new(AtomicUsize::new(0));
+        let renewed = Arc::clone(&renewals);
+
+        let permit = Arc::clone(&reports.slots)
+            .try_acquire_owned()
+            .expect("initial slot available");
+        assert!(
+            Arc::clone(&reports.slots).try_acquire_owned().is_err(),
+            "concurrency=1 pool is saturated while run is in flight"
+        );
+
+        let handle = crate::maintenance::spawn_in_slot(
+            &tasks,
+            shutdown.clone(),
+            permit,
+            "report-worker",
+            77,
+            async move {
+                carry_out_every(
+                    std::time::Duration::from_millis(15),
+                    move || {
+                        let renewed = Arc::clone(&renewed);
+                        async move {
+                            renewed.fetch_add(1, Ordering::SeqCst);
+                        }
+                    },
+                    async {
+                        tokio::time::sleep(std::time::Duration::from_millis(40)).await;
+                        panic!("simulated report execution panic");
+                    },
+                )
+                .await;
+            },
+        );
+
+        handle.await.expect("outer tracked task catches panic");
+        let count_at_panic = renewals.load(Ordering::SeqCst);
+        assert!(
+            count_at_panic >= 1,
+            "lease keeper renewed at least once before panic"
+        );
+
+        // Slot must be released immediately after the panic finishes unwinding.
+        let next_permit = Arc::clone(&reports.slots)
+            .try_acquire_owned()
+            .expect("panicking task must release its concurrency slot");
+        drop(next_permit);
+
+        // LeaseKeeper must have been aborted on drop: waiting several periods produces zero further renewals.
+        tokio::time::sleep(std::time::Duration::from_millis(75)).await;
+        assert_eq!(
+            renewals.load(Ordering::SeqCst),
+            count_at_panic,
+            "aborted LeaseKeeper must stop renewing after panic"
+        );
+        assert!(crate::pipeline::drain(&tasks, std::time::Duration::from_secs(1)).await);
+    }
+
+    #[tokio::test]
+    async fn settle_waits_for_tracked_container_removals() {
+        // 1. Without an executor, settle succeeds immediately.
+        assert!(
+            Reports::default()
+                .settle(std::time::Duration::from_millis(10))
+                .await
+        );
+
+        // 2. Delegating through `ReportExecutor::settle` awaits in-flight removals and respects the grace bound.
+        let removals = TaskTracker::new();
+        let release = Arc::new(tokio::sync::Notify::new());
+        let finished = Arc::new(AtomicBool::new(false));
+        {
+            let release = Arc::clone(&release);
+            let finished = Arc::clone(&finished);
+            removals.spawn(async move {
+                release.notified().await;
+                finished.store(true, Ordering::SeqCst);
+            });
+        }
+        let reports = Reports::new(
+            Some(Arc::new(StubExecutor { removals })),
+            &ReportSettings::default(),
+        );
+        assert!(
+            !reports.settle(std::time::Duration::from_millis(20)).await,
+            "still waiting on blocked removal past short grace"
+        );
+        assert!(!finished.load(Ordering::SeqCst));
+
+        let release_bg = Arc::clone(&release);
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            release_bg.notify_waiters();
+        });
+        assert!(
+            reports.settle(std::time::Duration::from_secs(1)).await,
+            "settle waits until tracked removal finishes"
+        );
+        assert!(finished.load(Ordering::SeqCst));
+
+        // 3. `DockerExecutor` itself delegates `settle` to `vectispire_scanning::docker::Docker::settle`:
+        //    start a container create against a local HTTP stub, drop the run mid-create so `Docker`'s drop guard
+        //    spawns `DELETE /containers/...` onto `Docker::removals`, and prove `Reports::settle` waits for that
+        //    `DELETE` request to finish.
+        use axum::http::StatusCode;
+        use axum::routing::{delete, get, post};
+        use vectispire_scanning::container::{ContainerRun, Containers as _, RunAs};
+
+        let create_reached = Arc::new(tokio::sync::Notify::new());
+        let create_reached_handler = Arc::clone(&create_reached);
+        let allow_delete = Arc::new(tokio::sync::Notify::new());
+        let allow_delete_handler = Arc::clone(&allow_delete);
+        let delete_completed = Arc::new(AtomicBool::new(false));
+        let delete_completed_handler = Arc::clone(&delete_completed);
+
+        let fake_daemon = axum::Router::new()
+            .route(
+                "/info",
+                get(|| async { axum::Json(serde_json::json!({ "NCPU": 4 })) }),
+            )
+            .route(
+                "/images/{image}/json",
+                get(|| async {
+                    axum::Json(serde_json::json!({ "Id": "sha256:abc", "RepoDigests": [] }))
+                }),
+            )
+            .route(
+                "/containers/create",
+                post(move || {
+                    let reached = Arc::clone(&create_reached_handler);
+                    async move {
+                        reached.notify_waiters();
+                        std::future::pending::<StatusCode>().await
+                    }
+                }),
+            )
+            .route(
+                "/containers/{id}",
+                delete(move || {
+                    let allow = Arc::clone(&allow_delete_handler);
+                    let done = Arc::clone(&delete_completed_handler);
+                    async move {
+                        allow.notified().await;
+                        done.store(true, Ordering::SeqCst);
+                        StatusCode::NO_CONTENT
+                    }
+                }),
+            );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind fake daemon");
+        let port = listener.local_addr().expect("addr").port();
+        let daemon_task = tokio::spawn(async move {
+            let _ = axum::serve(listener, fake_daemon).await;
+        });
+
+        let host = format!("tcp://127.0.0.1:{port}");
+        let docker_executor = DockerExecutor::from_env(
+            &|name| (name == "VECTISPIRE_DOCKER_HOST").then(|| host.clone()),
+            None,
+        )
+        .expect("docker executor");
+
+        // Trigger a dropped container run directly on `docker_executor.docker`.
+        let create_wait = create_reached.notified();
+        let mut run_req = ContainerRun::of(
+            "busybox:latest",
+            vec!["true".to_owned()],
+            Vec::new(),
+            "report-settle-test",
+        );
+        run_req.run_as = RunAs::User("1000:1000".to_owned());
+        let mut in_flight = Box::pin(docker_executor.docker.run(run_req));
+        tokio::select! {
+            () = create_wait => {}
+            _ = &mut in_flight => panic!("create is pending"),
+        }
+        drop(in_flight);
+
+        let docker_reports =
+            Reports::new(Some(Arc::new(docker_executor)), &ReportSettings::default());
+        assert!(
+            !docker_reports
+                .settle(std::time::Duration::from_millis(20))
+                .await,
+            "Docker::settle must still be waiting while DELETE /containers is blocked"
+        );
+        assert!(!delete_completed.load(Ordering::SeqCst));
+
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            allow_delete.notify_waiters();
+        });
+        assert!(
+            docker_reports
+                .settle(std::time::Duration::from_secs(2))
+                .await,
+            "Reports::settle waits for DockerExecutor's in-flight container removal"
+        );
+        assert!(delete_completed.load(Ordering::SeqCst));
+        daemon_task.abort();
+    }
 }

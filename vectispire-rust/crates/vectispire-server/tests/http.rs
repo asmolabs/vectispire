@@ -3718,6 +3718,83 @@ async fn a_lapsed_lease_goes_back_to_the_queue_or_fails_once_its_attempts_are_sp
 }
 
 #[tokio::test]
+async fn an_undelivered_claim_requeues_on_tracked_tasks_drained_at_shutdown() {
+    use axum::extract::FromRequestParts as _;
+
+    let app = App::new("undelivered_tracked_requeue").await;
+    let key = app.agent(AGENT, "edge-1", None).await;
+    let auth = bearer(&key);
+    let hello = json!({
+        "contract_version": "1",
+        "hostname": "runner-1",
+        "version": "2.0.0",
+        "executors": [{"kind": "docker", "available": true, "targets": ["repository"], "detail": null}]
+    })
+    .to_string();
+    let (status, _) = app
+        .send(
+            Method::POST,
+            "/api/v1/agent/hello",
+            &[("authorization", auth.as_str())],
+            hello.as_bytes(),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+
+    let repository = fixtures::repository(&app.db, "https://git.example/undelivered.git", "u")
+        .await
+        .expect("repository");
+    let scan = fixtures::pending_scan(
+        &app.db,
+        &fixtures::PendingScan {
+            repository: Some(repository),
+            container: None,
+            required_label: None,
+            created_at: app.clock.now() - Duration::minutes(1),
+            not_before: None,
+        },
+    )
+    .await
+    .expect("scan");
+
+    let (mut parts, ()) = Request::builder()
+        .header("authorization", auth.as_str())
+        .body(())
+        .expect("request")
+        .into_parts();
+    let caller =
+        vectispire_server::agent_auth::AgentCaller::from_request_parts(&mut parts, &app.state)
+            .await
+            .expect("agent caller");
+
+    let claimed = vectispire_server::dispatch::claim(&app.state, &caller)
+        .await
+        .expect("claim")
+        .expect("scan claimed");
+    assert_eq!(claimed.task.scan_id, scan);
+
+    // Dropping `claimed` without calling `.delivered()` spawns the requeue onto `app.state.work.tasks`, so
+    // `pipeline::drain` waits for `queue::requeue` to commit before returning — with zero sleep.
+    drop(claimed);
+    assert!(
+        vectispire_server::pipeline::drain(
+            &app.state.work.tasks,
+            std::time::Duration::from_secs(5)
+        )
+        .await
+    );
+    let row = fixtures::texts(
+        &app.db,
+        &format!(
+            "select concat(status, '|', coalesce(claimed_by, 'none')) from t_scan where id = {scan}"
+        ),
+    )
+    .await
+    .expect("scan");
+    assert_eq!(row, ["pending|none"]);
+}
+
+#[tokio::test]
 async fn a_result_queues_its_notification_with_it_and_the_relay_sends_it_through_the_guard() {
     let app = App::new("result_notification").await;
     let key = app.agent(AGENT, "edge-1", None).await;

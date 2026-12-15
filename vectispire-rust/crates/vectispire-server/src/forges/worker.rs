@@ -25,8 +25,9 @@ use super::probe::Target;
 use crate::state::AppState;
 use serde_json::Value;
 use std::collections::HashSet;
+use std::future::Future;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use tokio::sync::Semaphore;
 use uuid::Uuid;
 use vectispire_crypto::Context;
 use vectispire_domain::audit::AuditOperation;
@@ -917,11 +918,44 @@ pub async fn drain(state: &AppState) -> usize {
     carried.len()
 }
 
+async fn dispatch_available<C, CFut, R, RFut>(
+    tasks: &tokio_util::task::TaskTracker,
+    shutdown: &tokio_util::sync::CancellationToken,
+    slots: &Arc<Semaphore>,
+    mut claim_next: C,
+    mut run_claimed: R,
+) where
+    C: FnMut() -> CFut,
+    CFut: Future<Output = vectispire_storage::Result<Option<i64>>>,
+    R: FnMut(i64) -> RFut,
+    RFut: Future<Output = ()> + Send + 'static,
+{
+    while let Ok(permit) = Arc::clone(slots).try_acquire_owned() {
+        match claim_next().await {
+            Ok(Some(id)) => {
+                crate::maintenance::spawn_in_slot(
+                    tasks,
+                    shutdown.clone(),
+                    permit,
+                    "forge-discovery",
+                    id,
+                    run_claimed(id),
+                );
+            }
+            Ok(None) => break,
+            Err(error) => {
+                tracing::error!(%error, "The discovery turn failed");
+                break;
+            }
+        }
+    }
+}
+
 /// The worker for the life of the process: every five seconds, the lapsed runs recovered and what the pool
 /// has room for claimed and carried out.
 pub fn spawn(state: AppState, pulse: crate::maintenance::Pulse) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
-        let in_flight = Arc::new(AtomicUsize::new(0));
+        let slots = Arc::new(Semaphore::new(CONCURRENCY));
         let mut tick = tokio::time::interval(TICK);
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
@@ -931,29 +965,108 @@ pub fn spawn(state: AppState, pulse: crate::maintenance::Pulse) -> tokio::task::
                 tracing::error!(%error, "The discovery turn failed");
                 continue;
             }
-            while in_flight.load(Ordering::SeqCst) < CONCURRENCY {
-                match claim(&state).await {
-                    Ok(Some(id)) => {
-                        in_flight.fetch_add(1, Ordering::SeqCst);
-                        let state = state.clone();
-                        let in_flight = Arc::clone(&in_flight);
-                        tokio::spawn(async move {
-                            execute(
-                                &state,
-                                id,
-                                state.work.instance.claimant("discovery").as_str(),
-                            )
-                            .await;
-                            in_flight.fetch_sub(1, Ordering::SeqCst);
-                        });
+            dispatch_available(
+                &state.work.tasks,
+                &state.work.shutdown,
+                &slots,
+                || claim(&state),
+                |id| {
+                    let run_state = state.clone();
+                    async move {
+                        execute(
+                            &run_state,
+                            id,
+                            run_state.work.instance.claimant("discovery").as_str(),
+                        )
+                        .await;
                     }
-                    Ok(None) => break,
-                    Err(error) => {
-                        tracing::error!(%error, "The discovery turn failed");
-                        break;
-                    }
-                }
-            }
+                },
+            )
+            .await;
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::expect_used, clippy::panic)]
+
+    use super::*;
+    use std::collections::VecDeque;
+    use std::sync::Mutex;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use tokio_util::sync::CancellationToken;
+    use tokio_util::task::TaskTracker;
+
+    #[tokio::test]
+    async fn a_panicking_discovery_task_releases_its_concurrency_slot() {
+        let tasks = TaskTracker::new();
+        let shutdown = CancellationToken::new();
+        let slots = Arc::new(Semaphore::new(1));
+        let queue = Arc::new(Mutex::new(VecDeque::from([101_i64, 102_i64])));
+        let finished = Arc::new(AtomicUsize::new(0));
+
+        // First turn with concurrency=1 claims run 101, which panics.
+        {
+            let queue = Arc::clone(&queue);
+            let finished = Arc::clone(&finished);
+            dispatch_available(
+                &tasks,
+                &shutdown,
+                &slots,
+                move || {
+                    let next = queue.lock().expect("lock").pop_front();
+                    async move { Ok(next) }
+                },
+                move |id| {
+                    let finished = Arc::clone(&finished);
+                    async move {
+                        if id == 101 {
+                            panic!("simulated forge discovery panic");
+                        }
+                        finished.fetch_add(1, Ordering::SeqCst);
+                    }
+                },
+            )
+            .await;
+        }
+
+        // Wait for the panicking task to unwind; its permit must return so run 102 can be dispatched.
+        for _ in 0..50 {
+            if slots.available_permits() == 1 {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+        assert_eq!(
+            slots.available_permits(),
+            1,
+            "panicking discovery task must release its concurrency slot"
+        );
+
+        // Second turn claims and completes run 102 in the recovered slot.
+        {
+            let queue = Arc::clone(&queue);
+            let finished = Arc::clone(&finished);
+            dispatch_available(
+                &tasks,
+                &shutdown,
+                &slots,
+                move || {
+                    let next = queue.lock().expect("lock").pop_front();
+                    async move { Ok(next) }
+                },
+                move |_id| {
+                    let finished = Arc::clone(&finished);
+                    async move {
+                        finished.fetch_add(1, Ordering::SeqCst);
+                    }
+                },
+            )
+            .await;
+        }
+
+        assert!(crate::pipeline::drain(&tasks, std::time::Duration::from_secs(1)).await);
+        assert_eq!(finished.load(Ordering::SeqCst), 1);
+    }
 }

@@ -97,14 +97,23 @@ pub struct TlsSettings<'a> {
 }
 
 /// The user and password for a URL that carries none; `None` leaves sqlx's default.
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Clone, Copy, Default)]
 pub struct Credentials<'a> {
     pub user: Option<&'a str>,
     pub password: Option<&'a str>,
 }
 
+impl std::fmt::Debug for Credentials<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Credentials")
+            .field("user", &self.user)
+            .field("password", &self.password.map(|_| "<redacted>"))
+            .finish()
+    }
+}
+
 /// A database URL as configured, and what goes with it.
-#[derive(Debug, Clone, Copy)]
+#[derive(Clone, Copy)]
 pub struct DatabaseUrl<'a> {
     /// What a refusal names: `VECTISPIRE_DB_URL`, or `--from`/`--to`.
     pub setting: &'static str,
@@ -113,6 +122,56 @@ pub struct DatabaseUrl<'a> {
     /// password are one too many.
     pub credentials: Option<Credentials<'a>>,
     pub tls: TlsSettings<'a>,
+}
+
+impl std::fmt::Debug for DatabaseUrl<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("DatabaseUrl")
+            .field("setting", &self.setting)
+            .field("url", &redact_database_url(self.url))
+            .field("credentials", &self.credentials)
+            .field("tls", &self.tls)
+            .finish()
+    }
+}
+
+/// Redacts any embedded password (`scheme://user:password@host`, `jdbc:mysql://user:password@host`, or query
+/// parameters naming a password) before a `DatabaseUrl` is formatted with `Debug`.
+fn redact_database_url(url: &str) -> String {
+    let Some((scheme, rest)) = url.split_once("://") else {
+        return "<unreadable database URL>".to_owned();
+    };
+    let (before_query, query) = match rest.split_once('?') {
+        Some((before, q)) => (before, Some(q)),
+        None => (rest, None),
+    };
+    let authority_end = before_query.find('/').unwrap_or(before_query.len());
+    let (authority, path) = before_query.split_at(authority_end);
+    let redacted_authority = match authority.rfind('@') {
+        Some(at) => {
+            let (user_info, host) = authority.split_at(at);
+            match user_info.split_once(':') {
+                Some((user, _)) => format!("{user}:<redacted>{host}"),
+                None => authority.to_owned(),
+            }
+        }
+        None => authority.to_owned(),
+    };
+    let redacted_query = query.map(|q| {
+        q.split('&')
+            .map(|pair| match pair.split_once('=') {
+                Some((name, _)) if name.to_ascii_lowercase().contains("password") => {
+                    format!("{name}=<redacted>")
+                }
+                _ => pair.to_owned(),
+            })
+            .collect::<Vec<_>>()
+            .join("&")
+    });
+    match redacted_query {
+        Some(q) => format!("{scheme}://{redacted_authority}{path}?{q}"),
+        None => format!("{scheme}://{redacted_authority}{path}"),
+    }
 }
 
 impl DatabaseUrl<'_> {
@@ -616,5 +675,53 @@ mod tests {
             separately.to_sqlx().as_deref().ok(),
             Some("mysql://root@db/v?ssl-mode=PREFERRED")
         );
+    }
+
+    #[test]
+    fn debug_redacts_passwords_in_credentials_and_embedded_database_urls() {
+        let cred_secret = "hunter2-cred-secret";
+        let url_secret = "hunter2-url-secret";
+        let ks_secret = "hunter2-keystore-secret";
+
+        let creds = Credentials {
+            user: Some("vectispire"),
+            password: Some(cred_secret),
+        };
+        let printed_creds = format!("{creds:?}");
+        assert!(printed_creds.contains("<redacted>"), "{printed_creds}");
+        vectispire_kernel::secret::assert_redacted(&creds, cred_secret);
+
+        let no_pass = Credentials {
+            user: Some("vectispire"),
+            password: None,
+        };
+        assert!(format!("{no_pass:?}").contains("password: None"));
+
+        for embedded in [
+            format!(
+                "mysql://vectispire:{url_secret}@db.internal:3306/vectispire?ssl-mode=REQUIRED"
+            ),
+            format!("postgres://:{url_secret}@127.0.0.1:5432/vectispire"),
+            format!(
+                "jdbc:mysql://admin:p@ss-{url_secret}@db/v?trustCertificateKeyStorePassword={ks_secret}"
+            ),
+            format!("raw-accidental-password-{url_secret}"),
+        ] {
+            let db_url = DatabaseUrl {
+                setting: "VECTISPIRE_DB_URL",
+                url: &embedded,
+                credentials: Some(creds),
+                tls: TlsSettings::default(),
+            };
+            let debug_out = format!("{db_url:?}");
+            let pretty_out = format!("{db_url:#?}");
+            assert!(debug_out.contains("<redacted>"), "{debug_out}");
+            vectispire_kernel::secret::assert_redacted(&db_url, cred_secret);
+            vectispire_kernel::secret::assert_redacted(&db_url, url_secret);
+            assert!(!debug_out.contains(ks_secret), "{debug_out}");
+            assert!(!pretty_out.contains(cred_secret), "{pretty_out}");
+            assert!(!pretty_out.contains(url_secret), "{pretty_out}");
+            assert!(!pretty_out.contains(ks_secret), "{pretty_out}");
+        }
     }
 }
