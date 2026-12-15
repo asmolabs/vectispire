@@ -126,18 +126,20 @@ async fn read(
     if rows.is_empty() {
         return Ok(Vec::new());
     }
+    #[derive(sqlx::FromRow)]
+    struct EventRow {
+        issue_id: i64,
+        to_status: String,
+        origin: Option<String>,
+        actor: Option<String>,
+        occurred_at: time::OffsetDateTime,
+    }
     let marks = vec!["?"; rows.len()].join(", ");
     let event_sql = format!(
         "select issue_id, to_status, origin, actor, occurred_at from t_issue_triage_event
           where issue_id in ({marks}) order by occurred_at asc, id asc"
     );
-    let events: Vec<(
-        i64,
-        String,
-        Option<String>,
-        Option<String>,
-        time::OffsetDateTime,
-    )> = on!(db, |pool, engine| {
+    let events: Vec<EventRow> = on!(db, |pool, engine| {
         let sql = engine.sql(&event_sql);
         let mut query = sqlx::query_as(&sql);
         for row in &rows {
@@ -146,13 +148,16 @@ async fn read(
         query.fetch_all(pool).await?
     });
     let mut histories: HashMap<i64, Vec<HistoryEntry>> = HashMap::with_capacity(rows.len());
-    for (issue_id, to_status, origin, actor, at) in events {
-        histories.entry(issue_id).or_default().push(HistoryEntry {
-            to_status,
-            origin,
-            actor,
-            occurred_at: Instant::from(at),
-        });
+    for event in events {
+        histories
+            .entry(event.issue_id)
+            .or_default()
+            .push(HistoryEntry {
+                to_status: event.to_status,
+                origin: event.origin,
+                actor: event.actor,
+                occurred_at: Instant::from(event.occurred_at),
+            });
     }
     let mut out = Vec::with_capacity(rows.len());
     for row in rows {
