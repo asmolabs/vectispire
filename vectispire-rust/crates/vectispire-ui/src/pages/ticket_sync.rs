@@ -26,13 +26,34 @@ fn provider_word(provider: TicketProvider) -> Gov {
 }
 
 /// The text written to the clipboard — `true` once the browser took it. The Clipboard API asks a secure context
-/// and a gesture; refused, the page says so and the address stays there to select. Also the issue page's JSON.
+/// and a gesture; refused or absent (`navigator.clipboard` is undefined outside a secure context), the page
+/// says so without panicking and the block stays there to select. Also the issue page's JSON.
 #[cfg(target_arch = "wasm32")]
 pub(super) async fn copy(text: String) -> bool {
+    use wasm_bindgen_futures::js_sys::{Array, Function, Promise, Reflect};
+    use wasm_bindgen_futures::wasm_bindgen::{JsCast, JsValue};
     let Some(window) = web_sys::window() else {
         return false;
     };
-    let promise = window.navigator().clipboard().write_text(&text);
+    let Ok(clipboard) = Reflect::get(&window.navigator(), &JsValue::from_str("clipboard")) else {
+        return false;
+    };
+    if clipboard.is_undefined() || clipboard.is_null() {
+        return false;
+    }
+    let Ok(write_text) = Reflect::get(&clipboard, &JsValue::from_str("writeText")) else {
+        return false;
+    };
+    let Ok(func) = write_text.dyn_into::<Function>() else {
+        return false;
+    };
+    let args = Array::of1(&JsValue::from_str(&text));
+    let Ok(result) = Reflect::apply(&func, &clipboard, &args) else {
+        return false;
+    };
+    let Ok(promise) = result.dyn_into::<Promise>() else {
+        return false;
+    };
     wasm_bindgen_futures::JsFuture::from(promise).await.is_ok()
 }
 

@@ -11,6 +11,7 @@ use super::{Api, ApiResult, Checked, encoded};
 use crate::session::Bearer;
 use serde::{Deserialize, Serialize};
 use vectispire_contracts::compliance::scope::{ScopeMembership, ScopeView};
+use vectispire_contracts::scan_evidence::EvidenceTool;
 use vectispire_contracts::scan_view::LatestSbom;
 use vectispire_contracts::signing::{CosignCliHelper, VerifyResponse};
 use vectispire_contracts::target::ScanTarget;
@@ -69,6 +70,22 @@ impl ScanExport {
             ),
         };
         Document { path, file }
+    }
+}
+
+/// One scanner's raw output from a scan (`GET /api/v1/scans/{scan}/evidence/{tool}`), or Syft's SBOM
+/// (`GET /api/v1/scans/{scan}/sbom`).
+#[must_use]
+pub fn scan_tool_output(scan: i64, tool: EvidenceTool) -> Document {
+    match tool {
+        EvidenceTool::Syft => ScanExport::Sbom.document(scan),
+        other => {
+            let tool = other.wire_name();
+            Document {
+                path: format!("/api/v1/scans/{scan}/evidence/{tool}"),
+                file: format!("vectispire-scan-{scan}-{}", other.file_name()),
+            }
+        }
     }
 }
 
@@ -321,9 +338,11 @@ mod tests {
     #![allow(clippy::expect_used)]
 
     use super::{
-        Document, EstateExport, ScanExport, TargetDocument, VerifyBody, history_pdf, verdicts_path,
+        Document, EstateExport, ScanExport, TargetDocument, VerifyBody, history_pdf,
+        scan_tool_output, verdicts_path,
     };
     use serde_json::json;
+    use vectispire_contracts::scan_evidence::EvidenceTool;
     use vectispire_contracts::target::ScanTarget;
     use vectispire_kernel::ids::{ContainerId, RepositoryId};
 
@@ -373,6 +392,17 @@ mod tests {
             doc(
                 "/api/v1/history/repositories/7/export.pdf",
                 "vectispire-history-7.pdf"
+            )
+        );
+        assert_eq!(
+            scan_tool_output(42, EvidenceTool::Syft),
+            ScanExport::Sbom.document(42)
+        );
+        assert_eq!(
+            scan_tool_output(42, EvidenceTool::Gitleaks),
+            doc(
+                "/api/v1/scans/42/evidence/gitleaks",
+                "vectispire-scan-42-gitleaks.redacted.json"
             )
         );
     }

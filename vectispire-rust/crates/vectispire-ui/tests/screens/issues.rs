@@ -184,12 +184,41 @@ fn detail() -> Server {
          "actor": "carol", "origin": "manual", "occurredAt": "2026-11-20T10:00:00Z", "expiresAt": null,
          "scanId": 812, "version": null, "previousResolvedAt": null, "requestedStatus": null}
     ]);
-    Server::new().ok("/api/v1/issues/41", detail).ok(
-        "/api/v1/issues/41/tickets",
-        json!([{"id": 5, "issueId": 41, "provider": "jira", "ticketKey": "SEC-77",
-                "ticketUrl": "https://tracker.example/browse/SEC-77", "status": "In Progress",
-                "createdAt": "2026-11-21T09:00:00Z", "updatedAt": "2026-11-22T09:00:00Z"}]),
-    )
+    Server::new()
+        .ok("/api/v1/issues/41", detail)
+        .ok(
+            "/api/v1/issues/41/tickets",
+            json!([{"id": 5, "issueId": 41, "provider": "jira", "ticketKey": "SEC-77",
+                    "ticketUrl": "https://tracker.example/browse/SEC-77", "status": "In Progress",
+                    "createdAt": "2026-11-21T09:00:00Z", "updatedAt": "2026-11-22T09:00:00Z"}]),
+        )
+        .ok(
+            "/api/v1/scans/812/provenance",
+            json!({
+                "scanId": 812,
+                "targetKind": "repository",
+                "targetId": 7,
+                "targetName": "payments-api",
+                "branch": "main",
+                "scannedCommit": "4f2a9c1e00000000000000000000000000000000",
+                "imageDigest": null,
+                "reported": true,
+                "tools": [{
+                    "tool": "grype",
+                    "imageRef": "anchore/grype:v0.87.0",
+                    "imageDigest": "sha256:9f1e0c",
+                    "toolVersion": "0.87.0",
+                    "startedAt": "2026-12-01T09:29:00Z",
+                    "endedAt": "2026-12-01T09:30:00Z",
+                    "exitCode": 0,
+                    "details": {},
+                    "rawKept": true,
+                    "rawSha256": "ab12",
+                    "rawBytes": 4096,
+                    "rawAbsentReason": null
+                }]
+            }),
+        )
 }
 
 #[test]
@@ -230,6 +259,8 @@ fn an_issue_s_page_says_everything_about_it() {
         "Attach",
         "Show the proposed remediation",
         "Copy the JSON",
+        "View raw output",
+        "Download raw output",
     ] {
         assert!(
             buttons.contains(&button.to_owned()),
@@ -254,6 +285,11 @@ fn an_auditor_reads_an_issue_and_changes_nothing() {
         );
     }
     assert!(buttons.contains(&"Copy the JSON".to_owned()), "{buttons:?}");
+    assert!(
+        buttons.contains(&"View raw output".to_owned())
+            && buttons.contains(&"Download raw output".to_owned()),
+        "{buttons:?}"
+    );
     assert!(text(screen.main()).contains("SEC-77"));
 }
 
@@ -278,4 +314,44 @@ fn an_issue_out_of_sight_is_not_found_never_forbidden() {
     );
     let buttons = screen.buttons();
     assert!(!buttons.contains(&"Triage".to_owned()), "{buttons:?}");
+}
+
+#[test]
+fn an_issue_page_distinguishes_absent_step_reserved_governor_and_no_scan() {
+    // Platform governor sees provenance, never the raw output buttons.
+    let gov = render("/issues/41", Role::Superuser, Lang::En, detail());
+    assert!(text(gov.main()).contains("reserved for write accounts and auditors"));
+    assert!(!gov.buttons().contains(&"View raw output".to_owned()));
+
+    // Semgrep issue when scan 812 only ran grype -> absent step, never empty output.
+    let mut semgrep_issue = fixtures::issue(&json!({"source": "semgrep", "type": "sast"}));
+    semgrep_issue["sightings"] = json!([]);
+    semgrep_issue["decisions"] = json!([]);
+    let absent = detail().ok("/api/v1/issues/41", semgrep_issue);
+    let screen = render("/issues/41", Role::Ciso, Lang::En, absent);
+    assert!(
+        text(screen.main()).contains("Scan #812 recorded no run of semgrep"),
+        "{}",
+        text(screen.main())
+    );
+    assert!(!screen.buttons().contains(&"View raw output".to_owned()));
+
+    // Imported / unlinked issue -> no scan recorded.
+    let mut no_scan = fixtures::issue(&json!({
+        "firstSeenScanId": null,
+        "lastSeenScanId": null
+    }));
+    no_scan["sightings"] = json!([]);
+    no_scan["decisions"] = json!([]);
+    let screen = render(
+        "/issues/41",
+        Role::Ciso,
+        Lang::Fr,
+        detail().ok("/api/v1/issues/41", no_scan),
+    );
+    assert!(
+        text(screen.main()).contains("n’est rattachée à aucun scan"),
+        "{}",
+        text(screen.main())
+    );
 }

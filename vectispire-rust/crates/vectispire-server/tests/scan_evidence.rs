@@ -657,3 +657,197 @@ async fn retention_drops_the_outputs_and_says_when_the_provenance_stays() {
         "the digest stays, a statement of what ran"
     );
 }
+
+#[tokio::test]
+async fn a_single_scanner_s_raw_output_serves_only_visible_scans_to_export_roles() {
+    let app = App::new("tool_raw").await;
+    let repository = fixtures::repository(&app.db, "https://git.example/team/shop.git", "shop")
+        .await
+        .expect("repository");
+    let scan = app.scanned(repository, &result(Some(evidence()))).await;
+    let admin = app.signed_in("admin", Role::Admin).await;
+    let auditor = app.signed_in("auditor", Role::Auditor).await;
+    let governor = app.signed_in("governor", Role::Superuser).await;
+
+    // ---- Grype raw output: exact bytes, attachment filename, no secrets leaked in gitleaks.
+    let reply = app
+        .call(
+            Method::GET,
+            &format!("/api/v1/scans/{scan}/evidence/grype"),
+            Some(&admin),
+            None,
+        )
+        .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.text());
+    assert_eq!(reply.header("content-type"), "application/json");
+    assert_eq!(reply.header("x-content-type-options"), "nosniff");
+    assert_eq!(
+        reply.header("content-disposition"),
+        format!(
+            "attachment; filename=\"vectispire-scan-{scan}-grype.json\"; filename*=UTF-8''vectispire-scan-{scan}-grype.json"
+        )
+    );
+    assert_eq!(reply.bytes, GRYPE.as_bytes());
+
+    let gitleaks = app
+        .call(
+            Method::GET,
+            &format!("/api/v1/scans/{scan}/evidence/gitleaks"),
+            Some(&auditor),
+            None,
+        )
+        .await;
+    assert_eq!(gitleaks.status, StatusCode::OK, "{}", gitleaks.text());
+    assert!(!gitleaks.text().contains(SECRET_VALUE));
+    assert!(gitleaks.text().contains("github-pat"));
+
+    // Syft is served from t_scan.sbom too.
+    let syft = app
+        .call(
+            Method::GET,
+            &format!("/api/v1/scans/{scan}/evidence/syft"),
+            Some(&admin),
+            None,
+        )
+        .await;
+    assert_eq!(syft.status, StatusCode::OK, "{}", syft.text());
+    assert_eq!(syft.json(), sbom());
+
+    // ---- Absent step (checkov did not run) and unknown tool -> 404, never an empty body.
+    let absent_step = app
+        .call(
+            Method::GET,
+            &format!("/api/v1/scans/{scan}/evidence/checkov"),
+            Some(&admin),
+            None,
+        )
+        .await;
+    assert_eq!(absent_step.status, StatusCode::NOT_FOUND);
+    assert_eq!(
+        absent_step.json()["detail"],
+        "This scan recorded no run for that scanner."
+    );
+    let unknown_tool = app
+        .call(
+            Method::GET,
+            &format!("/api/v1/scans/{scan}/evidence/trivy"),
+            Some(&admin),
+            None,
+        )
+        .await;
+    assert_eq!(unknown_tool.status, StatusCode::NOT_FOUND);
+
+    // ---- Role & API key scope: governor refused 403 after visibility; read-only API key refused 403; export key 200.
+    let refused_governor = app
+        .call(
+            Method::GET,
+            &format!("/api/v1/scans/{scan}/evidence/grype"),
+            Some(&governor),
+            None,
+        )
+        .await;
+    assert_eq!(refused_governor.status, StatusCode::FORBIDDEN);
+
+    let issue_key = |name: &'static str, scope: &'static str| {
+        let app = &app;
+        let admin = &admin;
+        async move {
+            let body = json!({"name": name, "scopes": [scope]});
+            let issued = app
+                .call(Method::POST, "/api/v1/api-keys", Some(admin), Some(&body))
+                .await;
+            assert_eq!(issued.status, StatusCode::CREATED, "{}", issued.text());
+            issued.json()["secret"].as_str().expect("secret").to_owned()
+        }
+    };
+    let read_key = issue_key("read-raw-key", "read").await;
+    assert_eq!(
+        app.call(
+            Method::GET,
+            &format!("/api/v1/scans/{scan}/evidence/grype"),
+            Some(&read_key),
+            None
+        )
+        .await
+        .status,
+        StatusCode::FORBIDDEN
+    );
+
+    let export_key = issue_key("export-raw-key", "export").await;
+    assert_eq!(
+        app.call(
+            Method::GET,
+            &format!("/api/v1/scans/{scan}/evidence/grype"),
+            Some(&export_key),
+            None
+        )
+        .await
+        .status,
+        StatusCode::OK
+    );
+
+    // ---- Visibility: hidden scan answers 404, never 403, even to the governor or an export key.
+    vectispire_storage::settings::put(&app.db, "target_visibility", "assigned")
+        .await
+        .expect("restrict");
+    let reader = app.signed_in("reader", Role::User).await;
+    for (caller, scan_id) in [(&reader, scan), (&governor, 999_999)] {
+        let hidden = app
+            .call(
+                Method::GET,
+                &format!("/api/v1/scans/{scan_id}/evidence/grype"),
+                Some(caller),
+                None,
+            )
+            .await;
+        assert_eq!(
+            (hidden.status, hidden.json()["detail"].clone()),
+            (StatusCode::NOT_FOUND, json!("Scan not found."))
+        );
+    }
+
+    // ---- Older scan without evidence -> 404 saying executor reported none.
+    let older = app.scanned(repository, &result(None)).await;
+    let no_evidence = app
+        .call(
+            Method::GET,
+            &format!("/api/v1/scans/{older}/evidence/grype"),
+            Some(&admin),
+            None,
+        )
+        .await;
+    assert_eq!(no_evidence.status, StatusCode::NOT_FOUND);
+    assert_eq!(
+        no_evidence.json()["detail"],
+        "The executor that ran this scan reported no evidence."
+    );
+
+    // ---- Tampered digest in storage -> 500, never served.
+    fixtures::execute(
+        &app.db,
+        &format!(
+            "update t_scan_evidence set raw_sha256 = '{}' where scan_id = {scan} and tool = 'grype'",
+            "0".repeat(64)
+        ),
+    )
+    .await
+    .expect("tamper");
+    let tampered = app
+        .call(
+            Method::GET,
+            &format!("/api/v1/scans/{scan}/evidence/grype"),
+            Some(&admin),
+            None,
+        )
+        .await;
+    assert_eq!(tampered.status, StatusCode::INTERNAL_SERVER_ERROR);
+
+    assert_eq!(
+        app.count(
+            "select count(*) from t_audit_log where operation_type = 'SCAN_EVIDENCE_EXPORTED'"
+        )
+        .await,
+        4,
+        "only the four successful exports are audited"
+    );
+}

@@ -15263,6 +15263,63 @@
         "x-vectispire-untyped": true
       }
     },
+    "/api/v1/scans/{id}/evidence/{tool}": {
+      "get": {
+        "operationId": "scans_tool_evidence",
+        "tags": [
+          "scans"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "tool",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "A body the handler builds itself.",
+            "content": {
+              "*/*": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "description": "A refusal, as an RFC 9457 problem carrying its code.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "x-vectispire-requirement": "AnyAccount",
+        "x-vectispire-api-key-scope": "export",
+        "x-vectispire-untyped": true
+      }
+    },
     "/api/v1/scans/{id}/provenance": {
       "get": {
         "operationId": "scans_provenance",

@@ -20,7 +20,7 @@ pub use checklists::{
 pub use coverage::{COVERAGE_PAGE, CoverageQuery, forges_csv};
 pub use evidence::{
     Document, EstateExport, PUBLIC_KEY, ScanExport, TargetDocument, VERDICT_PAGE, Verdict,
-    VerdictCounts, VerdictPage, VerifyBody, history_pdf, verdicts_path,
+    VerdictCounts, VerdictPage, VerifyBody, history_pdf, scan_tool_output, verdicts_path,
 };
 pub use exploration::encoded;
 pub use governance::{AuditFilter, PolicyTarget, TicketProvider};

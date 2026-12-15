@@ -1670,6 +1670,12 @@ p.notice::before {
 }
 
 /* Inline words of the same kinds, inside a line or a cell. */
+small.ok,
+span.ok,
+li.ok {
+  color: var(--success-ink);
+}
+
 small.warning,
 span.warning,
 li.warning {

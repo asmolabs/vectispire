@@ -95,6 +95,72 @@ pub struct Tampered {
     pub reason: String,
 }
 
+struct VerifiedRecord {
+    tool: EvidenceTool,
+    sha256: String,
+    bytes: u64,
+    deflated: Deflated,
+    range: std::ops::Range<usize>,
+}
+
+/// Checks `record`'s compressed output against its recorded SHA-256 and size, streaming inflated bytes
+/// into `sink`. Returns `Ok(None)` when the record carries no kept output.
+fn verify_record(
+    path: &str,
+    record: &StoredRecord,
+    sink: impl FnMut(&[u8]),
+) -> Result<Option<VerifiedRecord>, Tampered> {
+    let (Some(tool), Some(raw), Some(sha256), Some(size)) = (
+        EvidenceTool::from_wire(&record.tool),
+        record.raw.as_ref(),
+        record.raw_sha256.as_ref(),
+        record.raw_bytes.and_then(|b| u64::try_from(b).ok()),
+    ) else {
+        return Ok(None);
+    };
+    if !tool.keeps_raw() {
+        return Ok(None);
+    }
+    let tampered = |reason: String| Tampered {
+        path: path.to_owned(),
+        reason,
+    };
+    let inflated = gzip::inflate(raw, size.min(MAX_INFLATED_BYTES), sink)
+        .map_err(|e: NotGzip| tampered(e.to_string()))?;
+    if inflated.sha256 != *sha256 || inflated.bytes != size {
+        return Err(tampered("its digest differs".to_owned()));
+    }
+    Ok(Some(VerifiedRecord {
+        tool,
+        sha256: sha256.clone(),
+        bytes: size,
+        deflated: Deflated {
+            crc32: inflated.crc32,
+            size: u32::try_from(size).unwrap_or(u32::MAX),
+        },
+        range: inflated.deflate,
+    }))
+}
+
+/// Inflates and verifies one scanner's kept raw output against its recorded SHA-256 and byte count.
+///
+/// Returns `Ok(None)` when the record carries no output (removed by retention, over the cap, or Syft's
+/// SBOM which lives on `t_scan.sbom`).
+///
+/// # Errors
+/// [`Tampered`]: the compressed stream does not inflate to the record's digest and size.
+pub fn inflate_record(record: &StoredRecord) -> Result<Option<Vec<u8>>, Tampered> {
+    let Some(tool) = EvidenceTool::from_wire(&record.tool) else {
+        return Ok(None);
+    };
+    let path = format!("{RAW}{}", tool.file_name());
+    let mut bytes = Vec::new();
+    let Some(_) = verify_record(&path, record, |chunk| bytes.extend_from_slice(chunk))? else {
+        return Ok(None);
+    };
+    Ok(Some(bytes))
+}
+
 /// The bundle's files besides its manifest: the SBOM first, then each kept output in record order — two
 /// runs of one tool each their own file, never one over the other. Every output is checked here, inflated
 /// once through a digest and dropped as it comes.
@@ -115,12 +181,7 @@ pub fn parts(sbom: Option<&str>, records: &[StoredRecord]) -> Result<Vec<Part>, 
         });
     }
     for record in records {
-        let (Some(tool), Some(raw), Some(sha256), Some(size)) = (
-            EvidenceTool::from_wire(&record.tool),
-            record.raw.as_ref(),
-            record.raw_sha256.as_ref(),
-            record.raw_bytes.and_then(|b| u64::try_from(b).ok()),
-        ) else {
+        let Some(tool) = EvidenceTool::from_wire(&record.tool) else {
             continue;
         };
         if !tool.keeps_raw() {
@@ -134,29 +195,20 @@ pub fn parts(sbom: Option<&str>, records: &[StoredRecord]) -> Result<Vec<Part>, 
             path = format!("{RAW}{stem}-{second}.{extension}");
             second += 1;
         }
-        let tampered = |reason: String| Tampered {
-            path: path.clone(),
-            reason,
+        let Some(verified) = verify_record(&path, record, |_| {})? else {
+            continue;
         };
-        let inflated = gzip::inflate(raw, size.min(MAX_INFLATED_BYTES), |_| {})
-            .map_err(|e: NotGzip| tampered(e.to_string()))?;
-        if inflated.sha256 != *sha256 || inflated.bytes != size {
-            return Err(tampered("its digest differs".to_owned()));
-        }
-        let deflate = raw[inflated.deflate.clone()].to_vec();
+        let Some(raw) = record.raw.as_ref() else {
+            continue;
+        };
+        let deflate = raw[verified.range].to_vec();
         parts.push(Part {
             path,
-            sha256: sha256.clone(),
-            bytes: size,
-            source: format!("{}'s output", tool.wire_name()),
+            sha256: verified.sha256,
+            bytes: verified.bytes,
+            source: format!("{}'s output", verified.tool.wire_name()),
             record: Some(record.id),
-            content: Content::Deflated(
-                deflate,
-                Deflated {
-                    crc32: inflated.crc32,
-                    size: u32::try_from(size).unwrap_or(u32::MAX),
-                },
-            ),
+            content: Content::Deflated(deflate, verified.deflated),
         });
     }
     Ok(parts)

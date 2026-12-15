@@ -179,6 +179,7 @@ fn the_untyped_answers_are_the_known_ones() {
         "GET /api/v1/scan-coverage.csv",
         "GET /api/v1/scan-coverage/forges.csv",
         "GET /api/v1/scans/{id}/evidence",
+        "GET /api/v1/scans/{id}/evidence/{tool}",
         "GET /api/v1/scans/{id}/sbom",
         "GET /api/v1/schemas/project-export/{major}",
         "GET /api/v1/scorecards/badges/{file}",
