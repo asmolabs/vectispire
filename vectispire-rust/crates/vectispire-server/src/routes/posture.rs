@@ -165,11 +165,13 @@ pub async fn trends(
 ) -> ApiResult<Json<Trends>> {
     let window = WindowDays::parse(query.days, 90, 1)?;
     let visible = caller.allowance(&state).await?.visibility;
-    let lifespans = store::lifespans(&state.db, &visible).await?;
+    let today = Day::of(state.clock.now());
+    let since = today.minus_days(i64::from(window.get()) - 1).start();
+    let lifespans = store::lifespans_since(&state.db, &visible, Some(since)).await?;
     let changed = settings::get(&state.db, trends::SCORE_FORMULA_CHANGED_ON).await?;
     Ok(Json(trends::over(
         &lifespans,
-        Day::of(state.clock.now()),
+        today,
         window,
         trends::formula_changed_on(changed.as_deref()),
     )))

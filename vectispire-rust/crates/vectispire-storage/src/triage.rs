@@ -78,22 +78,31 @@ pub async fn decide(
     approver: Approver<'_>,
     four_eyes: FourEyes,
 ) -> Result<Vec<Triaged>, TriageFailure> {
-    on!(db, |pool, _engine| {
-        let mut transaction = pool.begin().await?;
-        // Dropped without a commit on a refusal: sqlx rolls it back, history rows included.
-        let triaged = decide_in(
-            &mut (&mut transaction).into(),
-            ids,
-            visible,
-            decision,
-            authority,
-            Some(approver),
-            four_eyes,
-        )
-        .await?;
-        transaction.commit().await?;
-        Ok(triaged)
-    })
+    crate::eviction::rerun_on_eviction_err(
+        || async {
+            on!(db, |pool, _engine| {
+                let mut transaction = pool.begin().await?;
+                // Dropped without a commit on a refusal: sqlx rolls it back, history rows included.
+                let triaged = decide_in(
+                    &mut (&mut transaction).into(),
+                    ids,
+                    visible,
+                    decision,
+                    authority,
+                    Some(approver),
+                    four_eyes,
+                )
+                .await?;
+                transaction.commit().await?;
+                Ok(triaged)
+            })
+        },
+        |e| match e {
+            TriageFailure::Storage(s) => Some(s),
+            _ => None,
+        },
+    )
+    .await
 }
 
 /// A request from no account — a tracker's word, queued for a person to approve (`IssueTriageService.triage`
@@ -104,22 +113,31 @@ pub async fn request(
     id: i64,
     decision: &Decision,
 ) -> Result<Triaged, TriageFailure> {
-    let four_eyes = four_eyes(db).await?;
-    on!(db, |pool, _engine| {
-        let mut transaction = pool.begin().await?;
-        let mut triaged = decide_in(
-            &mut (&mut transaction).into(),
-            &[id],
-            &Visibility::Everything,
-            decision,
-            Authority::REQUEST_ONLY,
-            None,
-            four_eyes,
-        )
-        .await?;
-        transaction.commit().await?;
-        triaged.pop().ok_or_else(|| Refusal::NotFound.into())
-    })
+    crate::eviction::rerun_on_eviction_err(
+        || async {
+            let four_eyes = four_eyes(db).await?;
+            on!(db, |pool, _engine| {
+                let mut transaction = pool.begin().await?;
+                let mut triaged = decide_in(
+                    &mut (&mut transaction).into(),
+                    &[id],
+                    &Visibility::Everything,
+                    decision,
+                    Authority::REQUEST_ONLY,
+                    None,
+                    four_eyes,
+                )
+                .await?;
+                transaction.commit().await?;
+                triaged.pop().ok_or_else(|| Refusal::NotFound.into())
+            })
+        },
+        |e| match e {
+            TriageFailure::Storage(s) => Some(s),
+            _ => None,
+        },
+    )
+    .await
 }
 
 /// One cleared identifier of a VEX import: the decision its statement carries — a request, always: an import
@@ -153,6 +171,23 @@ struct VexCandidateRow {
 /// waiting for another status left as they are, the others decided through the same rules as a person's
 /// decision — four-eyes, the approver's independence, the revision. Any refusal rolls the whole import back.
 pub async fn import_vex(
+    db: &Database,
+    clearances: &[VexClearance],
+    visible: &Visibility,
+    approver: Approver<'_>,
+    four_eyes: FourEyes,
+) -> Result<VexImported, TriageFailure> {
+    crate::eviction::rerun_on_eviction_err(
+        || import_vex_once(db, clearances, visible, approver, four_eyes),
+        |e| match e {
+            TriageFailure::Storage(s) => Some(s),
+            _ => None,
+        },
+    )
+    .await
+}
+
+async fn import_vex_once(
     db: &Database,
     clearances: &[VexClearance],
     visible: &Visibility,
@@ -459,12 +494,15 @@ async fn record(
 /// An issue written by somebody else between the read and the write is left as they wrote it: their
 /// decision is newer than the date that lapsed, and the next pass reads it again. The ids expired.
 pub async fn expire_stale(db: &Database, now: Instant) -> Result<Vec<i64>> {
-    on!(db, |pool, _engine| {
-        let mut transaction = pool.begin().await?;
-        let expired = expire_in(&mut (&mut transaction).into(), now).await?;
-        transaction.commit().await?;
-        Ok(expired)
+    crate::eviction::rerun_on_eviction(|| async {
+        on!(db, |pool, _engine| {
+            let mut transaction = pool.begin().await?;
+            let expired = expire_in(&mut (&mut transaction).into(), now).await?;
+            transaction.commit().await?;
+            Ok(expired)
+        })
     })
+    .await
 }
 
 async fn expire_in(tx: &mut InTransaction<'_, '_>, now: Instant) -> Result<Vec<i64>> {

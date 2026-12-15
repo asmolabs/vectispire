@@ -3208,3 +3208,125 @@ async fn the_context_the_offer_and_a_reopening_behind_the_project_guard() {
         .await;
     assert_eq!(context.body["latestRevision"], 2);
 }
+
+#[tokio::test]
+async fn multi_template_contacts_and_reminders_are_scoped_per_template() {
+    let smtp = fake_smtp::FakeSmtp::start(fake_smtp::Options {
+        starttls: false,
+        ..fake_smtp::Options::default()
+    })
+    .await;
+    let port = smtp.port.to_string();
+    let relay = vectispire_server::mail::Relay::from_lookup(
+        &|name| match name {
+            "VECTISPIRE_MAIL_HOST" => Some("127.0.0.1".to_owned()),
+            "VECTISPIRE_MAIL_PORT" => Some(port.clone()),
+            "VECTISPIRE_MAIL_STARTTLS" => Some("false".to_owned()),
+            _ => None,
+        },
+        &|_| None,
+        now(),
+    )
+    .expect("configuration");
+    let app = App::with_mail("multi_template_contacts", relay).await;
+    app.published("release").await;
+    app.published("ops").await;
+
+    let project = fixtures::project(&app.db, "MultiTemplate", now())
+        .await
+        .expect("project");
+    let repository = fixtures::repository(&app.db, "https://git.example/multi.git", "multi")
+        .await
+        .expect("repo");
+    fixtures::file_in_project(&app.db, true, repository, project)
+        .await
+        .expect("filed");
+
+    for template in ["release", "ops"] {
+        let opened = app
+            .call(
+                Method::POST,
+                &format!("/api/v1/projects/{project}/checklists"),
+                &app.lead,
+                Some(json!({"template": template, "version": 1})),
+            )
+            .await;
+        assert_eq!(opened.status, StatusCode::CREATED, "{}", opened.body);
+    }
+
+    fixtures::execute(
+        &app.db,
+        "update t_user set email = 'lead@example.test' where username = 'lead'",
+    )
+    .await
+    .expect("lead email");
+    fixtures::execute(
+        &app.db,
+        "update t_user set email = 'ciso@example.test' where username = 'ciso'",
+    )
+    .await
+    .expect("ciso email");
+    let ciso_id: i64 = fixtures::scalar(&app.db, "select id from t_user where username = 'ciso'")
+        .await
+        .expect("ciso id");
+
+    let base = format!("/api/v1/projects/{project}/checklists/contacts");
+    let listed = app.call(Method::GET, &base, &app.auditor, None).await;
+    assert_eq!(listed.status, StatusCode::OK, "{}", listed.body);
+    // Two open drafts (one per template), each with 2 SECURITY OFFICER lines => 4 open lines total.
+    let sec = listed.body["profiles"]
+        .as_array()
+        .expect("profiles")
+        .iter()
+        .find(|p| p["profile"] == "SECURITY OFFICER")
+        .expect("SECURITY OFFICER");
+    assert_eq!(sec["openLines"], 4, "{}", listed.body);
+
+    let linked = app
+        .call(
+            Method::PUT,
+            &format!("{base}/SECURITY%20OFFICER"),
+            &app.lead,
+            Some(json!({"accountId": app.lead_id})),
+        )
+        .await;
+    assert_eq!(linked.status, StatusCode::OK, "{}", linked.body);
+
+    // Re-link only `ops` to `ciso` at the storage level: `release` keeps `lead`.
+    let ops_template = vectispire_storage::checklists::template(&app.db, "ops")
+        .await
+        .expect("ops")
+        .expect("ops row");
+    let previous = vectispire_storage::checklists::link(
+        &app.db,
+        project,
+        ops_template.id,
+        "SECURITY OFFICER",
+        ciso_id,
+        "ciso",
+        now(),
+    )
+    .await
+    .expect("relink ops");
+    assert_eq!(previous, Some(app.lead_id));
+
+    vectispire_storage::settings::put(&app.db, "checklist_reminders_enabled", "true")
+        .await
+        .expect("reminders on");
+    let mut ledger = vectispire_server::reminders::Ledger::default();
+    let sent = vectispire_server::reminders::run_once(&app.state, &mut ledger).await;
+    assert!(
+        sent >= 2,
+        "expected reminders for both contacts, got {sent}"
+    );
+
+    let messages = smtp.messages();
+    let recipients: Vec<&str> = messages
+        .iter()
+        .flat_map(|m| m.recipients.iter().map(String::as_str))
+        .collect();
+    assert!(
+        recipients.contains(&"<lead@example.test>") && recipients.contains(&"<ciso@example.test>"),
+        "expected both lead and ciso to be reminded: {recipients:?}"
+    );
+}

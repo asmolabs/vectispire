@@ -179,35 +179,38 @@ pub async fn insert(
     must_change_password: bool,
     now: Instant,
 ) -> Result<i64> {
-    match db.pool() {
-        crate::Pool::MySql(pool) => {
-            let done = sqlx::query(INSERT)
-                .bind(username)
-                .bind(display_name)
-                .bind(password_hash)
-                .bind(role.wire_name())
-                .bind(must_change_password)
-                .bind(now.offset_date_time())
-                .bind(now.offset_date_time())
-                .execute(pool)
-                .await?;
-            i64::try_from(done.last_insert_id())
-                .map_err(|_| StorageError::Corrupt("an account id past i64".to_owned()))
+    rerun_on_eviction(|| async {
+        match db.pool() {
+            crate::Pool::MySql(pool) => {
+                let done = sqlx::query(INSERT)
+                    .bind(username)
+                    .bind(display_name)
+                    .bind(password_hash)
+                    .bind(role.wire_name())
+                    .bind(must_change_password)
+                    .bind(now.offset_date_time())
+                    .bind(now.offset_date_time())
+                    .execute(pool)
+                    .await?;
+                i64::try_from(done.last_insert_id())
+                    .map_err(|_| StorageError::Corrupt("an account id past i64".to_owned()))
+            }
+            crate::Pool::Postgres(pool) => Ok(sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+                "{} returning id",
+                Engine::Postgres.sql(INSERT)
+            )))
+            .bind(username)
+            .bind(display_name)
+            .bind(password_hash)
+            .bind(role.wire_name())
+            .bind(must_change_password)
+            .bind(now.offset_date_time())
+            .bind(now.offset_date_time())
+            .fetch_one(pool)
+            .await?),
         }
-        crate::Pool::Postgres(pool) => Ok(sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-            "{} returning id",
-            Engine::Postgres.sql(INSERT)
-        )))
-        .bind(username)
-        .bind(display_name)
-        .bind(password_hash)
-        .bind(role.wire_name())
-        .bind(must_change_password)
-        .bind(now.offset_date_time())
-        .bind(now.offset_date_time())
-        .fetch_one(pool)
-        .await?),
-    }
+    })
+    .await
 }
 
 /// An API key revoked with its owner's password change.
@@ -273,6 +276,15 @@ async fn change_own_password_once(
 /// The first account, if the table is empty — Java's `BootstrapService`. `false` when another
 /// instance created one first, which is not a failure.
 pub async fn create_first(
+    db: &Database,
+    username: &Username,
+    hash: &str,
+    now: Instant,
+) -> Result<bool> {
+    rerun_on_eviction(|| create_first_once(db, username, hash, now)).await
+}
+
+async fn create_first_once(
     db: &Database,
     username: &Username,
     hash: &str,

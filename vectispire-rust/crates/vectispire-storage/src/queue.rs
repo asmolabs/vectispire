@@ -19,18 +19,21 @@ pub async fn renew_lease(
     worker: &str,
     until: Instant,
 ) -> Result<bool> {
-    on!(db, |pool, engine| {
-        let done = sqlx::query(&engine.sql(
-            "update t_scan set lease_expires_at = ? where id = ? and status = ? and claimed_by = ?",
-        ))
-        .bind(until.offset_date_time())
-        .bind(scan_id)
-        .bind(ScanStatus::Scanning.wire_name())
-        .bind(worker)
-        .execute(pool)
-        .await?;
-        Ok(done.rows_affected() > 0)
+    crate::eviction::rerun_on_eviction(|| async {
+        on!(db, |pool, engine| {
+            let done = sqlx::query(&engine.sql(
+                "update t_scan set lease_expires_at = ? where id = ? and status = ? and claimed_by = ?",
+            ))
+            .bind(until.offset_date_time())
+            .bind(scan_id)
+            .bind(ScanStatus::Scanning.wire_name())
+            .bind(worker)
+            .execute(pool)
+            .await?;
+            Ok(done.rows_affected() > 0)
+        })
     })
+    .await
 }
 
 /// The attempt a worker is running on a scan it owns, or `None`.
@@ -60,22 +63,25 @@ pub async fn release_attempt(
     error: &str,
     not_before: Option<Instant>,
 ) -> Result<bool> {
-    on!(db, |pool, engine| {
-        let done = sqlx::query(&engine.sql(
-            "update t_scan set status = ?, error = ?, claimed_by = null, claimed_at = null, lease_expires_at = null, not_before = ?
-              where id = ? and status = ? and claimed_by = ? and attempts = ?",
-        ))
-        .bind(to.wire_name())
-        .bind(truncate_utf16(error, ERROR_MAX_LENGTH))
-        .bind(not_before.map(Instant::offset_date_time))
-        .bind(scan_id)
-        .bind(ScanStatus::Scanning.wire_name())
-        .bind(worker)
-        .bind(attempt)
-        .execute(pool)
-        .await?;
-        Ok(done.rows_affected() > 0)
+    crate::eviction::rerun_on_eviction(|| async {
+        on!(db, |pool, engine| {
+            let done = sqlx::query(&engine.sql(
+                "update t_scan set status = ?, error = ?, claimed_by = null, claimed_at = null, lease_expires_at = null, not_before = ?
+                  where id = ? and status = ? and claimed_by = ? and attempts = ?",
+            ))
+            .bind(to.wire_name())
+            .bind(truncate_utf16(error, ERROR_MAX_LENGTH))
+            .bind(not_before.map(Instant::offset_date_time))
+            .bind(scan_id)
+            .bind(ScanStatus::Scanning.wire_name())
+            .bind(worker)
+            .bind(attempt)
+            .execute(pool)
+            .await?;
+            Ok(done.rows_affected() > 0)
+        })
     })
+    .await
 }
 
 /// How many waiting scans one read of the claim's selection carries.
@@ -192,7 +198,7 @@ pub async fn take_within_limit(
     lease_until: Instant,
 ) -> Result<Taken> {
     let worker = agent.to_string();
-    let attempt = async {
+    let attempt = || async {
         on!(db, |pool, engine| {
             let mut transaction = pool.begin().await?;
             let locked =
@@ -249,7 +255,7 @@ pub async fn take_within_limit(
             Ok(Taken::Lost)
         })
     };
-    match attempt.await {
+    match crate::eviction::rerun_on_eviction(attempt).await {
         // A competitor holding the row, spelled by the engine rather than by a zero row count: the
         // same event as losing the update, so another read.
         Err(StorageError::Database(error)) if crate::is_lock_failure(&error) => Ok(Taken::Lost),
@@ -269,7 +275,7 @@ pub async fn take(
     now: Instant,
     lease_until: Instant,
 ) -> Result<Option<i32>> {
-    let attempt = async {
+    let attempt = || async {
         on!(db, |pool, engine| {
             let mut transaction = pool.begin().await?;
             // The wait is in the condition too: between the read and this take the scan may have been
@@ -300,7 +306,7 @@ pub async fn take(
             Ok(Some(attempts))
         })
     };
-    match attempt.await {
+    match crate::eviction::rerun_on_eviction(attempt).await {
         Err(StorageError::Database(error)) if crate::is_lock_failure(&error) => Ok(None),
         other => other,
     }
@@ -309,20 +315,23 @@ pub async fn take(
 /// Puts back a scan claimed for an agent that never received it — the attempt stays counted, or a
 /// scan that keeps going undelivered would circulate for ever.
 pub async fn requeue(db: &Database, scan_id: i64, worker: &str) -> Result<bool> {
-    on!(db, |pool, engine| {
-        let done = sqlx::query(&engine.sql(
-            "update t_scan set status = ?, error = null, claimed_by = null, claimed_at = null, lease_expires_at = null,
-                               not_before = null
-              where id = ? and status = ? and claimed_by = ?",
-        ))
-        .bind(ScanStatus::Pending.wire_name())
-        .bind(scan_id)
-        .bind(ScanStatus::Scanning.wire_name())
-        .bind(worker)
-        .execute(pool)
-        .await?;
-        Ok(done.rows_affected() > 0)
+    crate::eviction::rerun_on_eviction(|| async {
+        on!(db, |pool, engine| {
+            let done = sqlx::query(&engine.sql(
+                "update t_scan set status = ?, error = null, claimed_by = null, claimed_at = null, lease_expires_at = null,
+                                   not_before = null
+                  where id = ? and status = ? and claimed_by = ?",
+            ))
+            .bind(ScanStatus::Pending.wire_name())
+            .bind(scan_id)
+            .bind(ScanStatus::Scanning.wire_name())
+            .bind(worker)
+            .execute(pool)
+            .await?;
+            Ok(done.rows_affected() > 0)
+        })
     })
+    .await
 }
 
 /// What a claimed scan names: a repository or an image, and the branch it was queued for.
@@ -372,20 +381,23 @@ pub async fn image(db: &Database, container_id: i64) -> Result<Option<ImageRefer
 /// gained its key between the selection and the delivery. The next selection leaves it out, so the
 /// refund is paid once; anywhere else a refund lets a scan circulate for ever.
 pub async fn requeue_refunded(db: &Database, scan_id: i64, worker: &str) -> Result<bool> {
-    on!(db, |pool, engine| {
-        let done = sqlx::query(&engine.sql(
-            "update t_scan set status = ?, error = null, claimed_by = null, claimed_at = null, lease_expires_at = null,
-                               not_before = null, attempts = case when attempts > 0 then attempts - 1 else 0 end
-              where id = ? and status = ? and claimed_by = ?",
-        ))
-        .bind(ScanStatus::Pending.wire_name())
-        .bind(scan_id)
-        .bind(ScanStatus::Scanning.wire_name())
-        .bind(worker)
-        .execute(pool)
-        .await?;
-        Ok(done.rows_affected() > 0)
+    crate::eviction::rerun_on_eviction(|| async {
+        on!(db, |pool, engine| {
+            let done = sqlx::query(&engine.sql(
+                "update t_scan set status = ?, error = null, claimed_by = null, claimed_at = null, lease_expires_at = null,
+                                   not_before = null, attempts = case when attempts > 0 then attempts - 1 else 0 end
+                  where id = ? and status = ? and claimed_by = ?",
+            ))
+            .bind(ScanStatus::Pending.wire_name())
+            .bind(scan_id)
+            .bind(ScanStatus::Scanning.wire_name())
+            .bind(worker)
+            .execute(pool)
+            .await?;
+            Ok(done.rows_affected() > 0)
+        })
     })
+    .await
 }
 
 /// The scans whose lease lapsed: still `scanning`, their worker no longer renewing — dead, or cut off.
@@ -413,20 +425,23 @@ pub async fn release_lapsed(
     error: Option<&str>,
     not_before: Option<Instant>,
 ) -> Result<bool> {
-    on!(db, |pool, engine| {
-        let done = sqlx::query(&engine.sql(
-            "update t_scan set status = ?, error = ?, claimed_by = null, claimed_at = null, lease_expires_at = null,
-                               not_before = ?
-              where id = ? and status = ? and (lease_expires_at is null or lease_expires_at < ?)",
-        ))
-        .bind(to.wire_name())
-        .bind(error)
-        .bind(not_before.map(Instant::offset_date_time))
-        .bind(scan_id)
-        .bind(ScanStatus::Scanning.wire_name())
-        .bind(as_of.offset_date_time())
-        .execute(pool)
-        .await?;
-        Ok(done.rows_affected() > 0)
+    crate::eviction::rerun_on_eviction(|| async {
+        on!(db, |pool, engine| {
+            let done = sqlx::query(&engine.sql(
+                "update t_scan set status = ?, error = ?, claimed_by = null, claimed_at = null, lease_expires_at = null,
+                                   not_before = ?
+                  where id = ? and status = ? and (lease_expires_at is null or lease_expires_at < ?)",
+            ))
+            .bind(to.wire_name())
+            .bind(error)
+            .bind(not_before.map(Instant::offset_date_time))
+            .bind(scan_id)
+            .bind(ScanStatus::Scanning.wire_name())
+            .bind(as_of.offset_date_time())
+            .execute(pool)
+            .await?;
+            Ok(done.rows_affected() > 0)
+        })
     })
+    .await
 }

@@ -41,12 +41,12 @@ fn at(value: time::OffsetDateTime) -> Instant {
     Instant::from(value)
 }
 
-/// `DetectedLanguages.read`: each name trimmed, unknown ones dropped; `None` for no column.
+/// `DetectedLanguages.read`: each name trimmed and lower-cased, unknown ones dropped; `None` for no column.
 fn languages(column: Option<&str>) -> Option<BTreeSet<Language>> {
     column.map(|c| {
         c.split(',')
-            .map(vectispire_kernel::text::java_trim)
-            .filter_map(Language::from_wire)
+            .map(|name| vectispire_kernel::text::java_trim(name).to_lowercase())
+            .filter_map(|name| Language::from_wire(&name))
             .collect()
     })
 }
@@ -132,7 +132,11 @@ async fn naming_plugin(
     since: Instant,
     within: bool,
 ) -> Result<Vec<(i64, i64, time::OffsetDateTime, Option<String>)>> {
-    let pattern = format!("%\"pluginId\":\"{plugin}\"%");
+    let escaped = plugin
+        .replace('!', "!!")
+        .replace('%', "!%")
+        .replace('_', "!_");
+    let pattern = format!("%\"pluginId\":\"{escaped}\"%");
     let mut out = Vec::new();
     for batch in batches(repositories) {
         let rows: Vec<(i64, i64, time::OffsetDateTime, Option<String>)> = on!(
@@ -140,7 +144,7 @@ async fn naming_plugin(
             |pool, engine| {
                 let sql = format!(
                 "select repo_id, id, created_at, plugin_steps from t_scan
-                  where repo_id in ({m}) and status = ? and created_at {op} ? and plugin_steps like ?
+                  where repo_id in ({m}) and status = ? and created_at {op} ? and plugin_steps like ? escape '!'
                   order by repo_id asc, id desc",
                 m = marks(batch.len()),
                 op = if within { ">=" } else { "<" }

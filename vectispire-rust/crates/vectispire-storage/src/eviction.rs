@@ -44,6 +44,29 @@ where
     .await
 }
 
+/// Runs `once` and retries on MySQL 1615 when `storage_error` extracts a [`StorageError`] from `E`.
+pub(crate) async fn rerun_on_eviction_err<T, E, F>(
+    mut once: impl FnMut() -> F,
+    storage_error: impl Fn(&E) -> Option<&StorageError>,
+) -> std::result::Result<T, E>
+where
+    F: Future<Output = std::result::Result<T, E>>,
+{
+    let mut attempt = 1;
+    loop {
+        match once().await {
+            Err(error)
+                if attempt < ATTEMPTS
+                    && storage_error(&error).is_some_and(needs_preparing_again) =>
+            {
+                tokio::time::sleep(pause_after(attempt, jitter())).await;
+                attempt += 1;
+            }
+            outcome => return outcome,
+        }
+    }
+}
+
 /// The loop, with what counts as an eviction and how a pause is waited given, so it is tested without a
 /// MySQL error, which only the driver can make.
 async fn rerun_while<T, F, P>(

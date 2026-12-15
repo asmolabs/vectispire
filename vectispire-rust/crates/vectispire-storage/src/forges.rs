@@ -1420,6 +1420,18 @@ pub async fn import(
     targets: &[ImportTarget<'_>],
     at: Instant,
 ) -> Result<std::result::Result<Imported, Raced>> {
+    crate::eviction::rerun_on_eviction(|| import_once(db, connection, discovery, by, targets, at))
+        .await
+}
+
+async fn import_once(
+    db: &Database,
+    connection: Uuid,
+    discovery: i64,
+    by: &str,
+    targets: &[ImportTarget<'_>],
+    at: Instant,
+) -> Result<std::result::Result<Imported, Raced>> {
     on!(db, |pool, _engine| {
         let mut tx = pool.begin().await?;
         let written = import_in(

@@ -313,7 +313,11 @@ async fn due(state: &AppState) -> Result<Due, StorageError> {
             continue;
         }
         due.repositories.insert(project, repositories.clone());
-        let links: BTreeMap<String, i64> = checklists::contacts(&state.db, project)
+        let Some(template_id) = checklists::template_of_checklist(&state.db, draft.id).await?
+        else {
+            continue;
+        };
+        let links: BTreeMap<String, i64> = checklists::contacts(&state.db, project, template_id)
             .await?
             .into_iter()
             .collect();

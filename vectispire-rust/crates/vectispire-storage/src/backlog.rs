@@ -289,7 +289,15 @@ pub async fn fold(
 ) -> Result<Fold, FoldError> {
     let mut attempt = 1;
     loop {
-        match fold_once(db, observation, now).await {
+        match crate::eviction::rerun_on_eviction_err(
+            || fold_once(db, observation, now),
+            |e| match e {
+                FoldError::Storage(s) => Some(s),
+                _ => None,
+            },
+        )
+        .await
+        {
             Err(conflict) if conflict.changed_meanwhile() && attempt < WRITE_ATTEMPTS => {
                 tracing::info!(scan = observation.scan_id, attempt = attempt + 1, error = %conflict,
                     "an issue the scan folds changed meanwhile; folding again");
@@ -325,7 +333,15 @@ pub async fn fold_import(
 ) -> Result<Fold, FoldError> {
     let mut attempt = 1;
     loop {
-        match fold_import_once(db, import, now).await {
+        match crate::eviction::rerun_on_eviction_err(
+            || fold_import_once(db, import, now),
+            |e| match e {
+                FoldError::Storage(s) => Some(s),
+                _ => None,
+            },
+        )
+        .await
+        {
             Err(conflict) if conflict.changed_meanwhile() && attempt < WRITE_ATTEMPTS => {
                 tracing::info!(source = %import.source, attempt = attempt + 1, error = %conflict,
                     "an issue the import folds changed meanwhile; folding again");

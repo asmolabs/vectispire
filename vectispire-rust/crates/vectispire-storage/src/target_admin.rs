@@ -177,29 +177,32 @@ pub async fn insert_repository(
     settings: &RepositorySettings,
     stamp: &Stamp,
 ) -> Result<i64> {
-    const INSERT: &str = "insert into t_repository (url, branch, name, sub_path, scan_manual_only, scan_interval_minutes,
-            scan_cron, required_agent_label, ssh_key_id, https_token_id, tier, url_identity, identity_guard)
-         values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
-    // The inserted id: `last_insert_id` on MySQL, `returning id` on PostgreSQL.
-    match db.pool() {
-        Pool::MySql(pool) => {
-            let done = repository_values!(sqlx::query(INSERT), settings, stamp)
-                .execute(pool)
-                .await?;
-            i64::try_from(done.last_insert_id())
-                .map_err(|_| StorageError::Corrupt("a repository id past i64".to_owned()))
+    rerun_on_eviction(|| async {
+        const INSERT: &str = "insert into t_repository (url, branch, name, sub_path, scan_manual_only, scan_interval_minutes,
+                scan_cron, required_agent_label, ssh_key_id, https_token_id, tier, url_identity, identity_guard)
+             values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+        // The inserted id: `last_insert_id` on MySQL, `returning id` on PostgreSQL.
+        match db.pool() {
+            Pool::MySql(pool) => {
+                let done = repository_values!(sqlx::query(INSERT), settings, stamp)
+                    .execute(pool)
+                    .await?;
+                i64::try_from(done.last_insert_id())
+                    .map_err(|_| StorageError::Corrupt("a repository id past i64".to_owned()))
+            }
+            Pool::Postgres(pool) => {
+                let text = format!("{} returning id", Engine::Postgres.sql(INSERT));
+                Ok(repository_values!(
+                    sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(text)),
+                    settings,
+                    stamp
+                )
+                .fetch_one(pool)
+                .await?)
+            }
         }
-        Pool::Postgres(pool) => {
-            let text = format!("{} returning id", Engine::Postgres.sql(INSERT));
-            Ok(repository_values!(
-                sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(text)),
-                settings,
-                stamp
-            )
-            .fetch_one(pool)
-            .await?)
-        }
-    }
+    })
+    .await
 }
 
 /// Writes a repository's settings over its row; `false` when the row is gone.
@@ -209,22 +212,25 @@ pub async fn update_repository(
     settings: &RepositorySettings,
     stamp: &Stamp,
 ) -> Result<bool> {
-    on!(db, |pool, engine| {
-        let done = repository_values!(
-            sqlx::query(&engine.sql(
-                "update t_repository set url = ?, branch = ?, name = ?, sub_path = ?, scan_manual_only = ?,
-                        scan_interval_minutes = ?, scan_cron = ?, required_agent_label = ?, ssh_key_id = ?,
-                        https_token_id = ?, tier = ?, url_identity = ?, identity_guard = ?
-                  where id = ?",
-            )),
-            settings,
-            stamp
-        )
-        .bind(id)
-        .execute(pool)
-        .await?;
-        Ok(done.rows_affected() > 0)
+    rerun_on_eviction(|| async {
+        on!(db, |pool, engine| {
+            let done = repository_values!(
+                sqlx::query(&engine.sql(
+                    "update t_repository set url = ?, branch = ?, name = ?, sub_path = ?, scan_manual_only = ?,
+                            scan_interval_minutes = ?, scan_cron = ?, required_agent_label = ?, ssh_key_id = ?,
+                            https_token_id = ?, tier = ?, url_identity = ?, identity_guard = ?
+                      where id = ?",
+                )),
+                settings,
+                stamp
+            )
+            .bind(id)
+            .execute(pool)
+            .await?;
+            Ok(done.rows_affected() > 0)
+        })
     })
+    .await
 }
 
 #[derive(sqlx::FromRow)]
@@ -283,45 +289,51 @@ macro_rules! container_values {
 
 /// Files an image; its id.
 pub async fn insert_container(db: &Database, settings: &ImageSettings) -> Result<i64> {
-    const INSERT: &str = "insert into t_container (registry, image_name, tag, scan_manual_only, scan_interval_minutes,
-            scan_cron, required_agent_label, tier)
-         values (?, ?, ?, ?, ?, ?, ?, ?)";
-    match db.pool() {
-        Pool::MySql(pool) => {
-            let done = container_values!(sqlx::query(INSERT), settings)
-                .execute(pool)
-                .await?;
-            i64::try_from(done.last_insert_id())
-                .map_err(|_| StorageError::Corrupt("an image id past i64".to_owned()))
+    rerun_on_eviction(|| async {
+        const INSERT: &str = "insert into t_container (registry, image_name, tag, scan_manual_only, scan_interval_minutes,
+                scan_cron, required_agent_label, tier)
+             values (?, ?, ?, ?, ?, ?, ?, ?)";
+        match db.pool() {
+            Pool::MySql(pool) => {
+                let done = container_values!(sqlx::query(INSERT), settings)
+                    .execute(pool)
+                    .await?;
+                i64::try_from(done.last_insert_id())
+                    .map_err(|_| StorageError::Corrupt("an image id past i64".to_owned()))
+            }
+            Pool::Postgres(pool) => {
+                let text = format!("{} returning id", Engine::Postgres.sql(INSERT));
+                Ok(container_values!(
+                    sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(text)),
+                    settings
+                )
+                .fetch_one(pool)
+                .await?)
+            }
         }
-        Pool::Postgres(pool) => {
-            let text = format!("{} returning id", Engine::Postgres.sql(INSERT));
-            Ok(container_values!(
-                sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(text)),
-                settings
-            )
-            .fetch_one(pool)
-            .await?)
-        }
-    }
+    })
+    .await
 }
 
 /// Writes an image's settings over its row; `false` when the row is gone.
 pub async fn update_container(db: &Database, id: i64, settings: &ImageSettings) -> Result<bool> {
-    on!(db, |pool, engine| {
-        let done = container_values!(
-            sqlx::query(&engine.sql(
-                "update t_container set registry = ?, image_name = ?, tag = ?, scan_manual_only = ?,
-                        scan_interval_minutes = ?, scan_cron = ?, required_agent_label = ?, tier = ?
-                  where id = ?",
-            )),
-            settings
-        )
-        .bind(id)
-        .execute(pool)
-        .await?;
-        Ok(done.rows_affected() > 0)
+    rerun_on_eviction(|| async {
+        on!(db, |pool, engine| {
+            let done = container_values!(
+                sqlx::query(&engine.sql(
+                    "update t_container set registry = ?, image_name = ?, tag = ?, scan_manual_only = ?,
+                            scan_interval_minutes = ?, scan_cron = ?, required_agent_label = ?, tier = ?
+                      where id = ?",
+                )),
+                settings
+            )
+            .bind(id)
+            .execute(pool)
+            .await?;
+            Ok(done.rows_affected() > 0)
+        })
     })
+    .await
 }
 
 /// What a deletion took with the target, for its audit entries.

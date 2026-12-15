@@ -59,8 +59,17 @@ pub async fn record(
     // SBOM inside the transaction held row locks across CPU work, and re-parsed on every optimistic retry.
     let graph = DependencyGraph::of_sbom(submission.artifacts.sbom.as_ref());
     let mut attempt = 1;
+    let mut lock_attempt = 1;
     loop {
-        match write(db, submission, &graph, now).await {
+        match crate::eviction::rerun_on_eviction_err(
+            || write(db, submission, &graph, now),
+            |e| match e {
+                FoldError::Storage(s) => Some(s),
+                _ => None,
+            },
+        )
+        .await
+        {
             Err(error) if error.changed_meanwhile() && attempt < WRITE_ATTEMPTS => {
                 tracing::info!(
                     scan_id = submission.scan_id,
@@ -68,6 +77,15 @@ pub async fn record(
                     "an issue the scan folds changed meanwhile; folding again"
                 );
                 attempt += 1;
+            }
+            Err(FoldError::Storage(StorageError::Database(error)))
+                if crate::is_lock_failure(&error) && lock_attempt < WRITE_ATTEMPTS =>
+            {
+                tokio::time::sleep(std::time::Duration::from_millis(
+                    10 * u64::from(lock_attempt),
+                ))
+                .await;
+                lock_attempt += 1;
             }
             other => return other,
         }

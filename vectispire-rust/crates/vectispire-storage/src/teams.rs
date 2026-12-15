@@ -99,6 +99,15 @@ pub async fn create(
     description: Option<&str>,
     now: Instant,
 ) -> Result<i64> {
+    crate::eviction::rerun_on_eviction(|| create_once(db, name, description, now)).await
+}
+
+async fn create_once(
+    db: &Database,
+    name: &TeamName,
+    description: Option<&str>,
+    now: Instant,
+) -> Result<i64> {
     on!(db, |pool, engine| {
         let mut transaction = pool.begin().await?;
         let id: i64 = match engine {
@@ -135,45 +144,51 @@ pub async fn update(
     name: Option<&TeamName>,
     description: Option<Option<&str>>,
 ) -> Result<()> {
-    on!(db, |pool, engine| {
-        let mut transaction = pool.begin().await?;
-        if let Some(name) = name {
-            sqlx::query(&engine.sql("update t_team set name = ? where id = ?"))
-                .bind(name.as_str())
-                .bind(id)
-                .execute(&mut *transaction)
-                .await?;
-        }
-        if let Some(description) = description {
-            sqlx::query(&engine.sql("update t_team set description = ? where id = ?"))
-                .bind(description)
-                .bind(id)
-                .execute(&mut *transaction)
-                .await?;
-        }
-        transaction.commit().await?;
-        Ok(())
+    crate::eviction::rerun_on_eviction(|| async {
+        on!(db, |pool, engine| {
+            let mut transaction = pool.begin().await?;
+            if let Some(name) = name {
+                sqlx::query(&engine.sql("update t_team set name = ? where id = ?"))
+                    .bind(name.as_str())
+                    .bind(id)
+                    .execute(&mut *transaction)
+                    .await?;
+            }
+            if let Some(description) = description {
+                sqlx::query(&engine.sql("update t_team set description = ? where id = ?"))
+                    .bind(description)
+                    .bind(id)
+                    .execute(&mut *transaction)
+                    .await?;
+            }
+            transaction.commit().await?;
+            Ok(())
+        })
     })
+    .await
 }
 
 /// Deletes a team with its memberships, its grants and **its channel** — a bearer capability that would
 /// otherwise outlive its owner in a table no screen shows — in one transaction.
 pub async fn delete(db: &Database, id: i64) -> Result<()> {
-    on!(db, |pool, engine| {
-        let mut transaction = pool.begin().await?;
-        for table in ["t_team_member", "t_team_target", "t_team_webhook"] {
-            sqlx::query(&engine.sql(&format!("delete from {table} where team_id = ?")))
+    crate::eviction::rerun_on_eviction(|| async {
+        on!(db, |pool, engine| {
+            let mut transaction = pool.begin().await?;
+            for table in ["t_team_member", "t_team_target", "t_team_webhook"] {
+                sqlx::query(&engine.sql(&format!("delete from {table} where team_id = ?")))
+                    .bind(id)
+                    .execute(&mut *transaction)
+                    .await?;
+            }
+            sqlx::query(&engine.sql("delete from t_team where id = ?"))
                 .bind(id)
                 .execute(&mut *transaction)
                 .await?;
-        }
-        sqlx::query(&engine.sql("delete from t_team where id = ?"))
-            .bind(id)
-            .execute(&mut *transaction)
-            .await?;
-        transaction.commit().await?;
-        Ok(())
+            transaction.commit().await?;
+            Ok(())
+        })
     })
+    .await
 }
 
 /// The members' account ids, ascending.
@@ -210,22 +225,27 @@ pub async fn existing_accounts(db: &Database, ids: &[i64]) -> Result<BTreeSet<i6
 /// Replaces the membership wholesale, in one transaction: a failure between the delete and the inserts
 /// would leave a team with none of its members.
 pub async fn replace_members(db: &Database, id: i64, members: &[i64]) -> Result<()> {
-    on!(db, |pool, engine| {
-        let mut transaction = pool.begin().await?;
-        sqlx::query(&engine.sql("delete from t_team_member where team_id = ?"))
-            .bind(id)
-            .execute(&mut *transaction)
-            .await?;
-        for member in members {
-            sqlx::query(&engine.sql("insert into t_team_member (team_id, user_id) values (?, ?)"))
+    crate::eviction::rerun_on_eviction(|| async {
+        on!(db, |pool, engine| {
+            let mut transaction = pool.begin().await?;
+            sqlx::query(&engine.sql("delete from t_team_member where team_id = ?"))
+                .bind(id)
+                .execute(&mut *transaction)
+                .await?;
+            for member in members {
+                sqlx::query(
+                    &engine.sql("insert into t_team_member (team_id, user_id) values (?, ?)"),
+                )
                 .bind(id)
                 .bind(member)
                 .execute(&mut *transaction)
                 .await?;
-        }
-        transaction.commit().await?;
-        Ok(())
+            }
+            transaction.commit().await?;
+            Ok(())
+        })
     })
+    .await
 }
 
 /// What the team owns, by the grant table's key order.
@@ -243,25 +263,28 @@ pub async fn grants(db: &Database, id: i64) -> Result<Vec<Grant>> {
 
 /// Replaces the team's grants wholesale, in one transaction.
 pub async fn replace_grants(db: &Database, id: i64, grants: &[Grant]) -> Result<()> {
-    on!(db, |pool, engine| {
-        let mut transaction = pool.begin().await?;
-        sqlx::query(&engine.sql("delete from t_team_target where team_id = ?"))
-            .bind(id)
-            .execute(&mut *transaction)
-            .await?;
-        for grant in grants {
-            sqlx::query(&engine.sql(
-                "insert into t_team_target (team_id, target_kind, target_id) values (?, ?, ?)",
-            ))
-            .bind(id)
-            .bind(grant.kind.wire_name())
-            .bind(grant.id)
-            .execute(&mut *transaction)
-            .await?;
-        }
-        transaction.commit().await?;
-        Ok(())
+    crate::eviction::rerun_on_eviction(|| async {
+        on!(db, |pool, engine| {
+            let mut transaction = pool.begin().await?;
+            sqlx::query(&engine.sql("delete from t_team_target where team_id = ?"))
+                .bind(id)
+                .execute(&mut *transaction)
+                .await?;
+            for grant in grants {
+                sqlx::query(&engine.sql(
+                    "insert into t_team_target (team_id, target_kind, target_id) values (?, ?, ?)",
+                ))
+                .bind(id)
+                .bind(grant.kind.wire_name())
+                .bind(grant.id)
+                .execute(&mut *transaction)
+                .await?;
+            }
+            transaction.commit().await?;
+            Ok(())
+        })
     })
+    .await
 }
 
 /// How a channel's write ended.
@@ -280,52 +303,58 @@ pub enum ChannelWrite {
 /// answered as one rather than as a foreign key's 500.
 pub async fn set_webhook(db: &Database, id: i64, url: &str) -> Result<ChannelWrite> {
     use vectispire_domain::notification_channel::ChannelKind;
-    on!(db, |pool, engine| {
-        let mut transaction = pool.begin().await?;
-        let team: Option<i64> =
-            sqlx::query_scalar(&engine.sql("select id from t_team where id = ? for update"))
-                .bind(id)
-                .fetch_optional(&mut *transaction)
-                .await?;
-        if team.is_none() {
-            return Ok(ChannelWrite::NoTeam);
-        }
-        let enabled: Option<i64> = sqlx::query_scalar(&engine.sql(&format!(
-            "select {} from t_integration where integration_key = ? for share",
-            engine.flag("enabled")
-        )))
-        .bind(ChannelKind::Webhook.integration_key())
-        .fetch_optional(&mut *transaction)
-        .await?;
-        if !enabled.is_some_and(crate::flag) {
-            return Ok(ChannelWrite::ChannelOff);
-        }
-        let upsert = match engine {
-            Engine::MySql => {
-                "insert into t_team_webhook (team_id, url) values (?, ?) on duplicate key update url = values(url)"
+    crate::eviction::rerun_on_eviction(|| async {
+        on!(db, |pool, engine| {
+            let mut transaction = pool.begin().await?;
+            let team: Option<i64> =
+                sqlx::query_scalar(&engine.sql("select id from t_team where id = ? for update"))
+                    .bind(id)
+                    .fetch_optional(&mut *transaction)
+                    .await?;
+            if team.is_none() {
+                return Ok(ChannelWrite::NoTeam);
             }
-            Engine::Postgres => {
-                "insert into t_team_webhook (team_id, url) values ($1, $2) on conflict (team_id) do update set url = excluded.url"
-            }
-        };
-        sqlx::query(upsert)
-            .bind(id)
-            .bind(url)
-            .execute(&mut *transaction)
+            let enabled: Option<i64> = sqlx::query_scalar(&engine.sql(&format!(
+                "select {} from t_integration where integration_key = ? for share",
+                engine.flag("enabled")
+            )))
+            .bind(ChannelKind::Webhook.integration_key())
+            .fetch_optional(&mut *transaction)
             .await?;
-        transaction.commit().await?;
-        Ok(ChannelWrite::Done)
+            if !enabled.is_some_and(crate::flag) {
+                return Ok(ChannelWrite::ChannelOff);
+            }
+            let upsert = match engine {
+                Engine::MySql => {
+                    "insert into t_team_webhook (team_id, url) values (?, ?) on duplicate key update url = values(url)"
+                }
+                Engine::Postgres => {
+                    "insert into t_team_webhook (team_id, url) values ($1, $2) on conflict (team_id) do update set url = excluded.url"
+                }
+            };
+            sqlx::query(upsert)
+                .bind(id)
+                .bind(url)
+                .execute(&mut *transaction)
+                .await?;
+            transaction.commit().await?;
+            Ok(ChannelWrite::Done)
+        })
     })
+    .await
 }
 
 /// Removes the team's own channel: it falls back to the global webhook. Always accepted, the channel on
 /// or off.
 pub async fn clear_webhook(db: &Database, id: i64) -> Result<()> {
-    on!(db, |pool, engine| {
-        sqlx::query(&engine.sql("delete from t_team_webhook where team_id = ?"))
-            .bind(id)
-            .execute(pool)
-            .await?;
-        Ok(())
+    crate::eviction::rerun_on_eviction(|| async {
+        on!(db, |pool, engine| {
+            sqlx::query(&engine.sql("delete from t_team_webhook where team_id = ?"))
+                .bind(id)
+                .execute(pool)
+                .await?;
+            Ok(())
+        })
     })
+    .await
 }

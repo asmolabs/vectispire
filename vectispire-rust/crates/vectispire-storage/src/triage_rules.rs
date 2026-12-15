@@ -234,6 +234,10 @@ pub struct Proposed<'a> {
 
 /// Writes a new rule; the rule as stored.
 pub async fn insert(db: &Database, proposed: &Proposed<'_>) -> Result<Rule> {
+    crate::eviction::rerun_on_eviction(|| insert_once(db, proposed)).await
+}
+
+async fn insert_once(db: &Database, proposed: &Proposed<'_>) -> Result<Rule> {
     let Proposed {
         terms,
         scope,
@@ -307,21 +311,24 @@ pub async fn activate(
     approver: &str,
     at: Instant,
 ) -> Result<Gesture<Rule>> {
-    let updated = on!(db, |pool, engine| {
-        sqlx::query(&engine.sql(
-            "update t_triage_rule set state = ?, approved_by = ?, approved_at = ?, approval = ?, revision = revision + 1
-              where id = ? and revision = ?",
-        ))
-        .bind(TriageRuleState::Active.wire_name())
-        .bind(approver)
-        .bind(at.offset_date_time())
-        .bind(vectispire_domain::triage::Approval::FourEyes.wire_name())
-        .bind(rule.view.id)
-        .bind(rule.revision)
-        .execute(pool)
-        .await?
-        .rows_affected()
-    });
+    let updated = crate::eviction::rerun_on_eviction(|| async {
+        Ok(on!(db, |pool, engine| {
+            sqlx::query(&engine.sql(
+                "update t_triage_rule set state = ?, approved_by = ?, approved_at = ?, approval = ?, revision = revision + 1
+                  where id = ? and revision = ?",
+            ))
+            .bind(TriageRuleState::Active.wire_name())
+            .bind(approver)
+            .bind(at.offset_date_time())
+            .bind(vectispire_domain::triage::Approval::FourEyes.wire_name())
+            .bind(rule.view.id)
+            .bind(rule.revision)
+            .execute(pool)
+            .await?
+            .rows_affected()
+        }))
+    })
+    .await?;
     reread(db, rule.view.id, updated).await
 }
 
@@ -338,18 +345,21 @@ pub struct Ending<'a> {
 /// Ends a rule — refused, retired — if nobody acted on it since it was read. A revocation is [`revoke`]:
 /// its issues move with it.
 pub async fn end(db: &Database, rule: &Rule, ending: Ending<'_>) -> Result<Gesture<Rule>> {
-    let updated = on!(db, |pool, engine| {
-        sqlx::query(&engine.sql(END))
-            .bind(ending.state.wire_name())
-            .bind(ending.actor)
-            .bind(ending.at.offset_date_time())
-            .bind(ending.reason)
-            .bind(rule.view.id)
-            .bind(rule.revision)
-            .execute(pool)
-            .await?
-            .rows_affected()
-    });
+    let updated = crate::eviction::rerun_on_eviction(|| async {
+        Ok(on!(db, |pool, engine| {
+            sqlx::query(&engine.sql(END))
+                .bind(ending.state.wire_name())
+                .bind(ending.actor)
+                .bind(ending.at.offset_date_time())
+                .bind(ending.reason)
+                .bind(rule.view.id)
+                .bind(rule.revision)
+                .execute(pool)
+                .await?
+                .rows_affected()
+        }))
+    })
+    .await?;
     reread(db, rule.view.id, updated).await
 }
 
@@ -374,6 +384,15 @@ async fn reread(db: &Database, id: i64, updated: u64) -> Result<Gesture<Rule>> {
 /// refused. Only the issues carrying the rule now: one a person decided since, or that came back through its
 /// expiry, carries none and is left as it stands. The rule as revoked, and how many issues went back.
 pub async fn revoke(
+    db: &Database,
+    rule: &Rule,
+    ending: Ending<'_>,
+    comment: &str,
+) -> Result<Gesture<(Rule, usize)>> {
+    crate::eviction::rerun_on_eviction(|| revoke_once(db, rule, ending, comment)).await
+}
+
+async fn revoke_once(
     db: &Database,
     rule: &Rule,
     ending: Ending<'_>,

@@ -149,10 +149,12 @@ async fn counts(state: &AppState) -> Result<Counts, DigestFailure> {
     let input = vectispire_storage::compliance::overview(&state.db, &everything).await?;
     let postures = OverviewCounts::of(&summary::overview(&input)?);
 
-    let lifespans = posture::lifespans(&state.db, &everything).await?;
     let week = WindowDays::parse(Some(WEEK_DAYS), 7, 1)
         .unwrap_or_else(|_| unreachable!("seven days is a window the rule accepts"));
-    let series = trends::over(&lifespans, Day::of(now), week, None);
+    let today = Day::of(now);
+    let since = today.minus_days(i64::from(week.get()) - 1).start();
+    let lifespans = posture::lifespans_since(&state.db, &everything, Some(since)).await?;
+    let series = trends::over(&lifespans, today, week, None);
     let opened = series.points.iter().map(|point| point.opened).sum();
     let resolved = series.points.iter().map(|point| point.resolved).sum();
     let open_total = series.points.last().map_or(0, |point| point.open);

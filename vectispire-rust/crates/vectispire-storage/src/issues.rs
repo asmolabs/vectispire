@@ -161,9 +161,14 @@ fn filters(
         f.and(targets_in("i.repo_id", "i.container_id", targets), []);
     }
     if let Some(search) = &query.search {
-        let pattern = format!("%{}%", search.to_lowercase());
+        let escaped = search
+            .to_lowercase()
+            .replace('!', "!!")
+            .replace('%', "!%")
+            .replace('_', "!_");
+        let pattern = format!("%{escaped}%");
         f.and(
-            "(lower(i.identifier) like ? or lower(i.package_name) like ? or lower(i.file_path) like ?)",
+            "(lower(i.identifier) like ? escape '!' or lower(i.package_name) like ? escape '!' or lower(i.file_path) like ? escape '!')",
             [
                 Value::Text(pattern.clone()),
                 Value::Text(pattern.clone()),

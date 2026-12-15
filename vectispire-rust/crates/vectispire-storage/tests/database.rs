@@ -3630,3 +3630,106 @@ async fn sso_handoffs_are_not_counted_as_sessions_and_hot_path_queries_hold_pari
         vec!["will_not_fix"]
     );
 }
+
+#[tokio::test]
+async fn concurrent_gate_stores_settle_with_one_active_and_distinct_versions() {
+    use vectispire_domain::gate::{GatePolicy, PolicyScope};
+    use vectispire_storage::gate;
+
+    let db = migrated("concurrent_gate_store").await;
+    let now = Instant::utc(2026, 10, 1, 10, 0, 0).expect("instant");
+    let mut handles = Vec::new();
+    for i in 0..6 {
+        let db = db.clone();
+        handles.push(tokio::spawn(async move {
+            gate::store(
+                &db,
+                PolicyScope::Global,
+                &GatePolicy {
+                    fail_on_kev: i % 2 == 0,
+                    ..GatePolicy::BUILT_IN
+                },
+                Some(&format!("v{i}")),
+                "admin",
+                now,
+            )
+            .await
+            .expect("gate::store")
+        }));
+    }
+    let mut versions = Vec::new();
+    for handle in handles {
+        versions.push(handle.await.expect("join").stored.version);
+    }
+    versions.sort_unstable();
+    assert_eq!(versions, vec![1, 2, 3, 4, 5, 6]);
+
+    let active = gate::active_policies(&db).await.expect("active");
+    assert_eq!(active.len(), 1);
+    assert_eq!(active[0].stored.version, 6);
+}
+
+#[tokio::test]
+async fn exceptions_review_confirmation_bumps_revision() {
+    use vectispire_domain::exceptions::{Review, ReviewDecision};
+    use vectispire_storage::exceptions;
+
+    let db = migrated("exceptions_confirm_revision").await;
+    let now = Instant::utc(2026, 10, 1, 10, 0, 0).expect("instant");
+    let repo_id = fixtures::repository(&db, "https://github.com/org/confirm-rev", "confirm-rev")
+        .await
+        .expect("repo");
+    let issue_id = fixtures::backlog_issue(
+        &db,
+        &fixtures::BacklogIssue {
+            repository: Some(repo_id),
+            container: None,
+            fingerprint: "fp-confirm-rev",
+            kind: "sast",
+            severity: Some("high"),
+            identifier: "RULE-1",
+            package_name: None,
+            file_path: Some("src/lib.rs"),
+            owasp_category: None,
+            kev: false,
+            direct: None,
+            epss: None,
+            triage_status: "will_not_fix",
+            state: "open",
+            first_seen_at: now,
+            last_seen_at: now,
+            resolved_at: None,
+        },
+    )
+    .await
+    .expect("issue");
+
+    let rev_before: i64 = fixtures::scalar(
+        &db,
+        &format!("select revision from t_issue where id = {issue_id}"),
+    )
+    .await
+    .expect("rev before");
+
+    exceptions::review(
+        &db,
+        issue_id,
+        &Visibility::Everything,
+        &ReviewDecision {
+            review: Review::Confirmed,
+            comment: Some("still valid".to_owned()),
+        },
+        "reviewer",
+        now,
+    )
+    .await
+    .expect("confirm review");
+
+    let rev_after: i64 = fixtures::scalar(
+        &db,
+        &format!("select revision from t_issue where id = {issue_id}"),
+    )
+    .await
+    .expect("rev after");
+    assert_eq!(rev_after, rev_before + 1);
+}
