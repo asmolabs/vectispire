@@ -6,7 +6,7 @@
 //! No cluster runs here: this proves the manifest, not the executor's exchange with an API server. CI's
 //! `kubernetes` job runs the Java executor against k3s.
 
-#![allow(clippy::expect_used)]
+#![allow(clippy::expect_used, clippy::panic)]
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;

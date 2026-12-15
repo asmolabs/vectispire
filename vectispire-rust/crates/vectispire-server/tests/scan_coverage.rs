@@ -5,7 +5,12 @@
 //! every target, and a forge that did not answer reported unknown — never "nothing missing". Fails without the
 //! URL: a suite that skips itself reports green having checked nothing.
 
-#![allow(clippy::expect_used, clippy::too_many_lines, clippy::indexing_slicing)]
+#![allow(
+    clippy::panic,
+    clippy::expect_used,
+    clippy::too_many_lines,
+    clippy::indexing_slicing
+)]
 
 mod common;
 

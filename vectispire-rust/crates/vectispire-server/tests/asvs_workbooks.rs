@@ -7,7 +7,7 @@
 //!
 //! Line by line, against OWASP's own export, the reading is `vectispire-domain`'s `tests/asvs_workbooks.rs`.
 
-#![allow(clippy::expect_used, clippy::too_many_lines)]
+#![allow(clippy::panic, clippy::expect_used, clippy::too_many_lines)]
 
 use axum::Router;
 use axum::body::Body;

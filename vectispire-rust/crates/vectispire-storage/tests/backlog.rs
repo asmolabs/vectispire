@@ -5,7 +5,7 @@
 //!
 //! **No skip**: without the URL every test fails.
 
-#![allow(clippy::expect_used, clippy::unwrap_used)]
+#![allow(clippy::expect_used, clippy::panic, clippy::unwrap_used)]
 
 use std::collections::{BTreeMap, BTreeSet};
 use vectispire_domain::backlog::{Filed, TriageOrigin};

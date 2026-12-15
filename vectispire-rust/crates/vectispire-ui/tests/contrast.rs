@@ -18,6 +18,8 @@
 //! No pair takes the large-text allowance (3:1 for 24px, or 18.66px bold): every text pair is held at 4.5:1, so
 //! a token chosen for a heading stays readable when it is used for a sentence.
 
+#![allow(clippy::panic)]
+
 use std::collections::BTreeMap;
 use vectispire_ui::theme::Accent;
 

@@ -12,7 +12,7 @@
 //!
 //! Fails without the URL.
 
-#![allow(clippy::expect_used, clippy::too_many_lines)]
+#![allow(clippy::panic, clippy::expect_used, clippy::too_many_lines)]
 
 use axum::Router;
 use axum::body::Body;

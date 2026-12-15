@@ -8,7 +8,7 @@
 //! on the same fixtures — the real output of the pinned syft, grype, gitleaks, checkov and semgrep on a fixture
 //! workspace, and hand-written edge cases. Regenerate it with the command in that file's header.
 
-#![allow(clippy::expect_used)]
+#![allow(clippy::expect_used, clippy::panic)]
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};

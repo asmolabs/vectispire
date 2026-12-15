@@ -11,7 +11,7 @@
 //! writing; every other takes it for reading.
 
 #![cfg(feature = "k8s-tests")]
-#![allow(clippy::expect_used, clippy::unwrap_used)]
+#![allow(clippy::panic, clippy::expect_used, clippy::unwrap_used)]
 
 use serde_json::{Map, Value, json};
 use std::path::PathBuf;
