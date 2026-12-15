@@ -77,7 +77,7 @@ impl FoldError {
 
 impl From<sqlx::Error> for FoldError {
     fn from(error: sqlx::Error) -> Self {
-        Self::Storage(StorageError::Database(error))
+        Self::Storage(StorageError::from(error))
     }
 }
 
@@ -887,5 +887,23 @@ impl TryFrom<HistoryRow> for TriageEntry {
             previous_resolved_at: row.previous_resolved_at.map(Instant::from),
             scan_id: row.scan_id,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Busy;
+
+    #[test]
+    fn pool_timeout_maps_to_busy_rather_than_database_error() {
+        let error = FoldError::from(sqlx::Error::PoolTimedOut);
+        assert!(
+            matches!(
+                error,
+                FoldError::Storage(StorageError::Busy(Busy::PoolExhausted))
+            ),
+            "expected Busy(PoolExhausted), got {error:?}"
+        );
     }
 }

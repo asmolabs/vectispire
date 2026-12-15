@@ -2762,3 +2762,871 @@ async fn a_database_migrated_by_the_merge_keeps_the_four_eyes_acceptance_under_v
         ["12 V12__four_eyes_acceptance.sql", "11 V11__audit_anchors.sql"]
     );
 }
+
+#[tokio::test]
+async fn licence_rows_load_current_inventory_scans_and_skip_superseded_history() {
+    use vectispire_domain::license_policy;
+    use vectispire_storage::licenses::{self, Scans};
+
+    let db = migrated("licence_rows_bounded").await;
+    let base = Instant::utc(2026, 7, 1, 10, 0, 0).expect("instant");
+    let repo = fixtures::repository(&db, "https://git.example/lic-hist.git", "lic-hist")
+        .await
+        .expect("repo");
+    let other_repo = fixtures::repository(&db, "https://git.example/lic-other.git", "lic-other")
+        .await
+        .expect("other repo");
+    let image = fixtures::container(&db, "registry.example/lic-img", "1.0")
+        .await
+        .expect("image");
+
+    // Superseded historical scan on `repo`: carries an SBOM, a component row and a licence finding.
+    let superseded = fixtures::history_scan(
+        &db,
+        &fixtures::HistoryScan {
+            repository: Some(repo),
+            container: None,
+            status: "completed",
+            created_at: base,
+            sbom: Some(
+                r#"{"artifacts":[{"name":"old-gpl","version":"1.0","licenses":["GPL-3.0-only"]}]}"#,
+            ),
+            examined_types: Some("license"),
+            plugin_steps: None,
+            version: None,
+            detected_languages: None,
+        },
+    )
+    .await
+    .expect("superseded scan");
+    fixtures::execute_bound(
+        &db,
+        &format!(
+            "insert into t_component (scan_id, repo_id, name, version, type) values ({superseded}, {repo}, ?, ?, 'library')"
+        ),
+        &["old-comp", "1.0"],
+    )
+    .await
+    .expect("old component");
+    fixtures::execute_bound(
+        &db,
+        &format!(
+            "insert into t_finding (scan_id, type, source, identifier, package_name, package_version, is_kev, created_at)
+             values ({superseded}, 'license', 'trivy-license', ?, ?, ?, false, '2026-07-01 10:00:00')"
+        ),
+        &["AGPL-3.0-only", "old-finding", "1.0"],
+    )
+    .await
+    .expect("old finding");
+
+    // Current inventory scan on `repo`: replaces `superseded`.
+    let current = fixtures::history_scan(
+        &db,
+        &fixtures::HistoryScan {
+            repository: Some(repo),
+            container: None,
+            status: "completed",
+            created_at: base + Duration::hours(1),
+            sbom: Some(r#"{"artifacts":[{"name":"cur-mit","version":"2.0","licenses":["MIT"]}]}"#),
+            examined_types: None,
+            plugin_steps: None,
+            version: None,
+            detected_languages: None,
+        },
+    )
+    .await
+    .expect("current scan");
+    fixtures::execute_bound(
+        &db,
+        &format!(
+            "insert into t_component (scan_id, repo_id, name, version, type) values ({current}, {repo}, ?, ?, 'library')"
+        ),
+        &["cur-extra", "2.0"],
+    )
+    .await
+    .expect("current component");
+
+    // In-flight scan with no inventory or findings yet: must NOT hide `current` (decision 0007).
+    fixtures::history_scan(
+        &db,
+        &fixtures::HistoryScan {
+            repository: Some(repo),
+            container: None,
+            status: "scanning",
+            created_at: base + Duration::hours(2),
+            sbom: None,
+            examined_types: None,
+            plugin_steps: None,
+            version: None,
+            detected_languages: None,
+        },
+    )
+    .await
+    .expect("in-flight scan");
+
+    let repo_rows = licenses::rows(&db, Scans::Repository(repo))
+        .await
+        .expect("repo licence rows");
+    assert_eq!(
+        repo_rows.scans.iter().map(|s| s.id).collect::<Vec<_>>(),
+        vec![current],
+        "superseded scan blob and empty in-flight scan must not be loaded"
+    );
+    assert_eq!(repo_rows.components.len(), 1);
+    assert_eq!(repo_rows.components[0].name.as_deref(), Some("cur-extra"));
+    assert!(repo_rows.findings.is_empty());
+    let (entries, unreadable) =
+        license_policy::entries(&repo_rows.scans, &repo_rows.components, &repo_rows.findings);
+    assert!(unreadable.is_empty());
+    let mut names_and_licences: Vec<(Option<String>, String)> =
+        entries.into_iter().map(|e| (e.name, e.license)).collect();
+    names_and_licences.sort();
+    assert_eq!(
+        names_and_licences,
+        vec![
+            (Some("cur-extra".to_owned()), "UNKNOWN".to_owned()),
+            (Some("cur-mit".to_owned()), "MIT".to_owned()),
+        ]
+    );
+
+    // A newer licence-only scan overlays its finding onto `current` while still leaving `superseded` untouched.
+    let finding_only = fixtures::history_scan(
+        &db,
+        &fixtures::HistoryScan {
+            repository: Some(repo),
+            container: None,
+            status: "completed",
+            created_at: base + Duration::hours(3),
+            sbom: None,
+            examined_types: Some("license"),
+            plugin_steps: None,
+            version: None,
+            detected_languages: None,
+        },
+    )
+    .await
+    .expect("finding-only scan");
+    fixtures::execute_bound(
+        &db,
+        &format!(
+            "insert into t_finding (scan_id, type, source, identifier, package_name, package_version, is_kev, created_at)
+             values ({finding_only}, 'license', 'trivy-license', ?, ?, ?, false, '2026-07-01 13:00:00')"
+        ),
+        &["BSD-3-Clause", "plugin-pkg", "3.0"],
+    )
+    .await
+    .expect("newer finding");
+    let overlaid = licenses::rows(&db, Scans::Repository(repo))
+        .await
+        .expect("overlaid rows");
+    assert_eq!(
+        overlaid.scans.iter().map(|s| s.id).collect::<Vec<_>>(),
+        vec![current, finding_only]
+    );
+
+    // Container scans: superseded container scan skipped, pure container SBOM kept, dual repo+container
+    // scan's repository SBOM projected as NULL in SQL while keeping its finding.
+    let _old_img = fixtures::history_scan(
+        &db,
+        &fixtures::HistoryScan {
+            repository: None,
+            container: Some(image),
+            status: "completed",
+            created_at: base,
+            sbom: Some(
+                r#"{"artifacts":[{"name":"old-img","version":"1.0","licenses":["GPL-2.0-only"]}]}"#,
+            ),
+            examined_types: None,
+            plugin_steps: None,
+            version: None,
+            detected_languages: None,
+        },
+    )
+    .await
+    .expect("old image scan");
+    let cur_img = fixtures::history_scan(
+        &db,
+        &fixtures::HistoryScan {
+            repository: None,
+            container: Some(image),
+            status: "completed",
+            created_at: base + Duration::hours(1),
+            sbom: Some(
+                r#"{"artifacts":[{"name":"cur-img","version":"2.0","licenses":["Apache-2.0"]}]}"#,
+            ),
+            examined_types: None,
+            plugin_steps: None,
+            version: None,
+            detected_languages: None,
+        },
+    )
+    .await
+    .expect("current image scan");
+    let dual = fixtures::history_scan(
+        &db,
+        &fixtures::HistoryScan {
+            repository: Some(other_repo),
+            container: Some(image),
+            status: "completed",
+            created_at: base + Duration::hours(2),
+            sbom: Some(
+                r#"{"artifacts":[{"name":"repo-sbom-ignored","version":"1.0","licenses":["GPL-3.0-only"]}]}"#,
+            ),
+            examined_types: None,
+            plugin_steps: None,
+            version: None,
+            detected_languages: None,
+        },
+    )
+    .await
+    .expect("dual scan");
+    fixtures::execute_bound(
+        &db,
+        &format!(
+            "insert into t_finding (scan_id, type, source, identifier, package_name, package_version, is_kev, created_at)
+             values ({dual}, 'license', 'trivy-license', ?, ?, ?, false, '2026-07-01 12:00:00')"
+        ),
+        &["MPL-2.0", "dual-pkg", "1.0"],
+    )
+    .await
+    .expect("dual finding");
+
+    let image_rows = licenses::rows(&db, Scans::Container(image))
+        .await
+        .expect("container licence rows");
+    assert_eq!(
+        image_rows.scans.iter().map(|s| s.id).collect::<Vec<_>>(),
+        vec![cur_img, dual]
+    );
+    assert!(
+        image_rows.scans[0].sbom.is_some(),
+        "pure container scan keeps its SBOM"
+    );
+    assert!(
+        image_rows.scans[1].sbom.is_none(),
+        "repository SBOM on dual scan is projected as NULL for Scans::Container"
+    );
+    assert_eq!(image_rows.findings.len(), 1);
+}
+
+#[tokio::test]
+async fn short_char_ids_and_four_eyes_attributions_are_erased_purged_and_deleted() {
+    use vectispire_domain::account_admin::Email;
+    use vectispire_storage::{accounts, audit_anchor, retention, target_admin};
+
+    let db = migrated("short_char_ids").await;
+    let now = Instant::utc(2026, 7, 2, 12, 0, 0).expect("instant");
+    let keeper_name = name("keeper");
+    users::create_first(&db, &keeper_name, "argon2id-keeper", now)
+        .await
+        .expect("keeper bootstrap");
+    let keeper = fixtures::scalar(&db, "select id from t_user where username = 'keeper'")
+        .await
+        .expect("keeper id");
+    let alice_name = name("alice");
+    let alice_email = Email::parse("alice@example.org")
+        .expect("email")
+        .expect("present");
+    let alice = accounts::create(
+        &db,
+        &accounts::Creation {
+            username: &alice_name,
+            email: Some(&alice_email),
+            display_name: Some("Alice Example"),
+            role: Role::User,
+            password_hash: "argon2id-alice",
+        },
+        keeper,
+        now,
+    )
+    .await
+    .expect("alice");
+
+    let repo = fixtures::repository(&db, "https://git.example/char-pad.git", "char-pad")
+        .await
+        .expect("repo");
+    let issue_req = fixtures::backlog_issue(
+        &db,
+        &fixtures::BacklogIssue {
+            repository: Some(repo),
+            container: None,
+            fingerprint: "fp-four-eyes-req",
+            kind: "vulnerability",
+            severity: Some("high"),
+            identifier: "CVE-2026-100",
+            package_name: Some("pkg"),
+            file_path: None,
+            owasp_category: None,
+            kev: false,
+            direct: None,
+            epss: None,
+            triage_status: "pending_approval",
+            state: "open",
+            first_seen_at: now,
+            last_seen_at: now,
+            resolved_at: None,
+        },
+    )
+    .await
+    .expect("issue_req");
+    let issue_app = fixtures::backlog_issue(
+        &db,
+        &fixtures::BacklogIssue {
+            repository: Some(repo),
+            container: None,
+            fingerprint: "fp-four-eyes-app",
+            kind: "vulnerability",
+            severity: Some("medium"),
+            identifier: "CVE-2026-101",
+            package_name: Some("pkg"),
+            file_path: None,
+            owasp_category: None,
+            kev: false,
+            direct: None,
+            epss: None,
+            triage_status: "not_affected",
+            state: "open",
+            first_seen_at: now,
+            last_seen_at: now,
+            resolved_at: None,
+        },
+    )
+    .await
+    .expect("issue_app");
+    fixtures::execute_bound(
+        &db,
+        &format!("update t_issue set triage_requested_by = ?, triage_approved_by = ? where id = {issue_req}"),
+        &["alice", "keeper"],
+    )
+    .await
+    .expect("set requested_by");
+    fixtures::execute_bound(
+        &db,
+        &format!("update t_issue set triage_requested_by = ?, triage_approved_by = ? where id = {issue_app}"),
+        &["keeper", "alice (API key deploy)"],
+    )
+    .await
+    .expect("set approved_by");
+
+    // `<36`-char `t_audit_log.id` (32 hex chars, padded with 4 spaces by PostgreSQL `character(36)`).
+    let short_audit_id = "0123456789abcdef0123456789abcdef";
+    fixtures::execute_bound(
+        &db,
+        "insert into t_audit_log (id, description, operation_type, resource_id, `timestamp`, user_id, ip_address, user_agent)
+         values (?, ?, 'USER_UPDATED', ?, '2026-07-02 12:00:00', ?, '10.0.0.9', 'TestAgent/1.0')",
+        &[
+            short_audit_id,
+            "Updated profile for Alice Example (alice@example.org)",
+            "user:alice",
+            "alice",
+        ],
+    )
+    .await
+    .expect("short audit row");
+
+    // `<36`-char `t_control_declaration.id` (13 chars, padded with 23 spaces on PostgreSQL `character(36)`).
+    let short_decl_id = "decl-short-13";
+    fixtures::execute_bound(
+        &db,
+        "insert into t_control_declaration (id, framework, control_id, applicability, evidence_source, control_owner, decided_by, decided_at)
+         values (?, 'EU_CRA', 'CRA-1.1', 'APPLICABLE', 'MANUAL', ?, ?, '2026-07-02 12:00:00')",
+        &[short_decl_id, "Alice Example", "alice"],
+    )
+    .await
+    .expect("short declaration row");
+
+    // `<64`-char `t_audit_anchor.imprint` (16 chars, padded with 48 spaces on PostgreSQL `character(64)`).
+    audit_anchor::record(
+        &db,
+        &audit_anchor::NewAnchor {
+            anchored_at: now,
+            chained_entries: 1,
+            heads: &["head1".to_owned()],
+            statement: "entries=1",
+            imprint: "deadbeef01234567",
+            tsa_url: "https://tsa.example/tsr",
+            gen_time: "20260702120000Z",
+            token: &[0x30, 0x00],
+        },
+    )
+    .await
+    .expect("anchor");
+
+    let stored_entries = audit::all_in_chain_order(&db).await.expect("chain order");
+    assert_eq!(stored_entries.len(), 1);
+    assert_eq!(
+        stored_entries[0].id, short_audit_id,
+        "StoredEntry.id must be trimmed of PostgreSQL CHAR(36) padding"
+    );
+    let anchors = audit_anchor::all(&db).await.expect("anchors");
+    assert_eq!(anchors.len(), 1);
+    assert_eq!(
+        anchors[0].imprint, "deadbeef01234567",
+        "StoredAnchor.imprint must be trimmed of PostgreSQL CHAR(64) padding"
+    );
+
+    let erasure_uuid = uuid::Uuid::new_v4();
+    let outcome = accounts::delete(
+        &db,
+        alice,
+        accounts::Removal {
+            by: Some(keeper),
+            at: now,
+            erasure: erasure_uuid,
+        },
+        |_, _| Ok::<_, ()>(()),
+    )
+    .await
+    .expect("delete alice");
+    let deleted = match outcome {
+        accounts::Locked::Done(d) => d,
+        other => panic!("expected Done, got {other:?}"),
+    };
+    let pseudonym = deleted.pseudonym();
+
+    // Verify the `<36`-char `t_audit_log` row was actually updated in place on PostgreSQL and MySQL.
+    let erased_entries = audit::all_in_chain_order(&db).await.expect("after erasure");
+    assert_eq!(
+        erased_entries[0].user_id.as_deref(),
+        Some(pseudonym.as_str())
+    );
+    assert_eq!(erased_entries[0].ip_address, None);
+    assert_eq!(
+        erased_entries[0].erased_by.as_deref(),
+        Some(erasure_uuid.to_string().as_str())
+    );
+    assert!(!erased_entries[0].description.contains("Alice"));
+    assert!(!erased_entries[0].description.contains("alice"));
+
+    // Verify the `<36`-char `t_control_declaration` row was actually updated in place.
+    let decl_pairs = fixtures::pairs(
+        &db,
+        "select coalesce(control_owner, ''), coalesce(decided_by, '') from t_control_declaration where framework = 'EU_CRA'",
+    )
+    .await
+    .expect("declaration after erasure");
+    assert_eq!(decl_pairs, vec![(pseudonym.clone(), pseudonym.clone())]);
+
+    // Verify `t_issue.triage_requested_by` and `t_issue.triage_approved_by` (V12) were erased.
+    let issue_attributions = fixtures::pairs(
+        &db,
+        "select coalesce(triage_requested_by, ''), coalesce(triage_approved_by, '') from t_issue order by fingerprint",
+    )
+    .await
+    .expect("issue attributions");
+    assert_eq!(
+        issue_attributions,
+        vec![
+            ("keeper".to_owned(), pseudonym.clone()),
+            (pseudonym, "keeper".to_owned()),
+        ]
+    );
+
+    // `<36`-char `t_gate_verdict.id`: `purge_verdicts_before` must actually delete it on PostgreSQL.
+    fixtures::verdict(
+        &db,
+        &fixtures::VerdictFixture {
+            id: "verdict-short-20char",
+            repository: Some(repo),
+            container: None,
+            passed: false,
+            counts: [1, 0, 0, 0],
+            decided_at: now - Duration::days(400),
+            decided_by: Some("ci"),
+        },
+    )
+    .await
+    .expect("short verdict");
+    let purged = retention::purge_verdicts_before(&db, now - Duration::days(365))
+        .await
+        .expect("purge verdicts");
+    assert_eq!(purged, 1);
+    assert_eq!(
+        fixtures::scalar(&db, "select count(*) from t_gate_verdict")
+            .await
+            .expect("verdicts left"),
+        0
+    );
+
+    // `<36`-char `t_api_key.id` (32-char hex UUID without hyphens): `users::change_own_password` returns
+    // trimmed ids, and `target_admin::delete` actually deletes restricted keys on PostgreSQL.
+    fixtures::owned_key(
+        &db,
+        &fixtures::OwnedKey {
+            id: "11223344556677889900aabbccddeeff",
+            name: "keeper-own-short",
+            prefix: "vsp_shortown",
+            hash: "hash-1",
+            scopes: "read",
+            owner: Some(keeper),
+            target: None,
+            expires_at: None,
+        },
+        now,
+    )
+    .await
+    .expect("keeper key");
+    let revoked = users::change_own_password(&db, keeper, "argon2id-keeper-2", now, None)
+        .await
+        .expect("change password");
+    assert_eq!(revoked.len(), 1);
+    assert_eq!(revoked[0].id, "11223344556677889900aabbccddeeff");
+
+    fixtures::owned_key(
+        &db,
+        &fixtures::OwnedKey {
+            id: "0102030405060708090a0b0c0d0e0f10",
+            name: "repo-short-key",
+            prefix: "vsp_shortrep",
+            hash: "hash-2",
+            scopes: "scan",
+            owner: Some(keeper),
+            target: Some(("repository", repo)),
+            expires_at: None,
+        },
+        now,
+    )
+    .await
+    .expect("restricted short key");
+    let deleted_target = target_admin::delete(&db, ScanTarget::Repository(RepositoryId(repo)))
+        .await
+        .expect("delete target")
+        .expect("target existed");
+    assert_eq!(deleted_target.keys.len(), 1);
+    assert_eq!(
+        deleted_target.keys[0].0,
+        uuid::Uuid::parse_str("0102030405060708090a0b0c0d0e0f10").expect("uuid")
+    );
+    assert_eq!(
+        fixtures::scalar(&db, "select count(*) from t_api_key")
+            .await
+            .expect("keys left"),
+        0,
+        "restricted <36-char API key must be deleted from t_api_key on PostgreSQL and MySQL"
+    );
+}
+
+#[tokio::test]
+async fn sso_handoffs_are_not_counted_as_sessions_and_hot_path_queries_hold_parity() {
+    use vectispire_domain::compliance::mttr;
+    use vectispire_domain::day::Day;
+    use vectispire_domain::paging::ListWindow;
+    use vectispire_domain::posture::trends::{self, WindowDays};
+    use vectispire_domain::sla::RemediationSla;
+    use vectispire_domain::target_names::TargetNames;
+    use vectispire_storage::{accounts, compliance, exceptions};
+
+    let db = migrated("handoff_and_hot_paths").await;
+    let now = Instant::utc(2026, 7, 10, 12, 0, 0).expect("instant");
+    let alice_name = name("alice");
+    users::create_first(&db, &alice_name, "argon2id-alice", now)
+        .await
+        .expect("alice bootstrap");
+    let alice = fixtures::scalar(&db, "select id from t_user where username = 'alice'")
+        .await
+        .expect("alice id");
+
+    // One real live session and one unconsumed single sign-on handoff sharing `t_session`.
+    sessions::insert(
+        &db,
+        &sessions::Session {
+            token_hash: "a".repeat(64),
+            id: SessionId::parse("00112233445566778899aabbccddeeff").expect("session id"),
+            user_id: alice,
+            created_at: now,
+            last_seen_at: now,
+            expires_at: now + Duration::hours(8),
+            assurance: Assurance::Password,
+        },
+        sessions::Origin {
+            user_agent: None,
+            ip_address: None,
+        },
+    )
+    .await
+    .expect("real session");
+    sessions::insert(
+        &db,
+        &sessions::Session {
+            token_hash: "handoff:unconsumed-sso-exchange-code".to_owned(),
+            id: SessionId::parse("ffeeddccbbaa99887766554433221100").expect("handoff id"),
+            user_id: alice,
+            created_at: now,
+            last_seen_at: now,
+            expires_at: now + Duration::minutes(5),
+            assurance: Assurance::SecondFactor,
+        },
+        sessions::Origin {
+            user_agent: None,
+            ip_address: None,
+        },
+    )
+    .await
+    .expect("handoff row");
+
+    assert_eq!(
+        accounts::active_sessions(&db, alice, now)
+            .await
+            .expect("active_sessions"),
+        1,
+        "unconsumed SSO handoff must not be counted as an active session"
+    );
+    let listed = accounts::list(&db, now).await.expect("accounts::list");
+    let (_, listed_sessions) = listed
+        .iter()
+        .find(|(acc, _)| acc.id == alice)
+        .expect("alice listed");
+    assert_eq!(
+        *listed_sessions, 1,
+        "accounts::list must exclude unconsumed SSO handoff rows"
+    );
+
+    // `lifespans_since` skips issues resolved before the window start while producing identical `Trends`.
+    let mine = fixtures::repository(&db, "https://git.example/hot-mine.git", "hot-mine")
+        .await
+        .expect("mine");
+    let theirs = fixtures::repository(&db, "https://git.example/hot-theirs.git", "hot-theirs")
+        .await
+        .expect("theirs");
+    let old_open = now - Duration::days(40);
+    let old_close = now - Duration::days(20);
+    let _pre_window = fixtures::backlog_issue(
+        &db,
+        &fixtures::BacklogIssue {
+            repository: Some(mine),
+            container: None,
+            fingerprint: "fp-pre-window",
+            kind: "vulnerability",
+            severity: Some("low"),
+            identifier: "CVE-OLD",
+            package_name: None,
+            file_path: None,
+            owasp_category: None,
+            kev: false,
+            direct: None,
+            epss: None,
+            triage_status: "under_review",
+            state: "resolved",
+            first_seen_at: old_open,
+            last_seen_at: old_close,
+            resolved_at: Some(old_close),
+        },
+    )
+    .await
+    .expect("pre-window issue");
+    // Exact 48-hour resolution (2 days) and 23h59m59s resolution (clamped to 1 day) inside the 7-day window.
+    let in_start = now - Duration::days(3);
+    let _two_day = fixtures::backlog_issue(
+        &db,
+        &fixtures::BacklogIssue {
+            repository: Some(mine),
+            container: None,
+            fingerprint: "fp-48h",
+            kind: "vulnerability",
+            severity: Some("high"),
+            identifier: "CVE-48H",
+            package_name: None,
+            file_path: None,
+            owasp_category: None,
+            kev: false,
+            direct: None,
+            epss: None,
+            triage_status: "under_review",
+            state: "resolved",
+            first_seen_at: in_start,
+            last_seen_at: in_start + Duration::hours(48),
+            resolved_at: Some(in_start + Duration::hours(48)),
+        },
+    )
+    .await
+    .expect("48h issue");
+    let _sub_day = fixtures::backlog_issue(
+        &db,
+        &fixtures::BacklogIssue {
+            repository: Some(mine),
+            container: None,
+            fingerprint: "fp-23h",
+            kind: "vulnerability",
+            severity: Some("high"),
+            identifier: "CVE-23H",
+            package_name: None,
+            file_path: None,
+            owasp_category: None,
+            kev: false,
+            direct: None,
+            epss: None,
+            triage_status: "under_review",
+            state: "resolved",
+            first_seen_at: in_start,
+            last_seen_at: in_start + Duration::seconds(86_399),
+            resolved_at: Some(in_start + Duration::seconds(86_399)),
+        },
+    )
+    .await
+    .expect("23h59m59s issue");
+    let _hidden_resolved = fixtures::backlog_issue(
+        &db,
+        &fixtures::BacklogIssue {
+            repository: Some(theirs),
+            container: None,
+            fingerprint: "fp-theirs-res",
+            kind: "vulnerability",
+            severity: Some("critical"),
+            identifier: "CVE-THEIRS",
+            package_name: None,
+            file_path: None,
+            owasp_category: None,
+            kev: false,
+            direct: None,
+            epss: None,
+            triage_status: "under_review",
+            state: "resolved",
+            first_seen_at: now - Duration::days(10),
+            last_seen_at: now,
+            resolved_at: Some(now),
+        },
+    )
+    .await
+    .expect("hidden resolved");
+
+    let only_mine = Visibility::Only(BTreeSet::from([ScanTarget::Repository(RepositoryId(mine))]));
+    let window = WindowDays::parse(Some(7), 90, 1).expect("7 days");
+    let today = Day::of(now);
+    let window_start = today.minus_days(i64::from(window.get()) - 1).start();
+    let all_lifespans = posture::lifespans(&db, &only_mine).await.expect("all");
+    let bounded_lifespans = posture::lifespans_since(&db, &only_mine, Some(window_start))
+        .await
+        .expect("bounded");
+    assert_eq!(all_lifespans.len(), 3);
+    assert_eq!(
+        bounded_lifespans.len(),
+        2,
+        "pre-window resolved issue excluded by lifespans_since"
+    );
+    assert_eq!(
+        trends::over(&bounded_lifespans, today, window, None),
+        trends::over(&all_lifespans, today, window, None),
+    );
+
+    // Compliance MTTR SQL aggregation agrees with domain math: 30d (pre_window -> 20d) + 2d + 1d = 23 / 3 = 7.7d.
+    let estate = compliance::estate(&db, &only_mine, &RemediationSla::default(), now)
+        .await
+        .expect("compliance estate");
+    let issues: Vec<_> = estate.resolved.iter().map(|r| r.issue).collect();
+    let calculated = mttr::calculate(&issues);
+    assert_eq!(calculated.resolved_count, 3);
+    assert_eq!(calculated.overall_mttr_days, Some(7.7));
+
+    // Batched `exceptions::page` returns each excepted issue's triage events in chronological order.
+    let exc_a = fixtures::backlog_issue(
+        &db,
+        &fixtures::BacklogIssue {
+            repository: Some(mine),
+            container: None,
+            fingerprint: "fp-exc-a",
+            kind: "vulnerability",
+            severity: Some("high"),
+            identifier: "CVE-EXC-A",
+            package_name: None,
+            file_path: None,
+            owasp_category: None,
+            kev: false,
+            direct: None,
+            epss: None,
+            triage_status: "not_affected",
+            state: "open",
+            first_seen_at: now,
+            last_seen_at: now,
+            resolved_at: None,
+        },
+    )
+    .await
+    .expect("exc_a");
+    let exc_b = fixtures::backlog_issue(
+        &db,
+        &fixtures::BacklogIssue {
+            repository: Some(mine),
+            container: None,
+            fingerprint: "fp-exc-b",
+            kind: "vulnerability",
+            severity: Some("medium"),
+            identifier: "CVE-EXC-B",
+            package_name: None,
+            file_path: None,
+            owasp_category: None,
+            kev: false,
+            direct: None,
+            epss: None,
+            triage_status: "will_not_fix",
+            state: "open",
+            first_seen_at: now,
+            last_seen_at: now,
+            resolved_at: None,
+        },
+    )
+    .await
+    .expect("exc_b");
+    fixtures::set_instant(&db, "t_issue", "triaged_at", exc_a, Some(now))
+        .await
+        .expect("triaged_at a");
+    fixtures::set_instant(
+        &db,
+        "t_issue",
+        "triaged_at",
+        exc_b,
+        Some(now - Duration::minutes(5)),
+    )
+    .await
+    .expect("triaged_at b");
+    fixtures::triage_event(
+        &db,
+        exc_a,
+        "manual",
+        "pending_approval",
+        now - Duration::minutes(2),
+        None,
+    )
+    .await
+    .expect("ev a1");
+    fixtures::triage_event(&db, exc_a, "manual", "not_affected", now, None)
+        .await
+        .expect("ev a2");
+    fixtures::triage_event(
+        &db,
+        exc_b,
+        "manual",
+        "will_not_fix",
+        now - Duration::minutes(5),
+        None,
+    )
+    .await
+    .expect("ev b1");
+
+    let page = exceptions::page(
+        &db,
+        &only_mine,
+        ListWindow::new(50, 0).expect("window"),
+        &TargetNames::default(),
+    )
+    .await
+    .expect("exceptions::page");
+    assert_eq!(page.len(), 2);
+    assert_eq!(page[0].0.id, exc_a);
+    assert_eq!(
+        page[0]
+            .1
+            .iter()
+            .map(|e| e.to_status.as_str())
+            .collect::<Vec<_>>(),
+        vec!["pending_approval", "not_affected"]
+    );
+    assert_eq!(page[1].0.id, exc_b);
+    assert_eq!(
+        page[1]
+            .1
+            .iter()
+            .map(|e| e.to_status.as_str())
+            .collect::<Vec<_>>(),
+        vec!["will_not_fix"]
+    );
+}

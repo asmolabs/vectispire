@@ -5,10 +5,9 @@ use crate::{Database, Result, on};
 use vectispire_kernel::instant::Instant;
 
 /// One stored anchor; `heads` one per line, `token` the DER the TSA returned.
-#[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StoredAnchor {
     pub id: i64,
-    #[sqlx(try_from = "time::OffsetDateTime")]
     pub anchored_at: Instant,
     pub chained_entries: i64,
     pub heads: String,
@@ -17,6 +16,41 @@ pub struct StoredAnchor {
     pub tsa_url: String,
     pub gen_time: String,
     pub token: Vec<u8>,
+}
+
+#[derive(sqlx::FromRow)]
+struct RawStoredAnchor {
+    id: i64,
+    #[sqlx(try_from = "time::OffsetDateTime")]
+    anchored_at: Instant,
+    chained_entries: i64,
+    heads: String,
+    statement: String,
+    imprint: String,
+    tsa_url: String,
+    gen_time: String,
+    token: Vec<u8>,
+}
+
+impl<'r, R: sqlx::Row> sqlx::FromRow<'r, R> for StoredAnchor
+where
+    for<'a> RawStoredAnchor: sqlx::FromRow<'a, R>,
+{
+    fn from_row(row: &'r R) -> std::result::Result<Self, sqlx::Error> {
+        let raw = RawStoredAnchor::from_row(row)?;
+        Ok(Self {
+            id: raw.id,
+            anchored_at: raw.anchored_at,
+            chained_entries: raw.chained_entries,
+            heads: raw.heads,
+            statement: raw.statement,
+            // `t_audit_anchor.imprint` is `char(64)`, blank-padded on PostgreSQL if shorter than 64 chars.
+            imprint: raw.imprint.trim().to_owned(),
+            tsa_url: raw.tsa_url,
+            gen_time: raw.gen_time,
+            token: raw.token,
+        })
+    }
 }
 
 /// What an anchor is written with.

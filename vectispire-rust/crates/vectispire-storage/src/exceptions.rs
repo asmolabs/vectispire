@@ -6,6 +6,7 @@
 
 use crate::narrowing::targets_in;
 use crate::{Database, Result, on};
+use std::collections::HashMap;
 use vectispire_domain::exceptions::{
     Applied, Change, DECISIONS, ExceptedIssue, HistoryEntry, RegisterCounts, ReviewDecision,
 };
@@ -122,22 +123,44 @@ async fn read(
             .fetch_all(pool)
             .await?
     });
+    if rows.is_empty() {
+        return Ok(Vec::new());
+    }
+    let marks = vec!["?"; rows.len()].join(", ");
+    let event_sql = format!(
+        "select issue_id, to_status, origin, actor, occurred_at from t_issue_triage_event
+          where issue_id in ({marks}) order by occurred_at asc, id asc"
+    );
+    let events: Vec<(
+        i64,
+        String,
+        Option<String>,
+        Option<String>,
+        time::OffsetDateTime,
+    )> = on!(db, |pool, engine| {
+        let sql = engine.sql(&event_sql);
+        let mut query = sqlx::query_as(&sql);
+        for row in &rows {
+            query = query.bind(row.id);
+        }
+        query.fetch_all(pool).await?
+    });
+    let mut histories: HashMap<i64, Vec<HistoryEntry>> = HashMap::with_capacity(rows.len());
+    for (issue_id, to_status, origin, actor, at) in events {
+        histories.entry(issue_id).or_default().push(HistoryEntry {
+            to_status,
+            origin,
+            actor,
+            occurred_at: Instant::from(at),
+        });
+    }
     let mut out = Vec::with_capacity(rows.len());
     for row in rows {
-        let history: Vec<(String, Option<String>, Option<String>, time::OffsetDateTime)> =
-            on!(db, |pool, engine| {
-                sqlx::query_as(&engine.sql(
-                    "select to_status, origin, actor, occurred_at from t_issue_triage_event
-                  where issue_id = ? order by occurred_at asc, id asc",
-                ))
-                .bind(row.id)
-                .fetch_all(pool)
-                .await?
-            });
         let target_name = match ScanTarget::of_columns(row.repo_id, row.container_id) {
             Some(_) => Some(names.of(row.repo_id, row.container_id)),
             None => None,
         };
+        let history = histories.remove(&row.id).unwrap_or_default();
         out.push((
             ExceptedIssue {
                 id: row.id,
@@ -160,15 +183,7 @@ async fn read(
                 approved_at: row.triage_approved_at.map(Instant::from),
                 approval: row.triage_approval,
             },
-            history
-                .into_iter()
-                .map(|(to_status, origin, actor, at)| HistoryEntry {
-                    to_status,
-                    origin,
-                    actor,
-                    occurred_at: Instant::from(at),
-                })
-                .collect(),
+            history,
         ));
     }
     Ok(out)

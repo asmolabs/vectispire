@@ -415,10 +415,9 @@ fn blank_to_none(value: Option<&str>) -> Option<&str> {
 }
 
 /// A stored entry.
-#[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StoredEntry {
     pub id: String,
-    #[sqlx(try_from = "time::OffsetDateTime")]
     pub timestamp: Instant,
     pub operation_type: String,
     pub resource_id: String,
@@ -430,6 +429,46 @@ pub struct StoredEntry {
     pub entry_hash: Option<String>,
     /// The erasure that pseudonymised the entry (`crate::erasure`), `None` for an entry as written.
     pub erased_by: Option<String>,
+}
+
+#[derive(sqlx::FromRow)]
+struct RawStoredEntry {
+    id: String,
+    #[sqlx(try_from = "time::OffsetDateTime")]
+    timestamp: Instant,
+    operation_type: String,
+    resource_id: String,
+    description: String,
+    user_id: Option<String>,
+    ip_address: Option<String>,
+    user_agent: Option<String>,
+    previous_hash: Option<String>,
+    entry_hash: Option<String>,
+    erased_by: Option<String>,
+}
+
+impl<'r, R: sqlx::Row> sqlx::FromRow<'r, R> for StoredEntry
+where
+    for<'a> RawStoredEntry: sqlx::FromRow<'a, R>,
+{
+    fn from_row(row: &'r R) -> std::result::Result<Self, sqlx::Error> {
+        let raw = RawStoredEntry::from_row(row)?;
+        Ok(Self {
+            // `t_audit_log.id` (and `cast(null as char(36)) as erased_by` on a Java database) is `char(36)`,
+            // which PostgreSQL returns blank-padded whenever a row holds fewer than 36 characters.
+            id: raw.id.trim().to_owned(),
+            timestamp: raw.timestamp,
+            operation_type: raw.operation_type,
+            resource_id: raw.resource_id,
+            description: raw.description,
+            user_id: raw.user_id,
+            ip_address: raw.ip_address,
+            user_agent: raw.user_agent,
+            previous_hash: raw.previous_hash,
+            entry_hash: raw.entry_hash,
+            erased_by: raw.erased_by.map(|id| id.trim().to_owned()),
+        })
+    }
 }
 
 impl StoredEntry {

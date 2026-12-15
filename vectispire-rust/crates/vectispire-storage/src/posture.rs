@@ -275,15 +275,40 @@ struct LifeRow {
 /// Two instants per issue the caller sees, every state: an issue resolved inside the window counts as
 /// open on the days before it.
 pub async fn lifespans(db: &Database, visible: &Visibility) -> Result<Vec<Lifespan>> {
+    lifespans_since(db, visible, None).await
+}
+
+/// [`lifespans`] bounded below by `since` when a window start is known: an issue already resolved before
+/// `since` cannot count as opened, resolved or open on any day from `since` onwards.
+pub async fn lifespans_since(
+    db: &Database,
+    visible: &Visibility,
+    since: Option<Instant>,
+) -> Result<Vec<Lifespan>> {
     if visible.is_empty() {
         return Ok(Vec::new());
     }
     let rows: Vec<LifeRow> = on!(db, |pool, engine| {
-        let text = format!(
-            "select i.first_seen_at, i.resolved_at from t_issue i where 1 = 1{}",
-            narrowed(visible)
-        );
-        sqlx::query_as(&engine.sql(&text)).fetch_all(pool).await?
+        match since {
+            Some(start) => {
+                let text = format!(
+                    "select i.first_seen_at, i.resolved_at from t_issue i
+                      where (i.resolved_at is null or i.resolved_at >= ?){}",
+                    narrowed(visible)
+                );
+                sqlx::query_as(&engine.sql(&text))
+                    .bind(start.offset_date_time())
+                    .fetch_all(pool)
+                    .await?
+            }
+            None => {
+                let text = format!(
+                    "select i.first_seen_at, i.resolved_at from t_issue i where 1 = 1{}",
+                    narrowed(visible)
+                );
+                sqlx::query_as(&engine.sql(&text)).fetch_all(pool).await?
+            }
+        }
     });
     Ok(rows
         .into_iter()

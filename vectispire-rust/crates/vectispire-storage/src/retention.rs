@@ -155,7 +155,9 @@ async fn purge_verdict_batch(db: &Database, cutoff: Instant) -> Result<Batch> {
         let sql = engine.sql(&text);
         let mut query = sqlx::query(&sql);
         for id in &ids {
-            query = query.bind(id);
+            // `t_gate_verdict.id` is `char(36)`: PostgreSQL returns shorter ids blank-padded, and binding a
+            // padded `text` value back against `bpchar` matches nothing.
+            query = query.bind(id.trim());
         }
         Ok(Batch {
             listed: ids.len(),

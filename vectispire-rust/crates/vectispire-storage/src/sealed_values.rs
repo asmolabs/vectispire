@@ -102,11 +102,27 @@ pub async fn rows(db: &Database, column: SealedColumn) -> Result<Vec<SealedRow>>
 }
 
 /// An account's second factor as stored: the secret and the backup codes, each sealed under the account's id.
-#[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
+#[derive(Clone, PartialEq, Eq, sqlx::FromRow)]
 pub struct SecondFactorRow {
     pub id: i64,
     pub totp_secret: Option<String>,
     pub mfa_backup_codes: Option<String>,
+}
+
+impl std::fmt::Debug for SecondFactorRow {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SecondFactorRow")
+            .field("id", &self.id)
+            .field(
+                "totp_secret",
+                &self.totp_secret.as_ref().map(|_| "<redacted>"),
+            )
+            .field(
+                "mfa_backup_codes",
+                &self.mfa_backup_codes.as_ref().map(|_| "<redacted>"),
+            )
+            .finish()
+    }
 }
 
 /// `findHoldingSecondFactorSecrets`: the accounts holding a secret or backup codes.
@@ -119,4 +135,34 @@ pub async fn second_factors(db: &Database) -> Result<Vec<SecondFactorRow>> {
         .fetch_all(pool)
         .await?)
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn second_factor_row_debug_redacts_secrets() {
+        let row = SecondFactorRow {
+            id: 42,
+            totp_secret: Some("JBSWY3DPEHPK3PXP-SUPER-SECRET".to_owned()),
+            mfa_backup_codes: Some("CODE-1111,CODE-2222".to_owned()),
+        };
+        let debug = format!("{row:?}");
+        let pretty = format!("{row:#?}");
+        for rendered in [&debug, &pretty] {
+            assert!(
+                !rendered.contains("JBSWY3DPEHPK3PXP"),
+                "leaked totp_secret: {rendered}"
+            );
+            assert!(
+                !rendered.contains("CODE-1111"),
+                "leaked mfa_backup_codes: {rendered}"
+            );
+            assert!(
+                rendered.contains("<redacted>"),
+                "missing redaction marker: {rendered}"
+            );
+        }
+    }
 }

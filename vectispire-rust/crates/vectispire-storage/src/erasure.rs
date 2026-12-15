@@ -57,6 +57,8 @@ pub const ATTRIBUTIONS: &[(&str, &str)] = &[
     ("t_gate_verdict", "decided_by"),
     ("t_integration", "updated_by"),
     ("t_issue", "triaged_by"),
+    ("t_issue", "triage_requested_by"),
+    ("t_issue", "triage_approved_by"),
     ("t_issue", "ticket_attached_by"),
     ("t_issue_triage_event", "actor"),
     ("t_plugin", "created_by"),
@@ -88,9 +90,10 @@ pub const FREE_TEXT: [(&str, &str, &str); 2] = [
 ];
 
 /// One [`FREE_TEXT`] column's cells naming the person, rewritten; how many. A macro for the key's type,
-/// which differs between the two tables and must decode on both engines.
+/// which differs between the two tables and must decode on both engines; `char(36)` keys come back
+/// blank-padded on PostgreSQL and must be trimmed before binding back as text.
 macro_rules! free_text {
-    ($tx:expr, $person:expr, $names:expr, $target:expr, $key:ty) => {{
+    ($tx:expr, $person:expr, $names:expr, $target:expr, $key:ty, $normalize_key:expr) => {{
         let (table, key, column) = $target;
         let mut search = format!("select {key}, {column} from {table} where 1 = 0");
         for _ in $names {
@@ -110,6 +113,7 @@ macro_rules! free_text {
             if redacted == text {
                 continue;
             }
+            let id = ($normalize_key)(id);
             within!($tx, |connection, engine| {
                 sqlx::query(
                     &engine.sql(&format!("update {table} set {column} = ? where {key} = ?")),
@@ -191,6 +195,7 @@ pub(crate) async fn erase_in(
         let Some(after) = erase_entry(&fields, person) else {
             continue;
         };
+        let id = row.id.trim();
         within!(tx, |connection, engine| {
             sqlx::query(&engine.sql(
                 "update t_audit_log set resource_id = ?, user_id = ?, ip_address = ?, user_agent = ?,
@@ -202,7 +207,7 @@ pub(crate) async fn erase_in(
             .bind(&after.user_agent)
             .bind(&after.description)
             .bind(erasure)
-            .bind(&row.id)
+            .bind(id)
             .execute(&mut *connection)
             .await?;
         });
@@ -228,14 +233,73 @@ pub(crate) async fn erase_in(
         erased.attributions += rewritten;
     }
 
-    erased.attributions += free_text!(tx, person, &names, FREE_TEXT[0], String);
-    erased.attributions += free_text!(tx, person, &names, FREE_TEXT[1], i64);
+    erased.attributions += free_text!(tx, person, &names, FREE_TEXT[0], String, |id: String| id
+        .trim()
+        .to_owned());
+    erased.attributions += free_text!(tx, person, &names, FREE_TEXT[1], i64, |id: i64| id);
     Ok(erased)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::{BTreeMap, BTreeSet};
+    use std::path::Path;
+
+    /// Columns named like an attribution (`*_by`, `author`, `actor`, `*_owner`, `*_authors`) that hold
+    /// something other than a person's username or name, each with the reason it is not erased here.
+    const NON_PERSON_COLUMNS: &[(&str, &str, &str)] = &[
+        (
+            "t_administrator_removal",
+            "removed_by",
+            "numeric account id (bigint, null for SCIM), not a username",
+        ),
+        (
+            "t_audit_log",
+            "erased_by",
+            "UUID of the erasure audit entry, not a person",
+        ),
+        (
+            "t_forge_discovery",
+            "claimed_by",
+            "control-plane instance lease identifier, not a person",
+        ),
+        (
+            "t_forge_repository",
+            "changed_by",
+            "numeric t_forge_discovery.id, not a person",
+        ),
+        (
+            "t_forge_repository",
+            "first_seen_by",
+            "numeric t_forge_discovery.id, not a person",
+        ),
+        (
+            "t_forge_repository",
+            "gone_by",
+            "numeric t_forge_discovery.id, not a person",
+        ),
+        (
+            "t_forge_repository",
+            "last_seen_by",
+            "numeric t_forge_discovery.id, not a person",
+        ),
+        (
+            "t_issue",
+            "ticket_claimed_by",
+            "control-plane instance lease identifier, not a person",
+        ),
+        (
+            "t_report_run",
+            "claimed_by",
+            "control-plane instance lease identifier, not a person",
+        ),
+        (
+            "t_scan",
+            "claimed_by",
+            "agent or built-in worker identifier, not a person",
+        ),
+    ];
 
     #[test]
     fn the_prefilter_is_lower_case_and_unanchored() {
@@ -245,39 +309,184 @@ mod tests {
         );
     }
 
-    /// Every attribution column exists in the baseline as text — a renamed column would fail the deletion
-    /// on the database, not here; this catches the typo before.
+    fn strip_sql_comments(script: &str) -> String {
+        script
+            .lines()
+            .map(|line| line.split("--").next().unwrap_or(""))
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    fn unquote(token: &str) -> &str {
+        token.trim().trim_matches(['`', '"'])
+    }
+
+    /// Parses `(table, column) -> column_type` across every SQL file in `schema/common/` and
+    /// `schema/mysql/` (`create table` and `alter table … add [column] …`, multi-column `alter table`
+    /// clauses included) so any future migration is checked automatically.
+    fn schema_columns() -> BTreeMap<(String, String), String> {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("schema");
+        let mut scripts = Vec::new();
+        for dir in ["mysql", "common"] {
+            let entries = std::fs::read_dir(root.join(dir)).expect("schema directory");
+            for entry in entries {
+                let path = entry.expect("dir entry").path();
+                if path.extension().and_then(|e| e.to_str()) == Some("sql") {
+                    scripts.push(std::fs::read_to_string(&path).expect("read migration"));
+                }
+            }
+        }
+        let mut columns = BTreeMap::new();
+        for raw in &scripts {
+            let cleaned = strip_sql_comments(raw).to_lowercase();
+            for statement in cleaned.split(';') {
+                let trimmed = statement.trim();
+                if let Some(rest) = trimmed.strip_prefix("create table ") {
+                    let rest = rest.strip_prefix("if not exists ").unwrap_or(rest).trim();
+                    let Some((table_part, body_part)) = rest.split_once('(') else {
+                        continue;
+                    };
+                    let table = unquote(table_part).to_owned();
+                    let body = body_part.rsplit_once(')').map_or(body_part, |(b, _)| b);
+                    for line in body.lines() {
+                        let line = line.trim().trim_end_matches(',');
+                        if line.is_empty() {
+                            continue;
+                        }
+                        let mut parts = line.split_whitespace();
+                        let Some(first) = parts.next() else {
+                            continue;
+                        };
+                        let name = unquote(first);
+                        if matches!(
+                            name,
+                            "primary"
+                                | "unique"
+                                | "key"
+                                | "index"
+                                | "constraint"
+                                | "foreign"
+                                | "check"
+                        ) {
+                            continue;
+                        }
+                        let Some(ty) = parts.next() else {
+                            continue;
+                        };
+                        columns.insert((table.clone(), name.to_owned()), ty.to_owned());
+                    }
+                } else if let Some(rest) = trimmed.strip_prefix("alter table ") {
+                    let mut tokens = rest.split_whitespace();
+                    let Some(table_token) = tokens.next() else {
+                        continue;
+                    };
+                    let table = unquote(table_token).to_owned();
+                    let remainder = rest[table_token.len()..].trim();
+                    for clause in remainder.split(',') {
+                        let clause = clause.trim();
+                        let added = clause
+                            .strip_prefix("add column ")
+                            .or_else(|| clause.strip_prefix("add "));
+                        let Some(added) = added else {
+                            continue;
+                        };
+                        let mut parts = added.split_whitespace();
+                        let Some(first) = parts.next() else {
+                            continue;
+                        };
+                        let name = unquote(first);
+                        if matches!(
+                            name,
+                            "constraint"
+                                | "primary"
+                                | "unique"
+                                | "key"
+                                | "index"
+                                | "foreign"
+                                | "check"
+                        ) {
+                            continue;
+                        }
+                        let Some(ty) = parts.next() else {
+                            continue;
+                        };
+                        columns.insert((table.clone(), name.to_owned()), ty.to_owned());
+                    }
+                }
+            }
+        }
+        columns
+    }
+
+    fn is_text_type(ty: &str) -> bool {
+        ty.contains("varchar") || ty.contains("text") || ty == "${text}"
+    }
+
+    fn looks_like_attribution(column: &str) -> bool {
+        column.ends_with("_by")
+            || matches!(
+                column,
+                "author" | "actor" | "draft_authors" | "control_owner"
+            )
+    }
+
+    /// Every attribution column exists in the schema as text, AND every attribution-shaped column in
+    /// the schema (`V1`..latest) is either erased here or explicitly allow-listed with its reason.
     #[test]
-    fn every_column_named_is_a_text_column_of_the_schema() {
-        // The baseline is written as MySQL dumps it, later versions by hand: both spellings are read.
-        let versions = [
-            (include_str!("../schema/mysql/V1__baseline.sql"), "`"),
-            (
-                include_str!("../schema/mysql/V13__checklist_suggestions_and_progress.sql"),
-                "",
-            ),
-        ];
-        let text_column = |table: &str, column: &str| {
-            versions.iter().any(|(schema, quote)| {
-                let lower = schema.to_lowercase();
-                let Some(start) = lower.find(&format!("create table {quote}{table}{quote} ("))
-                else {
-                    return false;
-                };
-                let body = &lower[start..];
-                let body = &body[..body.find("\n)").unwrap_or(body.len())];
-                body.lines().any(|line| {
-                    let line = line.trim();
-                    line.starts_with(&format!("{quote}{column}{quote} "))
-                        && (line.contains("varchar") || line.contains("text"))
-                })
-            })
-        };
-        for (table, column) in ATTRIBUTIONS {
-            assert!(text_column(table, column), "{table}.{column}");
+    fn every_attribution_column_of_the_schema_is_erased_or_accounted_for() {
+        let columns = schema_columns();
+        let mut covered = BTreeSet::new();
+
+        for &(table, column) in ATTRIBUTIONS {
+            let key = (table.to_owned(), column.to_owned());
+            assert!(
+                covered.insert(key.clone()),
+                "duplicate attribution {table}.{column}"
+            );
+            let ty = columns
+                .get(&key)
+                .unwrap_or_else(|| panic!("{table}.{column} is not in the schema"));
+            assert!(
+                is_text_type(ty),
+                "{table}.{column} has non-text type {ty:?}"
+            );
         }
         for (table, _, column) in FREE_TEXT {
-            assert!(text_column(table, column), "{table}.{column}");
+            let key = (table.to_owned(), column.to_owned());
+            covered.insert(key.clone());
+            let ty = columns
+                .get(&key)
+                .unwrap_or_else(|| panic!("{table}.{column} is not in the schema"));
+            assert!(
+                is_text_type(ty),
+                "{table}.{column} has non-text type {ty:?}"
+            );
         }
+
+        let mut allow_listed = BTreeSet::new();
+        for &(table, column, reason) in NON_PERSON_COLUMNS {
+            assert!(!reason.trim().is_empty(), "{table}.{column} lacks a reason");
+            let key = (table.to_owned(), column.to_owned());
+            assert!(
+                columns.contains_key(&key),
+                "allow-listed {table}.{column} is not in the schema"
+            );
+            assert!(
+                !covered.contains(&key),
+                "{table}.{column} is both erased and allow-listed"
+            );
+            allow_listed.insert(key);
+        }
+
+        let forgotten: Vec<String> = columns
+            .keys()
+            .filter(|(_, column)| looks_like_attribution(column))
+            .filter(|key| !covered.contains(*key) && !allow_listed.contains(*key))
+            .map(|(table, column)| format!("{table}.{column}"))
+            .collect();
+        assert!(
+            forgotten.is_empty(),
+            "user-attribution columns missing from erasure::ATTRIBUTIONS (or NON_PERSON_COLUMNS): {forgotten:?}"
+        );
     }
 }

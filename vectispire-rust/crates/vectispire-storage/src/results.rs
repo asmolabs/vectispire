@@ -55,9 +55,12 @@ pub async fn record(
     submission: &Submission<'_>,
     now: Instant,
 ) -> Result<Recorded, FoldError> {
+    // Parsed once on the CPU before opening any transaction or locking `t_scan`: parsing a multi-megabyte
+    // SBOM inside the transaction held row locks across CPU work, and re-parsed on every optimistic retry.
+    let graph = DependencyGraph::of_sbom(submission.artifacts.sbom.as_ref());
     let mut attempt = 1;
     loop {
-        match write(db, submission, now).await {
+        match write(db, submission, &graph, now).await {
             Err(error) if error.changed_meanwhile() && attempt < WRITE_ATTEMPTS => {
                 tracing::info!(
                     scan_id = submission.scan_id,
@@ -76,6 +79,7 @@ pub async fn record(
 async fn write(
     db: &Database,
     submission: &Submission<'_>,
+    graph: &DependencyGraph,
     now: Instant,
 ) -> Result<Recorded, FoldError> {
     let Submission {
@@ -107,9 +111,7 @@ async fn write(
 
         // The inventory, from the same document the findings' directness was read from: an absent SBOM
         // leaves the previous one alone, an absent API half leaves its rows — absent is not empty.
-        let graph = DependencyGraph::of_sbom(artifacts.sbom.as_ref());
-        inventory::components_in(&mut transaction, scan_id, artifacts.sbom.as_ref(), &graph)
-            .await?;
+        inventory::components_in(&mut transaction, scan_id, artifacts.sbom.as_ref(), graph).await?;
         let repository = match observed.observation.target {
             ScanTarget::Repository(id) => Some(id),
             ScanTarget::Container(_) => None,
@@ -137,37 +139,51 @@ async fn write(
 
         // The findings themselves: what this scan observed, each pointing at the issue it is an
         // occurrence of — the scan detail, the SARIF export and the proof an issue existed that day.
-        let insert = engine.sql(INSERT_FINDING);
-        for (row, issue) in observed.rows.iter().zip(&fold.reconciliation.issue_ids) {
-            sqlx::query(&insert)
-                .bind(row.scan_id)
-                .bind(row.kind.wire_name())
-                .bind(&row.source)
-                .bind(&row.identifier)
-                .bind(row.severity.wire_name())
-                .bind(&row.package_name)
-                .bind(&row.package_version)
-                .bind(&row.purl)
-                .bind(&row.file_path)
-                .bind(row.line)
-                .bind(row.is_direct_dependency)
-                .bind(&row.owasp_category)
-                .bind(row.epss_score)
-                .bind(row.cvss_score)
-                .bind(&row.cvss_vector)
-                .bind(&row.fix_state)
-                .bind(&row.fix_versions)
-                .bind(&row.link)
-                .bind(row.is_kev)
-                .bind(&row.description)
-                .bind(&row.tool)
-                .bind(&row.tool_name)
-                .bind(&row.tool_version)
-                .bind(*issue)
-                .bind(now.offset_date_time())
-                .bind(&row.suppressed_in_source)
-                .execute(&mut *transaction)
-                .await?;
+        // Batched so a scan of thousands of findings runs a handful of statements under `t_scan`'s lock
+        // while staying well below the 65,535 bind-parameter ceiling on both engines.
+        let pairs: Vec<_> = observed
+            .rows
+            .iter()
+            .zip(&fold.reconciliation.issue_ids)
+            .collect();
+        let created_at = now.offset_date_time();
+        for batch in pairs.chunks(FINDINGS_PER_INSERT) {
+            let text = format!(
+                "insert into t_finding ({FINDING_COLUMNS}) values {}",
+                finding_tuples(batch.len())
+            );
+            let sql = engine.sql(&text);
+            let mut query = sqlx::query(&sql);
+            for (row, issue) in batch {
+                query = query
+                    .bind(row.scan_id)
+                    .bind(row.kind.wire_name())
+                    .bind(&row.source)
+                    .bind(&row.identifier)
+                    .bind(row.severity.wire_name())
+                    .bind(&row.package_name)
+                    .bind(&row.package_version)
+                    .bind(&row.purl)
+                    .bind(&row.file_path)
+                    .bind(row.line)
+                    .bind(row.is_direct_dependency)
+                    .bind(&row.owasp_category)
+                    .bind(row.epss_score)
+                    .bind(row.cvss_score)
+                    .bind(&row.cvss_vector)
+                    .bind(&row.fix_state)
+                    .bind(&row.fix_versions)
+                    .bind(&row.link)
+                    .bind(row.is_kev)
+                    .bind(&row.description)
+                    .bind(&row.tool)
+                    .bind(&row.tool_name)
+                    .bind(&row.tool_version)
+                    .bind(**issue)
+                    .bind(created_at)
+                    .bind(&row.suppressed_in_source);
+            }
+            query.execute(&mut *transaction).await?;
         }
 
         // How the scan was made, beside what it found and in the same transaction: findings an auditor
@@ -270,8 +286,16 @@ async fn write(
     })
 }
 
-const INSERT_FINDING: &str = "insert into t_finding (scan_id, type, source, identifier, severity, package_name, package_version, purl,
-                        file_path, line, is_direct_dependency, owasp_category, epss_score, cvss_score, cvss_vector,
-                        fix_state, fix_versions, link, is_kev, description, tool, tool_name, tool_version, issue_id,
-                        created_at, suppressed_in_source)
-     values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+/// Rows per multi-row `t_finding` insert: 250 × 26 = 6,500 bind parameters, well below the 65,535
+/// ceiling on PostgreSQL and MySQL.
+const FINDINGS_PER_INSERT: usize = 250;
+const FINDING_WIDTH: usize = 26;
+const FINDING_COLUMNS: &str = "scan_id, type, source, identifier, severity, package_name, package_version, purl, \
+     file_path, line, is_direct_dependency, owasp_category, epss_score, cvss_score, cvss_vector, \
+     fix_state, fix_versions, link, is_kev, description, tool, tool_name, tool_version, issue_id, \
+     created_at, suppressed_in_source";
+
+fn finding_tuples(rows: usize) -> String {
+    let tuple = format!("({})", vec!["?"; FINDING_WIDTH].join(", "));
+    vec![tuple; rows].join(", ")
+}

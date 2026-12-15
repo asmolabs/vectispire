@@ -252,12 +252,15 @@ async fn change_own_password_once(
                 .execute(&mut *transaction)
                 .await?;
         }
-        let revoked = sqlx::query_as::<_, RevokedKey>(
+        let mut revoked = sqlx::query_as::<_, RevokedKey>(
             &engine.sql("select id, name from t_api_key where owner_user_id = ?"),
         )
         .bind(id)
         .fetch_all(&mut *transaction)
         .await?;
+        for key in &mut revoked {
+            key.id = key.id.trim().to_owned();
+        }
         sqlx::query(&engine.sql("delete from t_api_key where owner_user_id = ?"))
             .bind(id)
             .execute(&mut *transaction)

@@ -1,13 +1,16 @@
-//! What the licence inventory is read from — the scans with their SBOMs, their component rows, their
-//! licence findings (`LicenseGovernanceService.inventoryOf`) — the targets' names, and the policy's row
-//! (`t_license_policy`).
+//! What the licence inventory is read from — each target's current inventory scan (its SBOM and
+//! component rows) and any un-superseded licence findings (`LicenseGovernanceService.inventoryOf`) —
+//! the targets' names, and the policy's row (`t_license_policy`).
 //!
-//! **Narrowed in the statement**: a reader's inventory is read from the scans attributed to the targets
-//! they see — the repository when the scan names one, else the image — written as integer literals
-//! (`narrowing::targets_in`), never filtered after reading the estate's SBOMs.
+//! **Narrowed and bounded in the statement**: a reader's inventory is read from the scans attributed to
+//! the targets they see — the repository when the scan names one, else the image — written as integer
+//! literals (`narrowing::targets_in`), and only each target's newest inventory-bearing scan (plus any
+//! newer licence-finding scan) has its SBOM, components and findings loaded. Superseded historical
+//! scans keep their payloads on disk instead of coming into memory on every dashboard or inventory read.
 
 use crate::narrowing::targets_in;
 use crate::{Database, Engine, Result, on};
+use std::collections::{BTreeSet, HashMap};
 use vectispire_domain::license_inventory::TargetNames;
 use vectispire_domain::license_policy::{ComponentRow, LicenceFinding, ScanSbom};
 use vectispire_domain::visibility::Visibility;
@@ -79,39 +82,127 @@ fn condition(scans: &Scans) -> (String, Option<i64>) {
     }
 }
 
-/// The rows of the scans `scans` names.
+#[derive(sqlx::FromRow)]
+struct OwnerHead {
+    repo_id: Option<i64>,
+    owner_container_id: Option<i64>,
+    max_id: i64,
+}
+
+/// The rows of the active (non-superseded) scans `scans` names.
+///
+/// Each target's component inventory is a full snapshot replaced whenever the cataloguer runs
+/// ([`crate::inventory::components_in`]), while an in-flight or failed scan that produced neither an
+/// SBOM, component rows nor licence findings observed nothing and leaves the previous observation
+/// standing (decision 0007). We therefore resolve the newest inventory-bearing scan id per owner first —
+/// reading the inline `has_sbom` flag rather than `sbom` (`LONGTEXT`) — plus any newer scan carrying
+/// licence findings, and load payloads, components and findings for those scan ids alone.
 pub async fn rows(db: &Database, scans: Scans) -> Result<LicenceRows> {
+    if matches!(&scans, Scans::Visible(visible) if visible.is_empty()) {
+        return Ok(LicenceRows::default());
+    }
     let (predicate, bound) = condition(&scans);
-    let read: Vec<ScanRow> = on!(db, |pool, engine| {
-        let text = format!("select id, repo_id, container_id, sbom from t_scan where {predicate}");
-        let sql = engine.sql(&text);
-        let mut query = sqlx::query_as(&sql);
-        if let Some(id) = bound {
-            query = query.bind(id);
+    let (inventory_heads, finding_heads): (Vec<OwnerHead>, Vec<OwnerHead>) = on!(
+        db,
+        |pool, engine| {
+            let max_id = engine.as_bigint("max(o.id)");
+            let has_sbom = engine.flag("s.has_sbom");
+            let inventory_text = format!(
+                "select o.repo_id, o.owner_container_id, {max_id} as max_id
+                   from (
+                       select s.id,
+                              s.repo_id,
+                              case when s.repo_id is null then s.container_id end as owner_container_id
+                         from t_scan s
+                        where ({predicate})
+                          and ({has_sbom} = 1 or exists (select 1 from t_component c where c.scan_id = s.id))
+                   ) o
+                  group by o.repo_id, o.owner_container_id"
+            );
+            let inventory_sql = engine.sql(&inventory_text);
+            let mut inventory_query = sqlx::query_as::<_, OwnerHead>(&inventory_sql);
+            if let Some(id) = bound {
+                inventory_query = inventory_query.bind(id);
+            }
+            let inventory_heads = inventory_query.fetch_all(pool).await?;
+
+            let finding_text = format!(
+                "select o.repo_id, o.owner_container_id, {max_id} as max_id
+                   from (
+                       select s.id,
+                              s.repo_id,
+                              case when s.repo_id is null then s.container_id end as owner_container_id
+                         from t_scan s
+                        where ({predicate})
+                          and exists (
+                              select 1 from t_finding f
+                               where f.scan_id = s.id
+                                 and (lower(f.type) = 'license' or lower(f.source) like '%license%')
+                          )
+                   ) o
+                  group by o.repo_id, o.owner_container_id"
+            );
+            let finding_sql = engine.sql(&finding_text);
+            let mut finding_query = sqlx::query_as::<_, OwnerHead>(&finding_sql);
+            if let Some(id) = bound {
+                finding_query = finding_query.bind(id);
+            }
+            let finding_heads = finding_query.fetch_all(pool).await?;
+            (inventory_heads, finding_heads)
         }
-        query.fetch_all(pool).await?
-    });
+    );
+
+    let mut inventory_by_owner: HashMap<(Option<i64>, Option<i64>), i64> =
+        HashMap::with_capacity(inventory_heads.len());
+    let mut selected = BTreeSet::new();
+    for head in inventory_heads {
+        inventory_by_owner.insert((head.repo_id, head.owner_container_id), head.max_id);
+        selected.insert(head.max_id);
+    }
+    for head in finding_heads {
+        let superseded = inventory_by_owner
+            .get(&(head.repo_id, head.owner_container_id))
+            .is_some_and(|&inv_id| head.max_id < inv_id);
+        if !superseded {
+            selected.insert(head.max_id);
+        }
+    }
+    if selected.is_empty() {
+        return Ok(LicenceRows::default());
+    }
+
     let reads_repository_sboms = !matches!(scans, Scans::Container(_));
-    let mut ids: Vec<i64> = read.iter().map(|scan| scan.id).collect();
-    let mut rows = LicenceRows {
-        scans: read
-            .into_iter()
-            .map(|scan| ScanSbom {
-                id: scan.id,
-                sbom: scan
-                    .sbom
-                    .filter(|_| reads_repository_sboms || scan.repo_id.is_none()),
-                repo_id: scan.repo_id,
-                container_id: scan.container_id,
-            })
-            .collect(),
-        ..LicenceRows::default()
+    // An image's read never uses the SBOM of a scan that also names a repository: projecting `null` in
+    // SQL avoids transferring a multi-megabyte repository SBOM over the wire only to drop it here.
+    let sbom_column = if reads_repository_sboms {
+        "sbom"
+    } else {
+        "case when repo_id is null then sbom end as sbom"
     };
-    // The batches go in id order, each ordered by scan and row: the rows come in scan and row order.
-    ids.sort_unstable();
+    let ids: Vec<i64> = selected.into_iter().collect();
+    let mut rows = LicenceRows::default();
+    // `selected` is a `BTreeSet`, so batches go in id order and rows come back in scan and row order.
     for batch in ids.chunks(SCAN_BATCH) {
         // `chunks` yields no empty batch: no `in ()` reaches an engine.
         let marks = vec!["?"; batch.len()].join(", ");
+        let read: Vec<ScanRow> = on!(db, |pool, engine| {
+            let text = format!(
+                "select id, repo_id, container_id, {sbom_column} from t_scan
+                  where id in ({marks}) order by id"
+            );
+            let sql = engine.sql(&text);
+            let mut query = sqlx::query_as::<_, ScanRow>(&sql);
+            for id in batch {
+                query = query.bind(*id);
+            }
+            query.fetch_all(pool).await?
+        });
+        rows.scans.extend(read.into_iter().map(|scan| ScanSbom {
+            id: scan.id,
+            sbom: scan.sbom,
+            repo_id: scan.repo_id,
+            container_id: scan.container_id,
+        }));
         let components: Vec<ComponentNameRow> = on!(db, |pool, engine| {
             let text = format!(
                 "select scan_id, name, version, purl, origin, scanned_version, declared_license from t_component
@@ -137,7 +228,8 @@ pub async fn rows(db: &Database, scans: Scans) -> Result<LicenceRows> {
         let findings: Vec<FindingRow> = on!(db, |pool, engine| {
             let text = format!(
                 "select id, scan_id, identifier, package_name, package_version, purl from t_finding
-                  where scan_id in ({marks}) and (lower(type) = 'license' or lower(source) like '%license%')"
+                  where scan_id in ({marks}) and (lower(type) = 'license' or lower(source) like '%license%')
+                  order by scan_id, id"
             );
             let sql = engine.sql(&text);
             let mut query = sqlx::query_as::<_, FindingRow>(&sql);
