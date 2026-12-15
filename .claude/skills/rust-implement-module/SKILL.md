@@ -1,6 +1,6 @@
 ---
 name: rust-implement-module
-description: Implementing one module of Vectispire (or one screen) in the Rust implementation, vectispire-rust/ — reading what the Java module does and its tests, sorting its routes into external contracts (agent, CI/CD, inbound integrations, stored data — kept identical) and screen routes (redesigned for Rust and the Dioxus interface), writing idiomatic Rust in the eight crates (domain types parsed at the edge, From conversions, typed errors), storage on MySQL and PostgreSQL, the route with its Caller<R> and visibility, the screen in two languages, parity proven by the JVM where a contract asks, the OWASP checklist, and the status in ARCHITECTURE.md. Use when asked to implement, port or rewrite a module, a set of routes or a screen in vectispire-rust/.
+description: Implementing one module of Vectispire (or one screen) in the Rust implementation, vectispire-rust/ — reading what the Java module does and its tests, sorting its routes into external contracts (agent, CI/CD, inbound integrations, stored data — kept identical) and screen routes (redesigned for Rust and the Dioxus interface), writing idiomatic Rust in the fourteen crates (domain types parsed at the edge, From conversions, typed errors), storage on MySQL and PostgreSQL, the route with its Caller<R> and visibility, the screen in two languages, parity proven by the JVM where a contract asks, the OWASP checklist, and the status in ARCHITECTURE.md. Use when asked to implement, port or rewrite a module, a set of routes or a screen in vectispire-rust/.
 ---
 
 # Implementing a module in Rust
@@ -39,7 +39,7 @@ A route Java opens to an API key that is missing from the list is a missing cont
 | what | where |
 |---|---|
 | a spelling every crate shares — a `wire_enum!` helper, Java's string rules, the instant, a digest, `Secret`, Jackson's writer, an id newtype, a signing or sealing word | `vectispire-kernel` (light: serde, time, the hashes — `tests/light.rs`); never a rule of the product |
-| the rule (a calculation, a state machine, a vocabulary), the input types, the wire types and their `From` conversions | `vectispire-domain::<module>`, `vectispire-domain::api` — the module below what reads it: a type two modules need goes into a leaf, an aggregate into a module above both; the top-level modules stay a DAG (`tests/module_graph.rs`) |
+| the rule (a calculation, a state machine, a vocabulary), the input types, the wire types and their `From` conversions | the wire types in `vectispire-contracts::<module>` (what the interface builds; kernel only), the rule in the domain area that holds `<module>` (`vectispire-domain-platform`, `-findings`, `-assessment`, `-delivery`; `vectispire_domain::<module>` names it from every other crate) — the module below what reads it: a type two modules need goes into a leaf, an aggregate into a module above both; the top-level modules stay a DAG (`tests/module_graph.rs`) |
 | a key, a cipher, a context, a signature | `vectispire-crypto` (a new AEAD place is a new `Context` constructor) |
 | every query | `vectispire-storage::<module>`, typed functions taking domain types, bound parameters |
 | the route, its requirement, its visibility | `vectispire-server::routes::<module>` — a short chain of `?` |

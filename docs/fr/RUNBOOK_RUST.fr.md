@@ -461,7 +461,7 @@ n'est pas une panne en soi — lisez les causes ci-dessous. Chaque interrogation
 
 **Pourquoi un agent s'arrête pour de bon** — les erreurs `is_fatal` terminent le processus de l'agent (`protocol.rs`) : le plan de contrôle a **refusé sa clé** (401 :
 `Check VECTISPIRE_AGENT_TOKEN`), **ne sert pas son contrat**, ou le certificat du lien n'est pas de confiance (`VECTISPIRE_TLS_CA_BUNDLE`). Le contrat est une **plage** : le plan de contrôle sert
-les agents de `OLDEST_SERVED` à `CURRENT` (`crates/vectispire-domain/src/agent.rs` ; **de 1 à 1** dans cet arbre, donc un seul numéro, et un changement que l'agent précédent ne comprendrait pas se fait
+les agents de `OLDEST_SERVED` à `CURRENT` (`crates/vectispire-domain-platform/src/agent.rs` ; **de 1 à 1** dans cet arbre, donc un seul numéro, et un changement que l'agent précédent ne comprendrait pas se fait
 en deux versions). Un agent hors de la plage reçoit **409** `conflict`, à deux endroits : au **hello** (`This agent speaks contract "…" and Vectispire serves contract …`) et, pour un agent
 resté en marche à travers une mise à jour, à la **réclamation** (`This agent last announced contract "…" … so no work is handed to it` ; refusé avant que rien ne sorte de la file, donc aucun scan ne lui
 est loué). Les deux terminent l'agent. La phrase nomme le remède : *Update the agent* s'il est plus ancien (ou ne s'est jamais annoncé), *Upgrade the control plane first, then its agents* s'il

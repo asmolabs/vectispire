@@ -24,16 +24,16 @@ on:
     paths:
       - 'vectispire-rust/precision/**'
       - 'vectispire-rust/crates/vectispire-scanning/**'
-      - 'vectispire-rust/crates/vectispire-domain/src/rule_catalogue.rs'
-      - 'vectispire-rust/crates/vectispire-domain/src/rule_catalogue/**'
+      - 'vectispire-rust/crates/vectispire-domain-findings/src/rule_catalogue.rs'
+      - 'vectispire-rust/crates/vectispire-domain-findings/src/rule_catalogue/**'
       - 'vectispire-rust/rules/**'
       - '.github/workflows/precision.yml'
   pull_request:
     paths:
       - 'vectispire-rust/precision/**'
       - 'vectispire-rust/crates/vectispire-scanning/**'
-      - 'vectispire-rust/crates/vectispire-domain/src/rule_catalogue.rs'
-      - 'vectispire-rust/crates/vectispire-domain/src/rule_catalogue/**'
+      - 'vectispire-rust/crates/vectispire-domain-findings/src/rule_catalogue.rs'
+      - 'vectispire-rust/crates/vectispire-domain-findings/src/rule_catalogue/**'
       - 'vectispire-rust/rules/**'
       - '.github/workflows/precision.yml'
 
