@@ -132,9 +132,9 @@ in_zap "$ZAP_IMAGE" python3 /zap/wrk/provision.py cross-account "$TARGET" /zap/w
 cp "$WORK/cross-account.txt" "$REPORT_DIR/" 2> /dev/null || true
 
 log "4. ZAP: passive, then active, as the operator (ADMIN, second factor)"
-# The session reaches the container by name from this environment, as Java's does — never on the command line.
-ZAP_SESSION="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["sessions"]["operator"])' "$WORK/sessions.json")" \
-  in_zap -e ZAP_SESSION -e ZAP_ACTIVE_MINUTES -e ZAP_RULE_MINUTES "$ZAP_IMAGE" python3 /zap/wrk/scan.py "$TARGET" /zap/wrk \
+# scan.py reads the operator's session from sessions.json itself: the file is the ZAP image's user's, 0600, and the
+# runner's user cannot read it on Linux. The session never reaches an argument or this shell.
+in_zap -e ZAP_ACTIVE_MINUTES -e ZAP_RULE_MINUTES "$ZAP_IMAGE" python3 /zap/wrk/scan.py "$TARGET" /zap/wrk \
   || echo "::warning::scan.py exited non-zero: the gate decides on what it left"
 for f in report.html report.json alerts.json seen.json; do cp "$WORK/$f" "$REPORT_DIR/" 2> /dev/null || true; done
 

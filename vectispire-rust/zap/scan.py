@@ -4,7 +4,8 @@ operation of the contract, then active over the API, signed in. Run inside the Z
 
     scan.py <target> <work dir>
 
-Reads `<work dir>/openapi.json` (the contract, every method) and the session from `ZAP_SESSION`; writes
+Reads `<work dir>/openapi.json` (the contract, every method) and the operator's session from `<work dir>/sessions.json`,
+which provision.py wrote 0600 as the image's user — read here, in the same image, never by the runner; writes
 `alerts.json`, `seen.json`, `report.html`, `report.json` there. The verdict is gate.py's, not this file's: a run
 that dies half-way still leaves what it saw for the gate to refuse.
 
@@ -210,7 +211,13 @@ def api_statuses(zap, target):
 
 def main(target, work):
     target = target.rstrip('/')
-    session = os.environ['ZAP_SESSION']
+    # The runner cannot read this file on Linux: it is the image's user's, 0600. It was read on the host once, the
+    # read failed, and the scan ran with an empty session — 335 answers 401 and no alerts file — on CI only, since
+    # macOS's file sharing hides ownership. Read where it was written, and refuse a session that is not there.
+    with open(os.path.join(work, 'sessions.json')) as f:
+        session = json.load(f)['sessions'].get('operator')
+    if not session:
+        sys.exit('scan.py: sessions.json holds no operator session: provisioning did not sign it in')
     zap, process = start_zap()
     seen = {'target': target}
     try:
