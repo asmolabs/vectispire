@@ -320,3 +320,6 @@ impl ToolProvenanceExt for ToolProvenance {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

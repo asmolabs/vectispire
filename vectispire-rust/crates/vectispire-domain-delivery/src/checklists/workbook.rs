@@ -194,12 +194,6 @@ impl Workbook {
     }
 }
 
-impl From<InvalidReport> for Invalid {
-    fn from(refused: InvalidReport) -> Self {
-        Self(refused.0)
-    }
-}
-
 fn require_zip(file: &[u8], max_bytes: u64) -> Result<(), Invalid> {
     if file.is_empty() {
         return Err(Invalid::new("The workbook is empty."));

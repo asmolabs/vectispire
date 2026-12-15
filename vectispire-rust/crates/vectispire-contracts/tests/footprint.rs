@@ -11,8 +11,12 @@ use std::collections::BTreeSet;
 use std::process::Command;
 
 /// What the domain needs and the contracts must not bring, named so that a failure says which.
-const BANNED: [&str; 12] = [
+const BANNED: [&str; 16] = [
     "vectispire-domain",
+    "vectispire-domain-platform",
+    "vectispire-domain-findings",
+    "vectispire-domain-assessment",
+    "vectispire-domain-delivery",
     "vectispire-crypto",
     "vectispire-storage",
     "x509-cert",

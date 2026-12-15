@@ -268,10 +268,12 @@ fn inflate_counted<E>(
 
 /// What the tests build archives with: entries written as `ZipOutputStream` writes them, and a deflate
 /// stream of many spaces built without compressing them (a bomb that costs nothing to make).
-#[cfg(test)]
-pub(crate) mod build {
+/// Behind `test-support` for the checklists' workbook tests, in the crate above.
+#[cfg(any(test, feature = "test-support"))]
+pub mod build {
     /// An entry's content: deflated (as Java writes it, a signed data descriptor after it) or stored.
-    pub(crate) enum Body {
+    #[derive(Debug)]
+    pub enum Body {
         Deflated(Vec<u8>),
         /// A raw DEFLATE stream already made, with the size and CRC of what it inflates to.
         Raw {
@@ -282,7 +284,7 @@ pub(crate) mod build {
         Stored(Vec<u8>),
     }
 
-    pub(crate) fn archive<N: AsRef<str>>(entries: &[(N, Body)]) -> Vec<u8> {
+    pub fn archive<N: AsRef<str>>(entries: &[(N, Body)]) -> Vec<u8> {
         let mut out = Vec::new();
         for (name, body) in entries {
             let name = name.as_ref();
@@ -366,7 +368,7 @@ pub(crate) mod build {
     /// `prefix`, `spaces` spaces, `suffix` — every byte below 144 — as one fixed-Huffman block: each run
     /// of 258 spaces a back-reference of 13 bits, so 40 MiB deflate to about 260 KB without anything
     /// being compressed. Also the size and CRC-32 of what it inflates to.
-    pub(crate) fn spaces(prefix: &[u8], spaces: u64, suffix: &[u8]) -> (Vec<u8>, u32, u32) {
+    pub fn spaces(prefix: &[u8], spaces: u64, suffix: &[u8]) -> (Vec<u8>, u32, u32) {
         let mut bits = Bits {
             out: Vec::new(),
             current: 0,

@@ -2,7 +2,7 @@
 //! with words saying why. The fixtures are `ReportOutputFixtures`', written with this crate's `DocumentZip`.
 
 use super::*;
-use crate::checklists::document_zip::{Entry, write};
+use crate::document_zip::{Entry, write};
 use crate::report_plugins::MAX_OUTPUT_BYTES;
 
 const XLSX_MAIN: &str =

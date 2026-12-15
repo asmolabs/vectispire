@@ -54,6 +54,14 @@ pub struct InvalidSarif(pub String);
 #[error("{0}")]
 pub struct InvalidReport(pub String);
 
+/// A workbook the zip reader refused is a checklist's invalid input, in the reader's words. Here rather than beside
+/// the checklists, which sit in a crate above this one and could not implement it.
+impl From<InvalidReport> for vectispire_contracts::checklists::Invalid {
+    fn from(refused: InvalidReport) -> Self {
+        Self(refused.0)
+    }
+}
+
 impl InvalidReport {
     pub(crate) fn new(sentence: impl Into<String>) -> Self {
         Self(sentence.into())

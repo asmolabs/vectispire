@@ -1,6 +1,6 @@
 use super::*;
 use crate::advisor::AdviceLanguage::{English, French};
-use crate::exports::complete::tests::issue;
+use crate::exports::complete::fixture::issue;
 
 fn subject(brand: &Brand, language: AdviceLanguage) -> Subject<'_> {
     Subject {

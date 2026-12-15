@@ -4,6 +4,10 @@ members = [
     "crates/vectispire-kernel",
     "crates/vectispire-contracts",
     "crates/vectispire-domain",
+    "crates/vectispire-domain-platform",
+    "crates/vectispire-domain-findings",
+    "crates/vectispire-domain-assessment",
+    "crates/vectispire-domain-delivery",
     "crates/vectispire-crypto",
     "crates/vectispire-storage",
     "crates/vectispire-server",
@@ -39,6 +43,10 @@ mem_forget = "deny"
 vectispire-kernel = { path = "crates/vectispire-kernel" }
 vectispire-contracts = { path = "crates/vectispire-contracts" }
 vectispire-domain = { path = "crates/vectispire-domain" }
+vectispire-domain-platform = { path = "crates/vectispire-domain-platform" }
+vectispire-domain-findings = { path = "crates/vectispire-domain-findings" }
+vectispire-domain-assessment = { path = "crates/vectispire-domain-assessment" }
+vectispire-domain-delivery = { path = "crates/vectispire-domain-delivery" }
 vectispire-crypto = { path = "crates/vectispire-crypto" }
 vectispire-storage = { path = "crates/vectispire-storage" }
 vectispire-scanning = { path = "crates/vectispire-scanning" }

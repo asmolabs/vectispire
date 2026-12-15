@@ -1,140 +1,47 @@
-//! What both halves of Vectispire must agree on, and nothing else.
+//! Vectispire's calculations that decide — the fingerprint, the gate, the audit chain — under one name.
 //!
-//! **Pure by construction.** No I/O, no async runtime, no SQL, no HTTP: the control plane, the
-//! agent and the browser (through wasm32) all build this crate, so a dependency on any of those
-//! would either fail the wasm build or drag a database driver into the agent. The moment is
-//! always a parameter — nothing here reads a clock.
+//! **Pure by construction.** No I/O, no async runtime, no SQL, no HTTP: the control plane, the agent and the
+//! scanning library build the domain, so a dependency on any of those would drag a database driver into the
+//! agent. The moment is always a parameter — nothing here reads a clock. The browser builds none of it: what it
+//! exchanges with the control plane is `vectispire_contracts`', below the domain.
 //!
 //! The calculations are the Java ones, to the byte. Each module says which class it reproduces;
 //! a divergence is not a style difference but two answers to "is this the same issue".
 //!
-//! **Its top-level modules form a DAG** (`tests/module_graph.rs`): a type two modules share lives in a leaf
-//! below both, an aggregate in a module above what it gathers. What every crate spells alike — the instant,
-//! Java's string rules, `Secret`, Jackson's writer, `wire_enum!` — is `vectispire_kernel`'s, below this crate.
+//! **This crate holds no code.** The domain is four crates, one per layer of its module graph —
+//! `vectispire-domain-platform`, `-findings`, `-assessment` and `-delivery`, each depending only on those below
+//! (`tests/area_graph.rs`) — and this one re-exports every module of the four under the paths they always had,
+//! so `vectispire_domain::issue::…` names what it named before the split. A change to one of the upper areas
+//! no longer recompiles the lower ones, and the four build in parallel as far as their order allows.
+//!
+//! **The modules form a DAG** across the four (`tests/module_graph.rs`): a type two modules share lives in a
+//! leaf below both, an aggregate in a module above what it gathers. What every crate spells alike — the instant,
+//! Java's string rules, `Secret`, Jackson's writer, `wire_enum!` — is `vectispire_kernel`'s, below the domain.
 
-pub mod account;
-pub mod account_admin;
-pub mod account_requests;
-pub mod advisor;
-pub mod agent;
-pub mod agent_activity;
-pub mod agent_admin;
-pub mod ai;
-pub mod api;
-pub mod api_inventory;
-pub mod api_key;
-pub mod api_key_admin;
-pub mod asvs_excerpts;
-pub mod attack_paths;
-pub mod audit;
-pub mod audit_anchor;
-pub mod audit_dossier;
-pub mod audit_mirror;
-pub mod backlog;
-pub mod backlog_query;
-pub mod bearer_ceiling;
-pub mod blast_radius;
-pub mod brand;
-pub mod catalogue;
-pub mod checklists;
-pub mod client_address;
-pub mod compliance;
-pub mod component_search;
-pub mod credentials;
-pub mod cron;
-pub mod day;
-pub mod dependency_graph;
-pub mod duplicates;
-pub mod encryption_census;
-pub mod end_of_life;
-pub mod erasure;
-pub mod evidence_bundle;
-pub mod exceptions;
-pub mod exports;
-pub mod failure;
-pub mod forges;
-pub mod gate;
-pub mod gate_register;
-pub mod git_hosts;
-pub mod grants;
-pub mod imports;
-pub mod in_toto;
-pub mod ingest;
-pub mod integrations;
-pub mod inventory;
-pub mod issue;
-pub mod issue_view;
-pub mod json_tree;
-pub mod license_inventory;
-pub mod license_policy;
-pub mod licenses;
-pub mod login_throttle;
-pub mod mfa;
-pub mod net;
-pub mod notification_center;
-pub mod notification_channel;
-pub mod notifications;
-pub mod observation;
-pub mod oidc;
-pub mod outbound;
-pub mod outbox;
-pub mod owasp;
-pub mod owasp_tag;
-pub mod paging;
-pub mod password_policy;
-pub mod pinned_ca;
-pub mod plugins;
-pub mod posture;
-pub mod problem;
-pub mod project_export;
-pub mod query_param;
-pub mod queue;
-pub mod rate_window;
-pub mod reactions;
-pub mod report;
-pub mod report_output;
-pub mod report_package;
-pub mod report_plugins;
-pub mod report_runs;
-pub mod repository_url;
-pub mod retention;
-pub mod return_path;
-pub mod role;
-pub mod rule_catalogue;
-pub mod rule_set;
-pub mod rules;
-pub mod sarif_sources;
-pub mod sbom_diff;
-pub mod scan;
-pub mod scan_artifacts;
-pub mod scan_coverage;
-pub mod scan_evidence;
-pub mod scan_evidence_bundle;
-pub mod scan_result;
-pub mod scan_view;
-pub mod schedule;
-pub mod scim;
-pub mod scope;
-pub mod scope_compliance;
-pub mod scorecard;
-pub mod session;
-pub mod settings;
-pub mod siem;
-pub mod signing;
-pub mod sla;
-pub mod solution_tree;
-pub mod solutions;
-pub mod target;
-pub mod target_admin;
-pub mod target_names;
-pub mod target_view;
-pub mod task;
-pub mod team;
-pub mod threat_intel;
-pub mod ticket_provider;
-pub mod tickets;
-pub mod triage;
-pub mod triage_history;
-pub mod triage_rules;
-pub mod vex_ingest;
-pub mod visibility;
+pub use vectispire_domain_assessment::{
+    ai, attack_paths, blast_radius, compliance, exceptions, integrations, owasp, posture, report,
+    report_output, report_plugins, scope, scope_compliance, scorecard, siem, triage,
+    triage_history, triage_rules, vex_ingest,
+};
+pub use vectispire_domain_delivery::{
+    audit_dossier, checklists, evidence_bundle, forges, login_throttle, notification_center,
+    notifications, project_export, report_package, report_runs, scan_coverage,
+    scan_evidence_bundle, tickets,
+};
+pub use vectispire_domain_findings::{
+    advisor, api, api_inventory, backlog, backlog_query, catalogue, component_search,
+    dependency_graph, document_zip, duplicates, end_of_life, exports, gate, gate_register, imports,
+    in_toto, ingest, inventory, issue, issue_view, license_inventory, license_policy, licenses,
+    observation, owasp_tag, rule_catalogue, rule_set, sarif_sources, sbom_diff, scan,
+    scan_artifacts, scan_evidence, scan_result, scan_view, schedule, sla, solution_tree, solutions,
+    target_admin, target_view, threat_intel,
+};
+pub use vectispire_domain_platform::{
+    account, account_admin, account_requests, agent, agent_activity, agent_admin, api_key,
+    api_key_admin, asvs_excerpts, audit, audit_anchor, audit_mirror, bearer_ceiling, brand,
+    client_address, credentials, cron, day, encryption_census, erasure, failure, git_hosts, grants,
+    json_tree, mfa, net, notification_channel, oidc, outbound, outbox, paging, password_policy,
+    pinned_ca, plugins, problem, query_param, queue, rate_window, reactions, repository_url,
+    retention, return_path, role, rules, scim, session, settings, signing, target, target_names,
+    task, team, ticket_provider, visibility,
+};

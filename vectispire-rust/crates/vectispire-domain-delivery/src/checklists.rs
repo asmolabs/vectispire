@@ -27,7 +27,8 @@ pub mod cells;
 pub mod contacts;
 pub mod decisions;
 pub mod document;
-pub mod document_zip;
+/// Moved below the checklists, since the report output and the scan evidence write and read the same zip.
+pub use vectispire_domain_findings::document_zip;
 pub mod items;
 pub mod layout;
 pub mod maven;

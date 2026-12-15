@@ -516,7 +516,7 @@ fn the_queued_row_is_jacksons_and_reads_back_as_the_jvm_reads_it() {
         // (`\u001B`, where serde writes `\u001b`) — the only spelling the two writers disagree on.
         let value: serde_json::Value = serde_json::from_str(&row).unwrap();
         assert_eq!(
-            crate::notifications::jackson_json(&value),
+            vectispire_kernel::jackson_json::to_jackson_string(&value),
             *stored,
             "{name}: as Jackson writes it"
         );
