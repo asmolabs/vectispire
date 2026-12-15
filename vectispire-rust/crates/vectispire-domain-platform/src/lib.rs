@@ -9,6 +9,8 @@
 //! scope at their root so that `crate::account::…` reads alike in every area. Which area may depend on which is
 //! held by `vectispire-domain/tests/area_graph.rs`, the modules' DAG by `tests/module_graph.rs` beside it.
 
+#![warn(unreachable_pub)]
+
 pub mod account;
 pub mod account_admin;
 pub mod account_requests;

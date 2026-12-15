@@ -9,6 +9,13 @@
 //! back from a tracker's answer and pasted into the next URL (a ServiceNow `sys_id`, a Jira transition id) is
 //! held to its grammar too.
 
+mod github;
+mod gitlab;
+mod jira;
+mod servicenow;
+
+pub use github::github_repository_path;
+
 use super::TicketProvider;
 use crate::dependency_graph::Directness;
 use crate::exports::exportable::FixState;
@@ -16,7 +23,7 @@ use crate::issue::{FindingType, Severity};
 use crate::outbound::Policy;
 use crate::pinned_ca::{PinnedCa, Refused, Subject};
 use crate::settings::{Setting, Snapshot};
-use serde_json::{Value, json};
+use serde_json::Value;
 use vectispire_kernel::text::{java_trim, truncate_utf16};
 
 /// `Tickets.MAX_TICKETS_PER_SWEEP`: a first pass over a mature backlog would otherwise open several hundred
@@ -126,37 +133,11 @@ impl TrackerConfig {
     /// Basic when an account is set, ServiceNow's Basic or bearer. Never logged.
     #[must_use]
     pub fn headers(&self, token: &str) -> Vec<(String, String)> {
-        let basic = |user: &str| {
-            use base64::Engine as _;
-            format!(
-                "Basic {}",
-                base64::engine::general_purpose::STANDARD.encode(format!("{user}:{token}"))
-            )
-        };
         let pairs: Vec<(&str, String)> = match self.provider {
-            TicketProvider::Gitlab => vec![("PRIVATE-TOKEN", token.to_owned())],
-            TicketProvider::Github => vec![
-                ("Authorization", format!("Bearer {token}")),
-                ("Accept", "application/vnd.github+json".to_owned()),
-            ],
-            TicketProvider::Jira => {
-                let mut headers = vec![("Accept", "application/json".to_owned())];
-                if !self.user.is_empty() {
-                    headers.push(("Authorization", basic(&self.user)));
-                }
-                headers
-            }
-            TicketProvider::Servicenow => vec![
-                ("Accept", "application/json".to_owned()),
-                (
-                    "Authorization",
-                    if self.user.is_empty() {
-                        format!("Bearer {token}")
-                    } else {
-                        basic(&self.user)
-                    },
-                ),
-            ],
+            TicketProvider::Gitlab => gitlab::headers(token),
+            TicketProvider::Github => github::headers(token),
+            TicketProvider::Jira => jira::headers(self, token),
+            TicketProvider::Servicenow => servicenow::headers(self, token),
             TicketProvider::None => Vec::new(),
         };
         pairs
@@ -165,76 +146,20 @@ impl TrackerConfig {
             .collect()
     }
 
-    /// The configured GitHub repository as a path, or the refusal the caller logs and survives — checked
-    /// here as well as when saved: a value written straight into the database must not steer the token's
-    /// request either.
-    fn github_repository(&self) -> Result<String, TrackerFailure> {
-        github_repository_path(&self.project).ok_or_else(|| {
-            TrackerFailure::Refused(format!(
-                "the GitHub project \"{}\" is not an owner/repository pair",
-                self.project
-            ))
-        })
-    }
-
-    fn gitlab_project(&self) -> String {
-        form_encode(&self.project)
-    }
-
     /// The request that opens a ticket.
     ///
     /// # Errors
     /// [`TrackerFailure::Refused`] for a GitHub project that is not one repository.
     pub fn create(&self, title: &str, body: &str) -> Result<TrackerRequest, TrackerFailure> {
-        let base = &self.base_url;
-        let labels = &self.labels;
-        Ok(match self.provider {
-            TicketProvider::Gitlab => TrackerRequest::post(
-                format!("{base}/api/v4/projects/{}/issues", self.gitlab_project()),
-                json!({"title": title, "description": body, "labels": labels.join(",")}),
-            ),
-            TicketProvider::Github => {
-                let mut payload = json!({"title": title, "body": body});
-                if !labels.is_empty() {
-                    payload["labels"] = json!(labels);
-                }
-                TrackerRequest::post(
-                    format!("{base}/repos/{}/issues", self.github_repository()?),
-                    payload,
-                )
-            }
-            TicketProvider::Jira => {
-                let mut fields = json!({
-                    "project": {"key": self.project},
-                    "summary": title,
-                    "issuetype": {"name": self.issue_type},
-                    // Atlassian Document Format: Jira Cloud's v3 API refuses a plain string here.
-                    "description": atlassian_document(body),
-                });
-                if !labels.is_empty() {
-                    fields["labels"] = json!(labels);
-                }
-                TrackerRequest::post(
-                    format!("{base}/rest/api/3/issue"),
-                    json!({ "fields": fields }),
-                )
-            }
-            TicketProvider::Servicenow => TrackerRequest::post(
-                format!("{base}/api/now/table/incident"),
-                json!({
-                    "short_description": title,
-                    "description": body,
-                    "category": "Security",
-                    "urgency": "1",
-                    "impact": "1",
-                }),
-            ),
-            TicketProvider::None => {
-                return Err(TrackerFailure::Refused(
-                    "no tracker is configured".to_owned(),
-                ));
-            }
-        })
+        match self.provider {
+            TicketProvider::Gitlab => Ok(gitlab::create(self, title, body)),
+            TicketProvider::Github => github::create(self, title, body),
+            TicketProvider::Jira => Ok(jira::create(self, title, body)),
+            TicketProvider::Servicenow => Ok(servicenow::create(self, title, body)),
+            TicketProvider::None => Err(TrackerFailure::Refused(
+                "no tracker is configured".to_owned(),
+            )),
+        }
     }
 
     /// The ticket a creation's answer names: GitLab's `#iid` and `web_url`, GitHub's `#number` and
@@ -249,39 +174,12 @@ impl TrackerConfig {
                 "The tracker answered with something that is not JSON".to_owned(),
             )
         })?;
-        let text =
-            |path: &[&str]| as_text(path.iter().try_fold(&document, |node, key| node.get(key)));
-        let base = &self.base_url;
         Ok(match self.provider {
-            TicketProvider::Gitlab => Ticket {
-                reference: format!("#{}", text(&["iid"])),
-                url: text(&["web_url"]),
-            },
-            TicketProvider::Github => Ticket {
-                reference: format!("#{}", text(&["number"])),
-                url: text(&["html_url"]),
-            },
-            TicketProvider::Jira => {
-                let key = text(&["key"]);
-                Ticket {
-                    url: if key.is_empty() {
-                        String::new()
-                    } else {
-                        format!("{base}/browse/{key}")
-                    },
-                    reference: key,
-                }
-            }
+            TicketProvider::Gitlab => gitlab::created(&document),
+            TicketProvider::Github => github::created(&document),
+            TicketProvider::Jira => jira::created(self, &document),
             TicketProvider::Servicenow | TicketProvider::None => {
-                let number = text(&["result", "number"]);
-                let sys_id = text(&["result", "sys_id"]);
-                Ticket {
-                    url: format!(
-                        "{base}/nav_to.do?uri=incident.do?sys_id={}",
-                        if sys_id.is_empty() { &number } else { &sys_id }
-                    ),
-                    reference: if number.is_empty() { sys_id } else { number },
-                }
+                servicenow::created(self, &document)
             }
         })
     }
@@ -299,44 +197,15 @@ impl TrackerConfig {
                 self.project
             ))
         })?;
-        let base = &self.base_url;
-        Ok(match self.provider {
-            // PUT: GitLab's "edit an issue". A POST on this path is not routed.
-            TicketProvider::Gitlab => Closing::Direct(TrackerRequest {
-                method: TrackerMethod::Put,
-                url: format!(
-                    "{base}/api/v4/projects/{}/issues/{segment}",
-                    self.gitlab_project()
-                ),
-                body: Some(json!({"state_event": "close"}).to_string()),
-            }),
-            // PATCH, the verb GitHub documents for "update an issue".
-            TicketProvider::Github => Closing::Direct(TrackerRequest {
-                method: TrackerMethod::Patch,
-                url: format!(
-                    "{base}/repos/{}/issues/{segment}",
-                    self.github_repository()?
-                ),
-                body: Some(json!({"state": "closed", "state_reason": "completed"}).to_string()),
-            }),
-            // The transition is asked for, not assumed: ids belong to each project's workflow.
-            TicketProvider::Jira => Closing::JiraTransitions(TrackerRequest::get(format!(
-                "{base}/rest/api/3/issue/{segment}/transitions"
-            ))),
-            TicketProvider::Servicenow if is_sys_id(&segment) => {
-                Closing::Direct(self.close_incident(&segment, reason))
-            }
-            // The Table API addresses a record by `sys_id` only: a number is resolved first.
-            TicketProvider::Servicenow => Closing::ServiceNowLookup(TrackerRequest::get(format!(
-                "{base}/api/now/table/incident?sysparm_query={}&sysparm_fields=sys_id&sysparm_limit=1",
-                form_encode(&format!("number={segment}"))
-            ))),
-            TicketProvider::None => {
-                return Err(TrackerFailure::Refused(
-                    "no tracker is configured".to_owned(),
-                ));
-            }
-        })
+        match self.provider {
+            TicketProvider::Gitlab => Ok(gitlab::closing(self, &segment)),
+            TicketProvider::Github => github::closing(self, &segment),
+            TicketProvider::Jira => Ok(jira::closing(self, &segment)),
+            TicketProvider::Servicenow => Ok(servicenow::closing(self, &segment, reason)),
+            TicketProvider::None => Err(TrackerFailure::Refused(
+                "no tracker is configured".to_owned(),
+            )),
+        }
     }
 
     /// Jira's transition to a done status, from the transitions it lists for the issue.
@@ -349,47 +218,13 @@ impl TrackerConfig {
         transitions_url: &str,
         listed: &Value,
     ) -> Result<TrackerRequest, TrackerFailure> {
-        let key = reference_path(self.provider, reference, &self.project).unwrap_or_default();
-        let transition = listed
-            .get("transitions")
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-            .find(|candidate| {
-                candidate
-                    .pointer("/to/statusCategory/key")
-                    .map(|key| as_text(Some(key)))
-                    .is_some_and(|key| key == "done")
-            })
-            .map(|candidate| as_text(candidate.get("id")))
-            .filter(|id| (1..=10).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_digit()))
-            .ok_or_else(|| {
-                TrackerFailure::Refused(format!(
-                    "No transition to a done status is available for {key} in its workflow; it was left open."
-                ))
-            })?;
-        Ok(TrackerRequest {
-            method: TrackerMethod::Post,
-            url: transitions_url.to_owned(),
-            body: Some(json!({"transition": {"id": transition}}).to_string()),
-        })
+        jira::transition(self, reference, transitions_url, listed)
     }
 
     /// The incident's close, once its `sys_id` is known.
     #[must_use]
     pub fn close_incident(&self, sys_id: &str, reason: &str) -> TrackerRequest {
-        TrackerRequest {
-            method: TrackerMethod::Patch,
-            url: format!("{}/api/now/table/incident/{sys_id}", self.base_url),
-            body: Some(
-                json!({
-                    "state": "6",
-                    "close_code": "Solved (Permanently)",
-                    "close_notes": format!("Resolved by Vectispire: {reason}"),
-                })
-                .to_string(),
-            ),
-        }
+        servicenow::close_incident(self, sys_id, reason)
     }
 
     /// The `sys_id` a number lookup answered — checked before it becomes a path segment: an answer pasted
@@ -398,14 +233,7 @@ impl TrackerConfig {
     /// # Errors
     /// [`TrackerFailure::Refused`] when the answer names no usable `sys_id`.
     pub fn sys_id_of(found: &Value, number: &str) -> Result<String, TrackerFailure> {
-        let sys_id = as_text(found.pointer("/result/0/sys_id"));
-        if is_sys_id(&sys_id) {
-            Ok(sys_id)
-        } else {
-            Err(TrackerFailure::Refused(format!(
-                "ServiceNow returned no usable sys_id for incident {number}."
-            )))
-        }
+        servicenow::sys_id_of(found, number)
     }
 
     /// The request that asks GitLab or GitHub about the token; Jira and ServiceNow have no reliable way to
@@ -414,18 +242,11 @@ impl TrackerConfig {
     /// # Errors
     /// [`TrackerFailure::Refused`] for a GitHub project that is not one repository.
     pub fn token_check(&self) -> Result<Option<TrackerRequest>, TrackerFailure> {
-        Ok(match self.provider {
-            TicketProvider::Gitlab => Some(TrackerRequest::get(format!(
-                "{}/api/v4/personal_access_tokens/self",
-                self.base_url
-            ))),
-            TicketProvider::Github => Some(TrackerRequest::get(format!(
-                "{}/repos/{}",
-                self.base_url,
-                self.github_repository()?
-            ))),
-            TicketProvider::Jira | TicketProvider::Servicenow | TicketProvider::None => None,
-        })
+        match self.provider {
+            TicketProvider::Gitlab => Ok(Some(gitlab::token_check(self))),
+            TicketProvider::Github => github::token_check(self).map(Some),
+            TicketProvider::Jira | TicketProvider::Servicenow | TicketProvider::None => Ok(None),
+        }
     }
 }
 
@@ -497,6 +318,14 @@ pub enum TrackerFailure {
     Unreadable(String),
 }
 
+fn basic_auth(user: &str, token: &str) -> String {
+    use base64::Engine as _;
+    format!(
+        "Basic {}",
+        base64::engine::general_purpose::STANDARD.encode(format!("{user}:{token}"))
+    )
+}
+
 /// `JsonNode.asText("")` on a node that may be missing: a string's value, a number's or a boolean's text,
 /// `""` for anything else.
 fn as_text(node: Option<&Value>) -> String {
@@ -506,15 +335,6 @@ fn as_text(node: Option<&Value>) -> String {
         Some(Value::Bool(flag)) => flag.to_string(),
         _ => String::new(),
     }
-}
-
-fn atlassian_document(body: &str) -> Value {
-    let paragraphs: Vec<Value> = body
-        .split('\n')
-        .filter(|line| !line.trim().is_empty())
-        .map(|line| json!({"type": "paragraph", "content": [{"type": "text", "text": line}]}))
-        .collect();
-    json!({"type": "doc", "version": 1, "content": paragraphs})
 }
 
 fn trim_trailing_slashes(url: &str) -> String {
@@ -548,34 +368,8 @@ pub fn form_encode(value: &str) -> String {
     out
 }
 
-fn is_sys_id(value: &str) -> bool {
-    value.len() == 32
-        && value
-            .bytes()
-            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-}
-
-/// `Tickets.githubRepositoryPath`: `owner/repository` by GitHub's own grammar, each name encoded; `.` and
-/// `..` refused, which a server would resolve as a step up the path.
-#[must_use]
-pub fn github_repository_path(project: &str) -> Option<String> {
-    let (owner, repository) = java_trim(project).split_once('/')?;
-    let owner_ok = !owner.is_empty()
-        && owner
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'-');
-    let repository_ok = !repository.is_empty()
-        && repository
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'));
-    if !owner_ok || !repository_ok || repository == "." || repository == ".." {
-        return None;
-    }
-    Some(format!(
-        "{}/{}",
-        form_encode(owner),
-        form_encode(repository)
-    ))
+fn digits(s: &str) -> bool {
+    (1..=10).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_digit())
 }
 
 /// `Tickets.referencePath`: the path segment a reference becomes in a call to the tracker, or `None` when it
@@ -584,32 +378,11 @@ pub fn github_repository_path(project: &str) -> Option<String> {
 #[must_use]
 pub fn reference_path(provider: TicketProvider, reference: &str, project: &str) -> Option<String> {
     let reference = java_trim(reference);
-    let digits = |s: &str| (1..=10).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_digit());
     let segment = match provider {
-        TicketProvider::Gitlab | TicketProvider::Github => {
-            let number = reference.strip_prefix('#').unwrap_or(reference);
-            digits(number).then(|| number.to_owned())
-        }
-        TicketProvider::Jira => {
-            let (key, number) = reference.rsplit_once('-')?;
-            let mut chars = key.chars();
-            let key_ok = chars.next().is_some_and(|c| c.is_ascii_alphabetic())
-                && key.len() <= 32
-                && chars.all(|c| c.is_ascii_alphanumeric() || c == '_');
-            let in_project =
-                project.trim().is_empty() || key.eq_ignore_ascii_case(java_trim(project));
-            (key_ok && digits(number) && in_project).then(|| reference.to_uppercase())
-        }
-        TicketProvider::Servicenow => {
-            let number_ok = {
-                let letters = reference.bytes().take_while(u8::is_ascii_uppercase).count();
-                let rest = &reference[letters..];
-                (2..=8).contains(&letters)
-                    && (4..=12).contains(&rest.len())
-                    && rest.bytes().all(|b| b.is_ascii_digit())
-            };
-            (is_sys_id(reference) || number_ok).then(|| reference.to_owned())
-        }
+        TicketProvider::Gitlab => gitlab::reference_segment(reference),
+        TicketProvider::Github => github::reference_segment(reference),
+        TicketProvider::Jira => jira::reference_segment(reference, project),
+        TicketProvider::Servicenow => servicenow::reference_segment(reference),
         TicketProvider::None => None,
     }?;
     Some(form_encode(&segment))

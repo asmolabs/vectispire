@@ -197,11 +197,16 @@ mod notice_constant {
     use super::Notice;
     use serde::{Deserialize, Deserializer, Serializer};
 
-    pub fn serialize<S: Serializer>(notice: &Notice, serializer: S) -> Result<S::Ok, S::Error> {
+    pub(super) fn serialize<S: Serializer>(
+        notice: &Notice,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
         serializer.serialize_str(notice.constant())
     }
 
-    pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Notice, D::Error> {
+    pub(super) fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Notice, D::Error> {
         let text = String::deserialize(deserializer)?;
         Notice::ALL
             .iter()

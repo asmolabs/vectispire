@@ -2,7 +2,7 @@
 
 use super::*;
 
-pub const COMMIT: &str = "f1d2b562b4140000000000000000000000000000";
+pub(super) const COMMIT: &str = "f1d2b562b4140000000000000000000000000000";
 
 /// One tar header block, ustar, its checksum computed.
 fn header(name: &str, size: usize, kind: u8) -> Vec<u8> {
@@ -41,7 +41,7 @@ fn pax(records: &[(&str, &str)]) -> Vec<u8> {
 
 /// A `.tar.gz` as `git archive --prefix=opengrep-rules-main/` writes it: the commit in a global pax header,
 /// then `files` — `(path, kind, content)`.
-pub fn archive(commit: Option<&str>, files: &[(&str, u8, &str)]) -> Vec<u8> {
+pub(super) fn archive(commit: Option<&str>, files: &[(&str, u8, &str)]) -> Vec<u8> {
     let mut tar = Vec::new();
     if let Some(commit) = commit {
         entry(

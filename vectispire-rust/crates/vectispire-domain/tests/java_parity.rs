@@ -7,6 +7,8 @@
 //! the SBOM rules by `parity/Plugins.java`, `parity/Artifacts.java` and `parity/SbomRules.java`. Every case runs,
 //! and a divergence names its case and its field (`golden/mod.rs`).
 
+#![allow(clippy::panic)]
+
 use vectispire_domain::plugins::PluginManifestExt;
 mod golden;
 

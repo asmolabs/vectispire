@@ -2,7 +2,4 @@
 //! plane and the browser. The calculations behind it stay in `vectispire_domain::checklists::text`.
 
 /// `BoundedText.clip` for a sentence: at most `max` characters of a value quoted back to its writer.
-#[must_use]
-pub fn clip(value: &str, max: usize) -> String {
-    value.chars().take(max).collect()
-}
+pub use vectispire_kernel::text::clip;

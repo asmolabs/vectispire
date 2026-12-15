@@ -59,6 +59,12 @@ pub fn truncate_utf16(value: &str, width: usize) -> &str {
     value
 }
 
+/// At most `max` Unicode scalar values of `value` (for quoting back to a caller or bounding by character count).
+#[must_use]
+pub fn clip(value: &str, max: usize) -> String {
+    value.chars().take(max).collect()
+}
+
 /// `String.equalsIgnoreCase`: the same length in UTF-16 units, and each character equal, or equal
 /// upper-cased, or equal lower-cased after that — Java's simple (one-to-one) case mappings, so `ß`
 /// is not `SS` and the Kelvin sign is `k`. Approximated by the full mappings where they are one
@@ -107,5 +113,12 @@ mod tests {
     fn trim_removes_every_control() {
         assert_eq!(java_trim("\u{0001} a \u{0000}"), "a");
         assert_eq!(java_trim("\u{2003}a"), "\u{2003}a");
+    }
+
+    #[test]
+    fn clip_bounds_by_chars() {
+        assert_eq!(clip("abcdef", 3), "abc");
+        assert_eq!(clip("ab", 5), "ab");
+        assert_eq!(clip("a😀b", 2), "a😀");
     }
 }

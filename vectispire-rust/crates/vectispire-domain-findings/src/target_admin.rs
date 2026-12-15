@@ -47,8 +47,9 @@ impl AssetTier {
         if typed.is_empty() {
             return Ok(Self::BusinessOperational);
         }
-        Self::from_wire(&typed.to_ascii_uppercase())
-            .ok_or_else(|| TargetInputError::UnknownTier(clip(typed)))
+        Self::from_wire(&typed.to_ascii_uppercase()).ok_or_else(|| {
+            TargetInputError::UnknownTier(vectispire_kernel::text::clip(typed, COLUMN_LENGTH))
+        })
     }
 }
 
@@ -145,11 +146,6 @@ pub enum TargetInputError {
     InvalidTag(String),
 }
 
-/// A value quoted back in a refusal, cut so an answer cannot be made as large as its request.
-fn clip(value: &str) -> String {
-    value.chars().take(COLUMN_LENGTH).collect()
-}
-
 /// Trimmed, within its column (counted in characters, as both engines size a `varchar`).
 fn bounded(value: &str, field: Bounded) -> Result<&str, TargetInputError> {
     let trimmed = value.trim();
@@ -233,7 +229,9 @@ pub fn validated_cron(expression: &str) -> Result<Option<String>, TargetInputErr
         return Ok(None);
     }
     if !crate::cron::is_valid(trimmed) {
-        return Err(TargetInputError::UnusableCron(clip(trimmed)));
+        return Err(TargetInputError::UnusableCron(
+            vectispire_kernel::text::clip(trimmed, COLUMN_LENGTH),
+        ));
     }
     Ok(Some(trimmed.to_owned()))
 }
@@ -306,7 +304,7 @@ fn credential_id(
         .then(|| Uuid::try_parse(trimmed).ok())
         .flatten()
         .map(Some)
-        .ok_or_else(|| malformed(clip(trimmed)))
+        .ok_or_else(|| malformed(vectispire_kernel::text::clip(trimmed, COLUMN_LENGTH)))
 }
 
 pub use vectispire_contracts::target_admin::{HttpsTokenChoice, SshKeyChoice};

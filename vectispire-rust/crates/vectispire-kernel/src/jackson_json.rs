@@ -56,6 +56,24 @@ pub fn to_jackson_pretty_vec<T: Serialize + ?Sized>(value: &T) -> serde_json::Re
     Ok(out)
 }
 
+/// [`to_jackson_vec`] as text, returning any serialization error to the caller.
+///
+/// # Errors
+/// What the value's `Serialize` refuses — a map keyed by something `serde_json` cannot write as a name.
+pub fn try_to_jackson_string<T: Serialize + ?Sized>(value: &T) -> serde_json::Result<String> {
+    try_written(to_jackson_vec(value))
+}
+
+/// [`to_jackson_pretty_vec`] as text, returning any serialization error to the caller.
+///
+/// # Errors
+/// What the value's `Serialize` refuses.
+pub fn try_to_jackson_pretty_string<T: Serialize + ?Sized>(
+    value: &T,
+) -> serde_json::Result<String> {
+    try_written(to_jackson_pretty_vec(value))
+}
+
 /// [`to_jackson_vec`] as text, for a document whose `Serialize` cannot fail: derived structs of strings,
 /// integers, booleans, options and sequences, and `serde_json::Value`. The writer is a `Vec` (no I/O
 /// error) and every name is a string; the one failure `serde_json` has left — a map keyed by something
@@ -70,11 +88,14 @@ pub fn to_jackson_pretty_string<T: Serialize + ?Sized>(value: &T) -> String {
     written(to_jackson_pretty_vec(value))
 }
 
+fn try_written(bytes: serde_json::Result<Vec<u8>>) -> serde_json::Result<String> {
+    String::from_utf8(bytes?).map_err(serde::ser::Error::custom)
+}
+
 fn written(bytes: serde_json::Result<Vec<u8>>) -> String {
-    match bytes.map(String::from_utf8) {
-        Ok(Ok(text)) => text,
+    match try_written(bytes) {
+        Ok(text) => text,
         // serde_json writes a `str` as it is, and every escape and number in ASCII.
-        Ok(Err(e)) => unreachable!("serde_json writes UTF-8: {e}"),
         Err(e) => unreachable!("a document of strings, numbers and names cannot be refused: {e}"),
     }
 }
@@ -354,5 +375,26 @@ mod tests {
         );
         assert_eq!(to_jackson_pretty_string(&json!({})), "{ }");
         assert_eq!(to_jackson_pretty_string(&json!([])), "[ ]");
+    }
+
+    #[test]
+    fn try_variants_surface_serialize_errors() {
+        struct Fallible;
+        impl Serialize for Fallible {
+            fn serialize<S: serde::Serializer>(&self, _serializer: S) -> Result<S::Ok, S::Error> {
+                Err(serde::ser::Error::custom("refused"))
+            }
+        }
+
+        assert_eq!(
+            try_to_jackson_string(&json!({"k": "a\u{1f}"})).unwrap(),
+            "{\"k\":\"a\\u001F\"}"
+        );
+        assert_eq!(
+            try_to_jackson_pretty_string(&json!({"k": 1.0e7})).unwrap(),
+            "{\n  \"k\" : 1.0E7\n}"
+        );
+        assert!(try_to_jackson_string(&Fallible).is_err());
+        assert!(try_to_jackson_pretty_string(&Fallible).is_err());
     }
 }
