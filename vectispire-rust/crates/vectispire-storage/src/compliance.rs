@@ -4,8 +4,8 @@
 //! switches. **Each read is narrowed to the caller's visibility in the statement**, or filtered to the
 //! visible targets, which the overview lists, before anything is computed from it.
 
-use crate::narrowing::targets_in;
-use crate::{Database, Result, StorageError, gate, on, settings};
+use crate::narrowing::{containers_in, repositories_in, targets_in};
+use crate::{Database, Engine, Result, StorageError, gate, on, settings};
 use std::collections::{BTreeSet, HashMap};
 use vectispire_domain::audit::compute_entry_hash;
 use vectispire_domain::compliance::PasswordAccounts;
@@ -70,12 +70,49 @@ struct LatestRow {
 }
 
 #[derive(sqlx::FromRow)]
-struct ResolvedIssueRow {
+struct ResolvedGroupRow {
     repo_id: Option<i64>,
     container_id: Option<i64>,
     severity: Option<String>,
-    first_seen_at: Option<time::OffsetDateTime>,
-    resolved_at: Option<time::OffsetDateTime>,
+    days: i64,
+    n: i64,
+}
+
+/// Whole 24-hour days between `first_seen_at` and `resolved_at` (already filtered to `resolved_at >=
+/// first_seen_at`), clamped to at least 1 — matching `vectispire_domain::compliance::mttr::calculate`'s
+/// `((resolved - first).whole_hours() / 24).max(1)` down to the microsecond on both engines.
+fn resolution_days_sql(engine: Engine) -> &'static str {
+    match engine {
+        Engine::MySql => {
+            "greatest(cast(timestampdiff(SECOND, i.first_seen_at, i.resolved_at) div 86400 as signed), 1)"
+        }
+        Engine::Postgres => {
+            "greatest((trunc(extract(epoch from (i.resolved_at - i.first_seen_at)))::bigint) / 86400, 1::bigint)"
+        }
+    }
+}
+
+/// The predicates narrowing `t_repository`-keyed and `t_container`-keyed statements to `visible`:
+/// `None` when that target kind has zero visible targets (so the query is skipped outright).
+fn split_predicates(
+    repo_col: &str,
+    container_col: &str,
+    visible: &Visibility,
+) -> (Option<String>, Option<String>) {
+    match visible {
+        Visibility::Everything => (
+            Some(format!("{repo_col} is not null")),
+            Some(format!("{container_col} is not null")),
+        ),
+        Visibility::Only(targets) => {
+            let repos = repositories_in(repo_col, targets);
+            let containers = containers_in(container_col, targets);
+            (
+                (repos != "1 = 0").then_some(repos),
+                (containers != "1 = 0").then_some(containers),
+            )
+        }
+    }
 }
 
 /// The settled triage statuses, which no count here includes: a triage decision is not lateness, nor
@@ -108,82 +145,132 @@ pub async fn estate(
     let settled = settled();
     let thresholds = sla.overdue_thresholds(now);
 
-    let (open, overdue, resolved, components) = on!(db, |pool, engine| {
-        let open_sql = format!(
-            "select i.repo_id, i.container_id, i.severity, i.type, {kev} as kev, {n} as n
-               from t_issue i
-              where i.state = 'open' and i.triage_status not in ({settled}){issues_narrowed}
-              group by i.repo_id, i.container_id, i.severity, i.type, i.is_kev",
-            kev = engine.flag("i.is_kev"),
-            n = engine.as_bigint("count(i.id)"),
-            settled = marks(settled.len()),
-        );
-        let open_text = engine.sql(&open_sql);
-        let mut query = sqlx::query_as::<_, OpenRow>(&open_text);
-        for status in &settled {
-            query = query.bind(*status);
-        }
-        let open = query.fetch_all(pool).await?;
-
-        // No window at all asks nothing: an empty `or` has two readings, "none late" and "all late".
-        let overdue: Vec<(Option<i64>, Option<i64>, i64)> = if thresholds.is_empty() {
-            Vec::new()
-        } else {
-            let late =
-                vec!["(i.severity = ? and i.first_seen_at < ?)"; thresholds.len()].join(" or ");
-            let sql = format!(
-                "select i.repo_id, i.container_id, {n}
+    let (open, overdue, resolved, components) = if visible.is_empty() {
+        (Vec::new(), Vec::new(), Vec::new(), Vec::new())
+    } else {
+        let (repo_comp_pred, container_comp_pred) =
+            split_predicates("repo_id", "container_id", visible);
+        on!(db, |pool, engine| {
+            let open_sql = format!(
+                "select i.repo_id, i.container_id, i.severity, i.type, {kev} as kev, {n} as n
                    from t_issue i
-                  where i.state = 'open' and i.triage_status not in ({settled}) and ({late}){issues_narrowed}
-                  group by i.repo_id, i.container_id",
+                  where i.state = 'open' and i.triage_status not in ({settled}){issues_narrowed}
+                  group by i.repo_id, i.container_id, i.severity, i.type, i.is_kev",
+                kev = engine.flag("i.is_kev"),
                 n = engine.as_bigint("count(i.id)"),
                 settled = marks(settled.len()),
             );
-            let text = engine.sql(&sql);
-            let mut query = sqlx::query_as(&text);
+            let open_text = engine.sql(&open_sql);
+            let mut query = sqlx::query_as::<_, OpenRow>(&open_text);
             for status in &settled {
                 query = query.bind(*status);
             }
-            for (severity, before) in &thresholds {
-                query = query
-                    .bind(severity.wire_name())
-                    .bind(before.offset_date_time());
-            }
-            query.fetch_all(pool).await?
-        };
+            let open = query.fetch_all(pool).await?;
 
-        let resolved_sql = format!(
-            "select i.repo_id, i.container_id, i.severity, i.first_seen_at, i.resolved_at
-               from t_issue i where i.state = 'resolved'{issues_narrowed}"
-        );
-        let resolved = sqlx::query_as::<_, ResolvedIssueRow>(&engine.sql(&resolved_sql))
-            .fetch_all(pool)
-            .await?;
+            // No window at all asks nothing: an empty `or` has two readings, "none late" and "all late".
+            let overdue: Vec<(Option<i64>, Option<i64>, i64)> = if thresholds.is_empty() {
+                Vec::new()
+            } else {
+                let late =
+                    vec!["(i.severity = ? and i.first_seen_at < ?)"; thresholds.len()].join(" or ");
+                let sql = format!(
+                    "select i.repo_id, i.container_id, {n}
+                       from t_issue i
+                      where i.state = 'open' and i.triage_status not in ({settled}) and ({late}){issues_narrowed}
+                      group by i.repo_id, i.container_id",
+                    n = engine.as_bigint("count(i.id)"),
+                    settled = marks(settled.len()),
+                );
+                let text = engine.sql(&sql);
+                let mut query = sqlx::query_as(&text);
+                for status in &settled {
+                    query = query.bind(*status);
+                }
+                for (severity, before) in &thresholds {
+                    query = query
+                        .bind(severity.wire_name())
+                        .bind(before.offset_date_time());
+                }
+                query.fetch_all(pool).await?
+            };
 
-        // Two reads, not a union: an untyped `null` column has no common type with a bigint on PostgreSQL.
-        let with_components: Vec<i64> = sqlx::query_scalar(
-            "select distinct repo_id from t_component where repo_id is not null",
-        )
-        .fetch_all(pool)
-        .await?;
-        let images_with_components: Vec<i64> = sqlx::query_scalar(
-            "select distinct container_id from t_component where container_id is not null",
-        )
-        .fetch_all(pool)
-        .await?;
-        let components: Vec<ScanTarget> = with_components
-            .into_iter()
-            .map(|id| ScanTarget::Repository(RepositoryId(id)))
-            .chain(
-                images_with_components
-                    .into_iter()
-                    .map(|id| ScanTarget::Container(ContainerId(id))),
-            )
-            .collect();
-        (open, overdue, resolved, components)
-    });
+            let resolved_sql = format!(
+                "select r.repo_id, r.container_id, r.severity, r.days, {n} as n
+                   from (
+                       select i.repo_id, i.container_id, i.severity, {days} as days
+                         from t_issue i
+                        where i.state = 'resolved'
+                          and i.resolved_at is not null
+                          and i.resolved_at >= i.first_seen_at{issues_narrowed}
+                   ) r
+                  group by r.repo_id, r.container_id, r.severity, r.days",
+                days = resolution_days_sql(engine),
+                n = engine.as_bigint("count(*)"),
+            );
+            let resolved = sqlx::query_as::<_, ResolvedGroupRow>(&engine.sql(&resolved_sql))
+                .fetch_all(pool)
+                .await?;
+
+            // Two reads, not a union — an untyped `null` column has no common type with a bigint on
+            // PostgreSQL — each narrowed to the visible targets of its kind.
+            let with_components: Vec<i64> = match &repo_comp_pred {
+                Some(pred) => {
+                    let sql = format!("select distinct repo_id from t_component where {pred}");
+                    sqlx::query_scalar(&engine.sql(&sql))
+                        .fetch_all(pool)
+                        .await?
+                }
+                None => Vec::new(),
+            };
+            let images_with_components: Vec<i64> = match &container_comp_pred {
+                Some(pred) => {
+                    let sql = format!("select distinct container_id from t_component where {pred}");
+                    sqlx::query_scalar(&engine.sql(&sql))
+                        .fetch_all(pool)
+                        .await?
+                }
+                None => Vec::new(),
+            };
+            let components: Vec<ScanTarget> = with_components
+                .into_iter()
+                .map(|id| ScanTarget::Repository(RepositoryId(id)))
+                .chain(
+                    images_with_components
+                        .into_iter()
+                        .map(|id| ScanTarget::Container(ContainerId(id))),
+                )
+                .collect();
+            (open, overdue, resolved, components)
+        })
+    };
 
     let overview = overview(db, visible).await?;
+    let total_resolved: usize = resolved
+        .iter()
+        .map(|r| usize::try_from(r.n).unwrap_or(0))
+        .fold(0, usize::saturating_add);
+    let mut resolved_rows = Vec::with_capacity(total_resolved);
+    for group in resolved {
+        let count = usize::try_from(group.n).unwrap_or(0);
+        if count == 0 {
+            continue;
+        }
+        let resolved_at = Instant::EPOCH
+            .offset_date_time()
+            .checked_add(time::Duration::days(group.days))
+            .map(Instant::from)
+            .unwrap_or(Instant::EPOCH);
+        let row = ResolvedRow {
+            repository: group.repo_id,
+            container: group.container_id,
+            issue: ResolvedIssue {
+                severity: Severity::lenient(group.severity.as_deref()),
+                first_seen_at: Some(Instant::EPOCH),
+                resolved_at: Some(resolved_at),
+            },
+        };
+        resolved_rows.extend(std::iter::repeat_n(row, count));
+    }
 
     Ok(EstateRows {
         overview,
@@ -206,18 +293,7 @@ pub async fn estate(
                 count,
             })
             .collect(),
-        resolved: resolved
-            .into_iter()
-            .map(|r| ResolvedRow {
-                repository: r.repo_id,
-                container: r.container_id,
-                issue: ResolvedIssue {
-                    severity: Severity::lenient(r.severity.as_deref()),
-                    first_seen_at: r.first_seen_at.map(Instant::from),
-                    resolved_at: r.resolved_at.map(Instant::from),
-                },
-            })
-            .collect(),
+        resolved: resolved_rows,
         with_inventory: components.into_iter().collect(),
         freshness_days: freshness_days(db).await?,
         four_eyes_required: settings::get(db, FOUR_EYES.0)
@@ -232,44 +308,100 @@ pub async fn estate(
 /// the targets and their names, the policies, the open issues, each target's newest scan and its newest
 /// finished one.
 pub async fn overview(db: &Database, visible: &Visibility) -> Result<OverviewInput> {
+    if visible.is_empty() {
+        return Ok(OverviewInput {
+            policies: gate::active_policies(db).await?,
+            active_rules: crate::rule_sets::active_set(db).await?,
+            ..OverviewInput::default()
+        });
+    }
     let finished: Vec<&'static str> = ScanStatus::ALL
         .iter()
         .filter(|s| !s.is_in_flight())
         .map(|s| s.wire_name())
         .collect();
-    let (repositories, containers, latest, latest_finished) = on!(db, |pool, engine| {
-        let repositories: Vec<i64> = sqlx::query_scalar("select id from t_repository order by id")
-            .fetch_all(pool)
-            .await?;
-        let containers: Vec<i64> = sqlx::query_scalar("select id from t_container order by id")
-            .fetch_all(pool)
-            .await?;
-        // The newest scan by id, as Java's correlated subquery reads it: two scans sharing a creation
-        // instant are not two newest scans.
-        let latest_sql = "select s.id, s.repo_id, s.container_id, s.status, s.created_at from t_scan s
-              where (s.repo_id is not null and s.id = (select max(l.id) from t_scan l where l.repo_id = s.repo_id))
-                 or (s.container_id is not null and s.id = (select max(l.id) from t_scan l where l.container_id = s.container_id))";
-        let latest = sqlx::query_as::<_, LatestRow>(latest_sql)
-            .fetch_all(pool)
-            .await?;
-        let finished_sql = format!(
-            "select s.id, s.repo_id, s.container_id, s.status, s.created_at from t_scan s
-              where (s.repo_id is not null
-                     and s.id = (select max(l.id) from t_scan l where l.repo_id = s.repo_id and l.status in ({m})))
-                 or (s.container_id is not null
-                     and s.id = (select max(l.id) from t_scan l where l.container_id = s.container_id and l.status in ({m})))",
-            m = marks(finished.len())
-        );
-        let finished_text = engine.sql(&finished_sql);
-        let mut query = sqlx::query_as::<_, LatestRow>(&finished_text);
-        for _ in 0..2 {
-            for status in &finished {
-                query = query.bind(*status);
+    let (repo_target_pred, container_target_pred) = match visible {
+        Visibility::Everything => (Some("1 = 1".to_owned()), Some("1 = 1".to_owned())),
+        Visibility::Only(targets) => {
+            let repos = repositories_in("id", targets);
+            let containers = containers_in("id", targets);
+            (
+                (repos != "1 = 0").then_some(repos),
+                (containers != "1 = 0").then_some(containers),
+            )
+        }
+    };
+    let (repo_scan_pred, container_scan_pred) =
+        split_predicates("l.repo_id", "l.container_id", visible);
+    let (repositories, containers, mut latest, mut latest_finished) = on!(db, |pool, engine| {
+        let repositories: Vec<i64> = match &repo_target_pred {
+            Some(pred) => {
+                let sql = format!("select id from t_repository where {pred} order by id");
+                sqlx::query_scalar(&engine.sql(&sql))
+                    .fetch_all(pool)
+                    .await?
+            }
+            None => Vec::new(),
+        };
+        let containers: Vec<i64> = match &container_target_pred {
+            Some(pred) => {
+                let sql = format!("select id from t_container where {pred} order by id");
+                sqlx::query_scalar(&engine.sql(&sql))
+                    .fetch_all(pool)
+                    .await?
+            }
+            None => Vec::new(),
+        };
+        // Split by target kind instead of a top-level correlated `or`, so `idx_scan_repo (repo_id, id)`
+        // and `idx_scan_container (container_id, id)` answer each in one index scan narrowed to `visible`.
+        let mut latest = Vec::new();
+        for (column, pred) in [
+            ("container_id", &container_scan_pred),
+            ("repo_id", &repo_scan_pred),
+        ] {
+            if let Some(pred) = pred {
+                let sql = format!(
+                    "select s.id, s.repo_id, s.container_id, s.status, s.created_at
+                       from t_scan s
+                      where s.id in (
+                          select max(l.id) from t_scan l where {pred} group by l.{column}
+                      )"
+                );
+                latest.extend(
+                    sqlx::query_as::<_, LatestRow>(&engine.sql(&sql))
+                        .fetch_all(pool)
+                        .await?,
+                );
             }
         }
-        let latest_finished = query.fetch_all(pool).await?;
+        let mut latest_finished = Vec::new();
+        let finished_marks = marks(finished.len());
+        for (column, pred) in [
+            ("container_id", &container_scan_pred),
+            ("repo_id", &repo_scan_pred),
+        ] {
+            if let Some(pred) = pred {
+                let sql = format!(
+                    "select s.id, s.repo_id, s.container_id, s.status, s.created_at
+                       from t_scan s
+                      where s.id in (
+                          select max(l.id) from t_scan l
+                           where {pred} and l.status in ({finished_marks})
+                           group by l.{column}
+                      )"
+                );
+                let text = engine.sql(&sql);
+                let mut query = sqlx::query_as::<_, LatestRow>(&text);
+                for status in &finished {
+                    query = query.bind(*status);
+                }
+                latest_finished.extend(query.fetch_all(pool).await?);
+            }
+        }
         (repositories, containers, latest, latest_finished)
     });
+    latest.sort_by_key(|row| row.id);
+    latest_finished.sort_by_key(|row| row.id);
     let names = gate::target_names(db).await?;
     let targets: Vec<(ScanTarget, String)> = repositories
         .into_iter()
@@ -593,28 +725,64 @@ pub struct ScopeRows {
 
 /// The certified scope as a caller who sees `visible` reads it.
 pub async fn scope(db: &Database, visible: &Visibility) -> Result<ScopeRows> {
-    let (repositories, containers, latest) = on!(db, |pool, engine| {
-        let repositories: Vec<i64> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-            "select id from t_repository where {} = 1 order by id",
-            engine.flag("in_certified_scope")
-        )))
-        .fetch_all(pool)
-        .await?;
-        let containers: Vec<i64> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-            "select id from t_container where {} = 1 order by id",
-            engine.flag("in_certified_scope")
-        )))
-        .fetch_all(pool)
-        .await?;
-        let latest: Vec<(Option<i64>, Option<i64>, time::OffsetDateTime)> = sqlx::query_as(
-            "select s.repo_id, s.container_id, s.created_at from t_scan s
-              where (s.repo_id is not null and s.id = (select max(l.id) from t_scan l where l.repo_id = s.repo_id))
-                 or (s.container_id is not null and s.id = (select max(l.id) from t_scan l where l.container_id = s.container_id))",
-        )
-        .fetch_all(pool)
-        .await?;
-        (repositories, containers, latest)
-    });
+    let (repositories, containers, latest) = if visible.is_empty() {
+        (Vec::new(), Vec::new(), Vec::new())
+    } else {
+        let (repo_target_pred, container_target_pred) = match visible {
+            Visibility::Everything => (String::new(), String::new()),
+            Visibility::Only(targets) => (
+                format!(" and {}", repositories_in("id", targets)),
+                format!(" and {}", containers_in("id", targets)),
+            ),
+        };
+        let (repo_scan_pred, container_scan_pred) =
+            split_predicates("l.repo_id", "l.container_id", visible);
+        on!(db, |pool, engine| {
+            let repositories: Vec<i64> = if repo_scan_pred.is_some() {
+                sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+                    "select id from t_repository where {} = 1{repo_target_pred} order by id",
+                    engine.flag("in_certified_scope")
+                )))
+                .fetch_all(pool)
+                .await?
+            } else {
+                Vec::new()
+            };
+            let containers: Vec<i64> = if container_scan_pred.is_some() {
+                sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+                    "select id from t_container where {} = 1{container_target_pred} order by id",
+                    engine.flag("in_certified_scope")
+                )))
+                .fetch_all(pool)
+                .await?
+            } else {
+                Vec::new()
+            };
+            let mut latest: Vec<(Option<i64>, Option<i64>, time::OffsetDateTime)> = Vec::new();
+            for (column, pred) in [
+                ("container_id", &container_scan_pred),
+                ("repo_id", &repo_scan_pred),
+            ] {
+                if let Some(pred) = pred {
+                    let sql = format!(
+                        "select s.repo_id, s.container_id, s.created_at
+                           from t_scan s
+                          where s.id in (
+                              select max(l.id) from t_scan l where {pred} group by l.{column}
+                          )"
+                    );
+                    latest.extend(
+                        sqlx::query_as::<_, (Option<i64>, Option<i64>, time::OffsetDateTime)>(
+                            &engine.sql(&sql),
+                        )
+                        .fetch_all(pool)
+                        .await?,
+                    );
+                }
+            }
+            (repositories, containers, latest)
+        })
+    };
     let in_scope = repositories
         .into_iter()
         .map(|id| ScanTarget::Repository(RepositoryId(id)))

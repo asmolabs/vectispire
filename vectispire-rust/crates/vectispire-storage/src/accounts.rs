@@ -107,10 +107,11 @@ pub async fn list(db: &Database, now: Instant) -> Result<Vec<(AdministeredAccoun
     });
     let sessions: Vec<(i64, i64)> = on!(db, |pool, engine| {
         let text = format!(
-            "select user_id, {} from t_session where expires_at > ? group by user_id",
+            "select user_id, {} from t_session where token_hash not like ? and expires_at > ? group by user_id",
             engine.as_bigint("count(*)")
         );
         sqlx::query_as(&engine.sql(&text))
+            .bind(crate::sessions::HANDOFF)
             .bind(now.offset_date_time())
             .fetch_all(pool)
             .await?
@@ -134,15 +135,17 @@ pub async fn find(db: &Database, id: i64) -> Result<Option<AdministeredAccount>>
     row.map(AdministeredAccount::try_from).transpose()
 }
 
-/// The account's live sessions.
+/// The account's live sessions — never an unconsumed single sign-on hand-off, which shares `t_session`
+/// until it is traded for a session.
 pub async fn active_sessions(db: &Database, id: i64, now: Instant) -> Result<i64> {
     on!(db, |pool, engine| {
         let text = format!(
-            "select {} from t_session where user_id = ? and expires_at > ?",
+            "select {} from t_session where user_id = ? and token_hash not like ? and expires_at > ?",
             engine.as_bigint("count(*)")
         );
         Ok(sqlx::query_scalar(&engine.sql(&text))
             .bind(id)
+            .bind(crate::sessions::HANDOFF)
             .bind(now.offset_date_time())
             .fetch_one(pool)
             .await?)

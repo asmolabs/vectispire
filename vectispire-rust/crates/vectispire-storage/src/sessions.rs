@@ -86,7 +86,7 @@ pub async fn insert(db: &Database, session: &Session, origin: Origin<'_>) -> Res
 
 /// The prefix of a single sign-on hand-off's key (`vectispire_crypto::handoff_hash_of`): hand-offs share this
 /// table with sessions, under keys no session hash can take.
-const HANDOFF: &str = "handoff:%";
+pub(crate) const HANDOFF: &str = "handoff:%";
 
 /// The session stored under `token_hash` — **never a hand-off**, whatever hash is asked for: a hand-off is
 /// traded once through the exchange, and is no bearer token.
