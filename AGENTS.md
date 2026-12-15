@@ -16,6 +16,7 @@ rather than reproduced.
 | Frontend | Angular 22, TypeScript 6.0, Optimus UI 2, `vectispire-angular/` — see [`vectispire-angular/README.md`](vectispire-angular/README.md) |
 | Database | MySQL 8.4 LTS and 9.x, the campaign running both — PostgreSQL's code is kept but untested and outside 1.0 (decision 0043 §3) — Flyway migrations (`db/migration/common` + `db/migration/{vendor}`). The unit and HTTP suites run on MySQL in a container — kept across runs as `vectispire-test-mysql` where `testcontainers.reuse.enable=true` ([`vectispire-java/README.md`](vectispire-java/README.md#one-mysql-kept-across-runs-on-your-machine)) — or on the server `VECTISPIRE_TEST_DB_URL` names ([0034](docs/architecture/en/decisions/0034-mysql-replaces-the-sqlite-fixture.md)) |
 | Node | pinned by `.nvmrc` to LTS 24; Angular refuses Node 25 |
+| Rust (2.0.0) | edition 2024, the toolchain `vectispire-rust/rust-toolchain.toml` pins, axum, sqlx 0.9, Dioxus 0.7 (wasm), `vectispire-rust/` on the `rust-2` branch — see [`vectispire-rust/ARCHITECTURE.md`](vectispire-rust/ARCHITECTURE.md) |
 
 ```bash
 cd vectispire-java && ./gradlew build                # compile, unit, architecture and HTTP suites (MySQL: needs Docker)
@@ -104,11 +105,48 @@ not mean portability was checked** — a service that hands an existing query ne
 touches none of the engine paths, and a renamed response field touches no front-end file. Those are the nightly's, and a
 release should not go out on a nightly that has not been green.
 
-**The Rust port is off `develop` for now** (2026-10-29): the work, its CI jobs, its agent and skills live on
-the `rust/main` branch, at the `develop` commit they left from (ba38a4137). `develop` carries the Java control plane
-and its interface only, and a Java change no longer has a Rust side to move with it. Bringing the port back is a
-merge of `rust/main` brought up to date — its reference sets regenerated against the Java of that day — and the
-required checks `rust-changes`, `rust`, `rust-replay` and `rust-image` restored in the `develop` ruleset.
+**Vectispire 2.0.0 is the Rust implementation, on the `rust-2` branch** — not on `develop`, which carries
+the Java 1.0 control plane and its Angular interface and is **final**: its schema (V106) is the last Java one,
+and the Rust tree converts a Java 1.0 database of that version whole (`vectispire migrate`). A Java change
+no longer has a Rust side to move with it, and the Rust side no longer follows Java. Read
+[`vectispire-rust/ARCHITECTURE.md`](vectispire-rust/ARCHITECTURE.md) before working there: the crate
+graph, the contracts, the differences with Java and why.
+
+- **Contracts of its own from 2.0.0** (decided 08/12/2026). The Rust agent replaces the Java one at the
+  switch, so the agent protocol is Rust's, versioned from 2.0.0; the CI/CD API may evolve, each change
+  recorded as a difference with Java, with `contracts/openapi.json` compared with the last `v2.*` tag
+  (`scripts/api-compat.sh`); the data a migration carries is **converted, never lost** — every triage stays
+  on its issue, every account keeps its access.
+- **Its own schema**, hand-written SQL under `crates/vectispire-storage/schema/` — `common/` with type
+  placeholders, `{mysql,postgresql}/` where the structure diverges — on **four engines**: MySQL 9.x and
+  8.4, PostgreSQL 17 and 19, the campaign running all four (`scripts/test-databases.sh <engine>`, one after
+  the other, each with its own `VECTISPIRE_TEST_RUN`).
+- **Fourteen crates**: `kernel` (the vocabulary under everything), `contracts` (the wire types the Dioxus
+  interface builds — the domain is not in its wasm graph), the domain in four area crates
+  (`domain-platform` → `domain-findings` → `domain-assessment` → `domain-delivery`, each depending only on
+  those below, re-exported by `vectispire-domain`), `storage` (sqlx), `server` (axum), `scanning`,
+  `agent`, `crypto`, `verify` (the offline verifier) and `ui` (Dioxus 0.7, wasm). As with Java, the agent
+  holds no database driver: `vectispire-agent` does not depend on the storage, and the build graph is the
+  proof.
+- **Its own pipeline**: [`rust.yml`](.github/workflows/rust.yml) on every push to `rust-2` (fmt, clippy
+  host and wasm, tests, the four-engine campaign, Vault, ClamAV, Docker, k3s, the browser suite and the
+  wasm budget, coverage floors, `cargo deny` and the advisories, gitleaks, the images started, a restore,
+  the previous release's agent against this control plane, the upgrade drill from the previous schema,
+  API compatibility), [`zap-rust.yml`](.github/workflows/zap-rust.yml) nightly — OWASP
+  ZAP passive and active, signed in, and the cross-account check — [`precision.yml`](.github/workflows/precision.yml),
+  and [`release-rust.yml`](.github/workflows/release-rust.yml), which signs a `v2.*` release and never
+  moves `latest`. Documented in [`docs/en/CI_RUST.md`](docs/en/CI_RUST.md) and its French twin.
+- **OWASP ASVS level 2**, every control with its mechanism and its test, in the register the
+  [`owasp-asvs`](.claude/skills/owasp-asvs/SKILL.md) skill keeps and `scripts/check-asvs-published.py`
+  holds equal to the published one.
+- **Its progress** is in [`vectispire-rust/DASHBOARD.md`](vectispire-rust/DASHBOARD.md)
+  (`scripts/dashboard.py --record`).
+
+The Java rules above — layering by ArchUnit and Modulith, Flyway, `ddl-auto: validate` — are the Java
+tree's. The Rust tree holds the same guarantees in the crate graph and the type system; its rules are in
+the [`rust-rewriter`](.claude/agents/rust-rewriter.md) agent. The traps of "Before you change anything"
+hold for both: a role marker is not authorization (404, never 403), a fingerprint is a data contract, a
+failed analyzer is absent and never empty, and the schema has one authority.
 
 
 ## Agents and skills
@@ -120,11 +158,11 @@ carry move with it:
 |---|---|
 | [`jvm-porter`](.claude/agents/jvm-porter.md) | any change to the control plane or the agent in `vectispire-java/` |
 | [`angular-frontend`](.claude/agents/angular-frontend.md) | any change to `vectispire-angular/` — screens, API clients, tests, Playwright |
-| [`rust-rewriter`](.claude/agents/rust-rewriter.md) | any change to the Rust implementation in `vectispire-rust/` — idiomatic Rust, nine crates, MySQL and PostgreSQL, the Dioxus 0.7 interface, identical to Java only on external contracts (agent, CI/CD, stored data), OWASP ASVS level 2 |
+| [`rust-rewriter`](.claude/agents/rust-rewriter.md) | any change to the Rust implementation in `vectispire-rust/` (Vectispire 2.0.0, branch `rust-2`) — idiomatic Rust, fourteen crates, MySQL and PostgreSQL, the Dioxus 0.7 interface, contracts of its own from 2.0.0 and Java's data converted, never lost, OWASP ASVS level 2 |
 | [`security-reviewer`](.claude/agents/security-reviewer.md) | a read-only review of one security area or of a diff |
 | [`quality-gate`](.claude/skills/quality-gate/SKILL.md) | the checks a change passes before it is committed and pushed, and the develop → CI → main flow |
 | [`security-audit`](.claude/skills/security-audit/SKILL.md) | a four-area review in parallel, verified and deduplicated into one ranked report |
-| [`rust-implement-module`](.claude/skills/rust-implement-module/SKILL.md) | implementing one module or screen in `vectispire-rust/`, end to end — external contracts kept identical, screen routes redesigned, idiomatic Rust |
+| [`rust-implement-module`](.claude/skills/rust-implement-module/SKILL.md) | implementing one module or screen in `vectispire-rust/`, end to end — the 2.0.0 contracts kept or deliberately changed, screen routes redesigned, idiomatic Rust |
 | [`owasp-asvs`](.claude/skills/owasp-asvs/SKILL.md) | the OWASP ASVS / Top 10 checklist a change to `vectispire-rust/` passes, each control with its mechanism and test |
 
 Each carries the defects already made here, so that the next change does not make them again. When a
