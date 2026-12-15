@@ -109,6 +109,9 @@ pub fn resolve_host(env: &dyn Fn(&str) -> Option<String>) -> String {
         .unwrap_or_else(|| "unix:///var/run/docker.sock".to_owned())
 }
 
+const CONNECT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
+const HEADER_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
+
 impl DockerApi {
     /// The daemon at `host` (`unix://…`, `tcp://…`), over TLS when `DOCKER_TLS_VERIFY` asks for it.
     ///
@@ -152,7 +155,8 @@ impl DockerApi {
         })
     }
 
-    /// Sends one request on a connection of its own and returns the answer, body unread.
+    /// Sends one request on a connection of its own and returns the answer, body unread, using the
+    /// default connect and response-header timeouts.
     ///
     /// # Errors
     /// The daemon could not be reached.
@@ -162,6 +166,23 @@ impl DockerApi {
         path_and_query: &str,
         body: Option<serde_json::Value>,
         headers: &[(&str, String)],
+    ) -> Result<Response<Incoming>, DockerError> {
+        self.send_within(method, path_and_query, body, headers, HEADER_TIMEOUT)
+            .await
+    }
+
+    /// Sends one request with an explicit response-header timeout (used by `/containers/{id}/wait`,
+    /// which holds the headers until the container exits).
+    ///
+    /// # Errors
+    /// The daemon could not be reached or did not answer within `header_timeout`.
+    pub async fn send_within(
+        &self,
+        method: Method,
+        path_and_query: &str,
+        body: Option<serde_json::Value>,
+        headers: &[(&str, String)],
+        header_timeout: std::time::Duration,
     ) -> Result<Response<Incoming>, DockerError> {
         let mut request = Request::builder()
             .method(method)
@@ -185,30 +206,41 @@ impl DockerApi {
         let unreachable = |e: std::io::Error| {
             DockerError::Unreachable(format!("The Docker daemon could not be reached: {e}"))
         };
+        let connect_timed_out =
+            || DockerError::Unreachable("Connecting to the Docker daemon timed out.".to_owned());
         match self.endpoint.as_ref() {
             #[cfg(unix)]
             Endpoint::Unix(path) => {
-                let stream = tokio::net::UnixStream::connect(path)
-                    .await
-                    .map_err(unreachable)?;
-                exchange(stream, request).await
+                let stream =
+                    tokio::time::timeout(CONNECT_TIMEOUT, tokio::net::UnixStream::connect(path))
+                        .await
+                        .map_err(|_| connect_timed_out())?
+                        .map_err(unreachable)?;
+                exchange(stream, request, header_timeout).await
             }
             #[cfg(not(unix))]
             Endpoint::Unix(_) => Err(DockerError::Configuration(
                 "A unix socket is not reachable on this platform.".to_owned(),
             )),
             Endpoint::Tcp { authority, tls } => {
-                let stream = tokio::net::TcpStream::connect(authority.as_str())
-                    .await
-                    .map_err(unreachable)?;
+                let stream = tokio::time::timeout(
+                    CONNECT_TIMEOUT,
+                    tokio::net::TcpStream::connect(authority.as_str()),
+                )
+                .await
+                .map_err(|_| connect_timed_out())?
+                .map_err(unreachable)?;
                 match tls {
-                    None => exchange(stream, request).await,
+                    None => exchange(stream, request, header_timeout).await,
                     Some((connector, name)) => {
-                        let stream = connector
-                            .connect(name.clone(), stream)
-                            .await
-                            .map_err(unreachable)?;
-                        exchange(stream, request).await
+                        let stream = tokio::time::timeout(
+                            CONNECT_TIMEOUT,
+                            connector.connect(name.clone(), stream),
+                        )
+                        .await
+                        .map_err(|_| connect_timed_out())?
+                        .map_err(unreachable)?;
+                        exchange(stream, request, header_timeout).await
                     }
                 }
             }
@@ -226,7 +258,25 @@ impl DockerApi {
         body: Option<serde_json::Value>,
         accepted: &[u16],
     ) -> Result<Response<Incoming>, DockerError> {
-        let response = self.send(method, path_and_query, body, &[]).await?;
+        self.call_within(method, path_and_query, body, accepted, HEADER_TIMEOUT)
+            .await
+    }
+
+    /// [`Self::send_within`], then a refusal for any status outside `accepted`.
+    ///
+    /// # Errors
+    /// Unreachable, timed out, or a status not accepted.
+    pub async fn call_within(
+        &self,
+        method: Method,
+        path_and_query: &str,
+        body: Option<serde_json::Value>,
+        accepted: &[u16],
+        header_timeout: std::time::Duration,
+    ) -> Result<Response<Incoming>, DockerError> {
+        let response = self
+            .send_within(method, path_and_query, body, &[], header_timeout)
+            .await?;
         expect(response, accepted).await
     }
 }
@@ -303,22 +353,29 @@ pub async fn json(response: Response<Incoming>) -> Result<serde_json::Value, Doc
 async fn exchange<S>(
     stream: S,
     request: Request<Full<Bytes>>,
+    header_timeout: std::time::Duration,
 ) -> Result<Response<Incoming>, DockerError>
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
-    let (mut sender, connection) = hyper::client::conn::http1::handshake(TokioIo::new(stream))
-        .await
-        .map_err(|e| {
-            DockerError::Unreachable(format!("The Docker daemon could not be reached: {e}"))
-        })?;
+    let (mut sender, connection) = tokio::time::timeout(
+        CONNECT_TIMEOUT,
+        hyper::client::conn::http1::handshake(TokioIo::new(stream)),
+    )
+    .await
+    .map_err(|_| DockerError::Unreachable("The Docker daemon handshake timed out.".to_owned()))?
+    .map_err(|e| {
+        DockerError::Unreachable(format!("The Docker daemon could not be reached: {e}"))
+    })?;
     // Driven until the response body is read to its end, then dropped with the connection.
     tokio::spawn(async move {
         let _ = connection.await;
     });
-    sender
-        .send_request(request)
+    tokio::time::timeout(header_timeout, sender.send_request(request))
         .await
+        .map_err(|_| {
+            DockerError::Unreachable("The Docker daemon did not answer in time.".to_owned())
+        })?
         .map_err(|e| DockerError::Unreachable(format!("The Docker daemon did not answer: {e}")))
 }
 

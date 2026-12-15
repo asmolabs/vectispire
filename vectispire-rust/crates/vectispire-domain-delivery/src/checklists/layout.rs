@@ -463,11 +463,7 @@ impl AnswerWordsExt for AnswerWords {
                 "Not applicable is mapped to \"{na}\", a word already mapped to yes or no."
             )));
         }
-        Ok(Self {
-            yes,
-            no,
-            not_applicable,
-        })
+        Ok(Self::from_parts(yes, no, not_applicable))
     }
     fn answer_of(&self, word: &str) -> Option<ChecklistAnswer> {
         if same_word(word, &self.yes) {
@@ -575,14 +571,14 @@ impl LayoutExt for Layout {
                 )));
             }
         }
-        Ok(Self {
-            sheet: sheet.to_owned(),
-            columns: named,
-            first_item_row: first,
-            last_item_row: last,
-            header: fields,
+        Ok(Self::from_parts(
+            sheet.to_owned(),
+            named,
+            first,
+            last,
+            fields,
             answers,
-        })
+        ))
     }
     fn column(&self, column: Column) -> Option<u32> {
         self.columns

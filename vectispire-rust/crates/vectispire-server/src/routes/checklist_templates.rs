@@ -500,7 +500,12 @@ pub async fn import(
     )
     .await?;
     // Read before any transaction opens: parsing is the costly part and needs no row.
-    let workbook = Workbook::read(&body, rules::WORKBOOK_LIMIT as u64)?;
+    let body_for_read = body.clone();
+    let workbook = tokio::task::spawn_blocking(move || {
+        Workbook::read(&body_for_read, rules::WORKBOOK_LIMIT as u64)
+    })
+    .await
+    .map_err(|e| ApiError::internal(&e))??;
     let me = editor(&caller);
     let authors = stored::write_authors(&[DraftAuthor {
         account_id: me.account_id,

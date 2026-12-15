@@ -514,9 +514,11 @@ pub fn spawn_token_watch(
         loop {
             tick.tick().await;
             pulse.beat(tick.period());
-            let outcome = transit
-                .tend_token(&|path| std::fs::read_to_string(path).ok())
-                .await;
+            let file_contents = match transit.settings.token_file.as_deref() {
+                Some(path) => tokio::fs::read_to_string(path).await.ok(),
+                None => None,
+            };
+            let outcome = transit.tend_token(&|_| file_contents.clone()).await;
             log.say(&outcome, tokio::time::Instant::now());
         }
     })

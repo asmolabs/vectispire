@@ -82,6 +82,7 @@ pub struct ReportPluginManifestView {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(from = "ManifestFields")]
+#[non_exhaustive]
 pub struct ReportPluginManifest {
     pub id: Option<String>,
     pub name: Option<String>,

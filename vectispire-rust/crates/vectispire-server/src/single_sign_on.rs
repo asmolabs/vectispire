@@ -706,7 +706,46 @@ impl Provider {
                 };
             }
         };
-        match sign_in(state, settings, &identity, client).await {
+        // `GET /login/oauth2/code/oidc` is skipped by `pipeline::detach` because `GET.is_safe()`, yet
+        // `sign_in` commits account creation/linking, team grants, and `t_sso_handoff` before writing
+        // the `LoginSuccess` / `LoginFailure` audit entry. Detach it onto `state.work.tasks` with a
+        // `Cut` deadline so a client disconnect or 60s timeout after DB commit never drops the audit.
+        let detached_state = state.clone();
+        let detached_settings = settings.clone();
+        let detached_identity = identity.clone();
+        let detached_client = client.clone();
+        let bound = state
+            .access
+            .pipeline
+            .detached_bound(&axum::http::Method::GET, Some(CALLBACK_PATH));
+        let witness: Arc<dyn crate::pipeline::Witness> = Arc::new(state.clone());
+        let outcome = match crate::pipeline::detach_future(
+            &state.work.tasks,
+            witness,
+            axum::http::Method::GET,
+            Some(CALLBACK_PATH),
+            bound,
+            async move {
+                sign_in(
+                    &detached_state,
+                    &detached_settings,
+                    &detached_identity,
+                    &detached_client,
+                )
+                .await
+            },
+        )
+        .await
+        {
+            Ok(result) => result,
+            Err(_) => {
+                return Ending::Failed {
+                    failure: Failure::Storage("sign-on exceeded its detached bound".to_owned()),
+                    return_path,
+                };
+            }
+        };
+        match outcome {
             Ok(Ok(handoff)) => Ending::SignedIn {
                 handoff,
                 return_path,

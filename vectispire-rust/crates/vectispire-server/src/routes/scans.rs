@@ -293,7 +293,9 @@ pub async fn evidence(
             .collect::<Vec<_>>()
             .join(", ")
     };
-    let content = bundle::zip(&manifest, &signature, parts);
+    let content = tokio::task::spawn_blocking(move || bundle::zip(&manifest, &signature, parts))
+        .await
+        .map_err(|e| ApiError::internal(&e))?;
     // The digest first: the SIEM event carries the description bounded, and a long target name must not push out
     // the one value a SOC matches the file it later finds against.
     state
@@ -385,15 +387,19 @@ pub async fn tool_evidence(
             ..
         } => {
             let record = *record;
+            let absent_reason = record.raw_absent_reason.clone();
+            let recorded_sha256 = record.raw_sha256.clone();
             let bytes =
-                bundle::inflate_record(&record)
+                tokio::task::spawn_blocking(move || bundle::inflate_record(&record))
+                    .await
+                    .map_err(|e| ApiError::internal(&e))?
                     .map_err(|tampered| ApiError::internal(&tampered))?
                     .ok_or_else(|| {
-                        ApiError::not_found(record.raw_absent_reason.unwrap_or_else(|| {
+                        ApiError::not_found(absent_reason.unwrap_or_else(|| {
                             "No raw output is kept for this scanner.".to_owned()
                         }))
                     })?;
-            let sha256 = record.raw_sha256.unwrap_or_else(|| sha256_hex(&bytes));
+            let sha256 = recorded_sha256.unwrap_or_else(|| sha256_hex(&bytes));
             (bytes, sha256)
         }
     };

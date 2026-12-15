@@ -134,6 +134,12 @@ pub trait Executor: Send + Sync + 'static {
         let _ = agent;
         std::future::ready(())
     }
+
+    /// Waits for any background container or pod removals in flight when the process stops, at most `within`.
+    fn settle(&self, within: std::time::Duration) -> impl Future<Output = bool> + Send {
+        let _ = within;
+        std::future::ready(true)
+    }
 }
 
 /// Where an executor's supplies come from: the control plane over the protocol on an agent (its

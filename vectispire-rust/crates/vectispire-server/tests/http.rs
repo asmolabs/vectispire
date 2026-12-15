@@ -4975,3 +4975,115 @@ async fn the_interface_is_served_precompressed_by_what_the_client_accepts() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn every_target_route_resolves_visibility() {
+    /// Route files using `Caller<AnyAccount | Writer | CoverageReader>` whose endpoints are
+    /// organization-wide or caller-scoped rather than target/project/scan/issue-scoped.
+    const ORG_WIDE_ROUTE_FILES: &[(&str, &str)] = &[
+        ("build.rs", "build identity is installation-wide"),
+        ("crypto.rs", "public signing key is installation-wide"),
+        (
+            "integrations.rs",
+            "integration availability is installation-wide",
+        ),
+        (
+            "notification_center.rs",
+            "scoped to the signed-in caller's own account",
+        ),
+        (
+            "plugins.rs",
+            "scanner plugin catalogue is installation-wide",
+        ),
+        (
+            "settings.rs",
+            "public/installation settings are installation-wide",
+        ),
+        (
+            "project_checklists.rs",
+            "delegates to checklists::service / checklists::suggestions which resolve caller.allowance",
+        ),
+        (
+            "issue_reports.rs",
+            "delegates to reports/issues visibility resolution in service layer",
+        ),
+    ];
+
+    let routes_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/routes");
+    let mut checked = 0usize;
+    let mut missing = Vec::new();
+
+    for entry in std::fs::read_dir(&routes_dir).expect("read src/routes") {
+        let path = entry.expect("dir entry").path();
+        if path.extension().and_then(|e| e.to_str()) != Some("rs") {
+            continue;
+        }
+        let name = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .expect("utf-8 file name");
+        let source = std::fs::read_to_string(&path).expect("read route file");
+        let uses_scoped_caller = source.contains("Caller<AnyAccount")
+            || source.contains("Caller<Writer")
+            || source.contains("Caller<CoverageReader");
+        if !uses_scoped_caller {
+            continue;
+        }
+        checked += 1;
+        let resolves_allowance = source.contains(".allowance(");
+        let allow_listed = ORG_WIDE_ROUTE_FILES.iter().any(|(f, _)| *f == name);
+        if !resolves_allowance && !allow_listed {
+            missing.push(name.to_owned());
+        }
+    }
+
+    assert!(
+        checked >= 25,
+        "expected at least 25 scoped route files, saw {checked}"
+    );
+    assert!(
+        missing.is_empty(),
+        "route files using AnyAccount/Writer/CoverageReader must resolve .allowance(&state) or be explicitly allow-listed in ORG_WIDE_ROUTE_FILES: {missing:?}"
+    );
+    // Also verify the router itself is non-empty and matches `route_paths()`.
+    let paths = vectispire_server::routes::route_paths();
+    assert!(
+        paths.len() > 100,
+        "unexpectedly few routes: {}",
+        paths.len()
+    );
+}
+
+#[tokio::test]
+async fn invalid_zsk_on_agent_route_counts_toward_bearer_ceiling() {
+    let app = App::new("agent_bearer_ceiling").await;
+    // Send invalid `zsk_...` credentials to an agent route; `AgentCaller` must mark
+    // `bearer_ceiling::resolved(parts, false)` so `bearer_ceiling` counts the failure without
+    // running a second Argon2id derivation, eventually answering 429 Too Many Requests.
+    let mut saw_rate_limit = false;
+    for attempt in 0..=60 {
+        let req = Request::builder()
+            .method(Method::GET)
+            .uri("/api/v1/agent/jobs")
+            .header(
+                header::AUTHORIZATION,
+                format!("Bearer zsk_invalid_{attempt:08}"),
+            )
+            .extension(MockConnectInfo(SocketAddr::from((
+                [198, 51, 100, 77],
+                12345,
+            ))))
+            .body(Body::empty())
+            .expect("request");
+        let res = app.router.clone().oneshot(req).await.expect("response");
+        if res.status() == StatusCode::TOO_MANY_REQUESTS {
+            saw_rate_limit = true;
+            break;
+        }
+        assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
+    }
+    assert!(
+        saw_rate_limit,
+        "invalid zsk_ keys on /api/v1/agent/* must trip bearer_ceiling"
+    );
+}

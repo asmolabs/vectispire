@@ -207,10 +207,15 @@ pub async fn export(
         .signing
         .sign(Store::from(&state), &built.json)
         .await?;
-    let content = document_zip::write(&[
-        Entry::of("export.json", built.json.clone()),
-        Entry::of("export.json.sig", signature.into_bytes()),
-    ]);
+    let json_for_zip = built.json.clone();
+    let content = tokio::task::spawn_blocking(move || {
+        document_zip::write(&[
+            Entry::of("export.json", json_for_zip),
+            Entry::of("export.json.sig", signature.into_bytes()),
+        ])
+    })
+    .await
+    .map_err(|e| ApiError::internal(&e))?;
     let sha256 = sha256_hex(&built.json);
     // The digest first: the SIEM event carries the description bounded, and a long project name must not
     // push out the one value a SOC matches the file it later finds against.

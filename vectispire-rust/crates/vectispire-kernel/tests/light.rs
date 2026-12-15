@@ -14,10 +14,11 @@ use std::process::Command;
 
 /// What the domain needs and the kernel must not bring: its readers (XML, zip, a certificate), its patterns, a
 /// workspace crate above it, a runtime, the network.
-const BANNED: [&str; 12] = [
+const BANNED: [&str; 14] = [
     "vectispire-domain",
     "vectispire-crypto",
     "vectispire-storage",
+    "vectispire-contracts",
     "x509-cert",
     "quick-xml",
     "miniz_oxide",
@@ -26,6 +27,7 @@ const BANNED: [&str; 12] = [
     "unicode-normalization",
     "tokio",
     "reqwest",
+    "hyper",
     "sqlx",
 ];
 
@@ -118,18 +120,19 @@ fn the_kernel_depends_on_nothing_heavy() {
             names.first() == Some(&package) && names.contains(&"serde"),
             "{package}'s tree was read: {tree}"
         );
-        let banned: &[&str] = if package == "vectispire-kernel" {
-            &BANNED
-        } else {
-            // Crypto has its own needs (Unicode normalisation for a password, say); what it must not reach is
-            // the domain, and what only the domain brings.
-            &BANNED[..7]
-        };
         let found: Vec<&str> = names
             .iter()
             .skip(1)
             .copied()
-            .filter(|name| banned.contains(name))
+            .filter(|name| {
+                if package == "vectispire-kernel" {
+                    BANNED.contains(name)
+                } else {
+                    // Crypto has its own needs (Unicode normalisation for a password); what it must not
+                    // reach is the domain, the contracts, or any runtime/network/database/regex crate.
+                    *name != "unicode-normalization" && BANNED.contains(name)
+                }
+            })
             .collect();
         assert!(
             found.is_empty(),

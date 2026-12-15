@@ -134,4 +134,18 @@ impl Executor for Chosen {
             Self::Kubernetes(executor) => executor.run(assignment, supplies).await,
         }
     }
+
+    async fn settle(&self, within: std::time::Duration) -> bool {
+        match self {
+            Self::Docker(executor) => executor.settle(within).await,
+            Self::Kubernetes(executor) => executor.settle(within).await,
+        }
+    }
+}
+
+impl Chosen {
+    /// Waits for any background container or pod removals in flight when the process stops, at most `within`.
+    pub async fn settle(&self, within: std::time::Duration) -> bool {
+        Executor::settle(self, within).await
+    }
 }

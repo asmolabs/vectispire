@@ -688,6 +688,12 @@ pub trait Containers: Send + Sync {
     fn report_read(&self, tool: vectispire_domain::scan_evidence::EvidenceTool, content: &str) {
         let _ = (tool, content);
     }
+
+    /// Waits for any background container or pod removals in flight when the process stops, at most `within`.
+    fn settle(&self, within: Duration) -> impl Future<Output = bool> + Send {
+        let _ = within;
+        std::future::ready(true)
+    }
 }
 
 /// A scanner's JSON output, or `None` when it printed nothing or not JSON — Java's

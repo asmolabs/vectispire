@@ -195,7 +195,9 @@ pub async fn export(
     .map_err(|e| ApiError::internal(&e))?;
     let signature = key.sign(&manifest);
     let sha256 = sha256_hex(&manifest);
-    let content = dossier::zip(&manifest, &signature, &parts);
+    let content = tokio::task::spawn_blocking(move || dossier::zip(&manifest, &signature, &parts))
+        .await
+        .map_err(|e| ApiError::internal(&e))?;
     state
         .audit(caller.record(
             AuditOperation::AuditDossierExported,

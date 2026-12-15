@@ -100,6 +100,10 @@ impl<C: Containers + 'static> Executor for ContainerExecutor<C> {
         }
     }
 
+    async fn settle(&self, within: Duration) -> bool {
+        self.containers.settle(within).await
+    }
+
     async fn run(
         &self,
         assignment: &Assignment,

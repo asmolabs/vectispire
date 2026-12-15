@@ -39,14 +39,8 @@ impl CellRange {
     #[must_use]
     pub fn new(a: CellRef, b: CellRef) -> Self {
         Self {
-            first: CellRef {
-                row: a.row.min(b.row),
-                column: a.column.min(b.column),
-            },
-            last: CellRef {
-                row: a.row.max(b.row),
-                column: a.column.max(b.column),
-            },
+            first: CellRef::from_parts(a.row.min(b.row), a.column.min(b.column)),
+            last: CellRef::from_parts(a.row.max(b.row), a.column.max(b.column)),
         }
     }
 
@@ -204,12 +198,8 @@ impl Sheet {
 
     /// The cells of one row, left to right.
     pub fn row(&self, row: u32) -> impl Iterator<Item = (&CellRef, &CellValue)> {
-        self.cells.range(
-            CellRef { row, column: 1 }..=CellRef {
-                row,
-                column: MAX_COLUMN,
-            },
-        )
+        self.cells
+            .range(CellRef::from_parts(row, 1)..=CellRef::from_parts(row, MAX_COLUMN))
     }
 
     /// The merged range a cell lies in, when it lies in one.
@@ -245,7 +235,7 @@ impl CellRefExt for CellRef {
                 "Column {column}, row {row} is outside a sheet."
             )));
         }
-        Ok(Self { row, column })
+        Ok(Self::from_parts(row, column))
     }
     fn parse(reference: &str) -> Option<Self> {
         let text: String = vectispire_kernel::text::java_strip(reference)
@@ -265,7 +255,7 @@ impl CellRefExt for CellRef {
         if !(1..=MAX_ROW).contains(&row) || column > MAX_COLUMN {
             return None;
         }
-        Some(Self { row, column })
+        Some(Self::from_parts(row, column))
     }
 }
 

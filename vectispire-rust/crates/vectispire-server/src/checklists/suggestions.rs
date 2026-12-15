@@ -19,7 +19,9 @@
 use super::service::{Context, Failure, Outcome, Project};
 use crate::auth::Actor;
 use crate::state::AppState;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
+use std::collections::BTreeSet;
+use tokio::sync::OwnedSemaphorePermit;
 use vectispire_crypto::Context as Sealing;
 use vectispire_domain::asvs_excerpts::AsvsExcerpts;
 use vectispire_domain::audit::AuditOperation;
@@ -342,6 +344,20 @@ pub async fn request(
         });
     }
     chapters.sort_by_key(|c| chapter_number(&c.name));
+    let Some(_project_guard) = ProjectGuard::try_acquire(state, project.id) else {
+        return Err(Conflict::new(
+            Cause::SuggestionsRunning,
+            "A request for suggestions is still running on this project: a model answers one at a time. Ask again once it ends.",
+        )
+        .into());
+    };
+    let Some(_slot) = state.work.owasp_reports.try_acquire_suggestion_slot() else {
+        return Err(Conflict::new(
+            Cause::SuggestionsRunning,
+            "Too many suggestion requests are queued across projects: a model answers one at a time. Ask again once one ends.",
+        )
+        .into());
+    };
     if store::running_on_project(&state.db, project.id).await? {
         return Err(Conflict::new(
             Cause::SuggestionsRunning,
@@ -397,12 +413,47 @@ pub async fn request(
         ),
         chapters,
         sources: opened,
+        _project_guard,
+        _slot,
     };
-    tokio::spawn(run.go());
+    state.work.tasks.spawn(run.go());
     let row = store::request(&state.db, id)
         .await?
         .ok_or_else(|| Failure::defect(format!("Suggestion request {id} is gone.")))?;
     Ok(RequestView::from(&row))
+}
+
+/// Serializes starting a suggestion run per project within this `AppState`, closing the
+/// `running_on_project` TOCTOU window before `opened_excerpts` and `insert_request`.
+struct ProjectGuard {
+    state: AppState,
+    project_id: i64,
+}
+
+impl ProjectGuard {
+    fn try_acquire(state: &AppState, project_id: i64) -> Option<Self> {
+        if state
+            .work
+            .owasp_reports
+            .try_acquire_suggestion_project(project_id)
+        {
+            Some(Self {
+                state: state.clone(),
+                project_id,
+            })
+        } else {
+            None
+        }
+    }
+}
+
+impl Drop for ProjectGuard {
+    fn drop(&mut self) {
+        self.state
+            .work
+            .owasp_reports
+            .release_suggestion_project(self.project_id);
+    }
 }
 
 /// A request's run, in the background.
@@ -414,6 +465,8 @@ struct Run {
     description: String,
     chapters: Vec<Chapter>,
     sources: Vec<(SourceRef, AsvsExcerpts)>,
+    _project_guard: ProjectGuard,
+    _slot: OwnedSemaphorePermit,
 }
 
 impl Run {

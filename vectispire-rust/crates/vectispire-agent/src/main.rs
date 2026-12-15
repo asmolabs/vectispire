@@ -9,6 +9,8 @@ use vectispire_agent::agent::Agent;
 use vectispire_agent::config::AgentConfig;
 use vectispire_scanning::Chosen;
 
+const SETTLE_GRACE: std::time::Duration = std::time::Duration::from_secs(15);
+
 #[tokio::main]
 async fn main() -> std::process::ExitCode {
     tracing_subscriber::fmt()
@@ -46,6 +48,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         .announce(&hostname, std::env::consts::OS, env!("CARGO_PKG_VERSION"))
         .await?;
     let served = agent.serve(shutdown()).await?;
+    agent.executor().settle(SETTLE_GRACE).await;
     tracing::info!(?served, "agent stopped");
     Ok(())
 }

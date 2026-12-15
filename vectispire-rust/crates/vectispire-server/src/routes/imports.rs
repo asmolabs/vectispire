@@ -373,7 +373,11 @@ pub async fn import_sarif(
     )
     .await?;
     // No absolute root: the producer's checkout is unknown here, so every location must be relative.
-    let report = SarifReport::read(&document, SARIF_LIMIT, &[]).map_err(ApiError::from)?;
+    let doc = document.clone();
+    let report = tokio::task::spawn_blocking(move || SarifReport::read(&doc, SARIF_LIMIT, &[]))
+        .await
+        .map_err(|e| ApiError::internal(&e))?
+        .map_err(ApiError::from)?;
     let plan = match SarifImport::plan(&report, &declared) {
         Ok(plan) => plan,
         Err(NotImported::Invalid(invalid)) => return Err(ApiError::from(invalid).into()),
@@ -501,7 +505,12 @@ pub async fn import_coverage(
     let stated =
         Stated::parse(query.commit.as_deref(), query.branch.as_deref()).map_err(ApiError::from)?;
     let format = CoverageFormat::parse(query.format.as_deref()).map_err(ApiError::from)?;
-    let report = CoverageReport::read(format, &document, COVERAGE_LIMIT).map_err(ApiError::from)?;
+    let doc = document.clone();
+    let report =
+        tokio::task::spawn_blocking(move || CoverageReport::read(format, &doc, COVERAGE_LIMIT))
+            .await
+            .map_err(|e| ApiError::internal(&e))?
+            .map_err(ApiError::from)?;
     let sha256 = sha256_hex(&document);
     let imported_by = caller.actor();
     let provenance = provenance(
@@ -553,7 +562,12 @@ pub async fn import_test_report(
     let stated =
         Stated::parse(query.commit.as_deref(), query.branch.as_deref()).map_err(ApiError::from)?;
     let format = TestReportFormat::of_media_type(media_type.as_deref()).map_err(ApiError::from)?;
-    let report = TestReport::read(format, &document, TEST_REPORT_LIMIT).map_err(ApiError::from)?;
+    let doc = document.clone();
+    let report =
+        tokio::task::spawn_blocking(move || TestReport::read(format, &doc, TEST_REPORT_LIMIT))
+            .await
+            .map_err(|e| ApiError::internal(&e))?
+            .map_err(ApiError::from)?;
     let sha256 = sha256_hex(&document);
     let imported_by = caller.actor();
     let provenance = provenance(
@@ -604,7 +618,11 @@ pub async fn import_build_sbom(
     .await?;
     let stated =
         Stated::parse(query.commit.as_deref(), query.branch.as_deref()).map_err(ApiError::from)?;
-    let sbom = BuildSbom::read(&document, SBOM_LIMIT).map_err(ApiError::from)?;
+    let doc = document.clone();
+    let sbom = tokio::task::spawn_blocking(move || BuildSbom::read(&doc, SBOM_LIMIT))
+        .await
+        .map_err(|e| ApiError::internal(&e))?
+        .map_err(ApiError::from)?;
     let sha256 = sha256_hex(&document);
     let imported_by = caller.actor();
     let provenance = provenance(

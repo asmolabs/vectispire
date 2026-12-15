@@ -46,6 +46,7 @@ wire_enum! {
 
 /// Where the checklist lives, as the importer confirmed it.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Layout {
     pub sheet: String,
     /// Each named column's letters, upper case.
@@ -57,6 +58,26 @@ pub struct Layout {
 }
 
 impl Layout {
+    /// Constructs a `Layout` from already-validated parts.
+    #[must_use]
+    pub const fn from_parts(
+        sheet: String,
+        columns: BTreeMap<Column, String>,
+        first_item_row: u32,
+        last_item_row: u32,
+        header: BTreeMap<HeaderField, HeaderCell>,
+        answers: AnswerWords,
+    ) -> Self {
+        Self {
+            sheet,
+            columns,
+            first_item_row,
+            last_item_row,
+            header,
+            answers,
+        }
+    }
+
     #[must_use]
     pub fn sheet(&self) -> &str {
         &self.sheet
@@ -115,6 +136,7 @@ impl HeaderCell {
 
 /// The template's own words for each answer, trimmed and never re-cased: the renderer writes them back.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct AnswerWords {
     pub yes: String,
     pub no: String,
@@ -122,6 +144,16 @@ pub struct AnswerWords {
 }
 
 impl AnswerWords {
+    /// Constructs `AnswerWords` from already-validated words.
+    #[must_use]
+    pub const fn from_parts(yes: String, no: String, not_applicable: Option<String>) -> Self {
+        Self {
+            yes,
+            no,
+            not_applicable,
+        }
+    }
+
     #[must_use]
     pub fn yes(&self) -> &str {
         &self.yes

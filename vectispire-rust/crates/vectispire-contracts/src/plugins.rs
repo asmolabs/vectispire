@@ -31,6 +31,7 @@ wire_enum! {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(from = "SignatureFields")]
+#[non_exhaustive]
 pub struct PluginSignature {
     pub identity: Option<String>,
     pub issuer: Option<String>,
@@ -123,6 +124,7 @@ pub fn stripped_or_none(value: Option<String>) -> Option<String> {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(from = "ManifestFields")]
+#[non_exhaustive]
 pub struct PluginManifest {
     pub id: Option<String>,
     pub name: Option<String>,
