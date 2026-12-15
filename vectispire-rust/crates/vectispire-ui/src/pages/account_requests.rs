@@ -13,7 +13,7 @@ use crate::i18n::{Lang, Text, fill};
 use crate::session::Bearer;
 use crate::session::use_session;
 use dioxus::prelude::*;
-use vectispire_domain::account_requests::{AccountRequestView, RequestKind};
+use vectispire_contracts::account_requests::{AccountRequestView, RequestKind};
 
 /// What a request asks, in the reader's language.
 #[must_use]

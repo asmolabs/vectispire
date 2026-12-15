@@ -28,9 +28,11 @@ use std::collections::BTreeSet;
 use vectispire_domain::audit::AuditOperation;
 use vectispire_domain::paging::ListWindow;
 use vectispire_domain::problem::ProblemCode;
+use vectispire_domain::rule_catalogue::CatalogueRequestExt;
 use vectispire_domain::rule_catalogue::{
     self as catalogue, CataloguePreview, CatalogueRequest, FetchFailure, Filters, filter_sentence,
 };
+use vectispire_domain::rule_set::CoverageExt;
 use vectispire_domain::rule_set::{
     self, AcceptedSet, ActivateRequest, Activated, Coverage, DeactivateRequest, Gesture,
     InvalidRuleSet, LOSES_ISSUES, LosesIssues, RuleSetSummary, TriageImpact, UploadRequest,

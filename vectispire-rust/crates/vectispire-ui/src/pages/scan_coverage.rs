@@ -15,13 +15,13 @@ use crate::i18n::coverage::Words;
 use crate::i18n::{Lang, fill};
 use crate::session::use_session;
 use dioxus::prelude::*;
-use vectispire_domain::role::Role;
-use vectispire_domain::scan_coverage::{
+use vectispire_contracts::role::Role;
+use vectispire_contracts::scan_coverage::{
     CoverageCounts, Flag, ForgeInventory, ForgeInventoryReport, InventoryStatus,
     MAX_STALE_AFTER_DAYS, Outcome, Scanner, ScannerCoverage, ScannerState, StateFilter,
     TargetCoverage,
 };
-use vectispire_domain::target::TargetKind;
+use vectispire_contracts::target::TargetKind;
 
 /// The scanners, in the table's column order, with the name each is shown under.
 pub const COLUMNS: [(Scanner, &str); 5] = [
@@ -348,7 +348,7 @@ fn ForgeCard(lang: Lang, forge: ForgeInventory) -> Element {
 #[cfg(test)]
 mod tests {
     use super::{reads_forge_inventory, window_of};
-    use vectispire_domain::role::Role;
+    use vectispire_contracts::role::Role;
 
     #[test]
     fn the_inventory_is_offered_as_the_server_serves_it() {

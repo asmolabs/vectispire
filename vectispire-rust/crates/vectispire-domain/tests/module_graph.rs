@@ -1,10 +1,13 @@
-//! **The top-level modules of this crate form a DAG**: no module reaches, through any chain of `crate::` paths,
-//! back into itself. A 17-module cycle had grown here — `password_policy` reading `report::Brand`, `settings`
+//! **The domain's top-level modules form a DAG**, across its four area crates: no module reaches, through any
+//! chain of `crate::` paths, back into itself. A 17-module cycle had grown here — `password_policy` reading `report::Brand`, `settings`
 //! reaching into `notifications` and `tickets` while `tickets::token` read `settings` back, `scope` and
 //! `scorecard` each importing the other — and with it no part of the domain could be compiled, understood or
 //! moved into a crate of its own without taking the seventeen along. Shared vocabulary lives in a leaf module
 //! below its readers (`brand`, `day`, `notification_channel`, `ticket_provider`, `owasp_tag`, …), and an
 //! aggregate over several modules sits above them (`evidence_bundle`, `scope_compliance`).
+//!
+//! The four crates are read as one graph, since each area's root brings the lower areas' modules into scope and a
+//! `crate::m` names a module of any area below (which area may depend on which is `area_graph.rs`'s).
 //!
 //! The graph is read from the sources, as the compiler resolves paths: every `crate::m…` (grouped
 //! `crate::{a, b::c}` included), and every `super::…` chain long enough to reach the crate root, outside
@@ -27,8 +30,24 @@ type Graph = BTreeMap<String, BTreeMap<String, BTreeSet<String>>>;
 
 #[test]
 fn the_top_level_modules_form_a_dag() {
-    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    let graph = graph_of(&src);
+    let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let sources: Vec<_> = ["platform", "findings", "assessment", "delivery"]
+        .iter()
+        .map(|area| crates.join(format!("vectispire-domain-{area}")).join("src"))
+        .collect();
+    let mut every = BTreeSet::new();
+    for src in &sources {
+        for module in modules_of(src) {
+            assert!(
+                every.insert(module.clone()),
+                "`{module}` is a module of two areas"
+            );
+        }
+    }
+    let mut graph = Graph::new();
+    for src in &sources {
+        graph.extend(graph_of(src, &every));
+    }
     // A reader that finds nothing proves nothing: the graph must carry the edges known to be there.
     assert!(graph.len() > 100, "{} modules read", graph.len());
     for (from, to) in [
@@ -54,7 +73,7 @@ fn the_top_level_modules_form_a_dag() {
         .collect();
     assert!(
         cycles.is_empty(),
-        "the top-level modules of vectispire-domain form {} cycle(s) — move the shared type into a module below \
+        "the top-level modules of the domain form {} cycle(s) — move the shared type into a module below \
          both:\n\n{}",
         cycles.len(),
         cycles.join("\n\n")
@@ -88,20 +107,25 @@ fn the_reader_sees_what_the_compiler_resolves() {
     assert_eq!(refs, expected);
 }
 
-fn graph_of(src: &Path) -> Graph {
-    let files = rust_files(src);
-    let excluded: BTreeSet<PathBuf> = files.iter().flat_map(|file| test_modules(file)).collect();
-    let modules: BTreeSet<String> = std::fs::read_dir(src)
+/// The top-level modules of one crate: the files and directories under its `src/`.
+fn modules_of(src: &Path) -> BTreeSet<String> {
+    std::fs::read_dir(src)
         .expect("src/ reads")
         .filter_map(|entry| {
             let path = entry.expect("an entry").path();
             let name = path.file_stem()?.to_str()?.to_owned();
             (name != "lib" && name != "main").then_some(name)
         })
-        .collect();
-    let mut graph: Graph = modules
-        .iter()
-        .map(|module| (module.clone(), BTreeMap::new()))
+        .collect()
+}
+
+/// One crate's modules, each with its references to any of `modules` (its own and the lower areas').
+fn graph_of(src: &Path, modules: &BTreeSet<String>) -> Graph {
+    let files = rust_files(src);
+    let excluded: BTreeSet<PathBuf> = files.iter().flat_map(|file| test_modules(file)).collect();
+    let mut graph: Graph = modules_of(src)
+        .into_iter()
+        .map(|module| (module, BTreeMap::new()))
         .collect();
     for file in &files {
         let relative = file.strip_prefix(src).expect("under src/");

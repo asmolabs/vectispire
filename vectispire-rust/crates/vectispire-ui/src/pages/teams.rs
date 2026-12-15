@@ -13,7 +13,7 @@ use crate::i18n::{Lang, Text, fill};
 use crate::session::Bearer;
 use crate::session::use_session;
 use dioxus::prelude::*;
-use vectispire_domain::team::{TeamRequest, TeamSummary};
+use vectispire_contracts::team::{TeamRequest, TeamSummary};
 
 /// What a row's button asks of the page.
 #[derive(Debug, Clone, PartialEq)]

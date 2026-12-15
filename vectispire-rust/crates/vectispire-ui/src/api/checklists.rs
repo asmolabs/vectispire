@@ -15,25 +15,25 @@ use super::{Api, ApiFailure, Facts, encoded};
 use crate::session::{Bearer, Credential};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
-use vectispire_domain::checklists::contacts::{Candidate, ContactsView};
-use vectispire_domain::checklists::progress::ProgressView;
-use vectispire_domain::checklists::requests::{
+use vectispire_contracts::checklists::contacts::{Candidate, ContactsView};
+use vectispire_contracts::checklists::progress::ProgressView;
+use vectispire_contracts::checklists::requests::{
     AnswerRequest, AsMeasuredRequest, AsMeasuredView, ContactRequest, EditionRequest,
     ExcerptsRequest, ExcerptsView, FileQuery, LinkRequest, OpenRequest, ReturnRequest,
     SuggestRequest,
 };
-use vectispire_domain::checklists::suggestions::{RequestView, SuggestionsView};
-use vectispire_domain::checklists::template::{
+use vectispire_contracts::checklists::suggestions::{RequestView, SuggestionsView};
+use vectispire_contracts::checklists::template::{
     DeriveRequest, EvidenceRequest, PairsRequest, PublishRequest, RulesRequest,
 };
-use vectispire_domain::checklists::views::{
+use vectispire_contracts::checklists::views::{
     ChecklistView, LayoutForm, LineHistory, MeasurementsView, OfferedVersion, Preview,
     ProjectContext, RevisionSummary, TemplateView, VersionView,
 };
-use vectispire_domain::checklists::{Cause, IncompleteLine, MeasuredLine, UnrenderableCell};
+use vectispire_contracts::checklists::{Cause, IncompleteLine, MeasuredLine, UnrenderableCell};
 
 /// The ceiling on a template's workbook, as the import route holds it (10 MB).
-pub const WORKBOOK_LIMIT: usize = vectispire_domain::checklists::template::WORKBOOK_LIMIT;
+pub const WORKBOOK_LIMIT: usize = vectispire_contracts::checklists::template::WORKBOOK_LIMIT;
 /// The ceiling on a proof's file, as the route holds it (25 MB).
 pub const EVIDENCE_LIMIT: usize = 25 * 1024 * 1024;
 /// What a workbook is sent as.
@@ -614,7 +614,7 @@ impl Api {
     pub async fn target_export(
         &self,
         token: &Bearer,
-        target: vectispire_domain::target::ScanTarget,
+        target: vectispire_contracts::target::ScanTarget,
         export: TargetExport,
         language: &str,
         state: &str,

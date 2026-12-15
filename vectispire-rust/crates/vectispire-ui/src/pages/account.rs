@@ -23,7 +23,7 @@ use crate::i18n::Text;
 use crate::i18n::access::AccessWords;
 use crate::session::{Bearer, Session, SessionNotice, use_notice, use_session};
 use dioxus::prelude::*;
-use vectispire_domain::mfa::MfaSetup;
+use vectispire_contracts::mfa::MfaSetup;
 use vectispire_kernel::secret::Secret;
 
 /// Where the enrolment stands.

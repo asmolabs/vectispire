@@ -29,10 +29,13 @@ serde.workspace = true
 serde_json.workspace = true
 time.workspace = true
 uuid.workspace = true
-vectispire-domain.workspace = true
+vectispire-contracts.workspace = true
 vectispire-kernel.workspace = true
 
 [dev-dependencies]
+# The screens' tests build their answers with the domain's own constructors (`ExceptionEntry::of`, `sbom_diff::compare`…);
+# the browser build never links it.
+vectispire-domain.workspace = true
 # A whole screen rendered through the router at an address (`tests/screens`): the history the router reads, in memory.
 dioxus-history = "0.7.10"
 dioxus-ssr = "0.7.10"

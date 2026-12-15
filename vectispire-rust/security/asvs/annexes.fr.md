@@ -73,7 +73,7 @@ le mot de passe n'est jamais répété) :
 |---|---|---|
 | 1 | présent | `password-required` |
 | 2 | au moins 12 caractères, comptés en unités UTF-16 comme Java les compte ; aucun maximum en deçà de la limite de corps, aucune règle de composition | `password-too-short` |
-| 3 | pas l'un des **46 296 mots de passe courants** de 12 caractères ou plus du million le plus courant de SecLists (le jeu de Mark Burnett, domaine public, redistribué sous MIT — provenance, licence et SHA-256 dans `crates/vectispire-domain/assets/common-passwords/NOTICE.md`), embarqué dans le binaire et lu hors ligne, une fois. Comparé après normalisation NFKC et passage en minuscules : la casse et les formes pleine chasse ne le contournent pas | `password-too-common` |
+| 3 | pas l'un des **46 296 mots de passe courants** de 12 caractères ou plus du million le plus courant de SecLists (le jeu de Mark Burnett, domaine public, redistribué sous MIT — provenance, licence et SHA-256 dans `crates/vectispire-domain-platform/assets/common-passwords/NOTICE.md`), embarqué dans le binaire et lu hors ligne, une fois. Comparé après normalisation NFKC et passage en minuscules : la casse et les formes pleine chasse ne le contournent pas | `password-too-common` |
 | 4 | pas **construit sur un mot du contexte** : replié de même et réduit à ses lettres et chiffres, le mot de passe privé de toutes les occurrences des mots du contexte ne contient plus aucune lettre. Les mots : le nom d'utilisateur du compte, le nom de l'installation (`VECTISPIRE_BRAND_NAME`), le nom du produit `vectispire` — chacun entier et découpé en ses parties, une partie comptant à partir de trois caractères. Nommés dans cet ordre. Un mot parmi d'autres lettres est accepté ; les substitutions de caractères ressemblants ne sont pas défaites | `password-built-on-username`, `password-built-on-brand`, `password-built-on-product` |
 | 5 | pour un changement par son titulaire, différent du mot de passe actuel | `password-unchanged` |
 | 6 | quand `VECTISPIRE_BREACHED_PASSWORDS_FILE` désigne la liste SHA-1 de Have I Been Pwned triée par empreinte, **absent de celle-ci** : le SHA-1 du mot de passe tel que saisi, cherché sur le disque par dichotomie, hors ligne. Le fichier est vérifié au démarrage (format, ordre sur un échantillon) et un fichier en défaut l'arrête ; une recherche qui ne peut pas le lire échoue fermée (500). Sans la variable, pas de ce contrôle — le démarrage le signale | `password-breached` |
@@ -118,7 +118,7 @@ passe, et ces règles s'appliquent à son prochain changement.
 *V8.1.1*
 
 **Par fonction** — le rôle du compte, lu à chaque requête, et l'exigence que chaque route déclare
-(`crates/vectispire-server/src/auth.rs`, les capacités des rôles dans `crates/vectispire-domain/src/role.rs`) :
+(`crates/vectispire-server/src/auth.rs`, les capacités des rôles dans `crates/vectispire-domain-platform/src/role.rs`) :
 
 | Exigence (`Caller<…>`) | Rôles admis | Par exemple |
 |---|---|---|

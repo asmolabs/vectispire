@@ -34,36 +34,38 @@ use crate::i18n::KnownProblem;
 use crate::session::{Bearer, Credential, SessionEnd};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
-use vectispire_domain::account_admin::{
+use vectispire_contracts::account_admin::{
     AccountListing, AccountSummary, CreateAccountRequest, UpdateAccountRequest,
 };
-use vectispire_domain::agent_admin::{
+use vectispire_contracts::agent_admin::{
     AgentSummary, ChangeRequest, DeclareRequest, DeclaredAgent, PinnedSigningKey, SigningKeyRequest,
 };
-use vectispire_domain::api::PoliciesResponse;
-use vectispire_domain::api::{
+use vectispire_contracts::api::PoliciesResponse;
+use vectispire_contracts::api::{
     AuditVerification, BuildIdentity, ChangePasswordRequest, LoginRequest, LoginResponse,
     PasswordChanged, Problem, RepositorySummary, SignInMethods, UserSummary,
 };
-use vectispire_domain::api_key_admin::{ApiKeySummary, IssuedKey, KeyRequest, KeyTargets};
-use vectispire_domain::credentials::{
+use vectispire_contracts::api_key_admin::{ApiKeySummary, IssuedKey, KeyRequest, KeyTargets};
+use vectispire_contracts::credentials::{
     GitTokenRequest, GitTokenSummary, SshKeyRequest, SshKeySummary,
 };
-use vectispire_domain::grants::{Grant, GrantRequest, TargetGrant};
-use vectispire_domain::issue_view::{IssueDetail, IssuePage, IssueView};
-use vectispire_domain::sarif_sources::{DeclarationRequest, EnabledRequest, SarifSourceView};
-use vectispire_domain::scan_evidence_bundle::ScanProvenance;
-use vectispire_domain::scan_view::QueuedScan;
-use vectispire_domain::scan_view::{LatestSbom, ScanDetail, ScanSummary};
-use vectispire_domain::solution_tree::{ProjectComponents, ProjectDetail, SolutionTree};
-use vectispire_domain::solutions::{NodeRequest, ProjectChangeRequest, ProjectView, SolutionView};
-use vectispire_domain::target::ScanTarget;
-use vectispire_domain::target_admin::{
+use vectispire_contracts::grants::{Grant, GrantRequest, TargetGrant};
+use vectispire_contracts::issue_view::{IssueDetail, IssuePage, IssueView};
+use vectispire_contracts::sarif_sources::{DeclarationRequest, EnabledRequest, SarifSourceView};
+use vectispire_contracts::scan_evidence_bundle::ScanProvenance;
+use vectispire_contracts::scan_view::QueuedScan;
+use vectispire_contracts::scan_view::{LatestSbom, ScanDetail, ScanSummary};
+use vectispire_contracts::solution_tree::{ProjectComponents, ProjectDetail, SolutionTree};
+use vectispire_contracts::solutions::{
+    NodeRequest, ProjectChangeRequest, ProjectView, SolutionView,
+};
+use vectispire_contracts::target::ScanTarget;
+use vectispire_contracts::target_admin::{
     ContainerRequest, CredentialChoices, ProjectChoice, RepositoryRequest,
 };
-use vectispire_domain::target_view::ContainerSummary;
-use vectispire_domain::team::{TeamRequest, TeamSummary};
-use vectispire_domain::triage::{BulkTriageRequest, TriageRequest};
+use vectispire_contracts::target_view::ContainerSummary;
+use vectispire_contracts::team::{TeamRequest, TeamSummary};
+use vectispire_contracts::triage::{BulkTriageRequest, TriageRequest};
 use vectispire_kernel::ids::AgentId;
 use vectispire_kernel::secret::Secret;
 
@@ -749,7 +751,7 @@ impl Api {
         &self,
         token: &Bearer,
         target: Option<&str>,
-    ) -> ApiResult<vectispire_domain::compliance::ComplianceSummary> {
+    ) -> ApiResult<vectispire_contracts::compliance::ComplianceSummary> {
         match target {
             // Written by this interface from the matrix it read: `repo:` or `container:` and a number.
             Some(target) => {
@@ -766,14 +768,14 @@ impl Api {
     pub async fn soa_statements(
         &self,
         token: &Bearer,
-    ) -> ApiResult<Vec<vectispire_domain::compliance::soa::SoaStatement>> {
+    ) -> ApiResult<Vec<vectispire_contracts::compliance::soa::SoaStatement>> {
         self.get("/api/v1/compliance/soa", token).await
     }
 
     pub async fn soa_reviews_overdue(
         &self,
         token: &Bearer,
-    ) -> ApiResult<Vec<vectispire_domain::compliance::soa::Declaration>> {
+    ) -> ApiResult<Vec<vectispire_contracts::compliance::soa::Declaration>> {
         self.get("/api/v1/compliance/soa/reviews/overdue", token)
             .await
     }
@@ -783,8 +785,8 @@ impl Api {
         token: &Bearer,
         framework: &str,
         control: &str,
-        request: &vectispire_domain::compliance::soa::DeclarationRequest,
-    ) -> ApiResult<vectispire_domain::compliance::soa::Declaration> {
+        request: &vectispire_contracts::compliance::soa::DeclarationRequest,
+    ) -> ApiResult<vectispire_contracts::compliance::soa::Declaration> {
         // The framework's wire name and a control id of its catalogue — nothing a person typed.
         self.put(
             &format!("/api/v1/compliance/soa/{framework}/{control}"),
@@ -1156,7 +1158,7 @@ mod tests {
     use std::io::{Read, Write};
     use std::net::TcpListener;
     use std::time::Duration;
-    use vectispire_domain::api::UserSummary;
+    use vectispire_contracts::api::UserSummary;
     use vectispire_kernel::secret::Secret;
 
     #[test]
@@ -1207,7 +1209,7 @@ mod tests {
         let user = UserSummary {
             username: "ada".to_owned(),
             display_name: None,
-            role: vectispire_domain::role::Role::Auditor,
+            role: vectispire_contracts::role::Role::Auditor,
             must_change_password: false,
             mfa_enabled: false,
             second_factor_required: false,

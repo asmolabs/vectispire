@@ -24,6 +24,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 use vectispire_domain::imports::sarif::SarifReport;
+use vectispire_domain::plugins::PluginManifestExt;
+use vectispire_domain::plugins::PluginManifestRegistryExt;
 use vectispire_domain::plugins::{PluginManifest, PluginSignature, SignatureForm};
 use vectispire_domain::scan_artifacts::{PluginStep, Produced, Refusal, SarifFinding, Signature};
 use vectispire_domain::task::PluginRef;

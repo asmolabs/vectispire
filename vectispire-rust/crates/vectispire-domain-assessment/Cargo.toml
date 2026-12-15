@@ -1,0 +1,30 @@
+[package]
+name = "vectispire-domain-assessment"
+description = "Vectispire's domain, its third layer: compliance, OWASP, scorecards, posture, triage and the reports built over the findings. Pure: no I/O."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+schema = ["dep:schemars", "vectispire-kernel/schema", "vectispire-contracts/schema", "vectispire-domain-platform/schema", "vectispire-domain-findings/schema"]
+
+[dependencies]
+schemars = { workspace = true, optional = true }
+time.workspace = true
+regex.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+vectispire-contracts.workspace = true
+vectispire-kernel.workspace = true
+vectispire-domain-platform.workspace = true
+vectispire-domain-findings.workspace = true
+
+[dev-dependencies]
+# The tests share two of the findings' fixtures: an issue view, and the zip builder of the workbook tests.
+vectispire-domain-findings = { workspace = true, features = ["test-support"] }
+
+[lints]
+workspace = true

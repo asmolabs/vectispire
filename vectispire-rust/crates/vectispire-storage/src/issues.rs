@@ -12,6 +12,7 @@ use vectispire_domain::backlog_query::{BacklogQuery, Lifetime, OWASP_CATEGORIES,
 use vectispire_domain::exports::MAX_EXPORTED;
 use vectispire_domain::issue::{IssueState, Severity, TriageStatus};
 use vectispire_domain::issue_view::{IssueView, Sighting, TriageDecision};
+use vectispire_domain::sla::RemediationSlaExt;
 use vectispire_domain::sla::{RemediationSla, WINDOWS};
 use vectispire_domain::target::ScanTarget;
 use vectispire_domain::visibility::Visibility;

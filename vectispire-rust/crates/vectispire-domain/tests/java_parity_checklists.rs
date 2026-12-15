@@ -10,6 +10,7 @@ use base64::Engine as _;
 use vectispire_domain::checklists::items::{
     ChecklistItem, EvidenceKind, EvidenceRequirement, ItemKey, Words, read_items,
 };
+use vectispire_domain::checklists::layout::AnswerWordsExt;
 use vectispire_domain::checklists::layout::{
     AnswerWords, Proposal, written_formulas, written_formulas_sentence,
 };

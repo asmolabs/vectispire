@@ -17,14 +17,14 @@ use crate::i18n::{Lang, Text, fill};
 use crate::session::Bearer;
 use crate::session::use_session;
 use dioxus::prelude::*;
-use vectispire_domain::compliance::soa::{
+use vectispire_contracts::compliance::soa::{
     Applicability, Declaration, DeclarationRequest, Divergence, EvidenceSource, Implementation,
     SoaLine, SoaStatement,
 };
-use vectispire_domain::compliance::{
+use vectispire_contracts::compliance::{
     ComplianceEvaluation, ComplianceSummary, Framework, Status, TargetCompliance,
 };
-use vectispire_domain::role::Role;
+use vectispire_contracts::role::Role;
 use vectispire_kernel::instant::Instant;
 
 pub(crate) fn status_word(lang: Lang, status: Status) -> &'static str {

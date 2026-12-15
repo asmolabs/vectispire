@@ -4,9 +4,9 @@
 //! `compliance_history.*`). **Each word is written with both languages or not at all.**
 
 use super::Lang;
-use vectispire_domain::compliance::history::Movement;
-use vectispire_domain::issue::Severity;
-use vectispire_domain::scorecard::SecurityGrade;
+use vectispire_contracts::compliance::history::Movement;
+use vectispire_contracts::issue::Severity;
+use vectispire_contracts::scorecard::SecurityGrade;
 
 words! {
     /// A word of the posture screens.

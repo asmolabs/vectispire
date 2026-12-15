@@ -20,6 +20,11 @@ Write the English and the French together: the two registers are generated from 
 SRV = "crates/vectispire-server"
 STO = "crates/vectispire-storage"
 DOM = "crates/vectispire-domain"
+DPL = "crates/vectispire-domain-platform"
+DFI = "crates/vectispire-domain-findings"
+DAS = "crates/vectispire-domain-assessment"
+DDE = "crates/vectispire-domain-delivery"
+CON = "crates/vectispire-contracts"
 CRY = "crates/vectispire-crypto"
 KRN = "crates/vectispire-kernel"
 UI = "crates/vectispire-ui"
@@ -113,8 +118,8 @@ RULES = {
         "fournisseur d'identité. La liste des hôtes de dépôts et la réclamation de l'agent demandent la même garde avant chaque tâche de dépôt ; le clonage de l'agent "
         "revérifie l'URL et refuse une adresse link-local ou de métadonnées sur son propre réseau. La seule destination hors de cette porte est le relais de courriel, "
         "configuration de l'opérateur lue au démarrage comme l'adresse de la base, jamais une valeur qu'un utilisateur peut diriger ailleurs.",
-        f"{DOM}/src/outbound/tests.rs (refuses_link_local_every_spelling, refuses_metadata_outside_link_local, refuses_the_unspecified_address, loopback_is_one_machine_for_a_reservation, refuses_the_daemon_and_the_database, reserves_the_api_server_behind_the_service, a_clone_is_refused_the_reserved_endpoints), {DOM}/tests/java_parity.rs (destinations_are_refused_as_the_jvm_refuses_them, reserved_endpoints_are_read_as_the_jvm_reads_them), {SRV}/src/config.rs (an_unreadable_address_stops_the_start), {SRV}/tests/outbound_send.rs (a_name_that_resolves_nowhere_still_reaches_the_checked_address, a_redirect_is_not_followed, a_host_that_was_not_checked_is_refused, the_destination_is_checked_again_at_every_send, an_answer_past_the_ceiling_fails_the_call_without_being_read_further, an_answer_trickled_inside_the_read_timeout_is_abandoned_at_the_deadline, a_reserved_endpoint_is_refused), {SRV}/tests/forges.rs (each_refusal_is_on_the_guard_it_names_and_two_are_recorded, a_next_page_elsewhere_is_never_followed_and_is_recorded), "
-        f"{SRV}/tests/change_reviews.rs (a_next_page_elsewhere_is_refused_before_it_is_sent), {DOM}/src/forges/listing.rs (a_page_elsewhere_is_refused_before_anything_is_sent), {DOM}/tests/java_parity_tickets.rs (a_reference_becomes_the_segment_the_jvm_makes_of_it, a_github_project_is_held_to_owner_and_repository_as_the_jvm_holds_it), {SRV}/tests/exploration.rs (the_feeds_are_synchronised_through_the_guard_and_audited_once_each), {SRV}/tests/notifications.rs (unsigned_is_a_valid_configuration_and_a_private_address_needs_the_operators_word), {SRV}/tests/siem_send.rs (vectispires_own_endpoints_are_refused_whatever_the_policy, a_webhook_on_loopback_is_refused_under_the_public_policy), {SRV}/tests/owasp.rs (a_model_that_fails_or_an_endpoint_the_guard_refuses_leaves_a_failed_report), {SRV}/tests/single_sign_on.rs (the_provider_is_held_to_its_issuer_and_to_the_guard)"),
+        f"{DPL}/src/outbound/tests.rs (refuses_link_local_every_spelling, refuses_metadata_outside_link_local, refuses_the_unspecified_address, loopback_is_one_machine_for_a_reservation, refuses_the_daemon_and_the_database, reserves_the_api_server_behind_the_service, a_clone_is_refused_the_reserved_endpoints), {DOM}/tests/java_parity.rs (destinations_are_refused_as_the_jvm_refuses_them, reserved_endpoints_are_read_as_the_jvm_reads_them), {SRV}/src/config.rs (an_unreadable_address_stops_the_start), {SRV}/tests/outbound_send.rs (a_name_that_resolves_nowhere_still_reaches_the_checked_address, a_redirect_is_not_followed, a_host_that_was_not_checked_is_refused, the_destination_is_checked_again_at_every_send, an_answer_past_the_ceiling_fails_the_call_without_being_read_further, an_answer_trickled_inside_the_read_timeout_is_abandoned_at_the_deadline, a_reserved_endpoint_is_refused), {SRV}/tests/forges.rs (each_refusal_is_on_the_guard_it_names_and_two_are_recorded, a_next_page_elsewhere_is_never_followed_and_is_recorded), "
+        f"{SRV}/tests/change_reviews.rs (a_next_page_elsewhere_is_refused_before_it_is_sent), {DDE}/src/forges/listing.rs (a_page_elsewhere_is_refused_before_anything_is_sent), {DOM}/tests/java_parity_tickets.rs (a_reference_becomes_the_segment_the_jvm_makes_of_it, a_github_project_is_held_to_owner_and_repository_as_the_jvm_holds_it), {SRV}/tests/exploration.rs (the_feeds_are_synchronised_through_the_guard_and_audited_once_each), {SRV}/tests/notifications.rs (unsigned_is_a_valid_configuration_and_a_private_address_needs_the_operators_word), {SRV}/tests/siem_send.rs (vectispires_own_endpoints_are_refused_whatever_the_policy, a_webhook_on_loopback_is_refused_under_the_public_policy), {SRV}/tests/owasp.rs (a_model_that_fails_or_an_endpoint_the_guard_refuses_leaves_a_failed_report), {SRV}/tests/single_sign_on.rs (the_provider_is_held_to_its_issuer_and_to_the_guard)"),
     "V1.3.7": rule("na", "No server-side template is built from input.", "Aucun gabarit serveur n'est construit à partir d'une entrée."),
     "V1.3.8": rule("na", "No JNDI (a Java mechanism).", "Pas de JNDI (mécanisme Java)."),
     "V1.3.9": rule("na", "No memcache.", "Pas de memcache."),
@@ -143,7 +148,7 @@ RULES = {
         "le `pom.xml` que lit l'agent — passe par `imports::safe_xml`, sur `quick-xml`, "
         "qui ne gère aucune DTD : aucune entité n'est définie, aucune DTD chargée ni récupérée ; un DOCTYPE à sous-ensemble interne (entités externes, « billion laughs ») est refusé d'emblée, "
         "une entité non déclarée est refusée dans le texte, et l'imbrication, les attributs et le nombre d'éléments sont bornés.",
-        f"{DOM}/src/imports/safe_xml.rs (tests::a_named_dtd_is_tolerated_and_an_internal_subset_refused, "
+        f"{DFI}/src/imports/safe_xml.rs (tests::a_named_dtd_is_tolerated_and_an_internal_subset_refused, "
         "tests::an_undeclared_entity_is_refused_in_text_and_reads_as_nothing_in_an_attribute_under_a_named_dtd, tests::the_bounds)"),
     "V1.5.2": rule("done",
         "Deserialization is `serde` into concrete structs; no polymorphic type is chosen by the input, and unknown enum values are refused.",
@@ -172,7 +177,7 @@ RULES = {
         "validation, un identifiant face à son URL et à son hôte, la restriction d'une clé, la portée et les outils d'une source SARIF, le protocole SIEM face "
         "à son point d'accès, son en-tête et son AC, la déclaration d'applicabilité, les comptes qui gardent un administrateur, les pertes que doit nommer "
         "l'activation d'un jeu de règles, l'édition d'une checklist, les termes d'une règle de triage permanente et son approbation.",
-        f"{DOM}/src/triage_rules/tests.rs, {SRV}/tests/triage_rules.rs (four_eyes_on_approval_and_a_hidden_scope_answer_as_java_does)"),
+        f"{DAS}/src/triage_rules/tests.rs, {SRV}/tests/triage_rules.rs (four_eyes_on_approval_and_a_hidden_scope_answer_as_java_does)"),
     "V2.1.3": rule("done",
         "The limits are documented in this register's annex, \"Limits and anti-automation\".",
         "Les limites sont documentées dans l'annexe de ce registre, « Limites et anti-automatisation »."),
@@ -184,7 +189,7 @@ RULES = {
         "Every check runs on the server; the interface's `minlength` and `required` are conveniences only.",
         "Chaque contrôle s'exécute sur le serveur ; `minlength` et `required` de l'interface ne sont que des commodités.",
         f"{HTTP} (sign_in_then_the_password_change_gate)"),
-    "V2.2.3": rule("done", "`ListWindow` refuses an offset that is not a multiple of the limit, and an offset without a limit.", "`ListWindow` refuse un décalage qui n'est pas un multiple de la limite, et un décalage sans limite.", f"{DOM}/src/paging.rs (refuses_what_is_not_a_page)"),
+    "V2.2.3": rule("done", "`ListWindow` refuses an offset that is not a multiple of the limit, and an offset without a limit.", "`ListWindow` refuse un décalage qui n'est pas un multiple de la limite, et un décalage sans limite.", f"{DPL}/src/paging.rs (refuses_what_is_not_a_page)"),
     "V2.3.1": rule("done",
         "An account that owes a password change reaches `me`, sign-out and the change only (`OwnAccount`); every other route answers 403 `password-change-required`. "
         "A finding leaves the backlog only through its steps — triage by a person, or a scan that no longer sees it: a waiver written in the scanned source "
@@ -236,7 +241,7 @@ RULES = {
         "Le texte venu de l'API est rendu en nœuds texte par Dioxus, et les valeurs d'attribut échappées ; `dangerous_inner_html` n'est utilisé nulle part dans l'interface, "
         "ce qu'un test vérifie dans les sources. Un lien venu de l'API n'est suivi que s'il est en `http:` ou `https:` (`pages::words::safe_href`), et le serveur refuse toute autre URL de ticket.",
         f"{UI}/tests/render_integrations.rs (api_text_is_rendered_as_text_and_no_component_injects_markup, a_ticket_url_becomes_a_link_only_when_it_is_a_web_address), "
-        f"{UI}/src/pages/words.rs (tests::only_web_links_are_followed), {DOM}/src/tickets/links.rs (tests::a_ticket_url_is_a_web_address_and_nothing_a_click_would_run)"),
+        f"{UI}/src/pages/words.rs (tests::only_web_links_are_followed), {DDE}/src/tickets/links.rs (tests::a_ticket_url_is_a_web_address_and_nothing_a_click_would_run)"),
     "V3.3.1": rule("deviation",
         "The session is a bearer token in the interface's memory; the only cookies are single sign-on's — `zs_sso`, binding an authorization request to its browser, and `zs_handoff`, the one-minute hand-off. Both are `Secure`: with a provider, `VECTISPIRE_PUBLIC_URL` is required and `https://` — plain HTTP only on this machine (`PublicOrigin`) —, and neither carries a `__Host-`/`__Secure-` prefix: a browser refuses such a cookie over plain HTTP, and an internal plain-HTTP origin must stay reachable (the same reason there is no HSTS). The names are Java's, which an upgraded installation's browsers may still hold.",
         "La session est un jeton porteur en mémoire de l'interface ; les seuls cookies sont ceux de l'authentification unique — `zs_sso`, qui lie une demande d'autorisation à son navigateur, et `zs_handoff`, le passage de relais d'une minute. Tous deux sont `Secure` : avec un fournisseur, `VECTISPIRE_PUBLIC_URL` est exigée et en `https://` — HTTP en clair sur cette machine seulement (`PublicOrigin`) —, et aucun ne porte de préfixe `__Host-`/`__Secure-` : un navigateur refuse un tel cookie en HTTP clair, et une origine interne en HTTP clair doit rester joignable (la raison même de l'absence de HSTS). Les noms sont ceux de Java, qu'un navigateur d'une installation mise à niveau peut encore détenir.",
@@ -318,25 +323,25 @@ RULES = {
         "déclaré ; et qu'aucun antivirus ne tourne sur les téléversements. Les plafonds qu'elle cite sont tenus au code par `register.py --check`.",
         f"{SRV}/tests/imports.rs (the_ceilings_are_the_routes_own_and_refused_before_the_credential, a_body_declaring_no_length_is_counted_and_refused_past_the_ceiling, "
         "reports_a_zip_bomb_is_refused_while_it_inflates_and_records_nothing), "
-        f"{DOM}/src/checklists/workbook/tests.rs (what_is_not_a_plain_xlsx_is_refused_before_a_cell_is_read, a_zip_bomb_is_refused_as_it_inflates), "
-        f"{DOM}/src/rule_set/tests.rs (a_file_past_its_ceiling_and_too_many_files_are_refused), "
+        f"{DDE}/src/checklists/workbook/tests.rs (what_is_not_a_plain_xlsx_is_refused_before_a_cell_is_read, a_zip_bomb_is_refused_as_it_inflates), "
+        f"{DFI}/src/rule_set/tests.rs (a_file_past_its_ceiling_and_too_many_files_are_refused), "
         f"{SRV}/tests/checklists.rs (a_project_checklist_is_opened_answered_proven_submitted_returned_and_signed_off_with_its_document), "
         "security/asvs/register.py"),
     "V5.2.1": rule("done",
         "Every body has a ceiling counted as it is read (1 MiB by default; a checklist workbook 10 MiB, a checklist proof 25 MiB, each import its own), answered 413 past it; an archive is counted again as it inflates.",
         "Chaque corps a un plafond compté à la lecture (1 Mio par défaut ; un classeur de checklist 10 Mio, une preuve de checklist 25 Mio, chaque import le sien), 413 au-delà ; une archive est recomptée à la décompression.",
-        f"{SRV}/src/routes/mod.rs, {DOM}/src/checklists/workbook/tests.rs (a_zip_bomb_is_refused_as_it_inflates)"),
+        f"{SRV}/src/routes/mod.rs, {DDE}/src/checklists/workbook/tests.rs (a_zip_bomb_is_refused_as_it_inflates)"),
     "V5.2.2": rule("partial",
         "A checklist workbook is read as what it claims to be: an Office Open XML package whose main part's content type is a spreadsheet, a legacy `.xls`, an OpenDocument file, a binary or macro-enabled workbook refused; the imports are read by their declared format and refused when they do not parse as it. A checklist proof's content is not checked against its name: it is stored opaque and only ever served as an `application/octet-stream` attachment, never rendered. A document a report plugin produced is judged on its bytes against its declared type: a PDF, UTF-8 text, an Office Open XML or OpenDocument package carrying no code and no attached template, refused otherwise.",
         "Un classeur de checklist est lu pour ce qu'il prétend être : un paquet Office Open XML dont la partie principale est un classeur, un `.xls`, un fichier OpenDocument, un classeur binaire ou à macros refusés ; les imports sont lus selon leur format déclaré et refusés s'ils ne s'y conforment pas. Le contenu d'une preuve de checklist n'est pas confronté à son nom : elle est stockée opaque et servie seulement en pièce jointe `application/octet-stream`, jamais rendue. Le document qu'un plugin de rapport produit est jugé sur ses octets, selon le type déclaré : un PDF, un texte UTF-8, un paquet Office Open XML ou OpenDocument sans code ni modèle attaché, sinon refusé.",
-        f"{DOM}/src/checklists/workbook/tests.rs (what_is_not_a_plain_xlsx_is_refused_before_a_cell_is_read), "
-        f"{DOM}/src/report_output/tests.rs (office_open_xml_refuses_code_and_other_types, a_pdf_starts_and_ends_as_one, text_is_utf8_without_nul_and_never_a_page), "
+        f"{DDE}/src/checklists/workbook/tests.rs (what_is_not_a_plain_xlsx_is_refused_before_a_cell_is_read), "
+        f"{DAS}/src/report_output/tests.rs (office_open_xml_refuses_code_and_other_types, a_pdf_starts_and_ends_as_one, text_is_utf8_without_nul_and_never_a_page), "
         f"{SRV}/tests/report_runs.rs (each_outcome_is_recorded_as_its_state_and_audited)"),
     "V5.2.3": rule("done",
         "A checklist workbook's zip is walked through counters before any part is parsed: 200 entries, 20 MiB an entry and 50 MiB together counted as the bytes come out of the inflater, a deflated entry past 100 times what it consumed refused, an archive inside it refused, a part held twice refused; the test-report import's zip has its own ceilings, and so has a report plugin's Office Open XML or OpenDocument output (a legacy binary refused before it is read as a zip, a central directory naming another part refused).",
         "Le zip d'un classeur de checklist est parcouru sous compteurs avant qu'une partie soit lue : 200 entrées, 20 Mio par entrée et 50 Mio en tout comptés à la sortie de l'inflateur, une entrée dégonflée au-delà de 100 fois ce qu'elle a consommé refusée, une archive imbriquée refusée, une partie présente deux fois refusée ; le zip de l'import de rapports de tests a ses propres plafonds, et celui d'un document Office Open XML ou OpenDocument produit par un plugin de rapport aussi (un binaire ancien refusé avant d'être lu comme zip, un répertoire central désignant une autre partie refusé).",
-        f"{DOM}/src/checklists/workbook/tests.rs (a_zip_bomb_is_refused_as_it_inflates, what_is_not_a_plain_xlsx_is_refused_before_a_cell_is_read), "
-        f"{DOM}/src/report_output/tests.rs (the_zip_guards, a_legacy_binary_file_is_refused_before_it_is_read_as_a_zip, "
+        f"{DDE}/src/checklists/workbook/tests.rs (a_zip_bomb_is_refused_as_it_inflates, what_is_not_a_plain_xlsx_is_refused_before_a_cell_is_read), "
+        f"{DAS}/src/report_output/tests.rs (the_zip_guards, a_legacy_binary_file_is_refused_before_it_is_read_as_a_zip, "
         "a_central_directory_naming_another_part_is_refused)"),
     "V5.3.1": rule("done",
         "Uploaded files are rows of the database (`t_checklist_file`, `t_checklist_template_version.source_bytes`), never written to a folder the server serves or executes; a proof goes back only as an attachment.",
@@ -349,7 +354,7 @@ RULES = {
     "V5.4.1": rule("done",
         "A proof's submitted name is reduced to its last path segment, its controls removed and bounded before it is stored; the download names it in `Content-Disposition: attachment`.",
         "Le nom soumis d'une preuve est réduit à son dernier segment, ses caractères de contrôle ôtés et borné avant d'être stocké ; le téléchargement le nomme dans `Content-Disposition: attachment`.",
-        f"{DOM}/src/checklists/answers.rs (links_days_and_names_are_read_at_the_edge), {SRV}/tests/checklists.rs (a_project_checklist_is_opened_answered_proven_submitted_returned_and_signed_off_with_its_document)"),
+        f"{DDE}/src/checklists/answers.rs (links_days_and_names_are_read_at_the_edge), {SRV}/tests/checklists.rs (a_project_checklist_is_opened_answered_proven_submitted_returned_and_signed_off_with_its_document)"),
     "V5.4.2": rule("done",
         "The served name follows RFC 6266: an ASCII `filename` with quotes, backslashes and controls replaced, and the exact name percent-encoded in `filename*`.",
         "Le nom servi suit la RFC 6266 : un `filename` ASCII où guillemets, barres obliques inverses et caractères de contrôle sont remplacés, et le nom exact encodé en pourcents dans `filename*`.",
@@ -382,7 +387,7 @@ RULES = {
         "Les mots propres au contexte sont documentés dans l'annexe « Mots de passe » : le nom du produit (`vectispire`), le nom de l'installation "
         "(`VECTISPIRE_BRAND_NAME`) et le nom d'utilisateur du compte, chacun avec ses parties de trois caractères ou plus (`domain::password_policy`) — "
         "au-delà de Java, qui n'en a aucun.",
-        f"{DOM}/src/password_policy.rs (tests::the_embedded_list_is_the_one_its_notice_describes, tests::common_passwords_are_found_whatever_their_case_and_width, tests::a_password_built_on_a_context_word_is_found), {DOM}/src/account.rs (tests::passwords_are_refused_in_the_documented_order), {SRV}/tests/password_policy.rs (an_administrators_creation_refuses_common_and_context_passwords, an_administrators_reset_judges_the_account_it_resets, ones_own_change_refuses_common_and_context_passwords, the_bootstrap_account_is_held_to_the_same_rules)"),
+        f"{DPL}/src/password_policy.rs (tests::the_embedded_list_is_the_one_its_notice_describes, tests::common_passwords_are_found_whatever_their_case_and_width, tests::a_password_built_on_a_context_word_is_found), {DPL}/src/account.rs (tests::passwords_are_refused_in_the_documented_order), {SRV}/tests/password_policy.rs (an_administrators_creation_refuses_common_and_context_passwords, an_administrators_reset_judges_the_account_it_resets, ones_own_change_refuses_common_and_context_passwords, the_bootstrap_account_is_held_to_the_same_rules)"),
     "V6.1.3": rule("done",
         "The pathways are documented together in the annex \"Authentication pathways\": password sign-in with its second factor, single sign-on (OIDC) and its one-time "
         "hand-off, integration API keys on the routes that name a scope, the agent key on the agent protocol, the SCIM token on `/scim` alone, and the three credentials "
@@ -405,7 +410,7 @@ RULES = {
         "s'il figure parmi les 46 296 mots de passe d'au moins 12 caractères du million le plus courant de SecLists (le jeu de Burnett, domaine public, "
         "redistribué sous MIT), embarqué compressé et lu une fois, hors ligne ; comparé après NFKC et passage en minuscules. 400 `password-too-common`, "
         "après la règle de longueur. Au-delà de Java, qui les accepte.",
-        f"{DOM}/src/password_policy.rs (tests::the_embedded_list_is_the_one_its_notice_describes, tests::common_passwords_are_found_whatever_their_case_and_width, tests::a_password_built_on_a_context_word_is_found), {DOM}/src/account.rs (tests::passwords_are_refused_in_the_documented_order), {SRV}/tests/password_policy.rs (an_administrators_creation_refuses_common_and_context_passwords, an_administrators_reset_judges_the_account_it_resets, ones_own_change_refuses_common_and_context_passwords, the_bootstrap_account_is_held_to_the_same_rules)"),
+        f"{DPL}/src/password_policy.rs (tests::the_embedded_list_is_the_one_its_notice_describes, tests::common_passwords_are_found_whatever_their_case_and_width, tests::a_password_built_on_a_context_word_is_found), {DPL}/src/account.rs (tests::passwords_are_refused_in_the_documented_order), {SRV}/tests/password_policy.rs (an_administrators_creation_refuses_common_and_context_passwords, an_administrators_reset_judges_the_account_it_resets, ones_own_change_refuses_common_and_context_passwords, the_bootstrap_account_is_held_to_the_same_rules)"),
     "V6.2.5": rule("done", "No composition rule: any character is accepted.", "Aucune règle de composition : tout caractère est accepté."),
     "V6.2.6": rule("done", "Every password field is `type=password`.", "Chaque champ de mot de passe est `type=password`.", f"{UI}/tests/render.rs"),
     "V6.2.7": rule("done", "Nothing blocks pasting; the fields carry `autocomplete` hints for password managers.", "Rien n'empêche de coller ; les champs portent des indications `autocomplete` pour les gestionnaires de mots de passe.", f"{UI}/tests/render.rs"),
@@ -418,7 +423,7 @@ RULES = {
         "Un mot de passe fait du nom du produit, du nom de l'installation ou du nom d'utilisateur avec seulement des chiffres ou des symboles ajoutés "
         "est refusé partout où un mot de passe est défini (400 `password-built-on-username`, `-brand`, `-product`) ; un mot parmi d'autres lettres est "
         "accepté. Voir V6.1.2 et l'annexe « Mots de passe ».",
-        f"{DOM}/src/password_policy.rs (tests::the_embedded_list_is_the_one_its_notice_describes, tests::common_passwords_are_found_whatever_their_case_and_width, tests::a_password_built_on_a_context_word_is_found), {DOM}/src/account.rs (tests::passwords_are_refused_in_the_documented_order), {SRV}/tests/password_policy.rs (an_administrators_creation_refuses_common_and_context_passwords, an_administrators_reset_judges_the_account_it_resets, ones_own_change_refuses_common_and_context_passwords, the_bootstrap_account_is_held_to_the_same_rules)"),
+        f"{DPL}/src/password_policy.rs (tests::the_embedded_list_is_the_one_its_notice_describes, tests::common_passwords_are_found_whatever_their_case_and_width, tests::a_password_built_on_a_context_word_is_found), {DPL}/src/account.rs (tests::passwords_are_refused_in_the_documented_order), {SRV}/tests/password_policy.rs (an_administrators_creation_refuses_common_and_context_passwords, an_administrators_reset_judges_the_account_it_resets, ones_own_change_refuses_common_and_context_passwords, the_bootstrap_account_is_held_to_the_same_rules)"),
     "V6.2.12": rule("done",
         "Every password set — the bootstrap account, an administrator's creation and reset, one's own change — is looked up, after every other rule, "
         "in the operator's copy of Have I Been Pwned's SHA-1 list (`VECTISPIRE_BREACHED_PASSWORDS_FILE`, ordered by hash), **offline**: the SHA-1 of the "
@@ -493,7 +498,7 @@ RULES = {
         f"{SRV}/tests/single_sign_on.rs (an_administrator_signs_on_only_with_the_providers_second_factor), "
         f"{STO}/tests/sign_on.rs (an_administrator_signs_on_with_the_providers_second_factor), "
         f"{SRV}/tests/access.rs (enrolment_then_a_sign_in_in_two_steps, a_lone_administrator_replaces_its_own_factor), "
-        f"{DOM}/src/session.rs (tests::an_administrator_session_without_a_second_factor_only_enrols)"),
+        f"{DPL}/src/session.rs (tests::an_administrator_session_without_a_second_factor_only_enrols)"),
     "V6.3.4": rule("done", "See V6.1.3: the router's anonymous routes are listed and tested.", "Voir V6.1.3 : les routes anonymes du routeur sont listées et testées.", f"{HTTP} (every_route_refuses_the_anonymous_unless_listed)"),
     "V6.4.1": rule("partial",
         "No initial password is generated: the bootstrap account's is the operator's, and one an administrator types when creating or resetting an account is held to the"
@@ -564,7 +569,7 @@ RULES = {
         "pour un compte privilégié, un compte à second facteur local, un compte que l'annuaire a rétrogradé, un nom que la collation ne fait que rapprocher ; "
         "entièrement avec `VECTISPIRE_OIDC_LINK_BY_CLAIM=false`.",
         f"{SRV}/tests/single_sign_on.rs (the_binding_rules_hold_at_the_callback, the_operators_switches_decide_the_binding, "
-        f"by_default_only_a_verified_email_links_an_account), {DOM}/src/oidc.rs (tests::a_username_links_only_where_the_realm_controls_it), "
+        f"by_default_only_a_verified_email_links_an_account), {DPL}/src/oidc.rs (tests::a_username_links_only_where_the_realm_controls_it), "
         f"{STO}/tests/sign_on.rs (concurrent_first_sign_ons_are_decided_under_the_lock)"),
     "V6.8.2": rule("done",
         "Every ID token's signature is verified against the provider's published keys — RS256 only, `none`, `HS256`, a critical header or a key the token carries refused; an unsigned or forged token completes nothing.",
@@ -577,7 +582,7 @@ RULES = {
     "V6.8.3": rule("na", "No SAML.", "Pas de SAML."),
 
     # ------------------------------------------------------------------ V7 Session Management
-    "V7.1.1": rule("done", "60 minutes idle, 12 hours absolute — documented in the annex \"Sessions\".", "60 minutes d'inactivité, 12 heures au plus — documenté dans l'annexe « Sessions ».", f"{DOM}/src/session.rs"),
+    "V7.1.1": rule("done", "60 minutes idle, 12 hours absolute — documented in the annex \"Sessions\".", "60 minutes d'inactivité, 12 heures au plus — documenté dans l'annexe « Sessions ».", f"{DPL}/src/session.rs"),
     "V7.1.2": rule("done", "Documented in the annex \"Sessions\": concurrent sessions are not limited.", "Documenté dans l'annexe « Sessions » : les sessions parallèles ne sont pas limitées."),
     "V7.1.3": rule("done",
         "One federated system, the operator's OIDC provider; the annex \"Sessions\" says how the two lifetimes relate: a sign-on opens a Vectispire session of its own, "
@@ -596,7 +601,7 @@ RULES = {
         "60 minutes d'inactivité ; la ligne d'une session inactive est supprimée à son usage suivant, "
         "et celle d'une session expirée jamais représentée par le ménage horaire.",
         f"{HTTP} (sessions_expire_idle_and_absolute), {SRV}/tests/housekeeping.rs (expired_authentication_rows_go_and_live_ones_stay)"),
-    "V7.3.2": rule("done", "12 hours from sign-in, whatever the activity.", "12 heures après la connexion, quelle que soit l'activité.", f"{DOM}/src/session.rs (lifetimes_are_exclusive_bounds)"),
+    "V7.3.2": rule("done", "12 hours from sign-in, whatever the activity.", "12 heures après la connexion, quelle que soit l'activité.", f"{DPL}/src/session.rs (lifetimes_are_exclusive_bounds)"),
     "V7.4.1": rule("done", "Sign-out deletes the session's row; the token answers 401 afterwards.", "La déconnexion supprime la ligne de session ; le jeton répond 401 ensuite.", f"{HTTP} (sign_in_then_the_password_change_gate)"),
     "V7.4.2": rule("done", "A deactivated account's token is refused at the next request (the account is re-read each time); deleting an account cascades to its sessions.", "Le jeton d'un compte désactivé est refusé à la requête suivante (le compte est relu à chaque fois) ; supprimer un compte supprime ses sessions en cascade.", f"{SRV}/src/auth.rs"),
     "V7.4.3": rule("done",
@@ -658,7 +663,7 @@ RULES = {
     "V8.1.2": rule("done",
         "Field-level rules are the settings catalogue's: a credential's value leaves for nobody, a secret's only for an administrator; who may change a field is `Setting::writable_by` and the save's own `plan` — the governor's rules, the administrator's destinations — refused field by field, and a withheld value never compared with a guess.",
         "Les règles par champ sont celles du catalogue des réglages : la valeur d'un identifiant ne sort pour personne, celle d'un secret pour un administrateur seulement ; qui peut modifier un champ est `Setting::writable_by` et le `plan` de l'enregistrement — les règles du gouverneur, les destinations de l'administrateur — refusé champ par champ, et une valeur masquée jamais comparée à une supposition.",
-        f"{DOM}/src/settings/tests.rs (a_credential_leaves_for_nobody_and_a_secret_only_for_an_administrator, a_credentials_destination_moves_in_an_administrators_hands_only_when_it_moves), {SRV}/tests/configuration.rs (every_account_reads_the_catalogue_and_a_secret_only_reaches_an_administrator, the_governors_rules_and_the_administrators_destinations_are_theirs_alone)"),
+        f"{DPL}/src/settings/tests.rs (a_credential_leaves_for_nobody_and_a_secret_only_for_an_administrator, a_credentials_destination_moves_in_an_administrators_hands_only_when_it_moves), {SRV}/tests/configuration.rs (every_account_reads_the_catalogue_and_a_secret_only_reaches_an_administrator, the_governors_rules_and_the_administrators_destinations_are_theirs_alone)"),
     "V8.2.1": rule("done",
         "Each handler names its requirement as a type, `Caller<R>`; the extractor refuses before the handler runs and audits `ACCESS_DENIED`. A route without it is anonymous and listed in `ANONYMOUS`. "
         "The test reads the router's own list — every path `routes::router` declares, recorded as it is built (`routes::route_paths`) — and every method the router serves on each, "
@@ -698,12 +703,12 @@ RULES = {
     "V9.2.1": rule("done",
         "`exp`, `iat` and `nbf` held with sixty seconds of skew, Spring's.",
         "`exp`, `iat` et `nbf` tenus avec soixante secondes de tolérance, celles de Spring.",
-        f"{DOM}/src/oidc/id_token.rs (tests::every_claim_is_held_as_spring_holds_it)"),
+        f"{DPL}/src/oidc/id_token.rs (tests::every_claim_is_held_as_spring_holds_it)"),
     "V9.2.2": rule("done",
         "Only an ID token proves who signed on — it arrives from the token endpoint, its nonce this sign-on's; the access token is never read, only handed to the user-info endpoint.",
         "Seul un jeton d'identité prouve qui s'est connecté — il arrive du point de jeton, son nonce celui de cette connexion ; le jeton d'accès n'est jamais lu, seulement remis au point d'information utilisateur.",
         f"{SRV}/tests/single_sign_on.rs (the_id_token_is_held_to_its_signature_and_claims)"),
-    "V9.2.3": rule("done", "See V10.5.4.", "Voir V10.5.4.", f"{DOM}/src/oidc/id_token.rs (tests::every_claim_is_held_as_spring_holds_it)"),
+    "V9.2.3": rule("done", "See V10.5.4.", "Voir V10.5.4.", f"{DPL}/src/oidc/id_token.rs (tests::every_claim_is_held_as_spring_holds_it)"),
     "V9.2.4": rule("na", "Vectispire issues no self-contained token.", "Vectispire n'émet aucun jeton autoporteur."),
 
     # ------------------------------------------------------------------ V10 OAuth and OIDC
@@ -731,7 +736,7 @@ RULES = {
     "V10.5.1": rule("done",
         "A 96-byte nonce per sign-on, its hash sent, the ID token's `nonce` required equal to it.",
         "Un nonce de 96 octets par connexion, son empreinte envoyée, le `nonce` du jeton d'identité exigé égal.",
-        f"{DOM}/src/oidc/id_token.rs (tests::every_claim_is_held_as_spring_holds_it), {SRV}/tests/single_sign_on.rs (the_id_token_is_held_to_its_signature_and_claims)"),
+        f"{DPL}/src/oidc/id_token.rs (tests::every_claim_is_held_as_spring_holds_it), {SRV}/tests/single_sign_on.rs (the_id_token_is_held_to_its_signature_and_claims)"),
     "V10.5.2": rule("done",
         "The account is found by the token's `sub`, bound once and never moved; a claim is read only to bind a first time, under the rules of V6.8.1 — "
         "a verified email by default, `preferred_username` only where the operator states the realm controls usernames.",
@@ -745,7 +750,7 @@ RULES = {
     "V10.5.4": rule("done",
         "`aud` must contain the client id, `azp` — required with several audiences — must be it.",
         "`aud` doit contenir l'identifiant du client, `azp` — exigé avec plusieurs audiences — doit être lui.",
-        f"{DOM}/src/oidc/id_token.rs (tests::every_claim_is_held_as_spring_holds_it)"),
+        f"{DPL}/src/oidc/id_token.rs (tests::every_claim_is_held_as_spring_holds_it)"),
     "V10.5.5": rule("na",
         "No back-channel logout: signing out deletes the Vectispire session, which the provider never ends.",
         "Pas de déconnexion par canal arrière : se déconnecter supprime la session Vectispire, que le fournisseur ne termine jamais."),
@@ -832,7 +837,7 @@ RULES = {
         f"{AGT}/tests/start.rs (plain_http_to_another_host_stops_the_agent_with_the_remedy, plain_http_to_localhost_goes_straight_to_this_machine), "
         f"{SRV}/tests/single_sign_on.rs (a_realm_behind_a_private_ca_is_reached_through_its_pinned_ca_alone), {SRV}/tests/mail_send.rs (the_public_roots_do_not_vouch_for_a_private_relay_and_no_password_is_sent), "
         f"{SRV}/src/database_url.rs (tests::the_jdbc_tls_options_are_translated, tests::a_remote_database_requires_tls_unless_told_otherwise), "
-        f"{DOM}/src/repository_url.rs (tests::refuses_everything_else, tests::git_over_loopback_is_accepted)"),
+        f"{CON}/src/repository_url.rs (tests::refuses_everything_else, tests::git_over_loopback_is_accepted)"),
     "V12.3.2": rule("done", "rustls validates every server certificate; nothing turns validation off.", "rustls valide chaque certificat serveur ; rien ne désactive la validation.", f"{AGT}/src/protocol.rs"),
     "V12.3.3": rule("partial",
         "See V12.3.1: the agent's link and the identity provider are HTTPS validated by rustls (a private CA through `VECTISPIRE_TLS_CA_BUNDLE`, "
@@ -1010,7 +1015,7 @@ RULES = {
         f"{SRV}/tests/ci_api.rs (a_verified_key_skips_its_derivation_and_its_row_still_decides), "
         f"{DB} (an_exhausted_pool_is_busy, the_statement_timeout_is_set_on_connect_and_cuts_a_runaway_query)"),
     "V15.2.3": rule("done", "The test fixtures and their SQL are compiled only with the `db-tests` feature, never into a binary.", "Les données de test et leur SQL ne sont compilés qu'avec la feature `db-tests`, jamais dans un binaire.", f"{STO}/Cargo.toml"),
-    "V15.3.1": rule("done", "Responses are typed views; a password hash, a session hash or a key never reaches a response type.", "Les réponses sont des vues typées ; une empreinte de mot de passe, de session ou une clé n'atteint jamais un type de réponse.", f"{DOM}/src/api.rs"),
+    "V15.3.1": rule("done", "Responses are typed views; a password hash, a session hash or a key never reaches a response type.", "Les réponses sont des vues typées ; une empreinte de mot de passe, de session ou une clé n'atteint jamais un type de réponse.", f"{DFI}/src/api.rs"),
     "V15.3.2": rule("done", "Neither the agent's HTTP client nor the control plane's outbound sender follows a redirect; the sender hands a 3xx back to its caller as a failure.", "Ni le client HTTP de l'agent ni l'émetteur sortant du plan de contrôle ne suivent de redirection ; l'émetteur rend un 3xx à l'appelant comme un échec.", f"{AGT}/src/protocol.rs, {SRV}/tests/outbound_send.rs (a_redirect_is_not_followed)"),
     "V15.3.3": rule("done", "Request bodies deserialize into structs naming each accepted field; nothing binds a request onto an entity.", "Les corps de requête se désérialisent en structures nommant chaque champ accepté ; rien ne lie une requête à une entité.",
         f"{HTTP} (an_extra_privileged_member_in_a_body_changes_nothing)"),
@@ -1038,7 +1043,7 @@ RULES = {
     "V16.2.2": rule("done", "UTC everywhere: the database sessions are set to UTC, the audit hash uses ISO-8601 with `Z`.", "UTC partout : les sessions de base sont réglées en UTC, l'empreinte d'audit utilise l'ISO-8601 avec `Z`.", f"{DOM}/tests/java_parity.rs"),
     "V16.2.3": rule("done", "Logs go to standard output and the audit table only, as the annex states.", "Les journaux vont sur la sortie standard et dans la table d'audit uniquement, comme l'annexe l'énonce."),
     "V16.2.4": rule("done", "JSON lines (`tracing-subscriber`), readable by any collector.", "Lignes JSON (`tracing-subscriber`), lisibles par tout collecteur."),
-    "V16.2.5": rule("done", "Every password, code, token, key and seed a request, an answer, a task or the configuration holds is one type, `secret::Secret` (server, storage, agent and interface alike): `Debug` writes `<redacted>`, no `Display`, wiped on drop; a decrypted value is one too (`Decrypted`, `open`, Vault's plaintext), and so are a generated encryption key and a normalised passphrase while they live; the start-up log shows the key count, not the keys; `vectispire migrate` names its two databases without their credentials (`migration::Endpoint`), and takes a `jdbc:` URL's password from the environment or a file rather than the command line.", "Chaque mot de passe, code, jeton, clé et graine que porte une requête, une réponse, une tâche ou la configuration est d'un seul type, `secret::Secret` (serveur, stockage, agent et interface) : `Debug` écrit `<redacted>`, pas de `Display`, effacé à la libération ; une valeur déchiffrée en est un aussi (`Decrypted`, `open`, le clair de Vault), comme une clé de chiffrement générée et une phrase de passe normalisée le temps qu'elles vivent ; le journal de démarrage montre le nombre de clés, pas les clés ; `vectispire migrate` nomme ses deux bases sans leurs identifiants (`migration::Endpoint`) et lit le mot de passe d'une URL `jdbc:` dans l'environnement ou un fichier plutôt que sur la ligne de commande.", f"{CRY}/src/key.rs (tests::a_generated_key_is_used_as_is), {DOM}/src/credentials.rs (tests::a_secret_is_never_printed), {DOM}/tests/secrets_redacted.rs (the_requests_and_answers_that_carry_a_secret_never_print_it, the_values_read_from_a_request_never_print_their_secret), {SRV}/src/migration.rs (tests::a_password_never_reaches_the_log)"),
+    "V16.2.5": rule("done", "Every password, code, token, key and seed a request, an answer, a task or the configuration holds is one type, `secret::Secret` (server, storage, agent and interface alike): `Debug` writes `<redacted>`, no `Display`, wiped on drop; a decrypted value is one too (`Decrypted`, `open`, Vault's plaintext), and so are a generated encryption key and a normalised passphrase while they live; the start-up log shows the key count, not the keys; `vectispire migrate` names its two databases without their credentials (`migration::Endpoint`), and takes a `jdbc:` URL's password from the environment or a file rather than the command line.", "Chaque mot de passe, code, jeton, clé et graine que porte une requête, une réponse, une tâche ou la configuration est d'un seul type, `secret::Secret` (serveur, stockage, agent et interface) : `Debug` écrit `<redacted>`, pas de `Display`, effacé à la libération ; une valeur déchiffrée en est un aussi (`Decrypted`, `open`, le clair de Vault), comme une clé de chiffrement générée et une phrase de passe normalisée le temps qu'elles vivent ; le journal de démarrage montre le nombre de clés, pas les clés ; `vectispire migrate` nomme ses deux bases sans leurs identifiants (`migration::Endpoint`) et lit le mot de passe d'une URL `jdbc:` dans l'environnement ou un fichier plutôt que sur la ligne de commande.", f"{CRY}/src/key.rs (tests::a_generated_key_is_used_as_is), {DPL}/src/credentials.rs (tests::a_secret_is_never_printed), {DOM}/tests/secrets_redacted.rs (the_requests_and_answers_that_carry_a_secret_never_print_it, the_values_read_from_a_request_never_print_their_secret), {SRV}/src/migration.rs (tests::a_password_never_reaches_the_log)"),
     "V16.3.1": rule("done", "`LOGIN_SUCCESS`, `LOGIN_FAILURE`, `LOGIN_BLOCKED`, `PASSWORD_CHANGED` are audited with address and user agent.", "`LOGIN_SUCCESS`, `LOGIN_FAILURE`, `LOGIN_BLOCKED`, `PASSWORD_CHANGED` sont audités avec adresse et agent utilisateur.", f"{HTTP} (failures_are_uniform_throttled_and_audited)"),
     "V16.3.2": rule("done", "A role refusal is audited `ACCESS_DENIED` with the path and the account; so is a session, a key or an agent presented on `/scim`, and the address that empties its budget of refused bearer credentials.", "Un refus de rôle est audité `ACCESS_DENIED` avec le chemin et le compte ; de même une session, une clé ou un agent présentés sur `/scim`, et l'adresse qui épuise son budget d'identifiants porteurs refusés.", f"{HTTP} (a_role_marker_is_not_authorization), {SRV}/tests/scim.rs (scim_takes_the_token_and_nothing_else, refused_bearer_tokens_are_counted_and_capped)"),
     "V16.3.3": rule("done",
@@ -1058,7 +1063,7 @@ RULES = {
         "un gestionnaire de tickets qui contredit un triage. Un délai de remédiation dépassé est "
         "`SLA_BREACHED`, une fois par problème, aussi grave que le problème et daté de la fin de sa fenêtre, marqué dans la transaction qui le met en "
         "file (`SlaBreachTask` de Java).",
-        f"{DOM}/src/siem/tests.rs (the_unambiguous_operations_signal_their_event_on_their_own, the_ambiguous_operations_signal_nothing_by_themselves), {HTTP} (a_throttled_sign_in_a_secret_found_and_a_broken_chain_are_told_to_the_siem, a_refused_gate_is_told_to_the_siem_with_its_verdict, a_role_marker_is_not_authorization), {SRV}/tests/siem.rs (a_new_high_secret_is_announced_once_with_its_rule_and_never_its_description), "
+        f"{DAS}/src/siem/tests.rs (the_unambiguous_operations_signal_their_event_on_their_own, the_ambiguous_operations_signal_nothing_by_themselves), {HTTP} (a_throttled_sign_in_a_secret_found_and_a_broken_chain_are_told_to_the_siem, a_refused_gate_is_told_to_the_siem_with_its_verdict, a_role_marker_is_not_authorization), {SRV}/tests/siem.rs (a_new_high_secret_is_announced_once_with_its_rule_and_never_its_description), "
         f"{SRV}/tests/housekeeping.rs (a_passed_deadline_is_told_to_the_soc_once, a_breach_another_instance_announced_meanwhile_is_not_announced_again), "
         f"{SRV}/tests/forges.rs (a_forge_token_s_expiry_is_announced_once_per_change)"),
     "V16.3.4": rule("done",
@@ -1080,7 +1085,7 @@ RULES = {
         "transaction), que la vérification compare comme un multiensemble d'empreintes : `intact` est faux et le SIEM averti quand le miroir détient une entrée que "
         "la table a perdue. Sans miroir, la vérification répond `mirrored: false`.",
         f"{DB} (the_audit_chain_holds_under_concurrent_writers), {SRV}/tests/deployment_controls.rs (the_mirror_sees_the_deletion_the_chain_cannot), "
-        f"{DOM}/src/audit_mirror.rs (tests::a_deleted_tail_and_an_unmirrored_insert_are_each_counted)"),
+        f"{DPL}/src/audit_mirror.rs (tests::a_deleted_tail_and_an_unmirrored_insert_are_each_counted)"),
     "V16.4.3": rule("done",
         "Security events are sent to a separate system: the SIEM export (CEF over HTTP or syslog UDP/TCP/TLS, behind the outbound guard), queued in the transaction of what they describe — an audit entry that signals one, a refused gate, a secret found, a throttled sign-in — and relayed with retries; a tampered audit trail is told through the outbox the tampering did not touch. Every audit entry is also copied to the mirror file (`VECTISPIRE_AUDIT_MIRROR`), outside the database, for a log collector to ship off the host.",
         "Les événements de sécurité partent vers un système séparé : l'export SIEM (CEF en HTTP ou syslog UDP/TCP/TLS, derrière la garde sortante), mis en file dans la transaction de ce qu'ils décrivent — une entrée d'audit qui en signale un, un gate refusé, un secret trouvé, une connexion limitée — et relayés avec reprises ; un journal d'audit falsifié est signalé par l'outbox que la falsification n'a pas touchée. Chaque entrée d'audit est aussi copiée dans le fichier miroir (`VECTISPIRE_AUDIT_MIRROR`), hors de la base, qu'un collecteur expédie hors de l'hôte.",

@@ -30,10 +30,10 @@ use crate::session::{Bearer, use_session};
 use crate::timer::{page_hidden, sleep};
 use dioxus::prelude::*;
 use std::collections::BTreeSet;
-use vectispire_domain::project_export::may_export;
-use vectispire_domain::report_plugins::{ReportPluginActivationView, ReportPluginView};
-use vectispire_domain::report_runs::{RunReason, RunState, RunView};
-use vectispire_domain::role::Role;
+use vectispire_contracts::project_export::may_export;
+use vectispire_contracts::report_plugins::{ReportPluginActivationView, ReportPluginView};
+use vectispire_contracts::report_runs::{RunReason, RunState, RunView};
+use vectispire_contracts::role::Role;
 
 /// Where the commands that verify a package are written, in the reader's language of the user guide.
 #[must_use]

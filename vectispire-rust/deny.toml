@@ -74,9 +74,17 @@ deny = [
     # `ENCRYPTION_KEY`. This refuses a direct dependency; vectispire-agent's tests/isolation.rs reads both
     # graphs whole, for a path through another crate.
     { crate = "vectispire-storage", wrappers = ["vectispire-server"], reason = "only the control plane holds a database connection; the agent and vectispire-scanning cannot (decision 0003)" },
-    # The kernel is below everything, and crypto needs only the kernel: neither reaches the domain, whose 88k lines
-    # bring its XML, zip and certificate readers along. A crate that needs a domain type takes it from here.
+    # The kernel is below everything, and crypto needs only the kernel: neither reaches the domain, whose 100k lines
+    # bring its XML, zip and certificate readers along. A crate that needs a domain type takes it from here. The
+    # interface takes it for its tests only (a dev-dependency): the browser builds vectispire-contracts.
     { crate = "vectispire-domain", wrappers = ["vectispire-storage", "vectispire-server", "vectispire-scanning", "vectispire-agent", "vectispire-ui", "vectispire-verify"], reason = "vectispire-kernel and vectispire-crypto sit below the domain" },
+    # The domain's four areas, each taken by the areas above it and by vectispire-domain, which re-exports them under
+    # the paths a module keeps when it changes area. vectispire-domain's tests/area_graph.rs holds the same order,
+    # dev-dependencies included.
+    { crate = "vectispire-domain-platform", wrappers = ["vectispire-domain", "vectispire-domain-findings", "vectispire-domain-assessment", "vectispire-domain-delivery"], reason = "the areas above it and vectispire-domain take an area; any other crate takes vectispire-domain" },
+    { crate = "vectispire-domain-findings", wrappers = ["vectispire-domain", "vectispire-domain-assessment", "vectispire-domain-delivery"], reason = "the areas above it and vectispire-domain take an area; any other crate takes vectispire-domain" },
+    { crate = "vectispire-domain-assessment", wrappers = ["vectispire-domain", "vectispire-domain-delivery"], reason = "the areas above it and vectispire-domain take an area; any other crate takes vectispire-domain" },
+    { crate = "vectispire-domain-delivery", wrappers = ["vectispire-domain"], reason = "vectispire-domain alone takes the top area; any other crate takes vectispire-domain" },
     { crate = "diesel", reason = "one database layer: sqlx, in vectispire-storage" },
     { crate = "sqlx-sqlite", reason = "one database layer: sqlx's MySQL and PostgreSQL drivers, in vectispire-storage" },
     { crate = "tokio-postgres", reason = "one database layer: sqlx, in vectispire-storage" },

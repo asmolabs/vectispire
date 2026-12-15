@@ -31,23 +31,23 @@ use base64::Engine as _;
 use dioxus::prelude::*;
 use std::collections::BTreeMap;
 use std::future::Future;
-use vectispire_domain::checklists::answers::{
+use vectispire_contracts::checklists::answers::{
     AnswerAuthor, ChecklistAnswer, ChecklistStatus, LineProblem, MeasurementOutcome, Reconciliation,
 };
-use vectispire_domain::checklists::contacts::{Candidate, ContactsView, Gap};
-use vectispire_domain::checklists::items::EvidenceKind;
-use vectispire_domain::checklists::measurement::NoDataReason;
-use vectispire_domain::checklists::requests::{
+use vectispire_contracts::checklists::contacts::{Candidate, ContactsView, Gap};
+use vectispire_contracts::checklists::items::EvidenceKind;
+use vectispire_contracts::checklists::measurement::NoDataReason;
+use vectispire_contracts::checklists::requests::{
     AnswerRequest, AsMeasuredRequest, AsMeasuredView, FileQuery, LeftAlone, LinkRequest,
     OpenRequest, ReturnRequest, ShownMeasurement,
 };
-use vectispire_domain::checklists::rule::Rule;
-use vectispire_domain::checklists::suggestions::{LineSuggestion, SuggestionsView};
-use vectispire_domain::checklists::views::{
+use vectispire_contracts::checklists::rule::Rule;
+use vectispire_contracts::checklists::suggestions::{LineSuggestion, SuggestionsView};
+use vectispire_contracts::checklists::views::{
     AnswerWordsView, ChecklistView, EvidenceView, LineHistory, LineView, MeasuredLineView,
     MeasurementsView, OfferedVersion, ProjectContext, RevisionSummary,
 };
-use vectispire_domain::checklists::{Cause, MeasuredLine};
+use vectispire_contracts::checklists::{Cause, MeasuredLine};
 use vectispire_kernel::instant::Instant;
 use vectispire_kernel::lenient::Lenient;
 
@@ -223,7 +223,7 @@ fn gap_words(lang: Lang, warning: &str) -> String {
         Some(Gap::AccountInactive) => Words::CWarningAccountInactive,
         Some(Gap::CannotFill) => Words::CWarningCannotFill,
         Some(Gap::NoEmail) => Words::CWarningNoEmail,
-        None if warning == vectispire_domain::checklists::contacts::NOT_REMINDED => {
+        None if warning == vectispire_contracts::checklists::contacts::NOT_REMINDED => {
             Words::CWarningNotReminded
         }
         None => return warning.to_owned(),

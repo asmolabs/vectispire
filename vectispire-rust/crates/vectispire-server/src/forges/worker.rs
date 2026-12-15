@@ -31,6 +31,7 @@ use uuid::Uuid;
 use vectispire_crypto::Context;
 use vectispire_domain::audit::AuditOperation;
 use vectispire_domain::forges::branches::{self, Answer, BranchQuestion};
+use vectispire_domain::forges::discovery::UnreadableNamespaceExt;
 use vectispire_domain::forges::discovery::{
     CANDIDATES, DiscoveredRepository, DiscoveryReason, DiscoveryState, LANGUAGE_LENGTH, LEASE,
     MAX_ATTEMPTS, MAX_DURATION, MAX_REPOSITORIES, UnreadableNamespace, detail_column,

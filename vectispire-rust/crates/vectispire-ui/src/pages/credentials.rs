@@ -18,7 +18,7 @@ use crate::session::Bearer;
 use crate::session::use_session;
 use dioxus::prelude::*;
 use uuid::Uuid;
-use vectispire_domain::credentials::{
+use vectispire_contracts::credentials::{
     GitTokenRequest, GitTokenSummary, SshKeyRequest, SshKeySummary,
 };
 use vectispire_kernel::encryption::EncryptionState;

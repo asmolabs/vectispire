@@ -1,7 +1,7 @@
 //! A repository's API surface (`/repositories/:id/apis`) — the endpoints the scans discovered, the contracts
 //! the repository declares, and the synthesized OpenAPI document shown as the server wrote it — and the
 //! repositories filed more than once, for an administrator to merge by hand. The purge is a security lead's
-//! ([`vectispire_domain::role::Role::can_write_governance`]), after a confirmation saying what it does.
+//! ([`vectispire_contracts::role::Role::can_write_governance`]), after a confirmation saying what it does.
 
 use super::admin::Confirm;
 use super::failure_text;
@@ -13,8 +13,8 @@ use crate::i18n::{Lang, fill};
 use crate::session::Bearer;
 use crate::session::use_session;
 use dioxus::prelude::*;
-use vectispire_domain::api_inventory::{EndpointView, ShadowStatus};
-use vectispire_domain::duplicates::DuplicateTarget;
+use vectispire_contracts::api_inventory::{EndpointView, ShadowStatus};
+use vectispire_contracts::duplicates::DuplicateTarget;
 
 fn status(lang: Lang, status: ShadowStatus) -> &'static str {
     match status {
@@ -79,7 +79,7 @@ pub fn RepositoryApisPage(id: i64) -> Element {
     let token = move || Bearer::of(&session());
     let may_purge = session()
         .map(|s| s.role())
-        .is_some_and(vectispire_domain::role::Role::can_write_governance);
+        .is_some_and(vectispire_contracts::role::Role::can_write_governance);
     let mut overview =
         use_api(move |api, token| async move { api.repository_apis(&token, id).await });
     let mut document = use_signal(|| None::<String>);

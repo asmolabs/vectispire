@@ -3,20 +3,20 @@
 
 use super::{Api, ApiResult};
 use crate::session::Bearer;
-use vectispire_domain::compliance::history::Series;
-use vectispire_domain::posture::analytics::PostureTrendAnalytics;
-use vectispire_domain::posture::dashboard::DashboardOverview;
-use vectispire_domain::posture::quality::QualityOverview;
-use vectispire_domain::posture::remediation::{
+use vectispire_contracts::compliance::history::Series;
+use vectispire_contracts::posture::analytics::PostureTrendAnalytics;
+use vectispire_contracts::posture::dashboard::DashboardOverview;
+use vectispire_contracts::posture::quality::QualityOverview;
+use vectispire_contracts::posture::remediation::{
     HighImpactFix, RemediationCoverage, RemediationDistribution, SecurityDebtReport,
 };
-use vectispire_domain::posture::security::SecurityOverview;
-use vectispire_domain::posture::trends::Trends;
-use vectispire_domain::scope::ScopeKind;
-use vectispire_domain::scope_compliance::ScopeCompliance;
-use vectispire_domain::scorecard::simulation::{ScoreSimulation, SimulationQuery};
-use vectispire_domain::scorecard::{PortfolioScorecard, SecurityScorecard};
-use vectispire_domain::target::ScanTarget;
+use vectispire_contracts::posture::security::SecurityOverview;
+use vectispire_contracts::posture::trends::Trends;
+use vectispire_contracts::scope::ScopeKind;
+use vectispire_contracts::scope_compliance::ScopeCompliance;
+use vectispire_contracts::scorecard::simulation::{ScoreSimulation, SimulationQuery};
+use vectispire_contracts::scorecard::{PortfolioScorecard, SecurityScorecard};
+use vectispire_contracts::target::ScanTarget;
 
 /// The query string of the simulation's weights: only those set are sent.
 fn weights(query: &SimulationQuery) -> String {

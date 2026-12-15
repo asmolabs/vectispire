@@ -8,6 +8,7 @@
 
 #![allow(clippy::expect_used, clippy::too_many_lines, clippy::indexing_slicing)]
 
+use vectispire_domain::report_plugins::ReportPluginManifestExt;
 mod doc_app;
 
 use axum::http::{Method, StatusCode};

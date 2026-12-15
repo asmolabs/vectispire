@@ -12,6 +12,7 @@ use crate::{Database, Engine, InTransaction, Pool, Result, StorageError, flag, o
 use std::collections::{BTreeSet, HashMap};
 use uuid::Uuid;
 use vectispire_domain::forges::branches::{self, BranchQuestion, LastReading};
+use vectispire_domain::forges::discovery::UnreadableNamespaceExt;
 use vectispire_domain::forges::discovery::{
     DiscoveredRepository, DiscoveryReason, DiscoveryState, ForgeDiscoveryView, ForgeRepositoryView,
     UnreadableNamespace,

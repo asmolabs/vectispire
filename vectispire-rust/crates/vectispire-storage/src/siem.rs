@@ -266,6 +266,7 @@ mod tests {
     use super::*;
     use crate::{Pool, fixtures};
     use std::time::Duration;
+    use vectispire_domain::siem::SiemConfigRequestExt;
     use vectispire_domain::siem::{SecurityEventType, SiemConfigRequest};
 
     fn now() -> Instant {

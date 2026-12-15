@@ -11,7 +11,7 @@
 //! cell, never another operation's name.
 
 use super::Lang;
-use vectispire_domain::audit::AuditOperation;
+use vectispire_contracts::audit::AuditOperation;
 
 /// The operation's words, in English and in French.
 #[must_use]

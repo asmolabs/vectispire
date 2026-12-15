@@ -11,8 +11,8 @@ use super::words::minute;
 use crate::i18n::checklists::Words;
 use crate::i18n::{Lang, fill};
 use dioxus::prelude::*;
-use vectispire_domain::checklists::progress::{ChangeKind, ProgressView, Split};
-use vectispire_domain::checklists::suggestions::{
+use vectispire_contracts::checklists::progress::{ChangeKind, ProgressView, Split};
+use vectispire_contracts::checklists::suggestions::{
     ChapterOutcome, LineSuggestion, ProposedValue, RequestStatus, RequestView, SuggestionsView,
     Support,
 };

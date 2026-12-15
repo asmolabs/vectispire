@@ -11,6 +11,8 @@ use crate::state::AppState;
 use axum::Json;
 use axum::extract::{Path, State};
 use vectispire_domain::backlog_query::{BacklogParams, BacklogQuery};
+use vectispire_domain::issue_view::BacklogEntryExt;
+use vectispire_domain::issue_view::IssueDetailExt;
 use vectispire_domain::issue_view::{BacklogEntry, IssueDetail, IssuePage};
 use vectispire_domain::query_param;
 use vectispire_storage::{issues, targets};

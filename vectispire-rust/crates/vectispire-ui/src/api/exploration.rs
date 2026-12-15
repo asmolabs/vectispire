@@ -5,19 +5,19 @@
 use super::checklists::Checked;
 use super::{Api, ApiResult};
 use crate::session::Bearer;
-use vectispire_domain::advisor::{Advice, AdvisorStatus};
-use vectispire_domain::agent_activity::{Activity, UnroutableLabel, UnservedCredentialedScans};
-use vectispire_domain::api_inventory::GlobalAttackSurface;
-use vectispire_domain::attack_paths::AttackPathGraph;
-use vectispire_domain::blast_radius::{BlastRadiusReport, TopImpactPackage};
-use vectispire_domain::component_search::SearchResults;
-use vectispire_domain::exceptions::{PendingApprovals, RefuseRequest, Register, ReviewRequest};
-use vectispire_domain::issue_view::IssueView;
-use vectispire_domain::notification_center::{ChannelStatus, TestResult};
-use vectispire_domain::sbom_diff::SbomDiff;
-use vectispire_domain::threat_intel::{FleetSummary, ThreatIntelRecord, ThreatIntelStatus};
-use vectispire_domain::triage_history::{Dossier, RepositoryHistory};
-use vectispire_domain::vex_ingest::IngestionResult;
+use vectispire_contracts::advisor::{Advice, AdvisorStatus};
+use vectispire_contracts::agent_activity::{Activity, UnroutableLabel, UnservedCredentialedScans};
+use vectispire_contracts::api_inventory::GlobalAttackSurface;
+use vectispire_contracts::attack_paths::AttackPathGraph;
+use vectispire_contracts::blast_radius::{BlastRadiusReport, TopImpactPackage};
+use vectispire_contracts::component_search::SearchResults;
+use vectispire_contracts::exceptions::{PendingApprovals, RefuseRequest, Register, ReviewRequest};
+use vectispire_contracts::issue_view::IssueView;
+use vectispire_contracts::notification_center::{ChannelStatus, TestResult};
+use vectispire_contracts::sbom_diff::SbomDiff;
+use vectispire_contracts::threat_intel::{FleetSummary, ThreatIntelRecord, ThreatIntelStatus};
+use vectispire_contracts::triage_history::{Dossier, RepositoryHistory};
+use vectispire_contracts::vex_ingest::IngestionResult;
 
 /// A query value, percent-encoded: everything but the unreserved characters.
 #[must_use]

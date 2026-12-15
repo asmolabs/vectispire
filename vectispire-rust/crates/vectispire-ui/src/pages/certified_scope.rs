@@ -18,8 +18,8 @@ use crate::i18n::evidence::Words;
 use crate::i18n::{Lang, fill};
 use crate::session::{Bearer, use_session};
 use dioxus::prelude::*;
-use vectispire_domain::compliance::scope::ScopeView;
-use vectispire_domain::target::ScanTarget;
+use vectispire_contracts::compliance::scope::ScopeView;
+use vectispire_contracts::target::ScanTarget;
 use vectispire_kernel::ids::{ContainerId, RepositoryId};
 
 /// The share of the declared scope carrying current evidence, rounded — `None` when nothing is declared: zero

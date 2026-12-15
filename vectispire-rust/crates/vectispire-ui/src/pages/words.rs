@@ -3,9 +3,9 @@
 //! never hidden behind a reassuring word.
 
 use crate::i18n::{Lang, Text, fill};
-use vectispire_domain::exports::disposition::VexJustification;
-use vectispire_domain::issue::{FindingType, Severity, TriageStatus};
-use vectispire_domain::sla::SlaState;
+use vectispire_contracts::exports::disposition::VexJustification;
+use vectispire_contracts::issue::{FindingType, Severity, TriageStatus};
+use vectispire_contracts::sla::SlaState;
 use vectispire_kernel::instant::Instant;
 
 pub(crate) fn severity(lang: Lang, value: Option<&str>) -> String {

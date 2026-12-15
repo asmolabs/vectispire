@@ -17,6 +17,7 @@ use vectispire_domain::api::{
 };
 use vectispire_domain::failure::FailureKind;
 use vectispire_domain::plugins::PluginManifest;
+use vectispire_domain::plugins::PluginManifestExt;
 use vectispire_domain::rules::{RuleSetResponse, StoredFile};
 use vectispire_domain::task::{AgentTask, PluginRef};
 use vectispire_kernel::secret::Secret;

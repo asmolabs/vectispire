@@ -33,6 +33,7 @@ use vectispire_domain::audit::AuditOperation;
 use vectispire_domain::project_export as doc;
 use vectispire_domain::report_output::{self, Verdict};
 use vectispire_domain::report_package::{self as report_package, PAYLOAD_TYPE, Provenance};
+use vectispire_domain::report_plugins::ReportPluginManifestExt;
 use vectispire_domain::report_plugins::{
     EXPORT_MAJOR, EXPORT_NAME, MAX_TIMEOUT_SECONDS, ReportPluginManifest,
 };

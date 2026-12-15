@@ -39,6 +39,8 @@ use vectispire_domain::imports::source::{
     self, DeclaredSource, Family, Refusal, Refused, SourceKind, Stated,
 };
 use vectispire_domain::imports::test_report::{TestReport, TestReportFormat};
+use vectispire_domain::imports::views::CoverageImportViewExt;
+use vectispire_domain::imports::views::TestReportImportViewExt;
 use vectispire_domain::imports::views::{
     BuildSbomView, CoverageImportView, SarifImportView, TestReportImportView,
 };

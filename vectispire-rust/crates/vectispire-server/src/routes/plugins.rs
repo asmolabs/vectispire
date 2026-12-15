@@ -20,6 +20,8 @@ use axum::http::StatusCode;
 use std::collections::BTreeMap;
 use vectispire_domain::audit::AuditOperation;
 use vectispire_domain::paging::ListWindow;
+use vectispire_domain::plugins::PluginManifestExt;
+use vectispire_domain::plugins::PluginManifestRegistryExt;
 use vectispire_domain::plugins::{
     EnabledRequest, InvalidPlugin, PluginActivationView, PluginManifest, PluginView,
     RegistryRefusal, UnsignedWaiver, WaiverRequest, short_digest, waiver_justification,

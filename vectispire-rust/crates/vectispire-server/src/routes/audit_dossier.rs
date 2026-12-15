@@ -28,6 +28,7 @@ use vectispire_domain::audit_dossier::{
     self as dossier, Coverage, Facts, InvalidPeriod, Part, Period,
 };
 use vectispire_domain::exceptions::ExceptionEntry;
+use vectispire_domain::exceptions::ExceptionEntryExt;
 use vectispire_domain::paging::ListWindow;
 use vectispire_domain::triage::Approval;
 use vectispire_domain::triage_rules::TriageRuleView;

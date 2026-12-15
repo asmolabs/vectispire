@@ -25,6 +25,7 @@ use vectispire_domain::audit::AuditOperation;
 use vectispire_domain::exports::cyclonedx::{ConsolidatedInventory, ProjectNotFound, VisibleScope};
 use vectispire_domain::query_param::{self, Unconvertible};
 use vectispire_domain::siem::SecurityEventType;
+use vectispire_domain::solution_tree::ProjectComponentsExt;
 use vectispire_domain::solution_tree::{
     Figures, ProjectComponents, ProjectDetail, Reader, project_detail,
 };

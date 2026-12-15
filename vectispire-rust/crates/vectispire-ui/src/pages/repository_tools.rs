@@ -17,10 +17,10 @@ use crate::i18n::projects::ProjectWords;
 use crate::i18n::{Lang, fill};
 use crate::session::{Bearer, use_session};
 use dioxus::prelude::*;
-use vectispire_domain::imports::views::{
+use vectispire_contracts::imports::views::{
     CoverageImportView, SarifImportView, TestReportImportView,
 };
-use vectispire_domain::scorecard::BadgeState;
+use vectispire_contracts::scorecard::BadgeState;
 
 /// The release this interface is, whose CLI the snippets download.
 pub const RELEASE: &str = env!("CARGO_PKG_VERSION");

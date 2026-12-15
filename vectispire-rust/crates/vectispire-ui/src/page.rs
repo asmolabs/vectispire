@@ -16,7 +16,7 @@ use crate::i18n::integrations::Words as IntegrationWords;
 use crate::i18n::owasp::Words as OwaspWords;
 use crate::i18n::{Lang, Text};
 use crate::menu::menu;
-use vectispire_domain::role::Role;
+use vectispire_contracts::role::Role;
 
 /// The brand every title ends with.
 pub const BRAND: &str = "Vectispire";
@@ -86,7 +86,7 @@ pub fn title(lang: Lang, place: &Place<'_>) -> String {
 /// The installation's name the header shows: the server's, exactly as it is spelt — case, spaces and all —, and
 /// the product's own while the server has not said it or said nothing usable.
 #[must_use]
-pub fn brand_name(methods: Option<&vectispire_domain::api::SignInMethods>) -> String {
+pub fn brand_name(methods: Option<&vectispire_contracts::api::SignInMethods>) -> String {
     methods
         .and_then(|m| m.brand_name.as_deref())
         .filter(|name| !name.trim().is_empty())

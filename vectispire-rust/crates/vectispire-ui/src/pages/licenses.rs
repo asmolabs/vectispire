@@ -12,9 +12,9 @@ use crate::i18n::{Lang, fill};
 use crate::session::Bearer;
 use crate::session::use_session;
 use dioxus::prelude::*;
-use vectispire_domain::license_inventory::{LicenseEntry, LicensePolicyRequest};
-use vectispire_domain::license_policy::LicenseRiskCategory;
-use vectispire_domain::role::Role;
+use vectispire_contracts::license_inventory::{LicenseEntry, LicensePolicyRequest};
+use vectispire_contracts::license_policy::LicenseRiskCategory;
+use vectispire_contracts::role::Role;
 
 /// Rows per page of the inventory.
 const PAGE: usize = 50;

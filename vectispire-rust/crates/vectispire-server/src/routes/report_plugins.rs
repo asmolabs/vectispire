@@ -21,6 +21,7 @@ use std::collections::BTreeMap;
 use vectispire_domain::audit::AuditOperation;
 use vectispire_domain::paging::ListWindow;
 use vectispire_domain::problem::ProblemCode;
+use vectispire_domain::report_plugins::ReportPluginManifestExt;
 use vectispire_domain::report_plugins::{
     self as report_plugins, EnabledRequest, ReportPluginManifest, ReportPluginManifestView,
     ReportPluginRefusal, ReportPluginView, WithdrawalRequest, not_independent, update_description,

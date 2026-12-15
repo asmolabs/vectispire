@@ -255,8 +255,10 @@ Décision : « semgrep doit toujours être actif, pas de bouton pour l'empêcher
         Enregistrer du catalogue offert à qui ne peut pas écrire, les boutons Enregistrer des identifiants sans nom
         accessible distinct, la dernière analyse d'une cible sans lien vers elle, le bouton OWASP sans nom
         accessible, l'UUID d'un identifiant inconnu affiché à la place de son type.
-  - [ ] Une image Rust (Dockerfile) démarrée contre une vraie MySQL en CI ; `vectispire-domain` découpé et
-        `vectispire-server` rangé en `http/`, `services/`, `infra/` (le découpage est reporté après la 2.0.0).
+  - [ ] Une image Rust (Dockerfile) démarrée contre une vraie MySQL en CI ; `vectispire-server` rangé en `http/`,
+        `services/`, `infra/` (reporté après la 2.0.0). `vectispire-domain` est découpé (15/12/2026) : les types
+        échangés avec l'interface dans `vectispire-contracts`, le domaine en quatre crates par couche
+        (ARCHITECTURE.md, « The split of the domain and its wire types »).
 
 ## Lot I — faciliter l'adoption par les auditeurs (suite de l'audit PwC du 11/12/2026, proposé)
 

@@ -31,6 +31,7 @@ use vectispire_domain::agent::{Executor as Reported, ExecutorTarget, Executors};
 use vectispire_domain::agent_activity::{BuiltInTaker, BuiltInWorkerState};
 use vectispire_domain::failure::FailureKind;
 use vectispire_domain::plugins::PluginManifest;
+use vectispire_domain::plugins::PluginManifestExt;
 use vectispire_domain::rules::{self, StoredFile};
 use vectispire_domain::scan_artifacts::ScanArtifacts;
 use vectispire_domain::task::{PluginRef, ScanTask, Target};

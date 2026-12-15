@@ -154,6 +154,9 @@ def check_proofs(errors):
 # `domain/team.rs:MAX_NAME_LENGTH = 100`, `domain/paging.rs:ListWindow::MAX_LIMIT`,
 # `domain/imports/test_report.rs:ZipBounds::READER.entries = 5_000`: a crate's source file, a name it defines
 # (the last `::` segment), optionally a field of that constant's struct literal and the value written there.
+# `domain/` names a module as `vectispire_domain` exports it: the file is in whichever of the four area crates holds
+# it, or in the contracts for a wire type the domain re-exports — the one of them that defines the name.
+DOMAIN = ("domain-platform", "domain-findings", "domain-assessment", "domain-delivery", "contracts")
 CITED = re.compile(r"`(domain|server|storage|crypto|agent|ui)/([\w/]+\.rs):((?:\w+::)*\w+)(?:\.(\w+))?(?: = ([^`]+))?`")
 NUMBER = re.compile(r"[0-9_ *+()]+")
 
@@ -166,12 +169,25 @@ def number(expression):
     return eval(expression.replace("_", ""), {"__builtins__": {}})  # digits and operators only, matched above
 
 
+def cited_file(crate, path, name):
+    """The source file a citation names; for `domain/`, the area's (or the contracts') that defines `name`."""
+    if crate != "domain":
+        return RUST / "crates" / f"vectispire-{crate}" / "src" / path
+    files = [RUST / "crates" / f"vectispire-{area}" / "src" / path for area in DOMAIN]
+    present = [file for file in files if file.exists()]
+    last = name.split("::")[-1]
+    for file in present:
+        if re.search(rf"\b(?:const|static|struct|enum|fn|mod|trait|type)\s+{last}\b", file.read_text(encoding="utf-8")):
+            return file
+    return present[0] if present else files[0]
+
+
 def check_annex_citations(errors):
     for lang in ("en", "fr"):
         text = (HERE / f"annexes.{lang}.md").read_text(encoding="utf-8")
         for crate, path, name, field, value in CITED.findall(text):
             cited = f"{crate}/{path}:{name}"
-            file = RUST / "crates" / f"vectispire-{crate}" / "src" / path
+            file = cited_file(crate, path, name)
             if not file.exists():
                 errors.append(f"annexes.{lang}.md: {cited}: no file {file.relative_to(RUST)}")
                 continue

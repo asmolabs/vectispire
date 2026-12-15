@@ -25,19 +25,19 @@ use crate::session::use_session;
 use dioxus::prelude::*;
 use serde_json::Value;
 use std::collections::BTreeMap;
-use vectispire_domain::checklists::answers::TemplateVersionStatus;
-use vectispire_domain::checklists::items::EvidenceKind;
-use vectispire_domain::checklists::layout::{Column, HeaderField};
-use vectispire_domain::checklists::rule::{Kind, Rule};
-use vectispire_domain::checklists::template::{
+use vectispire_contracts::checklists::answers::TemplateVersionStatus;
+use vectispire_contracts::checklists::items::EvidenceKind;
+use vectispire_contracts::checklists::layout::{Column, HeaderField};
+use vectispire_contracts::checklists::rule::{Kind, Rule};
+use vectispire_contracts::checklists::template::{
     DeriveRequest, EvidenceLine, EvidenceRequest, PairsRequest, RuleLine, RulesRequest, Slug,
 };
-use vectispire_domain::checklists::views::{
+use vectispire_contracts::checklists::views::{
     AnswerWordsForm, HeaderCellForm, ItemPair, ItemView, LayoutForm, PairingChange, Preview,
     PreviewCell, TemplateView, VersionSummary, VersionView,
 };
-use vectispire_domain::checklists::{Cause, UnrenderableCell};
-use vectispire_domain::settings::{Catalogue, Setting};
+use vectispire_contracts::checklists::{Cause, UnrenderableCell};
+use vectispire_contracts::settings::{Catalogue, Setting};
 use vectispire_kernel::lenient::Lenient;
 
 // ---------------------------------------------------------------------------------------------- words

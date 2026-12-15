@@ -19,6 +19,7 @@ use vectispire_agent::config::AgentConfig;
 use vectispire_agent::protocol::ProtocolError;
 use vectispire_crypto::attestation::{self, Report};
 use vectispire_domain::agent::ExecutorTarget;
+use vectispire_domain::plugins::PluginManifestExt;
 use vectispire_domain::scan_artifacts::{ScanArtifacts, ScanDuration};
 use vectispire_domain::task::{
     AgentTask, ImageReference, RepositoryTarget, ScanTask, Step, Target,

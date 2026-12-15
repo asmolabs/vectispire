@@ -19,11 +19,16 @@ use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use serde::Deserialize;
+use vectispire_domain::api_inventory::GlobalAttackSurfaceExt;
+use vectispire_domain::api_inventory::RepositoryApisExt;
 use vectispire_domain::api_inventory::{GlobalAttackSurface, RepositoryApis};
 use vectispire_domain::attack_paths::AttackPathGraph;
+use vectispire_domain::attack_paths::AttackPathGraphExt;
+use vectispire_domain::blast_radius::BlastRadiusReportExt;
 use vectispire_domain::blast_radius::{
     BlastRadiusReport, GraphQuery, TopImpactPackage, top_impact,
 };
+use vectispire_domain::component_search::SearchResultsExt;
 use vectispire_domain::component_search::{
     ComponentQuery, InvalidSearch, SearchParams, SearchResults, SearchTerm,
 };

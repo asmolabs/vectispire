@@ -20,14 +20,18 @@ use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use vectispire_domain::advisor::AdviceLanguage;
+use vectispire_domain::advisor::AdviceLanguageExt;
 use vectispire_domain::audit::AuditOperation;
 use vectispire_domain::backlog_query::{BacklogParams, BacklogQuery};
 use vectispire_domain::compliance::soa::{Declaration, DeclarationRequest, NewDeclaration};
 use vectispire_domain::exports::cyclonedx::{ProjectNotFound, VisibleScope};
 use vectispire_domain::issue::FindingType;
+use vectispire_domain::owasp::coverage::DeclaredGridExt;
 use vectispire_domain::owasp::coverage::{
     self, CATEGORIES, DeclaredGrid, FRAMEWORK, OwaspScope, placement_of,
 };
+use vectispire_domain::owasp::review::ReportExt;
+use vectispire_domain::owasp::review::StoredReviewExt;
 use vectispire_domain::owasp::review::{self, IssueLink, NO_REPORT, Report, ReviewRefused};
 use vectispire_domain::owasp::weekly::{self, Flow, WeeklyCoverage, WindowError};
 use vectispire_domain::query_param;

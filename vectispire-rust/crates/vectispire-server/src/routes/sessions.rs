@@ -22,6 +22,7 @@ use axum::http::StatusCode;
 use vectispire_domain::audit::AuditOperation;
 use vectispire_domain::paging::ListWindow;
 use vectispire_domain::problem::ProblemCode;
+use vectispire_domain::session::SessionViewExt;
 use vectispire_domain::session::{
     EndSessionsQuery, OthersNotSaid, ReauthenticationRequired, SessionView, SessionsEnded,
     recently_signed_in,

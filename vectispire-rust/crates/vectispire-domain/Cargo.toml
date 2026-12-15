@@ -1,6 +1,6 @@
 [package]
 name = "vectispire-domain"
-description = "Vectispire's calculations that decide — fingerprint, gate, audit chain — and the wire types. Pure: no I/O."
+description = "Vectispire's calculations that decide — fingerprint, gate, audit chain — re-exported from its four area crates under one name. Pure: no I/O."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -9,27 +9,26 @@ publish.workspace = true
 
 [features]
 # Each wire type's JSON Schema, for the control plane's published API contract (`vectispire_server::openapi`).
-schema = ["dep:schemars", "vectispire-kernel/schema"]
+schema = [
+    "vectispire-domain-platform/schema",
+    "vectispire-domain-findings/schema",
+    "vectispire-domain-assessment/schema",
+    "vectispire-domain-delivery/schema",
+]
 
 [dependencies]
-schemars = { workspace = true, optional = true }
+vectispire-domain-platform.workspace = true
+vectispire-domain-findings.workspace = true
+vectispire-domain-assessment.workspace = true
+vectispire-domain-delivery.workspace = true
+
+[dev-dependencies]
 base64.workspace = true
-time.workspace = true
-crc32fast.workspace = true
-miniz_oxide.workspace = true
-quick-xml.workspace = true
 hex.workspace = true
-regex.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
-thiserror.workspace = true
-# A checklist template's words are NFKC-normalised before they identify an item (`checklists::text`).
-unicode-normalization.workspace = true
-uuid = { workspace = true, features = ["serde"] }
 vectispire-kernel.workspace = true
-x509-cert.workspace = true
-
 
 [lints]
 workspace = true

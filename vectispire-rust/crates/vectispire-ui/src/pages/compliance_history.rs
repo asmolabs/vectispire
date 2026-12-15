@@ -9,7 +9,7 @@ use crate::app::use_lang;
 use crate::i18n::posture::{self as words, Words};
 use crate::i18n::{Lang, fill};
 use dioxus::prelude::*;
-use vectispire_domain::compliance::history::{Movement, Series, Step};
+use vectispire_contracts::compliance::history::{Movement, Series, Step};
 
 /// One month's reason, in the reader's language.
 #[must_use]

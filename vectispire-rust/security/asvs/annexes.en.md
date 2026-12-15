@@ -72,7 +72,7 @@ and the first that fails is the answer (400, its own `code`; the password is nev
 |---|---|---|
 | 1 | present | `password-required` |
 | 2 | at least 12 characters, counted in UTF-16 units as Java counts them; no maximum below the body limit, no composition rule | `password-too-short` |
-| 3 | not one of the **46,296 common passwords** of 12 characters or more among SecLists' million most common (Mark Burnett's data set, public domain, redistributed under MIT — provenance, licence and SHA-256 in `crates/vectispire-domain/assets/common-passwords/NOTICE.md`), embedded in the binary and read offline, once. Compared after NFKC normalisation and lower-casing, so case and full-width forms do not evade it | `password-too-common` |
+| 3 | not one of the **46,296 common passwords** of 12 characters or more among SecLists' million most common (Mark Burnett's data set, public domain, redistributed under MIT — provenance, licence and SHA-256 in `crates/vectispire-domain-platform/assets/common-passwords/NOTICE.md`), embedded in the binary and read offline, once. Compared after NFKC normalisation and lower-casing, so case and full-width forms do not evade it | `password-too-common` |
 | 4 | not **built on a context word**: folded the same way and kept to its letters and digits, the password minus every occurrence of the context words holds no letter. The words: the account's username, the installation's name (`VECTISPIRE_BRAND_NAME`), the product's name `vectispire` — each whole and split into its parts, a part counting from three characters. Named in that order. A word among other letters is accepted; look-alike substitutions are not undone | `password-built-on-username`, `password-built-on-brand`, `password-built-on-product` |
 | 5 | for one's own change, not the current password | `password-unchanged` |
 | 6 | when `VECTISPIRE_BREACHED_PASSWORDS_FILE` names Have I Been Pwned's SHA-1 list ordered by hash, **not on it**: the SHA-1 of the password as typed, searched on disk by bisection, offline. The file is checked at the start (format, order on a sample) and a failing one stops it; a lookup that cannot read it fails closed (500). Without the variable, no such check — the start logs it | `password-breached` |
@@ -113,7 +113,7 @@ to these rules at its next change.
 *V8.1.1*
 
 **By function** — the account's role, read at every request, and the requirement each route declares
-(`crates/vectispire-server/src/auth.rs`, the roles' capabilities in `crates/vectispire-domain/src/role.rs`):
+(`crates/vectispire-server/src/auth.rs`, the roles' capabilities in `crates/vectispire-domain-platform/src/role.rs`):
 
 | Requirement (`Caller<…>`) | Roles admitted | For example |
 |---|---|---|

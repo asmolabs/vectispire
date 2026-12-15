@@ -14,6 +14,7 @@
 
 #![allow(clippy::expect_used, clippy::too_many_lines)]
 
+use vectispire_domain::compliance::framework::FrameworkExt;
 mod pdf_reader;
 
 use std::collections::{BTreeMap, BTreeSet};

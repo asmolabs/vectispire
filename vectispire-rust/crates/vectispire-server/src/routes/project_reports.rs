@@ -25,6 +25,7 @@ use vectispire_domain::audit::AuditOperation;
 use vectispire_domain::paging::ListWindow;
 use vectispire_domain::problem::ProblemCode;
 use vectispire_domain::project_export::{GOVERNOR_REFUSED, may_export};
+use vectispire_domain::report_runs::RunViewExt;
 use vectispire_domain::report_runs::{
     self as runs, DocumentStatus, Production, RequestRefused, RunState, RunView, Standing,
 };

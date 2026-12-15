@@ -15,6 +15,8 @@
 //! let through: a project that does not exist, one the caller sees nothing of and one it sees only part of
 //! are all "Project not found." (404, never 403).
 
+use vectispire_domain::checklists::views::EvidenceViewExt;
+use vectispire_domain::checklists::views::RevisionSummaryExt;
 mod checks;
 mod contacts;
 mod lines;

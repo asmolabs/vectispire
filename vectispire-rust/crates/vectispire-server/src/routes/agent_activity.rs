@@ -13,6 +13,7 @@ use axum::Json;
 use axum::extract::State;
 use vectispire_crypto::sealing;
 use vectispire_domain::agent::CredentialsMode;
+use vectispire_domain::agent_activity::ActivityExt;
 use vectispire_domain::agent_activity::{
     Activity, AgentRow, BuiltInWorkerState, UnroutableLabel, UnservedCredentialedScans,
     last_day_since, unroutable, unserved,

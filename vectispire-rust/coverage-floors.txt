@@ -8,9 +8,17 @@
 # Set on 14/12/2026 from a full local measurement, about a point below each figure (the noise of one run):
 # agent 88.4, crypto 97.0, domain 93.9, kernel 96.9, scanning 48.8 (the Docker and k8s suites are not run by the
 # job), server 88.6, storage 91.2, ui 43.0, verify 86.5.
+# The contracts and the domain's four areas, set on 15/12/2026 when they left vectispire-domain, from a measurement
+# of the same kind: contracts 93.2, domain-platform 97.2, domain-findings 96.7, domain-assessment 96.5,
+# domain-delivery 88.1.
 vectispire-agent     87.4
+vectispire-contracts 92.2
 vectispire-crypto    96.0
-vectispire-domain    92.9
+# retired: vectispire-domain split into vectispire-contracts and four area crates; it holds only their re-exports, no line to measure (15/12/2026)
+vectispire-domain-assessment 95.5
+vectispire-domain-delivery 87.1
+vectispire-domain-findings 95.7
+vectispire-domain-platform 96.2
 vectispire-kernel    95.9
 vectispire-scanning  47.8
 vectispire-server    87.6

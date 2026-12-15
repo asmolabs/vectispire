@@ -16,9 +16,9 @@ use crate::session::Bearer;
 use crate::session::use_session;
 use dioxus::prelude::*;
 use std::collections::BTreeSet;
-use vectispire_domain::role::Role;
-use vectispire_domain::rule_catalogue::{CataloguePreview, CatalogueRequest};
-use vectispire_domain::rule_set::{
+use vectispire_contracts::role::Role;
+use vectispire_contracts::rule_catalogue::{CataloguePreview, CatalogueRequest};
+use vectispire_contracts::rule_set::{
     Coverage, CoverageState, RuleSetSummary, TriageImpact, UploadRequest, Uploaded, UploadedFile,
 };
 

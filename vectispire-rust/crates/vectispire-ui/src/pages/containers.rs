@@ -14,7 +14,7 @@ use crate::i18n::{Text, fill};
 use crate::session::Bearer;
 use crate::session::use_session;
 use dioxus::prelude::*;
-use vectispire_domain::target::ScanTarget;
+use vectispire_contracts::target::ScanTarget;
 use vectispire_kernel::ids::ContainerId;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -8,9 +8,9 @@ use crate::i18n::shell::Words as ShellWords;
 use crate::i18n::{KnownProblem, Lang, Text};
 use crate::session::{Bearer, Session, SessionNotice, use_notice, use_session};
 use dioxus::prelude::*;
-use vectispire_domain::api::SignInMethods;
-use vectispire_domain::oidc::Refusal;
-use vectispire_domain::return_path::{ReturnPath, form_encoded};
+use vectispire_contracts::api::SignInMethods;
+use vectispire_contracts::oidc::Refusal;
+use vectispire_contracts::return_path::{ReturnPath, form_encoded};
 use vectispire_kernel::secret::Secret;
 
 /// The second step of a sign-in: the challenge's token, held in memory only while the code is typed.

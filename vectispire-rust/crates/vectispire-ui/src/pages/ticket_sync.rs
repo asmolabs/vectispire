@@ -14,7 +14,7 @@ use crate::i18n::governance::Words as Gov;
 use crate::i18n::{Lang, fill};
 use crate::session::use_session;
 use dioxus::prelude::*;
-use vectispire_domain::settings::TicketCaState;
+use vectispire_contracts::settings::TicketCaState;
 
 fn provider_word(provider: TicketProvider) -> Gov {
     match provider {

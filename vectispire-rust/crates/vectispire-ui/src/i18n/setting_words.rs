@@ -3,7 +3,7 @@
 //! setting added to the catalogue does not compile here until both languages are written.
 
 use super::Lang;
-use vectispire_domain::settings::Setting;
+use vectispire_contracts::settings::Setting;
 
 /// The setting's label.
 #[must_use]

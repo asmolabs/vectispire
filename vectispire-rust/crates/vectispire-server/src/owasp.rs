@@ -25,6 +25,7 @@ use vectispire_domain::owasp::review::{self, ReviewRefused, StoredReview};
 use vectispire_domain::owasp::weekly;
 use vectispire_domain::owasp_tag;
 use vectispire_domain::problem::ProblemCode;
+use vectispire_domain::rule_set::CoverageExt;
 use vectispire_domain::rule_set::{Coverage, CoverageState};
 use vectispire_domain::rules::{Language, read_files};
 use vectispire_domain::scan::ScanStatus;

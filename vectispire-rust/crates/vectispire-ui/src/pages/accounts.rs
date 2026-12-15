@@ -23,10 +23,10 @@ use crate::i18n::{Lang, Text, fill};
 use crate::session::Bearer;
 use crate::session::use_session;
 use dioxus::prelude::*;
-use vectispire_domain::account_admin::{
+use vectispire_contracts::account_admin::{
     self, AccountListing, AccountSummary, CreateAccountRequest, UpdateAccountRequest,
 };
-use vectispire_domain::role::Role;
+use vectispire_contracts::role::Role;
 
 const PAGE: u32 = 50;
 

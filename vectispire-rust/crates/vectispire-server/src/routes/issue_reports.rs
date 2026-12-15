@@ -16,6 +16,7 @@ use axum::extract::{Path, State};
 use axum::response::Response;
 use serde::Deserialize;
 use vectispire_domain::advisor::AdviceLanguage;
+use vectispire_domain::advisor::AdviceLanguageExt;
 use vectispire_domain::exports::complete::{self, CompleteIssue};
 use vectispire_domain::exports::java::present;
 use vectispire_domain::report::issues as report;

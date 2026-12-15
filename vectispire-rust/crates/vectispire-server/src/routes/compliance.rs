@@ -16,7 +16,10 @@ use axum::http::header;
 use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 use vectispire_domain::audit::AuditOperation;
+use vectispire_domain::compliance::framework::FrameworkExt;
+use vectispire_domain::compliance::scope::ScopeViewExt;
 use vectispire_domain::compliance::scope::{self, ScopeChange, ScopeMembership, ScopeView};
+use vectispire_domain::compliance::soa::FrameworkSoaExt;
 use vectispire_domain::compliance::soa::{
     self, Declaration, DeclarationError, DeclarationRequest, NewDeclaration, SoaStatement,
     UnknownControl,

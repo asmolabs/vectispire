@@ -20,10 +20,12 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use std::sync::Arc;
 use vectispire_crypto::{Context, SecretState, is_ciphertext};
+use vectispire_domain::ai::EndpointCheckExt;
 use vectispire_domain::ai::{EndpointCheck, Reader};
 use vectispire_domain::audit::AuditOperation;
 use vectispire_domain::outbound::Policy;
 use vectispire_domain::problem::ProblemCode;
+use vectispire_domain::settings::TicketTokenStateExt;
 use vectispire_domain::settings::{
     self, AiProvider, Catalogue, Credential, CredentialState, NewCredential, OversizedCredential,
     SaveRefusal, SecretRequest, Setting, Snapshot, TicketCaState, TicketTokenState, TokenRequest,

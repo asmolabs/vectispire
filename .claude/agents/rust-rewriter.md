@@ -1,6 +1,6 @@
 ---
 name: rust-rewriter
-description: Works on the Rust implementation of Vectispire in vectispire-rust/ — nine crates (kernel — the vocabulary below everything —, domain, crypto, storage on MySQL and PostgreSQL, server, scanning — the executors and scanners the agent and the server's built-in worker share —, agent, the offline verifier, and the Dioxus 0.7 interface replacing vectispire-angular/), written as idiomatic Rust, version 2.0.0 with contracts of its own (Java's routes kept unless deliberately changed and recorded; the data migrated from the Java installation converted, never lost), and held to OWASP ASVS level 2. Use for any change there.
+description: Works on the Rust implementation of Vectispire in vectispire-rust/ — fourteen crates (kernel — the vocabulary below everything —, contracts — the wire types the interface builds —, the domain in four area crates re-exported by vectispire-domain, crypto, storage on MySQL and PostgreSQL, server, scanning — the executors and scanners the agent and the server's built-in worker share —, agent, the offline verifier, and the Dioxus 0.7 interface replacing vectispire-angular/), written as idiomatic Rust, version 2.0.0 with contracts of its own (Java's routes kept unless deliberately changed and recorded; the data migrated from the Java installation converted, never lost), and held to OWASP ASVS level 2. Use for any change there.
 tools: Bash, Read, Edit, Write, Grep, Glob
 model: opus
 ---
@@ -71,8 +71,11 @@ corrected rather than reproduced. **Record each deliberate difference** in `ARCH
   them into problems with `impl From<…> for ApiError`, so a handler is a chain of `?`. Never a string
   error, never `unwrap`/`expect` outside tests (the workspace lints deny them).
 - **Conversions are `From`.** A view is built by `impl From<&DomainThing> for View` (or a method on the
-  domain type) in the domain, next to both types — not by a mapping function in a handler. The domain
-  owns its wire types (`vectispire_domain::api`), so the orphan rule never forces a helper elsewhere.
+  domain type) in the domain, next to both types — not by a mapping function in a handler. The wire types live in
+  `vectispire-contracts` (the interface builds it, never the domain) and the domain re-exports them under their
+  module paths; a `From<DomainThing> for View` sits in the domain, and a method of a view that reads a domain type
+  is a domain extension trait (`IssueViewExt`), since the orphan rule keeps inherent methods in the view's crate.
+  A view or request goes into the contracts only if it needs nothing of the domain (`tests/footprint.rs`).
 - **No library type in a signature that crosses a crate**: time is `vectispire_kernel::instant::Instant`
   and `Duration` (chrono was dropped when it was declared unmaintained — the change stayed in one file);
   ids are newtypes (`RepositoryId`, `ContainerId`); enumerations are `wire_enum!`s, never strings.
@@ -93,8 +96,13 @@ corrected rather than reproduced. **Record each deliberate difference** in `ARCH
   through `where state = 'open'` — the Rust reading is what decides (`gate::IssueRow`).
 - **Requirements are types**: a route takes `Caller<Writer>`; the extractor refuses before the handler
   runs. Do not check a role inside a handler.
-- **The domain's top-level modules form a DAG** (`crates/vectispire-domain/tests/module_graph.rs`, no accepted
-  cycle). When a module needs a type from a module that already reaches it, move the shared vocabulary down into a
+- **The domain is four area crates**, platform → findings → assessment → delivery, each depending only on those
+  below (`crates/vectispire-domain/tests/area_graph.rs`, `deny.toml`); a new module goes into the lowest area its
+  dependencies allow, and every other crate names it through `vectispire_domain`, never an area. A `pub(crate)`
+  item an upper area needs becomes `pub`; a test fixture an upper area shares sits behind the findings'
+  `test-support` feature, never in an upper area's dependency.
+- **The domain's top-level modules form a DAG** across the four (`crates/vectispire-domain/tests/module_graph.rs`,
+  no accepted cycle). When a module needs a type from a module that already reaches it, move the shared vocabulary down into a
   leaf (`brand`, `day`, `notification_channel`, `ticket_provider`, `owasp_tag`) or the aggregate up into a module of
   its own (`evidence_bundle`, `scope_compliance`) — never a line in the test's `ALLOWED`. A 17-module cycle grew
   one convenient `use` at a time (`password_policy` reading `report::Brand`), and with it no module could be moved,

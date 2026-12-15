@@ -15,6 +15,7 @@ use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
+use vectispire_domain::api_inventory::RepositoryApisExt;
 use vectispire_domain::api_inventory::{RepositoryApis, openapi_document};
 use vectispire_domain::query_param;
 use vectispire_domain::target::ScanTarget;

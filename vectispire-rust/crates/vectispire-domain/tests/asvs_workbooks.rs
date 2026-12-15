@@ -10,6 +10,8 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use vectispire_domain::checklists::items::{ItemKey, read_items};
+use vectispire_domain::checklists::layout::AnswerWordsExt;
+use vectispire_domain::checklists::layout::LayoutExt;
 use vectispire_domain::checklists::layout::{AnswerWords, Column, Layout, Proposal};
 use vectispire_domain::checklists::template::WORKBOOK_LIMIT;
 use vectispire_domain::checklists::workbook::Workbook;

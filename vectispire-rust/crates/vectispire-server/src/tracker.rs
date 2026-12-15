@@ -24,6 +24,7 @@ use std::sync::Mutex;
 use vectispire_crypto::{Context, is_ciphertext};
 use vectispire_domain::audit::AuditOperation;
 use vectispire_domain::pinned_ca::{PinnedCa, Refused};
+use vectispire_domain::settings::TicketTokenStateExt;
 use vectispire_domain::settings::{
     Setting, Snapshot, TOKEN_CHECKED_AT, TOKEN_REFUSED, TOKEN_REPORTED_EXPIRY, TicketTokenState,
 };

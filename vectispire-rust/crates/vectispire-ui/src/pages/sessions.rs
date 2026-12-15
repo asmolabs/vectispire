@@ -12,7 +12,7 @@ use crate::i18n::access::AccessWords;
 use crate::i18n::{KnownProblem, Lang};
 use crate::session::{Bearer, use_session};
 use dioxus::prelude::*;
-use vectispire_domain::session::SessionView;
+use vectispire_contracts::session::SessionView;
 use vectispire_kernel::ids::SessionId;
 
 /// The sessions' table — a pure component: the gestures are the page's.

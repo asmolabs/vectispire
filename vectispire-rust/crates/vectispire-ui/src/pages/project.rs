@@ -12,10 +12,10 @@ use crate::i18n::checklists::Words as ChecklistWords;
 use crate::i18n::issue_filters::FilterWords;
 use crate::i18n::{Lang, Text, fill};
 use dioxus::prelude::*;
-use vectispire_domain::solution_tree::{
+use vectispire_contracts::solution_tree::{
     InventoryWire, MergedComponentView, ProjectDetail, TargetInventoryView,
 };
-use vectispire_domain::target::TargetKind;
+use vectispire_contracts::target::TargetKind;
 
 /// What was read of a target's inventory, in words.
 #[must_use]

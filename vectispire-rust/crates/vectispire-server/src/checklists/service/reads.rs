@@ -10,6 +10,8 @@ use vectispire_domain::checklists::answers::{
     self, AnswerFacts, ChecklistAnswer, ChecklistStatus, LineProblem, MeasurementOutcome,
     MeasurementPurpose, Reconciliation,
 };
+use vectispire_domain::checklists::views::EvidenceViewExt;
+use vectispire_domain::checklists::views::RevisionSummaryExt;
 use vectispire_domain::checklists::views::{
     AnswerView, ChecklistView, EvidenceRow, EvidenceView, ItemRow, LineHistory, MeasuredLineView,
     MeasurementRow, MeasurementView, MeasurementsView, OfferedVersion, ProjectContext,

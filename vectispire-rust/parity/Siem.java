@@ -387,7 +387,7 @@ public class Siem {
 
     static String rustOrNone(String value) { return value == null ? "None" : "Some(" + rust(value) + ")"; }
 
-    // ---- the cases, mirrored by name in crates/vectispire-domain/src/siem/java_parity.rs ----
+    // ---- the cases, mirrored by name in crates/vectispire-domain-assessment/src/siem/java_parity.rs ----
     record Case(String name, Event event, String version, String hostname) {}
 
     static final Instant TS = Instant.parse("2026-09-26T10:00:00Z");

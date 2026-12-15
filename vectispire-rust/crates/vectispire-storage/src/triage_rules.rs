@@ -23,6 +23,7 @@ use vectispire_domain::outbox::Outgoing;
 use vectispire_domain::siem::{CefEvent, SecurityEventType};
 use vectispire_domain::target::ScanTarget;
 use vectispire_domain::triage::TriageOrigin;
+use vectispire_domain::triage_rules::TriageRuleViewExt;
 use vectispire_domain::triage_rules::{
     Application, Candidate, CreatedBy, Match, RuleScope, Terms, TriageRuleState, TriageRuleView,
     audit_delivery, target_of,

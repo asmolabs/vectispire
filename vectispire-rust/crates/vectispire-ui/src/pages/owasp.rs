@@ -17,15 +17,15 @@ use crate::i18n::{Lang, fill};
 use crate::session::Bearer;
 use crate::session::use_session;
 use dioxus::prelude::*;
-use vectispire_domain::advisor::AdviceLanguage;
-use vectispire_domain::compliance::soa::{
+use vectispire_contracts::advisor::AdviceLanguage;
+use vectispire_contracts::compliance::soa::{
     Applicability, DeclarationRequest, EvidenceSource, Implementation,
 };
-use vectispire_domain::owasp::coverage::{CATEGORIES, DeclaredGrid};
-use vectispire_domain::owasp::markdown::Kind;
-use vectispire_domain::owasp::review::Report;
-use vectispire_domain::owasp::weekly::WeeklyCoverage;
-use vectispire_domain::role::Role;
+use vectispire_contracts::owasp::coverage::{CATEGORIES, DeclaredGrid};
+use vectispire_contracts::owasp::markdown::Kind;
+use vectispire_contracts::owasp::review::Report;
+use vectispire_contracts::owasp::weekly::WeeklyCoverage;
+use vectispire_contracts::role::Role;
 
 /// The backlog of the scope a grid was computed over.
 fn scope_filter(scope: OwaspScope) -> BacklogFilter {
@@ -102,7 +102,7 @@ pub fn OwaspGridTable(
                                     {fill(FilterWords::CategoryFindings.get(l), &[("category", &line.id), ("count", &line.findings.to_string())])} }
                             }
                         }
-                        td { {vectispire_domain::owasp::reason(&line.because, &line.reason, language(l))} }
+                        td { {vectispire_contracts::owasp::reason(&line.because, &line.reason, language(l))} }
                         td { {match &line.declaration {
                             None => Words::NotDeclared.get(l).to_owned(),
                             Some(d) => fill(Words::DeclaredBy.get(l), &[
@@ -183,7 +183,10 @@ pub fn WeeklyHeatmap(
 }
 
 /// The scopes a reader may pick, from the solutions tree they see.
-fn scopes(l: Lang, tree: &vectispire_domain::solution_tree::SolutionTree) -> Vec<(String, String)> {
+fn scopes(
+    l: Lang,
+    tree: &vectispire_contracts::solution_tree::SolutionTree,
+) -> Vec<(String, String)> {
     let mut options = vec![("estate".to_owned(), Words::ScopeEstate.get(l).to_owned())];
     for solution in &tree.solutions {
         options.push((

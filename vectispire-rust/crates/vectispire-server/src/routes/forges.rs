@@ -25,6 +25,8 @@ use std::collections::HashMap;
 use uuid::Uuid;
 use vectispire_crypto::{Context, Decrypted};
 use vectispire_domain::audit::AuditOperation;
+use vectispire_domain::forges::ForgeConnectionViewExt;
+use vectispire_domain::forges::ForgeKindExt;
 use vectispire_domain::forges::discovery::{
     Change, DiscoveryState, ForgeDiscoveryView, LISTED, RepositoryPage, requested_description,
 };

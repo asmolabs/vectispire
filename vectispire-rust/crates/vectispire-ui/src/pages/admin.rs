@@ -9,10 +9,10 @@ use crate::i18n::{Lang, Text};
 use crate::session::Bearer;
 use crate::session::use_session;
 use dioxus::prelude::*;
-use vectispire_domain::api_key_admin::{KeyTargetOption, KeyTargets};
-use vectispire_domain::grants::{Grant, GrantKind, TargetGrant};
-use vectispire_domain::role::Role;
-use vectispire_domain::target_admin::ProjectChoice;
+use vectispire_contracts::api_key_admin::{KeyTargetOption, KeyTargets};
+use vectispire_contracts::grants::{Grant, GrantKind, TargetGrant};
+use vectispire_contracts::role::Role;
+use vectispire_contracts::target_admin::ProjectChoice;
 use vectispire_kernel::secret::Secret;
 
 #[must_use]

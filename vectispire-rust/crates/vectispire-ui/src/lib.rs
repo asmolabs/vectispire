@@ -1,8 +1,8 @@
 //! Vectispire's interface, in Dioxus 0.7 — the Angular screens, one for one.
 //!
-//! The wire types are `vectispire_domain::api`'s, the very structs the server serialises: a
+//! The wire types are `vectispire_contracts::api`'s, the very structs the server serialises: a
 //! renamed field fails this crate's build instead of a screen in production. Role capabilities
-//! are `vectispire_domain::role::Role`'s methods, never a list of names compared here.
+//! are `vectispire_contracts::role::Role`'s methods, never a list of names compared here.
 
 pub mod api;
 pub mod app;

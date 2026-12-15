@@ -16,7 +16,7 @@ use crate::i18n::posture::{self as words, Words};
 use crate::i18n::projects::ProjectWords;
 use crate::i18n::{Lang, fill};
 use dioxus::prelude::*;
-use vectispire_domain::posture::remediation::{
+use vectispire_contracts::posture::remediation::{
     HighImpactFix, RemediationCoverage, RemediationDistribution, SecurityDebtReport, UNPACKAGED,
 };
 

@@ -3,7 +3,7 @@
 
 use super::{Api, ApiResult};
 use crate::session::Bearer;
-use vectispire_domain::triage_rules::{
+use vectispire_contracts::triage_rules::{
     EndTriageRuleRequest, ProposeTriageRuleRequest, TriageRuleMatches, TriageRuleView,
 };
 

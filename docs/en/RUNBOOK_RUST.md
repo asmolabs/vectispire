@@ -472,7 +472,7 @@ nothing is for it. 204 for a long time is not a fault in itself — read the cau
 
 **Why an agent stops for good** — `is_fatal` errors end the agent's process (`protocol.rs`): the control plane **refused its key** (401:
 `Check VECTISPIRE_AGENT_TOKEN`), **does not serve its contract**, or the link's certificate is untrusted (`VECTISPIRE_TLS_CA_BUNDLE`). The contract is a
-**range**: the control plane serves the agents from `OLDEST_SERVED` to `CURRENT` (`crates/vectispire-domain/src/agent.rs`; **1 to 1** in this tree, so one number,
+**range**: the control plane serves the agents from `OLDEST_SERVED` to `CURRENT` (`crates/vectispire-domain-platform/src/agent.rs`; **1 to 1** in this tree, so one number,
 and a change the previous agent would not understand is made in two releases). An agent outside it is answered **409** `conflict`, at two places: at the **hello**
 (`This agent speaks contract "…" and Vectispire serves contract …`) and, for an agent left running across an upgrade, at the **claim** (`This agent last announced
 contract "…" … so no work is handed to it`; refused before anything leaves the queue, so no scan is leased to it). Both end the agent. The sentence names the

@@ -17,9 +17,9 @@ use crate::session::Bearer;
 use crate::session::use_session;
 use dioxus::prelude::*;
 use std::collections::BTreeMap;
-use vectispire_domain::api_key_admin::ApiKeySummary;
-use vectispire_domain::imports::source::SourceKind;
-use vectispire_domain::sarif_sources::{DeclarationRequest, SarifSourceView};
+use vectispire_contracts::api_key_admin::ApiKeySummary;
+use vectispire_contracts::imports::source::SourceKind;
+use vectispire_contracts::sarif_sources::{DeclarationRequest, SarifSourceView};
 
 const fn kind_label(lang: Lang, kind: SourceKind) -> &'static str {
     match kind {

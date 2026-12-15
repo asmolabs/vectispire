@@ -9,6 +9,7 @@ use vectispire_domain::license_inventory::{LicenseEntry, TargetKind};
 use vectispire_domain::license_policy::LicenseRiskCategory;
 use vectispire_domain::plugins::PluginView;
 use vectispire_domain::role::Role;
+use vectispire_domain::rule_set::CoverageExt;
 use vectispire_domain::rule_set::{Coverage, RuleSetSummary, TriageImpact, Uploaded};
 use vectispire_domain::settings::{Catalogue, Setting, Snapshot};
 use vectispire_kernel::instant::Instant;

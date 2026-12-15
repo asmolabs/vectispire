@@ -23,7 +23,7 @@ use crate::i18n::governance::Words as Gov;
 use crate::i18n::{Lang, Text, fill};
 use crate::session::{Bearer, use_session};
 use dioxus::prelude::*;
-use vectispire_domain::api::{GatePolicyView, PolicyKind, PolicyRequest};
+use vectispire_contracts::api::{GatePolicyView, PolicyKind, PolicyRequest};
 
 /// `BoundedText.TEXT_MAX`, in UTF-16 units as the server counts them.
 pub const NOTE_MAX: usize = 16_000;

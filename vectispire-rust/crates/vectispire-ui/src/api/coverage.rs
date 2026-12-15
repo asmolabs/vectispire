@@ -3,10 +3,10 @@
 
 use super::{Api, ApiResult, Document};
 use crate::session::Bearer;
-use vectispire_domain::scan_coverage::{
+use vectispire_contracts::scan_coverage::{
     CoverageReport, DEFAULT_STALE_AFTER_DAYS, ForgeInventoryReport, StateFilter,
 };
-use vectispire_domain::target::TargetKind;
+use vectispire_contracts::target::TargetKind;
 
 /// How many targets a page of the screen holds.
 pub const COVERAGE_PAGE: u32 = 100;

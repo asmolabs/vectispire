@@ -8,6 +8,7 @@
 use dioxus::prelude::*;
 use vectispire_domain::api_inventory::{EndpointView, ShadowStatus};
 use vectispire_domain::duplicates::DuplicateTarget;
+use vectispire_domain::forges::discovery::UnreadableNamespaceExt;
 use vectispire_domain::forges::discovery::{
     DiscoveryState, ForgeDiscoveryView, ForgeRepositoryView, UnreadableNamespace,
 };

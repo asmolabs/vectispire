@@ -16,6 +16,7 @@ use vectispire_domain::api::{
     GatePolicyView, GateRequest, GateResponse, PoliciesResponse, PolicyRequest,
 };
 use vectispire_domain::audit::AuditOperation;
+use vectispire_domain::gate::GatePolicyViewGateExt;
 use vectispire_domain::gate::{
     self, GatePolicy, Observation, PolicyScope, PolicyVersion, ResolveFor, VerdictQuery,
 };

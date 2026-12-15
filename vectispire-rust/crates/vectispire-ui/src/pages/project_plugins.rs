@@ -15,10 +15,10 @@ use crate::i18n::{Lang, fill};
 use crate::session::{Bearer, use_session};
 use dioxus::prelude::*;
 use std::collections::BTreeSet;
-use vectispire_domain::plugins::{PluginActivationView, PluginView};
-use vectispire_domain::role::Role;
-use vectispire_domain::rules::Language;
-use vectispire_domain::solution_tree::ProjectDetail;
+use vectispire_contracts::plugins::{PluginActivationView, PluginView};
+use vectispire_contracts::role::Role;
+use vectispire_contracts::rules::Language;
+use vectispire_contracts::solution_tree::ProjectDetail;
 
 /// How a plugin's declared languages meet the project's.
 #[derive(Debug, Clone, PartialEq, Eq)]

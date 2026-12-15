@@ -16,6 +16,7 @@ use axum::Json;
 use axum::extract::State;
 use serde::Deserialize;
 use vectispire_domain::audit::AuditOperation;
+use vectispire_domain::license_inventory::LicenseConflictExt;
 use vectispire_domain::license_inventory::{
     self as inventory, CompatibilityCell, LicenseConflict, LicenseEntry, LicensePolicyRequest,
     LicensePolicyView, LicenseSummary, NewPolicy, UnstorablePolicy,
