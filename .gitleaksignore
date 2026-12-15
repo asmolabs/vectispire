@@ -229,7 +229,9 @@ c1691cd891d7d1b68653da4b651785cc3069daf2:vectispire-rust/scripts/upgrade-drill.s
 3b349583445a383d7d262d6d7e531ac89072cd7a:vectispire-rust/crates/vectispire-ui/tests/render.rs:generic-api-key:850
 77ff44ef6add139f9a76d408a6588e34a6a3bdb6:vectispire-rust/crates/vectispire-domain/src/account_admin.rs:generic-api-key:867
 
-# The plugin signature form's digest labels ("signature/key", "signature/keyless"), already judged above at their
-# former place in the domain, moved with PluginView to vectispire-contracts.
+# The plugin signature form's digest labels, already judged above at their former place in the domain, moved with
+# PluginView to vectispire-contracts. Quoting them here made the comment itself a finding (its line 232 in 7453acf47,
+# pinned below); they are no longer quoted.
 0c59de5be8da0ca051ed8647e2c9578deb9949b6:vectispire-rust/crates/vectispire-contracts/src/plugins.rs:generic-api-key:87
 0c59de5be8da0ca051ed8647e2c9578deb9949b6:vectispire-rust/crates/vectispire-contracts/src/plugins.rs:generic-api-key:88
+7453acf47acabc2ec03ab120eb54b806720f77ea:.gitleaksignore:generic-api-key:232
