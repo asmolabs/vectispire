@@ -184,7 +184,7 @@ impl Config {
             .unwrap_or(3180);
 
         let database_url = database_url(env, read_file)?;
-        let outbound = outbound_settings(env, &configured_database(env)?)?;
+        let outbound = outbound_settings(env)?;
 
         let keys = encryption_keys(&secret)?;
         let vault = vault_settings(env, &secret, read_file)?;
@@ -928,19 +928,42 @@ fn sign_in_attempts(
 
 /// Java's `OutboundGuardConfiguration`: the daemon (`VECTISPIRE_DOCKER_HOST`, else `DOCKER_HOST`, as
 /// `ContainerRunner.resolveDockerHost` reads it — a socket found on disk reserves nothing, so the search
-/// for one is not repeated), the database, then the cluster's API service, in that order; and the host
-/// list. **An address that cannot be read stops the start**: a reservation that can vanish in silence
-/// is not one.
-fn outbound_settings(
+/// for one is not repeated), the configured database (`VECTISPIRE_DB_URL`), then the cluster's API service,
+/// in that order; and the host list. **An address that cannot be read stops the start**: a reservation that
+/// can vanish in silence is not one.
+///
+/// # Errors
+/// [`ConfigError`] when `VECTISPIRE_DB_URL`, a reserved infrastructure address, or `VECTISPIRE_GIT_ALLOWED_HOSTS`
+/// cannot be read.
+pub fn outbound_settings(
     env: &dyn Fn(&str) -> Option<String>,
-    database: &str,
+) -> Result<OutboundSettings, ConfigError> {
+    outbound_settings_for(env, &[&configured_database(env)?])
+}
+
+/// [`outbound_settings`] for the database URL(s) a subcommand connects to (`vectispire migrate`'s `--from` and
+/// `--to`, alongside `VECTISPIRE_DB_URL` when set), so every command speaking to Vault Transit resolves names and
+/// refuses Vectispire's own infrastructure endpoints under the same rules as a start.
+///
+/// # Errors
+/// [`ConfigError`] when any database URL, reserved infrastructure address, or `VECTISPIRE_GIT_ALLOWED_HOSTS`
+/// cannot be read.
+pub fn outbound_settings_for(
+    env: &dyn Fn(&str) -> Option<String>,
+    databases: &[&str],
 ) -> Result<OutboundSettings, ConfigError> {
     let set = |name: &str| env(name).filter(|v| !v.chars().all(is_java_whitespace));
     let docker = set("VECTISPIRE_DOCKER_HOST")
         .or_else(|| set("DOCKER_HOST"))
         .unwrap_or_default();
     let mut reserved = outbound::of_docker_host(&docker)?;
-    reserved.extend(outbound::of_datasource(&jdbc_form(database))?);
+    for database in databases {
+        for endpoint in outbound::of_datasource(&jdbc_form(database))? {
+            if !reserved.contains(&endpoint) {
+                reserved.push(endpoint);
+            }
+        }
+    }
     reserved.extend(outbound::of_kubernetes_service(
         env("KUBERNETES_SERVICE_HOST").as_deref(),
         env("KUBERNETES_SERVICE_PORT").as_deref(),

@@ -16,7 +16,7 @@ use vectispire_kernel::secret::Secret;
 use vectispire_server::kms::{
     Kms, SealError, TokenFile, TokenState, Transit, VaultError, VaultSettings, VaultToken,
 };
-use vectispire_server::outbound::Outbound;
+use vectispire_server::outbound::{Outbound, OutboundSettings, SystemResolver};
 
 fn address() -> String {
     std::env::var("VECTISPIRE_TEST_VAULT_ADDR").expect(
@@ -72,7 +72,11 @@ fn settings(key: &str, token: &str) -> VaultSettings {
 }
 
 async fn start(settings: VaultSettings) -> Result<Transit, VaultError> {
-    Transit::start(settings, Outbound::unrestricted().guard).await
+    Transit::start(
+        settings,
+        Outbound::new(OutboundSettings::default(), Arc::new(SystemResolver)).guard,
+    )
+    .await
 }
 
 async fn custody(key: &str, local: Keyring) -> Kms {
@@ -437,4 +441,59 @@ async fn the_token_is_renewed_replaced_from_its_file_and_a_revoked_one_is_marked
     assert!(!format!("{outcome:?}").contains(&next));
     assert!(kms.token_refused());
     std::fs::remove_file(&file).ok();
+}
+
+/// Vault addressed by the DNS hostname `localhost` rather than an IP literal resolves and seals, while a Vault
+/// URL pointing at the reserved database port is refused even across the `127.0.0.1` / `localhost` spelling.
+#[tokio::test]
+async fn a_dns_hostname_reaches_vault_and_a_reserved_database_port_is_refused() {
+    let key = transit_key("hostname", true).await;
+    let parsed = reqwest::Url::parse(&address()).expect("vault URL");
+    let port = parsed.port_or_known_default().expect("port");
+    let by_hostname = format!("{}://localhost:{port}", parsed.scheme());
+
+    let transit = start(VaultSettings {
+        endpoint: by_hostname.clone(),
+        ..settings(&key, &root_token())
+    })
+    .await
+    .expect("localhost resolves through SystemResolver");
+    let kms = Kms::Vault {
+        transit: Arc::new(transit),
+        local: Keyring::none(),
+    };
+    let context = Context::ticket_token();
+    let sealed = kms.seal("hostname-secret", &context).await.expect("sealed");
+    assert_eq!(
+        kms.open(&sealed, &context).await,
+        Decrypted::Current(Secret::new("hostname-secret"))
+    );
+
+    let reserved = vectispire_domain::outbound::of_datasource(&format!(
+        "jdbc:mysql://127.0.0.1:{port}/vectispire"
+    ))
+    .expect("reserved");
+    let guard = Outbound::new(
+        OutboundSettings {
+            reserved,
+            ..OutboundSettings::default()
+        },
+        Arc::new(SystemResolver),
+    )
+    .guard;
+    let refused = Transit::start(
+        VaultSettings {
+            endpoint: by_hostname,
+            ..settings(&key, &root_token())
+        },
+        guard,
+    )
+    .await
+    .expect_err("Vault endpoint naming the database port must be refused");
+    assert!(
+        refused
+            .to_string()
+            .contains("is the database, which no setting may send requests to."),
+        "{refused}"
+    );
 }

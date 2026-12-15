@@ -539,14 +539,14 @@ fn first<'a>(query: &'a [(String, String)], name: &str) -> Option<&'a str> {
         .map(|(_, value)| value.as_str())
 }
 
-#[derive(Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
 struct TokenResponse {
     #[serde(default)]
-    access_token: Option<String>,
+    access_token: Option<Secret>,
     #[serde(default)]
     token_type: Option<String>,
     #[serde(default)]
-    id_token: Option<String>,
+    id_token: Option<Secret>,
     #[serde(default)]
     scope: Option<String>,
 }
@@ -744,11 +744,11 @@ impl Provider {
         let tokens = self.exchange(state, &metadata, code, request).await?;
         let id_token = tokens
             .id_token
-            .as_deref()
+            .as_ref()
             .ok_or(Failure::TokenResponse("it carries no ID token"))?;
         let access_token = tokens
             .access_token
-            .as_deref()
+            .as_ref()
             .filter(|t| !t.is_empty())
             .ok_or(Failure::TokenResponse("it carries no access token"))?;
         if !tokens
@@ -759,7 +759,7 @@ impl Provider {
             return Err(Failure::TokenResponse("its token type is not Bearer"));
         }
 
-        let unverified = vectispire_crypto::oidc::read(id_token)?;
+        let unverified = vectispire_crypto::oidc::read(id_token.expose())?;
         let keys = self
             .keys(state, &metadata, unverified.kid.as_deref())
             .await?;
@@ -778,14 +778,15 @@ impl Provider {
 
         let user_info = match &metadata.userinfo_endpoint {
             Some(endpoint) if reads_user_info(tokens.scope.as_deref()) => {
-                let answer = get_json(
-                    state,
-                    endpoint,
-                    &[("Authorization".to_owned(), format!("Bearer {access_token}"))],
-                    self.trust(state)?,
-                )
-                .await
-                .map_err(|_| Failure::UserInfo("the endpoint did not answer a JSON document"))?;
+                let mut auth_header = [(
+                    "Authorization".to_owned(),
+                    format!("Bearer {}", access_token.expose()),
+                )];
+                let fetched = get_json(state, endpoint, &auth_header, self.trust(state)?).await;
+                zeroize::Zeroize::zeroize(&mut auth_header[0].1);
+                let answer = fetched.map_err(|_| {
+                    Failure::UserInfo("the endpoint did not answer a JSON document")
+                })?;
                 let Value::Object(info) = answer else {
                     return Err(Failure::UserInfo("it is not a JSON object"));
                 };
@@ -834,7 +835,7 @@ impl Provider {
             .map(|(name, value)| format!("{name}={}", form_encoded(value)))
             .collect::<Vec<_>>()
             .join("&");
-        let answer = state
+        let mut answer = state
             .egress
             .calls
             .call(Call {
@@ -849,10 +850,13 @@ impl Provider {
             .await
             .map_err(|e| Failure::Unreachable(e.to_string()))?;
         if !(200..300).contains(&answer.status) {
+            zeroize::Zeroize::zeroize(&mut answer.body);
             return Err(Failure::Exchange(answer.status));
         }
-        serde_json::from_str(&answer.body)
-            .map_err(|_| Failure::TokenResponse("it is not a JSON token response"))
+        let parsed = serde_json::from_str(&answer.body)
+            .map_err(|_| Failure::TokenResponse("it is not a JSON token response"));
+        zeroize::Zeroize::zeroize(&mut answer.body);
+        parsed
     }
 }
 
@@ -1121,6 +1125,21 @@ mod tests {
         let secret = ClientSecret::new("s3cret").map(|s| format!("{s:?}"));
         assert_eq!(secret.as_deref(), Some("ClientSecret(<redacted>)"));
         assert_eq!(ClientSecret::new("  "), None);
+
+        let tokens: TokenResponse = serde_json::from_str(
+            r#"{"access_token":"idp-access-secret","token_type":"Bearer","id_token":"eyJhbGciOiJSUzI1NiJ9.secret","scope":"openid profile"}"#,
+        )
+        .expect("token response");
+        vectispire_kernel::secret::assert_redacted(&tokens, "idp-access-secret");
+        vectispire_kernel::secret::assert_redacted(&tokens, "eyJhbGciOiJSUzI1NiJ9.secret");
+        assert_eq!(
+            tokens.access_token.as_ref().map(Secret::expose),
+            Some("idp-access-secret")
+        );
+        assert_eq!(
+            tokens.id_token.as_ref().map(Secret::expose),
+            Some("eyJhbGciOiJSUzI1NiJ9.secret")
+        );
     }
 
     #[test]

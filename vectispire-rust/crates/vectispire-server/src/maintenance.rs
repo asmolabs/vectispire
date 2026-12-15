@@ -377,6 +377,60 @@ fn panic_message(failure: JoinError) -> String {
         .unwrap_or_else(|| "a panic without a message".to_owned())
 }
 
+/// Runs one claimed unit of work (`job`, `run_id`) holding `permit` from the worker's concurrency semaphore,
+/// tracked on `tasks` (`state.work.tasks`) and stopped when `shutdown` (`state.work.shutdown`) is cancelled.
+///
+/// Running `work` in an inner task under [`AbortOnDrop`] guarantees two properties that bare `fetch_add` /
+/// `fetch_sub` around `tokio::spawn` lacked:
+/// 1. If `work` panics, its stack unwinds first (aborting any `Drop`-guarded lease keeper or container), the panic
+///    is logged at `tracing::error!`, and `permit` drops afterwards — never leaking a concurrency slot while the
+///    outer ticker keeps beating green.
+/// 2. When `shutdown` is cancelled, `work` is aborted and awaited before the tracked outer task finishes, so
+///    `pipeline::drain` only returns once every stopped run's drop guards have queued their container removals for
+///    `settle`.
+pub(crate) fn spawn_in_slot<F>(
+    tasks: &tokio_util::task::TaskTracker,
+    shutdown: CancellationToken,
+    permit: tokio::sync::OwnedSemaphorePermit,
+    job: &'static str,
+    run_id: i64,
+    work: F,
+) -> JoinHandle<()>
+where
+    F: std::future::Future<Output = ()> + Send + 'static,
+{
+    tasks.spawn(async move {
+        let _permit = permit;
+        let mut inner = AbortOnDrop(tokio::spawn(work));
+        let outcome = tokio::select! {
+            () = shutdown.cancelled() => {
+                inner.0.abort();
+                let _ = (&mut inner.0).await;
+                return;
+            }
+            outcome = &mut inner.0 => outcome,
+        };
+        if let Err(failure) = outcome {
+            if failure.is_panic() {
+                let reason = panic_message(failure);
+                tracing::error!(
+                    job,
+                    run = run_id,
+                    failure = %reason,
+                    "worker task panicked; its concurrency slot was released"
+                );
+            } else {
+                tracing::error!(
+                    job,
+                    run = run_id,
+                    error = %failure,
+                    "worker task was cancelled unexpectedly; its concurrency slot was released"
+                );
+            }
+        }
+    })
+}
+
 /// Every task, started on every instance — each one's write is conditional, so two instances do it once.
 pub const JOBS: &[(&str, Start)] = &[
     // The outbox's relay: the claim keeps two instances off one message.
