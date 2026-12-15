@@ -272,3 +272,25 @@ pub fn answered<T>(value: Option<&Result<T, String>>, then: impl FnOnce(&T) -> E
         Some(Err(message)) => rsx! { p { class: "error", role: "alert", "{message}" } },
     }
 }
+
+/// A secondary read's failure (`None` while waiting or once answered), worded for [`LoadFailed`] so a screen
+/// whose primary table loaded can still report and retry a failed filter facet instead of showing an empty
+/// selector.
+#[must_use]
+pub fn load_failure<T: 'static, E: Failure + 'static>(
+    lang: Lang,
+    lead: &str,
+    load: Load<T, E>,
+) -> Option<String> {
+    match load.read().as_ref() {
+        Some(Err(error)) => Some(format!("{lead} {}", failure_text(lang, error.failure()))),
+        None | Some(Ok(_)) => None,
+    }
+}
+
+/// Asks `load` again only when its last read failed.
+pub fn restart_if_failed<T: 'static, E: 'static>(mut load: Load<T, E>) {
+    if load.read().as_ref().is_some_and(Result::is_err) {
+        load.restart();
+    }
+}

@@ -11,13 +11,13 @@
 use super::backlog_url::{iso_day, owasp_category};
 use super::downloads::reads_documents;
 use super::failure_text;
-use super::project_checklist::save_href;
+use super::project_checklist::{DownloadHref, save_href};
 use super::scan_evidence::offers_evidence;
 use super::words::{
     day, deadline, finding_type, issue_state, justification, minute, safe_href, severity,
     triage_status,
 };
-use super::{Loaded, LoadedValue, answered, use_api};
+use super::{LoadFailed, Loaded, LoadedValue, answered, load_failure, restart_if_failed, use_api};
 use crate::api::{Api, ApiFailure, BacklogFilter, scan_tool_output};
 use crate::app::{Route, use_lang};
 use crate::i18n::approvals::Words as ApprovalWords;
@@ -1007,7 +1007,7 @@ pub fn Issues(query: BacklogFilter) -> Element {
         let (filter, offset) = (filter(), offset());
         async move { api.issues(&token, &filter, PAGE, offset).await }
     });
-    // Only the filter's choices: unread, the filter is not offered — the backlog itself says its own failure.
+    // The filter facets: each failure is surfaced with its retry rather than passed off as an empty selector.
     let tools = use_api(move |api, token| async move { api.issue_tools(&token).await });
     // The choices of the target and scope controls: each list the server narrows to the reader.
     let repositories = use_api(move |api, token| async move { api.repositories(&token).await });
@@ -1155,6 +1155,21 @@ pub fn Issues(query: BacklogFilter) -> Element {
     };
     let scope = filter().scope();
 
+    let tools_error = load_failure(l, FilterWords::ToolsLoadFailed.get(l), tools);
+    let targets_error = load_failure(l, FilterWords::TargetsLoadFailed.get(l), repositories)
+        .or_else(|| load_failure(l, FilterWords::TargetsLoadFailed.get(l), containers));
+    let scopes_error = load_failure(l, FilterWords::ScopesLoadFailed.get(l), tree);
+    let offered_targets = if targets_error.is_some() {
+        Vec::new()
+    } else {
+        target_choices(l, repositories.loaded(), containers.loaded())
+    };
+    let offered_scopes = if scopes_error.is_some() {
+        Vec::new()
+    } else {
+        scope_choices(l, tree.loaded())
+    };
+
     rsx! {
         section { class: "issues",
             h1 { {Text::IssuesTitle.get(l)} }
@@ -1168,9 +1183,25 @@ pub fn Issues(query: BacklogFilter) -> Element {
                 }
             }
             Filters { lang: l, filter, tools: tools.loaded().unwrap_or_default(),
-                targets: target_choices(l, repositories.loaded(), containers.loaded()),
-                scopes: scope_choices(l, tree.loaded()),
+                targets: offered_targets,
+                scopes: offered_scopes,
                 on_change: change }
+            if let Some(message) = tools_error {
+                LoadFailed { lang: l, message, on_retry: move |()| restart_if_failed(tools) }
+            }
+            if let Some(message) = targets_error {
+                LoadFailed {
+                    lang: l,
+                    message,
+                    on_retry: move |()| {
+                        restart_if_failed(repositories);
+                        restart_if_failed(containers);
+                    },
+                }
+            }
+            if let Some(message) = scopes_error {
+                LoadFailed { lang: l, message, on_retry: move |()| restart_if_failed(tree) }
+            }
             if deciding().is_some() && can_triage {
                 TriageForm { key: "{form_key}", lang: l, heading, draft, can_approve, error: error(),
                     on_submit: submit, on_cancel: move |()| { deciding.set(None); error.set(None); } }
@@ -1452,11 +1483,11 @@ pub enum RawOutputState {
     Loading,
     DownloadReady {
         file: String,
-        href: String,
+        href: DownloadHref,
     },
     Viewed {
         file: String,
-        href: String,
+        href: DownloadHref,
         preview: RawPreview,
     },
     Failed(String),
@@ -1688,17 +1719,21 @@ pub fn JsonCopyBar(lang: Lang, copied: Option<JsonCopied>, on_copy: EventHandler
 #[component]
 fn JsonCopy(lang: Lang, text: String) -> Element {
     let mut copied = use_signal(|| None::<JsonCopied>);
+    let mut copy_task = use_signal(|| None::<dioxus::core::Task>);
     rsx! {
         JsonCopyBar { lang, copied: copied(),
             on_copy: move |()| {
+                if let Some(previous) = copy_task.write().take() {
+                    previous.cancel();
+                }
                 let text = text.clone();
                 #[cfg(target_arch = "wasm32")]
                 let had_message = copied.peek().is_some();
                 // Clear before copying, then yield across a browser paint on repeat clicks so the live region
                 // mutates in the DOM and a screen reader announces the second copy even with the same words.
                 copied.set(None);
-                spawn(async move {
-                    let ok = super::ticket_sync::copy(text).await;
+                copy_task.set(Some(spawn(async move {
+                    let ok = crate::clipboard::copy(text).await;
                     #[cfg(target_arch = "wasm32")]
                     if had_message {
                         crate::timer::sleep(50).await;
@@ -1708,7 +1743,7 @@ fn JsonCopy(lang: Lang, text: String) -> Element {
                     } else {
                         JsonCopied::Refused
                     }));
-                });
+                })));
             },
         }
     }

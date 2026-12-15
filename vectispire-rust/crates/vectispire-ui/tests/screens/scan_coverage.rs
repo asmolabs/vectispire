@@ -155,3 +155,26 @@ fn an_empty_estate_and_a_refusal() {
         "{main}"
     );
 }
+
+#[test]
+fn the_audit_reader_reaches_the_scan_coverage_and_the_forges_inventory() {
+    let screen = render("/scan-coverage", Role::AuditReader, Lang::En, coverage());
+    assert!(
+        screen.asked("GET /api/v1/scan-coverage?staleAfterDays=30&limit=100&offset=0"),
+        "{:?}",
+        screen.requests
+    );
+    assert!(
+        screen.asked("GET /api/v1/scan-coverage/forges?staleAfterDays=30"),
+        "{:?}",
+        screen.requests
+    );
+    let main = text(screen.main());
+    for expected in [
+        "targets 3 covered 1 never scanned 1 with a scanner never run 1 failing 1 stale 0",
+        "payments-api",
+        "1 repositories filed by no target: acme/legacy-billing",
+    ] {
+        assert!(main.contains(expected), "{expected}: {main}");
+    }
+}

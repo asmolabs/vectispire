@@ -198,3 +198,4 @@ overflow-checks = true
 inherits = "release"
 opt-level = "z"
 strip = "none"
+overflow-checks = false

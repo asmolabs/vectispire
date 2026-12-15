@@ -205,7 +205,7 @@ impl Collected {
 
     fn build(self, elapsed: Duration) -> ScanArtifacts {
         ScanArtifacts {
-            asvs_excerpts: None,
+            asvs_excerpts: self.asvs_excerpts,
             sbom: self.sbom,
             project: self.project,
             languages: self.languages,
@@ -413,10 +413,7 @@ impl<C: Containers> ContainerExecutor<C> {
             artifacts.secrets = artifacts.record("secrets", found);
         }
         if task.steps.contains(&Step::Iac) {
-            let found = ran(
-                Ok(iac::scan(containers, &images.checkov, workspace, &sub_path).await),
-                "the infrastructure manifest check did not complete.",
-            );
+            let found = iac::scan(containers, &images.checkov, workspace, &sub_path).await;
             artifacts.iac = artifacts.record("IaC", found);
         }
         if task.steps.contains(&Step::Sast) {
@@ -562,6 +559,200 @@ mod tests {
         assert_eq!(
             format_reference(&reference(Some(""), "latest")),
             "team/api:latest"
+        );
+    }
+
+    #[derive(Debug)]
+    struct EmptySource;
+
+    impl crate::executor::Source for EmptySource {
+        fn rule_set<'a>(&'a self, _hash: &'a str) -> crate::executor::Fetched<'a, Vec<StoredFile>> {
+            Box::pin(async { Err(crate::executor::SupplyError::Unavailable("unused".into())) })
+        }
+
+        fn plugin<'a>(
+            &'a self,
+            _reference: &'a PluginRef,
+        ) -> crate::executor::Fetched<'a, PluginManifest> {
+            Box::pin(async { Err(crate::executor::SupplyError::Unavailable("unused".into())) })
+        }
+    }
+
+    struct FailingCheckov;
+
+    impl Containers for FailingCheckov {
+        fn output_bytes(&self) -> u64 {
+            1024 * 1024
+        }
+
+        fn scanner_timeout(&self) -> Duration {
+            Duration::from_secs(60)
+        }
+
+        async fn why_unavailable(&self) -> Option<String> {
+            None
+        }
+
+        fn exports_images(&self) -> bool {
+            false
+        }
+
+        async fn export_image(
+            &self,
+            _reference: &str,
+            _platform: Option<&str>,
+            _destination: &Path,
+        ) -> Result<Option<String>, StepFailure> {
+            Err(StepFailure::of("export", "unused"))
+        }
+
+        async fn run(
+            &self,
+            request: crate::container::ContainerRun,
+        ) -> Result<crate::container::ContainerResult, StepFailure> {
+            Err(StepFailure::timed_out(
+                &request.label,
+                Duration::from_secs(45),
+            ))
+        }
+
+        fn registry_access_for(&self, reference: &str) -> crate::container::RegistryAccess {
+            crate::container::RegistryAccess {
+                registry: reference.to_owned(),
+                credentials_held: false,
+            }
+        }
+    }
+
+    fn test_executor() -> ContainerExecutor<FailingCheckov> {
+        ContainerExecutor::new(
+            "test",
+            FailingCheckov,
+            ScanSettings {
+                images: ScannerImages::pinned(),
+                plugins: PluginSettings::default(),
+                host_keys: HostKeyPolicy::TrustEveryHost,
+                without_key: WithoutKey::None,
+                operator_rules: None,
+                database: VulnerabilityDatabase::new("grype@sha256:x", &std::env::temp_dir()),
+                evidence_raw_cap: 1024 * 1024,
+            },
+        )
+    }
+
+    fn repository_assignment(
+        steps: BTreeSet<Step>,
+        asvs_excerpts: bool,
+    ) -> (Assignment, RepositoryTarget) {
+        let repository = RepositoryTarget {
+            url: "https://git.example/team/api.git".to_owned(),
+            branch: "main".to_owned(),
+            sub_path: String::new(),
+            private_key: None,
+            https: None,
+        };
+        let assignment = Assignment {
+            scan_id: 7,
+            attempt: 1,
+            task: vectispire_domain::task::ScanTask {
+                target: Target::Repository(repository.clone()),
+                rules_hash: None,
+                steps,
+                plugins: Vec::new(),
+                asvs_excerpts,
+            },
+            credentials: crate::executor::Credentials::default(),
+        };
+        (assignment, repository)
+    }
+
+    #[tokio::test]
+    async fn container_executor_carries_asvs_excerpts_into_built_artifacts_when_requested() {
+        let executor = test_executor();
+        let supplies = Supplies::from_source(Arc::new(EmptySource));
+
+        // Requested (`task.asvs_excerpts = true`): extracted excerpts survive `Collected::build`.
+        let workspace = Workspace::create().expect("workspace");
+        std::fs::create_dir_all(workspace.source().join("src")).expect("src");
+        std::fs::write(
+            workspace.source().join("src/session.rs"),
+            "cookie.set_http_only(true);\n",
+        )
+        .expect("session.rs");
+        let (assignment, repository) = repository_assignment(BTreeSet::new(), true);
+        let recorder = Recorder::new(executor.containers(), 1024 * 1024);
+        let mut collected = Collected::default();
+        executor
+            .analyse(
+                &recorder,
+                &assignment,
+                &repository,
+                &workspace,
+                &supplies,
+                &mut collected,
+            )
+            .await
+            .expect("analyse");
+        let artifacts = collected.build(Duration::from_millis(12));
+        let excerpts = artifacts
+            .asvs_excerpts
+            .expect("excerpts carried into ScanArtifacts");
+        let v7 = excerpts.chapter("V7").expect("V7 chapter");
+        assert!(
+            v7.excerpts.iter().any(|e| e.path == "src/session.rs"),
+            "{v7:?}"
+        );
+
+        // Unrequested (`task.asvs_excerpts = false`): `asvs_excerpts` stays `None`.
+        let (off_assignment, off_repo) = repository_assignment(BTreeSet::new(), false);
+        let mut off_collected = Collected::default();
+        executor
+            .analyse(
+                &recorder,
+                &off_assignment,
+                &off_repo,
+                &workspace,
+                &supplies,
+                &mut off_collected,
+            )
+            .await
+            .expect("analyse");
+        assert!(
+            off_collected
+                .build(Duration::from_millis(5))
+                .asvs_excerpts
+                .is_none()
+        );
+    }
+
+    #[tokio::test]
+    async fn container_executor_records_iac_step_failure_diagnostics() {
+        let executor = test_executor();
+        let supplies = Supplies::from_source(Arc::new(EmptySource));
+        let workspace = Workspace::create().expect("workspace");
+        std::fs::create_dir_all(workspace.source()).expect("source");
+        let (assignment, repository) = repository_assignment(BTreeSet::from([Step::Iac]), false);
+        let recorder = Recorder::new(executor.containers(), 1024 * 1024);
+        let mut collected = Collected::default();
+        executor
+            .analyse(
+                &recorder,
+                &assignment,
+                &repository,
+                &workspace,
+                &supplies,
+                &mut collected,
+            )
+            .await
+            .expect("analyse");
+        let artifacts = collected.build(Duration::from_millis(10));
+        assert!(artifacts.iac.is_none(), "failed IaC stays absent");
+        assert_eq!(artifacts.failures.len(), 1, "{:?}", artifacts.failures);
+        assert_eq!(artifacts.failures[0].step.as_deref(), Some("IaC"));
+        let reason = artifacts.failures[0].reason.as_deref().unwrap_or_default();
+        assert!(
+            reason.contains("checkov (IaC analysis)") && reason.contains("exceeded 45s"),
+            "diagnostic preserved: {reason}"
         );
     }
 }

@@ -9,7 +9,7 @@ use vectispire_domain::api::UserSummary;
 use vectispire_domain::mfa::MfaSetup;
 use vectispire_domain::role::Role;
 use vectispire_kernel::secret::{Secret, assert_redacted};
-use vectispire_ui::pages::{Enrolment, ReplacementForm};
+use vectispire_ui::pages::{Enrolment, ReplacementForm, SiemDraft};
 use vectispire_ui::session::{Bearer, Credential, Session};
 
 const SECRET: &str = "hunter2-correct-horse-battery";
@@ -69,5 +69,21 @@ fn the_session_never_prints_its_token() {
         Credential::Leaving(&token),
     ] {
         assert_redacted(&credential, SECRET);
+        assert!(format!("{credential:?}").contains("<redacted>"));
     }
+}
+
+#[test]
+fn the_siem_draft_never_prints_its_authorization_header() {
+    let draft = SiemDraft {
+        enabled: true,
+        protocol: "WEBHOOK".to_owned(),
+        endpoint: "https://siem.example/cef".to_owned(),
+        auth_header: format!("Bearer {SECRET}"),
+        min_severity: "HIGH".to_owned(),
+        tls_ca_pem: String::new(),
+    };
+    assert_redacted(&draft, SECRET);
+    let printed = format!("{draft:?}");
+    assert!(printed.contains("<redacted>"), "{printed}");
 }

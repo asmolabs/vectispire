@@ -20,7 +20,7 @@
 //! after every gesture.
 
 use super::failure_text;
-use super::project_checklist::save_href;
+use super::project_checklist::{DownloadHref, save_href};
 use super::words::minute;
 use super::{Loaded, LoadedValue, use_api};
 use crate::api::{Api, ApiFailure};
@@ -377,7 +377,7 @@ pub fn RunsFollow(lang: Lang, following: bool, changes: String) -> Element {
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Saving {
     Preparing(String),
-    Ready { file: String, href: String },
+    Ready { file: String, href: DownloadHref },
 }
 
 #[component]
@@ -403,7 +403,7 @@ pub fn ProjectReports(lang: Lang, project: i64, partial: bool) -> Element {
             api.project_reports(&token, project).await
         }
     });
-    // Governance reading, a security lead's: a failure leaves the selector empty, nothing more.
+    // Governance reading, a security lead's: surfaced through `Loaded::of`, never shown as "none left".
     let registry = use_api(move |api, token| async move {
         if leads && !partial {
             api.report_plugins(&token).await
@@ -465,7 +465,6 @@ pub fn ProjectReports(lang: Lang, project: i64, partial: bool) -> Element {
     let activations_now = activations.loaded().unwrap_or_default();
     let runs_now = runs.loaded().unwrap_or_default();
     let under_way = busy_plugins(&runs_now);
-    let offered = activatable(&registry.loaded().unwrap_or_default(), &activations_now);
 
     // The three files a reader takes: each read with the session, then offered to save.
     let take = {
@@ -747,17 +746,22 @@ pub fn ProjectReports(lang: Lang, project: i64, partial: bool) -> Element {
                     }
                 })}
                 if leads {
-                    div { class: "filters",
-                        label { {ProjectWords::ActivateLabel.get(l)} " "
-                            select { value: "{to_activate}", onchange: move |e| to_activate.set(e.value()),
-                                option { value: "", {if offered.is_empty() { ProjectWords::ActivateNone } else { ProjectWords::ActivatePlaceholder }.get(l)} }
-                                for (id, label) in offered.iter() { option { key: "{id}", value: "{id}", "{label}" } }
+                    {Loaded::of(l, registry).lead(ProjectWords::RegistryErrorLoad.get(l)).show(|plugins| {
+                        let offered = activatable(plugins, &activations_now);
+                        rsx! {
+                            div { class: "filters",
+                                label { {ProjectWords::ActivateLabel.get(l)} " "
+                                    select { value: "{to_activate}", onchange: move |e| to_activate.set(e.value()),
+                                        option { value: "", {if offered.is_empty() { ProjectWords::ActivateNone } else { ProjectWords::ActivatePlaceholder }.get(l)} }
+                                        for (id, label) in offered.iter() { option { key: "{id}", value: "{id}", "{label}" } }
+                                    }
+                                }
+                                button { r#type: "button", disabled: to_activate().is_empty() || busy_now.is_some(), onclick: activate.clone(),
+                                    {ProjectWords::ActivateBtn.get(l)}
+                                }
                             }
                         }
-                        button { r#type: "button", disabled: to_activate().is_empty() || busy_now.is_some(), onclick: activate,
-                            {ProjectWords::ActivateBtn.get(l)}
-                        }
-                    }
+                    })}
                 }
             }
 

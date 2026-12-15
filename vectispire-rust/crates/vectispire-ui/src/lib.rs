@@ -7,6 +7,8 @@
 pub mod api;
 pub mod app;
 pub mod charts;
+pub mod clipboard;
+pub mod download;
 pub mod focus;
 pub mod i18n;
 pub mod icons;

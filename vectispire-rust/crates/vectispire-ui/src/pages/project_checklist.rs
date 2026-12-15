@@ -23,11 +23,11 @@ use super::words::{day, minute, safe_href};
 use super::{Asked, Load, Loaded, LoadedValue, use_api, use_api_when};
 use crate::api::{Api, Checked, EVIDENCE_LIMIT, PickedFile, Refused, Step};
 use crate::app::{Route, use_lang};
+pub use crate::download::{DownloadHref, save_href};
 use crate::i18n::checklists::Words;
 use crate::i18n::{Lang, fill};
 use crate::session::Bearer;
 use crate::session::{SessionSignal, use_session};
-use base64::Engine as _;
 use dioxus::prelude::*;
 use std::collections::BTreeMap;
 use std::future::Future;
@@ -374,15 +374,7 @@ pub fn performed_day(value: &str) -> bool {
         })
 }
 
-/// A file's bytes as a link the browser saves — never opens: the type is `application/octet-stream`
-/// whatever the file says it is.
-#[must_use]
-pub fn save_href(bytes: &[u8]) -> String {
-    format!(
-        "data:application/octet-stream;base64,{}",
-        base64::engine::general_purpose::STANDARD.encode(bytes)
-    )
-}
+// `DownloadHref` and `save_href` are re-exported from `crate::download`.
 
 // ---------------------------------------------------------------------------------------------- refusals
 
@@ -1310,7 +1302,7 @@ struct Desk {
     notice: Signal<Option<String>>,
     refusal: Signal<Option<(Refused, Option<i64>)>>,
     busy: Signal<bool>,
-    saved: Signal<Option<(String, String)>>,
+    saved: Signal<Option<(String, DownloadHref)>>,
     open: Signal<Option<Open>>,
     context: Load<ProjectContext, Box<Refused>>,
     view: Asked<ChecklistView, Box<Refused>>,
@@ -1482,7 +1474,7 @@ pub fn ProjectChecklist(id: i64) -> Element {
     let busy = use_signal(|| false);
     let open = use_signal(|| None::<Open>);
     let filter = use_signal(LineFilter::default);
-    let mut saved = use_signal(|| None::<(String, String)>);
+    let mut saved = use_signal(|| None::<(String, DownloadHref)>);
     let context = use_api(move |api, token| async move { api.checklist_context(&token, id).await });
     // The revision chosen, or the latest: the same rule `Desk::revision` holds, before the desk exists.
     let revision = move || chosen().or_else(|| context.loaded().and_then(|c| c.latest_revision));

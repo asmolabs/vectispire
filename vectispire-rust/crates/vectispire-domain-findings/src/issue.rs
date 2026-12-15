@@ -1,7 +1,7 @@
 //! Issues: their identity across scans, and the vocabularies that describe them.
 
 use crate::target::ScanTarget;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use vectispire_kernel::digest::sha256_fields;
 use vectispire_kernel::text::java_strip;
 
@@ -22,7 +22,7 @@ pub use vectispire_contracts::issue::IssueState;
 /// The tool a plugin's or an imported finding came from — `plugin:<id>` or
 /// `import:<source>/<tool, lowercased>`. Never blank: a finding without one would share its
 /// identity with every tool's finding on the same rule and file.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(transparent)]
 pub struct ToolKey(String);
@@ -66,7 +66,7 @@ fn required<'a>(value: &'a str, what: &'static str) -> Result<&'a str, BlankTool
 /// today is yesterday's issue — with its history and its triage — or a new one. Getting it wrong
 /// fails nowhere: the backlog resolves and recreates itself, triage lost, and the dashboard looks
 /// healthier than before.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(transparent)]
 pub struct Fingerprint(String);
@@ -234,5 +234,29 @@ mod tests {
         assert_eq!(Severity::lenient(Some(" HIGH ")), Severity::High);
         assert_eq!(Severity::lenient(None), Severity::Unknown);
         assert_eq!(Severity::lenient(Some("severe")), Severity::Unknown);
+    }
+
+    #[test]
+    fn tool_key_and_fingerprint_have_no_unchecked_json_deserialization() {
+        trait NotDeserializeOwned<M> {
+            fn verify() {}
+        }
+        impl<T> NotDeserializeOwned<()> for T {}
+        impl<T: serde::de::DeserializeOwned> NotDeserializeOwned<u8> for T {}
+
+        // Fails to compile if either newtype re-derives `Deserialize` bypassing construction invariants.
+        <ToolKey as NotDeserializeOwned<_>>::verify();
+        <Fingerprint as NotDeserializeOwned<_>>::verify();
+
+        let key = ToolKey::plugin(" trivy ").expect("plugin key");
+        assert_eq!(
+            serde_json::to_string(&key).expect("json"),
+            "\"plugin:trivy\""
+        );
+        let fp = identity(Some("pkg:npm/a"), None, None).fingerprint();
+        assert_eq!(
+            serde_json::to_string(&fp).expect("json"),
+            format!("\"{}\"", fp.as_str())
+        );
     }
 }

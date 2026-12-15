@@ -222,3 +222,21 @@ fn a_project_out_of_sight_is_not_found() {
         "{main}"
     );
 }
+
+#[test]
+fn a_failed_report_plugin_registry_load_is_said_with_retry_never_as_none_left() {
+    let failed = project(false).refuses("/api/v1/report-plugins", 500);
+    let screen = render("/projects/11", Role::Ciso, Lang::En, failed);
+    let html = screen.main();
+    assert!(html.contains(r#"role="alert""#), "{html}");
+    let main = text(html);
+    assert!(
+        main.contains("The approved report plugins could not be read.")
+            && main.contains("Try again"),
+        "{main}"
+    );
+    assert!(
+        !main.contains("No approved plugin left to switch on."),
+        "a failed registry read must not pretend no plugin remains: {main}"
+    );
+}

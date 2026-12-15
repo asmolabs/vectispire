@@ -72,6 +72,7 @@ words! {
             "La signature atteste la provenance, pas que le document rend fidèlement l'export : l'export est conservé avec l'exécution et l'image est épinglée, chacun peut donc le rendre à nouveau et comparer.";
         VerifyLink => "The cosign commands that verify a package", "Les commandes cosign qui vérifient un paquet";
         ReportsErrorLoad => "The project's reports could not be read.", "Les rapports du projet n'ont pas pu être lus.";
+        RegistryErrorLoad => "The approved report plugins could not be read.", "Les plugins de rapport approuvés n'ont pas pu être lus.";
         ReportsErrorNotFound => "This project is not visible to you as a whole, or does not exist any more.", "Ce projet ne vous est pas visible en entier, ou n'existe plus.";
         ErrorNotActivated => "{{name}} is no longer switched on for this project.", "{{name}} n'est plus activé pour ce projet.";
         ErrorActivate => "The plugin was not switched on.", "Le plugin n'a pas été activé.";
@@ -198,6 +199,7 @@ words! {
             "Copiez et intégrez ces configurations prêtes à l'emploi dans votre pipeline pour bloquer automatiquement les builds non conformes et auditer votre code à chaque commit.";
         Copy => "Copy", "Copier";
         Copied => "Copied", "Copié";
+        CopyRefused => "The browser refused the copy: select the snippet and copy it.", "Le navigateur a refusé la copie : sélectionnez l'extrait et copiez-le.";
         Close => "Close", "Fermer";
         ConfigRequired => "Required configuration:", "Configuration requise :";
         CreateMaskedVariable => "Create a masked pipeline variable named", "Créez une variable de pipeline masquée nommée";
@@ -261,6 +263,7 @@ words! {
         BadgeAlt => "Vectispire security badge", "Badge de sécurité Vectispire";
         BadgeCopy => "Copy Markdown snippet", "Copier l'extrait Markdown";
         BadgeCopied => "Copied to clipboard!", "Copié dans le presse-papiers !";
+        BadgeCopyRefused => "The browser refused the copy: select the address and copy it.", "Le navigateur a refusé la copie : sélectionnez l'adresse et copiez-la.";
         BadgeRevoke => "Revoke", "Révoquer";
         BadgeNotPublished => "Not published. Publishing makes this repository's grade readable by anyone holding the badge URL.",
             "Non publié. Publier rend la note de ce dépôt lisible par quiconque détient l'URL du badge.";

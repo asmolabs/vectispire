@@ -20,3 +20,4 @@ mod scan_coverage;
 mod scans;
 mod settings;
 mod targets;
+mod triage_rules;

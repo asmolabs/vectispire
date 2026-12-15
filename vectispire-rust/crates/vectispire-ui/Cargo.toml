@@ -21,7 +21,7 @@ path = "src/main.rs"
 required-features = ["web"]
 
 [dependencies]
-# A proof's file or a checklist's document handed to the browser to save, as a `data:` link.
+# A proof's file or a checklist's document fallback on host SSR rendering (`download.rs`).
 base64.workspace = true
 dioxus = { workspace = true, features = ["router"] }
 reqwest = { version = "0.12", default-features = false, features = ["json"] }
@@ -46,11 +46,11 @@ tokio = { workspace = true, features = ["rt", "time"] }
 # `Document`, `Element` and `Storage`: the theme, applied as `data-theme` on `<html>` and remembered (`theme.rs`).
 # `HtmlElement`, `Node`, `NodeList`, `DomRectList` and `MutationObserver*`: a dialog keeps Tab inside it and gives the
 # focus back, to the main content when its opener left the page (`focus.rs`).
-# `Navigator` and `Clipboard`: a tracker's webhook address copied (`pages/ticket_sync.rs`), its promise awaited
-# with `wasm-bindgen-futures` so the page says whether the browser took it.
+# `Navigator` and `Clipboard`: text copied dynamically without crashing on plain HTTP (`clipboard.rs`).
+# `Blob`, `BlobPropertyBag` and `Url`: downloaded files handed to the browser as Object URLs and revoked on drop (`download.rs`).
 # `VisibilityState`: a project's report runs read again every five seconds while one is under way, paused while
 # the tab is hidden (`timer.rs`, the wait itself a `setTimeout` promise through `wasm-bindgen-futures`' `js_sys`).
-web-sys = { version = "0.3", features = ["Window", "Location", "Document", "Element", "HtmlElement", "Node", "NodeList", "DomRectList", "MutationObserver", "MutationObserverInit", "Storage", "Navigator", "Clipboard", "VisibilityState"] }
+web-sys = { version = "0.3", features = ["Window", "Location", "Document", "Element", "HtmlElement", "Node", "NodeList", "DomRectList", "MutationObserver", "MutationObserverInit", "Storage", "Navigator", "Clipboard", "VisibilityState", "Blob", "BlobPropertyBag", "Url"] }
 wasm-bindgen-futures = "0.4"
 
 [lints]

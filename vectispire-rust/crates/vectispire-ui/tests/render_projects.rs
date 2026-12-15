@@ -19,11 +19,12 @@ use vectispire_domain::report_plugins::ReportPluginActivationView;
 use vectispire_domain::report_runs::RunView;
 use vectispire_domain::scorecard::BadgeState;
 use vectispire_kernel::instant::Instant;
+use vectispire_ui::clipboard::CopyOutcome;
 use vectispire_ui::i18n::Lang;
 use vectispire_ui::pages::{
-    AttackPathCard, BadgeView, EndpointFilter, EndpointFilterBar, ImportsView, POLL_MILLIS,
-    ReportRunsTable, RunsFollow, WeeklyView, critical_nodes, filter_endpoints, run_changes,
-    under_way,
+    AttackPathCard, BadgeView, CiPlatform, CicdView, EndpointFilter, EndpointFilterBar,
+    ImportsView, POLL_MILLIS, ReportRunsTable, RunsFollow, WeeklyView, critical_nodes,
+    filter_endpoints, run_changes, under_way,
 };
 
 fn at(text: &str) -> Instant {
@@ -123,11 +124,31 @@ fn Host(lang: Lang, screen: &'static str) -> Element {
         }
         "badge-reader" => rsx! {
             BadgeView { lang: l, state: BadgeState { published: false, token: None, url: None },
-                may_change: false, busy: false, copied: false, on_publish: |()| {}, on_revoke: |()| {}, on_copy: |_| {} }
+                may_change: false, busy: false, copied: None, on_publish: |()| {}, on_revoke: |()| {}, on_copy: |_| {} }
         },
         "badge-published" => rsx! {
             BadgeView { lang: l, state: BadgeState { published: true, token: Some("t".into()), url: Some("/api/v1/scorecards/badges/t.svg".into()) },
-                may_change: true, busy: false, copied: false, on_publish: |()| {}, on_revoke: |()| {}, on_copy: |_| {} }
+                may_change: true, busy: false, copied: None, on_publish: |()| {}, on_revoke: |()| {}, on_copy: |_| {} }
+        },
+        "badge-copy-refused" => rsx! {
+            BadgeView { lang: l, state: BadgeState { published: true, token: Some("t".into()), url: Some("/api/v1/scorecards/badges/t.svg".into()) },
+                may_change: true, busy: false, copied: Some(CopyOutcome::Refused), on_publish: |()| {}, on_revoke: |()| {}, on_copy: |_| {} }
+        },
+        "badge-copied" => rsx! {
+            BadgeView { lang: l, state: BadgeState { published: true, token: Some("t".into()), url: Some("/api/v1/scorecards/badges/t.svg".into()) },
+                may_change: true, busy: false, copied: Some(CopyOutcome::Done), on_publish: |()| {}, on_revoke: |()| {}, on_copy: |_| {} }
+        },
+        "cicd-idle" => rsx! {
+            CicdView { lang: l, repository: 7, name: "payments", tab: CiPlatform::GitLab, copied: None,
+                on_tab: |_| {}, on_copy: |_| {}, on_close: |()| {} }
+        },
+        "cicd-copied" => rsx! {
+            CicdView { lang: l, repository: 7, name: "payments", tab: CiPlatform::GitLab, copied: Some(CopyOutcome::Done),
+                on_tab: |_| {}, on_copy: |_| {}, on_close: |()| {} }
+        },
+        "cicd-refused" => rsx! {
+            CicdView { lang: l, repository: 7, name: "payments", tab: CiPlatform::GitLab, copied: Some(CopyOutcome::Refused),
+                on_tab: |_| {}, on_copy: |_| {}, on_close: |()| {} }
         },
         "filter-none" => {
             let filter = EndpointFilter {
@@ -239,6 +260,45 @@ fn only_whoever_triages_publishes_or_revokes_a_badge() {
     assert!(
         published.contains("alt=\"Badge de sécurité Vectispire\""),
         "{published}"
+    );
+    assert!(
+        published.contains(r#"role="status""#) && published.contains(r#"aria-live="polite""#),
+        "live status region is present before any copy: {published}"
+    );
+    let badge_copied = render(Lang::En, "badge-copied");
+    assert!(
+        badge_copied.contains("Copied to clipboard!"),
+        "{badge_copied}"
+    );
+    let badge_refused = render(Lang::Fr, "badge-copy-refused");
+    assert!(
+        badge_refused.contains("Le navigateur a refusé la copie"),
+        "{badge_refused}"
+    );
+}
+
+#[test]
+fn cicd_panel_announces_copy_and_refusal_in_a_polite_live_region() {
+    let idle = render(Lang::En, "cicd-idle");
+    assert!(
+        idle.contains(r#"role="status""#) && idle.contains(r#"aria-live="polite""#),
+        "{idle}"
+    );
+    assert!(!idle.contains("browser refused"), "{idle}");
+
+    let copied = render(Lang::En, "cicd-copied");
+    assert!(copied.contains(">Copied<"), "{copied}");
+
+    let refused_en = render(Lang::En, "cicd-refused");
+    assert!(
+        refused_en.contains("The browser refused the copy: select the snippet and copy it."),
+        "{refused_en}"
+    );
+    let refused_fr = render(Lang::Fr, "cicd-refused");
+    assert!(
+        refused_fr
+            .contains("Le navigateur a refusé la copie : sélectionnez l&#39;extrait et copiez-le."),
+        "{refused_fr}"
     );
 }
 

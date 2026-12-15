@@ -25,44 +25,6 @@ fn provider_word(provider: TicketProvider) -> Gov {
     }
 }
 
-/// The text written to the clipboard — `true` once the browser took it. The Clipboard API asks a secure context
-/// and a gesture; refused or absent (`navigator.clipboard` is undefined outside a secure context), the page
-/// says so without panicking and the block stays there to select. Also the issue page's JSON.
-#[cfg(target_arch = "wasm32")]
-pub(super) async fn copy(text: String) -> bool {
-    use wasm_bindgen_futures::js_sys::{Array, Function, Promise, Reflect};
-    use wasm_bindgen_futures::wasm_bindgen::{JsCast, JsValue};
-    let Some(window) = web_sys::window() else {
-        return false;
-    };
-    let Ok(clipboard) = Reflect::get(&window.navigator(), &JsValue::from_str("clipboard")) else {
-        return false;
-    };
-    if clipboard.is_undefined() || clipboard.is_null() {
-        return false;
-    }
-    let Ok(write_text) = Reflect::get(&clipboard, &JsValue::from_str("writeText")) else {
-        return false;
-    };
-    let Ok(func) = write_text.dyn_into::<Function>() else {
-        return false;
-    };
-    let args = Array::of1(&JsValue::from_str(&text));
-    let Ok(result) = Reflect::apply(&func, &clipboard, &args) else {
-        return false;
-    };
-    let Ok(promise) = result.dyn_into::<Promise>() else {
-        return false;
-    };
-    wasm_bindgen_futures::JsFuture::from(promise).await.is_ok()
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-#[allow(clippy::unused_async)]
-pub(super) async fn copy(_text: String) -> bool {
-    false
-}
-
 /// Whether the last copy of a provider's address went through.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Copied {
@@ -131,18 +93,22 @@ pub fn TicketSync() -> Element {
     let session = use_session();
     let administers = session().is_some_and(|s| s.can_administer());
     let mut copied = use_signal(|| None::<Copied>);
+    let mut copy_task = use_signal(|| None::<dioxus::core::Task>);
     let here = origin();
     let copy_one = {
         let here = here.clone();
         move |provider: TicketProvider| {
+            if let Some(previous) = copy_task.write().take() {
+                previous.cancel();
+            }
             let url = provider.webhook_url(&here);
-            spawn(async move {
-                copied.set(Some(if copy(url).await {
+            copy_task.set(Some(spawn(async move {
+                copied.set(Some(if crate::clipboard::copy(url).await {
                     Copied::Done(provider)
                 } else {
                     Copied::Refused(provider)
                 }));
-            });
+            })));
         }
     };
     rsx! {

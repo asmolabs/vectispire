@@ -319,7 +319,7 @@ fn a_row_of_documents_says_where_its_download_stands() {
         RowProps {
             fetch: Fetch::Ready {
                 file: "scan-4-openvex.json".to_owned(),
-                href: "data:application/octet-stream;base64,e30=".to_owned(),
+                href: "data:application/octet-stream;base64,e30=".into(),
             },
         },
     );
