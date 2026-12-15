@@ -12,7 +12,7 @@ python3 vectispire-rust/scripts/dashboard.py --record   # et ajoute le commit co
 ## En bref _(généré)_
 
 <!-- generated:overview -->
-État au 14/12/2026, `22d588e37` sur `rust-2` + 1 fichier(s) non commités.
+État au 16/12/2026, `a5c8d58f1` sur `rust-2` + 1 fichier(s) non commités.
 
 | Indicateur | Valeur | Progression |
 |---|---|---|
@@ -20,8 +20,8 @@ python3 vectispire-rust/scripts/dashboard.py --record   # et ajoute le commit co
 | Contrats externes (agent, CI/CD, entrants) | 70 / 70 | ████████████████████ 100 % |
 | Exigences ASVS niveau 2 implémentées | 178 / 201 applicables | ██████████████████░░ 89 % |
 | Exigences ASVS partielles / à faire | 16 / 0 | |
-| Tests (déclarés) | 2590 | |
-| Lignes de Rust (`src/`) | 262702 | |
+| Tests (déclarés) | 2824 | |
+| Lignes de Rust (`src/`) | 283847 | |
 <!-- /generated:overview -->
 
 ## Décisions en attente
@@ -261,14 +261,20 @@ Le registre complet: [`ASVS_RUST.fr.md`](../docs/architecture/security/fr/ASVS_R
 <!-- generated:tests -->
 | Crate | Tests | Lignes (`src/`) |
 |---|---|---|
-| `agent` | 48 | 2675 |
-| `crypto` | 58 | 3519 |
-| `domain` | 1161 | 109646 |
-| `kernel` | 16 | 1392 |
-| `scanning` | 121 | 14135 |
-| `server` | 773 | 54301 |
-| `storage` | 135 | 37910 |
-| `ui` | 278 | 39124 |
+| `agent` | 48 | 2698 |
+| `contracts` | 37 | 16459 |
+| `crypto` | 72 | 5085 |
+| `domain` | 135 | 47 |
+| `domain-assessment` | 200 | 20134 |
+| `domain-delivery` | 164 | 27014 |
+| `domain-findings` | 418 | 33212 |
+| `domain-platform` | 256 | 20110 |
+| `kernel` | 19 | 1484 |
+| `scanning` | 160 | 14701 |
+| `server` | 801 | 59169 |
+| `storage` | 146 | 40660 |
+| `ui` | 349 | 41984 |
+| `verify` | 19 | 1090 |
 
 _Déclarés, pas exécutés: les suites base de données tournent par `scripts/test-databases.sh` sur MySQL 9.4, PostgreSQL 17.6 et 19.0._
 <!-- /generated:tests -->
@@ -334,6 +340,7 @@ Un relevé par commit, ajouté par `--record`; l'écart avec le relevé précéd
 | 2026-12-14 | `4030779ef` | 322 (+0) | 70 (+0) | 178 / 16 / 0 | 2542 (+143) | 260518 (+12597) |
 | 2026-12-14 | `52a8b91e3` | 322 (+0) | 70 (+0) | 178 / 16 / 0 | 2587 (+45) | 262591 (+2073) |
 | 2026-12-14 | `22d588e37` | 322 (+0) | 70 (+0) | 178 / 16 / 0 | 2590 (+3) | 262702 (+111) |
+| 2026-12-16 | `a5c8d58f1` | 322 (+0) | 70 (+0) | 178 / 16 / 0 | 2824 (+234) | 283847 (+21145) |
 <!-- /generated:history -->
 
 ## Commits _(généré)_
@@ -341,34 +348,34 @@ Un relevé par commit, ajouté par `--record`; l'écart avec le relevé précéd
 <!-- generated:commits -->
 | Date | Commit | Sujet |
 |---|---|---|
-| 2026-12-14 | `22d588e37` | Merge claude/f-sbom-rapports-dc0fa9: an image's latest SBOM by one route, report runs refreshing themselves |
-| 2026-12-14 | `78fd71b0a` | docs(rust): dashboard — finishing touches, quality and load shedding merged, four engines green |
-| 2026-12-14 | `52a8b91e3` | test(rust-e2e): the audit log row names the gate policy change in words |
-| 2026-12-14 | `8bb24a5f6` | Follow the report runs with a cancelled task, not a resource |
-| 2026-12-14 | `8e636a868` | Follow a project's report runs while one is under way |
-| 2026-12-14 | `fdcb19fb7` | Name an image's latest SBOM on the server |
-| 2026-12-14 | `d8e4d7f61` | Merge claude/f-delestage-ddafcb |
-| 2026-12-14 | `98d7ffd9c` | Merge claude/f-qualite-c21546 |
-| 2026-12-14 | `6beee0b77` | Merge claude/f-finitions-b438cb |
-| 2026-12-14 | `48094d051` | Shed load early and stop counting agents' long polls as load |
-| 2026-12-14 | `3c3ddba54` | docs(rust): dashboard — screen parity, the upstream catalogue, Semgrep always on, one severity spelling |
-| 2026-12-14 | `4030779ef` | test(rust-ui): endpoint filter examples off the /api/ prefix the interface-path check reads |
-| 2026-12-14 | `e12221f25` | ci(rust): use cargo-llvm-cov's --sh flag and record the first per-crate coverage figures |
-| 2026-12-13 | `121604ff7` | test(server): HTTP tests of the item pairing, the checklist context, the offer and the reopening |
-| 2026-12-13 | `a90e8fe64` | ci(rust): measure coverage per crate with cargo-llvm-cov, without a threshold |
-| 2026-12-13 | `7b9a377c5` | test(domain): direct unit tests for reserved endpoints, CEF, the event catalogue and SCIM |
-| 2026-12-13 | `cd38c8a5a` | Add a Copy JSON button to the issue page |
-| 2026-12-13 | `59e7a9c24` | Show the audit log's operations in words, in English and French |
-| 2026-12-13 | `83e467365` | Serve the certified scope and the verdict register to governance readers only |
-| 2026-12-13 | `b2bf767c5` | Merge rust-2 into claude/pe-projets-8a1c7b: module order and one severity spelling |
-| 2026-12-13 | `068940e27` | Merge rust-2 into claude/pe-projets-8a1c7b: lots 1-3 beside the projects lot |
-| 2026-12-13 | `65d806467` | fix(outbound): refuse only the reserved /24s of 192.0, 198.51 and 203.0 as not public |
-| 2026-12-13 | `51a8bc47f` | fix(rust): one spelling per issue severity, and a dashboard count that folds what it reads |
-| 2026-12-13 | `908d94ac5` | style(rust-ui): module order after the parity merges |
-| 2026-12-13 | `94179d144` | Merge claude/pe-gouvernance-4eac7b: screen parity |
-| 2026-12-13 | `1a04f83f4` | Merge claude/pe-exports-6b66d3: screen parity |
-| 2026-12-13 | `e22dc0d3b` | Merge claude/pe-issues-7a8710: screen parity |
-| 2026-12-13 | `3edecb8c2` | Merge claude/p-catalogue-c97502 |
-| 2026-12-13 | `634a6bb37` | Merge claude/semgrep-toujours-15e8ef |
-| 2026-12-13 | `09797a5db` | feat(rust-ui): the backlog's filter is its address, and the figures that count issues open their list |
+| 2026-12-15 | `a5c8d58f1` | fix(storage): preserve issue revision on pure exception confirmation under FOR UPDATE |
+| 2026-12-15 | `b2e5bbda3` | chore(tests): allow clippy::panic in integration test helpers after workspace panic = deny |
+| 2026-12-15 | `5b60481e5` | Merge fix/wave6-server-ui-openapi (Wave 6) into rust-2 |
+| 2026-12-15 | `5d1089bc7` | refactor(rust): type OpenAPI responses, extract checklist template service, split project checklist UI |
+| 2026-12-15 | `cf59296b0` | refactor(rust): enable panic/unreachable_pub lints, dedupe clip, split tracker |
+| 2026-12-15 | `7004ca26f` | Merge fix/wave5b-hardening (Wave 5B) into rust-2 |
+| 2026-12-15 | `ef0c671cc` | fix(storage): add V14 gate/contact constraints, SQL concurrency, 1615 retries, and 14-store rotation test |
+| 2026-12-15 | `f0ce605ea` | fix(rust): wave 5B hardening — OIDC detach, AI lane/bounds, double Argon2id, settle/timeouts, arch guards |
+| 2026-12-15 | `b664611a7` | fix(storage): name EventRow struct in exceptions::read to satisfy clippy::type_complexity |
+| 2026-12-15 | `2f6f92711` | Merge fix/wave5a-server (Wave 5A) into rust-2 |
+| 2026-12-15 | `03aee9383` | Merge fix/wave5a-storage (Wave 5A) into rust-2 |
+| 2026-12-15 | `adbf3f7ab` | fix(server): resolve DNS Vault endpoints in CLI, supervise worker slots/leases, and redact DB/OIDC secrets |
+| 2026-12-15 | `7b4e42e85` | fix(storage): bound hot-path queries, complete GDPR erasure, trim CHAR(n) IDs, and map FoldError busy timeouts |
+| 2026-12-15 | `6a4738f62` | fix(rust): remediate wave 5A scanning, newtype invariants, redaction, and UI bugs |
+| 2026-12-15 | `551e7dfc3` | Merge feat/lot-h-issue-evidence into rust-2 |
+| 2026-12-15 | `4bc712f97` | Serve single-scanner raw evidence from issues and verify JsonCopy in browser |
+| 2026-12-15 | `51e839207` | docs: regenerate Rust UI screenshots in EN and FR |
+| 2026-12-15 | `bb9d593f4` | test(triage): the maintenance test waits for the expiry's audit entry, written after its status |
+| 2026-12-15 | `f1eff2216` | fix(zap): the scan reads the operator's session in the ZAP image, where the 0600 file is readable |
+| 2026-12-15 | `a47006302` | chore(rust): coverage floors for the contracts and the domain's four areas; vectispire-domain's retired |
+| 2026-12-15 | `b9e155002` | docs(rust): fourteen crates — the contracts, the domain's four areas, and the paths that moved |
+| 2026-12-15 | `4ae1b5b72` | refactor(rust): the domain becomes four area crates along its module graph, re-exported by vectispire-domain |
+| 2026-12-15 | `0c59de5be` | refactor(rust): the wire types move to vectispire-contracts, which the interface builds instead of the domain |
+| 2026-12-14 | `44a4f4242` | Merge claude/rc-zap-55eabb into rust-2 |
+| 2026-12-14 | `c998952b6` | ci(rust): OWASP ZAP against the running control plane, passive and active, signed in |
+| 2026-12-14 | `2fc0d6788` | fix(rust): a capped Vault token read a second over its remainder; the drill's fallback follows the first parent |
+| 2026-12-14 | `ee3a14a1b` | fix(rust): the precision run's task and the V12 renumbering test after V13 |
+| 2026-12-14 | `1d3f1086e` | Merge rust-2 into claude/rc-adr0051-16c3dc |
+| 2026-12-14 | `03e7e8fc1` | feat(rust): decision 0051 beyond the workbooks — a model suggests, a person answers |
+| 2026-12-14 | `af853023b` | Merge fix/rc1-ci into rust-2 |
 <!-- /generated:commits -->
