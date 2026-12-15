@@ -199,6 +199,8 @@ lecteur partiel.
 
 La page d'un projet — son nom dans l'arbre, ou `/projects/{id}` — réunit ces lectures pour un produit :
 
+![La page du projet : constats ouverts par gravité, composants consolidés et inventaire par cible, conformité et rapports.](../assets/screens/fr/project-detail.png)
+
 - **L'en-tête** : le nom du projet et sa solution, sa description, **Dépôts : N** et **Images : N**,
   l'étiquette **Visible en partie** dans les mots de l'arbre quand vous n'en voyez qu'une partie, les
   langages détectés, **Constats ouverts : N** — un lien vers la [liste des constats](../guide/issues.md)

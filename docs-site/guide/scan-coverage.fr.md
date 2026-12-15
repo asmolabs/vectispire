@@ -4,6 +4,8 @@ Le périmètre est-il complet ? Pour chaque dépôt et chaque image que vous voy
 produit un résultat pour la dernière fois — et, pour chaque forge importée, les dépôts qu'aucune cible ne
 suit. *(Vectispire 2.1.)*
 
+![Couverture des scans : seuils de fraîcheur, état par scanner et par cible, exports CSV et dépôts de forge non importés.](../assets/screens/fr/scan-coverage.png)
+
 ## Pourquoi cet écran
 
 **Un verdict vert peut cacher un scan qui n'a jamais tourné.** Le verdict d'une cible lit ses issues

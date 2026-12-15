@@ -14,6 +14,8 @@ Per repository, every scan, with:
 
 ![A repository's history: each scan with its issues, new and resolved, and the triage decisions on each issue.](../assets/screens/en/history.png)
 
+![The estate-wide triage history: chronological log of triage decisions across every visible repository and image.](../assets/screens/en/triage-history.png)
+
 ## Reopenings
 
 When a scan (or an import) finds a resolved issue again, the issue reopens, and the history

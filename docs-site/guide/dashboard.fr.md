@@ -23,7 +23,9 @@ Le backlog de qualité du code n'a pas d'entrée de menu : il s'ouvre depuis cet
 qualité par règle, par fichier et par dépôt, et rien de tout cela ne peut faire échouer une
 construction — voir [Qualité du code](quality.md).
 
-![Le tableau de bord : les chiffres de posture, l'encours et les mouvements quotidiens sur deux graphiques empilés à côté du délai de résolution et de la vélocité de remédiation, une ligne datée le jour où la formule du score a changé, et la dette de sécurité estimée en dessous.](../assets/screens/fr/dashboard.png)
+![Le tableau de bord : problèmes ouverts et critiques KEV, cibles en échec de politique, échéances dépassées, répartition par sévérité et évolution ouvert vs résolu dans le temps.](../assets/screens/fr/dashboard.png)
+
+![Le tableau de bord en thème sombre.](../assets/screens/fr/dashboard-dark.png)
 
 ## La vue d'ensemble Sécurité
 
@@ -64,6 +66,8 @@ changé dans les dépôts. Une installation neuve n'a pas de note sous l'ancienn
 La série est restreinte par votre visibilité, comme toutes les autres vues — voir
 [Utilisateurs et équipes](../administration/users-and-teams.md).
 
+![Posture dans le temps : taux de résolution net et classement de maturité des dépôts et images.](../assets/screens/fr/posture.png)
+
 ## Note de posture de sécurité
 
 **Le portefeuille n'a pas de note unique.** Le panneau au-dessus du classement montre, sur les cibles
@@ -76,6 +80,8 @@ ouvrir d'abord, c'est sur cela que vous agissez
 ([décision 0036](https://github.com/asmolabs/vectispire/blob/main/docs/architecture/fr/decisions/0036-the-posture-score-formula.md)).
 
 ![Le panneau du portefeuille : combien de cibles lisent chaque note, la plus faible, les points de risque de tout ce qui est ouvert — au-dessus du classement et des cibles en échec avec leurs violations.](../assets/screens/fr/dashboard-portfolio.png)
+
+![Scorecards : répartition des notes des cibles, cible la plus faible, total des points de risque et simulation de pondérations.](../assets/screens/fr/scorecards.png)
 
 Le classement de maturité donne à chaque dépôt et conteneur **la note de son scorecard**, de A+ à F,
 à côté de son niveau de criticité métier. Le niveau est ce que vous posez à l'enregistrement du

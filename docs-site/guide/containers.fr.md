@@ -54,6 +54,8 @@ une expression cron — qui l'emporte quand les deux sont posés — ou manuel u
 
 ## Dérive du SBOM entre deux versions
 
+![Dernier SBOM d'une image de conteneur : scan source, date de génération et téléchargements directs Syft / CycloneDX.](../assets/screens/fr/container-sbom.png)
+
 Comparer deux images de la même application répond à la question qu'un scan isolé ne peut pas
 poser : qu'est-ce que cette version a changé ? La visionneuse de **différentiel de SBOM** montre
 les paquets ajoutés et retirés, les migrations de licence — une dépendance permissive devenue

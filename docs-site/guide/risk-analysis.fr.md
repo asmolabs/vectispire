@@ -71,6 +71,8 @@ métadonnées techniques que l'analyse a relevées.
 
 ## Rayon d'impact
 
+![Rayon d'impact : classement des paquets et CVE selon le nombre de cibles exposées.](../assets/screens/fr/blast-radius.png)
+
 Le rayon d'impact travaille depuis un composant vers l'extérieur : si ce paquet est compromis,
 qu'atteint-il ? Les graphes de dépendances multi-niveaux sont cartographiés sur chaque dépôt et
 chaque image enregistrés, si bien que la réponse couvre le parc plutôt qu'un projet.
@@ -80,6 +82,8 @@ large rayon d'impact qui ne touche que des outils internes de niveau 3, ce n'est
 lundi qu'un rayon qui touche un chemin de paiement de niveau 1.
 
 ## Surface d'attaque et OWASP
+
+![Surface d'attaque : points d'entrée exposés, méthodes HTTP et routes non authentifiées classées par criticité.](../assets/screens/fr/attack-surface.png)
 
 La **surface d'attaque** rassemble ce qui est joignable depuis l'extérieur — les points
 d'entrée qu'un constat doit franchir pour compter. Sous les routes à haut risque, **Toutes les routes**

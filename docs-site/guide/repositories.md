@@ -228,6 +228,10 @@ or revoking it is for whoever triages; anybody who sees the repository reads its
   shown, one after the other, and the screen says how many were queued and names each refused one with
   its reason (a scan already queued, no agent for its tier…), rather than stopping at the first refusal.
 
+![Repository APIs: endpoints extracted from source routes with authentication and visibility filters.](../assets/screens/en/repository-apis.png)
+
+![Repository OWASP Top 10:2021 report: priority findings and remediation summary generated for the repository.](../assets/screens/en/repository-owasp.png)
+
 ## How the scorecard grade is computed
 
 The grade on a repository's **scorecard** and on its badge is the same number. It is computed

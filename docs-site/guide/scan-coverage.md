@@ -3,6 +3,8 @@
 Is the perimeter complete? For every repository and image you see, when each scanner last produced a
 result — and, for every imported forge, the repositories that no target follows. *(Vectispire 2.1.)*
 
+![Scan coverage: freshness thresholds, per-scanner coverage state across targets, CSV exports and missing forge repositories.](../assets/screens/en/scan-coverage.png)
+
 ## Why this screen exists
 
 **A green verdict can hide a scan that never ran.** A target's verdict reads its open issues. A target

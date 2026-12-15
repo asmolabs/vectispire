@@ -192,6 +192,8 @@ reader instead.
 
 A project's page — its name in the tree, or `/projects/{id}` — gathers these reads for one product:
 
+![The project page: open issues by severity, consolidated components and target inventory, compliance and reports.](../assets/screens/en/project-detail.png)
+
 - **The header**: the project's name and solution, its description, **Repositories: N** and
   **Images: N**, the **Partially visible** tag in the tree's words when you see only part of it, the
   languages detected, **Open issues: N** — a link to the [issues list](../guide/issues.md) narrowed to

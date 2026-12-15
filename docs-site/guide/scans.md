@@ -47,6 +47,8 @@ leaves your network, and with the AI review off or kept on it, no finding does e
 
 ## Reading a scan
 
+![The scans list: completed, failed and queued executions across targets with dates, branches and issue counts.](../assets/screens/en/scans.png)
+
 The scan detail shows what was found and, more usefully, what **changed**: issues that are
 new, issues that are now resolved. On a repository scanned nightly the standing total
 barely moves, and the delta is the entire news.
@@ -59,9 +61,11 @@ lines is one issue and fifteen occurrences, and a scan reading *28 issues · 56 
 a list of 56 rows has lost nothing and duplicated nothing. The history and the dashboard's recent
 scans show the issue count.
 
-![A scan: seven issues and, beneath them, ten occurrences; what it examined; one plugin produced, one not applicable.](../assets/screens/en/scan-detail.png)
+![A scan: summary counts, examined security types, plugins state (one produced, one not applicable) and findings.](../assets/screens/en/scan-detail.png)
 
-![Occurrences in this scan: the same token on two lines and the same rule on three, one row each.](../assets/screens/en/scan-detail-occurrences.png)
+![Scan detail in dark mode.](../assets/screens/en/scan-detail-dark.png)
+
+![Occurrences in this scan: per-location rows reported by each scanner.](../assets/screens/en/scan-detail-occurrences.png)
 
 **How the scan was made.** A **Provenance** card lists, for each scanner that ran — Syft, Grype,
 Gitleaks, Semgrep, Checkov — the image it ran and the digest the runtime resolved, the tool's version,
@@ -91,6 +95,8 @@ applicable** (grey — none of its languages is in the tree; not a failure) and 
 with the reason). Only the last is somebody's problem.
 
 ## A scan that could not run
+
+![The scan queue: pending, running and retryable jobs with executor assignment and backlog status.](../assets/screens/en/scan-queue.png)
 
 A scan that stops before any result exists — the clone refused, the task's credential unusable, the
 network down — is not retried blindly. **A failure that another attempt would meet again fails the
