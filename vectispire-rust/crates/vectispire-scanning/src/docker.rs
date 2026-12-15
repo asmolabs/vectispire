@@ -509,11 +509,17 @@ impl Docker {
                 .unwrap_or_default();
         let response = self.api.send(Method::POST, &query, None, &headers).await?;
         let mut body = expect(response, &[200]).await?.into_body();
+        const MAX_PULL_LINE_BYTES: usize = 1024 * 1024;
         let mut pending = Vec::new();
         while let Some(frame) = body.frame().await {
             let frame = frame
                 .map_err(|e| DockerError::Unreachable(format!("The pull was interrupted: {e}")))?;
             if let Some(data) = frame.data_ref() {
+                if pending.len().saturating_add(data.len()) > MAX_PULL_LINE_BYTES {
+                    return Err(DockerError::Unreachable(
+                        "The Docker daemon's pull progress line exceeded the limit.".to_owned(),
+                    ));
+                }
                 pending.extend_from_slice(data);
                 while let Some(end) = pending.iter().position(|&b| b == b'\n') {
                     let line: Vec<u8> = pending.drain(..=end).collect();
@@ -537,11 +543,12 @@ impl Docker {
         let waited = tokio::time::timeout(timeout, async {
             let answer = self
                 .api
-                .call(
+                .call_within(
                     Method::POST,
                     &format!("/containers/{id}/wait"),
                     None,
                     &[200],
+                    timeout,
                 )
                 .await
                 .ok()?;
@@ -923,12 +930,20 @@ impl Containers for Docker {
             .map_err(|failure| {
                 StepFailure::of(&label, format!("could not export {reference}: {failure}"))
             })?;
+        const MAX_EXPORT_BYTES: u64 = 8 * 1024 * 1024 * 1024;
         let exported = async {
             let mut file = tokio::fs::File::create(destination).await?;
             let mut body = answer.into_body();
+            let mut written: u64 = 0;
             while let Some(frame) = body.frame().await {
                 let frame = frame.map_err(std::io::Error::other)?;
                 if let Some(data) = frame.data_ref() {
+                    written = written.saturating_add(data.len() as u64);
+                    if written > MAX_EXPORT_BYTES {
+                        return Err(std::io::Error::other(
+                            "exported image archive exceeded the maximum allowed size",
+                        ));
+                    }
                     file.write_all(data).await?;
                 }
             }
@@ -1074,6 +1089,10 @@ impl Containers for Docker {
             registry: credentials::registry_of(reference),
             credentials_held: credentials::of(self.configuration.as_deref(), reference).is_some(),
         }
+    }
+
+    async fn settle(&self, within: Duration) -> bool {
+        Self::settle(self, within).await
     }
 }
 

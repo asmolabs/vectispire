@@ -194,6 +194,8 @@ pub struct KubernetesExecutor {
     seeding: Arc<tokio::sync::Mutex<()>>,
     /// What a run's output may hold in memory, shared with every other run and with the result's upload.
     budget: MemoryBudget,
+    /// Background pod deletions handed over by [`Deleted::drop`], waited for by [`Self::settle`].
+    removals: tokio_util::task::TaskTracker,
 }
 
 impl KubernetesExecutor {
@@ -252,7 +254,24 @@ impl KubernetesExecutor {
             settings,
             seeding: Arc::default(),
             budget: MemoryBudget::default(),
+            removals: tokio_util::task::TaskTracker::new(),
         }
+    }
+
+    /// Waits for any background pod deletions handed over by dropped runs, at most `within`.
+    pub async fn settle(&self, within: Duration) -> bool {
+        self.removals.close();
+        let settled = tokio::time::timeout(within, self.removals.wait())
+            .await
+            .is_ok();
+        self.removals.reopen();
+        if !settled {
+            tracing::warn!(
+                pending = self.removals.len(),
+                "scan pods still being deleted when the process stopped: the next start sweeps them"
+            );
+        }
+        settled
     }
 
     /// Reads every run's output within `budget` — the agent's, shared by its slots.
@@ -551,6 +570,7 @@ impl KubernetesExecutor {
             api: self.api.clone(),
             namespace: self.settings.namespace.clone(),
             pod: Some(pod.clone()),
+            removals: self.removals.clone(),
         };
         let outcome = self
             .drive(&pod, &request, &sources, &sizes, timeout, gated)
@@ -1191,6 +1211,7 @@ struct Deleted {
     api: KubernetesApi,
     namespace: String,
     pod: Option<String>,
+    removals: tokio_util::task::TaskTracker,
 }
 
 impl Deleted {
@@ -1211,8 +1232,8 @@ impl Drop for Deleted {
         };
         let (api, namespace) = (self.api.clone(), self.namespace.clone());
         match tokio::runtime::Handle::try_current() {
-            Ok(runtime) => {
-                runtime.spawn(async move {
+            Ok(_) => {
+                self.removals.spawn(async move {
                     if let Err(failed) = api.delete_pod(&namespace, &pod).await {
                         tracing::warn!(pod, "a dropped run's pod could not be deleted: {failed}");
                     }
@@ -1431,6 +1452,10 @@ impl Containers for KubernetesExecutor {
                 })
                 .is_some(),
         }
+    }
+
+    async fn settle(&self, within: Duration) -> bool {
+        KubernetesExecutor::settle(self, within).await
     }
 }
 

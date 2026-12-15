@@ -8,12 +8,18 @@ pub const MAX_ROW: u32 = 1_048_576;
 /// A cell, by row then column, both from 1 — `B12` is row 12, column 2. Ordered row by row, then left
 /// to right: the order a sheet is read in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[non_exhaustive]
 pub struct CellRef {
     pub row: u32,
     pub column: u32,
 }
 
 impl CellRef {
+    /// Constructs a `CellRef` from already-validated coordinates (e.g. a range bound).
+    #[must_use]
+    pub const fn from_parts(row: u32, column: u32) -> Self {
+        Self { row, column }
+    }
     #[must_use]
     pub const fn row(self) -> u32 {
         self.row

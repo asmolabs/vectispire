@@ -419,9 +419,22 @@ pub async fn require_review(state: &AppState) -> ApiResult<vectispire_domain::ai
 /// provider is; recorded `running` and committed; the model asked with nothing open; its answer or its
 /// failure written by a second statement. **The failure is stored, not thrown away**.
 ///
+/// Writes the OWASP report for `scan` on `repository`, acquiring the single-lane local-LLM lock
+/// so manual `POST /repositories/{id}/owasp-review` calls serialize with after-scan reports and
+/// checklist suggestions.
+///
 /// # Errors
 /// 409 when review or its provider is off; a read or a write failed.
 pub async fn write_report(
+    state: &AppState,
+    repository: &Reviewed,
+    scan: &ReportedScan,
+) -> ApiResult<StoredReview> {
+    let _lane = state.work.owasp_reports.lane().await;
+    write_report_inner(state, repository, scan).await
+}
+
+async fn write_report_inner(
     state: &AppState,
     repository: &Reviewed,
     scan: &ReportedScan,
@@ -525,6 +538,12 @@ pub struct AfterScans {
     turn: tokio::sync::Mutex<()>,
     /// How long a request waits before looking again whether the model is free.
     wait_for_the_model: StdDuration,
+    /// Projects currently starting or running a checklist suggestion request (closes the
+    /// `running_on_project` TOCTOU window per `AppState`).
+    suggestion_projects: std::sync::Mutex<std::collections::HashSet<i64>>,
+    /// Bounds how many checklist suggestion runs (and their decrypted `AsvsExcerpts`) may be
+    /// queued at once waiting on `lane()`.
+    suggestion_slots: std::sync::Arc<tokio::sync::Semaphore>,
 }
 
 impl Default for AfterScans {
@@ -557,7 +576,31 @@ impl AfterScans {
             writing: std::sync::Mutex::default(),
             turn: tokio::sync::Mutex::default(),
             wait_for_the_model,
+            suggestion_projects: std::sync::Mutex::default(),
+            suggestion_slots: std::sync::Arc::new(tokio::sync::Semaphore::new(8)),
         }
+    }
+
+    /// Acquires a per-project guard for checklist suggestions, returning `None` if a run is
+    /// already starting or running on `project_id` in this `AppState`.
+    pub fn try_acquire_suggestion_project(&self, project_id: i64) -> bool {
+        self.suggestion_projects
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(project_id)
+    }
+
+    /// Releases the per-project checklist suggestion guard.
+    pub fn release_suggestion_project(&self, project_id: i64) {
+        self.suggestion_projects
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(&project_id);
+    }
+
+    /// Acquires a bounded queue slot for a checklist suggestion run before decrypting excerpts.
+    pub fn try_acquire_suggestion_slot(&self) -> Option<tokio::sync::OwnedSemaphorePermit> {
+        self.suggestion_slots.clone().try_acquire_owned().ok()
     }
 
     /// The single lane a model is used in: the OWASP reports' writer, and a checklist's suggestion requests
@@ -737,7 +780,7 @@ async fn written_after_scan(
         .await?
         .filter(|s| s.repository == Some(repository))
         .ok_or(ReviewRefused::ScanGone(scan))?;
-    Ok(Some(write_report(state, &reviewed, &scan).await?))
+    Ok(Some(write_report_inner(state, &reviewed, &scan).await?))
 }
 
 /// `OwaspReportDelivery`: the outbox's request handed to the writer — returns once it is held, never after

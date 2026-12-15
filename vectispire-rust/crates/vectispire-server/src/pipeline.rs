@@ -144,6 +144,11 @@ pub const LONG_ROUTES: &[(Method, &str)] = &[
     (Method::POST, "/api/v1/forge-connections/{id}/imports"),
     (Method::POST, "/api/v1/ai-advisor/explain/issue/{id}"),
     (Method::POST, "/api/v1/ai-advisor/explain/cve/{cve}"),
+    (Method::POST, "/api/v1/repositories/{id}/owasp-review"),
+    (Method::POST, "/api/v1/checklist-templates/{slug}/versions"),
+    (Method::POST, "/api/v1/rule-sets/catalogue"),
+    (Method::POST, "/api/v1/threat-intel/sync"),
+    (Method::POST, "/api/v1/epss/sync"),
 ];
 
 /// The pipeline's bounds, from the deployment (`crate::config`).
@@ -1008,6 +1013,67 @@ async fn detach(State(detacher): State<Detacher>, mut request: Request, next: Ne
     }
 }
 
+/// Runs a future that may change something in a task of its own on `tasks`, bounded by `bound`,
+/// recording a [`Cut`] via `witness` if it exceeds `bound`.
+///
+/// Used when a `GET` route (such as the OIDC callback, which commits account linking and a handoff
+/// on `GET`) is skipped by [`detach`] because `Method::GET.is_safe()`. Dropping the outer future
+/// drops only the `JoinHandle`, so a client disconnect after commit cannot drop the audit entry.
+pub async fn detach_future<F, T>(
+    tasks: &TaskTracker,
+    witness: Arc<dyn Witness>,
+    method: Method,
+    route: Option<&str>,
+    bound: Duration,
+    future: F,
+) -> Result<T, ApiError>
+where
+    F: Future<Output = T> + Send + 'static,
+    T: Send + 'static,
+{
+    let route = route.map(str::to_owned);
+    let request_id = current_request_id();
+    let carried = async move {
+        match tokio::time::timeout(bound, future).await {
+            Ok(value) => Ok(value),
+            Err(_) => {
+                let cut = Cut {
+                    method,
+                    route,
+                    request_id: current_request_id(),
+                    caller: None,
+                    bound,
+                };
+                tracing::error!(
+                    method = %cut.method,
+                    route = cut.route.as_deref().unwrap_or("<unmatched>"),
+                    bound = %spoken(bound),
+                    "a detached change ran past its bound and was stopped: it may be partly applied without its audit entry"
+                );
+                witness.cut(cut).await;
+                Err(ApiError::new(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    ProblemCode::Unavailable,
+                    format!(
+                        "The request ran past {} and was stopped; the change it asked for may be partly applied.",
+                        spoken(bound)
+                    ),
+                ))
+            }
+        }
+    }
+    .instrument(tracing::Span::current());
+    let task = match request_id {
+        Some(id) => tasks.spawn(CURRENT_REQUEST.scope(id, carried)),
+        None => tasks.spawn(carried),
+    };
+    match task.await {
+        Ok(outcome) => outcome,
+        Err(failure) if failure.is_panic() => std::panic::resume_unwind(failure.into_panic()),
+        Err(failure) => Err(ApiError::internal(&failure)),
+    }
+}
+
 /// Waits for the detached changes and the audit appends still running once the process stops serving, at most
 /// `within`; `true` when every one finished. `tasks` is closed: nothing is waited for that starts after.
 pub async fn drain(tasks: &TaskTracker, within: Duration) -> bool {
@@ -1790,6 +1856,62 @@ mod tests {
         assert_eq!(
             pipeline.deadline_of(&Method::GET, None),
             Duration::from_secs(60)
+        );
+    }
+
+    #[tokio::test]
+    async fn detach_future_survives_caller_drop() {
+        let tasks = TaskTracker::new();
+        let witness = Arc::new(Recorder::default());
+        let done = Arc::new(AtomicBool::new(false));
+        let done_in_task = Arc::clone(&done);
+        let mut fut = Box::pin(detach_future(
+            &tasks,
+            witness,
+            Method::GET,
+            Some("/login/oauth2/code/oidc"),
+            Duration::from_secs(5),
+            async move {
+                tokio::time::sleep(Duration::from_millis(30)).await;
+                done_in_task.store(true, Ordering::SeqCst);
+            },
+        ));
+        tokio::select! {
+            biased;
+            _ = &mut fut => panic!("the future cannot have finished yet"),
+            () = std::future::ready(()) => {}
+        }
+        drop(fut);
+        assert!(drain(&tasks, Duration::from_secs(2)).await);
+        assert!(done.load(Ordering::SeqCst));
+    }
+
+    #[tokio::test]
+    async fn detach_future_records_cut_past_bound() {
+        let tasks = TaskTracker::new();
+        let recorder = Arc::new(Recorder::default());
+        let witness: Arc<dyn Witness> = Arc::clone(&recorder) as Arc<dyn Witness>;
+        let outcome = detach_future(
+            &tasks,
+            witness,
+            Method::GET,
+            Some("/login/oauth2/code/oidc"),
+            Duration::from_millis(20),
+            async move {
+                tokio::time::sleep(Duration::from_millis(200)).await;
+            },
+        )
+        .await;
+        assert!(outcome.is_err());
+        let recorded = recorder
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        assert_eq!(recorded.len(), 1);
+        assert_eq!(recorded[0].method, Method::GET);
+        assert_eq!(
+            recorded[0].route.as_deref(),
+            Some("/login/oauth2/code/oidc")
         );
     }
 }

@@ -274,8 +274,8 @@ impl KubernetesApi {
                 KubernetesError::new(format!("The API server is unreachable: {e}"), 0)
             })?;
             let status = response.status().as_u16();
-            let body = response
-                .into_body()
+            const MAX_API_RESPONSE_BYTES: usize = 32 * 1024 * 1024;
+            let body = http_body_util::Limited::new(response.into_body(), MAX_API_RESPONSE_BYTES)
                 .collect()
                 .await
                 .map(|collected| collected.to_bytes())

@@ -321,7 +321,25 @@ impl Client {
                 .get(concurrency::HEADER)
                 .and_then(|v| v.to_str().ok()),
         );
-        let body = response.bytes().await?;
+        const MAX_PROTOCOL_RESPONSE_BYTES: usize = 64 * 1024 * 1024;
+        if let Some(len) = response.content_length()
+            && len > MAX_PROTOCOL_RESPONSE_BYTES as u64
+        {
+            return Err(ProtocolError::Mismatch(
+                "control plane response exceeded maximum size".to_owned(),
+            ));
+        }
+        let mut buf = Vec::new();
+        let mut response = response;
+        while let Some(chunk) = response.chunk().await? {
+            if buf.len().saturating_add(chunk.len()) > MAX_PROTOCOL_RESPONSE_BYTES {
+                return Err(ProtocolError::Mismatch(
+                    "control plane response exceeded maximum size".to_owned(),
+                ));
+            }
+            buf.extend_from_slice(&chunk);
+        }
+        let body = bytes::Bytes::from(buf);
         Ok(Answer {
             status,
             limit,

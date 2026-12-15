@@ -118,21 +118,27 @@ pub async fn upload(
     caller: Caller<SecurityLead>,
     Body(body): Body<UploadRequest>,
 ) -> ApiResult<(StatusCode, Json<Uploaded>)> {
-    // Refused as uploaded first — the name, the files' names and sizes — so a file the filters would have
-    // dropped is still refused for what it is.
-    AcceptedSet::try_from(&body)?;
     // The gitleaks opt-in is the catalogue's alone: an upload has no such directory.
     let filters = Filters {
         include_gitleaks_duplicates: false,
         include_audit_rules: body.include_audit_rules == Some(true),
         include_low_confidence_rules: body.include_low_confidence_rules == Some(true),
     };
-    let filtered = catalogue::filter_upload(body.files.as_deref().unwrap_or_default(), filters)?;
-    let set = AcceptedSet::try_from(&UploadRequest {
-        name: body.name.clone(),
-        files: Some(filtered.files),
-        ..UploadRequest::default()
-    })?;
+    let (set, filtered) = tokio::task::spawn_blocking(move || -> ApiResult<_> {
+        // Refused as uploaded first — the name, the files' names and sizes — so a file the filters
+        // would have dropped is still refused for what it is.
+        AcceptedSet::try_from(&body)?;
+        let filtered =
+            catalogue::filter_upload(body.files.as_deref().unwrap_or_default(), filters)?;
+        let set = AcceptedSet::try_from(&UploadRequest {
+            name: body.name,
+            files: Some(filtered.files.clone()),
+            ..UploadRequest::default()
+        })?;
+        Ok((set, filtered))
+    })
+    .await
+    .map_err(|e| ApiError::internal(&e))??;
     let left_out = filter_sentence(
         filtered.audit_rules,
         filters.include_audit_rules,
@@ -391,22 +397,33 @@ pub async fn import_catalogue(
         .into_iter()
         .collect();
     let filters = body.filters();
-    let contents = &fetched.contents;
-    let files = catalogue::select(contents, &languages, filters)?;
-    let duplicates_reached = catalogue::reaches_gitleaks_duplicates(contents, &languages);
-    let audit_rules = catalogue::audit_rules_in(contents, &languages);
-    let low_confidence_rules = catalogue::low_confidence_rules_in(contents, &languages);
-    let set = AcceptedSet::try_from(&UploadRequest {
-        name: Some(catalogue::name_for(
-            &fetched.commit,
-            &languages,
-            filters.include_gitleaks_duplicates && duplicates_reached,
-            filters.include_audit_rules && audit_rules > 0,
-            filters.include_low_confidence_rules && low_confidence_rules > 0,
-        )),
-        files: Some(files),
-        ..UploadRequest::default()
-    })?;
+    let fetched_commit = fetched.commit.clone();
+    let fetched_licence_sha256 = fetched.licence_sha256.clone();
+    let languages_for_build = languages.clone();
+    let (set, duplicates_reached, audit_rules, low_confidence_rules) =
+        tokio::task::spawn_blocking(move || -> ApiResult<_> {
+            let contents = &fetched.contents;
+            let files = catalogue::select(contents, &languages_for_build, filters)?;
+            let duplicates_reached =
+                catalogue::reaches_gitleaks_duplicates(contents, &languages_for_build);
+            let audit_rules = catalogue::audit_rules_in(contents, &languages_for_build);
+            let low_confidence_rules =
+                catalogue::low_confidence_rules_in(contents, &languages_for_build);
+            let set = AcceptedSet::try_from(&UploadRequest {
+                name: Some(catalogue::name_for(
+                    &fetched.commit,
+                    &languages_for_build,
+                    filters.include_gitleaks_duplicates && duplicates_reached,
+                    filters.include_audit_rules && audit_rules > 0,
+                    filters.include_low_confidence_rules && low_confidence_rules > 0,
+                )),
+                files: Some(files),
+                ..UploadRequest::default()
+            })?;
+            Ok((set, duplicates_reached, audit_rules, low_confidence_rules))
+        })
+        .await
+        .map_err(|e| ApiError::internal(&e))??;
     // **The licence digest first and the languages last**: the entry is cut at 255 characters, and the digest
     // is what the acceptance is bound to. The languages are also in the set's name.
     let duplicates = match (duplicates_reached, filters.include_gitleaks_duplicates) {
@@ -417,10 +434,10 @@ pub async fn import_catalogue(
     let description = format!(
         "Fetched {} at commit {}: {} rules. Licence {} accepted, sha256 {}.{duplicates}{}{} Languages: {}.",
         catalogue::UPSTREAM,
-        fetched.commit,
+        fetched_commit,
         set.rule_count,
         catalogue::LICENCE,
-        fetched.licence_sha256,
+        fetched_licence_sha256,
         filter_sentence(audit_rules, filters.include_audit_rules, "audit rules"),
         filter_sentence(
             low_confidence_rules,

@@ -40,24 +40,37 @@ impl FromRequestParts<AppState> for AgentCaller {
         state: &AppState,
     ) -> Result<Self, Self::Rejection> {
         let header_value = |name| parts.headers.get(name).and_then(|v| v.to_str().ok());
-        let token = match header_value(header::AUTHORIZATION) {
-            Some(authorization) => bearer_token(authorization),
-            None => header_value(header::HeaderName::from_static(API_KEY_HEADER))
-                .filter(|v| !v.trim().is_empty()),
+        let (token, from_api_key_header) = match header_value(header::AUTHORIZATION) {
+            Some(authorization) => (bearer_token(authorization), false),
+            None => (
+                header_value(header::HeaderName::from_static(API_KEY_HEADER))
+                    .filter(|v| !v.trim().is_empty()),
+                true,
+            ),
         };
         let unauthorized = || ApiError::unauthorized(NOT_AN_AGENT);
-        let key = match token {
-            Some(token) => resolve_key(state, token).await?.ok_or_else(unauthorized)?,
-            None => return Err(unauthorized()),
+        let Some(token) = token else {
+            return Err(unauthorized());
+        };
+        let Some(key) = resolve_key(state, token).await? else {
+            // An invalid `zsk_…` key or `X-API-Key` was already checked by `resolve_key`: mark
+            // it refused so `bearer_ceiling` counts it without running a second 19 MiB Argon2id
+            // derivation in `auth::present`. Leave a non-`zsk_` `Authorization` bearer undecided
+            // so `bearer_ceiling` can still recognize a valid session token on this route.
+            if from_api_key_header || vectispire_kernel::text::java_trim(token).starts_with("zsk_")
+            {
+                crate::bearer_ceiling::resolved(parts, false);
+            }
+            return Err(unauthorized());
         };
         if !key.scopes.contains(ApiKeyScope::Agent) {
             return Err(unauthorized());
         }
-        let agent = agents::agent_for_key(&state.db, &key.id)
-            .await?
-            .ok_or_else(unauthorized)?;
-        // An agent, enabled or not, is somebody for the bearer ceiling — as Java's filter finds it. A refusal
-        // above is left for the ceiling to classify, since a session on this route is somebody too.
+        let Some(agent) = agents::agent_for_key(&state.db, &key.id).await? else {
+            crate::bearer_ceiling::resolved(parts, false);
+            return Err(unauthorized());
+        };
+        // An agent, enabled or not, is somebody for the bearer ceiling — as Java's filter finds it.
         crate::bearer_ceiling::resolved(parts, true);
         if !agent.enabled {
             return Err(ApiError::unauthorized(format!(
