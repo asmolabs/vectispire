@@ -120,6 +120,49 @@ pub struct Config {
     /// `VECTISPIRE_BREACHED_PASSWORDS_FILE`: Have I Been Pwned's SHA-1 list, opened and checked by `main`
     /// ([`crate::breached_passwords`]); `None`: no breached-password check.
     pub breached_passwords: Option<std::path::PathBuf>,
+    /// Environment variables for the built-in worker and report plugins' container executors (`VECTISPIRE_DOCKER_HOST`,
+    /// `DOCKER_HOST`, `VECTISPIRE_IMAGE_*`, `VECTISPIRE_PLUGIN_*`, `VECTISPIRE_VULNERABILITY_DB_DIR`, `HOME`,
+    /// `VECTISPIRE_HOST_SSH`, `VECTISPIRE_EVIDENCE_RAW_MAX_BYTES`), captured once at start.
+    pub executor_env: ExecutorEnv,
+}
+
+/// Container executor settings captured once from `Config`'s environment lookup so `main` never reads
+/// `std::env::var` directly.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ExecutorEnv(std::collections::BTreeMap<String, String>);
+
+impl ExecutorEnv {
+    const KEYS: &[&str] = &[
+        "VECTISPIRE_DOCKER_HOST",
+        "DOCKER_HOST",
+        "VECTISPIRE_IMAGE_SYFT",
+        "VECTISPIRE_IMAGE_GRYPE",
+        "VECTISPIRE_IMAGE_GITLEAKS",
+        "VECTISPIRE_IMAGE_CHECKOV",
+        "VECTISPIRE_IMAGE_SEMGREP",
+        "VECTISPIRE_PLUGIN_REGISTRY",
+        "VECTISPIRE_VULNERABILITY_DB_DIR",
+        "HOME",
+        "VECTISPIRE_PLUGIN_SIGNATURE_REQUIRED",
+        "VECTISPIRE_HOST_SSH",
+        vectispire_domain::scan_evidence::RAW_CAP_VARIABLE,
+    ];
+
+    fn from_lookup(env: &dyn Fn(&str) -> Option<String>) -> Self {
+        let mut map = std::collections::BTreeMap::new();
+        for &key in Self::KEYS {
+            if let Some(value) = env(key) {
+                map.insert(key.to_owned(), value);
+            }
+        }
+        Self(map)
+    }
+
+    /// Look up a captured executor setting by variable name.
+    #[must_use]
+    pub fn lookup(&self, name: &str) -> Option<String> {
+        self.0.get(name).cloned()
+    }
 }
 
 impl std::fmt::Debug for Config {
@@ -155,6 +198,7 @@ impl std::fmt::Debug for Config {
             .field("tracked_branches", &self.tracked_branches)
             .field("evidence_raw_cap", &self.evidence_raw_cap)
             .field("breached_passwords", &self.breached_passwords)
+            .field("executor_env", &self.executor_env)
             .finish_non_exhaustive()
     }
 }
@@ -278,6 +322,7 @@ impl Config {
                 .map(|path| path.trim().to_owned())
                 .filter(|path| !path.is_empty())
                 .map(std::path::PathBuf::from),
+            executor_env: ExecutorEnv::from_lookup(env),
         })
     }
 }

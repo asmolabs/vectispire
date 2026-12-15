@@ -46,7 +46,7 @@ pub async fn request(
     Path(raw): Path<String>,
     headers: HeaderMap,
     Body(body): Body<ReportRequest>,
-) -> ApiResult<Response> {
+) -> ApiResult<crate::openapi::Accepted<RunView>> {
     let project = path_id(&raw, "project")?;
     let allowance = caller.allowance(&state).await?;
     let project_name = require_whole_project(&state, &allowance, project).await?;
@@ -99,7 +99,7 @@ pub async fn request(
             runs::requested_description(&plugin, &project_name, project, run.id),
         ))
         .await;
-    Ok((StatusCode::ACCEPTED, Json(RunView::of(&run, None))).into_response())
+    Ok(crate::openapi::Accepted(RunView::of(&run, None)))
 }
 
 impl From<RequestRefused> for ApiError {

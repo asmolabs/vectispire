@@ -126,8 +126,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .threat_feeds(config.threat_feeds)
         .audit_anchoring(config.audit_anchoring)
         .mail(config.mail)
-        .reports(report_executor(&config.reports, &instance)?)
-        .worker(built_in_worker(&config.worker, &instance)?)
+        .reports(report_executor(
+            &config.reports,
+            &config.executor_env,
+            &instance,
+        )?)
+        .worker(built_in_worker(
+            &config.worker,
+            &config.executor_env,
+            &instance,
+        )?)
         .pipeline(config.pipeline)
         .antivirus(antivirus)
         .breached_passwords(breached_passwords)
@@ -726,6 +734,7 @@ async fn breached_passwords(
 /// switch is off, and requests are then refused rather than queued for nobody.
 fn report_executor(
     settings: &vectispire_server::reports::ReportSettings,
+    executor_env: &vectispire_server::config::ExecutorEnv,
     instance: &vectispire_server::state::Instance,
 ) -> Result<vectispire_server::reports::Reports, Box<dyn std::error::Error>> {
     use vectispire_server::reports::{DockerExecutor, ReportExecutor, Reports};
@@ -736,7 +745,7 @@ fn report_executor(
         return Ok(Reports::of_instance(None, settings, instance));
     }
     let docker =
-        DockerExecutor::from_env(&|name| std::env::var(name).ok(), settings.mirror.clone())
+        DockerExecutor::from_env(&|name| executor_env.lookup(name), settings.mirror.clone())
             .map_err(|refused| format!("the report plugins' container endpoint: {refused}"))?;
     let executor: std::sync::Arc<dyn ReportExecutor> = std::sync::Arc::new(docker);
     Ok(Reports::of_instance(Some(executor), settings, instance))
@@ -746,6 +755,7 @@ fn report_executor(
 /// plane then scans nothing itself: every scan is an agent's.
 fn built_in_worker(
     settings: &vectispire_server::worker::WorkerSettings,
+    executor_env: &vectispire_server::config::ExecutorEnv,
     instance: &vectispire_server::state::Instance,
 ) -> Result<vectispire_server::worker::BuiltInWorker, Box<dyn std::error::Error>> {
     use vectispire_server::worker::{BuiltInWorker, docker_executor};
@@ -753,7 +763,7 @@ fn built_in_worker(
         tracing::info!("VECTISPIRE_EMBEDDED_WORKER is off: no scan runs on this control plane");
         return Ok(BuiltInWorker::off());
     }
-    let executor = docker_executor(&|name| std::env::var(name).ok())?;
+    let executor = docker_executor(&|name| executor_env.lookup(name))?;
     let worker = BuiltInWorker::on_instance(executor, settings.clone(), instance);
     tracing::info!(
         identity = worker.identity().unwrap_or_default(),

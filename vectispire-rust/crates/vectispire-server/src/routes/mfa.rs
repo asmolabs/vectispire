@@ -314,24 +314,27 @@ async fn check(state: &AppState, account: &Account, presented: &str) -> ApiResul
     let now = state.clock.now();
     let secret_context = Context::totp_secret(account.id);
     let codes_context = Context::mfa_backup_codes(account.id);
-    let secret = match &factor.secret {
+    let (secret, secret_plain) = match &factor.secret {
         Some(stored) => {
-            Some(reseal(state, account.id, stored, &secret_context, Which::Secret).await?)
+            let (stored, plain) =
+                reseal(state, account.id, stored, &secret_context, Which::Secret).await?;
+            (Some(stored), plain)
         }
-        None => None,
+        None => (None, None),
     };
-    let codes = match &factor.backup_codes {
+    let (codes, codes_plain) = match &factor.backup_codes {
         Some(stored) => {
-            Some(reseal(state, account.id, stored, &codes_context, Which::Codes).await?)
+            let (stored, plain) =
+                reseal(state, account.id, stored, &codes_context, Which::Codes).await?;
+            (Some(stored), plain)
         }
-        None => None,
+        None => (None, None),
     };
 
     if mfa::reads_as_time_code(cleaned)
         && let Some(secret) = &secret
     {
-        let opened = state.keys.open(secret, &secret_context).await;
-        let Some(plain) = opened.plain() else {
+        let Some(plain) = secret_plain else {
             return Ok(unopenable(account, "TOTP secret"));
         };
         if let Some(step) = totp::matching_step(plain.expose(), cleaned, now) {
@@ -345,8 +348,7 @@ async fn check(state: &AppState, account: &Account, presented: &str) -> ApiResul
     let Some(stored) = codes else {
         return Ok(Checked::Wrong);
     };
-    let opened = state.keys.open(&stored, &codes_context).await;
-    let Some(plain) = opened.plain() else {
+    let Some(plain) = codes_plain else {
         return Ok(unopenable(account, "backup codes"));
     };
     let held = mfa::split_backup_codes(plain.expose());
@@ -448,41 +450,57 @@ enum Which {
 }
 
 /// The stored value, re-sealed under the current key when a previous key opened it — written only if it
-/// is still the value read; answers what the row now holds.
+/// is still the value read; answers what the row now holds together with the opened secret.
 async fn reseal(
     state: &AppState,
     account: i64,
     stored: &str,
     context: &Context,
     which: Which,
-) -> ApiResult<String> {
+) -> ApiResult<(String, Option<Secret>)> {
     let opened = state.keys.open(stored, context).await;
     // Without `ENCRYPTION_KEY` (or a Transit key that seals) there is nothing to re-seal under: the value
     // stays as it is, and still opens.
-    let (Decrypted::PreviousKey(plain), true) = (opened, state.keys.can_seal()) else {
-        return Ok(stored.to_owned());
-    };
-    // A re-seal Vault does not answer leaves the value as it is — it still opens — rather than refuse the
-    // sign-in it rides on; the next one tries again.
-    let resealed = match state.keys.seal(plain.expose(), context).await {
-        Ok(resealed) => resealed,
-        Err(failure) => {
-            tracing::warn!(%failure, account, "the second factor was not re-sealed; it stays as it was");
-            return Ok(stored.to_owned());
+    match (opened, state.keys.can_seal()) {
+        (Decrypted::PreviousKey(plain), true) => {
+            // A re-seal Vault does not answer leaves the value as it is — it still opens — rather than refuse the
+            // sign-in it rides on; the next one tries again.
+            let resealed = match state.keys.seal(plain.expose(), context).await {
+                Ok(resealed) => resealed,
+                Err(failure) => {
+                    tracing::warn!(%failure, account, "the second factor was not re-sealed; it stays as it was");
+                    return Ok((stored.to_owned(), Some(plain)));
+                }
+            };
+            let replaced = match which {
+                Which::Secret => {
+                    store::replace_secret(&state.db, account, stored, &resealed).await?
+                }
+                Which::Codes => {
+                    store::replace_backup_codes(
+                        &state.db,
+                        account,
+                        stored,
+                        &resealed,
+                        state.clock.now(),
+                    )
+                    .await?
+                }
+            };
+            Ok((
+                if replaced {
+                    resealed
+                } else {
+                    stored.to_owned()
+                },
+                Some(plain),
+            ))
         }
-    };
-    let replaced = match which {
-        Which::Secret => store::replace_secret(&state.db, account, stored, &resealed).await?,
-        Which::Codes => {
-            store::replace_backup_codes(&state.db, account, stored, &resealed, state.clock.now())
-                .await?
+        (Decrypted::Current(plain) | Decrypted::PreviousKey(plain), _) => {
+            Ok((stored.to_owned(), Some(plain)))
         }
-    };
-    Ok(if replaced {
-        resealed
-    } else {
-        stored.to_owned()
-    })
+        (Decrypted::Unreadable, _) => Ok((stored.to_owned(), None)),
+    }
 }
 
 /// `POST /api/v1/auth/mfa/setup`: a new secret and the URI an app scans. Nothing is stored: the secret

@@ -134,6 +134,24 @@ impl Operation {
         self.responses.insert(status.to_owned(), answer);
     }
 
+    /// A response header declared on `status`, when `status` exists.
+    pub fn response_header(&mut self, status: &str, name: &str, description: &str, schema: Value) {
+        if let Some(Value::Object(answer)) = self.responses.get_mut(status) {
+            let headers = answer
+                .entry("headers")
+                .or_insert_with(|| Value::Object(Map::new()));
+            if let Value::Object(map) = headers {
+                map.insert(
+                    name.to_owned(),
+                    json!({
+                        "description": description,
+                        "schema": schema,
+                    }),
+                );
+            }
+        }
+    }
+
     /// Who may call it: the security schemes accepted, one requirement each.
     pub fn security(&mut self, schemes: &[&str]) {
         let alternatives: Vec<Value> = schemes.iter().map(|s| json!({ *s: [] })).collect();
@@ -621,6 +639,75 @@ impl<T: JsonSchema> Responds for (axum::http::StatusCode, axum::Json<T>) {
             "2XX",
             "Done.",
             Some(("application/json", schemas.written::<T>())),
+        );
+    }
+}
+
+/// A `202 Accepted` JSON response, typed in the OpenAPI contract as `202` rather than `2XX`.
+#[derive(Debug, Clone, Copy)]
+pub struct Accepted<T>(pub T);
+
+impl<T: serde::Serialize> axum::response::IntoResponse for Accepted<T> {
+    fn into_response(self) -> axum::response::Response {
+        (axum::http::StatusCode::ACCEPTED, axum::Json(self.0)).into_response()
+    }
+}
+
+impl<T: JsonSchema> Responds for Accepted<T> {
+    fn describe(operation: &mut Operation, schemas: &mut Generators) {
+        operation.respond(
+            "202",
+            "Accepted.",
+            Some(("application/json", schemas.written::<T>())),
+        );
+    }
+}
+
+/// A response that attaches a `Set-Cookie` header when present, keeping the inner type's OpenAPI
+/// description while declaring the `Set-Cookie` response header on its `200` answer.
+#[derive(Debug)]
+pub struct WithCookie<T> {
+    cookie: Option<axum::http::HeaderValue>,
+    inner: T,
+}
+
+impl<T> WithCookie<T> {
+    /// Attach `cookie` as a `Set-Cookie` response header.
+    pub fn new(cookie: axum::http::HeaderValue, inner: T) -> Self {
+        Self {
+            cookie: Some(cookie),
+            inner,
+        }
+    }
+
+    /// Answer without adding a `Set-Cookie` header.
+    pub fn none(inner: T) -> Self {
+        Self {
+            cookie: None,
+            inner,
+        }
+    }
+}
+
+impl<T: axum::response::IntoResponse> axum::response::IntoResponse for WithCookie<T> {
+    fn into_response(self) -> axum::response::Response {
+        match self.cookie {
+            Some(cookie) => {
+                ([(axum::http::header::SET_COOKIE, cookie)], self.inner).into_response()
+            }
+            None => self.inner.into_response(),
+        }
+    }
+}
+
+impl<T: Responds> Responds for WithCookie<T> {
+    fn describe(operation: &mut Operation, schemas: &mut Generators) {
+        T::describe(operation, schemas);
+        operation.response_header(
+            "200",
+            "Set-Cookie",
+            "Session or hand-off cookie update.",
+            json!({ "type": "string" }),
         );
     }
 }

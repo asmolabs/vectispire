@@ -22,6 +22,7 @@ mod contacts;
 mod lines;
 mod openings;
 mod reads;
+pub mod templates;
 mod transitions;
 
 pub use checks::{require_independent, require_renderable, workbook_of};
