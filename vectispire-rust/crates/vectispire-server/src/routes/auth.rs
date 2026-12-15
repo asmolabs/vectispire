@@ -14,7 +14,6 @@ use crate::state::AppState;
 use axum::Json;
 use axum::extract::State;
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
-use axum::response::{IntoResponse, Response};
 use vectispire_domain::account::{CurrentPassword, NewPassword, Username};
 use vectispire_domain::api::{
     ChangePasswordRequest, LoginRequest, LoginResponse, PasswordChanged, SignInMethods, UserSummary,
@@ -428,18 +427,18 @@ fn handoff_token(headers: &HeaderMap) -> Option<String> {
 /// own, **once** — the hand-off row is consumed, and of two exchanges of one cookie only the one whose
 /// delete removed it is answered with a session. The cookie is cleared whatever the outcome: it is worth
 /// one attempt. The hand-off is opened by single sign-on's callback ([`crate::single_sign_on`]).
-pub async fn exchange(State(state): State<AppState>, headers: HeaderMap) -> Response {
+pub async fn exchange(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> crate::openapi::WithCookie<ApiResult<Json<LoginResponse>>> {
     let Some(token) = handoff_token(&headers) else {
-        return ApiError::unauthorized("No sign-on to complete.").into_response();
+        return crate::openapi::WithCookie::none(Err(ApiError::unauthorized(
+            "No sign-on to complete.",
+        )));
     };
-    let cleared = [(
-        header::SET_COOKIE,
-        HeaderValue::from_static("zs_handoff=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax"),
-    )];
-    match exchanged(&state, &token).await {
-        Ok(answer) => (cleared, Json(answer)).into_response(),
-        Err(refusal) => (cleared, refusal).into_response(),
-    }
+    let cleared =
+        HeaderValue::from_static("zs_handoff=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax");
+    crate::openapi::WithCookie::new(cleared, exchanged(&state, &token).await.map(Json))
 }
 
 async fn exchanged(state: &AppState, token: &str) -> ApiResult<LoginResponse> {

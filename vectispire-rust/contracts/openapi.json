@@ -2347,17 +2347,36 @@
           "auth"
         ],
         "responses": {
-          "2XX": {
-            "description": "A body the handler builds itself.",
+          "200": {
+            "description": "OK.",
             "content": {
-              "*/*": {
-                "schema": {}
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginResponse"
+                }
+              }
+            },
+            "headers": {
+              "Set-Cookie": {
+                "description": "Session or hand-off cookie update.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "A refusal, as an RFC 9457 problem carrying its code.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
               }
             }
           }
         },
-        "security": [],
-        "x-vectispire-untyped": true
+        "security": []
       }
     },
     "/api/v1/blast-radius/explore": {
@@ -11720,11 +11739,13 @@
           }
         },
         "responses": {
-          "2XX": {
-            "description": "A body the handler builds itself.",
+          "202": {
+            "description": "Accepted.",
             "content": {
-              "*/*": {
-                "schema": {}
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunView"
+                }
               }
             }
           },
@@ -11744,8 +11765,7 @@
             "session": []
           }
         ],
-        "x-vectispire-requirement": "AnyAccount",
-        "x-vectispire-untyped": true
+        "x-vectispire-requirement": "AnyAccount"
       }
     },
     "/api/v1/projects/{id}/reports/{run}": {
