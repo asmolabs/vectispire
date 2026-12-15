@@ -18,7 +18,7 @@ const MIN_RSA_BITS: usize = 2048;
 
 /// Why a key is refused, in Java's words.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
-pub enum KeyRefusal {
+pub(super) enum KeyRefusal {
     #[error("The signer's public key is not a readable PEM public key.")]
     Unreadable,
     #[error(
@@ -112,7 +112,7 @@ fn bit_length(integer: &[u8]) -> usize {
 ///
 /// # Errors
 /// [`KeyRefusal`], the first thing wrong.
-pub fn require_key(pem: &str) -> Result<(), KeyRefusal> {
+pub(super) fn require_key(pem: &str) -> Result<(), KeyRefusal> {
     let mut lines = pem.lines();
     let object = read_object(&mut lines)?;
     let more = object.is_some() && read_object(&mut lines)?.is_some();

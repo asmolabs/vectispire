@@ -19,11 +19,11 @@ serde_json.workspace = true
 sha2.workspace = true
 vectispire-crypto.workspace = true
 vectispire-domain.workspace = true
-vectispire-kernel.workspace = true
 
 [dev-dependencies]
 uuid.workspace = true
 vectispire-crypto = { workspace = true, features = ["test-authority"] }
+vectispire-kernel.workspace = true
 
 [lints]
 workspace = true

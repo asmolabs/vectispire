@@ -23,6 +23,7 @@ use crate::asvs_excerpts::ChapterExcerpts;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use vectispire_kernel::digest::sha256_hex;
+use vectispire_kernel::text::clip;
 
 /// A rationale's length, at most, in characters.
 pub const MAX_RATIONALE: usize = 2_000;
@@ -203,14 +204,6 @@ pub struct Unparsable(pub String);
 #[must_use]
 pub fn normalised(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
-}
-
-fn clip(text: &str, max: usize) -> String {
-    if text.chars().count() <= max {
-        text.to_owned()
-    } else {
-        text.chars().take(max).collect()
-    }
 }
 
 /// The JSON object in a model's text: as it is, or inside a Markdown fence.

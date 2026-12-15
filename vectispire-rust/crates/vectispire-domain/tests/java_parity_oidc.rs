@@ -5,7 +5,7 @@
 //! provider (the nonce's hash, the `client_secret_basic` header) is checked in `vectispire-crypto` and the server,
 //! from the same driver.
 
-#![allow(clippy::expect_used)]
+#![allow(clippy::expect_used, clippy::panic)]
 
 mod golden;
 

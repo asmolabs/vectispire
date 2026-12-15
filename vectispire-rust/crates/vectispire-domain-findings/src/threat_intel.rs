@@ -425,7 +425,7 @@ pub fn require_comparable(previous_rows: i64, rows: usize) -> Result<(), Unreada
 mod flate {
     use std::io;
 
-    pub struct GzipReader<'a> {
+    pub(super) struct GzipReader<'a> {
         input: &'a [u8],
         out: Vec<u8>,
         at: usize,
@@ -433,7 +433,7 @@ mod flate {
     }
 
     impl<'a> GzipReader<'a> {
-        pub const fn new(input: &'a [u8]) -> Self {
+        pub(super) const fn new(input: &'a [u8]) -> Self {
             Self {
                 input,
                 out: Vec::new(),

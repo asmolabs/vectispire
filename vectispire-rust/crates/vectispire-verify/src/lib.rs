@@ -17,6 +17,8 @@
 //! no HTTP stack and no runtime — `tests/footprint.rs` reads its graph — and the control plane's
 //! `vectispire verify` runs this same code (ARCHITECTURE.md, "The offline verifier").
 
+#![warn(unreachable_pub)]
+
 pub mod cli;
 mod documents;
 mod log;

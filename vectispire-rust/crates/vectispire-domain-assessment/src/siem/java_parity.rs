@@ -15,7 +15,7 @@ use vectispire_kernel::instant::Instant;
 #[allow(clippy::all)]
 mod golden {
     /// `(case, device version, hostname, CEF line, syslog message, octet-counted frame)`.
-    pub const RENDERED: &[(&str, Option<&str>, Option<&str>, &str, &str, &str)] = &[
+    pub(super) const RENDERED: &[(&str, Option<&str>, Option<&str>, &str, &str, &str)] = &[
         ("api_key", Some("2.3.0"), Some("vectispire-1"), "CEF:0|Vectispire|ASPM|2.3.0|VECTI-SEC-012|API key issued|5|rt=1790416800000 outcome=success suser=alice src=203.0.113.7 act=API_KEY_CREATED cs1Label=Target cs1=42 msg=API key issued: ci-pipeline", "<84>1 2026-09-26T10:00:00.000Z vectispire-1 vectispire - VECTI-SEC-012 - CEF:0|Vectispire|ASPM|2.3.0|VECTI-SEC-012|API key issued|5|rt=1790416800000 outcome=success suser=alice src=203.0.113.7 act=API_KEY_CREATED cs1Label=Target cs1=42 msg=API key issued: ci-pipeline", "267 <84>1 2026-09-26T10:00:00.000Z vectispire-1 vectispire - VECTI-SEC-012 - CEF:0|Vectispire|ASPM|2.3.0|VECTI-SEC-012|API key issued|5|rt=1790416800000 outcome=success suser=alice src=203.0.113.7 act=API_KEY_CREATED cs1Label=Target cs1=42 msg=API key issued: ci-pipeline"),
         ("injection", Some("1"), Some("my host\n"), "CEF:0|Vectispire|ASPM|1|VECTI-SEC-007|Sign-in failure ceiling reached|7|rt=1790416800000 outcome=failure suser=mallory\\nCEF:0|Vectispire|ASPM|1|VECTI-SEC-018|forged|10|suser\\=admin\\r\\nsrc\\=1.2.3.4 act\\=x", "<83>1 2026-09-26T10:00:00.000Z myhost vectispire - VECTI-SEC-007 - CEF:0|Vectispire|ASPM|1|VECTI-SEC-007|Sign-in failure ceiling reached|7|rt=1790416800000 outcome=failure suser=mallory\\nCEF:0|Vectispire|ASPM|1|VECTI-SEC-018|forged|10|suser\\=admin\\r\\nsrc\\=1.2.3.4 act\\=x", "270 <83>1 2026-09-26T10:00:00.000Z myhost vectispire - VECTI-SEC-007 - CEF:0|Vectispire|ASPM|1|VECTI-SEC-007|Sign-in failure ceiling reached|7|rt=1790416800000 outcome=failure suser=mallory\\nCEF:0|Vectispire|ASPM|1|VECTI-SEC-018|forged|10|suser\\=admin\\r\\nsrc\\=1.2.3.4 act\\=x"),
         ("controls", Some("1.0|evil\\x\ny"), None, "CEF:0|Vectispire|ASPM|1.0\\|evil\\\\x y|VECTI-SEC-007|Sign-in failure ceiling reached|7|rt=1790416800123 outcome=failure suser=a b [31mc d e  cs2Label=UserAgent cs2=curl/8  msg=line sep x|\\=\\\\  tab", "<83>1 2026-09-26T10:00:00.123Z - vectispire - VECTI-SEC-007 - CEF:0|Vectispire|ASPM|1.0\\|evil\\\\x y|VECTI-SEC-007|Sign-in failure ceiling reached|7|rt=1790416800123 outcome=failure suser=a b [31mc d e  cs2Label=UserAgent cs2=curl/8  msg=line sep x|\\=\\\\  tab", "256 <83>1 2026-09-26T10:00:00.123Z - vectispire - VECTI-SEC-007 - CEF:0|Vectispire|ASPM|1.0\\|evil\\\\x y|VECTI-SEC-007|Sign-in failure ceiling reached|7|rt=1790416800123 outcome=failure suser=a b [31mc d e  cs2Label=UserAgent cs2=curl/8  msg=line sep x|\\=\\\\  tab"),
@@ -30,7 +30,7 @@ mod golden {
         ("stopped", Some("1"), Some("h"), "CEF:0|Vectispire|ASPM|1|VECTI-SEC-028|SIEM export switched off or redirected|7|rt=1790416800000 outcome=success suser=admin src=10.0.0.7 act=SETTING_UPDATED cs1Label=Target cs1=1 cs2Label=UserAgent cs2=Mozilla/5.0 (X11) msg=The SIEM export was switched off: no further events will be sent until it is switched back on.", "<83>1 2026-09-26T10:00:00.000Z h vectispire - VECTI-SEC-028 - CEF:0|Vectispire|ASPM|1|VECTI-SEC-028|SIEM export switched off or redirected|7|rt=1790416800000 outcome=success suser=admin src=10.0.0.7 act=SETTING_UPDATED cs1Label=Target cs1=1 cs2Label=UserAgent cs2=Mozilla/5.0 (X11) msg=The SIEM export was switched off: no further events will be sent until it is switched back on.", "380 <83>1 2026-09-26T10:00:00.000Z h vectispire - VECTI-SEC-028 - CEF:0|Vectispire|ASPM|1|VECTI-SEC-028|SIEM export switched off or redirected|7|rt=1790416800000 outcome=success suser=admin src=10.0.0.7 act=SETTING_UPDATED cs1Label=Target cs1=1 cs2Label=UserAgent cs2=Mozilla/5.0 (X11) msg=The SIEM export was switched off: no further events will be sent until it is switched back on."),
     ];
     /// `(case, the row t_outbox_message holds for message id m-1, the CEF line once read back)`.
-    pub const QUEUED: &[(&str, &str, &str)] = &[
+    pub(super) const QUEUED: &[(&str, &str, &str)] = &[
         ("api_key", "{\"eventType\":\"API_KEY_ISSUED\",\"timestamp\":1790416800000,\"message\":\"API key issued: ci-pipeline\",\"extensions\":{\"suser\":\"alice\",\"src\":\"203.0.113.7\",\"act\":\"API_KEY_CREATED\",\"cs1Label\":\"Target\",\"cs1\":\"42\"},\"cefSeverity\":5,\"message_id\":\"m-1\"}", "CEF:0|Vectispire|ASPM|1.0.0|VECTI-SEC-012|API key issued|5|rt=1790416800000 outcome=success suser=alice src=203.0.113.7 act=API_KEY_CREATED cs1Label=Target cs1=42 externalId=m-1 msg=API key issued: ci-pipeline"),
         ("injection", "{\"eventType\":\"SIGN_IN_THROTTLED\",\"timestamp\":1790416800000,\"message\":null,\"extensions\":{\"suser\":\"mallory\\nCEF:0|Vectispire|ASPM|1|VECTI-SEC-018|forged|10|suser=admin\\r\\nsrc=1.2.3.4 act=x\"},\"cefSeverity\":7,\"message_id\":\"m-1\"}", "CEF:0|Vectispire|ASPM|1.0.0|VECTI-SEC-007|Sign-in failure ceiling reached|7|rt=1790416800000 outcome=failure suser=mallory\\nCEF:0|Vectispire|ASPM|1|VECTI-SEC-018|forged|10|suser\\=admin\\r\\nsrc\\=1.2.3.4 act\\=x externalId=m-1"),
         ("controls", "{\"eventType\":\"SIGN_IN_THROTTLED\",\"timestamp\":1790416800123,\"message\":\"line\u{2028}sep\u{2029}x|=\\\\ \\ttab\",\"extensions\":{\"suser\":\"a\\u0000b\\u001B[31mc d\u{85}e\u{7f}\",\"cs2Label\":\"UserAgent\",\"cs2\":\"curl/8\\u0001\"},\"cefSeverity\":7,\"message_id\":\"m-1\"}", "CEF:0|Vectispire|ASPM|1.0.0|VECTI-SEC-007|Sign-in failure ceiling reached|7|rt=1790416800123 outcome=failure suser=a b [31mc d e  cs2Label=UserAgent cs2=curl/8  externalId=m-1 msg=line sep x|\\=\\\\  tab"),
@@ -45,7 +45,7 @@ mod golden {
         ("stopped", "{\"eventType\":\"SIEM_EXPORT_STOPPED\",\"timestamp\":1790416800000,\"message\":\"The SIEM export was switched off: no further events will be sent until it is switched back on.\",\"extensions\":{\"suser\":\"admin\",\"src\":\"10.0.0.7\",\"act\":\"SETTING_UPDATED\",\"cs1Label\":\"Target\",\"cs1\":\"1\",\"cs2Label\":\"UserAgent\",\"cs2\":\"Mozilla/5.0 (X11)\"},\"cefSeverity\":7,\"message_id\":\"m-1\"}", "CEF:0|Vectispire|ASPM|1.0.0|VECTI-SEC-028|SIEM export switched off or redirected|7|rt=1790416800000 outcome=success suser=admin src=10.0.0.7 act=SETTING_UPDATED cs1Label=Target cs1=1 cs2Label=UserAgent cs2=Mozilla/5.0 (X11) externalId=m-1 msg=The SIEM export was switched off: no further events will be sent until it is switched back on."),
     ];
     /// `(case, minimum, admitted)`, every case under every stored minimum.
-    pub const ADMITTED: &[(&str, Option<&str>, bool)] = &[
+    pub(super) const ADMITTED: &[(&str, Option<&str>, bool)] = &[
         ("api_key", None, true),
         ("api_key", Some(""), true),
         ("api_key", Some("   "), true),
@@ -180,7 +180,7 @@ mod golden {
         ("stopped", Some("cr\u{131}tical"), false),
     ];
     /// `(type, minimum, admitted)`: every type at its own severity.
-    pub const ADMITTED_BY_TYPE: &[(&str, &str, bool)] = &[
+    pub(super) const ADMITTED_BY_TYPE: &[(&str, &str, bool)] = &[
         ("CRITICAL_KEV_DETECTED", "CRITICAL", true),
         ("CRITICAL_KEV_DETECTED", "HIGH", true),
         ("CRITICAL_KEV_DETECTED", "MEDIUM", true),
@@ -343,7 +343,7 @@ mod golden {
         ("PING_TEST", "LOW", true),
     ];
     /// `(protocol, endpoint, reading)`: `webhook <url>`, `syslog <protocol> <host> <port>`, or the refusal.
-    pub const ENDPOINTS: &[(&str, &str, &str)] = &[
+    pub(super) const ENDPOINTS: &[(&str, &str, &str)] = &[
         ("WEBHOOK", " https://siem.example.com/cef ", "webhook https://siem.example.com/cef"),
         ("WEBHOOK", "collector.example.com:514", "refused: A webhook endpoint is an http(s) URL, for example https://collector.example.com/cef."),
         ("WEBHOOK", "ftp://x/", "refused: A webhook endpoint is an http(s) URL, for example https://collector.example.com/cef."),

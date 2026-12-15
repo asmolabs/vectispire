@@ -6,6 +6,8 @@
 //!
 //! It depends on `vectispire-domain-platform` alone, whose modules its root brings into scope.
 
+#![warn(unreachable_pub)]
+
 // The lower areas' modules, in scope at this root so that `crate::m::…` reads alike in every area.
 use vectispire_domain_platform::{
     agent, api_key, asvs_excerpts, cron, json_tree, problem, query_param, repository_url, rules,
