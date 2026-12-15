@@ -560,7 +560,7 @@ pub struct Probe {
 // ------------------------------------------------------------------------------------- the connection
 
 /// A stored connection — its token sealed.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct StoredConnection {
     pub id: uuid::Uuid,
     pub name: String,
@@ -582,6 +582,32 @@ pub struct StoredConnection {
     pub created_by: String,
     pub updated_at: Instant,
     pub updated_by: String,
+}
+
+impl std::fmt::Debug for StoredConnection {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("StoredConnection")
+            .field("id", &self.id)
+            .field("name", &self.name)
+            .field("kind", &self.kind)
+            .field("edition", &self.edition)
+            .field("base_url", &self.base_url)
+            .field("owner", &self.owner)
+            .field("internal_network", &self.internal_network)
+            .field("ca_pem", &self.ca_pem)
+            .field("sealed_token", &"<redacted>")
+            .field("credential_kind", &self.credential_kind)
+            .field("scopes", &self.scopes)
+            .field("can_write", &self.can_write)
+            .field("token_expires_at", &self.token_expires_at)
+            .field("forge_version", &self.forge_version)
+            .field("probed_at", &self.probed_at)
+            .field("created_at", &self.created_at)
+            .field("created_by", &self.created_by)
+            .field("updated_at", &self.updated_at)
+            .field("updated_by", &self.updated_by)
+            .finish()
+    }
 }
 
 impl StoredConnection {

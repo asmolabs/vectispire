@@ -141,7 +141,8 @@ pub use latest_sbom::{
 };
 pub use licenses::{LicenseTable, Licenses};
 pub use loaded::{
-    Asked, Failure, Load, LoadFailed, Loaded, LoadedValue, Pending, answered, use_api, use_api_when,
+    Asked, Failure, Load, LoadFailed, Loaded, LoadedValue, Pending, answered, load_failure,
+    restart_if_failed, use_api, use_api_when,
 };
 pub use owasp::{OwaspCoverage, OwaspGridTable, OwaspReport, ReportBlocks, WeeklyHeatmap};
 pub use owasp_weekly::{WeeklyPanel, WeeklyView, last_weeks};
@@ -158,8 +159,8 @@ pub use project::{
     ComponentTable, ProjectHeader, ProjectPage, TargetInventoryList, filtered, inventory_words,
 };
 pub use project_checklist::{
-    AnswerDraft, AnswerForm, AsMeasuredSummary, ContactsPanel, HistoryView, LineAct, LineCard,
-    LineFilter, LineFilterBar, MeasurementBox, MeasurementsLine, ProjectChecklist, Proof,
+    AnswerDraft, AnswerForm, AsMeasuredSummary, ContactsPanel, DownloadHref, HistoryView, LineAct,
+    LineCard, LineFilter, LineFilterBar, MeasurementBox, MeasurementsLine, ProjectChecklist, Proof,
     ProofForm, ProofItem, Resting, RevisionHeader, RevisionsTable, SignOffBlock, VersionChoice,
     answer_words, by_domain, changed_since_submission, checklist_refusal, checklist_status_words,
     filter_lines, my_profiles, performed_day, problem_words, profile_options, reason_words,
@@ -174,7 +175,7 @@ pub use remediation::{CoverageNote, DebtSummary, DistributionTable, FixesTable, 
 pub use repositories::Repositories;
 pub use repository_apis::{DuplicateGroups, Duplicates, EndpointTable, RepositoryApisPage};
 pub use repository_tools::{
-    BadgePanel, BadgeView, CiPlatform, CicdPanel, ImportsPanel, ImportsView, ScanAll,
+    BadgePanel, BadgeView, CiPlatform, CicdPanel, CicdView, ImportsPanel, ImportsView, ScanAll,
     badge_markdown, ci_snippet,
 };
 pub use rule_sets::{RuleSetTable, RuleSets, coverage_line, impact_line, uploaded_line};
@@ -208,8 +209,8 @@ pub use threats::{
 };
 pub use ticket_sync::{Copied, TicketCa, TicketSync, WebhookUrls};
 pub use triage_rules::{
-    ProposeRuleForm, RuleDraft, RuleSheet, RuleTable, TriageRuleDetail, TriageRules, gestures,
-    rule_state,
+    ProposeRuleForm, RuleDraft, RuleMatches, RuleSheet, RuleTable, TriageRuleDetail, TriageRules,
+    gestures, rule_state,
 };
 
 use crate::api::ApiFailure;

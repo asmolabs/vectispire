@@ -5,7 +5,7 @@
 //! session.
 
 use super::failure_text;
-use super::project_checklist::save_href;
+use super::project_checklist::{DownloadHref, save_href};
 use crate::api::Api;
 use crate::api::{TargetDocument, TargetExport};
 use crate::i18n::evidence::Words as EvidenceWords;
@@ -19,7 +19,7 @@ use vectispire_contracts::target::ScanTarget;
 enum Export {
     Idle,
     Preparing,
-    Ready { file: String, href: String },
+    Ready { file: String, href: DownloadHref },
     Failed(String),
 }
 

@@ -10,7 +10,7 @@ use crate::account::{InvalidPassword, InvalidUsername, NewPassword, Username};
 use crate::brand::Brand;
 use crate::password_policy::PasswordContext;
 use crate::role::Role;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use std::fmt;
 use vectispire_kernel::instant::Instant;
 use vectispire_kernel::secret::Secret;
@@ -57,7 +57,7 @@ pub use vectispire_contracts::account_admin::AccountRefusal;
 /// controls, the invisible format characters, private-use characters, `< > ( ) [ ] , ; : "` and the
 /// backslash. Non-ASCII letters are accepted. The address goes into a message's `To:`, where a comma or
 /// a line break is a second recipient.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(transparent)]
 pub struct Email(String);
@@ -796,5 +796,25 @@ mod tests {
         assert_eq!(lowering_window_days(Some("7")), 30);
         assert_eq!(lowering_window_days(Some("x")), 30);
         assert_eq!(lowering_window_days(Some("99999")), 3650);
+    }
+
+    #[test]
+    fn email_cannot_bypass_parse_through_unchecked_deserialization() {
+        trait NotDeserializeOwned<M> {
+            fn verify() {}
+        }
+        impl<T> NotDeserializeOwned<()> for T {}
+        impl<T: serde::de::DeserializeOwned> NotDeserializeOwned<u8> for T {}
+
+        // Fails to compile if `Email` implements `Deserialize` without going through `Email::parse`.
+        <Email as NotDeserializeOwned<_>>::verify();
+
+        let email = Email::parse(" ada@example.org ")
+            .expect("valid")
+            .expect("present");
+        assert_eq!(
+            serde_json::to_string(&email).expect("json"),
+            "\"ada@example.org\""
+        );
     }
 }

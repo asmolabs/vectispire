@@ -13,6 +13,7 @@ words! {
         FilterState => "State", "État";
         Empty => "No standing rule.", "Aucune règle permanente.";
         DetailLoadFailed => "This standing rule could not be loaded.", "Impossible de charger cette règle permanente.";
+        MatchesLoadFailed => "Could not load the existing issues this rule would match.", "Impossible de charger les vulnérabilités existantes que cette règle reconnaîtrait.";
         Back => "Back to the standing rules", "Retour aux règles permanentes";
         RuleNumber => "Rule #{{id}}", "Règle n° {{id}}";
         ScopeRepository => "Repository {{name}}", "Dépôt {{name}}";

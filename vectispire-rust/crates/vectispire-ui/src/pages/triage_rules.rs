@@ -10,7 +10,7 @@
 use super::admin::Confirm;
 use super::failure_text;
 use super::words::{day, finding_type, justification, minute, triage_status};
-use super::{Loaded, LoadedValue, use_api};
+use super::{Loaded, use_api};
 use crate::api::{Api, RuleGesture};
 use crate::app::{Route, use_lang};
 use crate::i18n::triage_rules::Words;
@@ -210,17 +210,28 @@ pub fn RuleSheet(
         if let Some(found) = matches {
             h2 { {Words::MatchesTitle.get(l)} }
             p { class: "hint", {Words::MatchesHelp.get(l)} }
-            if found.issues.is_empty() { p { class: "muted", {Words::MatchesNone.get(l)} } } else {
-                p { {fill(if found.truncated { Words::MatchesTruncated.get(l) } else { Words::MatchesCount.get(l) },
-                    &[("count", &found.issues.len().to_string())])} }
-                table {
-                    thead { tr { th { {Words::ColIssue.get(l)} } th { {Words::FieldPath.get(l)} } } }
-                    tbody {
-                        for issue in found.issues.iter() {
-                            tr { key: "{issue.id}",
-                                td { super::RouteLink { to: Route::IssueDetail { id: issue.id }, {issue.identifier.clone().unwrap_or_else(|| format!("#{}", issue.id))} } }
-                                td { {issue.file_path.clone().or_else(|| issue.package_name.clone()).unwrap_or_default()} }
-                            }
+            RuleMatches { lang: l, matches: found }
+        }
+    }
+}
+
+/// The existing open issues under review that match a standing rule — a pure component.
+#[component]
+pub fn RuleMatches(lang: Lang, matches: TriageRuleMatches) -> Element {
+    let l = lang;
+    rsx! {
+        if matches.issues.is_empty() {
+            p { class: "muted", {Words::MatchesNone.get(l)} }
+        } else {
+            p { {fill(if matches.truncated { Words::MatchesTruncated.get(l) } else { Words::MatchesCount.get(l) },
+                &[("count", &matches.issues.len().to_string())])} }
+            table {
+                thead { tr { th { {Words::ColIssue.get(l)} } th { {Words::FieldPath.get(l)} } } }
+                tbody {
+                    for issue in matches.issues.iter() {
+                        tr { key: "{issue.id}",
+                            td { super::RouteLink { to: Route::IssueDetail { id: issue.id }, {issue.identifier.clone().unwrap_or_else(|| format!("#{}", issue.id))} } }
+                            td { {issue.file_path.clone().or_else(|| issue.package_name.clone()).unwrap_or_default()} }
                         }
                     }
                 }
@@ -535,8 +546,13 @@ pub fn TriageRuleDetail(id: i64) -> Element {
                 let offered = gestures(found, &reader, can_triage, can_approve);
                 let proposer = found.proposed_by == reader;
                 rsx! {
-                    RuleSheet { lang: l, rule: found.clone(), matches: matches.loaded(),
+                    RuleSheet { lang: l, rule: found.clone(), matches: None,
                         gestures: offered, proposer, on_gesture: ask.clone() }
+                    h2 { {Words::MatchesTitle.get(l)} }
+                    p { class: "hint", {Words::MatchesHelp.get(l)} }
+                    {Loaded::of(l, matches).lead(Words::MatchesLoadFailed.get(l)).show(|found| rsx! {
+                        RuleMatches { lang: l, matches: found.clone() }
+                    })}
                 }
             })}
         }

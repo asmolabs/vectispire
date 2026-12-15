@@ -418,7 +418,7 @@ pub fn ReportBlocks(
 /// The review PDF a reader asked for: a gesture's outcome, not a load — offered to save, or refused with why.
 #[derive(Debug, Clone, PartialEq)]
 enum Pdf {
-    Ready(String),
+    Ready(super::DownloadHref),
     Refused(String),
 }
 

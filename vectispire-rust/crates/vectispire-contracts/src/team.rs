@@ -19,11 +19,19 @@ pub struct TeamRequest {
 /// `PUT /api/v1/teams/{id}/webhook`: the channel, or empty to remove it. **Write-only by construction**:
 /// no route answers it back, so an account that should not hold the capability cannot read it out of the
 /// screen that sets it.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Clone, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct WebhookRequest {
     #[serde(default)]
     pub url: Option<String>,
+}
+
+impl std::fmt::Debug for WebhookRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("WebhookRequest")
+            .field("url", &self.url.as_ref().map(|_| "<redacted>"))
+            .finish()
+    }
 }
 
 /// A team on the screen. **Never its webhook's URL** — a bearer capability: whoever reads it can post in

@@ -5,8 +5,8 @@
 //! (JSON, the manifest's own spelling), which is what the agent fetches and the digest covers.
 
 use super::failure_text;
-use super::save_href;
 use super::words::day;
+use super::{DownloadHref, save_href};
 use super::{Loaded, LoadedValue, use_api, use_api_when};
 use crate::api::{Api, ApiFailure};
 use crate::app::use_lang;
@@ -422,7 +422,7 @@ pub enum SchemaSave {
     /// Fetched: the link the browser saves it from.
     Ready {
         file: String,
-        href: String,
+        href: DownloadHref,
     },
     Failed(String),
 }

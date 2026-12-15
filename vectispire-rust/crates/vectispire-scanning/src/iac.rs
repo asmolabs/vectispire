@@ -4,7 +4,7 @@
 //! included: its output varies by version and by the frameworks it detects, and a failure here must not
 //! sink the scan nor, read as "clean", resolve every IaC issue of the target (decision 0007).
 
-use super::container::{ContainerRun, Containers, Mount, parse_tree};
+use super::container::{ContainerRun, Containers, Mount, StepFailure, parse_tree};
 use super::images::CHECKOV_ENTRYPOINT;
 use super::paths;
 use super::workspace::Workspace;
@@ -13,13 +13,16 @@ use vectispire_domain::scan_artifacts::IacFinding;
 
 const LABEL: &str = "checkov (IaC analysis)";
 
-/// The failed controls, or `None` when the check did not complete.
+/// The failed controls, or why the check did not complete.
+///
+/// # Errors
+/// checkov failed — timed out, exited on an error, or printed output that is not one of the reports it writes.
 pub async fn scan(
     containers: &impl Containers,
     image: &str,
     workspace: &Workspace,
     sub_path: &str,
-) -> Option<Vec<IacFinding>> {
+) -> Result<Vec<IacFinding>, StepFailure> {
     let result = containers
         .run(
             ContainerRun::of(
@@ -42,10 +45,15 @@ pub async fn scan(
             .with_entrypoint(CHECKOV_ENTRYPOINT)
             .recorded_as(vectispire_domain::scan_evidence::EvidenceTool::Checkov),
         )
-        .await
-        .ok()?;
-    let payload = parse_tree(&result, LABEL, &[0]).ok()??;
-    findings(&payload, sub_path)
+        .await?;
+    parse_tree(&result, LABEL, &[0])?
+        .and_then(|payload| findings(&payload, sub_path))
+        .ok_or_else(|| {
+            StepFailure::of(
+                LABEL,
+                "checkov exited 0, and its output is not one of the JSON reports it writes; it is not read as a tree without infrastructure findings.",
+            )
+        })
 }
 
 /// The failed controls, and the ones the source told checkov to skip, or `None` when the payload is not
@@ -188,5 +196,96 @@ mod tests {
         assert_eq!(found[0].file.as_deref(), Some("infra/main.tf"));
         assert_eq!(found[0].line, 3);
         assert_eq!(found[0].guideline, None);
+    }
+
+    struct StubContainers(Result<crate::container::ContainerResult, StepFailure>);
+
+    impl Containers for StubContainers {
+        fn output_bytes(&self) -> u64 {
+            1024 * 1024
+        }
+
+        fn scanner_timeout(&self) -> std::time::Duration {
+            std::time::Duration::from_secs(60)
+        }
+
+        async fn why_unavailable(&self) -> Option<String> {
+            None
+        }
+
+        fn exports_images(&self) -> bool {
+            false
+        }
+
+        async fn export_image(
+            &self,
+            _reference: &str,
+            _platform: Option<&str>,
+            _destination: &std::path::Path,
+        ) -> Result<Option<String>, StepFailure> {
+            Err(StepFailure::of(LABEL, "unused"))
+        }
+
+        async fn run(
+            &self,
+            _request: ContainerRun,
+        ) -> Result<crate::container::ContainerResult, StepFailure> {
+            self.0.clone()
+        }
+
+        fn registry_access_for(&self, reference: &str) -> crate::container::RegistryAccess {
+            crate::container::RegistryAccess {
+                registry: reference.to_owned(),
+                credentials_held: false,
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn scan_propagates_timeout_exit_code_and_malformed_report_failures() {
+        let workspace = Workspace::create().expect("workspace");
+        let timed_out = StubContainers(Err(StepFailure::timed_out(
+            LABEL,
+            std::time::Duration::from_secs(90),
+        )));
+        let err = scan(&timed_out, "checkov@sha256:x", &workspace, "")
+            .await
+            .expect_err("timed out");
+        assert_eq!(err.kind, crate::container::StepFailureKind::TimedOut);
+        assert!(err.message.contains("exceeded 90s"), "{}", err.message);
+
+        let crashed = StubContainers(Ok(crate::container::ContainerResult {
+            stdout: String::new(),
+            stderr: "Traceback: MemoryError".to_owned(),
+            exit_code: 2,
+            output: None,
+            image: None,
+        }));
+        let err = scan(&crashed, "checkov@sha256:x", &workspace, "")
+            .await
+            .expect_err("non-zero exit");
+        assert!(
+            err.message.contains("exited with 2.")
+                && err.message.contains("Traceback: MemoryError"),
+            "{}",
+            err.message
+        );
+
+        let malformed = StubContainers(Ok(crate::container::ContainerResult {
+            stdout: r#"{"summary":{}}"#.to_owned(),
+            stderr: String::new(),
+            exit_code: 0,
+            output: None,
+            image: None,
+        }));
+        let err = scan(&malformed, "checkov@sha256:x", &workspace, "")
+            .await
+            .expect_err("unrecognized report shape");
+        assert!(
+            err.message
+                .contains("not one of the JSON reports it writes"),
+            "{}",
+            err.message
+        );
     }
 }

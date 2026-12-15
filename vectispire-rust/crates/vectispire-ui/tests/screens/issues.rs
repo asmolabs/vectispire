@@ -168,6 +168,54 @@ fn an_empty_backlog_says_so_and_a_refused_one_says_why() {
     assert!(!main.contains("No issue matches these filters."), "{main}");
 }
 
+#[test]
+fn failed_filter_facets_are_surfaced_with_retries_while_the_backlog_stays_readable() {
+    let broken_facets = backlog()
+        .refuses("/api/v1/issues/tools", 500)
+        .refuses("/api/v1/repositories", 500)
+        .refuses("/api/v1/solutions", 500);
+    let screen = render(
+        "/issues",
+        Role::SecurityChampion,
+        Lang::En,
+        broken_facets.clone(),
+    );
+    let main = text(screen.main());
+    // Primary backlog still loads and renders its findings.
+    assert!(main.contains("CVE-2021-44228"), "{main}");
+    for expected in [
+        "The tools filter could not be loaded.",
+        "The targets filter could not be loaded.",
+        "The projects filter could not be loaded.",
+    ] {
+        assert!(main.contains(expected), "{expected}: {main}");
+    }
+    // Partial target options are withheld when one target list failed, so containers alone never pass for the whole estate.
+    assert!(
+        !main.contains("Image registry.example/web:1.4"),
+        "partial target list must not masquerade as complete: {main}"
+    );
+    assert!(
+        screen
+            .buttons()
+            .iter()
+            .filter(|b| b.as_str() == "Try again")
+            .count()
+            >= 3,
+        "{:?}",
+        screen.buttons()
+    );
+
+    let fr = text(render("/issues", Role::SecurityChampion, Lang::Fr, broken_facets).main());
+    for expected in [
+        "Impossible de charger le filtre des outils.",
+        "Impossible de charger le filtre des cibles.",
+        "Impossible de charger le filtre des projets.",
+    ] {
+        assert!(fr.contains(expected), "{expected}: {fr}");
+    }
+}
+
 fn detail() -> Server {
     let mut detail = fixtures::issue(&json!({
         "triageStatus": "affected", "triageComment": "Upgrade planned.", "triagedBy": "carol",

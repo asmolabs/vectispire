@@ -449,12 +449,16 @@ fn Shell() -> Element {
         .and_then(|group| group.entries.first())
         .map(|(route, _)| route.clone());
     let nothing = shown.is_empty();
-    // The audit reader's screens: the trail and its own account. Any other address — the dashboard it lands
-    // on, a link followed — shows the trail instead of a screen whose every call would answer "no such route".
+    // The audit reader's screens: the trail, the scan coverage, and its own account. Any other address — the
+    // dashboard it lands on, a link followed — shows the trail instead of a screen whose every call would answer
+    // "no such route".
     let confined = signed_in.role().is_confined_to_audit_log()
         && !matches!(
             route,
-            Route::AuditLog {} | Route::MyAccount {} | Route::MySessions {}
+            Route::AuditLog {}
+                | Route::ScanCoverage {}
+                | Route::MyAccount {}
+                | Route::MySessions {}
         );
     let toggle = if open() {
         ShellWords::MenuClose

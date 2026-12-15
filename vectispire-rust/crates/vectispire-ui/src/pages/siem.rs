@@ -49,7 +49,7 @@ fn word_of(table: &[(&str, Gov)], wire: &str, lang: Lang) -> String {
 }
 
 /// The form's own shape.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct SiemDraft {
     pub enabled: bool,
     pub protocol: String,
@@ -58,6 +58,19 @@ pub struct SiemDraft {
     pub auth_header: String,
     pub min_severity: String,
     pub tls_ca_pem: String,
+}
+
+impl std::fmt::Debug for SiemDraft {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SiemDraft")
+            .field("enabled", &self.enabled)
+            .field("protocol", &self.protocol)
+            .field("endpoint", &self.endpoint)
+            .field("auth_header", &"<redacted>")
+            .field("min_severity", &self.min_severity)
+            .field("tls_ca_pem", &self.tls_ca_pem)
+            .finish()
+    }
 }
 
 impl SiemDraft {

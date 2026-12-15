@@ -10,7 +10,7 @@
 //! session.
 
 use super::failure_text;
-use super::project_checklist::save_href;
+use super::project_checklist::{DownloadHref, save_href};
 use super::{Loaded, use_api};
 use crate::api::Api;
 use crate::charts;
@@ -38,7 +38,7 @@ pub fn offers_evidence(role: Option<Role>) -> bool {
 pub enum EvidenceSave {
     Idle,
     Preparing,
-    Ready { file: String, href: String },
+    Ready { file: String, href: DownloadHref },
     Failed(String),
 }
 

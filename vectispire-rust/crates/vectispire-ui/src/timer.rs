@@ -4,23 +4,38 @@
 //! promise. Outside the browser — the rendering tests, a host build — a wait never ends, so a screen rendered
 //! there never reads again behind the test's back.
 
-/// Waits `millis` milliseconds.
+#[cfg(target_arch = "wasm32")]
+struct TimeoutGuard(Option<(web_sys::Window, i32)>);
+
+#[cfg(target_arch = "wasm32")]
+impl Drop for TimeoutGuard {
+    fn drop(&mut self) {
+        if let Some((window, handle)) = self.0.take() {
+            window.clear_timeout_with_handle(handle);
+        }
+    }
+}
+
+/// Waits `millis` milliseconds, clearing the browser timer if the future is dropped before it fires.
 #[cfg(target_arch = "wasm32")]
 pub async fn sleep(millis: i32) {
     use wasm_bindgen_futures::js_sys::Promise;
-    let promise = Promise::new(&mut |resolve, _reject| {
-        if let Some(window) = web_sys::window() {
-            // Refused only without a window, which `web_sys::window()` already ruled out: a wait that cannot be
-            // set ends at once rather than never.
-            if window
-                .set_timeout_with_callback_and_timeout_and_arguments_0(&resolve, millis)
-                .is_err()
-            {
-                let _ = resolve.call0(&wasm_bindgen_futures::wasm_bindgen::JsValue::NULL);
+    let mut guard = TimeoutGuard(None);
+    let promise = Promise::new(&mut |resolve, _reject| match web_sys::window() {
+        Some(window) => {
+            match window.set_timeout_with_callback_and_timeout_and_arguments_0(&resolve, millis) {
+                Ok(handle) => guard.0 = Some((window, handle)),
+                Err(_) => {
+                    let _ = resolve.call0(&wasm_bindgen_futures::wasm_bindgen::JsValue::NULL);
+                }
             }
+        }
+        None => {
+            let _ = resolve.call0(&wasm_bindgen_futures::wasm_bindgen::JsValue::NULL);
         }
     });
     let _ = wasm_bindgen_futures::JsFuture::from(promise).await;
+    guard.0 = None;
 }
 
 /// Waits forever: outside the browser nothing reads again on its own.

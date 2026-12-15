@@ -13,6 +13,7 @@
 
 use super::{Loaded, failure_text, use_api};
 use crate::api::Api;
+use crate::clipboard::{CopyOutcome, copy};
 use crate::i18n::projects::ProjectWords;
 use crate::i18n::{Lang, fill};
 use crate::session::{Bearer, use_session};
@@ -211,51 +212,99 @@ pub fn badge_markdown(origin: &str, url: &str) -> String {
     format!("[![Vectispire Security]({origin}{url})]({origin}/repositories)")
 }
 
-/// Hands `text` to the clipboard. The browser answers later, and refuses only without a user's gesture, which a
-/// click is: the page says "copied" on the click, as Angular did.
-fn copy_text(text: &str) {
-    #[cfg(target_arch = "wasm32")]
-    if let Some(window) = web_sys::window() {
-        let _ = window.navigator().clipboard().write_text(text);
-    }
-    #[cfg(not(target_arch = "wasm32"))]
-    let _ = text;
-}
-
-/// The snippets, one tab per CI, each with its copy button and the secret it needs.
+/// The snippets, one tab per CI, each with its copy button, its polite live status region, and the secret it
+/// needs — a pure component.
 #[component]
-pub fn CicdPanel(lang: Lang, repository: i64, name: String, on_close: EventHandler<()>) -> Element {
+pub fn CicdView(
+    lang: Lang,
+    repository: i64,
+    name: String,
+    tab: CiPlatform,
+    copied: Option<CopyOutcome>,
+    on_tab: EventHandler<CiPlatform>,
+    on_copy: EventHandler<String>,
+    on_close: EventHandler<()>,
+) -> Element {
     let l = lang;
-    let mut tab = use_signal(|| CiPlatform::GitLab);
-    let mut copied = use_signal(|| false);
-    let snippet = ci_snippet(tab(), &crate::api::origin(), repository);
+    let snippet = ci_snippet(tab, &crate::api::origin(), repository);
     let title = fill(ProjectWords::HeaderCicd.get(l), &[("name", &name)]);
+    let (status_class, status_said) = match copied {
+        Some(CopyOutcome::Done) => ("ok", ProjectWords::Copied.get(l)),
+        Some(CopyOutcome::Refused) => ("warning", ProjectWords::CopyRefused.get(l)),
+        None => ("", ""),
+    };
     rsx! {
         section { class: "card", aria_label: "{title}",
             h2 { "{title}" }
             p { class: "muted", {ProjectWords::PipelineHelp.get(l)} }
             div { class: "views", role: "group", aria_label: ProjectWords::CicdTabs.get(l),
                 for platform in CiPlatform::ALL {
-                    button { r#type: "button", key: "{platform:?}", aria_pressed: tab() == platform,
-                        onclick: move |_| { tab.set(platform); copied.set(false); },
+                    button { r#type: "button", key: "{platform:?}", aria_pressed: tab == platform,
+                        onclick: move |_| on_tab.call(platform),
                         {platform.label(l)}
                     }
                 }
             }
             // Focusable and named: a reader on a keyboard scrolls a long snippet, and hears what it is.
             pre { class: "snippet", tabindex: "0", role: "region",
-                aria_label: fill(ProjectWords::AriaSnippet.get(l), &[("platform", tab().label(l))]),
+                aria_label: fill(ProjectWords::AriaSnippet.get(l), &[("platform", tab.label(l))]),
                 code { "{snippet}" } }
             div { class: "actions",
-                button { r#type: "button", onclick: { let snippet = snippet.clone(); move |_| { copy_text(&snippet); copied.set(true); } },
-                    {if copied() { ProjectWords::Copied } else { ProjectWords::Copy }.get(l)}
+                button { r#type: "button", onclick: { let snippet = snippet.clone(); move |_| on_copy.call(snippet.clone()) },
+                    {if copied == Some(CopyOutcome::Done) { ProjectWords::Copied } else { ProjectWords::Copy }.get(l)}
                 }
+                span { class: "{status_class}", role: "status", aria_live: "polite", "{status_said}" }
                 button { r#type: "button", class: "link", onclick: move |_| on_close.call(()), {ProjectWords::Close.get(l)} }
             }
             p { class: "notice",
                 strong { {ProjectWords::ConfigRequired.get(l)} } " " {ProjectWords::CreateMaskedVariable.get(l)} " " code { "VECTISPIRE_API_KEY" } " "
                 {ProjectWords::PipelineVariableHelp.get(l)} " " em { {ProjectWords::ApiKeys.get(l)} } {ProjectWords::OfVectispire.get(l)}
             }
+        }
+    }
+}
+
+/// The snippets, one tab per CI, each with its copy button and the secret it needs.
+#[component]
+pub fn CicdPanel(lang: Lang, repository: i64, name: String, on_close: EventHandler<()>) -> Element {
+    let mut tab = use_signal(|| CiPlatform::GitLab);
+    let mut copied = use_signal(|| None::<CopyOutcome>);
+    let mut copy_task = use_signal(|| None::<dioxus::core::Task>);
+    rsx! {
+        CicdView {
+            lang,
+            repository,
+            name,
+            tab: tab(),
+            copied: copied(),
+            on_tab: move |platform| {
+                if let Some(previous) = copy_task.write().take() {
+                    previous.cancel();
+                }
+                tab.set(platform);
+                copied.set(None);
+            },
+            on_copy: move |snippet: String| {
+                if let Some(previous) = copy_task.write().take() {
+                    previous.cancel();
+                }
+                #[cfg(target_arch = "wasm32")]
+                let had_message = copied.peek().is_some();
+                copied.set(None);
+                copy_task.set(Some(spawn(async move {
+                    let ok = copy(snippet).await;
+                    #[cfg(target_arch = "wasm32")]
+                    if had_message {
+                        crate::timer::sleep(50).await;
+                    }
+                    copied.set(Some(if ok {
+                        CopyOutcome::Done
+                    } else {
+                        CopyOutcome::Refused
+                    }));
+                })));
+            },
+            on_close,
         }
     }
 }
@@ -405,13 +454,18 @@ pub fn BadgeView(
     state: BadgeState,
     may_change: bool,
     busy: bool,
-    copied: bool,
+    copied: Option<CopyOutcome>,
     on_publish: EventHandler<()>,
     on_revoke: EventHandler<()>,
     on_copy: EventHandler<String>,
 ) -> Element {
     let l = lang;
     let origin = crate::api::origin();
+    let (status_class, status_said) = match copied {
+        Some(CopyOutcome::Done) => ("ok", ProjectWords::BadgeCopied.get(l)),
+        Some(CopyOutcome::Refused) => ("warning", ProjectWords::BadgeCopyRefused.get(l)),
+        None => ("", ""),
+    };
     rsx! {
         match (state.published, state.url.clone()) {
             (true, Some(url)) => {
@@ -421,8 +475,9 @@ pub fn BadgeView(
                     p { code { class: "path", "{origin}{url}" } }
                     div { class: "actions",
                         button { r#type: "button", onclick: move |_| on_copy.call(markdown.clone()),
-                            {if copied { ProjectWords::BadgeCopied } else { ProjectWords::BadgeCopy }.get(l)}
+                            {if copied == Some(CopyOutcome::Done) { ProjectWords::BadgeCopied } else { ProjectWords::BadgeCopy }.get(l)}
                         }
+                        span { class: "{status_class}", role: "status", aria_live: "polite", "{status_said}" }
                         if may_change {
                             button { r#type: "button", disabled: busy, onclick: move |_| on_revoke.call(()), {ProjectWords::BadgeRevoke.get(l)} }
                         }
@@ -455,10 +510,14 @@ pub fn BadgePanel(
     let mut badge =
         use_api(move |api, token| async move { api.repository_badge(&token, repository).await });
     let mut busy = use_signal(|| false);
-    let mut copied = use_signal(|| false);
+    let mut copied = use_signal(|| None::<CopyOutcome>);
+    let mut copy_task = use_signal(|| None::<dioxus::core::Task>);
     let mut error = use_signal(|| None::<String>);
     let change = move |publish: bool| {
         let api = api.clone();
+        if let Some(previous) = copy_task.write().take() {
+            previous.cancel();
+        }
         busy.set(true);
         error.set(None);
         spawn(async move {
@@ -479,7 +538,7 @@ pub fn BadgePanel(
                     failure_text(l, &failure)
                 )));
             }
-            copied.set(false);
+            copied.set(None);
             badge.restart();
             busy.set(false);
         });
@@ -493,7 +552,26 @@ pub fn BadgePanel(
                 BadgeView { lang: l, state: state.clone(), may_change, busy: busy(), copied: copied(),
                     on_publish: { let mut change = change.clone(); move |()| change(true) },
                     on_revoke: { let mut change = change.clone(); move |()| change(false) },
-                    on_copy: move |text: String| { copy_text(&text); copied.set(true); },
+                    on_copy: move |text: String| {
+                        if let Some(previous) = copy_task.write().take() {
+                            previous.cancel();
+                        }
+                        #[cfg(target_arch = "wasm32")]
+                        let had_message = copied.peek().is_some();
+                        copied.set(None);
+                        copy_task.set(Some(spawn(async move {
+                            let ok = copy(text).await;
+                            #[cfg(target_arch = "wasm32")]
+                            if had_message {
+                                crate::timer::sleep(50).await;
+                            }
+                            copied.set(Some(if ok {
+                                CopyOutcome::Done
+                            } else {
+                                CopyOutcome::Refused
+                            }));
+                        })));
+                    },
                 }
             })}
             div { class: "actions",

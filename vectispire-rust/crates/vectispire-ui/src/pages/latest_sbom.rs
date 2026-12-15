@@ -5,7 +5,7 @@
 
 use super::Dialog;
 use super::failure_text;
-use super::project_checklist::save_href;
+use super::project_checklist::{DownloadHref, save_href};
 use super::words::minute;
 use super::{Loaded, LoadedValue, use_api};
 use crate::api::{Api, ScanDocument};
@@ -23,7 +23,7 @@ use vectispire_kernel::ids::{ContainerId, RepositoryId};
 pub enum SbomSave {
     Idle,
     Preparing(ScanDocument),
-    Ready { file: String, href: String },
+    Ready { file: String, href: DownloadHref },
     Failed(String),
 }
 

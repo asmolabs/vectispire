@@ -15,10 +15,21 @@ use vectispire_kernel::secret::{Secret, assert_redacted};
 
 const SECRET: &str = "hunter2-correct-horse-battery";
 
-/// Read from `body`, never printed, and written back with the secret in the clear where the body had it.
+/// Asserts that `{:?}` of `value` prints `<redacted>` and never contains `secret`.
+fn assert_marked_redacted(value: &impl Debug, secret: &str) {
+    assert_redacted(value, secret);
+    let printed = format!("{value:?}");
+    assert!(
+        printed.contains("<redacted>"),
+        "expected `<redacted>` marker in Debug output of {}: {printed}",
+        std::any::type_name_of_val(value)
+    );
+}
+
+/// Read from `body`, never printed, marked `<redacted>`, and written back with the secret in the clear where the body had it.
 fn hidden_and_on_the_wire<T: DeserializeOwned + Serialize + Debug>(body: Value) {
     let read: T = serde_json::from_value(body.clone()).expect("the body reads");
-    assert_redacted(&read, SECRET);
+    assert_marked_redacted(&read, SECRET);
     let written = serde_json::to_value(&read).expect("the value writes");
     let text = written.to_string();
     assert!(
@@ -31,8 +42,8 @@ fn hidden_and_on_the_wire<T: DeserializeOwned + Serialize + Debug>(body: Value) 
 #[test]
 fn the_requests_and_answers_that_carry_a_secret_never_print_it() {
     use vectispire_domain::{
-        account_admin, agent_admin, api, api_key_admin, credentials, forges, mfa, settings, siem,
-        task,
+        account_admin, agent_admin, api, api_key_admin, credentials, forges, mfa, scorecard,
+        settings, siem, task, team,
     };
 
     hidden_and_on_the_wire::<api::LoginRequest>(
@@ -97,10 +108,26 @@ fn the_requests_and_answers_that_carry_a_secret_never_print_it() {
     }));
     // The agent protocol's task: the credentials are envelopes on the wire, the opened values in the
     // built-in worker — printed by neither.
+    hidden_and_on_the_wire::<task::HttpsCredential>(
+        json!({"host": "git.example", "username": "oauth2", "token": SECRET}),
+    );
     hidden_and_on_the_wire::<task::RepositoryTarget>(json!({
         "url": "https://git.example/a.git", "branch": "main", "subPath": "",
         "privateKey": SECRET,
         "https": {"host": "git.example", "username": "oauth2", "token": SECRET}
+    }));
+    // Write-only webhook URLs and public badge tokens/URLs are bearer capabilities.
+    hidden_and_on_the_wire::<team::WebhookRequest>(
+        json!({"url": format!("https://hooks.example/services/{SECRET}")}),
+    );
+    assert!(
+        !format!("{:?}", team::WebhookRequest { url: None }).contains("<redacted>"),
+        "an absent webhook URL stays None"
+    );
+    hidden_and_on_the_wire::<scorecard::BadgeState>(json!({
+        "published": true,
+        "token": SECRET,
+        "url": format!("/api/v1/scorecards/badges/{SECRET}.svg")
     }));
 }
 
@@ -108,20 +135,26 @@ fn the_requests_and_answers_that_carry_a_secret_never_print_it() {
 fn the_values_read_from_a_request_never_print_their_secret() {
     use vectispire_domain::account::{CurrentPassword, NewPassword};
     use vectispire_domain::brand::Brand;
-    use vectispire_domain::forges::ForgeToken;
+    use vectispire_domain::credentials::{GitTokenRequest, NewGitToken, NewSshKey, SshKeyRequest};
+    use vectispire_domain::forges::{ForgeEdition, ForgeKind, ForgeToken, StoredConnection};
     use vectispire_domain::mfa::{
         Enrolment, MfaEnableRequest, MfaReplaceRequest, MfaVerifyRequest, Presented, Replacement,
     };
     use vectispire_domain::password_policy::PasswordContext;
+    use vectispire_domain::siem::{
+        Collector, SiemConfigRequest, SiemConfigRequestExt, SiemProtocol, StoredConfig,
+    };
     use vectispire_domain::tickets::{self, WebhookSecret};
+    use vectispire_kernel::instant::Instant;
 
     let brand = Brand::default();
+    let now = Instant::utc(2026, 12, 10, 0, 0, 0).expect("instant");
     let password =
         NewPassword::parse(SECRET, &PasswordContext::new(&brand, "ada")).expect("strong");
-    assert_redacted(&password, SECRET);
-    assert_redacted(&CurrentPassword::parse(SECRET).expect("typed"), SECRET);
-    assert_redacted(&ForgeToken::parse(Some(SECRET)).expect("a token"), SECRET);
-    assert_redacted(
+    assert_marked_redacted(&password, SECRET);
+    assert_marked_redacted(&CurrentPassword::parse(SECRET).expect("typed"), SECRET);
+    assert_marked_redacted(&ForgeToken::parse(Some(SECRET)).expect("a token"), SECRET);
+    assert_marked_redacted(
         &Presented::try_from(MfaVerifyRequest {
             mfa_token: Some(SECRET.into()),
             code: Some(SECRET.into()),
@@ -129,7 +162,7 @@ fn the_values_read_from_a_request_never_print_their_secret() {
         .expect("complete"),
         SECRET,
     );
-    assert_redacted(
+    assert_marked_redacted(
         &Enrolment::try_from(MfaEnableRequest {
             password: Some(SECRET.into()),
             secret: Some(SECRET.into()),
@@ -138,7 +171,7 @@ fn the_values_read_from_a_request_never_print_their_secret() {
         .expect("complete"),
         SECRET,
     );
-    assert_redacted(
+    assert_marked_redacted(
         &Replacement::try_from(MfaReplaceRequest {
             password: Some(SECRET.into()),
             secret: Some(SECRET.into()),
@@ -148,8 +181,8 @@ fn the_values_read_from_a_request_never_print_their_secret() {
         .expect("complete"),
         SECRET,
     );
-    assert_redacted(&WebhookSecret::Present(Secret::new(SECRET)), SECRET);
-    assert_redacted(
+    assert_marked_redacted(&WebhookSecret::Present(Secret::new(SECRET)), SECRET);
+    assert_marked_redacted(
         &tickets::Presented {
             gitlab_token: Some(SECRET.into()),
             github_signature: None,
@@ -157,4 +190,67 @@ fn the_values_read_from_a_request_never_print_their_secret() {
         },
         SECRET,
     );
+
+    let pem =
+        format!("-----BEGIN OPENSSH PRIVATE KEY-----\n{SECRET}\n-----END OPENSSH PRIVATE KEY-----");
+    let ssh_key = NewSshKey::try_from(&SshKeyRequest {
+        name: Some("deploy".to_owned()),
+        private_key: Some(Secret::new(&pem)),
+        public_key: None,
+    })
+    .expect("ssh key");
+    assert_marked_redacted(&ssh_key, SECRET);
+
+    let git_token = NewGitToken::try_from(&GitTokenRequest {
+        name: Some("forge".to_owned()),
+        host: Some("git.example.org".to_owned()),
+        username: Some("oauth2".to_owned()),
+        token: Some(Secret::new(SECRET)),
+    })
+    .expect("git token");
+    assert_marked_redacted(&git_token, SECRET);
+
+    let checked_siem = SiemConfigRequest {
+        enabled: true,
+        protocol: Some("WEBHOOK".to_owned()),
+        endpoint: Some("https://siem.example.org/cef".to_owned()),
+        auth_header: Some(Secret::new(format!("Bearer {SECRET}"))),
+        min_severity: Some("HIGH".to_owned()),
+        tls_ca_pem: None,
+    }
+    .check(SiemProtocol::Webhook, now)
+    .expect("checked siem");
+    assert_marked_redacted(&checked_siem, SECRET);
+
+    let stored_siem = StoredConfig::next(None, &checked_siem, Some(format!("v2:{SECRET}")), now);
+    assert_marked_redacted(&stored_siem, SECRET);
+
+    let collector = Collector::of(&stored_siem, now)
+        .expect("valid collector")
+        .expect("active collector");
+    assert_marked_redacted(&collector, SECRET);
+
+    let connection = StoredConnection {
+        id: serde_json::from_str("\"00000000-0000-0000-0000-000000000000\"").expect("uuid"),
+        name: "corp".to_owned(),
+        kind: ForgeKind::Gitlab,
+        edition: ForgeEdition::GitlabSelfManaged,
+        base_url: "https://gitlab.example.org".to_owned(),
+        owner: None,
+        internal_network: false,
+        ca_pem: None,
+        sealed_token: format!("v2:{SECRET}"),
+        credential_kind: "personal_access".to_owned(),
+        scopes: Some("read_api".to_owned()),
+        can_write: Some(false),
+        token_expires_at: None,
+        forge_version: None,
+        probed_at: now,
+        created_at: now,
+        created_by: "ada".to_owned(),
+        updated_at: now,
+        updated_by: "ada".to_owned(),
+    };
+    assert_marked_redacted(&connection, SECRET);
+    assert_marked_redacted(&Secret::new(SECRET), SECRET);
 }

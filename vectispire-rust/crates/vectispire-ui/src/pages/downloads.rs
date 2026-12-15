@@ -11,7 +11,7 @@
 //! lead.
 
 use super::failure_text;
-use super::project_checklist::save_href;
+use super::project_checklist::{DownloadHref, save_href};
 use crate::api::{Api, Document};
 use crate::i18n::evidence::Words;
 use crate::i18n::{Lang, Text, fill};
@@ -71,7 +71,7 @@ impl Offer {
 pub enum Fetch {
     Idle,
     Preparing,
-    Ready { file: String, href: String },
+    Ready { file: String, href: DownloadHref },
     Failed(String),
 }
 

@@ -70,7 +70,7 @@ impl SecurityGrade {
 }
 
 /// Whether a repository's badge is published, and what to paste into a README — the screen's.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct BadgeState {
@@ -78,4 +78,14 @@ pub struct BadgeState {
     pub token: Option<String>,
     /// Absent while nothing is published.
     pub url: Option<String>,
+}
+
+impl std::fmt::Debug for BadgeState {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("BadgeState")
+            .field("published", &self.published)
+            .field("token", &self.token.as_ref().map(|_| "<redacted>"))
+            .field("url", &self.url.as_ref().map(|_| "<redacted>"))
+            .finish()
+    }
 }

@@ -58,5 +58,9 @@ words! {
             "Remplit le formulaire de triage ci-dessous avec le statut, la justification et l’énoncé suggérés ; rien n’est décidé avant son envoi.";
         /// `issues.ai_suggestion_prefix`
         SuggestionPrefix => "[AI suggestion]", "[Suggestion IA]";
+        /// Secondary filter facets: said with a retry when unread, never passed off as empty dropdowns.
+        ToolsLoadFailed => "The tools filter could not be loaded.", "Impossible de charger le filtre des outils.";
+        TargetsLoadFailed => "The targets filter could not be loaded.", "Impossible de charger le filtre des cibles.";
+        ScopesLoadFailed => "The projects filter could not be loaded.", "Impossible de charger le filtre des projets.";
     }
 }
