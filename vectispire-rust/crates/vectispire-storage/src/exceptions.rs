@@ -335,20 +335,26 @@ async fn review_once(
         } else {
             ""
         };
-        // Always bump revision even on pure confirmations so concurrent revocations/edits cannot be missed.
-        let updated = sqlx::query(&engine.sql(&format!(
-            "update t_issue set triage_status = ?, triage_expires_at = ?{request_clause}{rule_clause}, revision = revision + 1
-              where id = ? and revision = ?"
-        )))
-        .bind(to.wire_name())
-        .bind(expires_at.map(Instant::offset_date_time))
-        .bind(issue_id)
-        .bind(held.revision)
-        .execute(&mut *tx)
-        .await?
-        .rows_affected();
-        if updated != 1 {
-            return Err(Refusal::ChangedMeanwhile.into());
+        // `SELECT ... FOR UPDATE` above holds the exclusive row lock until commit, so a pure
+        // confirmation records the review event without bumping `t_issue.revision`.
+        if expiry != Change::Kept
+            || clears_request
+            || held.triage_status.as_deref() != Some(to.wire_name())
+        {
+            let updated = sqlx::query(&engine.sql(&format!(
+                "update t_issue set triage_status = ?, triage_expires_at = ?{request_clause}{rule_clause}, revision = revision + 1
+                  where id = ? and revision = ?"
+            )))
+            .bind(to.wire_name())
+            .bind(expires_at.map(Instant::offset_date_time))
+            .bind(issue_id)
+            .bind(held.revision)
+            .execute(&mut *tx)
+            .await?
+            .rows_affected();
+            if updated != 1 {
+                return Err(Refusal::ChangedMeanwhile.into());
+            }
         }
         // A row written before triage ever ran carries no status: `under_review` is what it behaves as.
         let from = held

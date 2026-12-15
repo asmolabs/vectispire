@@ -3670,7 +3670,7 @@ async fn concurrent_gate_stores_settle_with_one_active_and_distinct_versions() {
 }
 
 #[tokio::test]
-async fn exceptions_review_confirmation_bumps_revision() {
+async fn exceptions_review_confirmation_preserves_revision_under_lock() {
     use vectispire_domain::exceptions::{Review, ReviewDecision};
     use vectispire_storage::exceptions;
 
@@ -3731,5 +3731,12 @@ async fn exceptions_review_confirmation_bumps_revision() {
     )
     .await
     .expect("rev after");
-    assert_eq!(rev_after, rev_before + 1);
+    assert_eq!(rev_after, rev_before);
+    let events: i64 = fixtures::scalar(
+        &db,
+        &format!("select count(*) from t_issue_triage_event where issue_id = {issue_id} and origin = 'review'"),
+    )
+    .await
+    .expect("events");
+    assert_eq!(events, 1);
 }
