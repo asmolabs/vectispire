@@ -893,11 +893,26 @@ async fn the_maintenance_the_binary_starts_expires_lapsed_decisions() {
     app.state.clock.advance(Duration::days(1));
 
     let jobs = vectispire_server::maintenance::spawn(&app.state);
+    // The expiry commits the status, then writes the audit entry: wait for both, or the entry is read in between
+    // (seen once on PostgreSQL 17, the status changed and the trail still empty).
+    let audited = || async {
+        fixtures::texts(
+            &app.db,
+            "select concat(coalesce(user_id, '-'), ' | ', resource_id, ' | ', description) from t_audit_log
+              where operation_type = 'ISSUE_TRIAGE_EXPIRED'",
+        )
+        .await
+        .expect("audit")
+    };
     let mut expired = false;
+    let mut lapses = Vec::new();
     for _ in 0..100 {
         if app.status_of(lapsing).await.0 == "under_review" {
             expired = true;
-            break;
+            lapses = audited().await;
+            if !lapses.is_empty() {
+                break;
+            }
         }
         tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     }
@@ -909,13 +924,6 @@ async fn the_maintenance_the_binary_starts_expires_lapsed_decisions() {
         "the started tasks never returned the decision under review"
     );
     // And said so in the audit trail, by nobody: the lapse is the calendar's, not a person's decision.
-    let lapses = fixtures::texts(
-        &app.db,
-        "select concat(coalesce(user_id, '-'), ' | ', resource_id, ' | ', description) from t_audit_log
-          where operation_type = 'ISSUE_TRIAGE_EXPIRED'",
-    )
-    .await
-    .expect("audit");
     assert_eq!(lapses.len(), 1, "{lapses:?}");
     assert!(
         lapses[0].ends_with(&format!("issues {lapsing}")),
