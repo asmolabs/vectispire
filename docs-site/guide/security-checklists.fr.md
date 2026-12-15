@@ -11,6 +11,8 @@ Ouvrez-la depuis **Solutions et projets** : chaque projet que vous voyez en enti
 [0032](https://github.com/asmolabs/vectispire/blob/main/docs/architecture/fr/decisions/0032-security-checklists.md)
 consigne pourquoi elle fonctionne ainsi.
 
+![La checklist de sécurité d'un projet : métadonnées du brouillon, export du classeur non signé, état de soumission et contrôles ligne par ligne.](../assets/screens/fr/project-checklist.png)
+
 !!! info "Le projet entier, ou rien"
     Une checklist parle pour chaque dépôt de son projet. Elle est montrée à un compte dont la
     visibilité est totale, à un compte à qui le projet est accordé comme tel, et à un compte qui voit

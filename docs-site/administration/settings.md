@@ -10,6 +10,8 @@ screen from becoming a museum of options that do nothing.
 Only what is needed to reach this screen at all is an environment variable. See
 [Configuration](../reference/configuration.md).
 
+![Settings: grouped runtime catalogue covering access rules, triage, enrichment, retention, notifications, licenses, tracker and model review.](../assets/screens/en/settings.png)
+
 ## Who may change what
 
 A CISO writes most of this page, but **not where a credential is sent**. The tracker token and

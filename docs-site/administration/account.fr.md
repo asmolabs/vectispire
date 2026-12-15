@@ -8,6 +8,8 @@ C'est distinct du MFA qu'impose votre fournisseur d'identité. Si vous vous conn
 [authentification unique](sso.fr.md), le second facteur est l'affaire du realm et ne se configure
 pas ici ; le facteur de cette page protège les comptes qui entrent par mot de passe.
 
+![Mon compte : identité, rôle, enrôlement et remplacement du second facteur TOTP.](../assets/screens/fr/account.png)
+
 ## L'enrôlement se fait en deux temps, et c'est ce qui le rend sûr
 
 Le serveur propose un secret, et **rien n'est activé tant qu'un premier code n'a pas été vérifié**.
@@ -199,6 +201,8 @@ après un changement ou une réinitialisation du mot de passe jusqu'au terme de 
 reste tenue à ses propres cinq échecs.
 
 ## Vos sessions
+
+![Mes sessions : sessions actives avec date d'ouverture, dernière activité, expiration, adresse client et révocation.](../assets/screens/fr/sessions.png)
 
 **Compte → Mes sessions** liste les endroits où votre compte est connecté en ce moment (ASVS V7.5.2) :
 quand chaque session a commencé et a servi pour la dernière fois, quand elle prend fin au plus tard,

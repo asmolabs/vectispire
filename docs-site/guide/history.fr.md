@@ -14,6 +14,8 @@ Par dépôt, chaque scan, avec :
 
 ![L'historique d'un dépôt : chaque scan avec ses issues, ses nouvelles et ses résolues, et les décisions de triage sur chaque issue.](../assets/screens/fr/history.png)
 
+![L'historique de triage sur l'ensemble du parc : journal chronologique des décisions sur chaque dépôt et image visible.](../assets/screens/fr/triage-history.png)
+
 ## Les réouvertures
 
 Quand une analyse (ou un import) retrouve une issue résolue, l'issue est rouverte, et

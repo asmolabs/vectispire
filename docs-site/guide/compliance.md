@@ -27,6 +27,10 @@ one. Treat the export as evidence for the technical controls, filed alongside ev
 | **Cyber Resilience Act (EU CRA)** | Product security obligations |
 | **SOC 2** | Trust services criteria — a SOC 2 report is an auditor's; Vectispire supplies evidence for it |
 
+![Regulatory compliance and security posture: framework scores, MTTR, overdue findings, gate compliance rate and exports.](../assets/screens/en/compliance.png)
+
+![OWASP Top 10:2021 coverage matrix: category posture, weekly heatmap and repository AI review report.](../assets/screens/en/owasp-coverage.png)
+
 ![Compliance progress: a nineteen-point fall attributed to a wider estate rather than to a regression, and a series marked not comparable.](../assets/screens/en/compliance-progress.png)
 
 Each control is scored by its category — vulnerabilities, supply chain (the share of targets with

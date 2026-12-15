@@ -52,6 +52,8 @@ constat non plus.
 
 ## Lire un scan
 
+![La liste des scans : exécutions terminées, échouées et en attente par cible avec dates, branches et nombre d'issues.](../assets/screens/fr/scans.png)
+
 Le détail d'un scan montre ce qui a été trouvé et, plus utile, ce qui a **changé** : les issues
 nouvelles, les issues désormais résolues. Sur un dépôt analysé chaque nuit, le total courant
 bouge à peine, et le delta est toute la nouvelle.
@@ -64,9 +66,11 @@ fichier sur quinze lignes fait une issue et quinze occurrences, et un scan qui a
 56 occurrences* au-dessus d'une liste de 56 lignes n'a rien perdu ni rien dupliqué. L'historique et
 les dernières analyses de la vue d'ensemble montrent le nombre d'issues.
 
-![Un scan : sept issues et, en dessous, dix occurrences ; ce qu'il a examiné ; un plugin produit, un non applicable.](../assets/screens/fr/scan-detail.png)
+![Un scan : compteurs de synthèse, types examinés, état des plugins (un produit, un non applicable) et occurrences.](../assets/screens/fr/scan-detail.png)
 
-![Les occurrences de ce scan : le même jeton sur deux lignes et la même règle sur trois, une ligne chacune.](../assets/screens/fr/scan-detail-occurrences.png)
+![Détail d'un scan en thème sombre.](../assets/screens/fr/scan-detail-dark.png)
+
+![Les occurrences de ce scan : une ligne par emplacement signalé par chaque analyseur.](../assets/screens/fr/scan-detail-occurrences.png)
 
 **Comment le scan a été fait.** Une carte **Provenance** liste, pour chaque scanner qui a tourné —
 Syft, Grype, Gitleaks, Semgrep, Checkov — l'image lancée et l'empreinte résolue par le moteur
@@ -98,6 +102,8 @@ rapport), **non applicable** (gris — aucun de ses langages n'est dans l'arbre 
 **absent — échec** (rouge, avec la raison). Seul le dernier est le problème de quelqu'un.
 
 ## Un scan qui n'a pas pu s'exécuter
+
+![La file des scans : tâches en attente, en cours et en réessai avec affectation d'exécuteur et état du backlog.](../assets/screens/fr/scan-queue.png)
 
 Un scan qui s'arrête avant qu'un résultat existe — le clonage refusé, l'identifiant de la tâche
 inutilisable, le réseau coupé — n'est pas retenté à l'aveugle. **Un échec qu'une autre tentative

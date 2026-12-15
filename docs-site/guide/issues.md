@@ -2,7 +2,9 @@
 
 An issue is one problem, tracked across scans. It is where the work actually happens.
 
-![The findings list: three vulnerabilities with their severity, package and target, above a backlog of four hundred.](../assets/screens/en/issues.png)
+![The findings list: open vulnerabilities and exposed secrets with severity, KEV badge, component, remediation deadline and triage state.](../assets/screens/en/issues.png)
+
+![The findings list in dark mode.](../assets/screens/en/issues-dark.png)
 
 ## What identifies an issue
 
@@ -40,6 +42,12 @@ who asked and, once approved, who approved, and the request is approved from the
 **Findings → Pending approvals** ([Accepted risks: always four eyes](../administration/four-eyes.md#accepted-risks-always-four-eyes)).
 The row says what was asked for, and an approver opening it finds that status and the proposed review
 date already chosen: the request is granted as asked or turned down, never granted as something else.
+
+![Issue detail: CVE description, CVSS and EPSS scores, CISA KEV status, linked ticket, occurrences across scans and decision history.](../assets/screens/en/issue-detail.png)
+
+![Issue detail in dark mode.](../assets/screens/en/issue-detail-dark.png)
+
+![Pending approvals: issue exceptions and standing triage rules awaiting a second person to approve or turn down.](../assets/screens/en/approvals.png)
 
 A decision is never written over what changed since you opened the issue. If a scan folded the issue, or
 somebody else decided, between your reading and your saving, the decision is refused with *the issue
@@ -109,6 +117,8 @@ sees the value — so it states where the team decided secrets are not real, and
 raised for every one.
 
 **Its life.** *Standing triage rules*, under **Issues**, lists them by state:
+
+![Standing triage rules: active, awaiting approval, lapsed and retired rules with scope, pattern and decision.](../assets/screens/en/triage-rules.png)
 
 | State | Meaning |
 |---|---|

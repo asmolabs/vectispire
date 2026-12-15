@@ -8,6 +8,8 @@ components you run, in which versions, in how many places.
 It answers the question that arrives on the morning a new CVE is published — *do we use
 this, and where?* — without re-scanning anything, because the SBOMs are already stored.
 
+![The inventory search: matching components by name or package URL across repositories and container images.](../assets/screens/en/inventory.png)
+
 ### What the scanner cannot see, and the build can
 
 The scanner reads the source tree. For Maven it reads the poms, so a version a parent or a BOM
@@ -24,6 +26,8 @@ the library. The project's consolidated inventory and its exports say the same p
 completed rows.
 
 ## Licenses
+
+![License compliance: summary by risk category, policy allow/block lists, copyleft conflicts and compatibility matrix.](../assets/screens/en/licenses.png)
 
 License compliance is evaluated against a **configurable blocklist**, using data already
 present in the SBOM. No separate scan, no separate tool.

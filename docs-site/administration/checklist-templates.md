@@ -9,6 +9,8 @@ Open it from **Administration → Checklist templates**. Decision
 [0032](https://github.com/asmolabs/vectispire/blob/main/docs/architecture/en/decisions/0032-security-checklists.md)
 records why it works the way it does.
 
+![Checklist templates: imported versions with layout, publication status, line count and workbook upload form.](../assets/screens/en/checklist-templates.png)
+
 !!! info "Never published in one step"
     A workbook becomes a **draft**. Somebody confirms where the checklist is in it and what its
     answer words mean, its lines are paired with the previous version, and only then is it

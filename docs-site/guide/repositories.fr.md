@@ -242,6 +242,10 @@ ou la révoquer revient à qui trie ; quiconque voit le dépôt lit son état.
   chaque refus avec sa raison (analyse déjà en file, aucun agent pour son niveau…), au lieu de s'arrêter
   au premier refus.
 
+![API d'un dépôt : points d'accès extraits du code avec filtres d'authentification et de visibilité.](../assets/screens/fr/repository-apis.png)
+
+![Rapport OWASP Top 10:2021 d'un dépôt : constats prioritaires et synthèse de remédiation générés pour le dépôt.](../assets/screens/fr/repository-owasp.png)
+
 ## Comment la note du scorecard est calculée
 
 La note de la **fiche scorecard** d'un dépôt et celle de sa pastille sont le même nombre. Elle

@@ -3,7 +3,9 @@
 Une issue est un problème, suivi d'un scan à l'autre. C'est là que le travail se fait
 réellement.
 
-![La liste des constats : trois vulnérabilités avec leur gravité, leur paquet et leur cible, au-dessus d'un retard de quatre cents.](../assets/screens/fr/issues.png)
+![La liste des constats : vulnérabilités ouvertes et secrets exposés avec gravité, badge KEV, composant, échéance de remédiation et état de triage.](../assets/screens/fr/issues.png)
+
+![La liste des constats en thème sombre.](../assets/screens/fr/issues-dark.png)
 
 ## Ce qui identifie une issue
 
@@ -42,6 +44,12 @@ et, une fois approuvée, qui a approuvé, et la demande s'approuve depuis l'issu
 **Constats → Approbations en attente** ([Risques acceptés : toujours quatre yeux](../administration/four-eyes.fr.md#accepted-risks-always-four-eyes)). La ligne dit ce qui a été demandé, et un
 approbateur qui l'ouvre trouve ce statut et la date de réexamen proposée déjà choisis : la demande est
 accordée telle quelle ou refusée, jamais accordée comme autre chose.
+
+![Détail d'une issue : description CVE, scores CVSS et EPSS, statut CISA KEV, ticket lié, occurrences par scan et historique des décisions.](../assets/screens/fr/issue-detail.png)
+
+![Détail d'une issue en thème sombre.](../assets/screens/fr/issue-detail-dark.png)
+
+![Approbations en attente : exceptions sur issues et règles de triage permanentes en attente d'une seconde personne.](../assets/screens/fr/approvals.png)
 
 Une décision n'est jamais écrite par-dessus ce qui a changé depuis que vous avez ouvert l'issue. Si un
 scan l'a reprise, ou si quelqu'un d'autre a décidé, entre votre lecture et votre enregistrement, la
@@ -120,6 +128,8 @@ valeur fictive d'une vraie clé — seul l'agent voit la valeur — : elle dit o
 secrets ne sont pas réels, et l'événement de fuite est toujours émis pour chacun.
 
 **Sa vie.** *Règles de triage permanentes*, sous **Issues**, les liste par état :
+
+![Règles de triage permanentes : règles actives, en attente d'approbation, expirées et retirées avec portée, motif et décision.](../assets/screens/fr/triage-rules.png)
 
 | État | Sens |
 |---|---|

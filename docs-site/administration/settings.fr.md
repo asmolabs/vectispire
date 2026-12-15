@@ -10,6 +10,8 @@ Cette règle empêche l'écran de devenir un musée d'options qui ne font rien.
 Seul ce qui est nécessaire pour atteindre cet écran est une variable d'environnement. Voir
 [Configuration](../reference/configuration.md).
 
+![Réglages : catalogue d'exécution par section couvrant accès, triage, enrichissement, rétention, notifications, licences, tracker et revue par modèle.](../assets/screens/fr/settings.png)
+
 ## Qui peut changer quoi
 
 Un CISO écrit l'essentiel de cette page, mais **pas la destination d'un identifiant**. Le jeton du

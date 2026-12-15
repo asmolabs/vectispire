@@ -10,6 +10,8 @@ Ouvrez-la depuis **Administration → Modèles de checklists**. La décision
 [0032](https://github.com/asmolabs/vectispire/blob/main/docs/architecture/fr/decisions/0032-security-checklists.md)
 consigne pourquoi il fonctionne ainsi.
 
+![Modèles de checklists : versions importées avec disposition, état de publication, nombre de lignes et formulaire d'import de classeur.](../assets/screens/fr/checklist-templates.png)
+
 !!! info "Jamais publié en une étape"
     Un classeur devient un **brouillon**. Quelqu'un confirme où se trouve la checklist dans le
     classeur et ce que veulent dire ses mots de réponse, ses lignes sont appariées avec la version

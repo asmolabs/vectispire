@@ -63,6 +63,8 @@ classification, whether it is directly exploitable and the technical metadata th
 
 ## Blast radius
 
+![Blast radius: CVE and package dependency impact ranking across the estate.](../assets/screens/en/blast-radius.png)
+
 Blast radius works from a component outwards: if this package is compromised, what does it
 reach? Multi-tier dependency graphs are mapped across every registered repository and
 image, so the answer covers the estate rather than one project.
@@ -72,6 +74,8 @@ A wide blast radius that touches only Tier 3 internal tools is a different Monda
 that touches a Tier 1 payment path.
 
 ## Attack surface and OWASP
+
+![Attack surface: exposed endpoints, HTTP methods and unauthenticated routes ranked by severity.](../assets/screens/en/attack-surface.png)
 
 **Attack surface** collects what is reachable from outside — the entry points a finding has
 to traverse to matter. Under the high-risk routes, **Every route** lists them all, narrowed by a word of

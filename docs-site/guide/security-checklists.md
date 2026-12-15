@@ -11,6 +11,8 @@ link. Decision
 [0032](https://github.com/asmolabs/vectispire/blob/main/docs/architecture/en/decisions/0032-security-checklists.md)
 records why it works the way it does.
 
+![A project's security checklist: draft revision metadata, unsigned workbook export, readiness summary and line-by-line controls.](../assets/screens/en/project-checklist.png)
+
 !!! info "The whole project, or nothing"
     A checklist speaks for every repository of its project. It is shown to an account whose
     visibility is everything, to one granted the project as such, and to one that sees every one of

@@ -29,6 +29,10 @@ de tout le reste.
 | **Cyber Resilience Act (EU CRA)** | Obligations de sécurité des produits |
 | **SOC 2** | Trust services criteria — un rapport SOC 2 est celui d'un auditeur ; Vectispire lui fournit des preuves |
 
+![Conformité réglementaire et posture de sécurité : scores par référentiel, MTTR, constats en retard, taux de barrière et exports.](../assets/screens/fr/compliance.png)
+
+![Couverture OWASP Top 10:2021 : grille par catégorie, carte hebdomadaire et rapport d'analyse IA par dépôt.](../assets/screens/fr/owasp-coverage.png)
+
 ![La progression de la conformité : une chute de dix-neuf points attribuée à un parc plus large plutôt qu'à une régression, et une série annoncée non comparable.](../assets/screens/fr/compliance-progress.png)
 
 Chaque contrôle est noté par sa catégorie — vulnérabilités, chaîne d'approvisionnement (la part des

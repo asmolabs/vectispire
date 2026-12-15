@@ -7,6 +7,8 @@ This is distinct from the MFA your identity provider enforces. If you sign in th
 [single sign-on](sso.md), the second factor is the realm's business and this page is not where it
 is configured; the factor here protects accounts that sign in with a password.
 
+![My account: identity, role, TOTP second-factor enrolment and factor replacement.](../assets/screens/en/account.png)
+
 ## Enrolment happens in two steps, because that is what makes it safe
 
 The server offers a secret, and **nothing is switched on until a first code has been verified**.
@@ -180,6 +182,8 @@ known address stays known after a password change or reset until its thirty days
 held to its own five.
 
 ## Your sessions
+
+![My sessions: active sessions with start time, last activity, expiry, client address and revocation controls.](../assets/screens/en/sessions.png)
 
 **Account → My sessions** lists where your account is signed in now (ASVS V7.5.2): when each session
 began and was last used, when it ends at the latest, the address and the browser it was opened from, and
