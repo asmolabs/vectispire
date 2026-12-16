@@ -410,7 +410,8 @@ fn the_register_names_the_rule_where_it_would_name_a_person() {
         "Standing triage rules",
         "href=\"/triage-rules/42\"",
         "secret · generic-api-key · src/test/**",
-        "not_affected (component_not_present)",
+        "Not affected",
+        "Component not present",
         "dev · champion",
     ] {
         assert!(en.contains(expected), "{expected} missing from {en}");

@@ -3605,6 +3605,39 @@ svg.history-line[class] polyline {
   font-size: var(--text-sm);
 }
 
+/* The exceptions register: its figures, the exceptions in a card — the issue with its target under it, the
+   decision as a tag, a lapsed one marked — and the standing rules in their own. */
+table.exceptions td {
+  vertical-align: top;
+}
+
+table.exceptions td.what > a,
+table.exceptions td.what > small {
+  display: block;
+}
+
+table.exceptions td.when {
+  white-space: nowrap;
+}
+
+table.exceptions tr.lapsed {
+  background: var(--danger-soft);
+}
+
+table.exceptions td.actions,
+table.exceptions th.actions {
+  white-space: nowrap;
+  text-align: right;
+}
+
+table.exceptions td.actions button {
+  margin: 0 0 0 var(--space-1);
+}
+
+.exceptions-rules h2 {
+  margin-top: 0;
+}
+
 /* A header that sorts its column: the whole label is the button, the mark says the order — a faint double arrow
    until it is the one sorted. */
 th > button.sort {

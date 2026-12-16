@@ -166,6 +166,11 @@ words! {
 
         ExceptionsTitle => "Exceptions register", "Registre des exceptions";
         ExceptionsSubtitle => "What somebody decided not to fix, and under what terms. Not the fixes.", "Ce que quelqu'un a décidé de ne pas corriger, et à quelles conditions. Pas les corrections.";
+        ExceptionsGranted => "Granted", "Accordées";
+        ExceptionsAwaiting => "Awaiting approval", "En attente d'approbation";
+        ExceptionsLapsed => "Lapsed", "Échues";
+        ExceptionsNever => "Never reviewed", "Jamais revues";
+        ReviewTitle => "Review", "Revue";
         ExceptionsFigures => "{{granted}} granted, {{awaiting}} awaiting approval, {{lapsed}} lapsed, {{never}} never reviewed.", "{{granted}} accordée(s), {{awaiting}} en attente d'approbation, {{lapsed}} échue(s), {{never}} jamais revue(s).";
         ColDecision => "Decision", "Décision";
         ColJustification => "Justification", "Justification";
