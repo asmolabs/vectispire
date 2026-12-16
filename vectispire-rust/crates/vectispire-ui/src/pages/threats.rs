@@ -502,41 +502,67 @@ pub fn ExceptionTable(
         "expires" => SortKey::instant(Some(rule.expires_at)),
         _ => SortKey::number(Some(rule.rule_id)),
     });
-    let row_class = |entry: &ExceptionEntry| if entry.lapsed { "danger" } else { "" };
+    let row_class = |entry: &ExceptionEntry| if entry.lapsed { "lapsed" } else { "" };
+    let decision_tag = |value: &str| {
+        rsx! { span { class: "tag triage-{value}", {super::words::triage_status(l, value)} } }
+    };
+    let why = |value: &str| {
+        vectispire_contracts::exports::disposition::VexJustification::from_wire(value).map_or_else(
+            || value.to_owned(),
+            |j| super::words::justification(l, j).to_owned(),
+        )
+    };
     rsx! {
-        p { {fill(Words::ExceptionsFigures.get(l), &[
+        p { class: "visually-hidden", {fill(Words::ExceptionsFigures.get(l), &[
             ("granted", &c.granted.to_string()), ("awaiting", &c.awaiting_approval.to_string()),
             ("lapsed", &c.lapsed.to_string()), ("never", &c.never_reviewed.to_string()),
         ])} }
-        if register.entries.is_empty() { p { {Words::Nothing.get(l)} } } else {
-            table {
+        div { class: "kpis", "aria-hidden": "true",
+            div { class: "card kpi", p { class: "kpi-label", {Words::ExceptionsGranted.get(l)} } p { class: "kpi-value", "{c.granted}" } }
+            div { class: "card kpi", p { class: "kpi-label", {Words::ExceptionsAwaiting.get(l)} }
+                p { class: if c.awaiting_approval > 0 { "kpi-value warning-ink" } else { "kpi-value" }, "{c.awaiting_approval}" } }
+            div { class: "card kpi", p { class: "kpi-label", {Words::ExceptionsLapsed.get(l)} }
+                p { class: if c.lapsed > 0 { "kpi-value danger-ink" } else { "kpi-value" }, "{c.lapsed}" } }
+            div { class: "card kpi", p { class: "kpi-label", {Words::ExceptionsNever.get(l)} }
+                p { class: if c.never_reviewed > 0 { "kpi-value warning-ink" } else { "kpi-value" }, "{c.never_reviewed}" } }
+        }
+        section { class: "card exceptions",
+        if register.entries.is_empty() { p { class: "empty", {Words::Nothing.get(l)} } } else {
+            div { class: "table-scroll", tabindex: "0", role: "region", aria_label: Words::ExceptionsTitle.get(l),
+            table { class: "exceptions",
                 thead { tr {
                     SortHeader { table, column: "identifier", label: Words::ColIdentifier.get(l) }
-                    SortHeader { table, column: "target", label: Words::ColTarget.get(l) }
                     SortHeader { table, column: "decision", label: Words::ColDecision.get(l) }
                     th { {Words::ColJustification.get(l)} }
                     th { {Words::ColDecidedBy.get(l)} }
                     SortHeader { table, column: "expires", label: Words::ColExpires.get(l) }
                     SortHeader { table, column: "reviewed", label: Words::ColReviewed.get(l) }
-                    if reviews { th {} }
+                    if reviews { th { class: "actions", span { class: "visually-hidden", {Words::ReviewTitle.get(l)} } } }
                 } }
                 tbody {
                     for entry in entries.iter() {
                         tr { key: "{entry.issue_id}", class: row_class(entry),
-                            td { {entry.identifier.clone().unwrap_or_else(|| format!("#{}", entry.issue_id))} }
-                            td { {entry.target_name.clone().unwrap_or_else(|| "—".to_owned())} }
-                            td { "{entry.decision}" if let Some(asked) = &entry.requested_status { " → {asked}" } }
-                            td { {entry.justification.clone().unwrap_or_default()} }
+                            td { class: "what",
+                                super::RouteLink { to: Route::IssueDetail { id: entry.issue_id },
+                                    {entry.identifier.clone().unwrap_or_else(|| format!("#{}", entry.issue_id))} }
+                                small { class: "muted", {entry.target_name.clone().unwrap_or_else(|| "—".to_owned())} }
+                            }
+                            td { {decision_tag(&entry.decision)}
+                                if let Some(asked) = &entry.requested_status { " \u{2192} " {decision_tag(asked)} } }
+                            td { {entry.justification.as_deref().map(why).unwrap_or_default()} }
                             // A rule's issue names the rule where a person's names who asked and who approved (decision
                             // 0050 §4, lot I §4) — or that it was granted before 2.1 recorded a second person.
-                            td { {entry.rule_id.map_or_else(|| super::acceptance_line(l, entry).unwrap_or_default(),
-                                |rule| fill(RuleWords::ByRule.get(l), &[("id", &rule.to_string())]))} }
-                            td { {when(entry.expires_at)} if entry.lapsed { " (" {Words::Lapsed.get(l)} ")" } }
-                            td { {entry.last_reviewed_at.map_or_else(|| Words::NeverReviewed.get(l).to_owned(), Instant::display_seconds)} }
+                            td { {entry.rule_id.map_or_else(|| rsx! { {super::acceptance_line(l, entry).unwrap_or_default()} },
+                                |rule| rsx! { super::RouteLink { to: Route::TriageRuleDetail { id: rule },
+                                    {fill(RuleWords::ByRule.get(l), &[("id", &rule.to_string())])} } })} }
+                            td { class: "when", {when(entry.expires_at)} if entry.lapsed { " " span { class: "tag severity-critical", {Words::Lapsed.get(l)} } } }
+                            td { class: if entry.last_reviewed_at.is_none() { "when muted" } else { "when" },
+                                {entry.last_reviewed_at.map_or_else(|| Words::NeverReviewed.get(l).to_owned(), Instant::display_seconds)} }
                             if reviews {
-                                td {
+                                td { class: "actions",
                                     for (outcome, word) in [("CONFIRMED", Words::ReviewConfirm), ("EXTENDED", Words::ReviewExtend), ("REVOKED", Words::ReviewRevoke)] {
                                         button { key: "{outcome}", r#type: "button",
+                                            class: if outcome == "REVOKED" { "small danger" } else { "small secondary" },
                                             onclick: { let id = entry.issue_id; move |_| on_review.call((id, outcome.to_owned())) },
                                             {word.get(l)} }
                                     }
@@ -546,18 +572,22 @@ pub fn ExceptionTable(
                     }
                 }
             }
+            }
             TablePager { lang: l, table, total }
         }
+        }
         if !register.rules.is_empty() {
+            section { class: "card exceptions-rules",
             h2 { {RuleWords::RegisterRulesTitle.get(l)} }
             p { class: "hint", {RuleWords::RegisterRulesSubtitle.get(l)} }
+            div { class: "table-scroll",
             table {
                 thead { tr {
                     SortHeader { table: rule_table, column: "rule", label: RuleWords::ColRule.get(l) }
                     SortHeader { table: rule_table, column: "state", label: RuleWords::ColState.get(l) }
                     th { {RuleWords::ColMatch.get(l)} }
                     SortHeader { table: rule_table, column: "decision", label: RuleWords::ColDecision.get(l) }
-                    SortHeader { table: rule_table, column: "issues", label: RuleWords::RegisterRulesIssues.get(l) }
+                    SortHeader { table: rule_table, column: "issues", label: RuleWords::RegisterRulesIssues.get(l), class: "num" }
                     th { {RuleWords::RegisterRulesApproved.get(l)} }
                     SortHeader { table: rule_table, column: "expires", label: Words::ColExpires.get(l) }
                 } }
@@ -566,10 +596,10 @@ pub fn ExceptionTable(
                         tr { key: "rule-{rule.rule_id}",
                             td { super::RouteLink { to: Route::TriageRuleDetail { id: rule.rule_id },
                                 {fill(RuleWords::RuleNumber.get(l), &[("id", &rule.rule_id.to_string())])} } }
-                            td { {super::rule_state(l, &rule.state)} }
-                            td { "{rule.finding_type} · {rule.identifier.clone().unwrap_or_else(|| RuleWords::AnyIdentifier.get(l).to_owned())} · {rule.path_glob}" }
-                            td { "{rule.decision}" if let Some(why) = &rule.justification { " ({why})" } }
-                            td { "{rule.issues}" }
+                            td { span { class: "tag rule-{rule.state}", {super::rule_state(l, &rule.state)} } }
+                            td { code { "{rule.finding_type} · {rule.identifier.clone().unwrap_or_else(|| RuleWords::AnyIdentifier.get(l).to_owned())} · {rule.path_glob}" } }
+                            td { {decision_tag(&rule.decision)} if let Some(reason) = &rule.justification { " " small { class: "muted", {why(reason)} } } }
+                            td { class: "num", "{rule.issues}" }
                             td { "{rule.proposed_by} · {rule.approved_by.clone().unwrap_or_else(|| RuleWords::NotApproved.get(l).to_owned())}"
                                 if rule.approval.as_deref() == Some("legacy") { " (" {crate::i18n::approvals::Words::LegacyShort.get(l)} ")" } }
                             td { {when(Some(rule.expires_at))} }
@@ -577,7 +607,9 @@ pub fn ExceptionTable(
                     }
                 }
             }
+            }
             TablePager { lang: l, table: rule_table, total: rule_total }
+            }
         }
     }
 }
@@ -613,9 +645,14 @@ pub fn Exceptions() -> Element {
     let mut notice = use_signal(|| None::<String>);
     let mut register =
         use_api(move |api, token| async move { api.exceptions(&token, 200, 0).await });
+    // The review the reader clicked, asked in a dialog: its comment, and the new expiry where it extends.
+    let mut asking = use_signal(|| None::<(i64, String)>);
     let review = {
         let api = api.clone();
-        move |(issue, outcome): (i64, String)| {
+        move |()| {
+            let Some((issue, outcome)) = asking() else {
+                return;
+            };
             let api = api.clone();
             let new_expiry = if outcome == "EXTENDED" {
                 match date(&extend_to()) {
@@ -637,6 +674,9 @@ pub fn Exceptions() -> Element {
                 match api.review_exception(&token(), issue, &request).await {
                     Ok(_) => {
                         notice.set(Some(Words::ReviewDone.get(l).to_owned()));
+                        asking.set(None);
+                        comment.set(String::new());
+                        extend_to.set(String::new());
                         register.restart();
                     }
                     Err(failure) => notice.set(Some(failure_text(l, &failure))),
@@ -644,18 +684,49 @@ pub fn Exceptions() -> Element {
             });
         }
     };
+    let close = move |()| {
+        asking.set(None);
+        notice.set(None);
+    };
     rsx! {
-        section {
-            h1 { {Words::ExceptionsTitle.get(l)} }
-            p { class: "subtitle", {Words::ExceptionsSubtitle.get(l)} }
-            if let Some(message) = notice() { p { role: "status", "{message}" } }
-            if reviews {
-                div { class: "row",
-                    label { {Words::ReviewComment.get(l)} input { value: "{comment}", maxlength: 16000, oninput: move |e| comment.set(e.value()) } }
-                    label { {Words::ReviewDate.get(l)} input { value: "{extend_to}", oninput: move |e| extend_to.set(e.value()) } }
+        section { class: "exceptions-page",
+            div { class: "page-head",
+                div {
+                    h1 { {Words::ExceptionsTitle.get(l)} }
+                    p { class: "subtitle", {Words::ExceptionsSubtitle.get(l)} }
                 }
             }
-            {Loaded::of(l, register).show(|found| rsx! { ExceptionTable { lang: l, register: found.clone(), reviews, on_review: review } })}
+            if asking().is_none() { if let Some(message) = notice() { p { role: "status", "{message}" } } }
+            if let Some((_, outcome)) = asking() {
+                super::Dialog { label: Words::ReviewTitle.get(l).to_owned(), class: "form-dialog", on_cancel: close,
+                    form { class: "stacked",
+                        onsubmit: { let mut review = review.clone(); move |e: FormEvent| { e.prevent_default(); review(()); } },
+                        h2 { {match outcome.as_str() {
+                            "EXTENDED" => Words::ReviewExtend,
+                            "REVOKED" => Words::ReviewRevoke,
+                            _ => Words::ReviewConfirm,
+                        }.get(l)} }
+                        label { {Words::ReviewComment.get(l)}
+                            textarea { rows: 3, value: "{comment}", maxlength: 16000, oninput: move |e| comment.set(e.value()) } }
+                        if outcome == "EXTENDED" {
+                            label { {Words::ReviewDate.get(l)}
+                                input { value: "{extend_to}", placeholder: "2027-03-01", required: true, oninput: move |e| extend_to.set(e.value()) } }
+                        }
+                        if let Some(message) = notice() { p { class: "error", role: "alert", "{message}" } }
+                        div { class: "actions",
+                            button { r#type: "button", class: "secondary", onclick: move |_| { asking.set(None); notice.set(None); }, {crate::i18n::Text::CommonCancel.get(l)} }
+                            button { r#type: "submit", class: if outcome == "REVOKED" { "danger" } else { "" },
+                                {match outcome.as_str() {
+                                    "EXTENDED" => Words::ReviewExtend,
+                                    "REVOKED" => Words::ReviewRevoke,
+                                    _ => Words::ReviewConfirm,
+                                }.get(l)} }
+                        }
+                    }
+                }
+            }
+            {Loaded::of(l, register).show(|found| rsx! { ExceptionTable { lang: l, register: found.clone(), reviews,
+                on_review: move |pending: (i64, String)| { notice.set(None); asking.set(Some(pending)); } } })}
         }
     }
 }
