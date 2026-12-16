@@ -802,7 +802,11 @@ pub fn HistoryTable(
                                 small { class: "muted", title: "{row.url}",
                                     {short_path(&row.url)}
                                     if let Some(branch) = &row.branch { " \u{b7} {branch}" } } }
-                            td { class: "version", code { {optional(row.version.as_ref())} } }
+                            td { class: "version",
+                                match &row.version {
+                                    Some(version) => rsx! { code { "{version}" } },
+                                    None => rsx! { span { class: "muted", "—" } },
+                                } }
                             td { class: "num", "{row.scan_count}" }
                             td { class: "last",
                                 {super::approvals::ago(l, row.last_scan_at, now)}
