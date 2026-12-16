@@ -1,115 +1,128 @@
 # 03 — Sécurité
 
-> L'analyse formelle est séparée et plus longue : le
+> Les analyses formelles vivent à côté de ce chapitre : le
 > **[modèle de menaces STRIDE](../security/fr/STRIDE_THREAT_MODEL.fr.md)** parcourt chaque
-> catégorie avec le contrôle qui y répond. Cette page donne la forme du problème ; celle-là en
-> donne l'énumération.
+> catégorie avec le contrôle qui y répond, et le
+> **[registre OWASP ASVS 5.0 (Rust)](../security/fr/ASVS_RUST.fr.md)** relie chaque exigence de
+> niveau 2 à son mécanisme et à son test.
 
 Vectispire est un outil de sécurité, ce qui ne le rend pas automatiquement invulnérable : cela le
-rend **intéressant à attaquer**. Il stocke des clés de déploiement, détient l'accès au démon Docker,
-affiche des chaînes générées par du code potentiellement hostile, et renvoie un verdict de
-conformité qu'un attaquant pourrait chercher à falsifier.
+rend **intéressant à attaquer**. Il détient des clés de déploiement, pilote Docker ou Kubernetes,
+affiche des données issues de dépôts hostiles et rend des verdicts de conformité qu'un attaquant a
+intérêt à fausser.
+
+## Garanties de compilation et de mémoire
+
+Dans Vectispire 2.0.0, les règles fondamentales de sûreté sont imposées par le compilateur :
+
+- **`#![forbid(unsafe_code)]`** sur l'ensemble des 14 crates du workspace, et
+  `overflow-checks = true` dans `[profile.release]` pour le plan de contrôle et l'agent.
+- **Aucun panic en production** : `[workspace.lints.clippy]` interdit `unwrap_used`, `expect_used`,
+  `panic`, `todo`, `unimplemented`, `dbg_macro`, `print_stdout`, `print_stderr` et `mem_forget`.
+- **Un unique type secret (`vectispire_kernel::secret::Secret`)** : encapsule `Zeroizing<String>`,
+  masque `Debug` en `<redacted>`, n'implémente pas `Display`, impose `.expose()` pour la lecture,
+  efface la mémoire à la destruction (`zeroize`) et fournit `Secret::matches` comparant les empreintes
+  SHA-256 en temps constant via `subtle`.
+- **Tous les 14 crates activent `#![warn(unreachable_pub)]`** afin que la surface publique de chaque
+  crate soit délibérée.
 
 ## Actifs sensibles et protection
 
-| Actif | Emplacement | Conséquence d'une fuite |
+| Actif | Emplacement / Garde | Mécanisme de protection |
 |---|---|---|
-| Clés de déploiement SSH | `ssh_key`, chiffrées en AES-GCM | Accès en lecture à tous les dépôts suivis |
-| Jetons de clonage HTTPS | `t_git_token`, chiffrés en AES-GCM sous l'identifiant de la ligne ; présentés au seul hôte écrit à l'ajout du jeton, que rien ne modifie ([0022](decisions/0022-https-clone-tokens-are-bound-to-a-host.md)) | Ce que le jeton accorde sur cette forge |
-| `ENCRYPTION_KEY` | Variable d'environnement ou fichier | Déchiffre **l'ensemble** des clés d'accès |
-| Accès au démon Docker | Via `docker-socket-proxy`, jamais le fichier socket ([0018](decisions/0018-the-docker-socket-is-never-mounted.md)) | Équivalent de l'accès `root` sur l'hôte qui l'exécute |
-| Verdict du Quality Gate | `issue`, `gate_policy` | Un build vulnérable passe le contrôle CI/CD |
-| Rapports bruts de secrets | `scan.cves` (purgés par rétention) | **Secrets et jetons d'API en clair** |
-| Journal d'audit | `audit_log` (chaîne de hachage) | Altération de l'historique d'actions |
+| Clés SSH, jetons HTTPS, jetons de forges, clé(s) de signature de documents, secrets TOTP et codes de secours, secrets trackers/notifications, clé OpenAI, en-tête SIEM, extraits ASVS, échanges de suggestions de checklists | **14 magasins scellés** (`encryption_census::Store::ALL`) | AES-256-GCM (`v2:`, `SecretCipher`) lié à un `Context` de ligne (`ssh_key:<id>`, `scan:<id>:asvs_excerpts`, …) ou délégué à **HashiCorp Vault Transit** (`vault:v1:`, `Kms`), vérifié au démarrage (`Transit::start`) et recensé sur `GET /actuator/encryption` |
+| `ENCRYPTION_KEY` / jeton Vault | Environnement ou `/run/secrets/*` (`*_FILE`) | `EncryptionKey` implémente `ZeroizeOnDrop` avec `Debug` masqué ; rotation via `vectispire reseal-secrets` ; jeton Vault entretenu chaque minute (tâche `vault-token` : relecture du fichier + `renew-self`) |
+| Mots de passe & MFA | `t_user`, `t_mfa_challenge` | Argon2id (`m=19 Mio, t=2, p=1`) sous sémaphore ; `NewPassword::parse` impose 12+ caractères, rejette 46 296 mots de passe SecLists hors ligne, mots contextuels et fichier HIBP hors ligne optionnel (`VECTISPIRE_BREACHED_PASSWORDS_FILE`) ; MFA obligatoire pour les administrateurs (`Standing::EnrolmentRequired` / `t_session.second_factor`) |
+| Exécution Docker / Kubernetes | `vectispire-scanning` (`ContainerExecutor`) | `docker-socket-proxy` ou Pod Security `restricted` ([0018](decisions/0018-the-docker-socket-is-never-mounted.md), [0045](decisions/0045-on-a-cluster-without-docker-agents-run-each-scanner-as-a-pod.md)) ; `cap_drop ALL`, `no-new-privileges`, racine en lecture seule, jamais uid 0, réseau coupé sauf Syft/Grype |
+| Journal d'audit | `t_audit_log`, `VECTISPIRE_AUDIT_MIRROR`, `t_audit_anchor` | Chaîne de hachage SHA-256 sérialisée sous verrou de ligne `t_audit_chain_head`, miroir JSON externe écrit après commit, ancrage TSA RFC 3161 (`audit-anchoring`), vérification hors ligne via `vectispire-verify`, effacement RGPD en place (`erased_by`) |
 
 ## Frontières de confiance
 
 ```mermaid
 flowchart LR
     subgraph hostile["Données non maîtrisées"]
-        CODE["Code source scanné"]
-        FEED["Flux de vulnérabilités, métadonnées de paquets"]
+        CODE["Code source & images analysés"]
+        FEED["Flux de vulnérabilités, forges, trackers, IA"]
     end
-    subgraph proc["Processus Vectispire — détient ENCRYPTION_KEY"]
-        SCAN["Conteneurs d'analyse éphémères<br/>cap_drop ALL, no-new-privileges, réseau coupé"]
-        APP["Services et API HTTP"]
+    subgraph proc["vectispire-server — détient ENCRYPTION_KEY / jeton Vault"]
+        APP["Routes Axum, pipeline & services<br/>Caller&lt;R, A&gt;, Visibility, CSP"]
+        PIN["PinnedSender & OutboundGuard<br/>DNS épinglé par requête, sans redirection"]
     end
-    subgraph daemon["Démon Docker — root sur son hôte"]
-        PROXY["docker-socket-proxy<br/>ping, info, containers, images — ni secrets, ni démarrage d'exec"]
+    subgraph scan["vectispire-scanning / vectispire-agent — JAMAIS le stockage"]
+        EXEC["Conteneurs éphémères<br/>cap_drop ALL, non-root, réseau coupé"]
     end
     subgraph edge["Périphérie"]
-        USER["Navigateur de l'analyste"]
-        CI["Pipeline de build — Clé d'API"]
-        AGENT["Agent distant — Clé d'agent"]
+        USER["Navigateur (Dioxus 0.7 WASM)"]
+        CI["Pipeline CI / SCIM — clé restreinte"]
+        AGENT["Agent distant — Ed25519 + X25519"]
+        AUD["Auditeur — vectispire-verify (hors ligne)"]
     end
 
-    CODE --> SCAN
-    SCAN -->|"résultats = données brutes, jamais des instructions"| APP
-    APP -->|"DOCKER_HOST, réseau interne"| PROXY
-    PROXY --> SCAN
-    FEED --> APP
-    APP -->|"CSP : toute chaîne injectée reste inerte"| USER
+    CODE --> EXEC
+    EXEC -->|"résultats = données typées (signées Ed25519)"| APP
+    APP -->|"HTTPS / TLS épinglé (secrets scellés X25519)"| AGENT
+    FEED -->|"filtré & épinglé"| PIN --> APP
+    APP -->|"CSP : base-uri 'none', style-src 'self', wasm-unsafe-eval"| USER
     CI --> APP
-    AGENT -->|"jamais d'accès direct à la base"| APP
+    APP -->|"archives signées, DSSE & journal d'audit"| AUD
 ```
 
-## Qui voit quoi
+## Authentification, visibilité et confinement 404 furtif
 
-Toute lecture qui nomme une cible est restreinte par une `Visibility`, résolue une fois par requête
-par `VisibilityService` : tout pour un administrateur ou un rôle à périmètre global, sinon
-l'**union** de ce qui a été attribué directement au compte et de ce qui l'a été à ses équipes,
-**intersectée** avec la restriction propre à l'identifiant présenté. Une attribution nomme un dépôt,
-une image ou un **projet** ; une attribution de projet est résolue à ce moment-là en dépôts et images
-rangés dans le projet ([0023](decisions/0023-solutions-projects-and-repositories.md)), si bien que
-ranger un dépôt ou une image dans un projet l'accorde aussitôt aux titulaires du projet, et l'en sortir le leur retire
-aussitôt — l'entrée d'audit du déplacement le dit. Ce qui atteint les requêtes reste un ensemble de
-cibles, et une cible que le lecteur ne peut pas voir répond 404, exactement comme une cible qui
-n'existe pas.
+1. **Admission typée des routes (`auth::Caller<R, A>`)** : chaque handler déclare son exigence de
+   rôle `R` (`Admin`, `GovernanceReader`, `SecurityLead`, `AuditLogReader`, `AnyAccount`, …) et son
+   type d'identifiant `A` (`SessionOnly` par défaut, ou `ReadScope` / `ScanScope` / `ExportScope`
+   pour une clé API). Tout handler sans `Caller` doit figurer dans `routes::ANONYMOUS`, vérifié
+   contre le routeur réel par `tests/http.rs`.
+2. **404, jamais 403, pour la visibilité des cibles** : `Visibility` réalise l'intersection des
+   attributions directes et d'équipes du compte (y compris les attributions de projets résolues par
+   requête) avec la restriction de la clé API. Une cible hors périmètre répond **404**, indiscernable
+   d'une absence. `tests/http.rs` (`every_target_route_resolves_visibility`) contrôle chaque fichier de
+   routes acceptant un appelant restreint pour garantir la résolution de `.allowance(&state)`.
+3. **Confinement furtif de `Role::AuditReader`** : un `AuditReader` consulte le journal d'audit,
+   vérifie la chaîne, télécharge le dossier d'audit, lit le rapport de couverture des scans (noms et
+   dates uniquement, aucun constat) et gère son propre compte (`Requirement::OPEN_TO_THE_AUDIT_READER`).
+   Toute autre route répond **`404 no-such-route`**, journalisée `ACCESS_DENIED`.
+4. **Limitation de débit multi-instance** : les échecs de connexion sont comptés dans
+   `t_login_attempt` avant vérification (délai Argon2 uniforme sur utilisateur inconnu), les webhooks
+   partagent des fenêtres fixes dans `t_rate_window`, les jetons porteurs refusés déclenchent
+   `bearer_ceiling` (60 en 5 min par IP ou `/64` IPv6) et `VECTISPIRE_TRUSTED_PROXIES` encadre
+   `X-Forwarded-For` par famille d'adresses exacte.
 
-## Trois frontières qui méritent d'être nommées à part
+## Épinglage SSRF / DNS-rebinding et isolement de l'agent et du vérificateur
 
-**Le démon est celle que l'on rétrécit, pas celle que l'on ferme.** Aucun conteneur Vectispire ne
-monte `/var/run/docker.sock` ; un proxy le détient et n'autorise que les six groupes d'API que
-Vectispire appelle. Mais `POST /containers/create` accepte des `Binds`, et c'est l'appel dont le
-produit vit — une exécution de code dans le plan de contrôle atteint donc encore l'hôte. La
-frontière qui sépare réellement les deux est une deuxième machine : un agent distant, avec
-`VECTISPIRE_EMBEDDED_WORKER=false` ici. La
-[décision 0018](decisions/0018-the-docker-socket-is-never-mounted.md) le dit en détail, y compris ce
-que cela n'achète pas.
-
-**Rendre le résultat d'un scan est l'opération à plus fort impact intégrité du produit.** Des
-artefacts présents et vides signifient « analysé, rien trouvé », ce qui résout tout le backlog de la
-cible pour ce type — correctement, selon [0007](decisions/0007-none-is-not-an-empty-list.md). Un
-opérateur peut donc épingler une clé publique Ed25519 sur la ligne d'un agent, hors bande ; les
-résultats de cet agent doivent alors porter une signature couvrant l'identifiant du scan et le corps
-exact. La clé n'est délibérément **pas** annoncée par l'agent : une signature vérifiée contre une
-clé que son signataire a publiée sur le même canal ne prouve que ce que le jeton porteur prouvait
-déjà. Une clé API volée réclame des tâches ; elle ne déclare pas une cible propre.
-
-**Un en-tête transmis vaut le pair qui l'a envoyé.** `X-Forwarded-For` décide qui est plafonné et
-quelle adresse le journal d'audit retient, et `X-Forwarded-Proto` si le cookie de passage de
-l'authentification unique est marqué `Secure` : les deux ne sont honorés que depuis une adresse
-nommée dans `vectispire.security.trusted-proxies`. (`X-Forwarded-Proto` décidait aussi si une clé de
-déploiement pouvait voyager vers un agent, jusqu'à ce que la décision 0031 scelle tout secret
-délégué quel que soit le lien.) Vide — le défaut — signifie que le pair est le client et que seule
-une connexion réellement chiffrée compte. L'adresse crue est l'entrée la plus à droite de
-`X-Forwarded-For` que la liste ne nomme pas, et elle n'est que ce que ce proxy a vu : derrière un
-relais qui traduit la source (le SNAT d'un nœud Kubernetes), c'est celle du relais.
+- **Défense SSRF et DNS-rebinding (`PinnedSender` + `OutboundGuard`)** : `Guard` valide les URL et
+  chaque adresse IP résolue contre `ReservedEndpoints` (démon Docker, base de données, API
+  Kubernetes, plages de métadonnées, link-local, loopback selon `Policy`). `PinnedSender`
+  (`OutboundPost`, `OutboundHttp`, `OutboundDownload`, `OutboundBinary`) construit un client HTTP
+  jetable épinglé aux seules adresses IP vérifiées, sans redirection, sans proxy ambiant, avec corps
+  et délais bornés et autorités privées exclusives via `PinnedCa`. ClamAV (`antivirus::clamd`,
+  analysant tout téléversement avant lecture ou stockage) et SIEM TLS (`syslog`) appliquent les mêmes
+  gardes. Les sous-commandes CLI (`migrate` et `reseal-secrets`) instancient le même garde
+  `Outbound` + `SystemResolver` pour joindre Vault Transit.
+- **Isolement de l'agent (`vectispire-agent` et `vectispire-scanning`)** : aucun des deux crates n'a
+  de chemin vers `vectispire-storage` ni aucun pilote SQL (`vectispire-agent/tests/isolation.rs` et
+  `deny.toml`, [0003](decisions/0003-long-polling-for-agents.md)). Les identifiants délégués sont
+  scellés par scan pour la clé publique éphémère X25519 vérifiée de l'agent, et résultats/échecs sont
+  signés avec sa clé Ed25519 épinglée. Le HTTP en clair est refusé hors loopback.
+- **Isolement du vérificateur hors ligne (`vectispire-verify`)** : `vectispire-verify/tests/footprint.rs`
+  prouve que le vérificateur ne lie ni pilote SQL, ni runtime Tokio, ni pile HTTP, ni TLS. Les
+  auditeurs vérifient exports signés, dossiers de conformité, chaînes d'audit et jetons RFC 3161 à
+  partir d'une clé publique épinglée.
+- **Content Security Policy** : `headers::security_headers` émet `base-uri 'none'`,
+  `style-src 'self'`, `script-src 'self' 'wasm-unsafe-eval'`, `frame-ancestors 'none'`,
+  `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer` et `Cache-Control: no-store` sur l'API.
+  Aucun composant n'émet `<style>` ni attribut `style=`, vérifié sous Chromium à chaque poussée.
 
 ## Risques résiduels, dits plutôt que sous-entendus
 
-**L'URL d'un dépôt est comparée aux points d'accès de Vectispire là où elle est saisie, pas là où
-elle est clonée.** La liste d'hôtes git autorisés refuse une URL qui nomme le démon Docker du plan de
-contrôle, sa base de données ou l'API de son cluster (`ReservedEndpoints`), à la saisie et de nouveau
-à la construction de la tâche de scan. Deux choses lui échappent. Le nom est résolu par ce contrôle,
-puis résolu de nouveau par le clonage, qui ne revérifie que les adresses link-local et de métadonnées :
-un nom dont la réponse change entre les deux (DNS rebinding) atteint ce que la première réponse ne
-nommait pas. Et les points d'accès propres à un agent — son `DOCKER_HOST`, `agent-docker-proxy:2375`
-dans le compose livré — ne sont pas connus du plan de contrôle. Ce qui atteint un tel point d'accès est
-l'ouverture d'un transport `https`, `ssh` ou `git`, les seuls schémas qu'une URL de dépôt peut porter :
-une poignée de main, ou la lecture d'un chemin finissant par `/info/refs`, sans jamais porter
-d'identifiant — un jeton n'est présenté qu'à son propre hôte. Les proxys du démon, en HTTP clair,
-refusent tout cela ; une API en HTTPS y répond comme à un appelant anonyme. Le fermer demanderait
-d'épingler, dans chacun des transports de JGit, les adresses vérifiées ; cela a été jugé
-disproportionné à cet impact avant la 1.0, et sera reconsidéré si un transport parlant HTTP en clair
-est un jour accepté.
+- **Points d'accès Docker/cluster propres à un agent distant** : `ReservedEndpoints` protège le démon,
+  la base et l'API Kubernetes du plan de contrôle ; le `DOCKER_HOST` local d'un agent distant reste
+  hors de sa vue, bien que le clonage n'invoque que `git`/`ssh` sur des schémas autorisés (`git://`
+  étant refusé hors loopback).
+- **`ENCRYPTION_KEY` locale vs HashiCorp Vault** : sous garde locale, une compromission de l'hôte du
+  plan de contrôle expose `ENCRYPTION_KEY` ; `VECTISPIRE_ENCRYPTION_KMS_TYPE=vault` déporte le
+  scellement dans Vault Transit.
+- **Worker embarqué** : `VECTISPIRE_EMBEDDED_WORKER=true` maintient l'exécutant de conteneurs sur
+  l'hôte du plan de contrôle ([0018](decisions/0018-the-docker-socket-is-never-mounted.md)) ; le
+  passer à `false` avec des agents distants sur des hôtes séparés assure l'isolement complet.

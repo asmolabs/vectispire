@@ -32,118 +32,111 @@ téléchargées ([décision 0006](decisions/0006-semgrep-rules-written-here.md))
 
 **Le déploiement par défaut est un seul processus et un seul fichier.** Un simple `docker run` et
 l'outil est opérationnel. Tout ce qui est distribué — plusieurs instances, agents distants, un
-moteur serveur — est possible, et refusé au démarrage lorsque la configuration ne le permet pas
-([04](04-runtime-and-deployment.md)).
+serveur de base de données dédié — est possible, et refusé au démarrage lorsque la configuration ne
+le permet pas ([04](04-runtime-and-deployment.md)).
 
 **Ce qui n'a pas été observé n'est pas sain.** Un analyseur qui plante n'a rien trouvé, et confondre
 son silence avec un résultat vide revient à déclarer la cible corrigée. Cette distinction traverse
 l'ensemble de la codebase ([décision 0007](decisions/0007-none-is-not-an-empty-list.md)).
 
-## Les composants
+## Les composants (Vectispire 2.0.0)
+
+Vectispire 2.0.0 est implémenté comme un workspace **Rust + Dioxus 0.7** autonome
+(`vectispire-rust/`, édition 2024) de 14 crates. Les bases existantes Vectispire 1.0 (Java) sont
+converties en une passe hors ligne par `vectispire migrate` à l'aide de la copie figée du schéma
+Flyway embarquée dans `vectispire-rust/crates/vectispire-storage/java-flyway/`.
 
 ```mermaid
 flowchart TB
-    subgraph proc["Plan de contrôle Vectispire (Spring Boot)"]
-        API["API HTTP<br/>core/‹module›/web/"]
-        SVC["Services<br/>core/‹module›/, core/‹module›/internal/"]
-        REPO["Repositories<br/>core/‹module›/persistence/"]
-        SCHED["Tâche périodique<br/>MaintenanceJobs — la MaintenanceTask de chaque module"]
+    subgraph proc["Plan de contrôle Vectispire (vectispire-server / Axum)"]
+        API["API HTTP & OpenAPI<br/>routes/* → services"]
+        DOM["Domaine pur<br/>vectispire-domain (4 crates de bande)"]
+        STOR["Couche SQL<br/>vectispire-storage (sqlx 0.9)"]
+        JOBS["Tâches de fond<br/>maintenance::JOBS (21 tâches supervisées)"]
+        WORK["Worker intégré & plugins de rapport<br/>vectispire-scanning"]
     end
 
-    UI["Interface Angular<br/>vectispire-angular/src/app/"]
-    DB[("Base de données<br/>PostgreSQL ou MySQL")]
-    DOCKER["Démon Docker<br/>conteneurs d'analyse éphémères"]
-    AGENT["Agent distant<br/>protocole à quatre routes"]
+    UI["Interface WASM Dioxus 0.7<br/>vectispire-ui (vectispire-contracts)"]
+    DB[("Base de données<br/>MySQL 8.4/9.x ou PostgreSQL 17/19")]
+    EXEC["Docker / Kubernetes<br/>conteneurs d'analyse éphémères"]
+    AGENT["Agent distant (vectispire-agent)<br/>HTTP long-polling + X25519/Ed25519"]
+    VERIFY["Vérificateur hors ligne<br/>vectispire-verify"]
     FEEDS["Flux publics<br/>EPSS, CISA KEV, endoflife.date"]
-    HOOK["Webhook / Gestionnaire de tickets"]
+    HOOK["Webhooks, trackers & SIEM<br/>sorties HTTP / SMTP / syslog épinglées"]
 
-    UI -->|"/api sur HTTP"| API
-    API --> SVC
-    SCHED --> SVC
-    SVC --> REPO
-    REPO --> DB
-    SVC --> DOCKER
-    SVC -.->|"sortant, optionnel"| FEEDS
-    SVC -.->|"via l'outbox"| HOOK
-    AGENT -->|"HTTP long-polling<br/>jamais la base de données"| API
-    AGENT --> DOCKER
+    UI -->|"/api/v1 sur HTTPS (même origine)"| API
+    API --> DOM
+    API --> STOR
+    JOBS --> STOR
+    STOR --> DB
+    WORK --> EXEC
+    API -.->|"sortant, épinglé & optionnel"| FEEDS
+    JOBS -.->|"relais outbox & SIEM"| HOOK
+    AGENT -->|"HTTPS long-polling<br/>jamais la base de données"| API
+    AGENT --> EXEC
+    VERIFY -.->|"contrôles hors ligne<br/>dossiers signés & journal d'audit"| API
 ```
 
-**Deux artefacts, une seule API.** Un backend Spring Boot et un frontend Angular ; le navigateur
-dialogue avec la même API HTTP que les pipelines CI et les agents distants.
+**API et interface WebAssembly sur la même origine.** `vectispire-server` sert l'API HTTP sous
+`/api/v1` (ainsi que `/scim/v2`, `/v3/api-docs` et `/actuator/*`) et sert le frontend WebAssembly
+Dioxus 0.7 précompressé (`vectispire-ui`) depuis `VECTISPIRE_UI_DIR`. Le navigateur utilise exactement
+les mêmes types de contrat (`vectispire-contracts`) que `vectispire-server` sérialise et que
+`contracts/openapi.json` publie.
 
-### Les modules, et les couches à l'intérieur
+### Le workspace des 14 crates
 
-Le plan de contrôle est découpé en **modules verticaux, un par domaine** (décisions
-[0028](decisions/0028-vertical-modules.md) et [0029](decisions/0029-core-domains-become-modules.md)) :
-le socle (`settings`, `outbound`, `crypto`, `audit`, `outbox`, `reporting`, `maintenance`), les
-domaines cœur `targets`, `scanning` et `issues`, et `access`, `agents`, `ai`, `compliance`, `exports`,
-`gate`, `inventory`, `notifications`, `posture`, `rules`, `siem`, `threatintel`, `tickets` — avec
-`platform` au-dessus, la coque qui compose plusieurs domaines pour l'écran des paramètres et porte les
-routes du socle. Chacun est un paquet à lui :
+Plutôt que de s'appuyer sur des analyseurs de classpath à l'exécution ou sur des annotations
+ArchUnit, le plan de contrôle répartit les responsabilités entre **quatorze crates** dont le graphe
+de dépendances est vérifié par Cargo, `deny.toml` et des tests d'empreinte :
 
-```
-core/<module>/               son API : les services que les autres modules appellent, leurs vues, ses événements
-core/<module>/web/           ses contrôleurs
-core/<module>/internal/      ce dont l'API est faite
-core/<module>/persistence/   ses entités et ses repositories
-```
+| Crate(s) | Rôle | Frontière tenue par le graphe |
+|---|---|---|
+| `vectispire-kernel` | Vocabulaire socle (`wire_enum!`, `Lenient<T>`, `Instant`, `Secret`, SHA-256/HMAC) | Liste blanche de dépendances (`tests/light.rs`) ; compatible `wasm32` |
+| `vectispire-contracts` | Vues, requêtes et validateurs purs partagés | N'ajoute rien au graphe du kernel (`tests/footprint.rs`) ; compatible `wasm32` |
+| `vectispire-domain-{platform,findings,assessment,delivery}` + `vectispire-domain` | Logique métier pure en quatre bandes ordonnées (127 modules de premier niveau, 0 cycle) | Rust pur (sans E/S, ni SQL, ni HTTP) ; chaque bande ne dépend que de celles en dessous (`area_graph.rs`, `module_graph.rs`) |
+| `vectispire-crypto` | `SecretCipher` (AES-256-GCM), `Keyring`, Argon2id, Ed25519, X25519, ECDSA P-256, OIDC RS256, DER RFC 3161 | Ne dépend que de `vectispire-kernel` — jamais du domaine ni du stockage |
+| `vectispire-storage` | Modules de requêtes typées sur `sqlx` 0.9, migrations de schéma (V1–V14) et import Java | Le **seul** crate du workspace autorisé à dépendre de `sqlx` |
+| `vectispire-scanning` | Exécuteur de scan partagé : clonage `git`/`ssh`, `ContainerExecutor` (`Docker` & `KubernetesExecutor`), budget mémoire, extraits ASVS | Dépend de `vectispire-domain`, **jamais** de `vectispire-storage` |
+| `vectispire-agent` | Binaire d'agent autonome (`vectispire-agent`) : long-polling HTTP, échange X25519, signature Ed25519 des résultats, `settle()` | Lie `vectispire-scanning` et `vectispire-crypto` ; n'atteint **jamais** le stockage (`tests/isolation.rs`) |
+| `vectispire-server` | Plan de contrôle HTTP Axum (`vectispire`) : auth, pipeline, 21 tâches supervisées, worker intégré, sous-commandes CLI (`migrate`, `upgrade-schema`, `reseal-secrets`, `reset-second-factor`, `verify`, `probe`) | Compose `domain`, `crypto`, `storage`, `scanning` et `verify` |
+| `vectispire-verify` | Vérificateur hors ligne pour auditeur (binaire `vectispire-verify` + bibliothèque) | Lie uniquement `domain`, `crypto`, `kernel` — ni stockage, ni tokio, ni réseau (`tests/footprint.rs`) |
+| `vectispire-ui` | Interface WebAssembly Dioxus 0.7 (`wasm32-unknown-unknown`) | Ne compile que `vectispire-contracts` et `vectispire-kernel` (`tests/footprint.rs`) |
 
-Les paquets par couche — `core/api/`, `core/services/`, `core/repositories/`, `core/persistence/` —
-ont disparu ; `core/config/` (la source de données, le réglage des moteurs, le mapper JSON, les
-ordonnanceurs) est le seul paquet hors module. Les couches tiennent à l'intérieur de chaque module :
-
-```
-web/ ──► racine du module + internal/ ──► persistence/ ──► base de données
-                    │                           │
-                    └─────────────┬─────────────┘
-                                  ▼
-                               domain/          (pur, ne dépend de rien)
-```
-
-Une règle stricte garantit la testabilité : **une couche ne connaît que la couche située
-immédiatement en dessous.** Un contrôleur appelle l'API de son module, jamais son paquet `internal`
-ni `persistence` ; un module n'en atteint un autre que par la racine de celui-ci, ou par l'une des
-trois interfaces nommées que la migration a déclarées (les marqueurs de route et le principal
-d'`access`, et les enregistrements de requêtes de `scanning` et d'`issues`). Les
-domaines dépendent les uns des autres dans un seul sens, au-dessus du socle que tous peuvent utiliser,
-et le `package-info` de chaque module liste ce qu'il peut utiliser. **Spring Modulith vérifie les
-frontières et casse le build** — un cycle entre modules, un accès aux internes d'un autre module, une
-dépendance que la liste ne porte pas ([décision 0030](decisions/0030-modulith-verifies-the-module-boundaries.md)) ;
-`ArchitectureTest` garde les couches à l'intérieur de chaque module. Ce que Modulith voit, c'est le
-[05](05-modularity.md).
+Le détail des vérifications qui tiennent ce graphe en CI est décrit dans [05 — Modularité et graphe des 14 crates](05-modularity.md).
 
 ## Le déroulement d'un scan
 
 ```mermaid
 sequenceDiagram
     participant D as Déclencheur<br/>(planificateur, UI, API)
-    participant Q as File d'attente (table t_scan)
-    participant R as ScanRunner
-    participant I as ScanIngestor
-    participant S as Backlog (issues)
+    participant Q as File d'attente (t_scan)
+    participant E as Exécutant<br/>(BuiltInWorker ou vectispire-agent)
+    participant C as ContainerExecutor<br/>(Docker ou Kubernetes)
+    participant R as Plan de contrôle<br/>(dispatch / results)
+    participant S as Backlog & Réactions<br/>(storage::backlog)
 
-    D->>Q: insère une ligne "pending"
+    D->>Q: insère une ligne "pending" (sous verrou de la cible)
     Note over Q: retourne immédiatement
-    R->>Q: verrouille le scan (bail + propriétaire)
-    R->>R: clone / résout l'image
-    R->>R: SBOM, vulnérabilités, secrets, IaC, SAST
-    R-->>I: ScanArtifacts (Optional vide = n'a pas tourné)
-    I->>I: normalise dans ObservedFinding
-    I->>S: remet l'observation (ScanIngestor.Backlog)
-    S->>S: calcule l'empreinte, réconcilie, ouvre / résout
-    S-->>I: les comptes, et l'issue de chaque finding
+    E->>Q: réclame la tâche (bail + secrets scellés X25519 si délégué)
+    E->>C: clone git/ssh ou export de l'image
+    E->>C: Syft, Grype, Gitleaks, Checkov, Semgrep, plugins, asvs-excerpts
+    E-->>R: ScanArtifacts (None = n'a pas tourné ; signé Ed25519 par l'agent)
+    R->>R: enrichit KEV/EPSS, évalue licences & fin de vie
+    R->>S: calcule l'empreinte et consolide en une transaction
+    S->>S: ouvre, rafraîchit, rouvre, résout par type/outil
+    S-->>R: met en file les réactions (checklist_answer, owasp_report_after_scan) & l'outbox
 ```
 
 ### Les analyseurs
 
 | Étape | Outil | Réseau | Produit |
 |---|---|---|---|
-| SBOM | `anchore/syft` | ouvert (registre, démon) | inventaire des composants |
-| Vulnérabilités | `anchore/grype` | ouvert (base de vulnérabilités) | constats `vulnerability` |
-| Secrets | `gitleaks` | **coupé** | constats `secret` |
-| IaC | `bridgecrew/checkov` | **coupé** | constats `iac` |
-| Code source | `semgrep/semgrep` | **coupé** | constats `sast` et `quality` |
-| Licences | *(aucun)* | — | dérivé du SBOM |
-| Fin de vie | endoflife.date | sortant, optionnel | constats `eol` |
-| Revue IA | Ollama local | local, optionnel | constats `ai_review` |
+| SBOM | `anchore/syft` | ouvert (registre, démon) | inventaire des composants (`t_component`) |
+| Vulnérabilités | `anchore/grype` | ouvert (cache de base de vulnérabilités) | constats `vulnerability` |
+| Secrets | `gitleaks` (`--ignore-gitleaks-allow`) | **coupé** | constats `secret` (dispenses en source marquées) |
+| IaC | `bridgecrew/checkov` | **coupé** | constats `iac` (`skipped_checks` marqués) |
+| Code source | `semgrep/semgrep` (`--disable-nosem`) | **coupé** | constats `sast` et `quality` (toujours actif sur les dépôts ; dispenses en source marquées) |
+| Licences | *(dérivé)* | — | dérivé du SBOM selon la politique de licences |
+| Fin de vie | endoflife.date | sortant (épinglé, optionnel) | constats `eol` |
+| Extraits ASVS | `vectispire_scanning::excerpts` | **coupé** | extraits bornés par chapitre (`t_scan_asvs_excerpts`, scellés, si le projet active `asvs_excerpts`) |
+| Revue IA | Ollama / compatible OpenAI | sortant (épinglé, optionnel) | constats `ai_review`, narration OWASP et suggestions de checklist |
