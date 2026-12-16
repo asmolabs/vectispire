@@ -210,8 +210,8 @@ pub use threats::{
 };
 pub use ticket_sync::{Copied, TicketCa, TicketSync, WebhookUrls};
 pub use triage_rules::{
-    ProposeRuleForm, RuleDraft, RuleMatches, RuleSheet, RuleTable, TriageRuleDetail, TriageRules,
-    gestures, rule_state,
+    ProposeRuleForm, RuleDraft, RuleMatches, RuleSheet, RuleTable, ScopeNames, TriageRuleDetail,
+    TriageRules, gestures, rule_state,
 };
 
 use crate::api::ApiFailure;

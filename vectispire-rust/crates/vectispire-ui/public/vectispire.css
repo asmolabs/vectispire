@@ -1694,6 +1694,112 @@ table.queue td.actions > button {
   margin-top: var(--space-4);
 }
 
+/* The standing rules: one line a rule on fixed columns — what it matches over the path it holds to, the scope by
+   name over its kind, the decision over its reason — and an ended rule dimmed. */
+table.rules {
+  table-layout: fixed;
+  width: 100%;
+}
+
+table.rules .number {
+  width: 4rem;
+}
+
+table.rules .state {
+  width: 8.5rem;
+}
+
+table.rules .scope {
+  width: 10rem;
+}
+
+table.rules .decision {
+  width: 12rem;
+}
+
+table.rules .review,
+table.rules .proposer {
+  width: 8rem;
+}
+
+table.rules td {
+  vertical-align: middle;
+}
+
+table.rules td > small,
+table.rules .cell-line {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+table.rules td.decision > .tag {
+  white-space: normal;
+  line-height: 1.3;
+}
+
+table.rules tr.over > td {
+  opacity: 0.62;
+}
+
+.tag.rule-active {
+  background: var(--success-soft);
+  color: var(--success-ink);
+}
+
+.tag.rule-pending_approval {
+  background: var(--info-soft);
+  color: var(--info-ink);
+}
+
+.tag.rule-retired,
+.tag.rule-revoked,
+.tag.rule-lapsed,
+.tag.rule-refused {
+  background: var(--surface-2);
+  color: var(--text-muted);
+}
+
+/* The proposal in its dialog, on two columns: the title, the notes, the comment and the buttons across both. */
+form.rule-form {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-3) var(--space-4);
+  align-items: start;
+}
+
+form.rule-form > .wide {
+  grid-column: 1 / -1;
+}
+
+form.rule-form > h2 {
+  margin: 0;
+  font-size: var(--text-lg);
+}
+
+form.rule-form > label,
+form.rule-form > fieldset {
+  margin: 0;
+}
+
+form.rule-form input,
+form.rule-form select,
+form.rule-form textarea {
+  width: 100%;
+  max-width: none;
+}
+
+form.rule-form > .actions {
+  justify-content: flex-end;
+}
+
+@media (max-width: 40rem) {
+  form.rule-form {
+    grid-template-columns: 1fr;
+  }
+}
+
 /* A header that sorts its column: the whole label is the button, the mark says the order — a faint double arrow
    until it is the one sorted. */
 th > button.sort {

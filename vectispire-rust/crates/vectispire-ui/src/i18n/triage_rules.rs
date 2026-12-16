@@ -19,6 +19,14 @@ words! {
         ScopeRepository => "Repository {{name}}", "Dépôt {{name}}";
         ScopeProject => "Project {{name}}", "Projet {{name}}";
         ColRule => "Rule", "Règle";
+        ColNumber => "No.", "N°";
+        ScopeKindRepository => "repository", "dépôt";
+        ScopeKindProject => "project", "projet";
+        TabActive => "Active", "Actives";
+        TabPending => "Waiting for approval", "En attente";
+        TabEnded => "Ended", "Terminées";
+        TabAll => "All", "Toutes";
+        EmptyTab => "No rule in this state.", "Aucune règle dans cet état.";
         ColState => "State", "État";
         ColMatch => "Matches", "Reconnaît";
         ColScope => "Scope", "Périmètre";
@@ -89,7 +97,7 @@ words! {
         FormSubmit => "Propose", "Proposer";
         FormReadsOnly => "This account cannot propose a rule: a rule settles triage decisions, which this role does not take.",
             "Ce compte ne peut pas proposer de règle : une règle tranche des décisions de triage, que ce rôle ne prend pas.";
-        Proposal => "New rule", "Nouvelle règle";
+        Proposal => "+ New rule", "+ Nouvelle règle";
         Done => "Done.", "C’est fait.";
         // On an issue and in its history.
         SettledByRule => "Settled by standing rule #{{id}}", "Tranchée par la règle permanente n° {{id}}";

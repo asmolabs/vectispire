@@ -16,7 +16,7 @@ use vectispire_domain::triage_rules::{TriageRuleMatches, TriageRuleView};
 use vectispire_kernel::instant::Instant;
 use vectispire_ui::api::RuleGesture;
 use vectispire_ui::i18n::Lang;
-use vectispire_ui::pages::{ExceptionTable, RuleDraft, RuleSheet, RuleTable, gestures};
+use vectispire_ui::pages::{ExceptionTable, RuleDraft, RuleSheet, RuleTable, ScopeNames, gestures};
 
 fn at(text: &str) -> Instant {
     Instant::parse(text).expect("instant")
@@ -65,7 +65,13 @@ fn issue(id: i64) -> IssueView {
 }
 
 fn table(lang: Lang, rules: Vec<TriageRuleView>) -> String {
-    dioxus_ssr::render_element(rsx! { RuleTable { lang, rules } })
+    let names = ScopeNames {
+        repositories: vec![(3, "payments".to_owned())],
+        projects: Vec::new(),
+    };
+    dioxus_ssr::render_element(
+        rsx! { RuleTable { lang, rules, names, me: "alice", now: at("2026-06-01T00:00:00Z") } },
+    )
 }
 
 #[derive(Props, Clone, PartialEq)]
@@ -137,30 +143,47 @@ fn the_list_reads_each_rule_in_the_readers_words() {
         justification: None,
         ..rule("active")
     };
-    let en = table(Lang::En, vec![rule("pending_approval"), any.clone()]);
+    // No rule in force: every rule shows, each tab with its count.
+    let en = table(Lang::En, vec![rule("pending_approval")]);
     for expected in [
-        "Rule #42",
+        r#"aria-pressed="true">All <span class="count">1</span>"#,
+        "Waiting for approval <span class=\"count\">1</span>",
         "href=\"/triage-rules/42\"",
-        "Waiting for approval",
-        "Exposed secret · generic-api-key · src/test/**",
-        "Repository #3",
-        "Not affected (Component not present)",
+        "Rule #42",
+        "Exposed secret",
+        "<code>generic-api-key</code>",
+        "<code>src/test/**</code>",
+        // The scope by its name, a number only when no name is known.
+        "payments<small class=\"muted\">repository</small>",
+        "Not affected",
+        "Component not present",
         "2026-09-01",
-        "Active",
-        "Vulnerability · any identifier of this type · **",
-        "Project #5",
+        "in 92 d",
     ] {
         assert!(en.contains(expected), "{expected} missing from {en}");
     }
+    // With a rule in force, the page opens on it.
+    let both = table(Lang::En, vec![rule("pending_approval"), any.clone()]);
+    assert!(
+        both.contains(r#"aria-pressed="true">Active <span class="count">1</span>"#),
+        "{both}"
+    );
+    assert!(
+        both.contains("any identifier of this type")
+            && both.contains("#5<small class=\"muted\">project</small>"),
+        "{both}"
+    );
+    assert!(!both.contains("generic-api-key"), "{both}");
     let fr = table(Lang::Fr, vec![any]);
     assert!(
         fr.contains("Règle n° 7")
             && fr.contains("tout identifiant de ce type")
-            && fr.contains("Projet #5"),
+            && fr.contains("projet"),
         "{fr}"
     );
     assert!(table(Lang::En, Vec::new()).contains("No standing rule."));
     // A state this interface does not know is shown as sent, never as a reassuring word.
+    // Under "All", the only tab that holds a state it does not know.
     assert!(table(Lang::En, vec![rule("suspended")]).contains("suspended"));
 }
 

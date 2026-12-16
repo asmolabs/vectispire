@@ -19,6 +19,7 @@ pub use evidence::{
     latest_issue_scan,
 };
 pub use filters::View;
+pub(crate) use list::tool_badge;
 pub use list::{IssuePreview, IssueTable, Issues, tool_mark};
 
 use super::failure_text;
