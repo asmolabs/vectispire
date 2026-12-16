@@ -159,9 +159,6 @@ fn project_facts(lang: Lang, project: &ProjectNode) -> Vec<String> {
             &[("count", &count(project.languages_unknown_for.len()))],
         ));
     }
-    if project.checklists_visible {
-        facts.push(Text::SolutionsChecklistOpen.get(lang).to_owned());
-    }
     facts
 }
 
@@ -253,6 +250,15 @@ fn ProjectCard(
             p { class: "issues",
                 OpenIssueLinks { lang: l, open: project.open_issues, name: project.name.clone(),
                     scope: BacklogFilter { project_id: Some(project.id), ..BacklogFilter::default() } } }
+            // The checklist was only said in the facts' sentence, with nothing to follow: a link now, shown to
+            // whoever sees the whole project — the server's guard, the same flag.
+            if project.checklists_visible {
+                p { class: "project-links",
+                    span { class: "visually-hidden", {Text::SolutionsChecklistOpen.get(l)} " " }
+                    super::RouteLink { to: Route::ProjectChecklist { id: project.id },
+                        "\u{2611} " {crate::i18n::checklists::Words::ProjectLink.get(l)} " \u{2192}" }
+                }
+            }
             if administers {
                 div { class: "actions",
                     button { r#type: "button", disabled: !movable,
