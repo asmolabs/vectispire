@@ -432,6 +432,19 @@ pub(crate) fn divergence_word(lang: Lang, divergence: Divergence) -> &'static st
     .get(lang)
 }
 
+/// How loud a divergence is drawn: what an assessment would raise, what is not yet shown, what agrees.
+const fn divergence_tint(divergence: Divergence) -> &'static str {
+    match divergence {
+        Divergence::Contradicted | Divergence::ExcludedWithoutJustification => "severity-critical",
+        Divergence::Undeclared
+        | Divergence::Unevidenced
+        | Divergence::Overstated
+        | Divergence::Understated => "severity-medium",
+        Divergence::Consistent => "verdict-passing",
+        Divergence::NotMeasuredHere | Divergence::NotApplicable => "",
+    }
+}
+
 fn applicability_word(lang: Lang, value: Applicability) -> &'static str {
     match value {
         Applicability::Applicable => Text::SoaApplicabilityApplicable,
@@ -476,17 +489,30 @@ pub fn StatementTable(
     on_declare: Option<EventHandler<SoaLine>>,
 ) -> Element {
     let l = lang;
+    let all_declared = statement.declared == statement.total;
     rsx! {
-        p {
-            "{statement.declared}/{statement.total} " {Text::SoaDeclared.get(l)} " · "
-            "{statement.findings} " {Text::SoaFindings.get(l)} " · "
-            "{statement.reviews_overdue} " {Text::SoaReviewsOverdue.get(l)} " · "
-            {Text::SoaComplete.get(l)} " : "
-            {if statement.complete { Text::SoaCompleteYes.get(l) } else { Text::SoaCompleteNo.get(l) }}
+        div { class: "kpis soa-kpis",
+            div { class: "card kpi",
+                span { class: "kpi-label", {Text::SoaDeclared.get(l)} }
+                span { class: if all_declared { "kpi-value ok-ink" } else { "kpi-value warning-ink" }, "{statement.declared}/{statement.total}" }
+            }
+            div { class: "card kpi",
+                span { class: "kpi-label", {Text::SoaFindings.get(l)} }
+                span { class: if statement.findings > 0 { "kpi-value danger-ink" } else { "kpi-value" }, "{statement.findings}" }
+            }
+            div { class: "card kpi",
+                span { class: "kpi-label", {Text::SoaReviewsOverdue.get(l)} }
+                span { class: if statement.reviews_overdue > 0 { "kpi-value danger-ink" } else { "kpi-value" }, "{statement.reviews_overdue}" }
+            }
+            div { class: "card kpi",
+                span { class: "kpi-label", {Text::SoaComplete.get(l)} }
+                span { class: if statement.complete { "kpi-value ok-ink" } else { "kpi-value warning-ink" },
+                    {if statement.complete { Text::SoaCompleteYes.get(l) } else { Text::SoaCompleteNo.get(l) }} }
+            }
         }
         if !statement.complete { p { class: "notice", {Text::SoaIncompleteNotice.get(l)} } }
-        div { class: "table-scroll", tabindex: "0", role: "region", aria_label: statement.framework.title(),
-        table {
+        div { class: "table-scroll card flush", tabindex: "0", role: "region", aria_label: statement.framework.title(),
+        table { class: "soa",
             thead { tr {
                 th { {Text::SoaColumnControl.get(l)} }
                 th { {Text::SoaColumnDeclared.get(l)} }
@@ -501,11 +527,14 @@ pub fn StatementTable(
                         class: if line.divergence.is_finding() { "finding" } else { "" },
                         td { strong { "{line.control.id}" } " " "{line.control.name}" }
                         td {
-                            {line.declaration.as_ref().map_or_else(|| Text::SoaNotDeclared.get(l).to_owned(), |d| declared_words(l, d))}
-                            if line.review_overdue { br {} small { class: "warning", {Text::SoaReviewLapsed.get(l)} } }
+                            match line.declaration.as_ref() {
+                                Some(d) => rsx! { span { class: if d.applicability == Applicability::Excluded { "tag" } else { "tag verdict-passing" }, {declared_words(l, d)} } },
+                                None => rsx! { span { class: "tag", {Text::SoaNotDeclared.get(l)} } },
+                            }
+                            if line.review_overdue { " " span { class: "tag severity-critical", {Text::SoaReviewLapsed.get(l)} } }
                         }
-                        td { {line.measured.map_or("—", |s| status_word(l, s))} }
-                        td { {divergence_word(l, line.divergence)} }
+                        td { match line.measured { Some(status) => status_tag(l, status), None => rsx! { span { class: "muted", "—" } } } }
+                        td { span { class: "tag {divergence_tint(line.divergence)}", {divergence_word(l, line.divergence)} } }
                         td { {line.declaration.as_ref().and_then(|d| d.owner.clone()).unwrap_or_default()} }
                         if let Some(handler) = on_declare {
                             td {
@@ -620,19 +649,21 @@ pub fn StatementOfApplicability() -> Element {
     };
 
     rsx! {
-        section {
+        section { class: "soa-page",
             h1 { {Text::SoaTitle.get(l)} }
-            p { {Text::SoaSubtitle.get(l)} }
+            p { class: "subtitle", {Text::SoaSubtitle.get(l)} }
             {Loaded::of(l, statements).lead(Text::SoaLoadFailed.get(l)).show(|(all, overdue)| {
                     let statement = all.iter().find(|s| s.framework == chosen()).cloned();
                     rsx! {
                         if !overdue.is_empty() {
-                            h2 { {Text::SoaOverdueTitle.get(l)} }
-                            ul {
-                                for line in overdue.iter() {
-                                    li { key: "{line.framework}-{line.control_id}",
-                                        "{line.framework} · {line.control_id} — " {Text::SoaOverdueSince.get(l)} " "
-                                        {line.review_due_at.map(|at| at.display_seconds()).unwrap_or_default()}
+                            div { class: "notice soa-overdue", role: "status",
+                                strong { {Text::SoaOverdueTitle.get(l)} }
+                                ul {
+                                    for line in overdue.iter() {
+                                        li { key: "{line.framework}-{line.control_id}",
+                                            span { class: "tag", "{line.framework}" } " " strong { "{line.control_id}" } " — " {Text::SoaOverdueSince.get(l)} " "
+                                            {line.review_due_at.map(|at| at.display_seconds()).unwrap_or_default()}
+                                        }
                                     }
                                 }
                             }
