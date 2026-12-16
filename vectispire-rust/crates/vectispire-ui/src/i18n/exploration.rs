@@ -76,7 +76,7 @@ words! {
         BlastPlaceholder => "CVE, package name or purl", "CVE, nom de paquet ou purl";
         BlastExplore => "Explore", "Explorer";
         BlastExamples => "Examples:", "Exemples :";
-        BlastExploreThis => "Explore what this package reaches", "Explorer ce que ce paquet atteint";
+        BlastExploreThis => "Click a package to explore what it reaches.", "Un clic sur un paquet explore ce qu'il atteint.";
         BlastKindCve => "CVE", "CVE";
         BlastKindPackage => "Package", "Paquet";
         BlastScoreOf => "reach score {{score}} of 100", "score d'étendue {{score}} sur 100";
