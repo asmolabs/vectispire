@@ -832,69 +832,122 @@ pub fn ActivityView(
         "waited" => SortKey::number(Some(scan.wait_seconds)),
         _ => SortKey::text(&scan.target_name),
     });
+    let quiet_unroutable = unroutable.is_empty();
+    let quiet_unserved = unserved.scans == 0;
     rsx! {
-        p { {fill(Words::QueueFigures.get(l), &[
+        div { class: "kpis queue-kpis",
+            div { class: "card kpi", span { class: "kpi-label", {Words::QueueKpiAgents.get(l)} }
+                span { class: if s.online_agents == 0 { "kpi-value danger-ink" } else { "kpi-value" }, "{s.online_agents}/{s.total_agents}" }
+                span { class: "kpi-note", {fill(Words::QueueKpiBusy.get(l), &[("busy", &s.busy_agents.to_string())])} } }
+            div { class: "card kpi", span { class: "kpi-label", {Words::QueueKpiRunning.get(l)} }
+                span { class: "kpi-value", "{s.running_scans}" } }
+            div { class: "card kpi", span { class: "kpi-label", {Words::QueueKpiWaiting.get(l)} }
+                span { class: if s.pending_scans > 0 { "kpi-value warning-ink" } else { "kpi-value" }, "{s.pending_scans}" } }
+            div { class: "card kpi", span { class: "kpi-label", {Words::QueueKpiDone.get(l)} }
+                span { class: "kpi-value", "{s.completed_last_24h}" }
+                span { class: "kpi-note", {fill(Words::QueueKpiAverage.get(l), &[("average", &crate::charts::duration(s.average_duration_seconds as f64))])} } }
+        }
+        p { class: "visually-hidden", {fill(Words::QueueFigures.get(l), &[
             ("online", &s.online_agents.to_string()), ("total", &s.total_agents.to_string()),
             ("busy", &s.busy_agents.to_string()), ("running", &s.running_scans.to_string()),
             ("pending", &s.pending_scans.to_string()), ("completed", &s.completed_last_24h.to_string()),
             ("average", &s.average_duration_seconds.to_string()),
         ])} }
         p { class: "hint", {Words::BuiltInAbsent.get(l)} }
-        h2 { {Words::QueueRunning.get(l)} }
-        if activity.running.is_empty() { p { {Words::Nothing.get(l)} } } else {
-            table {
-                thead { tr {
-                    SortHeader { table: running_table, column: "target", label: Words::ColTarget.get(l) }
-                    SortHeader { table: running_table, column: "agent", label: Words::ColAgent.get(l) }
-                    SortHeader { table: running_table, column: "waited", label: Words::ColWaited.get(l) }
-                } }
-                tbody {
-                    for scan in running.iter() {
-                        tr { key: "{scan.scan_id}", td { "{scan.target_name}" } td { "{scan.agent_name}" } td { "{scan.duration_seconds} s" } }
-                    }
-                }
-            }
-            TablePager { lang: l, table: running_table, total: running_total }
-        }
-        h2 { {Words::QueuePending.get(l)} }
-        if activity.pending.is_empty() { p { {Words::Nothing.get(l)} } } else {
-            table {
-                thead { tr {
-                    SortHeader { table: pending_table, column: "target", label: Words::ColTarget.get(l) }
-                    SortHeader { table: pending_table, column: "label", label: Words::ColLabel.get(l) }
-                    SortHeader { table: pending_table, column: "waited", label: Words::ColWaited.get(l) }
-                    th { {Words::ColWhy.get(l)} }
-                } }
-                tbody {
-                    for scan in pending.iter() {
-                        tr { key: "{scan.scan_id}", class: if scan.routable && scan.executor_available { "" } else { "danger" },
-                            td { "{scan.target_name}" }
-                            td { {scan.required_label.clone().unwrap_or_else(|| Words::NoLabel.get(l).to_owned())} }
-                            td { "{scan.wait_seconds} s" }
-                            td { {if !scan.routable {
-                                Words::WaitNoRoute.get(l).to_owned()
-                            } else if !scan.executor_available {
-                                Words::WaitNoExecutor.get(l).to_owned()
-                            } else {
-                                fill(Words::WaitTurn.get(l), &[("position", &scan.position_in_queue.to_string())])
-                            }} }
+        section { class: "card queue-block",
+            h2 { {Words::QueueRunning.get(l)} " " span { class: "tag", "{activity.running.len()}" } }
+            if activity.running.is_empty() { p { class: "muted", {Words::Nothing.get(l)} } } else {
+                table {
+                    thead { tr {
+                        SortHeader { table: running_table, column: "target", label: Words::ColTarget.get(l) }
+                        SortHeader { table: running_table, column: "agent", label: Words::ColAgent.get(l) }
+                        SortHeader { table: running_table, column: "waited", label: Words::ColWaited.get(l), class: "num" }
+                    } }
+                    tbody {
+                        for scan in running.iter() {
+                            tr { key: "{scan.scan_id}", td { strong { "{scan.target_name}" } } td { code { "{scan.agent_name}" } }
+                                td { class: "num", title: "{scan.duration_seconds} s", {waited(l, scan.duration_seconds)} } }
                         }
                     }
                 }
+                TablePager { lang: l, table: running_table, total: running_total }
             }
-            TablePager { lang: l, table: pending_table, total: pending_total }
         }
-        h2 { {Words::UnroutableTitle.get(l)} }
-        if unroutable.is_empty() { p { {Words::Nothing.get(l)} } }
-        ul { for label in unroutable.iter() { li { key: "{label.label}", "{label.label} — {label.queued}" } } }
-        h2 { {Words::UnservedTitle.get(l)} }
-        if unserved.scans == 0 { p { {Words::Nothing.get(l)} } } else {
-            p { {fill(Words::UnservedFigures.get(l), &[
-                ("scans", &unserved.scans.to_string()),
-                ("labels", &unserved.labels.iter().map(|label| if label.is_empty() { Words::NoLabel.get(l).to_owned() } else { label.clone() }).collect::<Vec<_>>().join(", ")),
-                ("agents", &unserved.kept_agents.join(", ")),
-            ])} }
+        section { class: "card queue-block",
+            h2 { {Words::QueuePending.get(l)} " " span { class: if activity.pending.is_empty() { "tag" } else { "tag severity-medium" }, "{activity.pending.len()}" } }
+            if activity.pending.is_empty() { p { class: "muted", {Words::Nothing.get(l)} } } else {
+                table {
+                    thead { tr {
+                        SortHeader { table: pending_table, column: "target", label: Words::ColTarget.get(l) }
+                        SortHeader { table: pending_table, column: "label", label: Words::ColLabel.get(l) }
+                        SortHeader { table: pending_table, column: "waited", label: Words::ColWaited.get(l), class: "num" }
+                        th { {Words::ColWhy.get(l)} }
+                    } }
+                    tbody {
+                        for scan in pending.iter() {
+                            tr { key: "{scan.scan_id}",
+                                td { class: "target", title: "{scan.target_name}", strong { "{scan.target_name}" } }
+                                td { match &scan.required_label {
+                                    Some(label) => rsx! { span { class: "tag", "{label}" } },
+                                    None => rsx! { span { class: "muted", {Words::NoLabel.get(l)} } },
+                                } }
+                                td { class: "num", title: "{scan.wait_seconds} s", {waited(l, scan.wait_seconds)} }
+                                td { {if !scan.routable {
+                                        rsx! { span { class: "tag severity-critical", {Words::WaitNoRoute.get(l)} } }
+                                    } else if !scan.executor_available {
+                                        rsx! { span { class: "tag severity-high", {Words::WaitNoExecutor.get(l)} } }
+                                    } else {
+                                        rsx! { span { class: "muted", {fill(Words::WaitTurn.get(l), &[("position", &scan.position_in_queue.to_string())])} } }
+                                    }} }
+                            }
+                        }
+                    }
+                }
+                TablePager { lang: l, table: pending_table, total: pending_total }
+            }
         }
+        // What blocks nothing today says so on one line, beside each other: two empty headings filled the foot.
+        div { class: if quiet_unroutable && quiet_unserved { "queue-quiet" } else { "queue-blocks" },
+            section { class: "card queue-block",
+                h3 { {Words::UnroutableTitle.get(l)} }
+                if quiet_unroutable { p { class: "muted", {Words::Nothing.get(l)} } }
+                ul { for label in unroutable.iter() { li { key: "{label.label}", span { class: "tag severity-critical", "{label.label} — {label.queued}" } } } }
+            }
+            section { class: "card queue-block",
+                h3 { {Words::UnservedTitle.get(l)} }
+                if quiet_unserved { p { class: "muted", {Words::Nothing.get(l)} } } else {
+                    p { {fill(Words::UnservedFigures.get(l), &[
+                        ("scans", &unserved.scans.to_string()),
+                        ("labels", &unserved.labels.iter().map(|label| if label.is_empty() { Words::NoLabel.get(l).to_owned() } else { label.clone() }).collect::<Vec<_>>().join(", ")),
+                        ("agents", &unserved.kept_agents.join(", ")),
+                    ])} }
+                }
+            }
+        }
+    }
+}
+
+/// A wait as a reader says it: seconds and minutes under the hour, then hours and minutes, then days and hours —
+/// `41335 s` read as nothing to anyone.
+fn waited(lang: Lang, seconds: i64) -> String {
+    let seconds = seconds.max(0);
+    if seconds < 3600 {
+        #[allow(clippy::cast_precision_loss)]
+        return crate::charts::duration(seconds as f64);
+    }
+    let (days, hours, minutes) = (
+        seconds / 86_400,
+        seconds % 86_400 / 3600,
+        seconds % 3600 / 60,
+    );
+    let day = match lang {
+        Lang::En => "d",
+        Lang::Fr => "j",
+    };
+    if days > 0 {
+        format!("{days} {day} {hours} h")
+    } else {
+        format!("{hours} h {minutes:02} min")
     }
 }
 
@@ -908,7 +961,7 @@ pub fn ScanQueue() -> Element {
         Ok::<_, crate::api::ApiFailure>((activity, unroutable, unserved))
     });
     rsx! {
-        section {
+        section { class: "scan-queue",
             h1 { {Words::QueueTitle.get(l)} }
             p { class: "subtitle", {Words::QueueSubtitle.get(l)} }
             {Loaded::of(l, read).show(|(activity, unroutable, unserved)| rsx! {
