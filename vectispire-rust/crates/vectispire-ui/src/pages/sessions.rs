@@ -16,6 +16,56 @@ use dioxus::prelude::*;
 use vectispire_contracts::session::SessionView;
 use vectispire_kernel::ids::SessionId;
 
+/// A browser's signature said as a person reads it — `Chrome 138 · macOS` —, the whole signature left in the
+/// cell's title. Edge and Opera name Chrome too, and Chrome names Safari: the most particular is looked for first.
+#[must_use]
+pub(crate) fn browser_summary(agent: &str) -> String {
+    let version = |marker: &str| {
+        agent.split(marker).nth(1).map(|rest| {
+            rest.split(|c: char| !c.is_ascii_digit())
+                .next()
+                .unwrap_or_default()
+                .to_owned()
+        })
+    };
+    let browser = [
+        ("Edg/", "Edge"),
+        ("OPR/", "Opera"),
+        ("Firefox/", "Firefox"),
+        ("Chrome/", "Chrome"),
+    ]
+    .into_iter()
+    .find_map(|(marker, name)| version(marker).map(|v| format!("{name} {v}")))
+    .or_else(|| {
+        agent.contains("Safari/").then(|| {
+            version("Version/").map_or_else(|| "Safari".to_owned(), |v| format!("Safari {v}"))
+        })
+    })
+    .or_else(|| {
+        agent
+            .split('/')
+            .next()
+            .filter(|first| !first.is_empty() && !first.contains(' '))
+            .map(str::to_owned)
+    });
+    let system = [
+        ("iPhone", "iOS"),
+        ("iPad", "iPadOS"),
+        ("Android", "Android"),
+        ("Mac OS X", "macOS"),
+        ("Windows", "Windows"),
+        ("Linux", "Linux"),
+    ]
+    .into_iter()
+    .find_map(|(marker, name)| agent.contains(marker).then_some(name));
+    match (browser, system) {
+        (Some(browser), Some(system)) => format!("{browser} \u{b7} {system}"),
+        (Some(browser), None) => browser,
+        (None, Some(system)) => system.to_owned(),
+        (None, None) => agent.chars().take(40).collect(),
+    }
+}
+
 /// The sessions' table — a pure component: the gestures are the page's.
 #[component]
 pub fn SessionTable(
@@ -37,7 +87,8 @@ pub fn SessionTable(
         _ => SortKey::instant(Some(row.created_at)),
     });
     rsx! {
-        table {
+        div { class: "table-scroll card flush",
+        table { class: "sessions",
             thead { tr {
                 SortHeader { table, column: "started", label: AccessWords::SessionsStarted.get(l) }
                 SortHeader { table, column: "used", label: AccessWords::SessionsLastUsed.get(l) }
@@ -56,14 +107,17 @@ pub fn SessionTable(
                             tr { key: "{row.id.as_str()}", class: if row.current { "current" } else { "" },
                                 td {
                                     {minute(row.created_at)}
-                                    if row.current { " " span { class: "badge", {AccessWords::SessionsCurrent.get(l)} } }
+                                    if row.current { " " span { class: "tag verdict-passing", {AccessWords::SessionsCurrent.get(l)} } }
                                 }
                                 td { {minute(row.last_seen_at)} }
                                 td { {minute(row.expires_at)} }
-                                td { {row.client_address.clone().unwrap_or_else(|| unknown.to_owned())} }
-                                td { {row.user_agent.clone().unwrap_or_else(|| unknown.to_owned())} }
+                                td { if let Some(address) = &row.client_address { code { "{address}" } } else { span { class: "muted", "{unknown}" } } }
+                                match &row.user_agent {
+                                    Some(agent) => rsx! { td { title: "{agent}", {browser_summary(agent)} } },
+                                    None => rsx! { td { span { class: "muted", "{unknown}" } } },
+                                }
                                 td { class: "actions",
-                                    button { r#type: "button", class: if row.current { "secondary" } else { "danger" },
+                                    button { r#type: "button", class: "secondary",
                                         aria_label: "{label}",
                                         onclick: move |_| on_end.call(ended.clone()),
                                         {gesture.get(l)}
@@ -74,6 +128,7 @@ pub fn SessionTable(
                     }
                 }
             }
+        }
         }
         TablePager { lang: l, table, total }
         if others {
@@ -185,5 +240,21 @@ pub fn MySessions() -> Element {
                 SessionTable { lang: l, rows: rows.clone(), on_end: end.clone(), on_end_others: end_others.clone() }
             })}
         }
+    }
+}
+
+#[cfg(test)]
+mod browser_tests {
+    use super::browser_summary;
+
+    #[test]
+    fn a_signature_is_said_as_its_browser_and_system() {
+        let chrome = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.0.0 Safari/537.36";
+        assert_eq!(browser_summary(chrome), "Chrome 138 · macOS");
+        let edge = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0 Safari/537.36 Edg/138.0";
+        assert_eq!(browser_summary(edge), "Edge 138 · Windows");
+        let safari = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1";
+        assert_eq!(browser_summary(safari), "Safari 18 · iOS");
+        assert_eq!(browser_summary("curl/8.7.1"), "curl");
     }
 }
