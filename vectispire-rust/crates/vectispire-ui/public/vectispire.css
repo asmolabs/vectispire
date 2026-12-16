@@ -3948,7 +3948,8 @@ details.row-menu hr {
   margin: 0 0 var(--space-3);
 }
 
-.search-bar > label {
+/* Doubled class: `main form > :not(button…)` puts every field on its own line, and outranks a single one. */
+main .search-bar.search-bar > label {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
@@ -3956,11 +3957,11 @@ details.row-menu hr {
   margin: 0;
 }
 
-.search-bar > label.grow {
+main .search-bar.search-bar > label.grow {
   flex: 3 1 20rem;
 }
 
-.search-bar > label.narrow {
+main .search-bar.search-bar > label.narrow {
   flex: 0 1 8rem;
 }
 
@@ -3975,7 +3976,7 @@ details.row-menu hr {
   margin: 0;
 }
 
-.search-bar > .or {
+main .search-bar.search-bar > .or {
   align-self: center;
   padding-top: var(--space-4);
 }
