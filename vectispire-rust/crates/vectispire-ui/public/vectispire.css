@@ -1255,7 +1255,10 @@ strong + button {
   align-items: center;
 }
 
-td.actions {
+/* A table's actions column stays a cell: the flex row `.actions` gives a toolbar would pull its header out of
+   the header row. */
+td.actions,
+th.actions {
   display: table-cell;
   white-space: nowrap;
 }
@@ -1644,7 +1647,7 @@ table.queue .until {
 }
 
 table.queue .actions {
-  width: 13rem;
+  width: 11rem;
   text-align: right;
   white-space: nowrap;
 }
@@ -1661,6 +1664,13 @@ table.queue .cell-line {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* A decision's name is long in both languages ("Will not fix — risk accepted"): it wraps inside its column
+   rather than run under the next one. */
+table.queue td.asked > .tag {
+  white-space: normal;
+  line-height: 1.3;
 }
 
 table.queue td.actions > button {

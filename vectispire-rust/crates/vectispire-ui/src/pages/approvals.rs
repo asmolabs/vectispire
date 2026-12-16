@@ -70,9 +70,11 @@ fn asked(l: Lang, status: Option<&str>) -> Element {
 fn reasons(l: Lang, justification: Option<&str>, comment: Option<&str>) -> String {
     let named = VexJustification::lenient(justification)
         .map(|j| super::words::justification(l, j).to_owned());
-    let quoted = comment
-        .filter(|c| !c.trim().is_empty())
-        .map(|c| format!("\u{ab}\u{a0}{}\u{a0}\u{bb}", c.trim()));
+    let quoted = comment.filter(|c| !c.trim().is_empty()).map(|c| match l {
+        // Each language its own quotation marks.
+        Lang::Fr => format!("\u{ab}\u{a0}{}\u{a0}\u{bb}", c.trim()),
+        Lang::En => format!("\u{201c}{}\u{201d}", c.trim()),
+    });
     match (named, quoted) {
         (Some(n), Some(q)) => format!("{n} \u{2014} {q}"),
         (Some(n), None) => n,
