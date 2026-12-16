@@ -2,6 +2,7 @@
 //! the target's backlog: an issue seen three scans ago and still open belongs to the backlog; a scan
 //! reports what it saw that day, what it examined, and what each plugin did.
 
+use super::table::{Direction, ServerSortHeader};
 use super::words::{finding_type, minute, scan_status, severity};
 use super::{Downloads, Loaded, Offer, ScanEvidence, use_api};
 use crate::api::ScanExport;
@@ -38,7 +39,15 @@ fn subtitle(scan: &ScanSummary, project_type: Option<&str>) -> String {
 
 /// The history's page — a pure component. `on_open` asks the page to show one scan.
 #[component]
-pub fn ScanTable(lang: Lang, rows: Vec<ScanSummary>, on_open: EventHandler<i64>) -> Element {
+pub fn ScanTable(
+    lang: Lang,
+    rows: Vec<ScanSummary>,
+    on_open: EventHandler<i64>,
+    /// The order the server read the page in; `None` its own, the newest first.
+    #[props(default)]
+    sort: Option<String>,
+    #[props(default)] on_sort: EventHandler<Option<String>>,
+) -> Element {
     let l = lang;
     rsx! {
         if rows.is_empty() {
@@ -49,10 +58,10 @@ pub fn ScanTable(lang: Lang, rows: Vec<ScanSummary>, on_open: EventHandler<i64>)
                     th { {Text::ScansScanTitle.get(l)} }
                     th { {Text::IssuesColTarget.get(l)} }
                     th { {Text::HistoryBranch.get(l)} }
-                    th { {Text::IssuesColWhen.get(l)} }
-                    th { {Text::ScansState.get(l)} }
-                    th { {Text::ScansIssues.get(l)} }
-                    th { {Text::ScansNewIssues.get(l)} }
+                    ServerSortHeader { label: Text::IssuesColWhen.get(l), column: "created", default: Direction::Descending, current: sort.clone(), on_sort }
+                    ServerSortHeader { label: Text::ScansState.get(l), column: "status", current: sort.clone(), on_sort }
+                    ServerSortHeader { label: Text::ScansIssues.get(l), column: "findings", current: sort.clone(), on_sort }
+                    ServerSortHeader { label: Text::ScansNewIssues.get(l), column: "new_issues", current: sort.clone(), on_sort }
                     th { {Text::ScansResolvedIssues.get(l)} }
                 } }
                 tbody {
@@ -83,21 +92,41 @@ pub fn ScanTable(lang: Lang, rows: Vec<ScanSummary>, on_open: EventHandler<i64>)
     }
 }
 
+/// What the scan history's headers may ask the server, each way.
+const SCAN_SORTS: [&str; 10] = [
+    "created",
+    "-created",
+    "status",
+    "-status",
+    "duration",
+    "-duration",
+    "findings",
+    "-findings",
+    "new_issues",
+    "-new_issues",
+];
+
 #[component]
 pub fn Scans() -> Element {
     let l = use_lang()();
     let navigator = use_navigator();
     let mut offset = use_signal(|| 0_u32);
+    // Unasked, the server's own order: the newest first, which the "When" header shows as descending.
+    let mut sort = use_signal(|| None::<String>);
     let history = use_api(move |api, token| {
         let offset = offset();
-        async move { api.scans(&token, PAGE, offset).await }
+        let asked = SCAN_SORTS
+            .into_iter()
+            .find(|s| sort().as_deref() == Some(*s));
+        async move { api.scans(&token, PAGE, offset, asked).await }
     });
     rsx! {
         section {
             h1 { {Text::HistoryScans.get(l)} }
             {Loaded::of(l, history).show(|rows| rsx! {
-                    ScanTable { lang: l, rows: rows.clone(),
-                        on_open: move |id| { navigator.push(Route::ScanDetail { id }); } }
+                    ScanTable { lang: l, rows: rows.clone(), sort: sort(),
+                        on_open: move |id| { navigator.push(Route::ScanDetail { id }); },
+                        on_sort: move |next| { offset.set(0); sort.set(next); } }
                     div { class: "pager",
                         button { r#type: "button", disabled: offset() == 0,
                             onclick: move |_| offset.set(offset().saturating_sub(PAGE)), {Text::CommonPrevious.get(l)} }

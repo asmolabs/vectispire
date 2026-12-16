@@ -133,6 +133,9 @@ pub struct BacklogFilter {
     pub resolved_to: Option<String>,
     pub reopened_from: Option<String>,
     pub reopened_to: Option<String>,
+    /// The order a page is read in: one of `BACKLOG_SORTS`, a leading `-` reversing it. `None`: the most severe
+    /// first. The server sorts, so that the fifty rows shown are the first fifty of the whole list.
+    pub sort: Option<String>,
 }
 
 impl BacklogFilter {
@@ -158,6 +161,7 @@ impl BacklogFilter {
             ("resolved_to", &self.resolved_to),
             ("reopened_from", &self.reopened_from),
             ("reopened_to", &self.reopened_to),
+            ("sort", &self.sort),
         ] {
             if let Some(value) = value {
                 pairs.push((name, value.clone()));
@@ -909,14 +913,18 @@ impl Api {
             .await
     }
 
+    /// `sort` is one of the route's closed list (`created`, `status`, `duration`, `findings`, `new_issues`, a
+    /// leading `-` reversing it), written by the screen's own headers — never a reader's text.
     pub async fn scans(
         &self,
         token: &Bearer,
         limit: u32,
         offset: u32,
+        sort: Option<&'static str>,
     ) -> ApiResult<Vec<ScanSummary>> {
+        let sort = sort.map(|s| format!("&sort={s}")).unwrap_or_default();
         self.get(
-            &format!("/api/v1/scans?limit={limit}&offset={offset}"),
+            &format!("/api/v1/scans?limit={limit}&offset={offset}{sort}"),
             token,
         )
         .await

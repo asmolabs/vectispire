@@ -26,6 +26,8 @@ pub(super) struct PageQuery {
     search: Option<String>,
     limit: Option<i64>,
     offset: Option<i64>,
+    /// `-timestamp` (the default, newest first) or `timestamp`, oldest first.
+    sort: Option<String>,
 }
 
 pub(super) fn view(entry: StoredEntry) -> ApiResult<AuditEntryView> {
@@ -43,7 +45,7 @@ pub(super) fn view(entry: StoredEntry) -> ApiResult<AuditEntryView> {
     })
 }
 
-/// Newest first, a page at a time, by the one paging rule (`ListWindow`): a limit past 500 or an
+/// Newest first unless `sort=timestamp` asks the oldest first, a page at a time, by the one paging rule (`ListWindow`): a limit past 500 or an
 /// offset between two pages is a 400. The audit log is the screens' own route — Java clamped the
 /// limit to 200 instead, and no other program depends on that.
 pub(super) async fn page(
@@ -61,10 +63,20 @@ pub(super) async fn page(
             "\"search\" is at most {SEARCH_MAX} characters."
         )));
     }
+    let oldest_first = match non_blank(query.sort.as_deref()) {
+        None | Some("-timestamp") => false,
+        Some("timestamp") => true,
+        Some(other) => {
+            return Err(ApiError::bad_request(format!(
+                "Unknown sort \"{other}\". Expected timestamp or -timestamp."
+            )));
+        }
+    };
     let filter = Filter {
         operation_type: non_blank(query.operation_type.as_deref()).map(str::to_owned),
         user_id: non_blank(query.user_id.as_deref()).map(str::to_owned),
         search,
+        oldest_first,
     };
     let (items, total) = audit::page(&state.db, &filter, window).await?;
     Ok(Json(Page {

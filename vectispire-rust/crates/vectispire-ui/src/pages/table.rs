@@ -149,6 +149,51 @@ pub fn SortHeader(
     }
 }
 
+/// A header that sorts a list the server pages: a click asks the next order of the server — `column`, then
+/// `-column`, then none — and the page reads the list again from its first row. `default` is the direction the
+/// server reads this column in when asked nothing: such a column flips between its two directions, the default
+/// one sent as no sort at all.
+#[component]
+pub fn ServerSortHeader(
+    label: String,
+    column: &'static str,
+    current: Option<String>,
+    #[props(default)] default: Option<Direction>,
+    on_sort: EventHandler<Option<String>>,
+    #[props(default)] class: Option<&'static str>,
+) -> Element {
+    let descending = format!("-{column}");
+    let shown = match current.as_deref() {
+        Some(c) if c == column => Some(Direction::Ascending),
+        Some(c) if c == descending => Some(Direction::Descending),
+        None => default,
+        _ => None,
+    };
+    let wanted = match (shown, default) {
+        (Some(Direction::Ascending), _) => Some(Direction::Descending),
+        (Some(Direction::Descending), Some(_)) | (None, _) => Some(Direction::Ascending),
+        (Some(Direction::Descending), None) => None,
+    };
+    let next = match wanted {
+        _ if wanted.is_some() && wanted == default => None,
+        Some(Direction::Ascending) => Some(column.to_owned()),
+        Some(Direction::Descending) => Some(descending),
+        None => None,
+    };
+    let sort = match shown {
+        Some(Direction::Ascending) => "ascending",
+        Some(Direction::Descending) => "descending",
+        None => "none",
+    };
+    rsx! {
+        th { class, aria_sort: sort,
+            button { r#type: "button", class: "sort",
+                onclick: move |event: MouseEvent| { event.stop_propagation(); on_sort.call(next.clone()); },
+                "{label}" span { class: "sort-mark", "aria-hidden": "true" } }
+        }
+    }
+}
+
 /// The pager under a whole list: the rows shown against the total, the size, the way back and on. Nothing for a
 /// list that fits on the smallest page.
 #[component]

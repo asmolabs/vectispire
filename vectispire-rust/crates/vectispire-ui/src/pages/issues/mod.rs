@@ -48,6 +48,8 @@ pub enum IssueAction {
     Triage(i64),
     /// The side preview of one row, from what the page already read — no request of its own.
     Preview(i64),
+    /// The order asked of the server, `None` for its own.
+    Sort(Option<String>),
 }
 
 /// How much of a row's remediation window has gone by, from the server's own deadline: the window runs from the

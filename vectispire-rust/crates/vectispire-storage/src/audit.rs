@@ -513,6 +513,8 @@ pub struct Filter {
     /// Matched as Java matches it: lower-cased, inside `%…%`, against the description and the
     /// resource id.
     pub search: Option<String>,
+    /// The chain's own order, oldest first, rather than the newest first.
+    pub oldest_first: bool,
 }
 
 fn conditions<DB: sqlx::Database>(query: &mut QueryBuilder<DB>, filter: &Filter)
@@ -543,7 +545,7 @@ where
     }
 }
 
-/// One page, newest first, and the total.
+/// One page, newest first unless the filter asks the oldest first, and the total.
 pub async fn page(
     db: &Database,
     filter: &Filter,
@@ -557,10 +559,14 @@ pub async fn page(
         let mut rows =
             QueryBuilder::new(format!("select {} from t_audit_log", engine.sql(COLUMNS)));
         conditions(&mut rows, filter);
-        rows.push(engine.sql(" order by `timestamp` desc, id desc limit "))
-            .push_bind(i64::from(window.limit()))
-            .push(" offset ")
-            .push_bind(i64::from(window.offset()));
+        rows.push(engine.sql(if filter.oldest_first {
+            " order by `timestamp` asc, id asc limit "
+        } else {
+            " order by `timestamp` desc, id desc limit "
+        }))
+        .push_bind(i64::from(window.limit()))
+        .push(" offset ")
+        .push_bind(i64::from(window.offset()));
         let items: Vec<StoredEntry> = rows.build_query_as().fetch_all(pool).await?;
         (items, total)
     });

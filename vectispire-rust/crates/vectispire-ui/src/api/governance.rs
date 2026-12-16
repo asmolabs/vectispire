@@ -62,6 +62,8 @@ pub struct AuditFilter {
     pub user: String,
     /// Matched in the descriptions and the resources, case folded.
     pub search: String,
+    /// The trail's own order, the oldest first, rather than the newest — the timestamp header's.
+    pub oldest_first: bool,
 }
 
 impl AuditFilter {
@@ -92,6 +94,9 @@ impl AuditFilter {
             if !value.trim().is_empty() {
                 pairs.push((name, value.trim().to_owned()));
             }
+        }
+        if self.oldest_first {
+            pairs.push(("sort", "timestamp".to_owned()));
         }
         pairs
     }
@@ -337,12 +342,13 @@ mod tests {
             operation_type: Some("GATE_POLICY_UPDATED".to_owned()),
             user: "  ciso ".to_owned(),
             search: "global policy".to_owned(),
+            oldest_first: true,
         };
         run(api.audit_page(&token(), &filter, 50, 100)).unwrap();
         let line = request.recv().unwrap().lines().next().unwrap().to_owned();
         assert_eq!(
             line,
-            "GET /api/v1/audit-log?limit=50&offset=100&operation_type=GATE_POLICY_UPDATED&user_id=ciso&search=global+policy HTTP/1.1"
+            "GET /api/v1/audit-log?limit=50&offset=100&operation_type=GATE_POLICY_UPDATED&user_id=ciso&search=global+policy&sort=timestamp HTTP/1.1"
         );
 
         let (api, request) = recording(200, r#"{"items":[],"total":0,"limit":50,"offset":0}"#);
@@ -350,6 +356,7 @@ mod tests {
             operation_type: None,
             user: "   ".to_owned(),
             search: String::new(),
+            oldest_first: false,
         };
         run(api.audit_page(&token(), &blank, 50, 0)).unwrap();
         let line = request.recv().unwrap().lines().next().unwrap().to_owned();

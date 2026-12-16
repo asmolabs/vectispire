@@ -1758,6 +1758,18 @@
               ],
               "format": "int64"
             }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "`-timestamp` (the default, newest first) or `timestamp`, oldest first."
+            }
           }
         ],
         "responses": {
@@ -7162,6 +7174,18 @@
                 "string",
                 "null"
               ]
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "The column a page is read in order of — [`BacklogSort`]'s wire names, a leading `-` for descending.\nAbsent: most severe first, then the most recently seen."
             }
           }
         ],
@@ -15144,6 +15168,18 @@
                 "string",
                 "null"
               ]
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "`created` (the default, `-created`: newest first), `status`, `duration`, `findings` or `new_issues`, a\nleading `-` for descending."
             }
           }
         ],
