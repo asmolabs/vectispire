@@ -405,7 +405,10 @@ macro_rules! within {
 pub(crate) use within;
 
 /// Whether `text` contains a `--` or `/*` SQL comment outside `'…'` string literals.
-#[cfg(debug_assertions)]
+///
+/// Compiled in every profile, though only `Engine::sql`'s `debug_assert!` calls it: that macro is
+/// `if cfg!(debug_assertions)`, so its condition is still type-checked in release, and a function
+/// gated on `debug_assertions` broke every release build — the images, the restore and the upgrade drill.
 fn has_sql_comment(text: &str) -> bool {
     let bytes = text.as_bytes();
     let mut in_literal = false;
