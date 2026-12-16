@@ -109,7 +109,8 @@ pub fn RuleSetTable(
         if rows.is_empty() {
             p { {Words::RuleSetsNone.get(l)} }
         } else {
-            table {
+            div { class: "table-scroll card flush",
+            table { class: "rule-sets",
                 thead { tr {
                     SortHeader { table, column: "name", label: Words::RuleSetsColName.get(l) }
                     SortHeader { table, column: "rules", label: Words::RuleSetsColRules.get(l) }
@@ -122,16 +123,17 @@ pub fn RuleSetTable(
                 tbody {
                     for set in rows {
                         tr { key: "{set.id}",
-                            td { "{set.name}" }
-                            td { "{set.rule_count}" }
-                            td { "{set.file_count}" }
-                            td { code { {set.content_hash.chars().take(12).collect::<String>()} } }
-                            td { {day(set.uploaded_at)} br {} small { {set.uploaded_by.clone().unwrap_or_default()} } }
-                            td { {if set.active { Words::RuleSetsActive.get(l) } else { Words::RuleSetsInactive.get(l) }} }
+                            td { strong { "{set.name}" } }
+                            td { class: "num", "{set.rule_count}" }
+                            td { class: "num", "{set.file_count}" }
+                            td { code { title: "{set.content_hash}", {set.content_hash.chars().take(12).collect::<String>()} } }
+                            td { {day(set.uploaded_at)} br {} small { class: "muted", {set.uploaded_by.clone().unwrap_or_default()} } }
+                            td { span { class: if set.active { "tag verdict-passing" } else { "tag" },
+                                {if set.active { Words::RuleSetsActive.get(l) } else { Words::RuleSetsInactive.get(l) }} } }
                             if writes {
                                 td {
                                     if !set.active {
-                                        button { r#type: "button",
+                                        button { r#type: "button", class: "secondary",
                                             onclick: { let s = set.clone(); move |_| on_preview.call(s.clone()) },
                                             {Words::RuleSetsPreview.get(l)} }
                                     }
@@ -140,6 +142,7 @@ pub fn RuleSetTable(
                         }
                     }
                 }
+            }
             }
             TablePager { lang: l, table, total }
         }
@@ -339,9 +342,19 @@ pub fn RuleSets() -> Element {
         .loaded()
         .is_some_and(|rows| rows.iter().any(|s| s.active));
     rsx! {
-        section {
-            h1 { {Words::RuleSetsTitle.get(l)} }
-            p { class: "subtitle", {Words::RuleSetsSubtitle.get(l)} }
+        section { class: "rule-sets-page",
+            div { class: "page-head with-action",
+                div {
+                    h1 { {Words::RuleSetsTitle.get(l)} }
+                    p { class: "subtitle", {Words::RuleSetsSubtitle.get(l)} }
+                }
+                // Going back to the bundled rules is a page-wide gesture: it sat alone under the table.
+                if writes && any_active {
+                    div { class: "head-actions",
+                        button { r#type: "button", class: "secondary", onclick: preview_deactivation, {Words::RuleSetsDeactivate.get(l)} }
+                    }
+                }
+            }
             // The coverage warns when rules are missing: a failure to read it must not read as "nothing to warn".
             {Loaded::of(l, coverage).pending(rsx! {}).show(|read| rsx! {
                 if let Some(line) = coverage_line(l, read) { p { class: "warning", role: "status", "{line}" } }
@@ -363,10 +376,10 @@ pub fn RuleSets() -> Element {
                 }
             }
             {Loaded::of(l, sets).worded(|failure| refused(Words::RuleSetsErrorLoad, failure)).show(|rows| rsx! { RuleSetTable { lang: l, rows: rows.clone(), writes, on_preview: preview.clone() } })}
-            if writes && any_active {
-                button { r#type: "button", onclick: preview_deactivation, {Words::RuleSetsDeactivate.get(l)} }
-            }
+            // The two ways in, side by side as cards: one under the other they read as one long form.
             if writes {
+                div { class: "rule-set-sources",
+                section { class: "card",
                 h2 { {Words::RuleSetsUploadTitle.get(l)} }
                 p { class: "hint", {Words::RuleSetsUploadHint.get(l)} }
                 form { onsubmit: upload,
@@ -384,9 +397,11 @@ pub fn RuleSets() -> Element {
                     }
                     button { r#type: "submit", disabled: files().is_empty(), {Words::RuleSetsUpload.get(l)} }
                 }
+                }
+                section { class: "card",
                 h2 { {Words::RuleSetsCatalogueTitle.get(l)} }
                 p { class: "hint", {Words::RuleSetsCatalogueHint.get(l)} }
-                button { r#type: "button", disabled: reading(), onclick: read_catalogue, {Words::RuleSetsCatalogueRead.get(l)} }
+                button { r#type: "button", class: "secondary", disabled: reading(), onclick: read_catalogue, {Words::RuleSetsCatalogueRead.get(l)} }
                 if let Some(preview) = catalogue() {
                     form { onsubmit: import,
                         p { {fill(Words::RuleSetsCatalogueCommit.get(l), &[("commit", &preview.commit.chars().take(12).collect::<String>()), ("licence", &preview.licence_name)])} }
@@ -422,6 +437,8 @@ pub fn RuleSets() -> Element {
                             {Words::RuleSetsCatalogueAccept.get(l)} }
                         button { r#type: "submit", disabled: reading() || chosen().is_empty() || !accepted(), {Words::RuleSetsCatalogueImport.get(l)} }
                     }
+                }
+                }
                 }
             }
         }
