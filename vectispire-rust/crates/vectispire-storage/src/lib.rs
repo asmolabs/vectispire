@@ -405,7 +405,8 @@ macro_rules! within {
 pub(crate) use within;
 
 /// Whether `text` contains a `--` or `/*` SQL comment outside `'…'` string literals.
-#[cfg(debug_assertions)]
+// `debug_assert!` in `Engine::sql` still resolves names in release builds, so the helper stays compiled.
+#[cfg_attr(not(debug_assertions), allow(dead_code))]
 fn has_sql_comment(text: &str) -> bool {
     let bytes = text.as_bytes();
     let mut in_literal = false;
