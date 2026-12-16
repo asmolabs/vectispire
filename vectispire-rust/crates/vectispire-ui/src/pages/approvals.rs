@@ -26,7 +26,7 @@ use vectispire_contracts::triage::Approval;
 use vectispire_kernel::instant::Instant;
 
 /// How long ago, in the largest unit that says it: minutes, hours, then days.
-fn ago(l: Lang, at: Option<Instant>, now: Option<Instant>) -> String {
+pub(super) fn ago(l: Lang, at: Option<Instant>, now: Option<Instant>) -> String {
     let (Some(at), Some(now)) = (at, now) else {
         return "—".to_owned();
     };
@@ -45,8 +45,13 @@ fn ago(l: Lang, at: Option<Instant>, now: Option<Instant>) -> String {
     }
 }
 
+/// The reader, named as themself.
+pub(super) fn you(l: Lang) -> &'static str {
+    Words::You.get(l)
+}
+
 /// The day an exception would lapse, and how far off it is.
-fn until(l: Lang, at: Option<Instant>, now: Option<Instant>) -> Element {
+pub(super) fn until(l: Lang, at: Option<Instant>, now: Option<Instant>) -> Element {
     let Some(at) = at else {
         return rsx! { "—" };
     };
@@ -247,7 +252,7 @@ pub fn PendingTable(
                                 }
                                 td { class: "asked", {asked(l, Some(rule.status.as_str()))} }
                                 td { class: "by",
-                                    {if own(Some(rule.proposed_by.as_str())) { Words::You.get(l).to_owned() } else { rule.proposed_by.clone() }}
+                                    {if own(Some(rule.proposed_by.as_str())) { you(l).to_owned() } else { rule.proposed_by.clone() }}
                                     small { class: "muted", {ago(l, Some(rule.proposed_at), now)} } }
                                 td { class: "until", {until(l, Some(rule.expires_at), now)} }
                                 td { class: "actions",

@@ -155,7 +155,7 @@ pub fn tool_mark(name: &str) -> String {
 }
 
 /// The tool's square — or a dash when no tool is named.
-fn tool_badge(name: Option<&str>) -> Element {
+pub(crate) fn tool_badge(name: Option<&str>) -> Element {
     match name {
         Some(name) => rsx! {
             span { class: "tool-badge", title: "{name}", "aria-hidden": "true", {tool_mark(name)} }

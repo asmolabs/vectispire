@@ -11,7 +11,7 @@ use super::admin::Confirm;
 use super::failure_text;
 use super::table::{SortHeader, SortKey, TablePager, use_table};
 use super::words::{day, finding_type, justification, minute, triage_status};
-use super::{Loaded, use_api};
+use super::{Loaded, LoadedValue, use_api};
 use crate::api::{Api, RuleGesture};
 use crate::app::{Route, use_lang};
 use crate::i18n::triage_rules::Words;
@@ -39,6 +39,22 @@ pub fn rule_state(lang: Lang, state: &str) -> String {
     word.get(lang).to_owned()
 }
 
+/// The repositories and the projects a rule may be scoped to, by name: a rule carries only their number.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ScopeNames {
+    pub repositories: Vec<(i64, String)>,
+    pub projects: Vec<(i64, String)>,
+}
+
+impl ScopeNames {
+    fn name(list: &[(i64, String)], id: i64) -> String {
+        list.iter()
+            .find(|(known, _)| *known == id)
+            .map_or_else(|| format!("#{id}"), |(_, name)| name.clone())
+    }
+}
+
+/// The scope in a line, on a rule's own page: "Repository #3".
 fn scope_line(lang: Lang, rule: &TriageRuleView) -> String {
     match (rule.repository_id, rule.project_id) {
         (Some(id), _) => fill(
@@ -53,21 +69,20 @@ fn scope_line(lang: Lang, rule: &TriageRuleView) -> String {
     }
 }
 
-/// What the rule matches, in one line: type, identifier (or any), path, and the tool key when it names one.
-fn match_line(lang: Lang, rule: &TriageRuleView) -> String {
-    let identifier = rule
-        .identifier
-        .clone()
-        .unwrap_or_else(|| Words::AnyIdentifier.get(lang).to_owned());
-    let mut line = format!(
-        "{} · {identifier} · {}",
-        finding_type(lang, &rule.finding_type),
-        rule.path_glob
-    );
-    if let Some(tool) = &rule.tool {
-        line.push_str(&format!(" · {tool}"));
+/// The rule's scope: its name, and whether it is a repository or a project. A number the reader cannot name —
+/// a list that failed, or a target they do not see — stays a number.
+fn scope_cell(lang: Lang, rule: &TriageRuleView, names: &ScopeNames) -> (String, &'static str) {
+    match (rule.repository_id, rule.project_id) {
+        (Some(id), _) => (
+            ScopeNames::name(&names.repositories, id),
+            Words::ScopeKindRepository.get(lang),
+        ),
+        (None, Some(id)) => (
+            ScopeNames::name(&names.projects, id),
+            Words::ScopeKindProject.get(lang),
+        ),
+        (None, None) => ("—".to_owned(), ""),
     }
-    line
 }
 
 fn decision_line(lang: Lang, rule: &TriageRuleView) -> String {
@@ -82,47 +97,139 @@ fn decision_line(lang: Lang, rule: &TriageRuleView) -> String {
     line
 }
 
-/// The rules — a pure component.
+/// Where a rule's state puts it: in force, waiting for its second person, or over in one of four ways.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Band {
+    Active,
+    Pending,
+    Ended,
+    All,
+}
+
+impl Band {
+    fn holds(self, state: &str) -> bool {
+        let state = TriageRuleState::from_wire(state);
+        match self {
+            Self::All => true,
+            Self::Active => state == Some(TriageRuleState::Active),
+            Self::Pending => state == Some(TriageRuleState::PendingApproval),
+            Self::Ended => matches!(
+                state,
+                Some(
+                    TriageRuleState::Retired
+                        | TriageRuleState::Revoked
+                        | TriageRuleState::Lapsed
+                        | TriageRuleState::Refused
+                )
+            ),
+        }
+    }
+}
+
+/// The rules — a pure component: a tab a state, then one line a rule. `me` names the reader's own proposals.
+/// The first tab is the rules in force, unless there are none: then every rule, so that a page never opens empty
+/// on rules that exist.
 #[component]
-pub fn RuleTable(lang: Lang, rules: Vec<TriageRuleView>) -> Element {
+pub fn RuleTable(
+    lang: Lang,
+    rules: Vec<TriageRuleView>,
+    #[props(default)] names: ScopeNames,
+    #[props(default)] me: String,
+    /// Now, for "2 d ago" and "in 30 d"; the tests give a fixed one.
+    #[props(default)]
+    now: Option<Instant>,
+) -> Element {
     let l = lang;
+    let now = now.or_else(crate::page::now);
+    let first = if rules.iter().any(|r| Band::Active.holds(&r.state)) {
+        Band::Active
+    } else {
+        Band::All
+    };
+    let mut band = use_signal(|| first);
     let table = use_table();
-    let total = rules.len();
+    let shown: Vec<TriageRuleView> = rules
+        .iter()
+        .filter(|r| band().holds(&r.state))
+        .cloned()
+        .collect();
+    let total = shown.len();
     // State and decision sort by the words shown, not the wire values the reader never sees.
-    let rules = table.arrange(&rules, |rule, column| match column {
+    let arranged = table.arrange(&shown, |rule, column| match column {
         "state" => SortKey::text(&rule_state(l, &rule.state)),
+        "match" => SortKey::text(rule.identifier.as_deref().unwrap_or_default()),
+        "scope" => SortKey::text(&scope_cell(l, rule, &names).0),
         "decision" => SortKey::text(&decision_line(l, rule)),
         "review" => SortKey::instant(Some(rule.expires_at)),
         "proposer" => SortKey::text(&rule.proposed_by),
         _ => SortKey::number(Some(rule.id)),
     });
+    let tabs = [
+        (Band::Active, Words::TabActive),
+        (Band::Pending, Words::TabPending),
+        (Band::Ended, Words::TabEnded),
+        (Band::All, Words::TabAll),
+    ];
     rsx! {
         if rules.is_empty() { p { class: "muted", {Words::Empty.get(l)} } } else {
-            table {
+            div { class: "views", role: "group", aria_label: Words::Title.get(l),
+                for (which, word) in tabs {
+                    button { key: "{word:?}", r#type: "button", aria_pressed: if band() == which { "true" } else { "false" },
+                        onclick: move |_| band.set(which),
+                        {word.get(l)} " " span { class: "count", {rules.iter().filter(|r| which.holds(&r.state)).count().to_string()} } }
+                }
+            }
+            if shown.is_empty() { p { class: "muted", {Words::EmptyTab.get(l)} } } else {
+            div { class: "table-scroll",
+            table { class: "rules",
                 thead { tr {
-                    SortHeader { table, column: "rule", label: Words::ColRule.get(l) }
-                    SortHeader { table, column: "state", label: Words::ColState.get(l) }
-                    th { {Words::ColMatch.get(l)} }
-                    th { {Words::ColScope.get(l)} }
-                    SortHeader { table, column: "decision", label: Words::ColDecision.get(l) }
-                    SortHeader { table, column: "review", label: Words::ColReview.get(l) }
-                    SortHeader { table, column: "proposer", label: Words::ColProposedBy.get(l) }
+                    SortHeader { table, column: "rule", label: Words::ColNumber.get(l), class: "number" }
+                    SortHeader { table, column: "state", label: Words::ColState.get(l), class: "state" }
+                    SortHeader { table, column: "match", label: Words::ColMatch.get(l) }
+                    SortHeader { table, column: "scope", label: Words::ColScope.get(l), class: "scope" }
+                    SortHeader { table, column: "decision", label: Words::ColDecision.get(l), class: "decision" }
+                    SortHeader { table, column: "review", label: Words::ColReview.get(l), class: "review" }
+                    SortHeader { table, column: "proposer", label: Words::ColProposedBy.get(l), class: "proposer" }
                 } }
                 tbody {
-                    for rule in rules.iter() {
-                        tr { key: "{rule.id}",
-                            td { super::RouteLink { to: Route::TriageRuleDetail { id: rule.id }, {fill(Words::RuleNumber.get(l), &[("id", &rule.id.to_string())])} } }
-                            td { {rule_state(l, &rule.state)} }
-                            td { {match_line(l, rule)} }
-                            td { {scope_line(l, rule)} }
-                            td { {decision_line(l, rule)} }
-                            td { {day(rule.expires_at)} }
-                            td { "{rule.proposed_by}" }
+                    for rule in arranged.iter() {
+                        {
+                            let (scope, scope_kind) = scope_cell(l, rule, &names);
+                            let over = Band::Ended.holds(&rule.state);
+                            let reason = rule.justification.as_deref().and_then(VexJustification::from_wire);
+                            let mine = !me.is_empty() && rule.proposed_by.trim().eq_ignore_ascii_case(me.trim());
+                            rsx! {
+                                tr { key: "{rule.id}", class: if over { "over" } else { "" },
+                                    td { class: "number",
+                                        super::RouteLink { to: Route::TriageRuleDetail { id: rule.id }, "#{rule.id}" }
+                                        span { class: "visually-hidden", {fill(Words::RuleNumber.get(l), &[("id", &rule.id.to_string())])} } }
+                                    td { class: "state", span { class: "tag rule-{rule.state}", {rule_state(l, &rule.state)} } }
+                                    td { class: "what",
+                                        div { class: "cell-line",
+                                            if rule.tool.is_some() { {super::issues::tool_badge(rule.tool.as_deref())} " " }
+                                            span { class: "muted", {finding_type(l, &rule.finding_type)} " \u{b7} " }
+                                            match &rule.identifier {
+                                                Some(identifier) => rsx! { code { "{identifier}" } },
+                                                None => rsx! { em { {Words::AnyIdentifier.get(l)} } },
+                                            } }
+                                        small { class: "muted", code { "{rule.path_glob}" } } }
+                                    td { class: "scope", "{scope}" small { class: "muted", "{scope_kind}" } }
+                                    td { class: "decision",
+                                        span { class: "tag triage-{rule.status}", {triage_status(l, &rule.status)} }
+                                        if let Some(reason) = reason { small { class: "muted", {justification(l, reason)} } } }
+                                    td { class: "review", {super::approvals::until(l, Some(rule.expires_at), if over { None } else { now })} }
+                                    td { class: "proposer",
+                                        {if mine { super::approvals::you(l).to_owned() } else { rule.proposed_by.clone() }}
+                                        small { class: "muted", {super::approvals::ago(l, Some(rule.proposed_at), now)} } }
+                                }
+                            }
                         }
                     }
                 }
             }
+            }
             TablePager { lang: l, table, total }
+            }
         }
     }
 }
@@ -359,6 +466,8 @@ pub fn ProposeRuleForm(
     lang: Lang,
     error: Option<String>,
     on_submit: EventHandler<ProposeTriageRuleRequest>,
+    #[props(default)] names: ScopeNames,
+    #[props(default)] on_cancel: EventHandler<()>,
 ) -> Element {
     let l = lang;
     let mut draft = use_signal(RuleDraft::fresh);
@@ -367,15 +476,15 @@ pub fn ProposeRuleForm(
     let secret = d.kind == "secret";
     let tool_named = d.kind == "plugin" || d.kind == "imported";
     rsx! {
-        form { onsubmit: move |event| {
+        form { class: "rule-form", onsubmit: move |event| {
                 event.prevent_default();
                 match draft().request(l) {
                     Ok(request) => { unreadable.set(None); on_submit.call(request); }
                     Err(sentence) => unreadable.set(Some(sentence)),
                 }
             },
-            h2 { {Words::FormTitle.get(l)} }
-            p { class: "hint", {Words::FormSubtitle.get(l)} }
+            h2 { class: "wide", {Words::FormTitle.get(l)} }
+            p { class: "hint wide", {Words::FormSubtitle.get(l)} }
             label { {Words::FieldType.get(l)}
                 select { value: "{d.kind}", onchange: move |e| draft.write().kind = e.value(),
                     for kind in TYPES { option { key: "{kind}", value: kind, selected: d.kind == kind, {finding_type(l, kind)} } }
@@ -395,13 +504,37 @@ pub fn ProposeRuleForm(
                     small { class: "hint", {Words::FormToolHelp.get(l)} }
                 }
             }
-            fieldset {
-                legend { {Words::FieldScope.get(l)} }
-                select { value: "{d.scope_kind}", onchange: move |e| draft.write().scope_kind = e.value(),
-                    option { value: "repository", selected: d.scope_kind == "repository", {Words::FormScopeRepository.get(l)} }
-                    option { value: "project", selected: d.scope_kind == "project", {Words::FormScopeProject.get(l)} }
+            if names.repositories.is_empty() && names.projects.is_empty() {
+                // The lists could not be read: the number, typed, as before.
+                fieldset {
+                    legend { {Words::FieldScope.get(l)} }
+                    select { value: "{d.scope_kind}", onchange: move |e| draft.write().scope_kind = e.value(),
+                        option { value: "repository", selected: d.scope_kind == "repository", {Words::FormScopeRepository.get(l)} }
+                        option { value: "project", selected: d.scope_kind == "project", {Words::FormScopeProject.get(l)} }
+                    }
+                    input { r#type: "number", min: 1, value: "{d.scope_id}", oninput: move |e| draft.write().scope_id = e.value() }
                 }
-                input { r#type: "number", min: 1, value: "{d.scope_id}", oninput: move |e| draft.write().scope_id = e.value() }
+            } else {
+                label { {Words::FieldScope.get(l)}
+                    select { required: true,
+                        onchange: move |e| {
+                            let value = e.value();
+                            let (kind, id) = value.split_once(':').unwrap_or(("repository", ""));
+                            let mut draft = draft.write();
+                            draft.scope_kind = kind.to_owned();
+                            draft.scope_id = id.to_owned();
+                        },
+                        option { value: "", selected: d.scope_id.is_empty(), "—" }
+                        optgroup { label: Words::FormScopeRepository.get(l),
+                            for (id, name) in names.repositories.clone() {
+                                option { key: "r{id}", value: "repository:{id}",
+                                    selected: d.scope_kind == "repository" && d.scope_id == id.to_string(), "{name}" } } }
+                        optgroup { label: Words::FormScopeProject.get(l),
+                            for (id, name) in names.projects.clone() {
+                                option { key: "p{id}", value: "project:{id}",
+                                    selected: d.scope_kind == "project" && d.scope_id == id.to_string(), "{name}" } } }
+                    }
+                }
             }
             label { {Words::FieldStatus.get(l)}
                 select { value: "{d.status}", onchange: move |e| draft.write().status = e.value(),
@@ -421,16 +554,18 @@ pub fn ProposeRuleForm(
                     }
                 }
             }
-            label { {Words::FieldComment.get(l)}
+            label { class: "wide", {Words::FieldComment.get(l)}
                 textarea { rows: 3, maxlength: 16000, value: "{d.comment}", oninput: move |e| draft.write().comment = e.value() }
             }
             label { {Words::FieldReview.get(l)}
                 input { value: "{d.review}", placeholder: "2027-03-01", oninput: move |e| draft.write().review = e.value() }
                 small { class: "hint", {Words::FormReviewHelp.get(l)} }
             }
-            if secret { p { class: "warning", {Words::FormSecretNote.get(l)} } }
-            if let Some(sentence) = unreadable().or(error) { p { class: "error", role: "alert", "{sentence}" } }
-            button { r#type: "submit", {Words::FormSubmit.get(l)} }
+            if secret { p { class: "warning wide", {Words::FormSecretNote.get(l)} } }
+            if let Some(sentence) = unreadable().or(error) { p { class: "error wide", role: "alert", "{sentence}" } }
+            div { class: "actions wide",
+                button { r#type: "button", class: "secondary", onclick: move |_| on_cancel.call(()), {Text::CommonCancel.get(l)} }
+                button { r#type: "submit", {Words::FormSubmit.get(l)} } }
         }
     }
 }
@@ -443,14 +578,26 @@ pub fn TriageRules() -> Element {
     let api = use_context::<Api>();
     let token = move || Bearer::of(&session());
     let can_triage = session().is_some_and(|s| s.can_triage());
-    let mut state = use_signal(String::new);
+    let me = session()
+        .map(|s| s.user.username.clone())
+        .unwrap_or_default();
     let mut proposing = use_signal(|| false);
     let mut error = use_signal(|| None::<String>);
-    let mut rules = use_api(move |api, token| async move {
-        let wanted = state();
-        api.triage_rules(&token, Some(wanted.as_str()).filter(|s| !s.is_empty()))
-            .await
-    });
+    // Every rule: the tabs filter here, so that each can count its own.
+    let mut rules = use_api(move |api, token| async move { api.triage_rules(&token, None).await });
+    // The names of the scopes: a list that fails leaves the numbers, never the page.
+    let repositories = use_api(|api, token| async move { api.repositories(&token).await });
+    let projects = use_api(|api, token| async move { api.projects(&token).await });
+    let names = ScopeNames {
+        repositories: repositories
+            .loaded()
+            .map(|found| found.into_iter().map(|r| (r.id, r.display_name)).collect())
+            .unwrap_or_default(),
+        projects: projects
+            .loaded()
+            .map(|found| found.into_iter().map(|p| (p.id, p.name)).collect())
+            .unwrap_or_default(),
+    };
     let navigator = use_navigator();
     let submit = move |request: ProposeTriageRuleRequest| {
         let api = api.clone();
@@ -466,34 +613,27 @@ pub fn TriageRules() -> Element {
             }
         });
     };
-    let states = [
-        "pending_approval",
-        "active",
-        "retired",
-        "revoked",
-        "lapsed",
-        "refused",
-    ];
+    let close = move |()| {
+        proposing.set(false);
+        error.set(None);
+    };
     rsx! {
         section {
-            h1 { {Words::Title.get(l)} }
-            p { class: "subtitle", {Words::Subtitle.get(l)} }
-            div { class: "row",
-                label { {Words::FilterState.get(l)}
-                    select { value: "{state}", onchange: move |e| { state.set(e.value()); rules.restart(); },
-                        option { value: "", {Words::AllStates.get(l)} }
-                        for s in states { option { key: "{s}", value: s, {rule_state(l, s)} } }
-                    }
+            div { class: "page-head",
+                div {
+                    h1 { {Words::Title.get(l)} }
+                    p { class: "subtitle", {Words::Subtitle.get(l)} }
                 }
-                if can_triage && !proposing() {
+                if can_triage {
                     button { r#type: "button", onclick: move |_| proposing.set(true), {Words::Proposal.get(l)} }
                 }
             }
             if proposing() {
-                ProposeRuleForm { lang: l, error: error(), on_submit: submit }
-                button { r#type: "button", onclick: move |_| { proposing.set(false); error.set(None); }, {Text::CommonCancel.get(l)} }
+                super::Dialog { label: Words::FormTitle.get(l).to_owned(), class: "form-dialog", on_cancel: close,
+                    ProposeRuleForm { lang: l, error: error(), on_submit: submit, names: names.clone(), on_cancel: close }
+                }
             }
-            {Loaded::of(l, rules).show(|found| rsx! { RuleTable { lang: l, rules: found.clone() } })}
+            {Loaded::of(l, rules).show(|found| rsx! { RuleTable { lang: l, rules: found.clone(), names: names.clone(), me: me.clone() } })}
         }
     }
 }
