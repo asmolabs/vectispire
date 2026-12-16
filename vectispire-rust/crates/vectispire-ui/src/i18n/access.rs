@@ -85,6 +85,15 @@ words! {
         AccountPasswordChanged => "Your password is changed; your other sessions are closed.", "Votre mot de passe est changé ; vos autres sessions sont fermées.";
         AccountSessionsOpen => "{{count}} open", "{{count}} ouverte(s)";
         AccountSessionsHint => "Where your account is signed in now.", "Les endroits où votre compte est connecté en ce moment.";
+        UsersMenuAria => "Gestures for {{name}}", "Gestes pour {{name}}";
+        UsersMenuEmail => "Change the e-mail address…", "Changer l'adresse e-mail…";
+        UsersMenuVisibility => "Visibility…", "Visibilité…";
+        UsersMenuDisable => "Disable", "Désactiver";
+        UsersMenuEnable => "Re-enable", "Réactiver";
+        UsersMenuPassword => "Reset the password…", "Réinitialiser le mot de passe…";
+        UsersMenuLift => "Lift the password-change requirement", "Lever l'obligation de changer le mot de passe";
+        UsersMenuSecondFactor => "Reset the second factor", "Réinitialiser le second facteur";
+        UsersMenuDelete => "Delete", "Supprimer";
         AccountSessionsSee => "See my sessions", "Voir mes sessions";
         SessionsTitle => "My sessions", "Mes sessions";
         SessionsSubtitle => "Where your account is signed in now. End a session you do not recognise, or every other one; a session ended here asks for the password again.", "Les endroits où votre compte est connecté en ce moment. Terminez une session que vous ne reconnaissez pas, ou toutes les autres ; une session terminée ici redemande le mot de passe.";
