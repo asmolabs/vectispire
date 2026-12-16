@@ -9,7 +9,7 @@
 use super::project_checklist::save_href;
 use super::scan_evidence::EvidenceSave;
 use super::table::{SortHeader, SortKey, TablePager, use_table};
-use super::{Loaded, failure_text, use_api};
+use super::{Loaded, LoadedValue, failure_text, use_api};
 use crate::api::Api;
 use crate::api::RuleGesture;
 use crate::app::{Route, use_lang};
@@ -19,12 +19,75 @@ use crate::session::{Bearer, use_session};
 use dioxus::prelude::*;
 use vectispire_contracts::audit_dossier::{Period, file_name};
 use vectispire_contracts::exceptions::{ExceptionEntry, PendingApprovals};
+use vectispire_contracts::exports::disposition::VexJustification;
+use vectispire_contracts::issue::Severity;
 use vectispire_contracts::role::Role;
 use vectispire_contracts::triage::Approval;
 use vectispire_kernel::instant::Instant;
 
-fn when(at: Option<Instant>) -> String {
-    at.map_or_else(|| "—".to_owned(), Instant::display_seconds)
+/// How long ago, in the largest unit that says it: minutes, hours, then days.
+fn ago(l: Lang, at: Option<Instant>, now: Option<Instant>) -> String {
+    let (Some(at), Some(now)) = (at, now) else {
+        return "—".to_owned();
+    };
+    let minutes = (now.unix_millis() - at.unix_millis()).max(0) / 60_000;
+    match minutes {
+        0 => Words::JustNow.get(l).to_owned(),
+        1..60 => fill(Words::MinutesAgo.get(l), &[("n", &minutes.to_string())]),
+        60..2880 => fill(
+            Words::HoursAgo.get(l),
+            &[("n", &(minutes / 60).to_string())],
+        ),
+        _ => fill(
+            Words::DaysAgo.get(l),
+            &[("n", &(minutes / 1440).to_string())],
+        ),
+    }
+}
+
+/// The day an exception would lapse, and how far off it is.
+fn until(l: Lang, at: Option<Instant>, now: Option<Instant>) -> Element {
+    let Some(at) = at else {
+        return rsx! { "—" };
+    };
+    let days = now.map(|now| (at.unix_millis() - now.unix_millis()) / 86_400_000);
+    rsx! {
+        {super::words::day(at)}
+        if let Some(days) = days {
+            small { class: "muted",
+                {if days >= 0 { fill(Words::InDays.get(l), &[("n", &days.to_string())]) } else { Words::Lapsed.get(l).to_owned() }} }
+        }
+    }
+}
+
+/// The decision asked for, as a tag in the reader's words.
+fn asked(l: Lang, status: Option<&str>) -> Element {
+    let status = status.unwrap_or_default();
+    rsx! { span { class: "tag triage-{status}", {super::words::triage_status(l, status)} } }
+}
+
+/// Why, in the reader's words: the VEX justification, then the comment in quotes.
+fn reasons(l: Lang, justification: Option<&str>, comment: Option<&str>) -> String {
+    let named = VexJustification::lenient(justification)
+        .map(|j| super::words::justification(l, j).to_owned());
+    let quoted = comment
+        .filter(|c| !c.trim().is_empty())
+        .map(|c| format!("\u{ab}\u{a0}{}\u{a0}\u{bb}", c.trim()));
+    match (named, quoted) {
+        (Some(n), Some(q)) => format!("{n} \u{2014} {q}"),
+        (Some(n), None) => n,
+        (None, Some(q)) => q,
+        (None, None) => String::new(),
+    }
+}
+
+fn severity_rank(value: Option<&str>) -> SortKey {
+    SortKey::number(
+        value
+            .and_then(Severity::from_wire)
+            .and_then(|s| Severity::ALL.iter().position(|known| *known == s))
+            .and_then(|at| i64::try_from(at).ok()),
+    )
 }
 
 /// The same person, as the server compares them: trimmed, case aside.
@@ -74,7 +137,17 @@ pub enum Awaiting {
     Rule(i64),
 }
 
+/// The queue's three lists: what others ask of the reader, what the reader asked, and the standing rules.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Tab {
+    ToDecide,
+    Mine,
+    Rules,
+}
+
 /// The queue — a pure component. `me` is the reader's user name, `approves` whether the reader's role approves.
+/// What others asked and what the reader asked are apart: the reader can decide the one and only withdraw the
+/// other, and mixing them hid which was which behind a sentence on every row.
 #[component]
 pub fn PendingTable(
     lang: Lang,
@@ -82,124 +155,169 @@ pub fn PendingTable(
     me: String,
     approves: bool,
     on_approve: EventHandler<Awaiting>,
+    /// Turning down — the page asks why first.
     on_refuse: EventHandler<Awaiting>,
+    /// Withdrawing one's own request — nothing to explain.
+    #[props(default)]
+    on_withdraw: EventHandler<Awaiting>,
+    /// Now, for "4 h ago" and "in 30 d"; the tests give a fixed one.
+    #[props(default)]
+    now: Option<Instant>,
 ) -> Element {
     let l = lang;
-    let unrecorded = Words::Unrecorded.get(l);
-    let issue_table = use_table();
-    let issue_total = pending.issues.len();
-    let issues = issue_table.arrange(&pending.issues, |entry, column| match column {
-        "target" => SortKey::text(entry.target_name.as_deref().unwrap_or_default()),
-        "asked" => SortKey::text(entry.requested_status.as_deref().unwrap_or_default()),
+    let now = now.or_else(crate::page::now);
+    let own = |by: Option<&str>| by.is_some_and(|by| same_person(by, &me));
+    let (mine, others): (Vec<ExceptionEntry>, Vec<ExceptionEntry>) = pending
+        .issues
+        .iter()
+        .cloned()
+        .partition(|e| own(e.requested_by.as_deref()));
+    let first = if others.is_empty() && !mine.is_empty() {
+        Tab::Mine
+    } else {
+        Tab::ToDecide
+    };
+    let mut tab = use_signal(|| first);
+    let table = use_table();
+    let shown: Vec<ExceptionEntry> = if tab() == Tab::Mine {
+        mine.clone()
+    } else {
+        others.clone()
+    };
+    let total = shown.len();
+    let issues = table.arrange(&shown, |entry, column| match column {
+        "issue" => SortKey::text(entry.identifier.as_deref().unwrap_or_default()),
+        "asked" => SortKey::text(&super::words::triage_status(
+            l,
+            entry.requested_status.as_deref().unwrap_or_default(),
+        )),
         "by" => SortKey::text(entry.requested_by.as_deref().unwrap_or_default()),
         "at" => SortKey::instant(entry.requested_at.or(entry.decided_at)),
         "expires" => SortKey::instant(entry.expires_at),
-        _ => SortKey::text(entry.identifier.as_deref().unwrap_or_default()),
+        _ => severity_rank(entry.severity.as_deref()),
     });
     let rule_table = use_table();
     let rule_total = pending.rules.len();
     let rules = rule_table.arrange(&pending.rules, |rule, column| match column {
-        "asked" => SortKey::text(&rule.decision()),
+        "asked" => SortKey::text(&super::words::triage_status(l, &rule.status)),
         "by" => SortKey::text(&rule.proposed_by),
         "at" => SortKey::instant(Some(rule.proposed_at)),
         "expires" => SortKey::instant(Some(rule.expires_at)),
         _ => SortKey::number(Some(rule.id)),
     });
+    let counts = [
+        (Tab::ToDecide, Words::TabToDecide, others.len()),
+        (Tab::Mine, Words::TabMine, mine.len()),
+        (Tab::Rules, Words::TabRules, pending.rules.len()),
+    ];
+    let unrecorded = Words::Unrecorded.get(l);
+    // A literal in a component's props is read as text to format: the column is chosen here.
+    let asked_column: &'static str = if tab() == Tab::Mine { "at" } else { "by" };
     rsx! {
-        h2 { {Words::IssuesTitle.get(l)} }
-        if pending.issues.is_empty() { p { class: "empty", {Words::Nothing.get(l)} } } else {
+        div { class: "views", role: "group", aria_label: Words::Title.get(l),
+            for (which, word, count) in counts {
+                button { key: "{word:?}", r#type: "button", aria_pressed: if tab() == which { "true" } else { "false" },
+                    onclick: move |_| tab.set(which),
+                    {word.get(l)} " " span { class: "count", "{count}" } }
+            }
+        }
+        if tab() == Tab::Rules {
+            if pending.rules.is_empty() { p { class: "empty", {Words::Nothing.get(l)} } } else {
+                div { class: "table-scroll",
+                table { class: "queue",
+                    thead { tr {
+                        SortHeader { table: rule_table, column: "rule", label: Words::ColRule.get(l) }
+                        SortHeader { table: rule_table, column: "asked", label: Words::ColAsked.get(l), class: "asked" }
+                        SortHeader { table: rule_table, column: "by", label: Words::ColRequested.get(l), class: "by" }
+                        SortHeader { table: rule_table, column: "expires", label: Words::ColExpires.get(l), class: "until" }
+                        th { class: "actions" }
+                    } }
+                    tbody {
+                        for rule in rules.iter() {
+                            tr { key: "rule-{rule.id}",
+                                td { class: "what",
+                                    div { class: "cell-line",
+                                        super::RouteLink { to: Route::TriageRuleDetail { id: rule.id }, "#{rule.id}" }
+                                        " " {super::words::finding_type(l, &rule.finding_type)} " \u{b7} "
+                                        code { {rule.identifier.clone().unwrap_or_else(|| Words::AnyIdentifier.get(l).to_owned())} }
+                                        " \u{b7} " code { "{rule.path_glob}" } }
+                                    small { class: "muted", {reasons(l, rule.justification.as_deref(), Some(rule.comment.as_str()))} }
+                                }
+                                td { class: "asked", {asked(l, Some(rule.status.as_str()))} }
+                                td { class: "by",
+                                    {if own(Some(rule.proposed_by.as_str())) { Words::You.get(l).to_owned() } else { rule.proposed_by.clone() }}
+                                    small { class: "muted", {ago(l, Some(rule.proposed_at), now)} } }
+                                td { class: "until", {until(l, Some(rule.expires_at), now)} }
+                                td { class: "actions",
+                                    {gestures(l, Awaiting::Rule(rule.id), own(Some(rule.proposed_by.as_str())), approves, on_approve, on_refuse, on_withdraw)} }
+                            }
+                        }
+                    }
+                }
+                }
+                TablePager { lang: l, table: rule_table, total: rule_total }
+            }
+        } else if shown.is_empty() {
+            p { class: "empty", {if tab() == Tab::Mine { Words::NothingMine.get(l) } else { Words::Nothing.get(l) }} }
+        } else {
             div { class: "table-scroll",
-            table {
+            table { class: "queue",
                 thead { tr {
-                    SortHeader { table: issue_table, column: "issue", label: Words::ColIssue.get(l) }
-                    SortHeader { table: issue_table, column: "target", label: Words::ColTarget.get(l) }
-                    SortHeader { table: issue_table, column: "asked", label: Words::ColAsked.get(l) }
-                    th { {Words::ColWhy.get(l)} }
-                    SortHeader { table: issue_table, column: "by", label: Words::ColRequestedBy.get(l) }
-                    SortHeader { table: issue_table, column: "at", label: Words::ColRequestedAt.get(l) }
-                    SortHeader { table: issue_table, column: "expires", label: Words::ColExpires.get(l) }
-                    th {}
+                    SortHeader { table, column: "severity", label: Words::ColSeverity.get(l), class: "severity" }
+                    SortHeader { table, column: "issue", label: Words::ColIssueWhy.get(l) }
+                    SortHeader { table, column: "asked", label: Words::ColAsked.get(l), class: "asked" }
+                    SortHeader { table, column: asked_column, label: Words::ColRequested.get(l), class: "by" }
+                    SortHeader { table, column: "expires", label: Words::ColExpires.get(l), class: "until" }
+                    th { class: "actions" }
                 } }
                 tbody {
                     for entry in issues.iter() {
                         tr { key: "issue-{entry.issue_id}",
-                            td { super::RouteLink { to: Route::IssueDetail { id: entry.issue_id },
-                                {entry.identifier.clone().unwrap_or_else(|| format!("#{}", entry.issue_id))} } }
-                            td { {entry.target_name.clone().unwrap_or_else(|| "—".to_owned())} }
-                            td { {entry.requested_status.clone().unwrap_or_default()} }
-                            td {
-                                {entry.justification.clone().unwrap_or_default()}
-                                if let Some(comment) = &entry.comment { " " em { "{comment}" } }
+                            td { class: "severity",
+                                span { class: "tag severity-{entry.severity.clone().unwrap_or_default()}",
+                                    {super::words::severity(l, entry.severity.as_deref())} } }
+                            td { class: "what",
+                                div { class: "cell-line",
+                                    super::RouteLink { to: Route::IssueDetail { id: entry.issue_id },
+                                        {entry.identifier.clone().unwrap_or_else(|| format!("#{}", entry.issue_id))} }
+                                    if let Some(target) = &entry.target_name { span { class: "muted", " \u{b7} {target}" } } }
+                                small { class: "muted", {reasons(l, entry.justification.as_deref(), entry.comment.as_deref())} }
                             }
-                            td { {entry.requested_by.clone().unwrap_or_else(|| unrecorded.to_owned())} }
-                            td { {when(entry.requested_at.or(entry.decided_at))} }
-                            td { {when(entry.expires_at)} }
-                            td {
-                                {gestures(l, Awaiting::Issue(entry.issue_id), entry.requested_by.as_deref(), &me, approves, on_approve, on_refuse)}
-                            }
+                            td { class: "asked", {asked(l, entry.requested_status.as_deref())} }
+                            td { class: "by",
+                                if tab() != Tab::Mine { {entry.requested_by.clone().unwrap_or_else(|| unrecorded.to_owned())} }
+                                small { class: "muted", {ago(l, entry.requested_at.or(entry.decided_at), now)} } }
+                            td { class: "until", {until(l, entry.expires_at, now)} }
+                            td { class: "actions",
+                                {gestures(l, Awaiting::Issue(entry.issue_id), tab() == Tab::Mine, approves, on_approve, on_refuse, on_withdraw)} }
                         }
                     }
                 }
             }
             }
-            TablePager { lang: l, table: issue_table, total: issue_total }
+            TablePager { lang: l, table, total }
         }
         if pending.truncated { p { class: "hint", role: "status", {Words::Truncated.get(l)} } }
-        h2 { {Words::RulesTitle.get(l)} }
-        if pending.rules.is_empty() { p { class: "empty", {Words::Nothing.get(l)} } } else {
-            div { class: "table-scroll",
-            table {
-                thead { tr {
-                    SortHeader { table: rule_table, column: "rule", label: Words::ColIssue.get(l) }
-                    SortHeader { table: rule_table, column: "asked", label: Words::ColAsked.get(l) }
-                    SortHeader { table: rule_table, column: "by", label: Words::ColRequestedBy.get(l) }
-                    SortHeader { table: rule_table, column: "at", label: Words::ColRequestedAt.get(l) }
-                    SortHeader { table: rule_table, column: "expires", label: Words::ColExpires.get(l) }
-                    th {}
-                } }
-                tbody {
-                    for rule in rules.iter() {
-                        tr { key: "rule-{rule.id}",
-                            td { super::RouteLink { to: Route::TriageRuleDetail { id: rule.id },
-                                "#{rule.id} · {rule.finding_type} · {rule.identifier.clone().unwrap_or_else(|| Words::AnyIdentifier.get(l).to_owned())} · {rule.path_glob}" } }
-                            td { {rule.decision()} }
-                            td { "{rule.proposed_by}" }
-                            td { {when(Some(rule.proposed_at))} }
-                            td { {when(Some(rule.expires_at))} }
-                            td {
-                                {gestures(l, Awaiting::Rule(rule.id), Some(rule.proposed_by.as_str()), &me, approves, on_approve, on_refuse)}
-                            }
-                        }
-                    }
-                }
-            }
-            }
-            TablePager { lang: l, table: rule_table, total: rule_total }
-        }
     }
 }
 
-/// The buttons one request offers its reader: approve to an approver who did not ask; withdraw to its author;
-/// turn down to an approver. The author is told why they may not approve.
+/// The buttons one request offers its reader: approve and turn down to an approver who did not ask; withdraw to
+/// its author, whatever their role — four eyes are two people.
 fn gestures(
     l: Lang,
     item: Awaiting,
-    author: Option<&str>,
-    me: &str,
+    own: bool,
     approves: bool,
     on_approve: EventHandler<Awaiting>,
     on_refuse: EventHandler<Awaiting>,
+    on_withdraw: EventHandler<Awaiting>,
 ) -> Element {
-    let own = author.is_some_and(|a| same_person(a, me));
     rsx! {
-        if approves && !own {
-            button { r#type: "button", onclick: move |_| on_approve.call(item), {Words::Approve.get(l)} }
-        }
         if own {
-            span { class: "hint", {Words::OwnRequest.get(l)} " " }
-            button { r#type: "button", class: "secondary", onclick: move |_| on_refuse.call(item), {Words::Withdraw.get(l)} }
+            button { r#type: "button", class: "secondary", onclick: move |_| on_withdraw.call(item), {Words::Withdraw.get(l)} }
         } else if approves {
-            button { r#type: "button", class: "secondary", onclick: move |_| on_refuse.call(item), {Words::Refuse.get(l)} }
+            button { r#type: "button", class: "secondary", onclick: move |_| on_refuse.call(item), {Words::RefuseAsk.get(l)} }
+            button { r#type: "button", onclick: move |_| on_approve.call(item), {Words::Approve.get(l)} }
         }
     }
 }
@@ -216,8 +334,10 @@ pub fn Approvals() -> Element {
     let approves = session()
         .map(|s| s.role())
         .is_some_and(Role::can_approve_triage);
-    let mut reason = use_signal(String::new);
     let mut notice = use_signal(|| None::<String>);
+    // The request being turned down, while the dialog asks why.
+    let mut refusing = use_signal(|| None::<Awaiting>);
+    let mut reason = use_signal(String::new);
     let mut pending = use_api(|api, token| async move { api.pending_approvals(&token).await });
     let approve = {
         let api = api.clone();
@@ -244,11 +364,11 @@ pub fn Approvals() -> Element {
             });
         }
     };
+    // Turning down and withdrawing are one route: the reason, given or not, is what tells them apart in the history.
     let refuse = {
         let api = api.clone();
-        move |item: Awaiting| {
+        move |(item, why): (Awaiting, Option<String>)| {
             let api = api.clone();
-            let why = Some(reason()).filter(|r| !r.trim().is_empty());
             spawn(async move {
                 let done = match item {
                     Awaiting::Issue(id) => api
@@ -263,6 +383,7 @@ pub fn Approvals() -> Element {
                 match done {
                     Ok(word) => {
                         notice.set(Some(word.get(l).to_owned()));
+                        refusing.set(None);
                         reason.set(String::new());
                         pending.restart();
                     }
@@ -271,18 +392,56 @@ pub fn Approvals() -> Element {
             });
         }
     };
+    let described = move |item: Awaiting| -> String {
+        let found = pending.loaded();
+        let name = match (item, found) {
+            (Awaiting::Issue(id), Some(p)) => p
+                .issues
+                .iter()
+                .find(|e| e.issue_id == id)
+                .and_then(|e| e.identifier.clone()),
+            (Awaiting::Rule(id), _) => Some(format!("#{id}")),
+            _ => None,
+        };
+        fill(
+            Words::RefuseTitle.get(l),
+            &[("name", &name.unwrap_or_default())],
+        )
+    };
     rsx! {
         section {
             h1 { {Words::Title.get(l)} }
             p { class: "subtitle", {Words::Subtitle.get(l)} }
             // Present before any answer, so that a screen reader hears the outcome of a gesture.
             p { role: "status", aria_live: "polite", {notice().unwrap_or_default()} }
-            label { {Words::ReasonLabel.get(l)}
-                input { value: "{reason}", maxlength: 16000, oninput: move |e| reason.set(e.value()) } }
             {Loaded::of(l, pending).show(|found| rsx! {
                 PendingTable { lang: l, pending: found.clone(), me: me.clone(), approves,
-                    on_approve: approve.clone(), on_refuse: refuse.clone() }
+                    on_approve: approve.clone(),
+                    on_refuse: move |item| { reason.set(String::new()); refusing.set(Some(item)); },
+                    on_withdraw: { let refuse = refuse.clone(); move |item| refuse((item, None)) } }
             })}
+            if let Some(item) = refusing() {
+                super::Dialog { label: described(item), class: "form-dialog",
+                    on_cancel: move |()| refusing.set(None),
+                    form { class: "refusal",
+                        onsubmit: { let refuse = refuse.clone(); move |event: FormEvent| {
+                            event.prevent_default();
+                            let why = reason().trim().to_owned();
+                            if !why.is_empty() {
+                                refuse((item, Some(why)));
+                            }
+                        } },
+                        h2 { {described(item)} }
+                        label { {Words::ReasonLabel.get(l)}
+                            textarea { value: "{reason}", maxlength: 16000, required: true, rows: 4,
+                                oninput: move |e| reason.set(e.value()) } }
+                        div { class: "actions",
+                            button { r#type: "button", class: "secondary", onclick: move |_| refusing.set(None), {Text::CommonCancel.get(l)} }
+                            button { r#type: "submit", class: "danger", disabled: reason().trim().is_empty(), {Words::Refuse.get(l)} }
+                        }
+                    }
+                }
+            }
         }
     }
 }
