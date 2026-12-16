@@ -230,6 +230,16 @@ pub(crate) fn failure_text(lang: Lang, failure: &ApiFailure) -> String {
     if failure.status == 0 {
         return Text::AuthErrorServerUnreachable.get(lang).to_owned();
     }
+    // What stands in front of Vectispire — an ingress, a load balancer — answers a restart or an outage with
+    // its own HTML page: shown as is, the reader got nginx's markup for a message.
+    if failure.code.is_none()
+        && (matches!(failure.status, 502..=504) || failure.detail.trim_start().starts_with('<'))
+    {
+        return crate::i18n::fill(
+            Text::ServerUnavailable.get(lang),
+            &[("status", &failure.status.to_string())],
+        );
+    }
     let facts = failure.facts.named();
     let facts: Vec<(&str, &str)> = facts.iter().map(|(n, v)| (*n, v.as_str())).collect();
     problem(lang, failure.known(), &failure.detail, &facts)
@@ -256,5 +266,29 @@ pub(crate) fn RouteLink(to: Route, children: Element) -> Element {
         rsx! { Link { to, {children} } }
     } else {
         rsx! { a { href: "{to}", {children} } }
+    }
+}
+
+#[cfg(test)]
+mod failure_tests {
+    use super::failure_text;
+    use crate::api::ApiFailure;
+    use crate::i18n::Lang;
+
+    #[test]
+    fn a_proxy_s_html_page_reads_as_the_server_restarting_never_as_markup() {
+        let nginx = ApiFailure::plain(
+            503,
+            "<html> <head><title>503 Service Temporarily Unavailable</title>",
+        );
+        let said = failure_text(Lang::Fr, &nginx);
+        assert!(!said.contains('<'), "{said}");
+        assert!(
+            said.contains("HTTP 503") && said.contains("redémarre"),
+            "{said}"
+        );
+        // A refusal Vectispire itself words keeps its own words.
+        let own = ApiFailure::plain(404, "Not found.");
+        assert_eq!(failure_text(Lang::En, &own), "Not found.");
     }
 }
