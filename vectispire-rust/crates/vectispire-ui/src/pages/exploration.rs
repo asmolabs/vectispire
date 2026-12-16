@@ -466,7 +466,7 @@ pub fn TopImpactTable(
                                 match on_explore {
                                     Some(explore) => {
                                         let name = row.package_name.clone();
-                                        rsx! { button { r#type: "button", class: "link-button", title: Words::BlastExploreThis.get(l),
+                                        rsx! { button { r#type: "button", class: "link-button", aria_describedby: "explore-hint",
                                             onclick: move |_| explore.call(name.clone()), code { "{row.package_name}" } } }
                                     }
                                     None => rsx! { code { "{row.package_name}" } },
@@ -531,6 +531,8 @@ pub fn BlastRadius() -> Element {
                     on_clear: move |()| { report.set(None); query.set(String::new()); } }
             })}
             h2 { {Words::TopImpactTitle.get(l)} }
+            // Said once, and read after each package's own name: a title on every button would name them all alike.
+            p { id: "explore-hint", class: "hint", {Words::BlastExploreThis.get(l)} }
             {Loaded::of(l, top).show(|rows| rsx! { TopImpactTable { lang: l, rows: rows.clone(), on_explore: { let mut run = run.clone(); move |name: String| run(name) } } })}
         }
     }

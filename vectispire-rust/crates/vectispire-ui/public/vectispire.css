@@ -2164,8 +2164,13 @@ form.blast-search {
   margin: var(--space-3) 0 var(--space-2);
 }
 
-form.blast-search input {
-  flex: 1;
+/* As specific as the forms' rule that gives each field its own line, and later: the question keeps its button. */
+main form.blast-search {
+  flex-wrap: nowrap;
+}
+
+main form.blast-search > input {
+  flex: 1 1 auto;
   min-width: 0;
   max-width: none;
   font-family: var(--font-mono);
