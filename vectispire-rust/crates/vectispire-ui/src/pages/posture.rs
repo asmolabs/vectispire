@@ -936,7 +936,7 @@ pub fn Scoreboard(
         div { class: "table-scroll", tabindex: "0", role: "region", aria_label: Words::ScoreboardTitle.get(l),
         table { class: "maturity",
             thead { tr {
-                th { class: "badge", span { class: "visually-hidden", {Words::ColGrade.get(l)} } }
+                th { class: "grade-col", span { class: "visually-hidden", {Words::ColGrade.get(l)} } }
                 SortHeader { table, column: "target", label: Words::ColTarget.get(l) }
                 SortHeader { table, column: "score", label: Words::ColScore.get(l), class: "score" }
                 SortHeader { table, column: "risk", label: Words::ColRiskPoints.get(l), class: "num" }
@@ -947,7 +947,7 @@ pub fn Scoreboard(
             tbody {
                 for row in rows.iter() {
                     tr { key: "{row.target_kind.wire_name()}-{row.target_id}",
-                        td { class: "badge",
+                        td { class: "grade-col",
                             span { class: "grade-badge small {grade_class(row.maturity_grade)}", "aria-hidden": "true",
                                 {if row.security_score.is_some() { row.maturity_grade.label() } else { "\u{2014}" }} }
                             span { class: "visually-hidden", {words::grade(l, row.maturity_grade)} } }
@@ -980,7 +980,7 @@ pub fn Scoreboard(
                             if row.open_critical == 0 && row.open_high == 0 { span { class: "muted", "\u{2014}" } } }
                         td { class: "num", "{row.total_resolved}" }
                         td { class: if row.target_mttr_days.is_some() { "num" } else { "num muted" },
-                            {row.target_mttr_days.map_or_else(|| dash.to_owned(), |d| fill(Words::PostureDays.get(l), &[("days", &format!("{d:.1}"))]))} }
+                            {row.target_mttr_days.map_or_else(|| dash.to_owned(), |d| format!("{d:.1}"))} }
                     }
                 }
             }
