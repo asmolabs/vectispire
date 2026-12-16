@@ -4,9 +4,10 @@
 > exigences tabulées, une version et un statut. Elles se lisent autrement que le reste du
 > dossier d'architecture parce que le gabarit l'impose, pas parce que le projet a changé.
 
-Ce répertoire contient le **Dossier d'Architecture (DA)** de la plateforme **Vectispire** en version
-française, rédigé selon le modèle standardisé
-**[`bflorat/modele-da`](https://github.com/bflorat/modele-da)** (Bertrand Florat).
+Ce répertoire contient le **Dossier d'Architecture (DA)** de **Vectispire 2.0.0** (plan de contrôle,
+agent, vérificateur hors ligne en Rust et interface Dioxus 0.7 WebAssembly) en version française,
+rédigé selon le modèle standardisé **[`bflorat/modele-da`](https://github.com/bflorat/modele-da)**
+(Bertrand Florat).
 
 Ce modèle s'appuie sur une approche documentaire structurée en **5 Vues Métier et Techniques
 auto-porteuses** :
@@ -17,8 +18,8 @@ auto-porteuses** :
 
 | N° | Vue d'Architecture | Document Markdown | Périmètre & Description |
 |---|---|---|---|
-| **01** | **Vue Applicative** | [`01_vue_applicative.md`](01_vue_applicative.md) | Composants applicatifs (Spring Boot / Angular), API REST, modèle de données, conciliation `Finding` vs `Issue`. |
-| **02** | **Vue Sécurité** | [`02_vue_securite.md`](02_vue_securite.md) | Authentification Argon2id, RBAC, chiffrement AES-256-GCM, scellement d'audit SHA-256, isolation conteneurs & DFD STRIDE. |
-| **03** | **Vue Dimensionnement & Perf.** | [`03_vue_dimensionnement.md`](03_vue_dimensionnement.md) | Exigences non fonctionnelles (ENF), volumétrie, baux de leadership, quotas mémoire JVM/Docker, purge de rétention. |
-| **04** | **Vue Infrastructure & Déploiement** | [`04_vue_infrastructure.md`](04_vue_infrastructure.md) | SGBD multi-dialectes (PostgreSQL, MySQL), migrations Flyway, socket Docker, agents distants. |
-| **05** | **Vue Développement & Exploitation** | [`05_vue_developpement.md`](05_vue_developpement.md) | Stack JDK 25 / Node 24, contraintes ArchUnit, chaîne d'intégration CI/CD, SBOM Syft/Grype, procédures d'exploitation. |
+| **01** | **Vue Applicative** | [`01_vue_applicative.md`](01_vue_applicative.md) | Architecture Rust en 14 crates (Axum / Dioxus 0.7 WASM / domaine en 4 aires), API OpenAPI 3.1 générée, rapprochement `Finding` vs `Issue`, schéma SQL V1–V14 et `vectispire migrate`. |
+| **02** | **Vue Sécurité** | [`02_vue_securite.md`](02_vue_securite.md) | Sûreté mémoire (`#![forbid(unsafe_code)]`), `Secret`, Argon2id + HIBP, MFA administrateur obligatoire, `Visibility` 404-jamais-403, confinement furtif `AuditReader`, 14 magasins scellés (AES-256-GCM / Vault Transit), scellement agent X25519/Ed25519, défense SSRF `PinnedSender`, chaîne d'audit SHA-256 + miroir + horodatage RFC 3161, CSP. |
+| **03** | **Vue Dimensionnement & Perf.** | [`03_vue_dimensionnement.md`](03_vue_dimensionnement.md) | Délestage isolé par classe (`pipeline.rs`), `ReadBy` et `detach`, `MemoryBudget`, `BoundedOutput`, `t_leader_lease` et `t_rate_window`, purges de rétention et effacement RGPD (`erasure`), budgets WebAssembly. |
+| **04** | **Vue Infrastructure & Déploiement** | [`04_vue_infrastructure.md`](04_vue_infrastructure.md) | Binaire unique de plan de contrôle, agent distant `vectispire-agent` (Docker et Kubernetes), `vectispire-verify`, deux familles de bases de données (MySQL 8.4 LTS / 9.x et PostgreSQL 17 / 19) via `sqlx` 0.9, chart Helm, `docker-compose.rust.yml`, sondes liveness/readiness séparées et jeton Prometheus. |
+| **05** | **Vue Développement & Exploitation** | [`05_vue_developpement.md`](05_vue_developpement.md) | Rust édition 2024 (`1.99.1`), graphe acyclique à 14 crates vérifié par `cargo-deny` et tests de graphe, chaîne CI/CD (`rust.yml`, `zap-rust.yml`, `precision.yml`, `release-rust.yml`), planchers de couverture, exercices et runbooks d'exploitation. |

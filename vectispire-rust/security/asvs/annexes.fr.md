@@ -176,8 +176,8 @@ passer le gate en le levant.
 | Jetons de badge | aléatoire système | 32 octets, stockés tels qu'émis (la colonne de Java) — le jeton donne accès à une image publique | — | `crates/vectispire-storage/src/scorecard.rs` |
 | Second facteur | TOTP, RFC 6238 sur HMAC-SHA1 | pas de 30 secondes, un pas de part et d'autre, 6 chiffres | le secret scellé du compte | `crates/vectispire-crypto/src/totp.rs` |
 | Authentification unique | vérification de signature RS256 (`ring`) ; PKCE `S256` (SHA-256) ; l'empreinte SHA-256 du nonce envoyée | module RSA ≥ 2048 bits ; `none`, `HS256` et tout autre `alg` refusés | les clés publiées du fournisseur | `crates/vectispire-crypto/src/oidc.rs` |
-| Empreinte des problèmes, chaîne d'audit | SHA-256 | champs séparés par NUL | — | `crates/vectispire-domain/src/digest.rs` |
-| Signature des webhooks sortants ; vérification du webhook GitHub entrant | HMAC-SHA256 | comparée en temps constant | secret du webhook (scellé au repos) | `digest.rs`, `crates/vectispire-server/src/notify.rs`, `domain::tickets` |
+| Empreinte des problèmes, chaîne d'audit | SHA-256 | champs séparés par NUL | — | `crates/vectispire-kernel/src/digest.rs` |
+| Signature des webhooks sortants ; vérification du webhook GitHub entrant | HMAC-SHA256 | comparée en temps constant | secret du webhook (scellé au repos) | `crates/vectispire-kernel/src/digest.rs`, `crates/vectispire-server/src/notify.rs`, `domain::tickets` |
 | Un identifiant délégué à un agent | X25519, HKDF-SHA256, AES-256-GCM | la clé de l'agent annoncée signée par sa clé Ed25519 épinglée ; le contexte du secret en donnée associée | la paire X25519 de l'agent, renouvelée à chaque démarrage | `crates/vectispire-crypto/src/sealing.rs` |
 | Les rapports d'un agent | signatures Ed25519 | — | la clé qu'un administrateur a épinglée pour l'agent | `crates/vectispire-crypto/src/attestation.rs` |
 | TLS sortant (le lien de l'agent, les appels sortants du plan de contrôle, le relais de courriel, le collecteur syslog) | rustls | racines webpki, ou une AC épinglée à leur place pour une destination (`PinnedCa`) ; aucune redirection | — | `crates/vectispire-agent/src/protocol.rs`, `crates/vectispire-server/src/pinned.rs` |
@@ -279,7 +279,7 @@ plus jamais.
   description d'une équipe, coupée à sa colonne). Ce qu'un scanner ou un document importé porte dans une
   colonne descriptive y est coupé à la largeur de la colonne (`kernel/text.rs:truncate_utf16`), jamais refusé
   pour sa seule longueur.
-- **Une énumération** est l'une de ses graphies de fil, exactement (`wire_enum!`, `domain/wire.rs`) ; une
+- **Une énumération** est l'une de ses graphies de fil, exactement (`wire_enum!`, `kernel/wire.rs`) ; une
   valeur inconnue est un 400 qui la nomme et liste celles acceptées, jamais lue comme absente.
 - **Une page** est `ListWindow` sur chaque liste des routes de l'interface : `limit` de 1 à 500
   (`domain/paging.rs:ListWindow::MAX_LIMIT = 500`), `offset` nul ou multiple de `limit` — tout le reste refusé,
@@ -308,7 +308,7 @@ plus jamais.
 | Identifiant de clonage | nom requis, au plus 255 (`domain/credentials.rs:NAME_LENGTH = 255`) ; une clé privée SSH en bloc PEM d'au plus 16 000 caractères (`domain/credentials.rs:KEY_LENGTH = 16_000`) ; un jeton sans espace ni saut de ligne, au plus 8 192 (`domain/credentials.rs:TOKEN_LENGTH = 8_192`) | `domain/credentials.rs` |
 | URL de dépôt | `https`, `ssh` ou `git`, le schéma en minuscules, un hôte, au plus un `@`, ni espace, ni `#`, `?` ou `\`, aucun identifiant dedans, aucun caractère échappé dans la partie hôte | `domain/repository_url.rs` |
 | Champs d'une cible | chacun au plus 255 (`domain/target_admin.rs:COLUMN_LENGTH = 255`) ; le sous-chemin relatif, des répertoires de lettres, chiffres et `. _ - @ +`, sans segment vide, `.` ou `..` ; une expression cron à cinq champs ; un intervalle de rescan en minutes, nul ou plus ; un registre `hôte[:port]` ; un nom d'image en minuscules | `domain/target_admin.rs`, `domain/cron.rs` |
-| Connexion de forge | nom d'au plus 255 (`domain/forges.rs:NAME_LENGTH = 255`) ; adresse `https`, au plus 512 (`domain/forges.rs:MAX_ADDRESS_LENGTH = 512`) ; jeton d'au plus 1 024 (`domain/forges.rs:MAX_TOKEN_LENGTH = 1_024`) ; un import d'au plus 1 000 dépôts (`domain/forges/selection.rs:MAX_IMPORT = 1_000`) | `domain/forges.rs`, `domain/forges/selection.rs` |
+| Connexion de forge | nom d'au plus 255 (`domain/forges.rs:NAME_LENGTH = 255`) ; adresse `https`, au plus 512 (`domain/forges.rs:MAX_ADDRESS_LENGTH = 512`) ; jeton d'au plus 1 024 (`domain/forges.rs:MAX_TOKEN_LENGTH = 1_024`) ; un import d'au plus 1 000 dépôts (`domain/forges/selection/plan.rs:MAX_IMPORT = 1_000`) | `domain/forges.rs`, `domain/forges/selection/plan.rs` (`vectispire_domain::forges::selection`) |
 | Décision de triage | un statut ; un commentaire d'au plus 16 000 caractères (`domain/triage.rs:MAX_COMMENT_LENGTH = 16_000`) ; un délai de revue de 1 à 3650 jours (`domain/triage.rs:MAX_REVIEW_DAYS = 3650`) ; au plus 500 problèmes à la fois (`domain/triage.rs:MAX_BULK = 500`) | `domain/triage.rs` |
 | Revue d'exception | un résultat `CONFIRMED`, `EXTENDED` ou `REVOKED` ; un commentaire d'au plus 16 000 | `domain/exceptions.rs` |
 | Verdict et politique de gate | le verdict nomme une cible ; une politique énonce `failOnSeverity` (une sévérité ou `none`) et chacune de ses quatre règles | `domain/gate.rs:VerdictQuery`, `domain/gate.rs:GatePolicy` |

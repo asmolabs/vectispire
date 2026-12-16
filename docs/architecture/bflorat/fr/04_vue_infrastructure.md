@@ -1,89 +1,137 @@
 # Dossier d'Architecture — 04. Vue Infrastructure & Déploiement
 
-* **Projet :** Vectispire — ASPM & Control Plane de Sécurité
+* **Projet :** Vectispire — ASPM & Control Plane de Sécurité (2.0.0 — Rust + Dioxus 0.7)
 * **Modèle :** `bflorat/modele-da` — Modèle de Dossier d'Architecture (Bertrand Florat)
-* **Statut :** Validé · **Version :** 1.1 (2026-08-25 — périmètre des moteurs réconcilié avec l'ADR 0014)
+* **Statut :** Validé · **Version :** 2.0
 
 ---
 
 ## 1. Topologie de Déploiement & Architecture Physique
 
-Vectispire prend en charge deux topologies de déploiement complémentaires :
+Vectispire 2.0.0 est livré sous forme de binaires Linux natifs dans des images minimales
+`debian:trixie-slim` (`vectispire-rust/Dockerfile` et `Dockerfile.agent`, UID/GID `1000:1000`)
+embarquant `ca-certificates`, `git` et `openssh-client` — sans `curl` ni `wget` (les sondes
+appellent `vectispire probe`). Deux topologies de déploiement sont prises en charge :
 
 ```mermaid
 flowchart TB
     subgraph Mono["Mode Monolithique (Instance Unique)"]
-        Ctrl1["Plan de Contrôle (Spring Boot + UI)"]
+        Ctrl1["Binaire vectispire (Axum + UI précompressée + Worker intégré)"]
+        Proxy1["docker-socket-proxy (Réseau interne lecture seule)"]
         Docker1["Démon Docker Local"]
-        DB1[("PostgreSQL ou MySQL")]
-        Ctrl1 --> Docker1
+        DB1[("MySQL 8.4/9.x ou PostgreSQL 17/19")]
+        Ctrl1 --> Proxy1 --> Docker1
         Ctrl1 --> DB1
     end
 
     subgraph Dist["Mode Distribué Multi-Agents"]
-        Ctrl2["Plan de Contrôle Clusterisé (PostgreSQL / MySQL)"]
-        DB2[("SGBD d'Entreprise (PostgreSQL / MySQL)")]
-        AgentA["Agent Distant Site A"]
-        AgentB["Agent Distant Site B"]
-        
+        Ctrl2["Plan de Contrôle Clusterisé (vectispire)"]
+        DB2[("MySQL 8.4/9.x ou PostgreSQL 17/19")]
+        TLSProxy["Proxy Inverse HTTPS (/api/v1/agent/*)"]
+        AgentA["vectispire-agent (Docker / sidecar dind)"]
+        AgentB["vectispire-agent (Exécuteur Kubernetes)"]
+        Verifier["vectispire-verify (CLI Auditeur Hors Ligne)"]
+
         Ctrl2 --> DB2
-        AgentA -.->|"HTTP Long-Polling (/api/v1/agent/jobs)"| Ctrl2
-        AgentB -.->|"HTTP Long-Polling (/api/v1/agent/jobs)"| Ctrl2
+        AgentA -.->|"HTTPS Long-Polling + X25519/Ed25519"| TLSProxy --> Ctrl2
+        AgentB -.->|"HTTPS Long-Polling + X25519/Ed25519"| TLSProxy
     end
 ```
 
+### 1.1 Artefacts Livrés
+- **`vectispire`** (`vectispire-server`) : Binaire unique hébergeant le plan de contrôle Axum,
+  l'interface statique (`/app/ui`, précompressée `.br`/`.gz`), 21 tâches de fond, le worker intégré
+  optionnel et les sous-commandes d'exploitation (`migrate`, `upgrade-schema`, `reseal-secrets`,
+  `reset-second-factor`, `verify`, `probe`).
+- **`vectispire-agent`** : Agent distant autonome prenant en charge les exécuteurs `docker` et
+  `kubernetes`.
+- **`vectispire-verify`** : Binaire CLI autonome d'audit hors ligne (également inclus dans l'image
+  du plan de contrôle sous `/usr/local/bin/vectispire-verify` et publié en actif de release signé)
+  sans aucune dépendance réseau ou SQL.
+
 ---
 
-## 2. Matrice de Compatibilité SGBD & Migrations Flyway
+## 2. Matrice de Compatibilité SGBD & Migrations SQL Natives
 
-**Deux moteurs sont déployables. Un troisième est une fixture de test et ne peut pas être déployé
-du tout** — voir l'[ADR 0014](../../fr/decisions/0014-two-engines-and-a-test-fixture.md), qui a
-corrigé un périmètre supporté qui en annonçait quatre. Les migrations sont du SQL natif
-sous `src/main/resources/db/migration/common/` (placeholders de type par moteur) et
-`src/main/resources/db/migration/{vendor}/`, gérées par **Flyway** ([ADR
-0013](../../fr/decisions/0013-flyway-multi-dialect-migrations.md), amendée par l'[ADR
-0027](../../fr/decisions/0027-common-migrations-with-type-placeholders.md)) :
+Vectispire 2.0.0 prend en charge **deux familles de bases de données (MySQL 8.4 LTS / 9.x et
+PostgreSQL 17 / 19)** via `sqlx` 0.9 (macro `on!` et adaptation de dialecte `Engine::sql`, sans ORM).
 
-| Moteur de SGBD | Version Min. Supportée | Dialecte Flyway | Usage Cible |
+| Famille de SGBD | Versions Testées | Dialecte de Schéma | Usage Cible |
 |---|---|---|---|
-| **PostgreSQL** | 14+ | `postgresql` | Production recommandée (Cluster d'Entreprise) |
-| **MySQL** | 8.0+ | `mysql` | Production alternative (Environnements Cloud / RDS) |
+| **PostgreSQL** | 17.6, 19.0 | `postgresql` | Production (Cluster d'Entreprise) |
+| **MySQL** | 8.4 LTS, 9.4 | `mysql` | Production (Environnements Cloud / RDS / Mono-nœud) |
 
-### 2.1 Intégrité du Schéma & `ddl-auto`
-Le paramètre Hibernate `ddl-auto` est obligatoirement maintenu à `validate`. Seul Flyway détient
-l'autorité sur le schéma DDL pour prévenir toute divergence ou perte silencieuse de données.
-
----
-
-## 3. Interaction avec le Démon Docker & Confinement
-
-1. **Le socket n'est monté dans aucun conteneur Vectispire** ([ADR
-   0018](../../fr/decisions/0018-the-docker-socket-is-never-mounted.md)). Un `docker-socket-proxy`
-   le détient en lecture seule sur un réseau `internal` partagé avec le seul plan de contrôle, qui
-   atteint le démon à travers lui via `DOCKER_HOST` ; l'agent du profil `with-agent` a son propre
-   proxy. Le proxy autorise `PING`, `VERSION`, `INFO`, `CONTAINERS`, `IMAGES` et `POST`, et refuse
-   tout le reste — `EXEC` en premier. Aucun réglage ne peut viser l'un des proxys ni la base :
-   `OutboundUrlGuard` les refuse sous toutes les politiques. La base vit sur un réseau `internal`
-   avec le seul plan de contrôle et ne publie aucun port, et les secrets arrivent dans les
-   conteneurs en fichiers sous `/run/secrets`, pas en environnement qu'un inspect rendrait.
-2. **Cela réduit la surface, cela ne pose pas de frontière.** `POST /containers/create` accepte des
-   `Binds`, et c'est l'appel dont Vectispire vit. Une exécution de code dans le plan de contrôle
-   peut encore demander un conteneur qui monte l'hôte. La frontière, c'est une deuxième machine :
-   un agent distant, avec `VECTISPIRE_EMBEDDED_WORKER=false` sur le plan de contrôle, pour que
-   l'hôte que l'on peut faire exécuter des conteneurs ne soit pas celui qui détient
-   `ENCRYPTION_KEY`.
-3. **Conteneurs d'Analyse Éphémères** : `ContainerRunner` instancie des conteneurs isolés qui
-   s'arrêtent et se détruisent immédiatement après le traitement.
+### 2.1 Autorité du Schéma (`vectispire_schema_history`) & Montées de Version à Moindre Privilège
+- **SQL natif rédigé à la main (V1–V14)** : Les migrations résident sous
+  `vectispire-rust/crates/vectispire-storage/schema/` (`common/` avec les marqueurs de type
+  `MigrationDialect`, et `mysql/` / `postgresql/` lorsque le DDL diverge), contrôlées par empreintes
+  SHA-256 dans `vectispire_schema_history`.
+- **Mise à jour dédiée (`vectispire upgrade-schema`)** : Applique les migrations en attente sous le
+  compte propriétaire du schéma puis quitte sans ouvrir de port d'écoute ni exiger `ENCRYPTION_KEY`,
+  permettant à l'instance applicative de tourner avec un compte à moindre privilège.
+- **Conversion hors ligne (`vectispire migrate`)** : Les bases Java 1.0 (V106) existantes sont
+  refusées au démarrage du serveur et converties hors ligne à sens unique vers une base cible vide
+  via `vectispire migrate --from <java> --to <empty>`
+  ([`SWITCH_TO_RUST.fr.md`](../../../fr/SWITCH_TO_RUST.fr.md)).
 
 ---
 
-## 4. Architecture des Agents Distants (`vectispire-agent`)
+## 3. Confinement du Démon Docker, Compose & Kubernetes (Helm)
 
-L'agent distant permet de déporter le scan au plus près des réseaux d'entreprise isolés :
+1. **Aucun montage direct du socket sous Compose** : Conformément à l'[ADR
+   0018](../../fr/decisions/0018-the-docker-socket-is-never-mounted.md), le socket Docker est isolé
+   derrière `docker-socket-proxy` (autorisant `PING`, `VERSION`, `INFO`, `CONTAINERS`, `IMAGES`,
+   `POST` ; refusant `EXEC`) sur un réseau interne.
+2. **Surcharge Compose ([`docker-compose.rust.yml`](../../../../vectispire-rust/docker-compose.rust.yml))** :
+   Bascule la composition sur les images Rust (`ghcr.io/asmolabs/vectispire:2.0.0` et
+   `vectispire-agent:2.0.0`), remplace `HEALTHCHECK` par `vectispire probe`, place `TMPDIR`/`HOME`
+   sous le répertoire de travail UID `1000` et fait transiter les agents par un proxy Caddy
+   (`agent-tls` sur `https://agent-tls:8443`, `/api/v1/agent/*` uniquement, 404 ailleurs) avec
+   `VECTISPIRE_TLS_CA_BUNDLE`.
+3. **Chart Helm ([`deploy/helm/vectispire/values.yaml`](../../../../deploy/helm/vectispire/values.yaml))** :
+   - **Arrêt gracieux du Plan de Contrôle** : `terminationGracePeriodSeconds: 90` (plancher du
+     schéma à `75 s` : `35 s` requêtes HTTP, `10 s` tâches de fond, `15 s` mutations détachées et
+     entrées d'audit, `15 s` balayage des conteneurs du worker intégré via
+     `BuiltInWorker::settle()`).
+   - **Arrêt & Exécuteurs de l'Agent** : `terminationGracePeriodSeconds` vaut `90` par défaut
+     (`drainTimeoutSeconds: 60` injecté en `VECTISPIRE_AGENT_DRAIN_TIMEOUT` + `15 s` d'envoi des
+     rapports d'échec + `marginSeconds: 15`). Prend en charge le **sidecar `dind`**
+     (`docker:29.9.2-dind` sur socket Unix partagé, jamais TCP) ou l'**exécuteur pods
+     `kubernetes`**
+     ([décision 0045](../../fr/decisions/0045-on-a-cluster-without-docker-agents-run-each-scanner-as-a-pod.md))
+     exécutant chaque scanner dans un namespace `PodSecurity: restricted` protégé par une
+     `ValidatingAdmissionPolicy` et un PVC de cache pour la base de vulnérabilités.
+   - **Séparation des Nœuds** : Une anti-affinité obligatoire interdit aux pods d'agents de partager
+     les nœuds du plan de contrôle (qui détient `ENCRYPTION_KEY`).
 
-- **Canal Réseau** : Communication unidirectionnelle sortante via HTTP Long-Polling (`GET
-  /api/v1/agent/jobs?wait=<secondes>` ; `wait` vaut 0 par défaut, un agent qui l'omet reçoit donc
-  une réponse immédiate plutôt qu'une connexion maintenue).
-- **Aucune dépendance DB** : `vectispire-agent` ne possède aucun composant JDBC sur son classpath.
-- **Sécurité des clés** : L'agent ne détient jamais la clé maître `ENCRYPTION_KEY` ([ADR
-  0003](../../fr/decisions/0003-long-polling-for-agents.md)).
+---
+
+## 4. Architecture de l'Agent Distant (`vectispire-agent`) & Vérificateur (`vectispire-verify`)
+
+- **Transport & Épinglage** : Long-polling HTTPS unidirectionnel sortant (`GET
+  /api/v1/agent/jobs?wait=30`) ; le HTTP en clair est refusé au démarrage hors adresses loopback
+  explicites. Les AC privées sont épinglées via `VECTISPIRE_TLS_CA_BUNDLE` (`PinnedCa`).
+- **Zéro Accès Base de Données** : `vectispire-agent` ne contient aucun pilote SQL dans son graphe
+  de dépendances et ne détient jamais `ENCRYPTION_KEY`
+  ([ADR 0003](../../fr/decisions/0003-long-polling-for-agents.md)).
+- **Nettoyage après Crash & Drainage** : Au démarrage après `hello`, `Docker::adopt` supprime les
+  conteneurs orphelins marqués `dev.vectispire.agent=<agent_id>` ; sur `SIGTERM`, l'agent cesse de
+  réclamer, attend `VECTISPIRE_AGENT_DRAIN_TIMEOUT`, interrompt les scans restants et renvoie des
+  rapports d'échec transitoires signés pour ré-enfilement immédiat.
+
+---
+
+## 5. Sondes de Santé & Métriques Prometheus
+
+- **Sondes Séparées (`routes::health`)** :
+  - `GET /actuator/health/liveness` : Répond `DOWN` **uniquement** lorsqu'une tâche de fond
+    supervisée est bloquée/figée — jamais si la base de données est injoignable, évitant le
+    redémarrage simultané de tous les pods.
+  - `GET /actuator/health/readiness` (alias `GET /actuator/health`) : Vérifie la connectivité SGBD,
+    la santé des tâches de fond (bloquées ou en boucle de crash) et la validité du jeton Vault
+    Transit. Aucune sonde n'est délestée sous charge.
+- **Métriques (`GET /actuator/prometheus`)** : Authentification stricte par jeton porteur de collecte
+  (`VECTISPIRE_METRICS_SCRAPE_TOKEN[_FILE]`, jamais une session utilisateur), exposant latences et
+  compteurs HTTP (`vectispire_http_requests_total`, `vectispire_http_request_duration_seconds`),
+  compteurs de délestage, métriques de pool et jauges file/agents (budget de requête 2 s, état
+  `vectispire_database_counts_up`).

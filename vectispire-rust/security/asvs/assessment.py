@@ -126,7 +126,7 @@ RULES = {
     "V1.3.10": rule("done",
         "Format strings are compile-time (`format!`); the interface's `{{name}}` substitution (`i18n::fill`) inserts values into the application's own templates and never re-reads them.",
         "Les chaînes de format sont figées à la compilation (`format!`) ; la substitution `{{nom}}` de l'interface (`i18n::fill`) insère des valeurs dans les gabarits de l'application et ne les relit jamais.",
-        f"{UI}/src/i18n.rs (problems_read_in_french_by_code_and_in_english_by_detail)"),
+        f"{UI}/src/i18n/problems.rs (problems_read_in_french_by_code_and_in_english_by_detail)"),
     "V1.3.11": rule("done",
         "Every mail is plain text from the application's own templates; its subject is written on one line — every control character, CR and LF included, a space (`MailContent::one_line_subject`) — every address is parsed as one before anything is connected to, and the message is built by lettre, which encodes its headers and dot-stuffs its body. No SMTP command or header is assembled from data.",
         "Chaque courriel est du texte brut issu des gabarits de l'application ; son objet est écrit sur une ligne — chaque caractère de contrôle, CR et LF compris, devient une espace (`MailContent::one_line_subject`) —, chaque adresse est lue comme telle avant toute connexion, et le message est construit par lettre, qui encode ses en-têtes et protège les points de son corps. Aucune commande SMTP ni aucun en-tête n'est assemblé à partir de données.",

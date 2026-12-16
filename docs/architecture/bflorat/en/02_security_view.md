@@ -1,230 +1,215 @@
 # Architecture Document — 02. Security View
 
-* **Project:** Vectispire — ASPM & Security Control Plane
+* **Project:** Vectispire — ASPM & Security Control Plane (2.0.0 — Rust + Dioxus 0.7)
 * **Template:** `bflorat/modele-da` — Architecture Document Template (Bertrand Florat)
-* **Status:** Approved · **Version:** 1.0
+* **Status:** Approved · **Version:** 2.0
 
 ---
 
 ## 1. Non-Functional Security Requirements (NFR)
 
-1. **Data Confidentiality at Rest**: Systematic encryption of integration secrets and private SSH
-   deployment keys.
-2. **Watertight Source Code Isolation**: Zero risk of source code exfiltration by scanner
-   containers.
-3. **Audit Log Tamper-Evidence**: A selective modification or deletion of administrative action
-   traces or VEX triage decisions is detected. It is not prevented: whoever can write the table can
-   rewrite the whole chain.
-4. **Least Privilege for Remote Agents**: Remote agents cannot reach the SQL database — enforced by
-   the module graph, so the violation fails to compile — and never hold `ENCRYPTION_KEY`. They *do*
-   receive repository deployment keys in `DELEGATED` mode, sealed (X25519 → HKDF → AES-256-GCM)
-   only to a key the agent signed with its pinned result-signing key, never in the clear, and
-   audited on every send ([decision 0031](../../en/decisions/0031-a-sealing-key-is-believed-only-on-the-pinned-key.md));
-   `LOCAL`, the default, sends nothing. Stated in full rather than as "agents hold no credentials", which is the
-   shorter claim and the false one — see [decision
-   0003](../../en/decisions/0003-long-polling-for-agents.md).
+1. **Memory Safety & Panic-Free Workspace**: `unsafe_code = "forbid"` is enforced across every
+   workspace crate in `Cargo.toml`, alongside Clippy `deny` rules for `unwrap_used`, `expect_used`,
+   `panic`, `todo`, `unimplemented`, `dbg_macro`, `print_stdout`, `print_stderr`, and `mem_forget`.
+2. **Data Confidentiality at Rest**: Systematic AEAD encryption of all **14 sealed stores** under
+   `ENCRYPTION_KEY` or HashiCorp Vault Transit custody, combined with `Secret(Zeroizing<String>)`
+   redaction and zeroization in memory.
+3. **Watertight Source Code & Upload Isolation**: Zero risk of source code exfiltration by scanner
+   containers, combined with fail-closed ClamAV malware scanning on every user upload route.
+4. **Audit Log Tamper-Evidence & External Anchoring**: Any selective edit or deletion in
+   `t_audit_log` is detected by the SHA-256 hash chain, tail deletions are detected by the
+   off-database file mirror, and full-log rewrites are detected by RFC 3161 TSA anchoring.
+5. **Least Privilege for Remote Agents**: Remote agents cannot reach the SQL database — enforced by
+   the crate graph (`deny.toml` and `isolation.rs`), so any violation fails to compile — and never
+   hold `ENCRYPTION_KEY`. They receive repository deployment keys only in `DELEGATED` mode, sealed
+   (X25519 → HKDF → AES-256-GCM) to an ephemeral public key attested by the agent's pinned Ed25519
+   signing key ([decision 0031](../../en/decisions/0031-a-sealing-key-is-believed-only-on-the-pinned-key.md));
+   `LOCAL`, the default, sends nothing ([decision 0003](../../en/decisions/0003-long-polling-for-agents.md)).
 
 ---
 
 ## 2. Authentication, Session Security & RBAC
 
-### 2.1 Password Hashing & Anti-Brute-Force Protection
-- **User Passwords**: Hashed using **Argon2id** algorithm (high memory cost, resistant to GPU
-  cracking).
-- **In-Memory Dynamic Token-Bucket Rate-Limiting (`Bucket4j`)**: `LoginRateLimitFilter` HTTP filter
-  over **all three credential-presenting endpoints** — `POST /api/v1/auth/login`,
-  `/api/v1/auth/mfa/verify` and `/api/v1/auth/session/exchange` (Bucket4j: 10 tokens per minute per
-  IP). Blocks burst attacks instantly with HTTP `429 Too Many Requests` and `Retry-After` headers
-  **without performing any database query or Argon2id key derivation**. The scope is three
-  endpoints and not one because a limiter that guards only the password step leaves the second
-  factor open to unlimited guessing, which is the more valuable target of the two.
-- **Client Address Trust**: `X-Forwarded-For` is honoured only from addresses listed in
-  `VECTISPIRE_TRUSTED_PROXIES`, which is empty by default. Trusting the header unconditionally lets
-  a caller pick their own bucket, which is a rate limiter that rate-limits nobody.
-- **Persistent Brute-Force Protection (`t_login_attempt`)**: Tracks failed login attempts in the
-  database via `LoginThrottle`: per account (and per typed name) from one client — five a quarter
-  of an hour — per account from every client — fifty — and per client across accounts — twenty.
-  The low ceiling is the account's *from one client*: shared by every client, it let anyone who
-  knew a name keep that account locked, and the owner's right password was refused with the rest.
-  The second-factor budget stays per account: only someone holding the password can spend it.
-- **The account's budget across clients is soft, which closes the last lockout.** The global ceiling
-  was a hard one, and that was the trade-off left: from ten clients or more, anyone who knew a name
-  kept its owner out. Past it now, an attempt from a client that has not signed in to the account
-  within `VECTISPIRE_SIGN_IN_KNOWN_CLIENT_RETENTION` (thirty days) is answered `429`
-  `account-throttled` with `Retry-After`, before any hashing and with its rows taken back; a known
-  client goes on, held to its own ceilings, and so does an attempt sending the second factor with the
-  password — both verified, and any failure answered as the same refusal, so a guesser past the budget
-  learns nothing from the password, not even from the time the refusal takes: every refusal on that
-  path waits out the same one-second deadline. The known clients live in `t_sign_in_client` (V101), keyed by a
-  digest of the account and the client bucket, so the exemption survives a restart as the counters do;
-  an unknown name has no known client and is refused as an existing account is. Each refusal is
-  audited `LOGIN_BLOCKED` (`VECTI-SEC-007`) and the log warns once per account per window. The
-  residual cost: whoever shares the owner's egress shares the exemption, and meets that client's own
-  ceilings instead. All three ceilings are `VECTISPIRE_SIGN_IN_*` settings, defaults unchanged.
-- **CI/CD Integration API Keys**: Stored strictly as Argon2id hashes (`vectispire_` prefix) with
-  configurable permission scopes and expiration dates.
+### 2.1 Password Hashing, HIBP Policy & Anti-Brute-Force Protection
+- **Argon2id with Concurrency Semaphore**: User passwords and API keys are hashed with **Argon2id**
+  (`m=19456`, `t=2`, `p=1`, OWASP parameters). Derivations on the control plane are bounded by a
+  dedicated semaphore (`CONCURRENT_DERIVATIONS = 4` in `state.rs`) so credential bursts cannot
+  exhaust CPU or starve unrelated handlers; unknown users still run a dummy hash for uniform timing.
+- **Offline Breached-Password & Policy Enforcement (`NewPassword::parse`, `breached_passwords`)**:
+  Every password creation/change (including the bootstrap `SUPERUSER`) checks at least 12 characters,
+  rejects 46,296 embedded common passwords from SecLists (NFKC and case folded), rejects derivatives
+  of username/brand/product, and queries an optional sorted SHA-1 Have I Been Pwned file offline on
+  disk (`VECTISPIRE_BREACHED_PASSWORDS_FILE`), failing closed at startup if unreadable (`400
+  password-breached`).
+- **In-Memory Sign-In Bucket & Trusted Proxies**: A per-process token bucket (`sign_in_bucket`, 10
+  attempts/min per client IP or `/64` IPv6 prefix) guards password sign-in, MFA verification,
+  password change, MFA removal, SSO start/callback, and SSO hand-off exchange before any database
+  lookup or Argon2id derivation. `X-Forwarded-For` is trusted only from `VECTISPIRE_TRUSTED_PROXIES`.
+- **Persistent Brute-Force Throttle (`t_login_attempt`, `t_sign_in_client`)**: Counts failures across
+  all instances in SQL (5 per account from one client, 50 per account globally, 20 per client
+  across accounts per 15-minute window). Past the global account ceiling, unknown clients are shed
+  with `429 account-throttled`, while known clients (`t_sign_in_client`) or requests carrying an
+  MFA code proceed under a uniform 1-second refusal floor.
+- **Bearer Refusal Ceiling (`bearer_ceiling`)**: Caps refused bearer tokens (sessions, API keys,
+  SCIM token) at 60 failures in 5 minutes per client address (`429`, audited `ACCESS_DENIED`,
+  signalled `BEARER_TOKEN_THROTTLED`).
+- **Integration API Keys & SCIM 2.0**: Keys (`vectispire_` prefix) use Argon2id with a 60-second
+  in-memory derivation cache (`key_cache`, 4,096 entries) validated on every request against the live
+  SQL row (`id` and stored hash) so revocations take effect immediately across instances. SCIM
+  routes accept only `ScimClient` (`VECTISPIRE_SCIM_TOKEN[_FILE]`, ≥ 32 chars).
+- **OIDC Single Sign-On**: Mandatory `S256` PKCE, constant-time `state`, nonce binding in an
+  `HttpOnly` `SameSite=Lax` cookie (`zs_sso`), RS256 verification (≥ 2048-bit key via `ring`), and
+  one-time `zs_handoff` cookie (`Secure` under HTTPS `VECTISPIRE_PUBLIC_URL`).
 
-### 2.2 Role-Based Access Control (RBAC) & Double Validation
-Authorization has two halves, and a route needs both.
+### 2.2 Mandatory Admin MFA, RBAC, `AuditReader` & `Visibility`
+Authorization has two halves enforced at compile time and verified across the whole router:
 
-**What the caller's role may do** is a composed annotation on every route — `@RequiresAdministrator`,
-`@RequiresSecurityLead`, `@RequiresGovernanceRead`, `@RequiresPlatformGovernor`, `@RequiresWriteAccount`,
-`@RequiresAccount` — each a Spring Security `@PreAuthorize` over a role expression
-(`hasAnyRole('SUPERUSER', 'ADMIN', 'CISO')` and so on) that matches one flag of the `Role` enum; the
-table below gives each marker's roles. A route spells out no role list of its own.
+- **Typed Route Extractor (`Caller<R, A>`)**: Every protected Axum handler requires `Caller<R, A>`
+  with a compile-time `Requirement` (`Admin`, `SecurityLead`, `GovernanceReader`,
+  `PlatformGovernor`, `WriteAccount`, `SignedIn`, `CoverageReader`, etc.) and credential scope
+  (`SessionOnly`, `ReadScope`, `ScanScope`, `ExportScope`). Anonymous routes must be listed
+  explicitly in `routes::ANONYMOUS`; `every_route_states_its_requirement` and
+  `every_route_refuses_the_anonymous_unless_listed` verify the entire router automatically.
+- **Mandatory Administrator MFA (`Role::is_privileged`, `t_session.second_factor`)**: In 2.0.0
+  (ASVS V6.3.3), privileged sessions that have not proved a second factor (`Standing`) can only
+  enrol TOTP (`POST /api/v1/auth/mfa/enable`) and sign out — every other endpoint returns `403
+  second-factor-required`. Enrolment terminates the restricted session so a fresh two-factor login
+  is required. Admins cannot delete their own factor (only replace it via `POST
+  /api/v1/auth/mfa/replace` on proof of the current one, or recover via CLI `vectispire
+  reset-second-factor` when lone).
+- **Stealth `AuditReader` Confinement (`Role::AuditReader`, `AUDIT_READER`)**: Reads only the audit
+  trail, audit verification/dossier, scan coverage (names/dates, no findings), and its own account
+  (`Requirement::OPEN_TO_THE_AUDIT_READER`). Every other route answers **`404 no-such-route`**,
+  indistinguishable from an unserved path, and audits `ACCESS_DENIED`. Never bound via SSO or SCIM.
+- **Estate `Visibility` (404-Never-403)**: A target route resolves `Visibility` (account grants
+  intersected with API key restriction; half-restricted keys fail closed) and passes it into SQL
+  queries or refuses with `ApiError::not_found` (**404, never 403**), preventing existence
+  enumeration.
+- **Four-Eyes Governance & Approver Independence**: Under `triage_four_eyes_required`, exemptions,
+  checklist sign-offs, template publications, report plugin approvals, and privileged account
+  requests (`t_account_request`) require two distinct identities. `t_account_administration` and
+  `t_administrator_removal` (V4, surviving account deletion) block self-created or recently
+  administered approvers (`approver-not-independent`) and lone-admin circumvention.
 
-**Whose estate the answer describes** is the second half, and the marker says nothing about it:
-`@RequiresAccount` proves the caller is signed in, not that the repository it names is theirs. A route
-naming a target resolves a `Visibility` — `VisibilityService.of(user, credentialRestriction)`, the
-account's grant intersected with the credential's — and passes it to the query, or refuses through
-`Visibilities.requireVisible(...)`, which answers **404, never 403**, so a refusal cannot confirm that
-the target exists. `AuthorizationCoverageTest` catches a route that forgets.
-
-- **Administrators** (SUPERUSER, ADMIN): accounts, teams, keys, agents, SSH keys.
-- **Optional Double Validation** (`triage_four_eyes_required`): a rule of the platform, so the
-  **Superuser's** alone — `@RequiresPlatformGovernor`, and the setting is one `Setting.governsSecurity()`
-  reserves. When enabled, a VEX triage decision that settles an issue (`NOT_AFFECTED` or `FIXED`)
-  submitted by an account that may not approve enters `PENDING_APPROVAL`. When disabled, authorized
-  users triage directly.
-- **Distinct Identities Enforced**: The approver is checked against the requester recorded on the
-  `PENDING_APPROVAL` event, not merely against the approver role. An account that requests an
-  exemption cannot approve it, even after being granted the role — four eyes means two people, and a
-  role gate alone lets one person hold both halves.
-- **What the roles do not separate: acting through an account one administers.** The governor and
-  every administrator administer accounts. With four-eyes off, one of them can create an account
-  holding a role that triages and settles — a CISO, a security champion — or reset the password of an
-  existing one, sign in as it with the temporary password, and act under its name; the governor's
-  "operates nothing" holds for its own account, not for the ones it can create. That is detection, not
-  prevention — each step is in the audit log, and a reset account must change its password at its next
-  sign-in — and with four-eyes off it stays so: a single person may then settle anything directly.
-- **Under four-eyes, an account change that makes an approver takes two administrators** (1.0.0-rc.1,
-  #126 option 2). Creating an account with a role that approves (`Role.approves()`: ADMIN, CISO,
-  SECURITY_CHAMPION, and SUPERUSER, which approves account requests), raising a role to one, and
-  resetting the password of an account that holds one are filed in `t_account_request` (V100) instead of
-  applied: the route answers `202` with the request, and `/api/v1/account-requests` lists, approves and
-  rejects it. The requester cannot approve it (`409`, `own-account-request`), nobody approves a change to
-  their own account, and the change is checked again with the approver acting — an administrator cannot
-  approve the creation of a governor. The temporary password is stored only as its hash until the
-  approval sets it. Activation, deactivation, target grants and roles that approve nothing still apply
-  at once: taking a privilege away must stay easy. **An administrator alone is not locked out**: with no
-  other administrator — deactivated ones count, and so does one lowered out of an administrative role
-  within the window (at least 30 days), so deactivating or lowering the others does not make one alone —
-  the change applies at once, and its audit entry says so; otherwise a fresh installation, whose only
-  account is the governor, could never be staffed. Two orderings are closed as well: a raise to an
-  approving role is refused (`409`, `password-known-to-administrator`) when its requester or its
-  approver created the account or reset its password within the window — lower, reset, raise would
-  otherwise hand them an approver the request does not reveal — and a request whose requester is no
-  longer an active administrator cannot be approved; a password reset of an account with a change pending
-  waits for that change to be decided.
-- **Under four-eyes, an approver the requester administered recently is refused** (1.0.0-rc.1, #126
-  option 1). `t_account_administration` (V100) records, in the transaction of each gesture, which
-  administrator created an account, reset its password or changed its role, and when — the audit log
-  says the same in sentences, which a guard cannot rely on. `ApproverIndependence` refuses every
-  four-eyes approval — a triage, an account request, a checklist sign-off, a checklist template
-  version's publication or retirement, a report plugin manifest's approval — whose requester (for the
-  last three, any author of the work, or the manifest's registrant) did one of the three to the
-  approver's account within `four_eyes_independence_days` (30 by default; a governor-only setting, `0` switches it
-  off, at most 3650): `409`, code `approver-not-independent`, with the members `gesture` and
-  `windowDays`. Both administrators behind an approved account request count as having administered it.
-  For every approval but a triage the question is asked both ways — an account the approver made could
-  be the approver's own second name, writing what the approver then approves; for a triage only the
-  requester's way, since an approver settles directly and refusing it would refuse every administrator
-  who staffed the team they review. Until 1.0.0-rc.1 the sign-off, the template versions and the report
-  plugins compared accounts and names only. A report plugin's pending manifest is checked whatever
-  four-eyes says at the approval, under the rule it was registered under.
-- **What still remains.** The window starts filling at the upgrade: gestures made before it are in the
-  audit log only. After the window, an account an administrator made can approve that administrator's
-  requests; an administrator who deletes every other administrator acts alone, which the audit log and
-  the SIEM show (`USER_DELETED`); two creations of one username filed at once both wait, and the second
-  approved fails on the username's unique key; and the directory (SCIM) can still grant SECURITY_CHAMPION, a role that approves,
-  outside both checks. Read the account administration entries (`ACCOUNT_REQUEST_*`, `USER_UPDATED`)
-  beside the triage approvals when reviewing a dismissal.
-- **Audit Logging**: Any toggle change to double validation is immediately recorded in the SHA-256
-  hash-chained audit log (`t_audit_log`) with operator identity (`SETTING_UPDATED`).
-- **USER / SECURITY_CHAMPION**: Posture dashboard inspection and vulnerability triage. A
-  security champion may approve a triage, but only within the scope its visibility grants — it has
-  no global reach.
-- **AUDITOR** (2026-09-02): **reads governance and writes none of it.** Global scope, no
-  approval, no write anywhere. The role exists because until that date, reading the audit log, the
-  compliance evidence, the gate policy and the SIEM destination required the same marker as writing
-  them: the only account that could inspect the posture was one that could rewrite it. Whoever
-  checks the work should not be able to change it first.
-
-  **The role lied for a day, and that is worth recording.** It shipped on 1 September with that
-  sentence in its documentation while six write routes carried only `@RequiresAccount`: an auditor
-  could settle an issue, open a ticket in a customer's tracker, and send a target's finding list to
-  a model host. Closed on 2 September by `@RequiresWriteAccount`, after enumerating every non-GET
-  route a plain signed-in account can reach — not only the ones anybody suspected.
-
-**Reading governance and writing it are two separate markers** (2026-09-02). They were one, applied
-at class level across eight controllers, which conflated inspecting with modifying.
-
-| Marker | Roles | What it opens |
+| Requirement / Role | Roles Admitted | Scope |
 |---|---|---|
-| `@RequiresAdministrator` | SUPERUSER, ADMIN | Accounts, teams, keys, agents, settings |
-| `@RequiresSecurityLead` | SUPERUSER, ADMIN, CISO | **Write**: gate policy, rule sets, SIEM destination, licence policy |
-| `@RequiresGovernanceRead` | + AUDITOR | **Read**: audit log, compliance evidence, gate policies, rule sets, SIEM config |
-| `@RequiresPlatformGovernor` | SUPERUSER only | **The rules**: who sees which targets (`target_visibility`), and whether writing off a vulnerability needs a second person (`triage_four_eyes_required`) |
-| `@RequiresWriteAccount` | everyone but AUDITOR and SUPERUSER | **Act**: triage an issue, open a ticket, run an OWASP review or a model explanation |
-| `@RequiresAccount` | any signed-in account | Everything else, narrowed afterwards by visibility |
-
-These three role lists are not copies: `RouteAuthorizationTest` asserts that each expression matches
-exactly the `Role` flag that defines it, and refuses any route that spells out its own list instead
-of wearing a marker.
-
-The gate (`POST /api/v1/gate`) requires **no particular role**: it carries `@RequiresAccount` and is
-called in practice with an API key, whose scopes are a separate authorization axis. This document
-claimed a `ROLE_CI` that never existed.
+| `Admin` | `SUPERUSER`, `ADMIN` | Accounts, teams, keys, agents, clone credentials, forges, settings |
+| `SecurityLead` | `SUPERUSER`, `ADMIN`, `CISO` | Write gate policies, rule sets, SIEM config, licence policy, SoA, certified scope |
+| `GovernanceReader` | + `AUDITOR` | Read-only audit log, compliance evidence/bundles, gate register, rules, SIEM |
+| `PlatformGovernor` | `SUPERUSER` only | `target_visibility`, `triage_four_eyes_required`, `integrations` switches, SARIF sources, plugins |
+| `WriteAccount` | All except `AUDITOR` and `SUPERUSER` | Triage issues, open tracker tickets, checklist writes, OWASP/AI reviews |
+| `AuditReader` | `AUDIT_READER` | Stealth 404 everywhere except audit log, coverage inventory, and own account |
+| `SignedIn` / `ReadScope` | Any active account / API key | Estate views and `POST /api/v1/gate`, narrowed by `Visibility` |
 
 ---
 
-## 3. Data Protection at Rest & Encryption
+## 3. Data Protection at Rest, Key Custody & Memory Safety
 
-### 3.1 AES-256-GCM Encryption (`EncryptionService`)
-All private SSH deployment keys (`t_ssh_key`) and integration tokens are encrypted using
-**AES-256-GCM** authenticated encryption (AEAD). Master encryption key is loaded from
-`ENCRYPTION_KEY` environment variable.
+### 3.1 `Secret(Zeroizing<String>)` & Constant-Time Comparison
+Every password, token, private key, and signing seed is held in `vectispire_kernel::secret::Secret`
+(`Zeroizing<String>`). Its `Debug` prints `<redacted>`, it implements no `Display` and no
+`Default`, its bytes are wiped on drop, and `Secret::matches` compares SHA-256 digests in constant
+time via `subtle::ConstantTimeEq`.
 
-### 3.2 Secret Retention & Purge
-1. **Raw Scanner Outputs**: JSON payloads temporarily held in `scan.cves` are purged automatically
-   by `RetentionService`.
-2. **Minimal Finding Storage**: `Finding` and `Issue` entities store **only file path and line
-   number**, never cleartext secret values.
+### 3.2 AES-256-GCM, Vault Transit & the 14 Sealed Stores
+All sensitive persisted values are encrypted using `SecretCipher` (**AES-256-GCM**, `v2:` context
+bound to row/store identity) via `Keyring::seal` under `ENCRYPTION_KEY`, or delegated to **HashiCorp
+Vault Transit** (`VECTISPIRE_ENCRYPTION_KMS_TYPE=vault`, context-bound `vault:v1:`), with
+`VECTISPIRE_PREVIOUS_ENCRYPTION_KEYS` supported for decryption-only rotation.
+
+- **Key Custody & Rotation (`GET /actuator/encryption`, `vectispire reseal-secrets`)**: Every
+  sealed value is tracked across **14 sealed stores** (`encryption_census::Store`):
+  1. `SshKeys` (`t_ssh_key`)
+  2. `GitTokens` (`t_git_token`)
+  3. `ForgeConnections` (`t_forge_connection`)
+  4. `DocumentSigningKey` (`internal.document_signing_key`)
+  5. `PublishedSigningKeys` (`internal.published_signing_keys`)
+  6. `TotpSecrets` (`user:totp_secret:<id>`)
+  7. `TotpBackupCodes` (`user:backup_codes:<id>`)
+  8. `TrackerToken`
+  9. `TrackerWebhookSecret`
+  10. `NotificationSigningSecret`
+  11. `OpenaiKey`
+  12. `SiemAuthorization`
+  13. `AsvsExcerpts` (`t_scan_asvs_excerpts`)
+  14. `SuggestionExchanges` (`t_checklist_suggestion_exchange`)
+- **CLI Custody & `SystemResolver`**: Offline CLI commands (`vectispire migrate` and `vectispire
+  reseal-secrets`) instantiate `Outbound` with `SystemResolver` to resolve Vault Transit endpoints
+  safely against SSRF rules.
+- **Vault Token Watchdog**: `vault-token` refreshes file-based tokens (`_TOKEN_FILE`) and calls
+  `renew-self` every minute; a refused token marks `/actuator/health` `DOWN`.
+
+### 3.3 Agent Cryptographic Sealing & Attestation
+- **Result Attestation**: Agents sign results (`ScanArtifacts` and failure reports) with **Ed25519**
+  (`ed25519-dalek`) when a key is pinned on the agent row.
+- **Ephemeral Credential Sealing**: In `DELEGATED` mode, agents generate an ephemeral **X25519**
+  (`x25519-dalek`) keypair per process, sign its announcement with their Ed25519 key, and receive
+  target SSH keys / HTTPS tokens sealed via X25519 → HKDF-SHA256 → AES-256-GCM.
 
 ---
 
-## 4. Analysis Container Confinement
+## 4. Outbound Guard, Upload Antivirus, Confinement & CSP
 
-All analyzer containers executed by `ContainerRunner` are hardened to prevent escape or
-exfiltration:
+### 4.1 SSRF & DNS-Rebinding Defense (`Guard` & `PinnedSender`)
+Every outbound call (webhooks, issue trackers, GitLab/GitHub forges, OIDC provider, AI model
+endpoints, threat feeds, ClamAV, and SIEM syslog over TLS) passes through
+`vectispire_domain::outbound::Guard` and `PinnedSender` (`SyslogSender::pinned` for syslog TLS).
+DNS resolution (`SystemResolver`) runs on a blocking thread, every resolved IP is validated against
+policy (`PublicOnly`, `InternalAllowed`, `InternalRequired`) and reserved infrastructure endpoints
+(Docker daemon, database, Kubernetes API), and the underlying HTTP/TLS client is pinned directly to
+the checked IP addresses with redirects, environment proxies, and retries disabled. Custom private
+CAs (`PinnedCa`) replace public webpki roots strictly for that destination.
+
+### 4.2 Fail-Closed Malware Screening (`antivirus::clamd`)
+When `VECTISPIRE_CLAMAV_ADDRESS` is set (checked via `Policy::InternalRequired` + startup `PING`
+and max-size stream check), `antivirus::screen` streams every uploaded file (proofs, workbooks,
+SARIF, coverage, test reports, build SBOMs, VEX documents, and rule sets up to 4 files concurrently)
+to `clamd` **before** parsing or storage. Infected uploads return `422 upload-infected` and emit
+`UPLOAD_INFECTED` / `MALWARE_UPLOAD_REFUSED` (`VECTI-SEC-044`); an unreachable `clamd` fails closed
+with `503 antivirus-unavailable`.
+
+### 4.3 Analysis Container Confinement
+All scanner and report-plugin containers executed by `vectispire-scanning` (Docker or Kubernetes)
+enforce a closed shape:
 
 | Security Measure | Implementation | Confinement Objective |
 |---|---|---|
-| **Privilege Dropping** | `cap_drop: ALL`, `no-new-privileges` | Prevent root privilege escalation inside container. |
-| **Read-Only Volume Mount** | Source mounted as `read-only` | Guarantee analyzer never modifies scanned code. |
-| **Network Isolation** | **`network: none`** (Secrets, SAST, IaC) | Prevent code or secret exfiltration. |
-| **Docker Socket Access** | **No Docker socket access** | Prohibit takeover of host Docker daemon. |
+| **Privilege Dropping** | `cap_drop: ["ALL"]`, `no-new-privileges`, seccomp `RuntimeDefault` | Prevent privilege escalation inside containers. |
+| **Non-Root Enforcement** | `RunAs` numeric `uid:gid` (never UID 0; `1000:1000` in images) | Prohibit running hostile code as root on either backend. |
+| **Read-Only Root & Mounts** | Read-only root FS + read-only source mount + `noexec` scratch `tmpfs` | Guarantee analyzer cannot tamper with scanned trees or host. |
+| **Network Isolation** | `Network::None` (Secrets, SAST, IaC, report plugins) | Prevent code or secret exfiltration. |
+| **Socket & API Isolation** | No Docker socket inside containers; Pod Security `restricted` on k8s | Prohibit host daemon or cluster takeover. |
+
+### 4.4 Content Security Policy (CSP)
+Because the UI compiles to WebAssembly with one external stylesheet (`vectispire.css`) and external
+JS loader, `headers::security_headers` enforces a strict CSP without inline scripts or inline styles:
+```
+default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'
+```
+The CI `browser` job rejects any build containing `<style>`, `style=`, or inline `<script>` tags.
 
 ---
 
-## 5. Audit Log Tamper-Evidence (Hash Chain)
+## 5. Audit Log Tamper-Evidence, Mirror & RFC 3161 TSA Anchoring
 
-The `t_audit_log` table stores historical administrative and VEX triage records. Each row
-incorporates an unkeyed SHA-256 hash of its fields and of the preceding row's hash
-(`AuditChain.computeEntryHash`), the fields separated by a NUL byte:
-
-```
-Hash_N = SHA256( Hash_N-1 | Timestamp_N | Operation_N | Resource_N | User_N | IP_N | UserAgent_N | Description_N )
-```
-
-`AuditLogService.verify()` recomputes the chain and reports the first break: a selective
-modification or deletion breaks every hash after it. The hash is unkeyed, so this does not make
-the log immutable — whoever can write the table can recompute the whole chain; comparing it with
-the off-database mirror (`verifyAgainstMirror`) is what exposes that.
+1. **Hash Chain (`t_audit_log`)**: Appends are serialized across instances under `t_audit_chain_head`
+   row locks with strictly monotonic timestamps (`head + 1 ms`), computing an unkeyed SHA-256 chain
+   over NUL-separated fields (`Hash_N = SHA256(Hash_{N-1} | Timestamp_N | Operation_N | Resource_N |
+   User_N | IP_N | UserAgent_N | Description_N)`).
+2. **Off-Database Mirror (`VECTISPIRE_AUDIT_MIRROR`, `FileMirror`)**: Appends each entry as JSONL
+   immediately after commit; verification compares entry hashes as a multiset to expose tail
+   deletions.
+3. **RFC 3161 TSA Anchoring (`t_audit_anchor`, `audit_anchoring`)**: Periodically stamps the chain
+   head and entry count (`vectispire-audit-anchor/1`) against an external Time-Stamping Authority via
+   `PinnedSender` (`vectispire_crypto::timestamp` strict DER verification), catching full-chain
+   rewrites.
+4. **GDPR Erasure & Offline Verification (`vectispire-verify`)**: Deleted accounts erase PII across
+   `t_audit_log` while recording `erased_by` pointing to the chained `USER_DELETED` entry;
+   `vectispire-verify` independently validates the chain, erased links, and RFC 3161 tokens offline.
 
 ---
 
-## 6. STRIDE Threat Model
+## 6. STRIDE Threat Model & ASVS 5.0 Level 2 Register
 
-Full threat modeling based on **DFD STRIDE per System Entity** is documented separately in
-[`STRIDE_THREAT_MODEL.en.md`](../../security/en/STRIDE_THREAT_MODEL.en.md).
+* **DFD STRIDE Threat Model**: [`STRIDE_THREAT_MODEL.en.md`](../../security/en/STRIDE_THREAT_MODEL.en.md)
+* **OWASP ASVS 5.0 Level 2 Verification Register**: [`ASVS_RUST.en.md`](../../security/en/ASVS_RUST.en.md)

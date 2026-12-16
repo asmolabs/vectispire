@@ -168,8 +168,8 @@ it has without the comment: a commit cannot resolve an issue or pass the gate by
 | Badge tokens | OS randomness | 32 bytes, stored as issued (Java's column) — the token grants one public image | — | `crates/vectispire-storage/src/scorecard.rs` |
 | Second factor | TOTP, RFC 6238 over HMAC-SHA1 | 30-second step, one step either side, 6 digits | the account's sealed secret | `crates/vectispire-crypto/src/totp.rs` |
 | Single sign-on | RS256 signature check (`ring`); PKCE `S256` (SHA-256); the nonce's SHA-256 sent | RSA modulus ≥ 2048 bits; `none`, `HS256` and every other `alg` refused | the provider's published keys | `crates/vectispire-crypto/src/oidc.rs` |
-| Issue fingerprint, audit chain | SHA-256 | NUL-separated fields | — | `crates/vectispire-domain/src/digest.rs` |
-| Outgoing webhook signatures; the GitHub tracker webhook's check | HMAC-SHA256 | compared in constant time | the webhook's secret (sealed at rest) | `digest.rs`, `crates/vectispire-server/src/notify.rs`, `domain::tickets` |
+| Issue fingerprint, audit chain | SHA-256 | NUL-separated fields | — | `crates/vectispire-kernel/src/digest.rs` |
+| Outgoing webhook signatures; the GitHub tracker webhook's check | HMAC-SHA256 | compared in constant time | the webhook's secret (sealed at rest) | `crates/vectispire-kernel/src/digest.rs`, `crates/vectispire-server/src/notify.rs`, `domain::tickets` |
 | A credential delegated to an agent | X25519, HKDF-SHA256, AES-256-GCM | the agent's key announced signed with its pinned Ed25519 key; the secret's context as associated data | the agent's per-start X25519 pair | `crates/vectispire-crypto/src/sealing.rs` |
 | An agent's reports | Ed25519 signatures | — | the key an administrator pinned for the agent | `crates/vectispire-crypto/src/attestation.rs` |
 | Outbound TLS (the agent's link, the control plane's outbound calls, the mail relay, the syslog collector) | rustls | webpki roots, or a pinned CA in their place for one destination (`PinnedCa`); no redirect | — | `crates/vectispire-agent/src/protocol.rs`, `crates/vectispire-server/src/pinned.rs` |
@@ -266,7 +266,7 @@ it is refused. Code that holds the domain type never checks it again.
   column). What a scanner or an imported document carries into a descriptive
   column is cut at the column's width instead (`kernel/text.rs:truncate_utf16`), never refused for its
   length alone.
-- **An enumeration** is one of its wire spellings, exactly (`wire_enum!`, `domain/wire.rs`); an unknown value
+- **An enumeration** is one of its wire spellings, exactly (`wire_enum!`, `kernel/wire.rs`); an unknown value
   is a 400 that names it and lists the accepted ones, never read as absent.
 - **A page** is `ListWindow` on every list of the interface's routes: `limit` from 1 to 500
   (`domain/paging.rs:ListWindow::MAX_LIMIT = 500`), `offset` zero or a multiple of `limit` — anything else
@@ -292,7 +292,7 @@ it is refused. Code that holds the domain type never checks it again.
 | Clone credential | name required, at most 255 (`domain/credentials.rs:NAME_LENGTH = 255`); an SSH private key a PEM block of at most 16,000 characters (`domain/credentials.rs:KEY_LENGTH = 16_000`); a token without space or line break, at most 8,192 (`domain/credentials.rs:TOKEN_LENGTH = 8_192`) | `domain/credentials.rs` |
 | Repository URL | `https`, `ssh` or `git`, the scheme in lower case, a host, at most one `@`, no space, `#`, `?` or `\`, no credential in it, no escaped character in the host part | `domain/repository_url.rs` |
 | Target fields | each at most 255 (`domain/target_admin.rs:COLUMN_LENGTH = 255`); the sub-path relative, directories of letters, digits and `. _ - @ +`, no empty, `.` or `..` segment; a cron expression of five fields; a rescan interval in minutes, zero or more; a registry `host[:port]`; an image name in lower case | `domain/target_admin.rs`, `domain/cron.rs` |
-| Forge connection | name at most 255 (`domain/forges.rs:NAME_LENGTH = 255`); address `https`, at most 512 (`domain/forges.rs:MAX_ADDRESS_LENGTH = 512`); token at most 1,024 (`domain/forges.rs:MAX_TOKEN_LENGTH = 1_024`); an import of at most 1,000 repositories (`domain/forges/selection.rs:MAX_IMPORT = 1_000`) | `domain/forges.rs`, `domain/forges/selection.rs` |
+| Forge connection | name at most 255 (`domain/forges.rs:NAME_LENGTH = 255`); address `https`, at most 512 (`domain/forges.rs:MAX_ADDRESS_LENGTH = 512`); token at most 1,024 (`domain/forges.rs:MAX_TOKEN_LENGTH = 1_024`); an import of at most 1,000 repositories (`domain/forges/selection/plan.rs:MAX_IMPORT = 1_000`) | `domain/forges.rs`, `domain/forges/selection/plan.rs` (`vectispire_domain::forges::selection`) |
 | Triage decision | a status; a comment of at most 16,000 characters (`domain/triage.rs:MAX_COMMENT_LENGTH = 16_000`); a review delay of 1 to 3650 days (`domain/triage.rs:MAX_REVIEW_DAYS = 3650`); at most 500 issues at once (`domain/triage.rs:MAX_BULK = 500`) | `domain/triage.rs` |
 | Exception review | an outcome `CONFIRMED`, `EXTENDED` or `REVOKED`; a comment at most 16,000 | `domain/exceptions.rs` |
 | Gate verdict and policy | the verdict names a target; a policy states `failOnSeverity` (a severity or `none`) and each of its four rules | `domain/gate.rs:VerdictQuery`, `domain/gate.rs:GatePolicy` |
