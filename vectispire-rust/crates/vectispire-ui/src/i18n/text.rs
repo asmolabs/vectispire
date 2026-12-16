@@ -1600,6 +1600,10 @@ words! {
         /// `project.in_solution`
         ProjectInSolution => "In the solution {{solution}}", "Dans la solution {{solution}}";
         /// `project.back`
+        ProjectComplianceLink => "Compliance and score", "Conformité et score";
+        ProjectKpiRepositories => "Repositories", "Dépôts";
+        ProjectKpiOpen => "Open issues", "Vulnérabilités ouvertes";
+        ProjectKpiImages => "Images", "Images";
         ProjectBack => "Back to solutions", "Retour aux solutions";
         /// `project.not_found`
         ProjectNotFound => "This project does not exist, or you see none of its repositories and images.", "Ce projet n’existe pas, ou vous ne voyez aucun de ses dépôts ni de ses images.";
