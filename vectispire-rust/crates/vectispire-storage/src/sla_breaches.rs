@@ -115,7 +115,7 @@ async fn signal_page(
                 and id > ?
               order by id
               limit {BATCH}",
-            vec!["?"; settled.len()].join(", ")
+            crate::marks(settled.len())
         );
         let sql = engine.sql(&text);
         let mut query = sqlx::query_as::<_, LateRow>(&sql)

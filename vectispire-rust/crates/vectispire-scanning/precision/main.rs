@@ -16,6 +16,7 @@
 
 // A command-line tool for a person or a CI log: its progress and its refusal go to standard error.
 #![allow(clippy::print_stderr)]
+#![warn(unreachable_pub)]
 
 mod cwe;
 mod manifest;

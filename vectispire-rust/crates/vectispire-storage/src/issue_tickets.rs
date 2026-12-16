@@ -248,10 +248,7 @@ pub async fn actionable_without_ticket(db: &Database, limit: i64) -> Result<Vec<
     let exclusion = if settled.is_empty() {
         String::new()
     } else {
-        format!(
-            "and triage_status not in ({})",
-            vec!["?"; settled.len()].join(", ")
-        )
+        format!("and triage_status not in ({})", crate::marks(settled.len()))
     };
     let rows: Vec<CandidateRow> = on!(db, |pool, engine| {
         let text = format!(

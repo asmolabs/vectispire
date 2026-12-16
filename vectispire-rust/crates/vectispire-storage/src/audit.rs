@@ -626,7 +626,7 @@ pub async fn resources_named(
         let mut found = std::collections::BTreeSet::new();
         // A week's recipients are a few hundred at most; chunked all the same, under every engine's bound.
         for chunk in resources.chunks(500) {
-            let placeholders = vec!["?"; chunk.len()].join(", ");
+            let placeholders = crate::marks(chunk.len());
             let sql = format!(
                 "select distinct resource_id from t_audit_log where operation_type = ? and resource_id in ({placeholders})"
             );

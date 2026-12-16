@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 
 /// One line of OWASP Benchmark's expected results.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct BenchmarkCase {
+pub(crate) struct BenchmarkCase {
     /// `BenchmarkTest00001`: the test case's class, and its file's stem.
     pub name: String,
     /// `sqli`, `xss`…: the Benchmark's category.
@@ -26,7 +26,7 @@ pub struct BenchmarkCase {
 /// # Errors
 /// The first line that is not one, by its number — a truth file read halfway would score against a part of
 /// the benchmark and say nothing about which.
-pub fn benchmark_cases(csv: &str) -> Result<Vec<BenchmarkCase>, String> {
+pub(crate) fn benchmark_cases(csv: &str) -> Result<Vec<BenchmarkCase>, String> {
     let mut cases = Vec::new();
     for (index, line) in csv.lines().enumerate() {
         let line = line.trim();
@@ -62,7 +62,7 @@ pub fn benchmark_cases(csv: &str) -> Result<Vec<BenchmarkCase>, String> {
 /// Which step of a scan a curated entry is for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub enum Kind {
+pub(crate) enum Kind {
     /// Source analysis: semgrep.
     Sast,
     /// Hard-coded secrets: gitleaks.
@@ -74,7 +74,7 @@ pub enum Kind {
 /// A curated ground truth: a project's flaws as the project itself documents them.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct Curated {
+pub(crate) struct Curated {
     /// Where the entries come from, in words a reader can follow back.
     pub sources: Vec<String>,
     /// What the file covers — and, as important, what it leaves out.
@@ -86,7 +86,7 @@ pub struct Curated {
 /// One known flaw.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct Entry {
+pub(crate) struct Entry {
     /// Stable and short: `sqli-login`.
     pub id: String,
     pub kind: Kind,
@@ -108,7 +108,7 @@ pub struct Entry {
 
 /// A location of an entry, read.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Location {
+pub(crate) struct Location {
     pub file: String,
     pub line: i32,
 }
@@ -118,7 +118,7 @@ impl Entry {
     ///
     /// # Errors
     /// One that is not `path:line`.
-    pub fn locations(&self) -> Result<Vec<Location>, String> {
+    pub(crate) fn locations(&self) -> Result<Vec<Location>, String> {
         self.locations
             .iter()
             .map(|location| {
@@ -142,7 +142,7 @@ impl Curated {
     ///
     /// # Errors
     /// Why the file cannot be scored against.
-    pub fn parse(text: &str) -> Result<Self, String> {
+    pub(crate) fn parse(text: &str) -> Result<Self, String> {
         let curated: Self =
             serde_json::from_str(text).map_err(|e| format!("the ground truth: {e}"))?;
         if curated.entries.is_empty() || curated.sources.is_empty() {

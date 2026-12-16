@@ -134,7 +134,7 @@ async fn read(
         actor: Option<String>,
         occurred_at: time::OffsetDateTime,
     }
-    let marks = vec!["?"; rows.len()].join(", ");
+    let marks = crate::marks(rows.len());
     let event_sql = format!(
         "select issue_id, to_status, origin, actor, occurred_at from t_issue_triage_event
           where issue_id in ({marks}) order by occurred_at asc, id asc"

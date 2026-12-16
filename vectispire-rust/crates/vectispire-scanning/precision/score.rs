@@ -18,11 +18,11 @@ use std::collections::{BTreeMap, BTreeSet};
 /// How far from an entry's line a finding may stand and still be on it: a scanner reports the sink, the
 /// statement's first line or the expression's, and a multi-line call spreads those over a few lines. Not
 /// more: two flaws of Juice Shop sit five lines apart.
-pub const LINE_TOLERANCE: i32 = 3;
+pub(crate) const LINE_TOLERANCE: i32 = 3;
 
 /// One source-analysis or secrets finding, its path relative to the scanned tree.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Finding {
+pub(crate) struct Finding {
     pub file: String,
     pub line: i32,
     /// What the rule declares; empty for gitleaks, whose rules declare none.
@@ -32,7 +32,7 @@ pub struct Finding {
 
 /// A package the matcher found vulnerable, once per vulnerability.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Vulnerable {
+pub(crate) struct Vulnerable {
     pub package: String,
     pub version: String,
     pub identifier: String,
@@ -40,7 +40,7 @@ pub struct Vulnerable {
 
 /// `./a/b`, `/a/b` and `a/b` are one file.
 #[must_use]
-pub fn normalized(path: &str) -> &str {
+pub(crate) fn normalized(path: &str) -> &str {
     let mut path = path;
     loop {
         let stripped = path
@@ -59,7 +59,7 @@ pub fn normalized(path: &str) -> &str {
 /// The four outcomes over a set of test cases.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct Counts {
+pub(crate) struct Counts {
     pub true_positives: u32,
     pub false_negatives: u32,
     pub false_positives: u32,
@@ -78,7 +78,7 @@ impl Counts {
 
     /// Of the real vulnerabilities, the share reported: recall. `None` with no real case.
     #[must_use]
-    pub fn true_positive_rate(&self) -> Option<f64> {
+    pub(crate) fn true_positive_rate(&self) -> Option<f64> {
         ratio(
             self.true_positives,
             self.true_positives + self.false_negatives,
@@ -87,7 +87,7 @@ impl Counts {
 
     /// Of the fake ones, the share reported anyway.
     #[must_use]
-    pub fn false_positive_rate(&self) -> Option<f64> {
+    pub(crate) fn false_positive_rate(&self) -> Option<f64> {
         ratio(
             self.false_positives,
             self.false_positives + self.true_negatives,
@@ -96,7 +96,7 @@ impl Counts {
 
     /// Of what was reported, the share that was real. `None` when nothing was reported — undefined, not 0.
     #[must_use]
-    pub fn precision(&self) -> Option<f64> {
+    pub(crate) fn precision(&self) -> Option<f64> {
         ratio(
             self.true_positives,
             self.true_positives + self.false_positives,
@@ -105,7 +105,7 @@ impl Counts {
 
     /// OWASP Benchmark's score: TPR − FPR, in [−1, 1].
     #[must_use]
-    pub fn score(&self) -> Option<f64> {
+    pub(crate) fn score(&self) -> Option<f64> {
         Some(self.true_positive_rate()? - self.false_positive_rate()?)
     }
 }
@@ -117,7 +117,7 @@ fn ratio(part: u32, whole: u32) -> Option<f64> {
 /// One category of the Benchmark.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct Category {
+pub(crate) struct Category {
     pub category: String,
     pub cwe: u32,
     pub counts: Counts,
@@ -126,7 +126,7 @@ pub struct Category {
 /// A scan scored against the Benchmark.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct BenchmarkScore {
+pub(crate) struct BenchmarkScore {
     pub categories: Vec<Category>,
     /// Every case together.
     pub total: Counts,
@@ -148,7 +148,7 @@ fn test_case_of(file: &str) -> Option<&str> {
 
 /// Scores `findings` against the Benchmark's `cases`.
 #[must_use]
-pub fn benchmark(cases: &[BenchmarkCase], findings: &[Finding]) -> BenchmarkScore {
+pub(crate) fn benchmark(cases: &[BenchmarkCase], findings: &[Finding]) -> BenchmarkScore {
     let mut claimed: BTreeMap<&str, BTreeSet<u32>> = BTreeMap::new();
     let mut in_cases = 0;
     for finding in findings {
@@ -200,7 +200,7 @@ pub fn benchmark(cases: &[BenchmarkCase], findings: &[Finding]) -> BenchmarkScor
 /// What became of one curated entry.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct EntryOutcome {
+pub(crate) struct EntryOutcome {
     pub id: String,
     pub reference: String,
     pub detected: bool,
@@ -211,7 +211,7 @@ pub struct EntryOutcome {
 /// A scan scored against a curated truth, for one kind of entry.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct CuratedScore {
+pub(crate) struct CuratedScore {
     pub entries: Vec<EntryOutcome>,
     pub detected: u32,
     pub missed: u32,
@@ -287,13 +287,13 @@ fn curated_score<T>(
 
 /// Source analysis or secrets, scored against the entries of that kind.
 #[must_use]
-pub fn located(entries: &[Entry], kind: Kind, findings: &[Finding]) -> CuratedScore {
+pub(crate) fn located(entries: &[Entry], kind: Kind, findings: &[Finding]) -> CuratedScore {
     curated_score(entries, kind, findings, on, |f| f.rule.as_str())
 }
 
 /// The matcher, scored against the dependency entries.
 #[must_use]
-pub fn dependencies(entries: &[Entry], vulnerable: &[Vulnerable]) -> CuratedScore {
+pub(crate) fn dependencies(entries: &[Entry], vulnerable: &[Vulnerable]) -> CuratedScore {
     curated_score(entries, Kind::Dependencies, vulnerable, is, |v| {
         v.identifier.as_str()
     })

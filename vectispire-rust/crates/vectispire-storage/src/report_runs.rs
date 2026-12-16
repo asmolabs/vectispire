@@ -7,7 +7,7 @@
 //! and no row lock is held. **Every write after the take names its owner**, the run's state and the executor
 //! that took it, so an executor whose lease lapsed — its run failed as lost meanwhile — writes nothing.
 
-use crate::{Database, Engine, Result, StorageError, on};
+use crate::{Database, Engine, InTransaction, Result, StorageError, on};
 use std::collections::BTreeMap;
 use vectispire_domain::paging::ListWindow;
 use vectispire_domain::report_runs::{LISTED, PRODUCTIONS, RunRow, Withdrawal};
@@ -174,7 +174,7 @@ pub async fn withdrawals(
     if distinct.is_empty() {
         return Ok(BTreeMap::new());
     }
-    let marks = vec!["?"; distinct.len()].join(", ");
+    let marks = crate::marks(distinct.len());
     type Found = (
         String,
         Option<time::OffsetDateTime>,
@@ -337,19 +337,9 @@ async fn request_once(db: &Database, run: &NewRun<'_>) -> Result<Requested> {
                     .bind(run.requester_locale)
             };
         }
-        let id: i64 = match engine {
-            Engine::MySql => {
-                bound!(sqlx::query(INSERT)).execute(&mut *tx).await?;
-                sqlx::query_scalar("select cast(last_insert_id() as signed)")
-                    .fetch_one(&mut *tx)
-                    .await?
-            }
-            Engine::Postgres => {
-                let text = format!("{} returning id", engine.sql(INSERT));
-                bound!(sqlx::query_scalar(sqlx::AssertSqlSafe(text)))
-                    .fetch_one(&mut *tx)
-                    .await?
-            }
+        let id = {
+            let mut in_tx = InTransaction::from(&mut tx);
+            crate::insert_returning_id!(in &mut in_tx, INSERT, |q| bound!(q))?
         };
         tx.commit().await?;
         Some(id)

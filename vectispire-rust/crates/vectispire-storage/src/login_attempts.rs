@@ -70,7 +70,7 @@ pub async fn release(db: &Database, ids: &[String]) -> Result<()> {
     if ids.is_empty() {
         return Ok(());
     }
-    let placeholders = vec!["?"; ids.len()].join(", ");
+    let placeholders = crate::marks(ids.len());
     on!(db, |pool, engine| {
         let sql = format!("delete from t_login_attempt where id in ({placeholders})");
         let statement = engine.sql(&sql);

@@ -103,7 +103,7 @@ async fn epss_scores(
     }
     let text = format!(
         "select cve_id, score from t_epss_score where generation = ? and cve_id in ({})",
-        vec!["?"; ids.len()].join(", ")
+        crate::marks(ids.len())
     );
     on!(db, |pool, engine| {
         let sql = engine.sql(&text);
@@ -119,7 +119,7 @@ async fn exploited_among(db: &Database, lower_case_ids: &[String]) -> Result<Vec
     if lower_case_ids.is_empty() {
         return Ok(Vec::new());
     }
-    let placeholders = vec!["?"; lower_case_ids.len()].join(", ");
+    let placeholders = crate::marks(lower_case_ids.len());
     on!(db, |pool, engine| {
         let text = format!(
             "select cve_id from t_threat_intel_feed where {} = 1 and lower(cve_id) in ({placeholders})",

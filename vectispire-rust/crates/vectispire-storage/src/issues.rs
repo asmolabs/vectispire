@@ -143,7 +143,7 @@ fn filters(
             .filter(|s| s.is_settled())
             .map(|s| Value::Text(s.wire_name().to_owned()))
             .collect();
-        let marks = vec!["?"; settled.len()].join(", ");
+        let marks = crate::marks(settled.len());
         f.and(format!("i.triage_status not in ({marks})"), settled);
     }
     // No window at all asks nothing here — an empty `or` has two readings, "none late" and "all late".
@@ -200,7 +200,7 @@ fn owasp(f: &mut Filters, placement: OwaspPlacement) {
     let mut either = Vec::new();
     let mut values = Vec::new();
     if !types.is_empty() {
-        either.push(format!("i.type in ({})", vec!["?"; types.len()].join(", ")));
+        either.push(format!("i.type in ({})", crate::marks(types.len())));
         values.extend(types.iter().map(|t| Value::Text(t.wire_name().to_owned())));
     }
     let declared: Vec<&str> = match placement {
@@ -209,7 +209,7 @@ fn owasp(f: &mut Filters, placement: OwaspPlacement) {
     };
     either.push(format!(
         "(i.type = ? and i.owasp_category in ({}))",
-        vec!["?"; declared.len()].join(", ")
+        crate::marks(declared.len())
     ));
     values.push(Value::Text(
         OwaspPlacement::DECLARING.wire_name().to_owned(),
@@ -548,7 +548,7 @@ pub async fn find_all(db: &Database, ids: &[i64]) -> Result<Vec<IssueView>> {
         let sql = format!(
             "{} where i.id in ({})",
             select_issue(&flag_of),
-            vec!["?"; ids.len()].join(", ")
+            crate::marks(ids.len())
         );
         let text = engine.sql(&sql);
         let mut query = sqlx::query_as::<_, IssueRow>(&text);
@@ -718,7 +718,7 @@ pub async fn decisions_of(
 ) -> Result<HashMap<i64, Vec<TriageDecision>>> {
     let mut by_issue: HashMap<i64, Vec<TriageDecision>> = HashMap::new();
     for batch in issues.chunks(DECISIONS_BATCH) {
-        let marks = vec!["?"; batch.len()].join(", ");
+        let marks = crate::marks(batch.len());
         let text = format!(
             "select issue_id, from_status, to_status, justification, comment, actor, origin, occurred_at,
                     expires_at, scan_id, previous_resolved_at, requested_status, rule_id

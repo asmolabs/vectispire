@@ -29,9 +29,7 @@ use vectispire_kernel::instant::{Duration, Instant};
 const BATCH: usize = 1_000;
 const COMPLETED: &str = "completed";
 
-fn marks(n: usize) -> String {
-    vec!["?"; n].join(", ")
-}
+use crate::marks;
 
 fn batches(ids: &[i64]) -> impl Iterator<Item = &[i64]> {
     ids.chunks(BATCH)

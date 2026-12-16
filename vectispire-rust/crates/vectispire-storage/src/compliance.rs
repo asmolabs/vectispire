@@ -125,9 +125,7 @@ fn settled() -> Vec<&'static str> {
         .collect()
 }
 
-fn marks(n: usize) -> String {
-    vec!["?"; n].join(", ")
-}
+use crate::marks;
 
 /// Everything the summary reads, for a caller who sees `visible`.
 pub async fn estate(

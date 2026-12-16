@@ -12,13 +12,13 @@ const MAX_META: u64 = 64 * 1024;
 /// Why the archive could not be read.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error("{0}")]
-pub struct Unreadable(&'static str);
+pub(super) struct Unreadable(&'static str);
 
 /// The entry named `file`, the first of the archive — the archive of one path is that path.
 ///
 /// # Errors
 /// An archive cut inside a header or an entry, or one declaring an impossible size.
-pub fn read(tar: &[u8], file: &str, ceiling: u64) -> Result<OutputFile, Unreadable> {
+pub(super) fn read(tar: &[u8], file: &str, ceiling: u64) -> Result<OutputFile, Unreadable> {
     let mut cursor = Cursor { tar, at: 0 };
     let mut pending_name: Option<String> = None;
     let mut pending_size: Option<u64> = None;

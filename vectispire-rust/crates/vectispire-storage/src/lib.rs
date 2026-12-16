@@ -13,6 +13,8 @@
 //! the schema Java's migrations build; a Java database is converted into it ([`java_import`]), never
 //! opened in place.
 
+#![warn(unreachable_pub)]
+
 pub mod account_requests;
 pub mod accounts;
 pub mod agent_activity;
@@ -237,8 +239,14 @@ impl Engine {
 
     /// A query written for MySQL — `?` placeholders, backtick-quoted identifiers — spelled for
     /// this engine: `$1, $2…` and double quotes on PostgreSQL. String literals are left alone.
+    ///
+    /// Expects SQL without `--` or `/*` comments: comments outside literals are not scanned.
     #[must_use]
     pub fn sql(self, text: &str) -> Sql<'_> {
+        debug_assert!(
+            !has_sql_comment(text),
+            "Engine::sql expects comment-free SQL (found `--` or `/*`)"
+        );
         if self == Self::MySql || !text.contains(['?', '`']) {
             return Sql(Cow::Borrowed(text));
         }
@@ -396,6 +404,99 @@ macro_rules! within {
 
 pub(crate) use within;
 
+/// Whether `text` contains a `--` or `/*` SQL comment outside `'…'` string literals.
+#[cfg(debug_assertions)]
+fn has_sql_comment(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    let mut in_literal = false;
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'\'' {
+            in_literal = !in_literal;
+        } else if !in_literal
+            && i + 1 < bytes.len()
+            && ((bytes[i] == b'-' && bytes[i + 1] == b'-')
+                || (bytes[i] == b'/' && bytes[i + 1] == b'*'))
+        {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+/// Comma-separated `?` placeholders (`count` of them) for `in (…)` and multi-row `values (…)` clauses.
+pub(crate) fn marks(count: usize) -> String {
+    if count == 0 {
+        return String::new();
+    }
+    let mut out = String::with_capacity(count * 3 - 2);
+    for i in 0..count {
+        if i > 0 {
+            out.push_str(", ");
+        }
+        out.push('?');
+    }
+    out
+}
+
+/// Inserts one row and returns its generated `id`: `done.last_insert_id()` from MySQL's OK packet
+/// (no extra `SELECT last_insert_id()` round-trip) and `INSERT … RETURNING id` on PostgreSQL.
+///
+/// Accepts `&Database` (`insert_returning_id!(db, SQL, |q| q.bind(…))`) or `&mut InTransaction`
+/// (`insert_returning_id!(in tx, SQL, |q| q.bind(…))`). Evaluates to `crate::Result<i64>`.
+macro_rules! insert_returning_id {
+    (in $tx:expr, $sql:expr, |$q:ident| $binds:expr) => {{
+        match $tx {
+            $crate::InTransaction::MySql(transaction) => {
+                let $q = sqlx::query($sql);
+                $binds
+                    .execute(&mut ***transaction)
+                    .await
+                    .map_err($crate::StorageError::from)
+                    .and_then(|done| {
+                        i64::try_from(done.last_insert_id()).map_err(|_| {
+                            $crate::StorageError::Corrupt("inserted id past i64".to_owned())
+                        })
+                    })
+            }
+            $crate::InTransaction::Postgres(transaction) => {
+                let text = format!("{} returning id", $crate::Engine::Postgres.sql($sql));
+                let $q = sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(text));
+                $binds
+                    .fetch_one(&mut ***transaction)
+                    .await
+                    .map_err($crate::StorageError::from)
+            }
+        }
+    }};
+    ($db:expr, $sql:expr, |$q:ident| $binds:expr) => {{
+        match $db.pool() {
+            $crate::Pool::MySql(pool) => {
+                let $q = sqlx::query($sql);
+                $binds
+                    .execute(pool)
+                    .await
+                    .map_err($crate::StorageError::from)
+                    .and_then(|done| {
+                        i64::try_from(done.last_insert_id()).map_err(|_| {
+                            $crate::StorageError::Corrupt("inserted id past i64".to_owned())
+                        })
+                    })
+            }
+            $crate::Pool::Postgres(pool) => {
+                let text = format!("{} returning id", $crate::Engine::Postgres.sql($sql));
+                let $q = sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(text));
+                $binds
+                    .fetch_one(pool)
+                    .await
+                    .map_err($crate::StorageError::from)
+            }
+        }
+    }};
+}
+pub(crate) use insert_returning_id;
+
 /// The connection pool, and the repositories built on it.
 #[derive(Debug, Clone)]
 pub struct Database {
@@ -542,5 +643,22 @@ mod tests {
             Engine::Postgres.sql(text).as_str(),
             "select \"key\", value from t where a = $1 and b = '?`' and c = $2"
         );
+    }
+
+    #[test]
+    fn marks_joins_question_marks() {
+        assert_eq!(marks(0), "");
+        assert_eq!(marks(1), "?");
+        assert_eq!(marks(3), "?, ?, ?");
+    }
+
+    #[test]
+    fn detects_sql_comments_outside_string_literals_only() {
+        assert!(!has_sql_comment(
+            "update t set ca_pem = '-----BEGIN CERTIFICATE-----' where id = ?"
+        ));
+        assert!(!has_sql_comment("select '/*' from t where a = ?"));
+        assert!(has_sql_comment("select 1 -- comment\nfrom t"));
+        assert!(has_sql_comment("select /* comment */ 1"));
     }
 }

@@ -19,14 +19,14 @@ struct State {
 }
 
 #[derive(Debug)]
-pub struct Slots {
+pub(crate) struct Slots {
     state: Mutex<State>,
     changed: Notify,
 }
 
 /// A slot taken; given back when dropped — whatever way the scan holding it ended.
 #[derive(Debug)]
-pub struct Slot(Arc<Slots>);
+pub(crate) struct Slot(Arc<Slots>);
 
 impl Drop for Slot {
     fn drop(&mut self) {
@@ -37,7 +37,7 @@ impl Drop for Slot {
 
 impl Slots {
     #[must_use]
-    pub fn new(limit: i32) -> Arc<Self> {
+    pub(crate) fn new(limit: i32) -> Arc<Self> {
         Arc::new(Self {
             state: Mutex::new(State {
                 limit: concurrency::effective(Some(limit)),
@@ -54,7 +54,7 @@ impl Slots {
     }
 
     /// Waits for a free slot and takes it; `None` once closed — nothing was taken, and the caller stops.
-    pub async fn acquire(self: &Arc<Self>) -> Option<Slot> {
+    pub(crate) async fn acquire(self: &Arc<Self>) -> Option<Slot> {
         loop {
             // Registered before the state is read, so a release between the two is not missed.
             let changed = self.changed.notified();
@@ -75,18 +75,18 @@ impl Slots {
     }
 
     /// A limit the control plane announced; clamped as everywhere it is read.
-    pub fn resize(&self, requested: i32) {
+    pub(crate) fn resize(&self, requested: i32) {
         self.state().limit = concurrency::effective(Some(requested));
         self.changed.notify_waiters();
     }
 
-    pub fn close(&self) {
+    pub(crate) fn close(&self) {
         self.state().closed = true;
         self.changed.notify_waiters();
     }
 
     #[must_use]
-    pub fn limit(&self) -> i32 {
+    pub(crate) fn limit(&self) -> i32 {
         self.state().limit
     }
 

@@ -321,22 +321,7 @@ pub(crate) async fn create_in(
                 .bind(now.offset_date_time())
         };
     }
-    let id: i64 = within!(tx, |connection, engine| match engine {
-        Engine::MySql => {
-            bound!(sqlx::query(INSERT))
-                .execute(&mut *connection)
-                .await?;
-            sqlx::query_scalar("select cast(last_insert_id() as signed)")
-                .fetch_one(&mut *connection)
-                .await?
-        }
-        Engine::Postgres => {
-            let text = format!("{} returning id", engine.sql(INSERT));
-            bound!(sqlx::query_scalar(sqlx::AssertSqlSafe(text)))
-                .fetch_one(&mut *connection)
-                .await?
-        }
-    });
+    let id = crate::insert_returning_id!(in tx, INSERT, |q| bound!(q))?;
     record_gestures(
         tx,
         id,

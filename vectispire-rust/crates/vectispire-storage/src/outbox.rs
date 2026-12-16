@@ -68,7 +68,7 @@ pub async fn due(db: &Database, types: &[&str], at: Instant, limit: i64) -> Resu
         "select id, message_type, payload, team_id, attempts from t_outbox_message
           where status = ? and (next_attempt_at is null or next_attempt_at <= ?) and message_type in ({})
           order by created_at asc, id asc limit {limit}",
-        vec!["?"; types.len()].join(", ")
+        crate::marks(types.len())
     );
     let rows: Vec<Row> = on!(db, |pool, engine| {
         let sql = engine.sql(&text);

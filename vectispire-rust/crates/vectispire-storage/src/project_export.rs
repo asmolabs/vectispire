@@ -261,7 +261,7 @@ pub async fn by_usernames(
     }
     let mut found = BTreeMap::new();
     for chunk in usernames.chunks(500) {
-        let marks = vec!["?"; chunk.len()].join(", ");
+        let marks = crate::marks(chunk.len());
         let rows: Vec<NamedRow> = on!(db, |pool, engine| {
             let text = format!(
                 "select id, username, display_name, email from t_user where username in ({marks})"

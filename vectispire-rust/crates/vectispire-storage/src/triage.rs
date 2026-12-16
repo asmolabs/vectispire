@@ -315,7 +315,7 @@ async fn decide_in(
     let rows: Vec<HeldRow> = within!(tx, |conn, engine| {
         let sql = format!(
             "select {HELD_COLUMNS} from t_issue where id in ({})",
-            vec!["?"; ids.len()].join(", ")
+            crate::marks(ids.len())
         );
         let text = engine.sql(&sql);
         let mut query = sqlx::query_as::<_, HeldRow>(&text);

@@ -31,9 +31,7 @@ fn settled_statuses() -> Vec<&'static str> {
         .collect()
 }
 
-fn marks(n: usize) -> String {
-    vec!["?"; n].join(", ")
-}
+use crate::marks;
 
 /// Every target that exists: the repositories, then the images, each by id.
 pub async fn targets(db: &Database) -> Result<Vec<ScanTarget>> {

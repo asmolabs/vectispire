@@ -102,7 +102,7 @@ async fn settings_in(tx: &mut InTransaction<'_, '_>) -> Result<NotificationSetti
     let keys = setting::ALL.map(|setting| setting.key);
     let text = format!(
         "select `key`, value from t_setting where `key` in ({})",
-        vec!["?"; keys.len()].join(", ")
+        crate::marks(keys.len())
     );
     let rows: Vec<(String, Option<String>)> = within!(tx, |connection, engine| {
         let sql = engine.sql(&text);

@@ -9,7 +9,7 @@ use serde::Deserialize;
 /// The whole manifest.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct Manifest {
+pub(crate) struct Manifest {
     /// The rule catalogue an operator imports (lot I §1's filters applied): the configuration source analysis
     /// is measured in besides the bundled rules.
     pub catalogue: Pinned,
@@ -19,7 +19,7 @@ pub struct Manifest {
 /// A repository at a commit.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct Pinned {
+pub(crate) struct Pinned {
     pub url: String,
     pub commit: String,
 }
@@ -27,7 +27,7 @@ pub struct Pinned {
 /// One project with known flaws.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct Benchmark {
+pub(crate) struct Benchmark {
     /// `owasp-benchmark`: names the work directory and the report's section.
     pub id: String,
     pub name: String,
@@ -45,7 +45,7 @@ pub struct Benchmark {
 /// Where a benchmark's truth comes from.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
-pub enum Truth {
+pub(crate) enum Truth {
     /// OWASP Benchmark's own expected results, a file of the fetched tree, its SHA-256 pinned besides.
     #[serde(rename_all = "camelCase")]
     ExpectedResults { file: String, sha256: String },
@@ -60,7 +60,7 @@ impl Manifest {
     /// # Errors
     /// Why it cannot be run: an abbreviated commit, a URL that is not HTTPS, an id twice, a benchmark scored
     /// on nothing, or expected results measured on anything but source analysis.
-    pub fn parse(text: &str) -> Result<Self, String> {
+    pub(crate) fn parse(text: &str) -> Result<Self, String> {
         let manifest: Self =
             serde_json::from_str(text).map_err(|e| format!("the manifest: {e}"))?;
         manifest.catalogue.check("the catalogue")?;
@@ -107,7 +107,7 @@ impl Manifest {
 impl Benchmark {
     /// Where it is fetched from.
     #[must_use]
-    pub fn source(&self) -> Pinned {
+    pub(crate) fn source(&self) -> Pinned {
         Pinned {
             url: self.url.clone(),
             commit: self.commit.clone(),

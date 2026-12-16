@@ -137,7 +137,7 @@ pub async fn find(db: &Database, id: i64) -> Result<Option<Rule>> {
 pub async fn by_ids(db: &Database, ids: &[i64]) -> Result<HashMap<i64, Rule>> {
     let mut found = HashMap::new();
     for batch in ids.chunks(BATCH) {
-        let marks = vec!["?"; batch.len()].join(", ");
+        let marks = crate::marks(batch.len());
         let rows: Vec<RuleRow> = on!(db, |pool, engine| {
             let text = format!("select {COLUMNS} from t_triage_rule where id in ({marks})");
             let sql = engine.sql(&text);
@@ -156,7 +156,7 @@ pub async fn by_ids(db: &Database, ids: &[i64]) -> Result<HashMap<i64, Rule>> {
 pub async fn issue_counts(db: &Database, ids: &[i64]) -> Result<HashMap<i64, i64>> {
     let mut counts = HashMap::new();
     for batch in ids.chunks(BATCH) {
-        let marks = vec!["?"; batch.len()].join(", ");
+        let marks = crate::marks(batch.len());
         let rows: Vec<(i64, i64)> = on!(db, |pool, engine| {
             let text = format!(
                 "select triage_rule_id, {} from t_issue where triage_rule_id in ({marks}) group by triage_rule_id",

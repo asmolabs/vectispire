@@ -61,7 +61,7 @@ async fn active_with(db: &Database, admits: impl Fn(Role) -> bool) -> Result<u64
     if roles.is_empty() {
         return Ok(0);
     }
-    let marks = vec!["?"; roles.len()].join(", ");
+    let marks = crate::marks(roles.len());
     let count: i64 = on!(db, |pool, engine| {
         let text = format!(
             "select count(*) from t_user where {} = 1 and role in ({marks})",

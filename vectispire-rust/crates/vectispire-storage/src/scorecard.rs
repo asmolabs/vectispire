@@ -78,7 +78,7 @@ pub async fn grading_rows(db: &Database, repository: i64) -> Result<Vec<GradingR
               group by repo_id, container_id, severity, is_kev, state",
             engine.flag("is_kev"),
             engine.as_bigint("count(id)"),
-            vec!["?"; settled.len()].join(", ")
+            crate::marks(settled.len())
         );
         let sql = engine.sql(&text);
         let mut query = sqlx::query_as::<_, CountRow>(&sql).bind(repository);

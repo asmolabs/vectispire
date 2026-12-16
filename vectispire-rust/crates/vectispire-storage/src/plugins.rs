@@ -118,7 +118,7 @@ pub async fn manifests(db: &Database, digests: &[&str]) -> Result<Vec<(String, S
     if digests.is_empty() {
         return Ok(Vec::new());
     }
-    let marks = vec!["?"; digests.len()].join(", ");
+    let marks = crate::marks(digests.len());
     on!(db, |pool, engine| {
         let text =
             format!("select digest, manifest from t_plugin_manifest where digest in ({marks})");

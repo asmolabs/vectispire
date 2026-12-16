@@ -169,54 +169,23 @@ pub struct NewRequest<'a> {
 pub async fn insert_request(db: &Database, new: &NewRequest<'_>) -> Result<i64> {
     let sources = serde_json::to_string(new.sources).unwrap_or_else(|_| "[]".to_owned());
     let chapters = new.chapters.join(",");
-    Ok(on!(db, |pool, engine| {
-        let mut conn = pool.acquire().await?;
-        let sql = "insert into t_checklist_suggestion_request (checklist_id, project_id, chapters, sources, provider,
-                model, prompt_version, parameters, status, outcomes, requested_by, requested_by_id, requested_at)
-             values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
-        match engine {
-            crate::Engine::MySql => {
-                sqlx::query(sql)
-                    .bind(new.checklist_id)
-                    .bind(new.project_id)
-                    .bind(&chapters)
-                    .bind(&sources)
-                    .bind(new.provider)
-                    .bind(new.model)
-                    .bind(new.prompt_version)
-                    .bind(new.parameters)
-                    .bind(RequestStatus::Running.wire_name())
-                    .bind("{}")
-                    .bind(new.requested_by)
-                    .bind(new.requested_by_id)
-                    .bind(new.now.offset_date_time())
-                    .execute(&mut *conn)
-                    .await?;
-                sqlx::query_scalar::<_, i64>("select cast(last_insert_id() as signed)")
-                    .fetch_one(&mut *conn)
-                    .await?
-            }
-            crate::Engine::Postgres => {
-                let text = format!("{} returning id", engine.sql(sql));
-                sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(text))
-                    .bind(new.checklist_id)
-                    .bind(new.project_id)
-                    .bind(&chapters)
-                    .bind(&sources)
-                    .bind(new.provider)
-                    .bind(new.model)
-                    .bind(new.prompt_version)
-                    .bind(new.parameters)
-                    .bind(RequestStatus::Running.wire_name())
-                    .bind("{}")
-                    .bind(new.requested_by)
-                    .bind(new.requested_by_id)
-                    .bind(new.now.offset_date_time())
-                    .fetch_one(&mut *conn)
-                    .await?
-            }
-        }
-    }))
+    let sql = "insert into t_checklist_suggestion_request (checklist_id, project_id, chapters, sources, provider,
+            model, prompt_version, parameters, status, outcomes, requested_by, requested_by_id, requested_at)
+         values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+    crate::insert_returning_id!(db, sql, |q| q
+        .bind(new.checklist_id)
+        .bind(new.project_id)
+        .bind(&chapters)
+        .bind(&sources)
+        .bind(new.provider)
+        .bind(new.model)
+        .bind(new.prompt_version)
+        .bind(new.parameters)
+        .bind(RequestStatus::Running.wire_name())
+        .bind("{}")
+        .bind(new.requested_by)
+        .bind(new.requested_by_id)
+        .bind(new.now.offset_date_time()))
 }
 
 /// A chapter's outcome recorded as it ends — the request's outcomes so far, the model's identity once known.
@@ -512,7 +481,7 @@ pub async fn suggestions(db: &Database, checklist_id: i64) -> Result<Vec<Suggest
 pub async fn suggestions_by_id(db: &Database, ids: &[i64]) -> Result<Vec<SuggestionRow>> {
     let mut found = Vec::new();
     for batch in ids.chunks(1_000) {
-        let list = vec!["?"; batch.len()].join(", ");
+        let list = crate::marks(batch.len());
         let rows: Vec<SuggestionRecord> = on!(db, |pool, engine| {
             let text = format!(
                 "{} where id in ({list}) order by id",

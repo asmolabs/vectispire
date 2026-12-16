@@ -168,23 +168,11 @@ async fn create_once(
                 .bind(now.offset_date_time())
         };
     }
-    on!(db, |pool, engine| {
+    on!(db, |pool, _engine| {
         let mut transaction = pool.begin().await?;
-        let id: i64 = match engine {
-            Engine::MySql => {
-                bound!(sqlx::query(INSERT_ACCOUNT))
-                    .execute(&mut *transaction)
-                    .await?;
-                sqlx::query_scalar("select cast(last_insert_id() as signed)")
-                    .fetch_one(&mut *transaction)
-                    .await?
-            }
-            Engine::Postgres => {
-                let text = format!("{} returning id", engine.sql(INSERT_ACCOUNT));
-                bound!(sqlx::query_scalar(sqlx::AssertSqlSafe(text)))
-                    .fetch_one(&mut *transaction)
-                    .await?
-            }
+        let id = {
+            let mut tx = InTransaction::from(&mut transaction);
+            crate::insert_returning_id!(in &mut tx, INSERT_ACCOUNT, |q| bound!(q))?
         };
         transaction.commit().await?;
         Ok(id)
@@ -609,30 +597,10 @@ async fn insert_team(
     name: &GroupName,
     now: Instant,
 ) -> Result<i64> {
-    Ok(within!(tx, |conn, engine| match engine {
-        Engine::MySql => {
-            sqlx::query(INSERT_TEAM)
-                .bind(name.as_str())
-                .bind(DESCRIPTION)
-                .bind(now.offset_date_time())
-                .execute(&mut *conn)
-                .await?;
-            sqlx::query_scalar("select cast(last_insert_id() as signed)")
-                .fetch_one(&mut *conn)
-                .await?
-        }
-        Engine::Postgres => {
-            sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-                "{} returning id",
-                engine.sql(INSERT_TEAM)
-            )))
-            .bind(name.as_str())
-            .bind(DESCRIPTION)
-            .bind(now.offset_date_time())
-            .fetch_one(&mut *conn)
-            .await?
-        }
-    }))
+    crate::insert_returning_id!(in tx, INSERT_TEAM, |q| q
+        .bind(name.as_str())
+        .bind(DESCRIPTION)
+        .bind(now.offset_date_time()))
 }
 
 async fn rename(tx: &mut InTransaction<'_, '_>, id: i64, name: &GroupName) -> Result<()> {
