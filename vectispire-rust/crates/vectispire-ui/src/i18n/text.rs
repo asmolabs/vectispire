@@ -628,6 +628,12 @@ words! {
         IssuesBackToIssues => "← Issues", "← Vulnérabilités";
         /// `issues.what_it_is`
         IssuesWhatItIs => "What it is", "Description du constat";
+        IssuesOnTarget => "on", "sur";
+        IssuesFix => "Fix", "Correctif";
+        IssuesReference => "Reference", "Référence";
+        IssuesDetection => "Detection", "Détection";
+        IssuesPlaces => "{{count}} places", "{{count}} emplacements";
+        IssuesOpenTicket => "Open in the tracker", "Ouvrir dans le gestionnaire";
         /// `issues.location`
         IssuesLocation => "Location", "Emplacement";
         /// `issues.dependency`

@@ -143,6 +143,8 @@ words! {
         TicketsNone => "No reference attached.", "Aucune référence rattachée.";
         TicketsUrl => "Address (optional)", "Adresse (facultative)";
         TicketsAttach => "Attach", "Rattacher";
+        TicketsAttachOpen => "Attach a reference", "Rattacher une référence";
+        TicketsLinkUrl => "Ticket address", "Adresse du ticket";
         TicketsAttached => "Reference attached.", "Référence rattachée.";
         TicketsLinks => "Linked tickets", "Tickets liés";
         TicketsNoLinks => "No ticket linked.", "Aucun ticket lié.";

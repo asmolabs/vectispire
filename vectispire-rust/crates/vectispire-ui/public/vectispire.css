@@ -2317,6 +2317,161 @@ button.link-button {
   font-variant-numeric: tabular-nums;
 }
 
+/* An issue's page: a head that names it with its tags and its two actions, then what it is, where it was seen and
+   what was decided on the left, its triage, detection and tickets on the right — the long blocks (raw output,
+   remediation, JSON) stay in the wide column, where they read. */
+.issue-head h1 {
+  font-family: var(--font-mono);
+  overflow-wrap: anywhere;
+}
+
+.issue-tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin: var(--space-2) 0 0;
+}
+
+.issue-tags > .tag {
+  margin: 0;
+}
+
+.issue-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 22rem;
+  gap: var(--space-4);
+  align-items: start;
+  margin-top: var(--space-4);
+}
+
+.issue-main,
+.issue-side {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.issue-main > section.card,
+.issue-side > section.card,
+.issue-main > details.raw {
+  margin: 0;
+}
+
+.issue-main h2,
+.issue-side h2 {
+  margin-top: 0;
+  font-size: var(--text-sm);
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.issue-main dl.facts,
+.issue-side dl.facts {
+  margin: 0;
+}
+
+.issue-main dl.facts code,
+.issue-side dl.facts code {
+  overflow-wrap: anywhere;
+}
+
+.issue-main p.error,
+.issue-main p.warning {
+  margin: var(--space-3) 0 0;
+}
+
+.issue-main table.sightings {
+  margin: 0;
+}
+
+.issue-main .table-scroll {
+  margin: 0;
+}
+
+.issue-main ol.history {
+  margin: 0;
+  padding: 0 0 0 var(--space-4);
+  list-style: none;
+  border-left: 2px solid var(--border);
+}
+
+.issue-main ol.history > li {
+  padding: 0 0 var(--space-3);
+}
+
+.issue-main ol.history > li:last-child {
+  padding-bottom: 0;
+}
+
+.issue-main ol.history blockquote {
+  margin: var(--space-1) 0 0;
+  padding-left: var(--space-3);
+  border-left: 2px solid var(--border-strong);
+  color: var(--text-muted);
+  font-style: italic;
+}
+
+.issue-side .triage-facts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  font-size: var(--text-sm);
+}
+
+.issue-side .triage-facts > .tag {
+  align-self: flex-start;
+}
+
+.issue-side .tickets > .actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: var(--space-3) 0 0;
+}
+
+.issue-side .tickets > .actions > button {
+  margin: 0;
+}
+
+.issue-side table.ticket-links {
+  margin: var(--space-3) 0 0;
+  font-size: var(--text-xs);
+}
+
+main form.stacked {
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-2);
+  margin: var(--space-3) 0 0;
+}
+
+main form.stacked > label {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  font-size: var(--text-sm);
+}
+
+main form.stacked > label > input,
+main form.stacked > label > select {
+  max-width: none;
+  width: 100%;
+}
+
+main form.stacked > button {
+  align-self: flex-start;
+}
+
+@media (max-width: 1100px) {
+  .issue-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 /* A header that sorts its column: the whole label is the button, the mark says the order — a faint double arrow
    until it is the one sorted. */
 th > button.sort {
@@ -4536,16 +4691,6 @@ aside.preview .triage-facts > div {
   background: none;
 }
 
-@media (max-width: 1100px) {
-  .issues-layout.with-preview {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  aside.preview {
-    position: static;
-    max-height: none;
-  }
-}
 
 .issues .bulk {
   position: sticky;
@@ -5357,4 +5502,26 @@ svg .fade,
   font-size: var(--text-sm);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+/* The backlog keeps a reading width: below it the table scrolls in its frame rather than squeeze the issue to a
+   letter. And where the list and the preview cannot both keep theirs — a laptop with the menu open — the preview
+   floats over the list's right edge instead of taking its width. */
+table.backlog {
+  min-width: 54rem;
+}
+
+@media (max-width: 1600px) {
+  .issues-layout.with-preview {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  aside.preview {
+    position: fixed;
+    top: calc(var(--topbar) + var(--space-4));
+    right: var(--space-4);
+    z-index: 30;
+    width: min(24rem, calc(100vw - 2 * var(--space-4)));
+    max-height: calc(100vh - var(--topbar) - var(--space-6));
+  }
 }

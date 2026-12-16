@@ -613,19 +613,20 @@ fn an_issue_reads_with_its_sightings_and_its_history() {
     let en = render(Lang::En);
     for expected in [
         "CVE-2026-1",
-        "payments · Vulnerability · seen 3 times",
+        "<span class=\"tag\">Vulnerability</span>",
+        "href=\"/issues?repository_id=1\">payments</a> · seen 3 times",
         "pulled in by something else",
         "#2",
         "2.4.1",
         "Under review → Not affected by admin (Component not present) · review 2026-05-31",
         "Not affected → Under review — expired automatically",
         "Not shipped.",
-        "No ticket attached.",
         // The author's waiver, shown as text: it comes from the scanned tree.
-        "Suppressed in source — still open until someone triages it · checkov:skip: &#60;b&#62;logged elsewhere&#60;/b&#62;",
+        "Suppressed in source — still open until someone triages it · <code>checkov:skip: &#60;b&#62;logged elsewhere&#60;/b&#62;</code>",
         // The tool that reported it, and the scans that saw it first and last.
         "<dt>Detected by</dt><dd>grype",
-        "First seen by scan #1, last by scan #2",
+        "href=\"/scans/1\">#1</a>",
+        "href=\"/scans/2\">#2</a>",
         // Everything the server answered, as text in a folded block.
         "<details class=\"raw\"><summary>All the data (JSON)</summary><div class=\"actions\"><button type=\"button\">Copy the JSON</button>",
         "<pre tabindex=\"0\" role=\"region\" aria-label=\"All the data (JSON)\"><code>{",
