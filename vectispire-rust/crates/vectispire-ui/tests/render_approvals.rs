@@ -66,7 +66,7 @@ fn QueueHost(props: QueueProps) -> Element {
     };
     rsx! {
         PendingTable { lang: props.lang, pending, me: props.me, approves: props.approves,
-            on_approve: |_| {}, on_refuse: |_| {} }
+            on_approve: |_| {}, on_refuse: |_| {}, now: at("2026-01-01T04:00:00Z") }
     }
 }
 
@@ -88,12 +88,28 @@ fn the_author_of_a_request_may_withdraw_it_and_never_approve_it() {
     // Even when the author's role approves: four eyes are two people.
     let own = queue(Lang::En, " Alice ", true);
     assert!(own.contains("Withdraw"), "{own}");
-    assert!(own.contains("Your own request"), "{own}");
+    // The author's request is under their own tab, which opens first when nothing else waits for them.
+    assert!(own.contains(r#"aria-pressed="true">My requests"#), "{own}");
     assert!(!own.contains(">Approve<"), "{own}");
     let other = queue(Lang::En, "bob", true);
     assert!(other.contains(">Approve<"), "{other}");
-    assert!(other.contains("Turn down"), "{other}");
+    assert!(other.contains("Turn down…"), "{other}");
     assert!(!other.contains("Withdraw"), "{other}");
+    // The decision and the justification in words, how long ago, and how far off the lapse.
+    for expected in [
+        "Not affected",
+        "Component not present",
+        "alice",
+        "4 h ago",
+        "in 242 d",
+        "Critical",
+    ] {
+        assert!(other.contains(expected), "{expected} missing from {other}");
+    }
+    assert!(
+        !other.contains("not_affected") || other.contains("triage-not_affected"),
+        "{other}"
+    );
     let reader = queue(Lang::Fr, "carol", false);
     assert!(!reader.contains("Approuver"), "{reader}");
     assert!(!reader.contains("Refuser"), "{reader}");
