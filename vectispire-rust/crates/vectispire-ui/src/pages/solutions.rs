@@ -109,12 +109,12 @@ pub fn OpenIssueLinks(lang: Lang, open: OpenIssues, scope: BacklogFilter, name: 
     .filter(|(count, _, _)| *count > 0)
     .collect();
     rsx! {
-        for (index, (count, word, wire)) in figures.into_iter().enumerate() {
-            span { key: "{wire}",
-                if index > 0 { " · " }
-                BacklogLink { filter: severity_filter(wire).with_scope(&scope),
+        span { class: "issue-tags",
+            for (count, word, wire) in figures {
+                BacklogLink { key: "{wire}", filter: severity_filter(wire).with_scope(&scope), class: "tag severity-{wire}",
                     label: fill(FilterWords::OpenIssuesOf.get(l), &[("name", &name)]),
                     "{word.get(l)} {count}" }
+                " "
             }
         }
     }
@@ -313,10 +313,16 @@ pub fn SolutionTreeView(
                     TreeAction::NewProject(solution.clone()),
                 );
                 rsx! {
-                    section { class: "solution", key: "{solution.id}",
-                        h2 { "{solution.name}" }
-                        if let Some(description) = &solution.description {
-                            p { class: "muted", "{description}" }
+                    section { class: "card solution", key: "{solution.id}",
+                        div { class: "solution-head",
+                            div {
+                                h2 { "{solution.name}" }
+                                if let Some(description) = &solution.description {
+                                    p { class: "muted", "{description}" }
+                                }
+                            }
+                            super::RouteLink { to: Route::SolutionCompliance { id: solution.id },
+                                {Text::SolutionsComplianceLink.get(l)} " \u{2192}" }
                         }
                         p { class: "facts",
                             {fill(Text::SolutionsRepositoryCount.get(l), &[("count", &solution.repository_count.to_string())])}
@@ -345,14 +351,16 @@ pub fn SolutionTreeView(
                         if solution.projects.is_empty() {
                             p { class: "muted", {Text::SolutionsNoProjects.get(l)} }
                         }
-                        for project in solution.projects.iter().cloned() {
-                            ProjectCard { key: "{project.id}", lang: l, project, administers, movable, on_action }
+                        div { class: "project-grid",
+                            for project in solution.projects.iter().cloned() {
+                                ProjectCard { key: "{project.id}", lang: l, project, administers, movable, on_action }
+                            }
                         }
                     }
                 }
             }
         }
-        section { class: "solution unfiled",
+        section { class: "card solution unfiled",
             h2 { {Text::SolutionsUnfiled.get(l)} }
             p { class: "hint", {Text::SolutionsUnfiledHint.get(l)} }
             p { class: "issues", {open_issues_line(l, &tree.unfiled.open_issues)} }
