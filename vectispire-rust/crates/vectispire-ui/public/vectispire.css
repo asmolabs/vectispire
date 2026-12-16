@@ -3643,7 +3643,8 @@ svg.grade-bar {
 }
 
 svg.grade-bar rect,
-.target-score svg.bar rect[class^="grade-"] {
+.target-score svg.bar rect[class^="grade-"],
+.sheet-name svg.bar rect[class^="grade-"] {
   fill: var(--grade);
 }
 
