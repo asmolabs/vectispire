@@ -3600,6 +3600,189 @@ aside.preview dl.facts {
   margin: 0;
 }
 
+/* The backlog: the search and three narrowings on one line, the severities as chips, the rest folded; then one
+   line a row on fixed columns, the triage a tag whose story is its title and the preview's. */
+.filters.primary > input[type="search"] {
+  flex: 3 1 16rem;
+}
+
+.chip-rows {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  align-items: center;
+  margin: 0 0 var(--space-2);
+}
+
+.chip-rows > .chips {
+  margin: 0;
+}
+
+details.more-filters {
+  margin: 0 0 var(--space-3);
+}
+
+details.more-filters > summary {
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+details.more-filters[open] > summary {
+  margin-bottom: var(--space-2);
+}
+
+.views .count,
+details.more-filters .count {
+  display: inline-block;
+  min-width: 1.5rem;
+  padding: 0 var(--space-2);
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  line-height: 1.25rem;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.views > button[aria-pressed="true"] .count {
+  background: var(--accent);
+  color: var(--accent-text);
+}
+
+table.backlog {
+  table-layout: fixed;
+  width: 100%;
+}
+
+table.backlog th.tick,
+table.backlog td.tick {
+  width: 2.25rem;
+}
+
+table.backlog .severity {
+  width: 6.5rem;
+}
+
+table.backlog .tool {
+  width: 3.5rem;
+  text-align: center;
+}
+
+table.backlog .target {
+  width: 20%;
+}
+
+table.backlog .deadline {
+  width: 7.5rem;
+}
+
+table.backlog .triage {
+  width: 11rem;
+}
+
+table.backlog .actions {
+  width: 9rem;
+  text-align: right;
+}
+
+table.backlog tbody tr {
+  cursor: pointer;
+}
+
+table.backlog tbody tr:hover > td {
+  background: var(--surface-2);
+}
+
+table.backlog td {
+  vertical-align: middle;
+}
+
+table.backlog td.issue,
+table.backlog td.target {
+  min-width: 0;
+}
+
+table.backlog .issue-name {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  min-width: 0;
+}
+
+table.backlog .issue-name > a {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  text-align: left;
+}
+
+table.backlog td.issue > small,
+table.backlog td.target > small,
+table.backlog .cell-line {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+table.backlog td.triage {
+  white-space: nowrap;
+}
+
+table.backlog td.triage .ticket {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-top: 2px;
+  font-size: var(--text-xs);
+}
+
+table.backlog td.actions > button {
+  margin: 0;
+  white-space: nowrap;
+}
+
+.tool-badge {
+  display: inline-grid;
+  place-items: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: var(--text-xs);
+  font-weight: 650;
+  cursor: help;
+}
+
+.issues-layout.with-preview {
+  grid-template-columns: minmax(0, 1fr) 24rem;
+}
+
+aside.preview .triage-facts > div {
+  font-size: var(--text-sm);
+}
+
+.confirm.form-dialog {
+  width: min(42rem, 100%);
+  border-top-color: var(--accent);
+}
+
+.confirm.form-dialog form.triage {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  box-shadow: none;
+  background: none;
+}
+
 @media (max-width: 1100px) {
   .issues-layout.with-preview {
     grid-template-columns: minmax(0, 1fr);

@@ -170,14 +170,33 @@ pub(super) fn Filters(
         on_change.call(next);
     };
     let pick = |value: String| Some(value).filter(|v| !v.is_empty());
+    // What the bar shows: the search and the three narrowings most asked for, then the severities as chips. The
+    // rest folds under "More filters", which opens itself when one of them narrows a list no tab names — a link
+    // that hides the settled triage shows the switch that does.
+    // The state is the tabs' to show, and a list a tab names exactly counts nothing folded.
+    let folded = [
+        current.triage_status.is_some(),
+        !scope.is_empty(),
+        current.owasp_category.is_some(),
+        current.identifier.is_some(),
+        asks_dates,
+        current.unsettled,
+        current.only_direct,
+    ]
+    .into_iter()
+    .filter(|on| *on)
+    .count();
+    let folded = if View::of(&current).is_some() {
+        0
+    } else {
+        folded
+    };
+    let open_more = folded > 0;
     rsx! {
-        div { class: "filters",
-            select { aria_label: Text::IssuesFilterState.get(l),
-                onchange: move |e| edit(&|f| f.state = e.value()),
-                for (value, text) in [("open", Text::IssuesStatesOpen), ("resolved", Text::IssuesStatesResolved), ("all", Text::IssuesStatesAll)] {
-                    option { value, selected: current.state == value, {text.get(l)} }
-                }
-            }
+        div { class: "filters primary",
+            input { r#type: "search", value: "{current.search}", maxlength: "200",
+                placeholder: Text::IssuesSearchPlaceholder.get(l), aria_label: Text::IssuesSearchLabel.get(l),
+                onchange: move |e| edit(&|f| f.search = e.value()) }
             select { aria_label: Text::IssuesColType.get(l),
                 onchange: move |e| edit(&|f| f.kind = pick(e.value())),
                 option { value: "", {Text::IssuesColType.get(l)} }
@@ -185,27 +204,6 @@ pub(super) fn Filters(
                     option { value, selected: current.kind.as_deref() == Some(value), {finding_type(l, value)} }
                 }
             }
-            select { aria_label: Text::IssuesColTriage.get(l),
-                onchange: move |e| edit(&|f| f.triage_status = pick(e.value())),
-                option { value: "", {Text::IssuesColTriage.get(l)} }
-                for value in TriageStatus::ALL.iter().map(|t| t.wire_name()) {
-                    option { value, selected: current.triage_status.as_deref() == Some(value), {triage_status(l, value)} }
-                }
-            }
-            if !tools.is_empty() {
-                select { aria_label: Text::IssuesColTool.get(l),
-                    onchange: move |e| edit(&|f| f.tool = pick(e.value())),
-                    option { value: "", {Text::IssuesFilterToolAny.get(l)} }
-                    for value in tools.iter() {
-                        option { key: "{value}", value: "{value}", selected: current.tool.as_deref() == Some(value.as_str()), "{value}" }
-                    }
-                }
-            }
-            input { r#type: "search", value: "{current.search}", maxlength: "200",
-                placeholder: Text::IssuesSearchPlaceholder.get(l), aria_label: Text::IssuesSearchLabel.get(l),
-                onchange: move |e| edit(&|f| f.search = e.value()) }
-        }
-        div { class: "filters",
             select { aria_label: FilterWords::Target.get(l),
                 onchange: move |e| edit(&|f| {
                     let (repository, container) = target_of(&e.value());
@@ -217,107 +215,138 @@ pub(super) fn Filters(
                     option { key: "{value}", value: "{value}", selected: *value == target, "{label}" }
                 }
             }
-            select { aria_label: FilterWords::Scope.get(l),
-                onchange: move |e| edit(&|f| {
-                    let (project, solution) = scope_of(&e.value());
-                    f.project_id = project;
-                    f.solution_id = solution;
-                }),
-                option { value: "", selected: scope.is_empty(), {FilterWords::ScopeAny.get(l)} }
-                for (value, label) in scopes.iter() {
-                    option { key: "{value}", value: "{value}", selected: *value == scope, "{label}" }
+            if !tools.is_empty() {
+                select { aria_label: Text::IssuesColTool.get(l),
+                    onchange: move |e| edit(&|f| f.tool = pick(e.value())),
+                    option { value: "", {Text::IssuesFilterToolAny.get(l)} }
+                    for value in tools.iter() {
+                        option { key: "{value}", value: "{value}", selected: current.tool.as_deref() == Some(value.as_str()), "{value}" }
+                    }
                 }
             }
-            select { aria_label: FilterWords::Owasp.get(l),
-                onchange: move |e| edit(&|f| f.owasp_category = owasp_category(&e.value())),
-                option { value: "", selected: current.owasp_category.is_none(), {FilterWords::OwaspNone.get(l)} }
-                option { value: "any", selected: current.owasp_category.as_deref() == Some("any"), {FilterWords::OwaspAny.get(l)} }
-                for (id, title) in CATEGORIES {
-                    option { key: "{id}", value: "{id}", selected: current.owasp_category.as_deref() == Some(id), "{id} {title}" }
-                }
-            }
-            input { r#type: "text", value: current.identifier.clone().unwrap_or_default(), maxlength: "255",
-                aria_label: FilterWords::Identifier.get(l),
-                placeholder: FilterWords::IdentifierPlaceholder.get(l), title: FilterWords::IdentifierHint.get(l),
-                onchange: move |e| edit(&|f| f.identifier = Some(e.value().trim().to_owned()).filter(|v| !v.is_empty())) }
         }
-        details { class: "filter-dates", open: asks_dates,
-            summary { {FilterWords::Dates.get(l)} }
-            p { class: "hint", {FilterWords::DatesHint.get(l)} }
-            div { class: "filters",
-                label { {FilterWords::OpenAt.get(l)}
-                    input { r#type: "date", value: current.open_at.clone().unwrap_or_default(),
-                        onchange: move |e| edit(&|f| f.open_at = date(e.value())) } }
-                label { {FilterWords::FirstSeenFrom.get(l)}
-                    input { r#type: "date", value: current.first_seen_from.clone().unwrap_or_default(),
-                        max: current.first_seen_to.clone().unwrap_or_default(),
-                        onchange: move |e| edit(&|f| f.first_seen_from = date(e.value())) } }
-                label { {FilterWords::FirstSeenTo.get(l)}
-                    input { r#type: "date", value: current.first_seen_to.clone().unwrap_or_default(),
-                        min: current.first_seen_from.clone().unwrap_or_default(),
-                        onchange: move |e| edit(&|f| f.first_seen_to = date(e.value())) } }
-                label { {FilterWords::ResolvedFrom.get(l)}
-                    input { r#type: "date", value: current.resolved_from.clone().unwrap_or_default(),
-                        max: current.resolved_to.clone().unwrap_or_default(),
-                        onchange: move |e| edit(&|f| f.resolved_from = date(e.value())) } }
-                label { {FilterWords::ResolvedTo.get(l)}
-                    input { r#type: "date", value: current.resolved_to.clone().unwrap_or_default(),
-                        min: current.resolved_from.clone().unwrap_or_default(),
-                        onchange: move |e| edit(&|f| f.resolved_to = date(e.value())) } }
-                label { {FilterWords::ReopenedFrom.get(l)}
-                    input { r#type: "date", value: current.reopened_from.clone().unwrap_or_default(),
-                        max: current.reopened_to.clone().unwrap_or_default(),
-                        onchange: move |e| edit(&|f| f.reopened_from = date(e.value())) } }
-                label { {FilterWords::ReopenedTo.get(l)}
-                    input { r#type: "date", value: current.reopened_to.clone().unwrap_or_default(),
-                        min: current.reopened_from.clone().unwrap_or_default(),
-                        onchange: move |e| edit(&|f| f.reopened_to = date(e.value())) } }
-                if asks_dates {
-                    button { r#type: "button", class: "secondary",
+        div { class: "chip-rows",
+            div { class: "chips", role: "group", aria_label: Text::IssuesFilterSeverity.get(l),
+                button { r#type: "button", class: "chip",
+                    aria_pressed: if current.severity.is_none() { "true" } else { "false" },
+                    onclick: move |_| edit(&|f| f.severity = None),
+                    {Text::IssuesSeverityAny.get(l)} }
+                for value in Severity::ALL.iter().map(|s| s.wire_name()) {
+                    button { key: "{value}", r#type: "button", class: "chip severity-{value}",
+                        aria_pressed: if current.severity.as_deref() == Some(value) { "true" } else { "false" },
                         onclick: move |_| edit(&|f| {
-                            f.open_at = None;
-                            f.first_seen_from = None;
-                            f.first_seen_to = None;
-                            f.resolved_from = None;
-                            f.resolved_to = None;
-                            f.reopened_from = None;
-                            f.reopened_to = None;
+                            f.severity = if f.severity.as_deref() == Some(value) { None } else { Some(value.to_owned()) };
                         }),
-                        {FilterWords::ClearDates.get(l)} }
+                        {severity(l, Some(value))} }
                 }
             }
-        }
-        div { class: "chips", role: "group", aria_label: Text::IssuesFilterSeverity.get(l),
-            button { r#type: "button", class: "chip",
-                aria_pressed: if current.severity.is_none() { "true" } else { "false" },
-                onclick: move |_| edit(&|f| f.severity = None),
-                {Text::IssuesSeverityAny.get(l)} }
-            for value in Severity::ALL.iter().map(|s| s.wire_name()) {
-                button { key: "{value}", r#type: "button", class: "chip severity-{value}",
-                    aria_pressed: if current.severity.as_deref() == Some(value) { "true" } else { "false" },
-                    onclick: move |_| edit(&|f| {
-                        f.severity = if f.severity.as_deref() == Some(value) { None } else { Some(value.to_owned()) };
-                    }),
-                    {severity(l, Some(value))} }
+            div { class: "chips",
+                button { r#type: "button", class: "chip kev",
+                    aria_pressed: if current.only_kev { "true" } else { "false" },
+                    onclick: move |_| edit(&|f| f.only_kev = !f.only_kev),
+                    {Text::IssuesFilterKevLabel.get(l)} }
+                button { r#type: "button", class: "chip",
+                    aria_pressed: if current.overdue { "true" } else { "false" },
+                    onclick: move |_| edit(&|f| f.overdue = !f.overdue),
+                    {Text::IssuesFilterOverdue.get(l)} }
             }
         }
-        div { class: "chips",
-            button { r#type: "button", class: "chip kev",
-                aria_pressed: if current.only_kev { "true" } else { "false" },
-                onclick: move |_| edit(&|f| f.only_kev = !f.only_kev),
-                {Text::IssuesFilterKevLabel.get(l)} }
-            button { r#type: "button", class: "chip",
-                aria_pressed: if current.overdue { "true" } else { "false" },
-                onclick: move |_| edit(&|f| f.overdue = !f.overdue),
-                {Text::IssuesFilterOverdue.get(l)} }
-        }
-        div { class: "switches",
-            label { input { r#type: "checkbox", checked: current.unsettled,
-                onchange: move |e| edit(&|f| f.unsettled = e.checked()) }
-                {Text::IssuesFilterUnsettled.get(l)} " " small { {Text::IssuesFilterUnsettledHint.get(l)} } }
-            label { input { r#type: "checkbox", checked: current.only_direct,
-                onchange: move |e| edit(&|f| f.only_direct = e.checked()) }
-                {Text::IssuesFilterDirect.get(l)} " " small { {Text::IssuesFilterDirectHint.get(l)} } }
+        details { class: "more-filters", open: open_more,
+            summary { {Text::IssuesMoreFilters.get(l)}
+                if folded > 0 { " " span { class: "count", "{folded}" } }
+            }
+            div { class: "filters",
+                select { aria_label: Text::IssuesFilterState.get(l),
+                    onchange: move |e| edit(&|f| f.state = e.value()),
+                    for (value, text) in [("open", Text::IssuesStatesOpen), ("resolved", Text::IssuesStatesResolved), ("all", Text::IssuesStatesAll)] {
+                        option { value, selected: current.state == value, {text.get(l)} }
+                    }
+                }
+                select { aria_label: Text::IssuesColTriage.get(l),
+                    onchange: move |e| edit(&|f| f.triage_status = pick(e.value())),
+                    option { value: "", {Text::IssuesColTriage.get(l)} }
+                    for value in TriageStatus::ALL.iter().map(|t| t.wire_name()) {
+                        option { value, selected: current.triage_status.as_deref() == Some(value), {triage_status(l, value)} }
+                    }
+                }
+                select { aria_label: FilterWords::Scope.get(l),
+                    onchange: move |e| edit(&|f| {
+                        let (project, solution) = scope_of(&e.value());
+                        f.project_id = project;
+                        f.solution_id = solution;
+                    }),
+                    option { value: "", selected: scope.is_empty(), {FilterWords::ScopeAny.get(l)} }
+                    for (value, label) in scopes.iter() {
+                        option { key: "{value}", value: "{value}", selected: *value == scope, "{label}" }
+                    }
+                }
+                select { aria_label: FilterWords::Owasp.get(l),
+                    onchange: move |e| edit(&|f| f.owasp_category = owasp_category(&e.value())),
+                    option { value: "", selected: current.owasp_category.is_none(), {FilterWords::OwaspNone.get(l)} }
+                    option { value: "any", selected: current.owasp_category.as_deref() == Some("any"), {FilterWords::OwaspAny.get(l)} }
+                    for (id, title) in CATEGORIES {
+                        option { key: "{id}", value: "{id}", selected: current.owasp_category.as_deref() == Some(id), "{id} {title}" }
+                    }
+                }
+                input { r#type: "text", value: current.identifier.clone().unwrap_or_default(), maxlength: "255",
+                    aria_label: FilterWords::Identifier.get(l),
+                    placeholder: FilterWords::IdentifierPlaceholder.get(l), title: FilterWords::IdentifierHint.get(l),
+                    onchange: move |e| edit(&|f| f.identifier = Some(e.value().trim().to_owned()).filter(|v| !v.is_empty())) }
+            }
+            details { class: "filter-dates", open: asks_dates,
+                summary { {FilterWords::Dates.get(l)} }
+                p { class: "hint", {FilterWords::DatesHint.get(l)} }
+                div { class: "filters",
+                    label { {FilterWords::OpenAt.get(l)}
+                        input { r#type: "date", value: current.open_at.clone().unwrap_or_default(),
+                            onchange: move |e| edit(&|f| f.open_at = date(e.value())) } }
+                    label { {FilterWords::FirstSeenFrom.get(l)}
+                        input { r#type: "date", value: current.first_seen_from.clone().unwrap_or_default(),
+                            max: current.first_seen_to.clone().unwrap_or_default(),
+                            onchange: move |e| edit(&|f| f.first_seen_from = date(e.value())) } }
+                    label { {FilterWords::FirstSeenTo.get(l)}
+                        input { r#type: "date", value: current.first_seen_to.clone().unwrap_or_default(),
+                            min: current.first_seen_from.clone().unwrap_or_default(),
+                            onchange: move |e| edit(&|f| f.first_seen_to = date(e.value())) } }
+                    label { {FilterWords::ResolvedFrom.get(l)}
+                        input { r#type: "date", value: current.resolved_from.clone().unwrap_or_default(),
+                            max: current.resolved_to.clone().unwrap_or_default(),
+                            onchange: move |e| edit(&|f| f.resolved_from = date(e.value())) } }
+                    label { {FilterWords::ResolvedTo.get(l)}
+                        input { r#type: "date", value: current.resolved_to.clone().unwrap_or_default(),
+                            min: current.resolved_from.clone().unwrap_or_default(),
+                            onchange: move |e| edit(&|f| f.resolved_to = date(e.value())) } }
+                    label { {FilterWords::ReopenedFrom.get(l)}
+                        input { r#type: "date", value: current.reopened_from.clone().unwrap_or_default(),
+                            max: current.reopened_to.clone().unwrap_or_default(),
+                            onchange: move |e| edit(&|f| f.reopened_from = date(e.value())) } }
+                    label { {FilterWords::ReopenedTo.get(l)}
+                        input { r#type: "date", value: current.reopened_to.clone().unwrap_or_default(),
+                            min: current.reopened_from.clone().unwrap_or_default(),
+                            onchange: move |e| edit(&|f| f.reopened_to = date(e.value())) } }
+                    if asks_dates {
+                        button { r#type: "button", class: "secondary",
+                            onclick: move |_| edit(&|f| {
+                                f.open_at = None;
+                                f.first_seen_from = None;
+                                f.first_seen_to = None;
+                                f.resolved_from = None;
+                                f.resolved_to = None;
+                                f.reopened_from = None;
+                                f.reopened_to = None;
+                            }),
+                            {FilterWords::ClearDates.get(l)} }
+                    }
+                }
+            }
+            div { class: "switches",
+                label { input { r#type: "checkbox", checked: current.unsettled,
+                    onchange: move |e| edit(&|f| f.unsettled = e.checked()) }
+                    {Text::IssuesFilterUnsettled.get(l)} " " small { {Text::IssuesFilterUnsettledHint.get(l)} } }
+                label { input { r#type: "checkbox", checked: current.only_direct,
+                    onchange: move |e| edit(&|f| f.only_direct = e.checked()) }
+                    {Text::IssuesFilterDirect.get(l)} " " small { {Text::IssuesFilterDirectHint.get(l)} } }
+            }
         }
     }
 }

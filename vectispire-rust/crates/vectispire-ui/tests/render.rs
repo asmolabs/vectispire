@@ -323,20 +323,22 @@ fn the_backlog_reads_in_both_languages_and_offers_what_the_role_may_do() {
         "High",
         "Critical",
         "openssl",
-        "seen 3×",
         "3 days late",
         "Pending approval",
+        // The triage's story rides on its tag, as a title; the preview shows it in full.
         "asks for: Will not fix — risk accepted",
         "by dev",
         "review 2026-08-30",
         "Fixed",
         "Send for approval",
         "Select every issue on this page",
-        "Select this issue",
+        // A row without an identifier is named by its kind.
+        "Select Imported (declared by CI)",
         r#"href="https://tracker.example/SEC-13""#,
-        // The tool that reported each issue has its column.
-        "<th>Tool</th>",
-        "<td>grype</td>",
+        // The tool that reported each issue is a square of two letters, its name in the title and for a reader.
+        r#"<th class="tool">Tool</th>"#,
+        r#"title="grype""#,
+        ">Gr<",
     ] {
         assert!(en.contains(expected), "{expected} missing from {en}");
     }
@@ -357,9 +359,10 @@ fn the_backlog_reads_in_both_languages_and_offers_what_the_role_may_do() {
             && !reader.contains(">Triage</button>"),
         "{reader}"
     );
-    assert_eq!(reader.matches("<button").count(), 2, "{reader}");
+    // Nothing to press: the identifier is a link to the issue, which a plain click opens as the preview.
+    assert_eq!(reader.matches("<button").count(), 0, "{reader}");
     assert!(
-        reader.contains(r#"aria-label="Preview CVE-2026-1""#),
+        reader.contains(r#"href="/issues/7" data-preview="7""#),
         "{reader}"
     );
     // The overdue row's deadline bar is full: the window is gone.
@@ -422,6 +425,15 @@ fn the_preview_says_the_row_and_leads_to_the_whole_issue() {
     ] {
         assert!(en.contains(expected), "{expected} missing from {en}");
     }
+    // What left the row is here: how often it was seen, by which tool, and the triage's whole story.
+    for expected in [
+        "seen 3×",
+        "grype",
+        "asks for: Will not fix — risk accepted",
+        "by dev",
+    ] {
+        assert!(en.contains(expected), "{expected} missing from {en}");
+    }
     // Whoever does not decide reads it, and is offered no decision.
     assert!(!preview(Lang::En, false).contains("Send for approval"));
     let fr = preview(Lang::Fr, true);
@@ -429,6 +441,18 @@ fn the_preview_says_the_row_and_leads_to_the_whole_issue() {
         fr.contains("Aperçu du constat") && fr.contains("Ouvrir le constat"),
         "{fr}"
     );
+}
+
+#[test]
+fn a_tool_reads_as_the_letters_it_is_known_by() {
+    use vectispire_ui::pages::tool_mark;
+    assert_eq!(tool_mark("grype"), "Gr");
+    assert_eq!(tool_mark("Gitleaks"), "GL");
+    assert_eq!(tool_mark("endoflife.date"), "EL");
+    // Any other takes its own first two letters, and a name without one still reads as something.
+    assert_eq!(tool_mark("my-scanner"), "My");
+    assert_eq!(tool_mark("x"), "X");
+    assert_eq!(tool_mark("--"), "?");
 }
 
 #[test]
