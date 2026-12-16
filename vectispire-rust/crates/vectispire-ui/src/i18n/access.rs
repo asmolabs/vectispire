@@ -76,7 +76,16 @@ words! {
         MfaSignInAgain => "Your second factor is on. Sign in again with its code.", "Votre second facteur est activé. Reconnectez-vous avec son code.";
 
         // One's own sessions (ASVS V7.5.2).
-        SessionsLink => "My sessions", "Mes sessions";
+        AccountIdentity => "Identity", "Identité";
+        AccountUsername => "Username", "Nom d'utilisateur";
+        AccountDisplayName => "Name", "Nom";
+        AccountRole => "Role", "Rôle";
+        AccountPassword => "Password", "Mot de passe";
+        AccountPasswordChange => "Change my password…", "Changer mon mot de passe…";
+        AccountPasswordChanged => "Your password is changed; your other sessions are closed.", "Votre mot de passe est changé ; vos autres sessions sont fermées.";
+        AccountSessionsOpen => "{count} open", "{count} ouverte(s)";
+        AccountSessionsHint => "Where your account is signed in now.", "Les endroits où votre compte est connecté en ce moment.";
+        AccountSessionsSee => "See my sessions", "Voir mes sessions";
         SessionsTitle => "My sessions", "Mes sessions";
         SessionsSubtitle => "Where your account is signed in now. End a session you do not recognise, or every other one; a session ended here asks for the password again.", "Les endroits où votre compte est connecté en ce moment. Terminez une session que vous ne reconnaissez pas, ou toutes les autres ; une session terminée ici redemande le mot de passe.";
         SessionsStarted => "Started", "Ouverte le";

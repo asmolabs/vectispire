@@ -378,17 +378,134 @@ pub fn RequiredSecondFactor() -> Element {
     }
 }
 
+/// The password changed on one's own, in a dialog: the forced change at sign-in is `auth::ChangePassword`. The
+/// server closes every other session; this one goes on.
+#[component]
+fn OwnPassword(lang: Lang) -> Element {
+    let l = lang;
+    let session = use_session();
+    let api = use_context::<Api>();
+    let mut open = use_signal(|| false);
+    let mut done = use_signal(|| false);
+    let mut current = use_signal(String::new);
+    let mut next = use_signal(String::new);
+    let mut confirmation = use_signal(String::new);
+    let mut error = use_signal(|| None::<String>);
+    let mut close = move || {
+        open.set(false);
+        current.set(String::new());
+        next.set(String::new());
+        confirmation.set(String::new());
+        error.set(None);
+    };
+    let submit = move |event: FormEvent| {
+        event.prevent_default();
+        if next() != confirmation() {
+            error.set(Some(Text::AuthErrorConfirmationDiffers.get(l).to_owned()));
+            return;
+        }
+        let Some(signed_in) = session() else { return };
+        let api = api.clone();
+        spawn(async move {
+            match api
+                .change_password(
+                    &Bearer::Session(signed_in.token.clone()),
+                    Secret::new(current()),
+                    Secret::new(next()),
+                )
+                .await
+            {
+                Ok(_) => {
+                    close();
+                    done.set(true);
+                }
+                Err(failure) => error.set(Some(failure_text(l, &failure))),
+            }
+        });
+    };
+    rsx! {
+        article { class: "card account-card",
+            h2 { {AccessWords::AccountPassword.get(l)} }
+            p { class: "hint", {Text::AuthOtherSessionsMsg.get(l)} }
+            if done() {
+                p { class: "notice", role: "status", {AccessWords::AccountPasswordChanged.get(l)} }
+            }
+            button { r#type: "button", class: "secondary", onclick: move |_| { done.set(false); open.set(true); },
+                {AccessWords::AccountPasswordChange.get(l)} }
+        }
+        if open() {
+            super::Dialog { label: AccessWords::AccountPassword.get(l).to_owned(), class: "form-dialog",
+                on_cancel: move |()| close(),
+                h2 { {AccessWords::AccountPassword.get(l)} }
+                p { class: "hint", {Text::AuthOtherSessionsMsg.get(l)} }
+                form { class: "stacked", onsubmit: submit,
+                    label { r#for: "own-current", {Text::AuthCurrentPwLabel.get(l)} }
+                    input { id: "own-current", r#type: "password", autocomplete: "current-password", required: true,
+                        value: "{current}", oninput: move |e| current.set(e.value()) }
+                    label { r#for: "own-next", {Text::AuthNextPwLabel.get(l)} }
+                    input { id: "own-next", r#type: "password", autocomplete: "new-password", required: true, minlength: "12",
+                        value: "{next}", oninput: move |e| next.set(e.value()) }
+                    small { {Text::AuthMinLengthMsg.get(l)} }
+                    label { r#for: "own-confirmation", {Text::AuthConfirmPwLabel.get(l)} }
+                    input { id: "own-confirmation", r#type: "password", autocomplete: "new-password", required: true,
+                        value: "{confirmation}", oninput: move |e| confirmation.set(e.value()) }
+                    if let Some(message) = error() {
+                        p { class: "error", role: "alert", "{message}" }
+                    }
+                    div { class: "actions",
+                        button { r#type: "button", class: "secondary", onclick: move |_| close(), {Text::CommonCancel.get(l)} }
+                        button { r#type: "submit", {Text::AuthChangePwBtn.get(l)} }
+                    }
+                }
+            }
+        }
+    }
+}
+
 #[component]
 pub fn MyAccount() -> Element {
     let l = use_lang()();
     let session = use_session();
-    let username = session().map(|s| s.user.username).unwrap_or_default();
+    let user = session().map(|s| s.user);
+    let open_sessions = super::use_api(|api, token| async move { api.my_sessions(&token).await });
+    let count = super::LoadedValue::loaded(&open_sessions).map(|rows| rows.len());
+    let Some(user) = user else {
+        return rsx! {};
+    };
     rsx! {
-        section {
-            h1 { {AccessWords::AccountTitle.get(l)} }
-            p { class: "subtitle", {AccessWords::AccountSubtitle.get(l)} }
-            p { strong { "{username}" } }
-            p { Link { to: Route::MySessions {}, {AccessWords::SessionsLink.get(l)} } }
+        section { class: "my-account",
+            div { class: "page-head",
+                div {
+                    h1 { {AccessWords::AccountTitle.get(l)} " "
+                        span { class: "tag", {super::admin::role_label(l, user.role)} } }
+                    p { class: "subtitle", {AccessWords::AccountSubtitle.get(l)} }
+                }
+            }
+            div { class: "account-grid",
+                article { class: "card account-card",
+                    h2 { {AccessWords::AccountIdentity.get(l)} }
+                    dl { class: "facts",
+                        dt { {AccessWords::AccountUsername.get(l)} }
+                        dd { strong { "{user.username}" } }
+                        if let Some(name) = user.display_name.as_ref().filter(|n| !n.is_empty()) {
+                            dt { {AccessWords::AccountDisplayName.get(l)} }
+                            dd { "{name}" }
+                        }
+                        dt { {AccessWords::AccountRole.get(l)} }
+                        dd { {super::admin::role_label(l, user.role)} }
+                    }
+                }
+                OwnPassword { lang: l }
+                article { class: "card account-card",
+                    h2 { {AccessWords::SessionsTitle.get(l)} " "
+                        if let Some(count) = count {
+                            span { class: "tag verdict-passing", {crate::i18n::fill(AccessWords::AccountSessionsOpen.get(l), &[("count", &count.to_string())])} }
+                        }
+                    }
+                    p { class: "hint", {AccessWords::AccountSessionsHint.get(l)} }
+                    Link { to: Route::MySessions {}, {AccessWords::AccountSessionsSee.get(l)} " \u{2192}" }
+                }
+            }
             OwnSecondFactor { lang: l }
         }
     }
