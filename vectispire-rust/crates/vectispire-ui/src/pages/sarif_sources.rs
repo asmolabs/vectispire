@@ -6,13 +6,14 @@
 //! tools it may deliver. The key is chosen among those that can upload what the chosen kinds need
 //! (`SourceKind::scope`, the server's rule), unexpired and acting for an account.
 
-use super::admin::Confirm;
+use super::admin::{Confirm, Dialog};
 use super::failure_text;
 use super::table::{SortHeader, SortKey, TablePager, use_table};
 use super::words::day;
 use super::{Loaded, LoadedValue, use_api};
 use crate::api::{Api, ApiFailure};
 use crate::app::use_lang;
+use crate::i18n::access::AccessWords;
 use crate::i18n::{Lang, Text, fill};
 use crate::session::Bearer;
 use crate::session::use_session;
@@ -86,7 +87,8 @@ pub fn SourceTable(
         if rows.is_empty() {
             p { {Text::SarifSourcesNone.get(l)} }
         } else {
-            table {
+            div { class: "table-scroll card flush with-menus",
+            table { class: "sarif-sources",
                 thead { tr {
                     SortHeader { table, column: "slug", label: Text::SarifSourcesColSlug.get(l) }
                     th { {Text::SarifSourcesColKinds.get(l)} }
@@ -95,7 +97,7 @@ pub fn SourceTable(
                     SortHeader { table, column: "key", label: Text::SarifSourcesColKey.get(l) }
                     SortHeader { table, column: "state", label: Text::SarifSourcesColState.get(l) }
                     SortHeader { table, column: "declared", label: Text::SarifSourcesColDeclared.get(l) }
-                    if governs { th { {Text::CommonActions.get(l)} } }
+                    if governs { th { class: "row-actions", span { class: "visually-hidden", {Text::CommonActions.get(l)} } } }
                 } }
                 tbody {
                     for source in rows {
@@ -104,27 +106,39 @@ pub fn SourceTable(
                             rsx! {
                                 tr { key: "{source.id}",
                                     td { code { "{source.slug}" } br {} small { "{source.name}" } }
-                                    td { {source.kinds.iter().map(|k| kind_label(l, *k)).collect::<Vec<_>>().join(", ")} }
-                                    td { {if source.tools.is_empty() { "—".to_owned() } else { source.tools.join(", ") }} }
+                                    td { class: "tags",
+                                        for kind in source.kinds.iter() { span { class: "tag", {kind_label(l, *kind)} } " " }
+                                    }
+                                    td { class: "tags",
+                                        if source.tools.is_empty() { span { class: "muted", "—" } }
+                                        for tool in source.tools.iter() { code { key: "{tool}", "{tool}" } " " }
+                                    }
                                     td { {scope(l, &source, &repositories)} }
                                     td {
                                         match &source.api_key_name {
                                             Some(key) => rsx! { "{key}" },
-                                            None => rsx! { span { class: "badge danger", {Text::SarifSourcesKeyRevoked.get(l)} } },
+                                            None => rsx! { span { class: "tag severity-critical", {Text::SarifSourcesKeyRevoked.get(l)} } },
                                         }
                                     }
-                                    td { {if source.enabled { Text::SarifSourcesEnabled.get(l) } else { Text::SarifSourcesDisabled.get(l) }} }
+                                    td { span { class: if source.enabled { "tag verdict-passing" } else { "tag" },
+                                        {if source.enabled { Text::SarifSourcesEnabled.get(l) } else { Text::SarifSourcesDisabled.get(l) }} } }
                                     td { {day(source.created_at)} br {} small { "{source.created_by}" } }
                                     if governs {
-                                        td { class: "actions",
-                                            button { r#type: "button",
-                                                onclick: { let s = s.clone(); let on = !source.enabled; move |_| on_action.call(SourceAction::SetEnabled(s.clone(), on)) },
-                                                {if source.enabled { Text::SarifSourcesDisableBtn.get(l) } else { Text::SarifSourcesEnableBtn.get(l) }}
-                                            }
-                                            button { r#type: "button", class: "danger",
-                                                aria_label: fill(Text::SarifSourcesAriaRemove.get(l), &[("slug", &source.slug)]),
-                                                onclick: { let s = s.clone(); move |_| on_action.call(SourceAction::Remove(s.clone())) },
-                                                "✕"
+                                        td { class: "row-actions",
+                                            details { class: "row-menu",
+                                                summary { aria_label: fill(AccessWords::SourcesMenuAria.get(l), &[("name", &source.slug)]), "\u{22ef}" }
+                                                div { class: "menu-list",
+                                                    button { r#type: "button", class: "menu-item",
+                                                        onclick: { let s = s.clone(); let on = !source.enabled; move |_| on_action.call(SourceAction::SetEnabled(s.clone(), on)) },
+                                                        {if source.enabled { Text::SarifSourcesDisableBtn.get(l) } else { Text::SarifSourcesEnableBtn.get(l) }}
+                                                    }
+                                                    hr {}
+                                                    button { r#type: "button", class: "menu-item danger",
+                                                        aria_label: fill(Text::SarifSourcesAriaRemove.get(l), &[("slug", &source.slug)]),
+                                                        onclick: { let s = s.clone(); move |_| on_action.call(SourceAction::Remove(s.clone())) },
+                                                        {Text::CommonDelete.get(l)}
+                                                    }
+                                                }
                                             }
                                         }
                                     }
@@ -133,6 +147,7 @@ pub fn SourceTable(
                         }
                     }
                 }
+            }
             }
             TablePager { lang: l, table, total }
         }
@@ -307,6 +322,7 @@ pub fn SarifSources() -> Element {
     let mut error = use_signal(|| None::<String>);
     let mut notice = use_signal(|| None::<String>);
     let mut removing = use_signal(|| None::<SarifSourceView>);
+    let mut declaring = use_signal(|| false);
     let refused = move |what: Text, failure: &ApiFailure| {
         format!("{} {}", what.get(l), failure_text(l, failure))
     };
@@ -321,6 +337,7 @@ pub fn SarifSources() -> Element {
                 match api.declare_source(&token(), &request).await {
                     Ok(source) => {
                         error.set(None);
+                        declaring.set(false);
                         notice.set(Some(fill(
                             Text::SarifSourcesDeclaredNotice.get(l),
                             &[("slug", &source.slug)],
@@ -380,9 +397,18 @@ pub fn SarifSources() -> Element {
     };
 
     rsx! {
-        section {
-            h1 { {Text::SarifSourcesTitle.get(l)} }
-            p { class: "subtitle", {Text::SarifSourcesSubtitle.get(l)} }
+        section { class: "sarif-sources-page",
+            div { class: "page-head with-action",
+                div {
+                    h1 { {Text::SarifSourcesTitle.get(l)} }
+                    p { class: "subtitle", {Text::SarifSourcesSubtitle.get(l)} }
+                }
+                if governs {
+                    div { class: "head-actions",
+                        button { r#type: "button", onclick: move |_| declaring.set(true), {Text::SarifSourcesHeaderDeclare.get(l)} }
+                    }
+                }
+            }
             if let Some(message) = error() {
                 p { class: "error", role: "alert", "{message}" }
             }
@@ -396,11 +422,16 @@ pub fn SarifSources() -> Element {
                     on_confirm: confirm.clone(), on_cancel: move |()| removing.set(None) }
             }
             {Loaded::of(l, sources).worded(|failure| refused(Text::SarifSourcesErrorLoad, failure)).show(|rows| rsx! { SourceTable { lang: l, rows: rows.clone(), repositories: names.clone(), governs, on_action: act.clone() } })}
-            if governs {
+            if governs && declaring() {
+                Dialog { label: Text::SarifSourcesHeaderDeclare.get(l).to_owned(), class: "form-dialog", on_cancel: move |()| declaring.set(false),
                 h2 { {Text::SarifSourcesHeaderDeclare.get(l)} }
+                // Shown here too: the page's own line sits behind the dialog.
+                if let Some(message) = error() { p { class: "error", role: "alert", "{message}" } }
                 {Loaded::of(l, keys).worded(|failure| refused(Text::ApiKeysErrorLoad, failure)).show(|all| {
                     Loaded::of(l, repositories).show(|named| rsx! { DeclareSourceForm { lang: l, keys: all.clone(), repositories: named.clone(), on_declare: declare.clone() } })
                 })}
+                button { r#type: "button", class: "secondary", onclick: move |_| declaring.set(false), {Text::CommonCancel.get(l)} }
+                }
             }
         }
     }

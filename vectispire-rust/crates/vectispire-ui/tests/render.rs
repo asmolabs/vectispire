@@ -1074,8 +1074,9 @@ fn the_sources_offer_their_actions_to_the_governor_alone() {
     let reader = table(Lang::En, false);
     for expected in [
         "team-ci",
-        "SARIF, Coverage",
-        "semgrep oss",
+        "SARIF",
+        "Coverage",
+        "semgrep",
         "Repository payments",
         "Project #7",
         "sonar",
