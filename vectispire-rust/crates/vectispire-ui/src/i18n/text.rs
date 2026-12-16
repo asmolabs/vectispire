@@ -501,8 +501,6 @@ words! {
         IssuesSeverityAny => "Any severity", "Toute sévérité";
         IssuesSelectedCount => "{{count}} selected", "{{count}} sélectionné(s)";
         IssuesClearSelection => "Clear the selection", "Vider la sélection";
-        IssuesPreview => "Preview", "Aperçu";
-        IssuesPreviewOf => "Preview {{name}}", "Aperçu de {{name}}";
         IssuesPreviewLabel => "Issue preview", "Aperçu du constat";
         IssuesPreviewClose => "Close the preview", "Fermer l'aperçu";
         IssuesOpenIssue => "Open the issue", "Ouvrir le constat";
