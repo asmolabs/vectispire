@@ -48,10 +48,13 @@ pub(in crate::routes) struct HistoryQuery {
     container_id: Option<String>,
     limit: Option<String>,
     offset: Option<String>,
+    /// `created` (the default, `-created`: newest first), `status`, `duration`, `findings` or `new_issues`, a
+    /// leading `-` for descending.
+    sort: Option<String>,
 }
 
-/// `GET /api/v1/scans`: newest first, among the targets the caller sees.
-pub(in crate::routes) async fn history(
+/// `GET /api/v1/scans`: newest first unless sorted otherwise, among the targets the caller sees.
+pub(super) async fn history(
     State(state): State<AppState>,
     caller: Caller<AnyAccount, ReadScope>,
     Params(query): Params<HistoryQuery>,
@@ -63,8 +66,24 @@ pub(in crate::routes) async fn history(
     // The limit is clamped rather than refused — clients past it have always been answered — and only
     // the offset is held to the page rule.
     let window = ListWindow::new(i64::from(limit), i64::from(offset))?;
+    let order = match query
+        .sort
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        None => scans::ScanOrder::default(),
+        Some(raw) => scans::ScanOrder::parse(raw).ok_or_else(|| {
+            ApiError::bad_request(format!(
+                "Unknown sort \"{raw}\". Expected one of: {}, each with a leading - to reverse it.",
+                scans::ScanSort::ALL
+                    .map(scans::ScanSort::wire_name)
+                    .join(", ")
+            ))
+        })?,
+    };
     let visible = caller.allowance(&state).await?.visibility;
-    let page = scans::history(&state.db, &visible, repository, container, window).await?;
+    let page = scans::history(&state.db, &visible, repository, container, window, order).await?;
     let names = targets::names(&state.db).await?;
     Ok(Json(
         page.iter()
@@ -145,7 +164,15 @@ pub(in crate::routes) async fn latest_sbom(
         return Err(ApiError::not_found("Target not found."));
     }
     let window = ListWindow::new(LATEST_SBOM_WINDOW, 0)?;
-    let history = scans::history(&state.db, &visible, Some(repository.0), None, window).await?;
+    let history = scans::history(
+        &state.db,
+        &visible,
+        Some(repository.0),
+        None,
+        window,
+        scans::ScanOrder::default(),
+    )
+    .await?;
     let names = targets::names(&state.db).await?;
     Ok(Json(LatestSbom::of(&history, &names)))
 }
@@ -166,7 +193,15 @@ pub(in crate::routes) async fn container_latest_sbom(
     visible.require(ScanTarget::Container(container))?;
     let window = ListWindow::new(LATEST_SBOM_WINDOW, 0)?;
     // An absent image has no scans: the history is empty and the answer is the 404 below, no lookup needed.
-    let history = scans::history(&state.db, &visible, None, Some(container.0), window).await?;
+    let history = scans::history(
+        &state.db,
+        &visible,
+        None,
+        Some(container.0),
+        window,
+        scans::ScanOrder::default(),
+    )
+    .await?;
     let names = targets::names(&state.db).await?;
     let answer = LatestSbom::of(&history, &names);
     if answer.scan.is_none() {

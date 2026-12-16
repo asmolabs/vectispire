@@ -138,7 +138,15 @@ pub(in crate::routes) async fn dashboard(
     let visible = caller.allowance(&state).await?.visibility;
     let postures = postures(&state, &visible).await?;
     let window = ListWindow::new(i64::from(RECENT_SCANS), 0)?;
-    let recent = scans::history(&state.db, &visible, None, None, window).await?;
+    let recent = scans::history(
+        &state.db,
+        &visible,
+        None,
+        None,
+        window,
+        scans::ScanOrder::default(),
+    )
+    .await?;
     Ok(Json(DashboardOverview::from(DashboardReads {
         postures: &postures,
         overdue: overdue(&state, &visible).await?,

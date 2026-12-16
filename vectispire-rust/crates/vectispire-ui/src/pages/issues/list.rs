@@ -1,5 +1,6 @@
 //! The backlog list, side preview, bulk selection and main [`Issues`] screen.
 
+use super::super::table::{Direction, ServerSortHeader};
 use super::super::words::{day, finding_type, severity, triage_status};
 use super::super::{
     Dialog, LoadFailed, Loaded, LoadedValue, load_failure, restart_if_failed, use_api,
@@ -207,8 +208,12 @@ pub fn IssueTable(
     /// The row shown in the side preview, marked in the table.
     #[props(default)]
     previewed: Option<i64>,
+    /// The order the server read the page in, as the filter carries it.
+    #[props(default)]
+    sort: Option<String>,
 ) -> Element {
     let l = lang;
+    let on_sort = move |next: Option<String>| on_action.call(IssueAction::Sort(next));
     let action = if can_approve {
         Text::IssuesTriageAction
     } else {
@@ -225,9 +230,10 @@ pub fn IssueTable(
                             aria_label: Text::IssuesAriaSelectPage.get(l),
                             onchange: move |_| on_action.call(IssueAction::TogglePage) } }
                     }
-                    th { class: "severity", {Text::IssuesFilterSeverity.get(l)} }
-                    th { {Text::IssuesColIssue.get(l)} }
-                    th { class: "tool", {Text::IssuesColTool.get(l)} }
+                    ServerSortHeader { class: "severity", label: Text::IssuesFilterSeverity.get(l), column: "severity",
+                        default: Direction::Ascending, current: sort.clone(), on_sort }
+                    ServerSortHeader { label: Text::IssuesColIssue.get(l), column: "identifier", current: sort.clone(), on_sort }
+                    ServerSortHeader { class: "tool", label: Text::IssuesColTool.get(l), column: "tool", current: sort.clone(), on_sort }
                     th { class: "target", {Text::IssuesColTarget.get(l)} }
                     th { class: "deadline", {Text::IssuesColDeadline.get(l)} }
                     th { class: "triage", {Text::IssuesColTriage.get(l)} }
@@ -363,6 +369,16 @@ pub fn Issues(query: BacklogFilter) -> Element {
         .loaded()
         .map_or_else(|| (Vec::new(), 0), |found| (found.items, found.total));
 
+    let mut change = move |next: BacklogFilter| {
+        let next = next.normalized();
+        selected.set(Vec::new());
+        previewing.set(None);
+        offset.set(0);
+        filter.set(next.clone());
+        navigator.replace(NavigationTarget::Internal(super::super::backlog_address(
+            &next,
+        )));
+    };
     let act = {
         let rows = rows.clone();
         move |action: IssueAction| match action {
@@ -394,6 +410,12 @@ pub fn Issues(query: BacklogFilter) -> Element {
             IssueAction::Preview(id) => {
                 let open = previewing() != Some(id);
                 previewing.set(open.then_some(id));
+            }
+            IssueAction::Sort(next) => {
+                change(BacklogFilter {
+                    sort: next,
+                    ..filter()
+                });
             }
         }
     };
@@ -483,16 +505,6 @@ pub fn Issues(query: BacklogFilter) -> Element {
     let last = (i64::from(offset()) + i64::try_from(rows.len()).unwrap_or(0)).min(total);
 
     let view = View::of(&filter());
-    let mut change = move |next: BacklogFilter| {
-        let next = next.normalized();
-        selected.set(Vec::new());
-        previewing.set(None);
-        offset.set(0);
-        filter.set(next.clone());
-        navigator.replace(NavigationTarget::Internal(super::super::backlog_address(
-            &next,
-        )));
-    };
     let scope = filter().scope();
 
     let tools_error = load_failure(l, FilterWords::ToolsLoadFailed.get(l), tools);
@@ -518,7 +530,8 @@ pub fn Issues(query: BacklogFilter) -> Element {
                 for choice in View::ALL {
                     button { key: "{choice:?}", r#type: "button",
                         aria_pressed: if view == Some(choice) { "true" } else { "false" },
-                        onclick: { let scope = scope.clone(); move |_| change(choice.within(&scope)) },
+                        // The order the reader chose stays as the tab changes.
+                        onclick: { let scope = scope.clone(); move |_| change(BacklogFilter { sort: filter().sort, ..choice.within(&scope) }) },
                         {choice.word().get(l)}
                         if let Some(count) = counted.iter().find(|(v, _)| *v == choice).map(|(_, n)| *n) {
                             " " span { class: "count", "{count}" }
@@ -557,7 +570,7 @@ pub fn Issues(query: BacklogFilter) -> Element {
                 div { class: "issues-main",
                     {Loaded::of(l, page).show(|_| rsx! {
                         IssueTable { lang: l, rows: rows.clone(), selected: selected(), can_triage, can_approve,
-                            on_action: act.clone(), previewed: previewing() }
+                            on_action: act.clone(), previewed: previewing(), sort: filter().sort }
                         div { class: "pager",
                             span { {fill(Text::CommonPageRange.get(l), &[("from", &first.to_string()), ("to", &last.to_string()), ("total", &total.to_string())])} }
                             button { r#type: "button", disabled: offset() == 0,

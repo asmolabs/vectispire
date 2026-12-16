@@ -50,6 +50,7 @@ fn everything() -> BacklogFilter {
         resolved_to: Some("2026-09-27".to_owned()),
         reopened_from: Some("2026-09-21".to_owned()),
         reopened_to: Some("2026-09-27".to_owned()),
+        sort: Some("-first_seen".to_owned()),
     }
 }
 
@@ -131,7 +132,8 @@ fn what_a_link_may_not_ask_is_dropped_and_the_rest_is_kept() {
         &repository_id=abc&container_id=-3&project_id=0&solution_id=99999999999999999999\
         &is_kev=yes&overdue=1&unsettled=&only_direct=TRUE\
         &owasp_category=A11&open_at=2026-02-30&first_seen_from=2026-13-01&first_seen_to=26-09-27\
-        &resolved_from=1969-12-31&reopened_to=9999-01-01&limit=9000&offset=-5&nonsense=1&=&&lonely";
+        &resolved_from=1969-12-31&reopened_to=9999-01-01&limit=9000&offset=-5&nonsense=1&=&&lonely\
+        &sort=id";
     let read = read(garbled);
     // Only `only_direct=TRUE` was something this screen reads: a switch is on by `true`, case aside.
     assert_eq!(

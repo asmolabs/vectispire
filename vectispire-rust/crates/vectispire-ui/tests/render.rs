@@ -336,7 +336,9 @@ fn the_backlog_reads_in_both_languages_and_offers_what_the_role_may_do() {
         "Select Imported (declared by CI)",
         r#"href="https://tracker.example/SEC-13""#,
         // The tool that reported each issue is a square of two letters, its name in the title and for a reader.
-        r#"<th class="tool">Tool</th>"#,
+        // Sorted by the server: the severity, the default, reads ascending; the tool is offered.
+        r#"<th class="severity" aria-sort="ascending">"#,
+        r#"<th class="tool" aria-sort="none"><button type="button" class="sort">Tool"#,
         r#"title="grype""#,
         ">Gr<",
     ] {
@@ -359,8 +361,9 @@ fn the_backlog_reads_in_both_languages_and_offers_what_the_role_may_do() {
             && !reader.contains(">Triage</button>"),
         "{reader}"
     );
-    // Nothing to press: the identifier is a link to the issue, which a plain click opens as the preview.
-    assert_eq!(reader.matches("<button").count(), 0, "{reader}");
+    // Nothing to press but the three sorting headers: the identifier is a link to the issue, which a plain click
+    // opens as the preview.
+    assert_eq!(reader.matches("<button").count(), 3, "{reader}");
     assert!(
         reader.contains(r#"href="/issues/7" data-preview="7""#),
         "{reader}"

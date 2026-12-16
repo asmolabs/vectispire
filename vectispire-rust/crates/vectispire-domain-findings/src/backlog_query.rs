@@ -51,6 +51,9 @@ pub struct BacklogParams {
     pub resolved_to: Option<String>,
     pub reopened_from: Option<String>,
     pub reopened_to: Option<String>,
+    /// The column a page is read in order of — [`BacklogSort`]'s wire names, a leading `-` for descending.
+    /// Absent: most severe first, then the most recently seen.
+    pub sort: Option<String>,
 }
 
 /// Where the OWASP grid places an issue.
@@ -159,6 +162,72 @@ pub struct BacklogQuery {
     pub window: BacklogWindow,
     pub owasp: Option<OwaspPlacement>,
     pub lifetime: Lifetime,
+    pub order: BacklogOrder,
+}
+
+/// What a page of the backlog can be read in order of. Each is a column of `t_issue`: the deadline is not one —
+/// it depends on the remediation windows in force — and the target's name lives in another table, so neither is
+/// offered rather than sorted wrongly.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum BacklogSort {
+    /// Most severe first, then the most recently seen — the order the backlog always had.
+    #[default]
+    Severity,
+    Identifier,
+    FirstSeen,
+    LastSeen,
+    Tool,
+    Epss,
+    Cvss,
+    TimesSeen,
+}
+
+impl BacklogSort {
+    pub const ALL: [Self; 8] = [
+        Self::Severity,
+        Self::Identifier,
+        Self::FirstSeen,
+        Self::LastSeen,
+        Self::Tool,
+        Self::Epss,
+        Self::Cvss,
+        Self::TimesSeen,
+    ];
+
+    #[must_use]
+    pub const fn wire_name(self) -> &'static str {
+        match self {
+            Self::Severity => "severity",
+            Self::Identifier => "identifier",
+            Self::FirstSeen => "first_seen",
+            Self::LastSeen => "last_seen",
+            Self::Tool => "tool",
+            Self::Epss => "epss",
+            Self::Cvss => "cvss",
+            Self::TimesSeen => "times_seen",
+        }
+    }
+}
+
+/// The column and the direction. Descending on severity reads the least severe first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct BacklogOrder {
+    pub by: BacklogSort,
+    pub descending: bool,
+}
+
+fn order(raw: Option<&str>) -> Result<BacklogOrder, BacklogQueryError> {
+    let Some(raw) = raw.map(java_trim).filter(|r| !r.is_empty()) else {
+        return Ok(BacklogOrder::default());
+    };
+    let (descending, name) = raw
+        .strip_prefix('-')
+        .map_or((false, raw), |rest| (true, rest));
+    BacklogSort::ALL
+        .into_iter()
+        .find(|s| s.wire_name() == name.to_lowercase())
+        .map(|by| BacklogOrder { by, descending })
+        .ok_or_else(|| BacklogQueryError::Sort(raw.to_owned()))
 }
 
 /// Why a backlog request was refused: a 400 carrying Java's sentence.
@@ -182,6 +251,8 @@ pub enum BacklogQueryError {
     NotADate(&'static str, String),
     #[error("{0}_to comes before {0}_from.")]
     Disordered(&'static str),
+    #[error("Unknown sort \"{0}\". Expected one of: {list}, each with a leading - to reverse it.", list = BacklogSort::ALL.map(BacklogSort::wire_name).join(", "))]
+    Sort(String),
 }
 
 fn wire_list<T: std::fmt::Display>(values: &[T]) -> String {
@@ -227,6 +298,7 @@ impl BacklogQuery {
             },
             owasp: owasp(params.owasp_category.as_deref())?,
             lifetime,
+            order: order(params.sort.as_deref())?,
         })
     }
 }
@@ -396,6 +468,39 @@ mod tests {
         ))
         .map_err(|e| format!("{query}: {e}"))?;
         BacklogQuery::parse(&params).map_err(|e| e.to_string())
+    }
+
+    #[test]
+    fn the_sorts_are_the_ones_the_interface_offers() {
+        assert_eq!(
+            BacklogSort::ALL.map(BacklogSort::wire_name),
+            vectispire_contracts::backlog_query::BACKLOG_SORTS
+        );
+    }
+
+    #[test]
+    fn a_sort_names_a_column_a_leading_minus_reverses_it_and_anything_else_is_refused() {
+        assert_eq!(parse(&[]).expect("valid").order, BacklogOrder::default());
+        assert_eq!(
+            parse(&[("sort", "-first_seen")]).expect("valid").order,
+            BacklogOrder {
+                by: BacklogSort::FirstSeen,
+                descending: true
+            }
+        );
+        assert_eq!(
+            parse(&[("sort", " EPSS ")]).expect("valid").order,
+            BacklogOrder {
+                by: BacklogSort::Epss,
+                descending: false
+            }
+        );
+        // Never a column of the request's choosing: what is not listed is a 400 naming what is.
+        let refused = parse(&[("sort", "id; drop table t_issue")]).expect_err("refused");
+        assert!(
+            refused.contains("Unknown sort") && refused.contains("first_seen"),
+            "{refused}"
+        );
     }
 
     #[test]

@@ -136,6 +136,7 @@ impl BacklogFilter {
             ("resolved_to", &normal.resolved_to),
             ("reopened_from", &normal.reopened_from),
             ("reopened_to", &normal.reopened_to),
+            ("sort", &normal.sort),
         ] {
             if let Some(value) = value {
                 pairs.push((name, value.clone()));
@@ -163,6 +164,13 @@ impl BacklogFilter {
             "type" => {
                 if let Some(t) = FindingType::from_wire(&text.to_lowercase()) {
                     self.kind = Some(t.wire_name().to_owned());
+                }
+            }
+            "sort" => {
+                let wanted = text.to_lowercase();
+                let column = wanted.strip_prefix('-').unwrap_or(&wanted);
+                if vectispire_contracts::backlog_query::BACKLOG_SORTS.contains(&column) {
+                    self.sort = Some(wanted);
                 }
             }
             "triage_status" => {

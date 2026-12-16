@@ -79,6 +79,89 @@ fn has_sbom(engine: Engine) -> String {
     }
 }
 
+/// What the scan history can be read in order of — each a column of `t_scan`, the target's name being another
+/// table's. Unasked, the newest first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ScanSort {
+    Created,
+    Status,
+    Duration,
+    Findings,
+    NewIssues,
+}
+
+impl ScanSort {
+    pub const ALL: [Self; 5] = [
+        Self::Created,
+        Self::Status,
+        Self::Duration,
+        Self::Findings,
+        Self::NewIssues,
+    ];
+
+    #[must_use]
+    pub const fn wire_name(self) -> &'static str {
+        match self {
+            Self::Created => "created",
+            Self::Status => "status",
+            Self::Duration => "duration",
+            Self::Findings => "findings",
+            Self::NewIssues => "new_issues",
+        }
+    }
+
+    const fn column(self) -> &'static str {
+        match self {
+            Self::Created => "s.created_at",
+            Self::Status => "s.status",
+            Self::Duration => "s.duration_ms",
+            Self::Findings => "s.findings_count",
+            Self::NewIssues => "s.new_issues_count",
+        }
+    }
+}
+
+/// The column and the direction.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ScanOrder {
+    pub by: ScanSort,
+    pub descending: bool,
+}
+
+impl Default for ScanOrder {
+    fn default() -> Self {
+        Self {
+            by: ScanSort::Created,
+            descending: true,
+        }
+    }
+}
+
+impl ScanOrder {
+    /// `created`, `-created`, …: a wire name, a leading `-` for descending. `None` for anything else.
+    #[must_use]
+    pub fn parse(raw: &str) -> Option<Self> {
+        let raw = raw.trim();
+        let (descending, name) = raw
+            .strip_prefix('-')
+            .map_or((false, raw), |rest| (true, rest));
+        ScanSort::ALL
+            .into_iter()
+            .find(|s| s.wire_name() == name.to_lowercase())
+            .map(|by| Self { by, descending })
+    }
+
+    /// Only ever built from the enumeration — never the request's text. An empty value goes last both ways (a
+    /// scan still running has no duration), the id settling ties so that a page boundary stays put.
+    fn clause(self) -> String {
+        let column = self.by.column();
+        let direction = if self.descending { "desc" } else { "asc" };
+        format!(
+            "case when {column} is null then 1 else 0 end asc, {column} {direction}, s.id {direction}"
+        )
+    }
+}
+
 /// The scans `visible` permits, newest first (`created_at`, then id), optionally of one repository or
 /// one image, one window of them. **The visibility is in the statement and the window cut after it**:
 /// a restricted reader's second page starts at their own twenty-first scan.
@@ -88,6 +171,7 @@ pub async fn history(
     repository: Option<i64>,
     container: Option<i64>,
     window: ListWindow,
+    order: ScanOrder,
 ) -> Result<Vec<ScanRecord>> {
     if visible.is_empty() {
         return Ok(Vec::new());
@@ -111,8 +195,9 @@ pub async fn history(
     let rows: Vec<ScanRow> = on!(db, |pool, engine| {
         let sql = format!(
             "select {SCAN_COLUMNS}, {} as has_sbom from t_scan s {filter}
-              order by s.created_at desc, s.id desc limit ? offset ?",
-            has_sbom(engine)
+              order by {} limit ? offset ?",
+            has_sbom(engine),
+            order.clause()
         );
         let text = engine.sql(&sql);
         let mut query = sqlx::query_as::<_, ScanRow>(&text);

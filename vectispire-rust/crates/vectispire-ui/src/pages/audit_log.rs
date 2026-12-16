@@ -5,6 +5,7 @@
 //! `GET /api/v1/audit-log`. **The chain's verification is not filtered**: it is the whole log's, read once, so a
 //! filter that leaves three entries on screen never reads as "three entries verified".
 
+use super::table::{Direction, ServerSortHeader};
 use super::{Loaded, use_api};
 use crate::api::AuditFilter;
 use crate::app::use_lang;
@@ -65,10 +66,13 @@ pub fn AuditFilters(
     let mut operation = use_signal(|| applied.operation_type.clone().unwrap_or_default());
     let mut user = use_signal(|| applied.user.clone());
     let mut search = use_signal(|| applied.search.clone());
+    // The order is the header's, and survives the filters applied.
+    let oldest_first = applied.oldest_first;
     let current = move || AuditFilter {
         operation_type: Some(operation()).filter(|o| !o.is_empty()),
         user: user(),
         search: search(),
+        oldest_first,
     };
     let refusal = filter_refusal(l, &current());
     rsx! {
@@ -170,7 +174,13 @@ pub fn AuditLog() -> Element {
                         div { class: "table-scroll",
                         table {
                             thead { tr {
-                                th { {Text::AuditLogColTimestamp.get(l)} }
+                                ServerSortHeader { label: Text::AuditLogColTimestamp.get(l), column: "timestamp",
+                                    default: Direction::Descending,
+                                    current: applied().oldest_first.then(|| "timestamp".to_owned()),
+                                    on_sort: move |next: Option<String>| {
+                                        offset.set(0);
+                                        applied.with_mut(|f| f.oldest_first = next.is_some());
+                                    } }
                                 th { {Text::AuditLogOperation.get(l)} }
                                 th { {Text::AuditLogUser.get(l)} }
                                 th { {Text::CommonDescription.get(l)} }

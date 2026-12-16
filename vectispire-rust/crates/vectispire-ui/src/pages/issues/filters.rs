@@ -74,7 +74,14 @@ impl View {
     /// The view a filter is, if it is one.
     #[must_use]
     pub fn of(filter: &BacklogFilter) -> Option<Self> {
-        Self::ALL.into_iter().find(|v| v.within(filter) == *filter)
+        // The order is how the list reads, not which issues are in it: a sorted tab is still the tab.
+        let unsorted = BacklogFilter {
+            sort: None,
+            ..filter.clone()
+        };
+        Self::ALL
+            .into_iter()
+            .find(|v| v.within(&unsorted) == unsorted)
     }
 
     pub(super) const fn word(self) -> Text {
