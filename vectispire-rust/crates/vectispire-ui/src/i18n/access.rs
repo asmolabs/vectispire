@@ -83,7 +83,7 @@ words! {
         AccountPassword => "Password", "Mot de passe";
         AccountPasswordChange => "Change my password…", "Changer mon mot de passe…";
         AccountPasswordChanged => "Your password is changed; your other sessions are closed.", "Votre mot de passe est changé ; vos autres sessions sont fermées.";
-        AccountSessionsOpen => "{count} open", "{count} ouverte(s)";
+        AccountSessionsOpen => "{{count}} open", "{{count}} ouverte(s)";
         AccountSessionsHint => "Where your account is signed in now.", "Les endroits où votre compte est connecté en ce moment.";
         AccountSessionsSee => "See my sessions", "Voir mes sessions";
         SessionsTitle => "My sessions", "Mes sessions";
