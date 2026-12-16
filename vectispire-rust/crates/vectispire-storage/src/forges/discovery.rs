@@ -1,275 +1,17 @@
-//! Forge connections, their discoveries, their snapshot and the provenance of what was imported
-//! (`t_forge_connection`, `t_forge_discovery`, `t_forge_repository`, `t_forge_import_link`) — Java's
-//! `ForgeConnectionRepository`, `ForgeDiscoveryRepository`, `ForgeRepositoryRepository` and
-//! `ForgeImportLinkRepository`.
-//!
-//! **Every move of a run is a conditional update naming the state it expects** — the scan queue's pattern: of
-//! two control-plane instances racing on one run, exactly one takes it, and a run whose lease went to another
-//! instance writes nothing more. **One run per connection at a time**: the connection's id is the run's
-//! `active_key`, unique while it is pending or running, cleared when it ends.
+//! Forge discovery runs (`t_forge_discovery`) and their repository snapshot (`t_forge_repository`).
 
-use crate::{Database, Engine, InTransaction, Pool, Result, StorageError, flag, on, within};
-use std::collections::{BTreeSet, HashMap};
+use super::{corrupt, uuid_of};
+use crate::{Database, Engine, InTransaction, Result, StorageError, flag, on, within};
+use std::collections::HashMap;
 use uuid::Uuid;
+use vectispire_domain::forges::ForgeKind;
 use vectispire_domain::forges::branches::{self, BranchQuestion, LastReading};
 use vectispire_domain::forges::discovery::UnreadableNamespaceExt;
 use vectispire_domain::forges::discovery::{
     DiscoveredRepository, DiscoveryReason, DiscoveryState, ForgeDiscoveryView, ForgeRepositoryView,
     UnreadableNamespace,
 };
-use vectispire_domain::forges::{ForgeEdition, ForgeKind, StoredConnection};
-use vectispire_domain::visibility::VisibilityMode;
 use vectispire_kernel::instant::Instant;
-
-fn uuid_of(column: &str) -> Result<Uuid> {
-    Uuid::try_parse(column.trim())
-        .map_err(|_| StorageError::Corrupt(format!("a forge connection id: {column:?}")))
-}
-
-fn corrupt(what: &str, value: &str) -> StorageError {
-    StorageError::Corrupt(format!("a forge {what}: {value:?}"))
-}
-
-// ------------------------------------------------------------------------------------- connections
-
-#[derive(sqlx::FromRow)]
-struct ConnectionRow {
-    id: String,
-    name: String,
-    kind: String,
-    edition: String,
-    base_url: String,
-    owner: Option<String>,
-    internal_network: i64,
-    ca_pem: Option<String>,
-    token: String,
-    credential_kind: String,
-    scopes: Option<String>,
-    can_write: Option<i64>,
-    token_expires_at: Option<time::OffsetDateTime>,
-    forge_version: Option<String>,
-    probed_at: time::OffsetDateTime,
-    created_at: time::OffsetDateTime,
-    created_by: String,
-    updated_at: time::OffsetDateTime,
-    updated_by: String,
-}
-
-impl TryFrom<ConnectionRow> for StoredConnection {
-    type Error = StorageError;
-
-    fn try_from(row: ConnectionRow) -> Result<Self> {
-        Ok(Self {
-            id: uuid_of(&row.id)?,
-            kind: ForgeKind::from_wire(&row.kind).ok_or_else(|| corrupt("kind", &row.kind))?,
-            edition: ForgeEdition::from_wire(&row.edition.to_lowercase())
-                .ok_or_else(|| corrupt("edition", &row.edition))?,
-            name: row.name,
-            base_url: row.base_url,
-            owner: row.owner,
-            internal_network: flag(row.internal_network),
-            ca_pem: row.ca_pem,
-            sealed_token: row.token,
-            credential_kind: row.credential_kind,
-            scopes: row.scopes,
-            can_write: row.can_write.map(flag),
-            token_expires_at: row.token_expires_at.map(Instant::from),
-            forge_version: row.forge_version,
-            probed_at: row.probed_at.into(),
-            created_at: row.created_at.into(),
-            created_by: row.created_by,
-            updated_at: row.updated_at.into(),
-            updated_by: row.updated_by,
-        })
-    }
-}
-
-fn connection_columns(engine: Engine) -> String {
-    format!(
-        "select id, name, kind, edition, base_url, owner, {} as internal_network, ca_pem, token, credential_kind, scopes,
-                {} as can_write, token_expires_at, forge_version, probed_at, created_at, created_by, updated_at, updated_by
-           from t_forge_connection",
-        engine.flag("internal_network"),
-        engine.flag("can_write")
-    )
-}
-
-/// Every connection, by name.
-pub async fn connections(db: &Database) -> Result<Vec<StoredConnection>> {
-    let rows: Vec<ConnectionRow> = on!(db, |pool, engine| {
-        sqlx::query_as(sqlx::AssertSqlSafe(format!(
-            "{} order by name, id",
-            connection_columns(engine)
-        )))
-        .fetch_all(pool)
-        .await?
-    });
-    rows.into_iter().map(StoredConnection::try_from).collect()
-}
-
-pub async fn connection(db: &Database, id: Uuid) -> Result<Option<StoredConnection>> {
-    let row: Option<ConnectionRow> = on!(db, |pool, engine| {
-        sqlx::query_as(&engine.sql(&format!("{} where id = ?", connection_columns(engine))))
-            .bind(id.to_string())
-            .fetch_optional(pool)
-            .await?
-    });
-    row.map(StoredConnection::try_from).transpose()
-}
-
-/// Whether another connection holds the name, case aside.
-pub async fn name_taken(db: &Database, name: &str, except: Option<Uuid>) -> Result<bool> {
-    let found: Option<String> = on!(db, |pool, engine| {
-        sqlx::query_scalar(
-            &engine
-                .sql("select id from t_forge_connection where upper(name) = upper(?) and id <> ?"),
-        )
-        .bind(name)
-        .bind(except.map_or_else(String::new, |id| id.to_string()))
-        .fetch_optional(pool)
-        .await?
-    });
-    Ok(found.is_some())
-}
-
-/// A connection's name another holds, the unique key's verdict read back.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct NameTaken;
-
-macro_rules! connection_values {
-    ($query:expr, $c:expr) => {
-        $query
-            .bind(&$c.name)
-            .bind($c.kind.wire_name())
-            .bind($c.edition.wire_name())
-            .bind(&$c.base_url)
-            .bind(&$c.owner)
-            .bind($c.internal_network)
-            .bind(&$c.ca_pem)
-            .bind(&$c.sealed_token)
-            .bind(&$c.credential_kind)
-            .bind(&$c.scopes)
-            .bind($c.can_write)
-            .bind($c.token_expires_at.map(Instant::offset_date_time))
-            .bind(&$c.forge_version)
-            .bind($c.probed_at.offset_date_time())
-            .bind($c.updated_at.offset_date_time())
-            .bind(&$c.updated_by)
-    };
-}
-
-/// Files a connection under the id its token was sealed for; a name taken in a race is answered as the
-/// check answers it.
-pub async fn insert_connection(
-    db: &Database,
-    connection: &StoredConnection,
-) -> Result<std::result::Result<(), NameTaken>> {
-    let written: Result<()> = on!(db, |pool, engine| {
-        connection_values!(
-            sqlx::query(&engine.sql(
-                "insert into t_forge_connection (name, kind, edition, base_url, owner, internal_network, ca_pem, token,
-                        credential_kind, scopes, can_write, token_expires_at, forge_version, probed_at, updated_at,
-                        updated_by, id, created_at, created_by)
-                 values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            )),
-            connection
-        )
-        .bind(connection.id.to_string())
-        .bind(connection.created_at.offset_date_time())
-        .bind(&connection.created_by)
-        .execute(pool)
-        .await
-        .map(drop)
-        .map_err(StorageError::from)
-    });
-    match written {
-        Ok(()) => Ok(Ok(())),
-        Err(failure) if name_taken(db, &connection.name, Some(connection.id)).await? => {
-            drop(failure);
-            Ok(Err(NameTaken))
-        }
-        Err(failure) => Err(failure),
-    }
-}
-
-/// Writes a connection over its row; `Ok(false)` when it is gone.
-pub async fn update_connection(
-    db: &Database,
-    connection: &StoredConnection,
-) -> Result<std::result::Result<bool, NameTaken>> {
-    let written: Result<u64> = on!(db, |pool, engine| {
-        connection_values!(
-            sqlx::query(&engine.sql(
-                "update t_forge_connection set name = ?, kind = ?, edition = ?, base_url = ?, owner = ?,
-                        internal_network = ?, ca_pem = ?, token = ?, credential_kind = ?, scopes = ?, can_write = ?,
-                        token_expires_at = ?, forge_version = ?, probed_at = ?, updated_at = ?, updated_by = ?
-                  where id = ?",
-            )),
-            connection
-        )
-        .bind(connection.id.to_string())
-        .execute(pool)
-        .await
-        .map(|done| done.rows_affected())
-        .map_err(StorageError::from)
-    });
-    match written {
-        Ok(rows) => Ok(Ok(rows == 1)),
-        Err(failure) if name_taken(db, &connection.name, Some(connection.id)).await? => {
-            drop(failure);
-            Ok(Err(NameTaken))
-        }
-        Err(failure) => Err(failure),
-    }
-}
-
-/// Deletes a connection with its discoveries, its snapshot, its provenance links, its change-review readings
-/// and what was said of its token, in one transaction. **No target goes with it**: an imported repository is a
-/// target like any other. The discoveries first: a running one writes each page in a transaction that renews
-/// its lease, holding its row — deleting the runs waits for that page to commit.
-pub async fn delete_connection(db: &Database, id: Uuid) -> Result<bool> {
-    let id = id.to_string();
-    on!(db, |pool, engine| {
-        let mut tx = pool.begin().await?;
-        for table in [
-            "t_forge_discovery",
-            "t_forge_repository",
-            "t_forge_import_link",
-            "t_forge_review_reading",
-        ] {
-            sqlx::query(&engine.sql(&format!("delete from {table} where connection_id = ?")))
-                .bind(&id)
-                .execute(&mut *tx)
-                .await?;
-        }
-        sqlx::query(&engine.sql("delete from t_setting where `key` = ?"))
-            .bind(format!("forge_token_announced:{id}"))
-            .execute(&mut *tx)
-            .await?;
-        let deleted = sqlx::query(&engine.sql("delete from t_forge_connection where id = ?"))
-            .bind(&id)
-            .execute(&mut *tx)
-            .await?
-            .rows_affected();
-        tx.commit().await?;
-        Ok(deleted == 1)
-    })
-}
-
-/// How many targets were imported through each connection and still exist.
-pub async fn imported_counts(db: &Database) -> Result<HashMap<Uuid, i64>> {
-    let rows: Vec<(String, i64)> = on!(db, |pool, engine| {
-        sqlx::query_as(sqlx::AssertSqlSafe(format!(
-            "select connection_id, {} from t_forge_import_link group by connection_id",
-            engine.as_bigint("count(*)")
-        )))
-        .fetch_all(pool)
-        .await?
-    });
-    rows.into_iter()
-        .map(|(id, count)| Ok((uuid_of(&id)?, count)))
-        .collect()
-}
 
 // ------------------------------------------------------------------------------------- discoveries
 
@@ -471,31 +213,11 @@ pub async fn request(
             attempts, namespaces_seen, repositories_seen, repositories_skipped, requests_made, rate_limit_wait_seconds)
          values (?, 'pending', ?, ?, ?, 0, 0, 0, 0, 0, 0)";
     let key = connection.to_string();
-    let inserted: Result<i64> = match db.pool() {
-        Pool::MySql(pool) => sqlx::query(INSERT)
-            .bind(&key)
-            .bind(&key)
-            .bind(now.offset_date_time())
-            .bind(by)
-            .execute(pool)
-            .await
-            .map_err(StorageError::from)
-            .and_then(|done| {
-                i64::try_from(done.last_insert_id())
-                    .map_err(|_| StorageError::Corrupt("a discovery id past i64".to_owned()))
-            }),
-        Pool::Postgres(pool) => sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-            "{} returning id",
-            Engine::Postgres.sql(INSERT)
-        )))
+    let inserted = crate::insert_returning_id!(db, INSERT, |q| q
         .bind(&key)
         .bind(&key)
         .bind(now.offset_date_time())
-        .bind(by)
-        .fetch_one(pool)
-        .await
-        .map_err(StorageError::from),
-    };
+        .bind(by));
     match inserted {
         Ok(id) => Ok(Ok(discovery(db, connection, id)
             .await?
@@ -516,7 +238,7 @@ pub async fn waiting(db: &Database, suspended: &[ForgeKind], limit: i64) -> Resu
     } else {
         format!(
             "and not exists (select c.id from t_forge_connection c where c.id = d.connection_id and c.kind in ({}))",
-            vec!["?"; kinds.len()].join(", ")
+            crate::marks(kinds.len())
         )
     };
     let ids: Vec<i64> = on!(db, |pool, engine| {
@@ -677,7 +399,7 @@ pub async fn waiting_on(db: &Database, suspended: &[ForgeKind]) -> Result<i64> {
             "select {} from t_forge_discovery d where d.state = 'pending'
                and exists (select c.id from t_forge_connection c where c.id = d.connection_id and c.kind in ({}))",
             engine.as_bigint("count(*)"),
-            vec!["?"; kinds.len()].join(", ")
+            crate::marks(kinds.len())
         );
         let sql = engine.sql(&text);
         let mut query = sqlx::query_scalar(&sql);
@@ -867,7 +589,7 @@ async fn known_in(
         let text = format!(
             "{} where connection_id = ? and forge_id in ({})",
             repository_columns(engine),
-            vec!["?"; forge_ids.len()].join(", ")
+            crate::marks(forge_ids.len())
         );
         let sql = engine.sql(&text);
         let mut query = sqlx::query_as(&sql).bind(connection.to_string());
@@ -1194,13 +916,14 @@ async fn finish_in(
         None
     };
     let (new_count, changed_count): (i64, i64) = within!(tx, |conn, engine| {
-        let count =
-            |column: &str| {
-                engine.sql(&format!(
-                "select {} from t_forge_repository where connection_id = ? and {column} = ?",
-                engine.as_bigint("count(*)")
-            )).into_owned()
-            };
+        let count = |column: &str| {
+            engine
+                .sql(&format!(
+                    "select {} from t_forge_repository where connection_id = ? and {column} = ?",
+                    engine.as_bigint("count(*)")
+                ))
+                .into_owned()
+        };
         let new: i64 = sqlx::query_scalar(&count("first_seen_by"))
             .bind(&key)
             .bind(discovery)
@@ -1261,7 +984,7 @@ async fn mark_gone_in(
                 let text = format!(
                     "update t_forge_repository set gone_by = ?, gone_at = ?
                       where connection_id = ? and last_seen_by <> ? and gone_by is null and lower(namespace_path) in ({})",
-                    vec!["?"; batch.len()].join(", ")
+                    crate::marks(batch.len())
                 );
                 let sql = engine.sql(&text);
                 let mut query = sqlx::query(&sql)
@@ -1296,7 +1019,7 @@ async fn mark_gone_in(
             let text = format!(
                 "update t_forge_repository set gone_by = null, gone_at = null
                   where connection_id = ? and gone_by = ? and lower(namespace_path) in ({})",
-                vec!["?"; batch.len()].join(", ")
+                crate::marks(batch.len())
             );
             let sql = engine.sql(&text);
             let mut query = sqlx::query(&sql).bind(key).bind(discovery);
@@ -1307,432 +1030,4 @@ async fn mark_gone_in(
         });
     }
     Ok(i64::try_from(marked.saturating_sub(taken_back)).unwrap_or(i64::MAX))
-}
-
-// ------------------------------------------------------------------------------------------- imports
-
-/// The targets this connection imported, by forge id, sorted — several for a repository imported one target
-/// per branch.
-pub async fn import_links(db: &Database, connection: Uuid) -> Result<HashMap<String, Vec<i64>>> {
-    let rows: Vec<(String, i64)> = on!(db, |pool, engine| {
-        sqlx::query_as(&engine.sql(
-            "select forge_id, repository_id from t_forge_import_link where connection_id = ? order by repository_id",
-        ))
-        .bind(connection.to_string())
-        .fetch_all(pool)
-        .await?
-    });
-    let mut links: HashMap<String, Vec<i64>> = HashMap::new();
-    for (forge_id, repository) in rows {
-        links.entry(forge_id).or_default().push(repository);
-    }
-    Ok(links)
-}
-
-/// The branch each of these targets scans — `None` for one that names none and clones the remote's default —
-/// so that an import naming branches skips only the branches a target already scans, and a change review
-/// naming no branch reads the one its target scans. A target missing from the answer no longer exists.
-pub async fn target_branches(db: &Database, ids: &[i64]) -> Result<HashMap<i64, Option<String>>> {
-    let ids: Vec<i64> = ids
-        .iter()
-        .copied()
-        .collect::<BTreeSet<_>>()
-        .into_iter()
-        .collect();
-    let mut branches = HashMap::new();
-    for batch in ids.chunks(500) {
-        let text = format!(
-            "select id, branch from t_repository where id in ({})",
-            vec!["?"; batch.len()].join(", ")
-        );
-        let rows: Vec<(i64, Option<String>)> = on!(db, |pool, engine| {
-            let sql = engine.sql(&text);
-            let mut query = sqlx::query_as(&sql);
-            for id in batch {
-                query = query.bind(*id);
-            }
-            query.fetch_all(pool).await?
-        });
-        branches.extend(
-            rows.into_iter()
-                .map(|(id, branch)| (id, branch.filter(|b| !b.trim().is_empty()))),
-        );
-    }
-    Ok(branches)
-}
-
-/// The targets filing each identity, whatever their branch and sub-path — read from the stored
-/// `url_identity`, and for the rows the keying has not reached from their URL.
-pub async fn present_by_identity(db: &Database) -> Result<HashMap<String, Vec<i64>>> {
-    let rows: Vec<(i64, String, Option<String>)> = on!(db, |pool, _engine| {
-        sqlx::query_as("select id, url, url_identity from t_repository order by id")
-            .fetch_all(pool)
-            .await?
-    });
-    let mut present: HashMap<String, Vec<i64>> = HashMap::new();
-    for (id, url, identity) in rows {
-        if let Some(identity) =
-            identity.or_else(|| vectispire_domain::repository_url::identity(&url))
-        {
-            present.entry(identity).or_default().push(id);
-        }
-    }
-    Ok(present)
-}
-
-/// One target an import writes.
-#[derive(Debug, Clone)]
-pub struct ImportTarget<'a> {
-    pub forge_id: &'a str,
-    pub settings: &'a vectispire_domain::target_admin::RepositorySettings,
-    /// `(solution, project)` names, the project to file it into; `None` for no project.
-    pub placement: Option<(&'a str, &'a str)>,
-    pub first_scan_not_before: Option<Instant>,
-    /// Stamped as its last scheduled round, which its schedule counts from: the import's instant under
-    /// the default, its first scan or its slot over the interval under one of its own.
-    pub scheduled_from: Instant,
-}
-
-/// What an import created, in the plan's order.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Imported {
-    /// `(repository id, first scan id)` per target.
-    pub targets: Vec<(i64, Option<i64>)>,
-    /// The solutions created, with their ids.
-    pub solutions_created: Vec<(i64, String)>,
-    /// The projects created, with their ids, named `Solution / Project`.
-    pub projects_created: Vec<(i64, String)>,
-}
-
-/// The import could not be written as planned: a target took the repository's place meanwhile.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Raced;
-
-/// Writes an import **in one transaction** — everything or nothing: the solutions and projects reused by name
-/// (case aside) or created, each target filed with its identity, its project and the round its schedule counts
-/// from (`scheduled_from`), its provenance link beside it, and its first scan when asked. A target whose
-/// identity another filed meanwhile rolls everything back: the caller plans again from what is committed.
-pub async fn import(
-    db: &Database,
-    connection: Uuid,
-    discovery: i64,
-    by: &str,
-    targets: &[ImportTarget<'_>],
-    at: Instant,
-) -> Result<std::result::Result<Imported, Raced>> {
-    crate::eviction::rerun_on_eviction(|| import_once(db, connection, discovery, by, targets, at))
-        .await
-}
-
-async fn import_once(
-    db: &Database,
-    connection: Uuid,
-    discovery: i64,
-    by: &str,
-    targets: &[ImportTarget<'_>],
-    at: Instant,
-) -> Result<std::result::Result<Imported, Raced>> {
-    on!(db, |pool, _engine| {
-        let mut tx = pool.begin().await?;
-        let written = import_in(
-            &mut (&mut tx).into(),
-            connection,
-            discovery,
-            by,
-            targets,
-            at,
-        )
-        .await;
-        match written {
-            Ok(Ok(imported)) => {
-                tx.commit().await?;
-                Ok(Ok(imported))
-            }
-            Ok(Err(raced)) => Ok(Err(raced)),
-            Err(failure) => Err(failure),
-        }
-    })
-}
-
-async fn inserted(
-    tx: &mut InTransaction<'_, '_>,
-    insert: &'static str,
-    binds: Vec<Bound<'_>>,
-) -> Result<i64> {
-    match tx {
-        InTransaction::MySql(transaction) => {
-            let mut query = sqlx::query(insert);
-            for bound in &binds {
-                query = bound.bind_mysql(query);
-            }
-            let done = query.execute(&mut ***transaction).await?;
-            i64::try_from(done.last_insert_id())
-                .map_err(|_| StorageError::Corrupt("an inserted id past i64".to_owned()))
-        }
-        InTransaction::Postgres(transaction) => {
-            let text = format!("{} returning id", Engine::Postgres.sql(insert));
-            let mut query = sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(text));
-            for bound in &binds {
-                query = bound.bind_postgres(query);
-            }
-            Ok(query.fetch_one(&mut ***transaction).await?)
-        }
-    }
-}
-
-/// A value an insert binds, whichever engine runs it.
-enum Bound<'a> {
-    Text(Option<&'a str>),
-    Int(Option<i64>),
-    Int32(Option<i32>),
-    Flag(bool),
-    At(Option<time::OffsetDateTime>),
-}
-
-impl Bound<'_> {
-    fn bind_mysql<'q>(
-        &'q self,
-        query: sqlx::query::Query<'q, sqlx::MySql, sqlx::mysql::MySqlArguments>,
-    ) -> sqlx::query::Query<'q, sqlx::MySql, sqlx::mysql::MySqlArguments> {
-        match self {
-            Self::Text(v) => query.bind(*v),
-            Self::Int(v) => query.bind(*v),
-            Self::Int32(v) => query.bind(*v),
-            Self::Flag(v) => query.bind(*v),
-            Self::At(v) => query.bind(*v),
-        }
-    }
-
-    fn bind_postgres<'q>(
-        &'q self,
-        query: sqlx::query::QueryScalar<'q, sqlx::Postgres, i64, sqlx::postgres::PgArguments>,
-    ) -> sqlx::query::QueryScalar<'q, sqlx::Postgres, i64, sqlx::postgres::PgArguments> {
-        match self {
-            Self::Text(v) => query.bind(*v),
-            Self::Int(v) => query.bind(*v),
-            Self::Int32(v) => query.bind(*v),
-            Self::Flag(v) => query.bind(*v),
-            Self::At(v) => query.bind(*v),
-        }
-    }
-}
-
-async fn named_in(
-    tx: &mut InTransaction<'_, '_>,
-    sql: &str,
-    binds: (&str, Option<i64>),
-) -> Result<Option<(i64, String)>> {
-    let row: Option<(i64, String)> = within!(tx, |conn, engine| {
-        let sql = engine.sql(sql);
-        let mut query = sqlx::query_as(&sql).bind(binds.0);
-        if let Some(solution) = binds.1 {
-            query = query.bind(solution);
-        }
-        query.fetch_optional(&mut *conn).await?
-    });
-    Ok(row)
-}
-
-#[allow(clippy::too_many_lines)]
-async fn import_in(
-    tx: &mut InTransaction<'_, '_>,
-    connection: Uuid,
-    discovery: i64,
-    by: &str,
-    targets: &[ImportTarget<'_>],
-    at: Instant,
-) -> Result<std::result::Result<Imported, Raced>> {
-    let now = at.offset_date_time();
-    let mut imported = Imported::default();
-    let mut solutions: HashMap<String, i64> = HashMap::new();
-    let mut projects: HashMap<(String, String), i64> = HashMap::new();
-    for (solution, project) in targets.iter().filter_map(|t| t.placement) {
-        let solution_key = solution.to_lowercase();
-        let solution_id = match solutions.get(&solution_key) {
-            Some(id) => *id,
-            None => {
-                let id = match named_in(
-                    tx,
-                    "select id, name from t_solution where upper(name) = upper(?)",
-                    (solution, None),
-                )
-                .await?
-                {
-                    Some((id, _)) => id,
-                    None => {
-                        let id = inserted(
-                            tx,
-                            "insert into t_solution (name, description, created_at) values (?, ?, ?)",
-                            vec![Bound::Text(Some(solution)), Bound::Text(None), Bound::At(Some(now))],
-                        )
-                        .await?;
-                        imported.solutions_created.push((id, solution.to_owned()));
-                        id
-                    }
-                };
-                solutions.insert(solution_key.clone(), id);
-                id
-            }
-        };
-        let project_key = (solution_key, project.to_lowercase());
-        if projects.contains_key(&project_key) {
-            continue;
-        }
-        let id = match named_in(
-            tx,
-            "select id, name from t_project where upper(name) = upper(?) and solution_id = ?",
-            (project, Some(solution_id)),
-        )
-        .await?
-        {
-            Some((id, _)) => id,
-            None => {
-                let id = inserted(
-                    tx,
-                    "insert into t_project (solution_id, name, description, created_at) values (?, ?, ?, ?)",
-                    vec![Bound::Int(Some(solution_id)), Bound::Text(Some(project)), Bound::Text(None), Bound::At(Some(now))],
-                )
-                .await?;
-                imported
-                    .projects_created
-                    .push((id, format!("{solution} / {project}")));
-                id
-            }
-        };
-        projects.insert(project_key, id);
-    }
-
-    for target in targets {
-        let settings = target.settings;
-        let identity = settings.identity();
-        if let Some(identity) = &identity {
-            let held: Option<i64> = within!(tx, |conn, engine| {
-                sqlx::query_scalar(
-                    &engine.sql("select id from t_repository where identity_guard = ?"),
-                )
-                .bind(identity.guard())
-                .fetch_optional(&mut *conn)
-                .await?
-            });
-            if held.is_some() {
-                return Ok(Err(Raced));
-            }
-        }
-        let project = target
-            .placement
-            .and_then(|(s, p)| projects.get(&(s.to_lowercase(), p.to_lowercase())).copied());
-        let ssh = settings.ssh_key_id.map(|id| id.to_string());
-        let https = settings.https_token_id.map(|id| id.to_string());
-        let url_identity = identity.as_ref().map(|i| i.repository.clone());
-        let guard = identity
-            .as_ref()
-            .map(vectispire_domain::target_admin::RepositoryIdentity::guard);
-        let repository = inserted(
-            tx,
-            "insert into t_repository (url, branch, name, sub_path, scan_manual_only, scan_interval_minutes, scan_cron,
-                    required_agent_label, ssh_key_id, https_token_id, tier, url_identity, identity_guard, project_id,
-                    last_scheduled_scan_at)
-             values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            vec![
-                Bound::Text(Some(&settings.url)),
-                Bound::Text(Some(&settings.branch)),
-                Bound::Text(settings.name.as_deref()),
-                Bound::Text(settings.sub_path.as_deref()),
-                Bound::Flag(settings.schedule.manual_only),
-                Bound::Int32(settings.schedule.interval_minutes),
-                Bound::Text(settings.schedule.cron.as_deref()),
-                Bound::Text(settings.required_agent_label.as_deref()),
-                Bound::Text(ssh.as_deref()),
-                Bound::Text(https.as_deref()),
-                Bound::Text(Some(&settings.tier)),
-                Bound::Text(url_identity.as_deref()),
-                Bound::Text(guard.as_deref()),
-                Bound::Int(project),
-                Bound::At(Some(target.scheduled_from.offset_date_time())),
-            ],
-        )
-        .await?;
-        within!(tx, |conn, engine| {
-            sqlx::query(&engine.sql(
-                "insert into t_forge_import_link (repository_id, connection_id, forge_id, discovery_id, imported_at, imported_by)
-                 values (?, ?, ?, ?, ?, ?)",
-            ))
-            .bind(repository)
-            .bind(connection.to_string())
-            .bind(target.forge_id)
-            .bind(discovery)
-            .bind(now)
-            .bind(by)
-            .execute(&mut *conn)
-            .await?;
-        });
-        let scan = match target.first_scan_not_before {
-            Some(not_before) => Some(
-                inserted(
-                    tx,
-                    "insert into t_scan (repo_id, branch, sub_path, required_agent_label, status, created_at, not_before,
-                            findings_count, new_issues_count, resolved_issues_count, attempts)
-                     values (?, ?, ?, ?, 'pending', ?, ?, 0, 0, 0, 0)",
-                    vec![
-                        Bound::Int(Some(repository)),
-                        Bound::Text(Some(&settings.branch)),
-                        Bound::Text(settings.sub_path.as_deref()),
-                        Bound::Text(settings.required_agent_label.as_deref()),
-                        Bound::At(Some(now)),
-                        Bound::At(Some(not_before.offset_date_time())),
-                    ],
-                )
-                .await?,
-            ),
-            None => None,
-        };
-        imported.targets.push((repository, scan));
-    }
-    Ok(Ok(imported))
-}
-
-/// The estate an import files into: the solutions and projects by name, how far each project's grants reach,
-/// whether every account sees every target, and the default schedule's days.
-pub async fn plan_estate(
-    db: &Database,
-) -> Result<vectispire_domain::forges::selection::PlanEstate> {
-    let solutions: Vec<(i64, String)> = on!(db, |pool, _engine| {
-        sqlx::query_as("select id, name from t_solution order by id")
-            .fetch_all(pool)
-            .await?
-    });
-    let projects: Vec<(i64, i64, String)> = on!(db, |pool, _engine| {
-        sqlx::query_as("select id, solution_id, name from t_project order by id")
-            .fetch_all(pool)
-            .await?
-    });
-    let grants = |table: &'static str| async move {
-        let rows: Vec<(i64, i64)> = on!(db, |pool, engine| {
-            sqlx::query_as(sqlx::AssertSqlSafe(format!(
-                "select target_id, {} from {table} where target_kind = 'project' group by target_id",
-                engine.as_bigint("count(*)")
-            )))
-            .fetch_all(pool)
-            .await?
-        });
-        Ok::<_, StorageError>(rows)
-    };
-    let mut reach: HashMap<i64, (i64, i64)> = HashMap::new();
-    for (project, accounts) in grants("t_user_target").await? {
-        reach.entry(project).or_default().0 = accounts;
-    }
-    for (project, teams) in grants("t_team_target").await? {
-        reach.entry(project).or_default().1 = teams;
-    }
-    let mode = crate::settings::get(db, "target_visibility")
-        .await?
-        .unwrap_or_else(|| "everyone".to_owned());
-    let interval = crate::targets::default_interval(db).await?;
-    Ok(vectispire_domain::forges::selection::PlanEstate {
-        solutions,
-        projects,
-        reach,
-        everyone_sees_everything: VisibilityMode::of(&mode) == VisibilityMode::Everyone,
-        default_interval_days: interval.whole_days(),
-    })
 }

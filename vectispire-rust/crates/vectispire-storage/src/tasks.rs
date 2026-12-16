@@ -51,7 +51,7 @@ pub async fn carrying_credentials(
     }
     let text = format!(
         "select id from t_repository where id in ({}) and (ssh_key_id is not null or https_token_id is not null)",
-        vec!["?"; repositories.len()].join(", ")
+        crate::marks(repositories.len())
     );
     let ids: Vec<i64> = on!(db, |pool, engine| {
         let sql = engine.sql(&text);

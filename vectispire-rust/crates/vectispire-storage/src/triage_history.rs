@@ -253,9 +253,7 @@ pub async fn scans(db: &Database, repository: i64, limit: u32) -> Result<Vec<Sca
     Ok(rows.into_iter().map(ScanFacts::from).collect())
 }
 
-fn placeholders(count: usize) -> String {
-    vec!["?"; count].join(", ")
-}
+use crate::marks as placeholders;
 
 #[derive(sqlx::FromRow)]
 struct IssueRow {

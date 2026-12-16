@@ -26,9 +26,7 @@ pub const PURGE_BATCH: usize = 1_000;
 /// Statements an evidence purge runs a turn — `BuildSbomInventory.PURGE_BATCHES`.
 pub const PURGE_BATCHES: usize = 50;
 
-fn marks(n: usize) -> String {
-    vec!["?"; n].join(", ")
-}
+use crate::marks;
 
 #[derive(sqlx::FromRow)]
 struct PayloadRow {

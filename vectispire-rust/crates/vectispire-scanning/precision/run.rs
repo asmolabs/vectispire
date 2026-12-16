@@ -34,7 +34,7 @@ use vectispire_scanning::vulnerability_db::VulnerabilityDatabase;
 
 /// Where the run works and what it reads.
 #[derive(Debug, Clone)]
-pub struct Paths {
+pub(crate) struct Paths {
     /// The manifest; a curated truth's path is relative to its directory.
     pub manifest: PathBuf,
     /// Checkouts and served repositories, created and removed by the caller.
@@ -75,7 +75,7 @@ fn git(args: &[&str], at: &Path) -> Result<String, String> {
 ///
 /// # Errors
 /// The fetch failed, or `HEAD` is not the pinned commit.
-pub fn fetch(pinned: &Pinned, into: &Path) -> Result<(), String> {
+pub(crate) fn fetch(pinned: &Pinned, into: &Path) -> Result<(), String> {
     std::fs::create_dir_all(into).map_err(|e| format!("{}: {e}", into.display()))?;
     git(&["init", "-q"], into)?;
     git(
@@ -273,7 +273,7 @@ fn vulnerable(artifacts: &ScanArtifacts) -> Result<Vec<Vulnerable>, String> {
 }
 
 /// The run's whole state.
-pub struct Run {
+pub(crate) struct Run {
     executor: ContainerExecutor<Docker>,
     paths: Paths,
     scanners: BTreeSet<Scanner>,
@@ -294,7 +294,7 @@ impl Run {
     ///
     /// # Errors
     /// No daemon address.
-    pub fn new(paths: Paths) -> Result<Self, String> {
+    pub(crate) fn new(paths: Paths) -> Result<Self, String> {
         let docker = Docker::from_env(&|name| std::env::var(name).ok(), Limits::default_for_host())
             .map_err(|refused| refused.to_string())?;
         let images = ScannerImages::pinned();
@@ -372,7 +372,7 @@ impl Run {
     ///
     /// # Errors
     /// The first thing that keeps the report from being whole.
-    pub async fn measure(
+    pub(crate) async fn measure(
         mut self,
         manifest: &Manifest,
         measured_on: String,

@@ -421,10 +421,7 @@ const fn target_column(target: ScanTarget) -> &'static str {
     }
 }
 
-/// `?, ?, …` — never called with zero: an empty `in ()` is the caller's to refuse, with an `if`.
-fn placeholders(count: usize) -> String {
-    vec!["?"; count].join(", ")
-}
+use crate::marks as placeholders;
 
 /// An issue as read, and the revision its write must name.
 struct Read {

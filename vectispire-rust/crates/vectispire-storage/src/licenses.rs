@@ -184,7 +184,7 @@ pub async fn rows(db: &Database, scans: Scans) -> Result<LicenceRows> {
     // `selected` is a `BTreeSet`, so batches go in id order and rows come back in scan and row order.
     for batch in ids.chunks(SCAN_BATCH) {
         // `chunks` yields no empty batch: no `in ()` reaches an engine.
-        let marks = vec!["?"; batch.len()].join(", ");
+        let marks = crate::marks(batch.len());
         let read: Vec<ScanRow> = on!(db, |pool, engine| {
             let text = format!(
                 "select id, repo_id, container_id, {sbom_column} from t_scan

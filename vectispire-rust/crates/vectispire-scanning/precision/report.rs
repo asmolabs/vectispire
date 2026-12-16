@@ -10,7 +10,7 @@ use std::fmt::Write as _;
 /// The whole measurement.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct Report {
+pub(crate) struct Report {
     /// Raised when a field changes meaning.
     pub format: u32,
     pub vectispire_version: String,
@@ -27,7 +27,7 @@ pub struct Report {
 /// A scanner as it ran.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct Scanner {
+pub(crate) struct Scanner {
     pub tool: String,
     pub version: Option<String>,
     pub image: String,
@@ -37,7 +37,7 @@ pub struct Scanner {
 /// A fetched repository.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct Source {
+pub(crate) struct Source {
     pub url: String,
     pub commit: String,
 }
@@ -45,7 +45,7 @@ pub struct Source {
 /// One benchmark, every configuration.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct BenchmarkReport {
+pub(crate) struct BenchmarkReport {
     pub id: String,
     pub name: String,
     pub release: String,
@@ -57,7 +57,7 @@ pub struct BenchmarkReport {
 /// Where the truth came from, and what it leaves out.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct TruthSummary {
+pub(crate) struct TruthSummary {
     pub file: String,
     pub sha256: String,
     pub cases: usize,
@@ -68,7 +68,7 @@ pub struct TruthSummary {
 /// One scanner in one configuration on one benchmark.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct Measured {
+pub(crate) struct Measured {
     pub kind: Kind,
     pub scanner: String,
     /// For source analysis: the rule configuration, and how many rules it ran.
@@ -80,7 +80,7 @@ pub struct Measured {
 /// The two ways a scan is scored.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase", tag = "against")]
-pub enum Outcome {
+pub(crate) enum Outcome {
     ExpectedResults(BenchmarkScore),
     Curated(CuratedScore),
     /// The step came back absent — only ever for source analysis with the bundled rules alone, which hold no
@@ -131,7 +131,7 @@ fn counts_row(out: &mut String, label: &str, counts: &Counts, score: Option<f64>
 impl Report {
     /// The Markdown rendering.
     #[must_use]
-    pub fn markdown(&self) -> String {
+    pub(crate) fn markdown(&self) -> String {
         let mut out = String::new();
         let _ = writeln!(
             out,

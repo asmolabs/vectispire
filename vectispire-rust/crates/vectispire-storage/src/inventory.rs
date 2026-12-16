@@ -378,7 +378,7 @@ async fn remove_rows(tx: &mut InTransaction<'_, '_>, ids: &[i64]) -> Result<()> 
     for batch in ids.chunks(IDS_PER_STATEMENT) {
         let text = format!(
             "delete from t_component where id in ({})",
-            vec!["?"; batch.len()].join(", ")
+            crate::marks(batch.len())
         );
         within!(&mut *tx, |conn, engine| {
             let sql = engine.sql(&text);
@@ -528,6 +528,6 @@ async fn insert_contracts(
 /// `(?, …), (?, …)`: `rows` tuples of `width` placeholders — never called with zero rows, since
 /// `chunks` yields no empty batch.
 fn tuples(width: usize, rows: usize) -> String {
-    let tuple = format!("({})", vec!["?"; width].join(", "));
+    let tuple = format!("({})", crate::marks(width));
     vec![tuple; rows].join(", ")
 }

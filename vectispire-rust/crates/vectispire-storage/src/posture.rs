@@ -48,7 +48,7 @@ fn settled() -> Vec<&'static str> {
 fn unsettled_clause() -> String {
     format!(
         " and not (i.triage_status in ({}))",
-        vec!["?"; settled().len()].join(", ")
+        crate::marks(settled().len())
     )
 }
 
@@ -583,7 +583,7 @@ pub async fn package_details(
                   {filter} and {NAMED_VULNERABILITY} and i.package_name in ({marks})
                   order by 1, 2, 3, 4",
             filter = open_unsettled(visible),
-            marks = vec!["?"; packages.len()].join(", "),
+            marks = crate::marks(packages.len()),
         );
         let sql = engine.sql(&text);
         let mut query = sqlx::query_as(&sql);

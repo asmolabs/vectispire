@@ -6,7 +6,7 @@
 //! underneath, nor on a migration nobody has re-read.
 
 use crate::accounts::grants_of;
-use crate::{Database, Engine, Result, on};
+use crate::{Database, Engine, InTransaction, Result, on};
 use std::collections::BTreeSet;
 use vectispire_domain::grants::Grant;
 use vectispire_domain::team::{TeamName, TeamSummary};
@@ -108,29 +108,14 @@ async fn create_once(
     description: Option<&str>,
     now: Instant,
 ) -> Result<i64> {
-    on!(db, |pool, engine| {
+    on!(db, |pool, _engine| {
         let mut transaction = pool.begin().await?;
-        let id: i64 = match engine {
-            Engine::MySql => {
-                sqlx::query(INSERT)
-                    .bind(name.as_str())
-                    .bind(description)
-                    .bind(now.offset_date_time())
-                    .execute(&mut *transaction)
-                    .await?;
-                sqlx::query_scalar("select cast(last_insert_id() as signed)")
-                    .fetch_one(&mut *transaction)
-                    .await?
-            }
-            Engine::Postgres => {
-                let text = format!("{} returning id", engine.sql(INSERT));
-                sqlx::query_scalar(sqlx::AssertSqlSafe(text))
-                    .bind(name.as_str())
-                    .bind(description)
-                    .bind(now.offset_date_time())
-                    .fetch_one(&mut *transaction)
-                    .await?
-            }
+        let id = {
+            let mut tx = InTransaction::from(&mut transaction);
+            crate::insert_returning_id!(in &mut tx, INSERT, |q| q
+                .bind(name.as_str())
+                .bind(description)
+                .bind(now.offset_date_time()))?
         };
         transaction.commit().await?;
         Ok(id)

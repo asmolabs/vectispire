@@ -13,7 +13,7 @@
 
 use crate::eviction::rerun_on_eviction;
 use crate::narrowing::targets_in;
-use crate::{Database, Engine, Result, on, targets};
+use crate::{Database, Result, StorageError, on, targets};
 use std::collections::{BTreeSet, HashMap};
 use vectispire_domain::issue::Severity;
 use vectispire_domain::issue::TriageStatus;
@@ -255,7 +255,7 @@ pub async fn open_by_target(
               where resolved_at is null and not (triage_status in ({})){}
               group by repo_id, container_id, severity",
             engine.as_bigint("count(id)"),
-            vec!["?"; settled.len()].join(", "),
+            crate::marks(settled.len()),
             narrowing
                 .as_deref()
                 .map_or_else(String::new, |n| format!(" and {n}")),
@@ -289,36 +289,21 @@ pub async fn languages(
 
 // ---- writes -------------------------------------------------------------------------------------
 
-/// Inserts and answers the new row's id — `last_insert_id` on MySQL, `returning id` on PostgreSQL.
-macro_rules! inserted_id {
-    ($tx:expr, $engine:expr, $sql:expr, $($bind:expr),+ $(,)?) => {
-        match $engine {
-            Engine::MySql => {
-                sqlx::query($sql)$(.bind($bind))+.execute(&mut *$tx).await.map(|_| None::<i64>)
-            }
-            Engine::Postgres => {
-                let text = format!("{} returning id", $engine.sql($sql));
-                sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(text))$(.bind($bind))+.fetch_one(&mut *$tx).await.map(Some)
-            }
-        }
-    };
-}
-
 /// A unique key violated meanwhile: the race the check could not see, answered as the check answers.
-fn taken_meanwhile<T>(
-    outcome: std::result::Result<T, sqlx::Error>,
+fn taken_meanwhile<T, E: Into<StorageError>>(
+    outcome: std::result::Result<T, E>,
     refusal: impl FnOnce() -> TreeRefusal,
 ) -> Result<std::result::Result<T, TreeRefusal>> {
-    match outcome {
+    match outcome.map_err(Into::into) {
         Ok(value) => Ok(Ok(value)),
-        Err(error)
+        Err(StorageError::Database(ref error))
             if error
                 .as_database_error()
                 .is_some_and(sqlx::error::DatabaseError::is_unique_violation) =>
         {
             Ok(Err(refusal()))
         }
-        Err(error) => Err(error.into()),
+        Err(error) => Err(error),
     }
 }
 
@@ -341,22 +326,16 @@ pub async fn create_solution(
             return Ok(Err(TreeRefusal::SolutionNameTaken(name.to_owned())));
         }
         let insert = "insert into t_solution (name, description, created_at) values (?, ?, ?)";
-        let inserted = inserted_id!(
-            tx,
-            engine,
-            insert,
-            name,
-            node.description.as_deref(),
-            now.offset_date_time()
-        );
+        let inserted = {
+            let mut tx_ref = crate::InTransaction::from(&mut tx);
+            crate::insert_returning_id!(in &mut tx_ref, insert, |q| q
+                .bind(name)
+                .bind(node.description.as_deref())
+                .bind(now.offset_date_time()))
+        };
         let id =
             match taken_meanwhile(inserted, || TreeRefusal::SolutionNameTaken(name.to_owned()))? {
-                Ok(Some(id)) => id,
-                Ok(None) => {
-                    sqlx::query_scalar("select cast(last_insert_id() as signed)")
-                        .fetch_one(&mut *tx)
-                        .await?
-                }
+                Ok(id) => id,
                 Err(refusal) => return Ok(Err(refusal)),
             };
         let row: SolutionColumns =
@@ -497,23 +476,17 @@ pub async fn create_project(
             return Ok(Err(TreeRefusal::ProjectNameTaken(name.to_owned())));
         }
         let insert = "insert into t_project (solution_id, name, description, created_at) values (?, ?, ?, ?)";
-        let inserted = inserted_id!(
-            tx,
-            engine,
-            insert,
-            solution,
-            name,
-            node.description.as_deref(),
-            now.offset_date_time()
-        );
+        let inserted = {
+            let mut tx_ref = crate::InTransaction::from(&mut tx);
+            crate::insert_returning_id!(in &mut tx_ref, insert, |q| q
+                .bind(solution)
+                .bind(name)
+                .bind(node.description.as_deref())
+                .bind(now.offset_date_time()))
+        };
         let id = match taken_meanwhile(inserted, || TreeRefusal::ProjectNameTaken(name.to_owned()))?
         {
-            Ok(Some(id)) => id,
-            Ok(None) => {
-                sqlx::query_scalar("select cast(last_insert_id() as signed)")
-                    .fetch_one(&mut *tx)
-                    .await?
-            }
+            Ok(id) => id,
             Err(refusal) => return Ok(Err(refusal)),
         };
         let row: ProjectColumns =

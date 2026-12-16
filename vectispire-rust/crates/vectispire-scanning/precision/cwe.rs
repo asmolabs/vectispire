@@ -23,7 +23,7 @@ static CWE_KEY: LazyLock<Option<Regex>> =
 /// The CWEs a rule's text declares under its `cwe:` key — the key's own line and the lines indented below it
 /// (a block list) — and **nowhere else**: a rule's message may well quote a CWE it does not claim.
 #[must_use]
-pub fn declared(rule_text: &str) -> BTreeSet<u32> {
+pub(crate) fn declared(rule_text: &str) -> BTreeSet<u32> {
     let (Some(key), Some(cwe)) = (CWE_KEY.as_ref(), CWE.as_ref()) else {
         return BTreeSet::new();
     };
@@ -61,7 +61,7 @@ fn numbers(cwe: &Regex, text: &str, into: &mut BTreeSet<u32>) {
 
 /// The weakness classes, each named by the CWE a benchmark files its cases under, with the CWEs that are
 /// the same weakness said more precisely. **Anything absent is its own class.**
-pub const EQUIVALENT: &[(u32, &[u32])] = &[
+pub(crate) const EQUIVALENT: &[(u32, &[u32])] = &[
     // Path traversal: relative (23), absolute (36), external control of a file name (73).
     (22, &[23, 36, 73]),
     // OS command injection: the command itself (77).
@@ -84,7 +84,7 @@ pub const EQUIVALENT: &[(u32, &[u32])] = &[
 
 /// The class a CWE belongs to: the benchmark's number for it.
 #[must_use]
-pub fn class_of(cwe: u32) -> u32 {
+pub(crate) fn class_of(cwe: u32) -> u32 {
     EQUIVALENT
         .iter()
         .find(|(_, same)| same.contains(&cwe))
@@ -93,7 +93,7 @@ pub fn class_of(cwe: u32) -> u32 {
 
 /// Whether a finding declaring `declared` reports the weakness `expected`.
 #[must_use]
-pub fn reports(declared: &BTreeSet<u32>, expected: u32) -> bool {
+pub(crate) fn reports(declared: &BTreeSet<u32>, expected: u32) -> bool {
     let wanted = class_of(expected);
     declared.iter().any(|cwe| class_of(*cwe) == wanted)
 }

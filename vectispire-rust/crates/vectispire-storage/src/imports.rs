@@ -10,9 +10,7 @@
 //! meanwhile ([`backlog::WRITE_ATTEMPTS`] times), rather than failing the pipeline that sent it.
 
 use crate::backlog::{self, Fold, FoldError, WRITE_ATTEMPTS};
-use crate::{
-    Database, Engine, InTransaction, Result, StorageError, inventory, on, reactions, within,
-};
+use crate::{Database, InTransaction, Result, StorageError, inventory, on, reactions, within};
 use vectispire_domain::backlog::ImportObservation;
 use vectispire_domain::imports::build_sbom::BuildSbom;
 use vectispire_domain::imports::coverage::CoverageReport;
@@ -25,30 +23,6 @@ use vectispire_domain::paging::ListWindow;
 use vectispire_domain::reactions::Evidence;
 use vectispire_kernel::ids::RepositoryId;
 use vectispire_kernel::instant::Instant;
-
-/// An insert's generated id: `last_insert_id` on MySQL, `returning id` on PostgreSQL. `$bound` is a
-/// local macro binding the statement's values, the same on both engines.
-macro_rules! inserted {
-    ($tx:expr, $sql:expr, $bound:ident) => {
-        match $tx {
-            InTransaction::MySql(transaction) => {
-                let done = $bound!(sqlx::query($sql))
-                    .execute(&mut **transaction)
-                    .await?;
-                i64::try_from(done.last_insert_id())
-                    .map_err(|_| StorageError::Corrupt("an import id past i64".to_owned()))
-            }
-            InTransaction::Postgres(transaction) => {
-                let text = format!("{} returning id", Engine::Postgres.sql($sql));
-                Ok(
-                    $bound!(sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(text)))
-                        .fetch_one(&mut **transaction)
-                        .await?,
-                )
-            }
-        }
-    };
-}
 
 /// Rows per insert of an import's parts.
 const ROWS_PER_INSERT: usize = 500;
@@ -213,7 +187,8 @@ async fn insert_sarif<'t, 'c: 't>(
                 .bind(provenance.api_key_id)
         };
     }
-    inserted!(transaction.into(), INSERT_SARIF, bound)
+    let mut tx = transaction.into();
+    crate::insert_returning_id!(in &mut tx, INSERT_SARIF, |q| bound!(q))
 }
 
 /// A repository's SARIF imports, newest first: the window asked for, or the latest fifty.
@@ -361,7 +336,8 @@ async fn insert_coverage<'t, 'c: 't>(
                 .bind(&view.packages_state)
         };
     }
-    inserted!(transaction.into(), INSERT_COVERAGE, bound)
+    let mut tx = transaction.into();
+    crate::insert_returning_id!(in &mut tx, INSERT_COVERAGE, |q| bound!(q))
 }
 
 async fn insert_packages<'t, 'c: 't>(
@@ -554,7 +530,8 @@ async fn insert_test_report<'t, 'c: 't>(
                 .bind(&view.api_key_id)
         };
     }
-    inserted!(transaction.into(), INSERT_TEST_REPORT, bound)
+    let mut tx = transaction.into();
+    crate::insert_returning_id!(in &mut tx, INSERT_TEST_REPORT, |q| bound!(q))
 }
 
 async fn insert_suites<'t, 'c: 't>(
@@ -761,7 +738,8 @@ async fn insert_build_sbom<'t, 'c: 't>(
                 .bind(&view.api_key_id)
         };
     }
-    inserted!(transaction.into(), INSERT_BUILD_SBOM, bound)
+    let mut tx = transaction.into();
+    crate::insert_returning_id!(in &mut tx, INSERT_BUILD_SBOM, |q| bound!(q))
 }
 
 async fn insert_build_components<'t, 'c: 't>(
@@ -834,7 +812,7 @@ pub async fn build_sbom_history(
     let completed: Vec<(i64, i64)> = if rows.is_empty() {
         Vec::new()
     } else {
-        let marks = vec!["?"; rows.len()].join(", ");
+        let marks = crate::marks(rows.len());
         on!(db, |pool, engine| {
             let text = format!(
                 "select build_sbom_id, {} from t_component where build_sbom_id in ({marks}) group by build_sbom_id",
@@ -874,6 +852,6 @@ pub async fn build_sbom_history(
 
 /// `(?, …), (?, …)` — never called with zero rows: `chunks` yields no empty batch.
 fn tuples(width: usize, rows: usize) -> String {
-    let tuple = format!("({})", vec!["?"; width].join(", "));
+    let tuple = format!("({})", crate::marks(width));
     vec![tuple; rows].join(", ")
 }

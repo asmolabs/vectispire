@@ -133,7 +133,7 @@ pub async fn candidates(
     } else {
         format!(
             "(required_agent_label is null or required_agent_label in ({}))",
-            vec!["?"; labels.len()].join(", ")
+            crate::marks(labels.len())
         )
     };
     let resume = if after.is_some() {

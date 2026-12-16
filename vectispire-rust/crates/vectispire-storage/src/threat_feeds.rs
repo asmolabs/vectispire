@@ -381,7 +381,7 @@ pub async fn kev_reevaluate_page(db: &Database, after: i64, now: Instant) -> Res
         for batch in wanted.chunks(LOOKUP_BATCH) {
             let text = format!(
                 "select cve_id from t_threat_intel_feed where {{kev}} = 1 and lower(cve_id) in ({})",
-                vec!["?"; batch.len()].join(", ")
+                crate::marks(batch.len())
             );
             let found: Vec<String> = within!(&mut (&mut transaction).into(), |conn, engine| {
                 let sql = text.replace("{kev}", &engine.flag("is_kev"));
@@ -533,7 +533,7 @@ async fn claim_epss(
 pub async fn epss_discard_all_but(db: &Database, keep: &[i64]) -> Result<()> {
     let text = format!(
         "select distinct generation from t_epss_score where generation not in ({})",
-        vec!["?"; keep.len().max(1)].join(", ")
+        crate::marks(keep.len().max(1))
     );
     let others: Vec<i64> = on!(db, |pool, engine| {
         let sql = engine.sql(&text);
@@ -711,7 +711,7 @@ pub async fn scores_of(
     for batch in wanted.chunks(LOOKUP_BATCH) {
         let text = format!(
             "select cve_id, score, percentile from t_epss_score where generation = ? and cve_id in ({})",
-            vec!["?"; batch.len()].join(", ")
+            crate::marks(batch.len())
         );
         let rows: Vec<(String, f64, f64)> = on!(db, |pool, engine| {
             let sql = engine.sql(&text);
@@ -792,7 +792,7 @@ async fn rescore_page(db: &Database, changed: &[(i64, f64)]) -> Result<()> {
         let text = format!(
             "update t_issue set epss_score = case id {} end where id in ({})",
             vec![format!("when ? then {score}"); changed.len()].join(" "),
-            vec!["?"; changed.len()].join(", ")
+            crate::marks(changed.len())
         );
         let sql = engine.sql(&text);
         let mut query = sqlx::query(&sql).persistent(false);
@@ -826,7 +826,7 @@ pub async fn lookup(
     for batch in wanted.chunks(LOOKUP_BATCH) {
         let text = format!(
             "select cve_id, {{kev}} as kev, date_added from t_threat_intel_feed where lower(cve_id) in ({})",
-            vec!["?"; batch.len()].join(", ")
+            crate::marks(batch.len())
         );
         let rows: Vec<(String, i64, Option<time::OffsetDateTime>)> = on!(db, |pool, engine| {
             let sql = text.replace("{kev}", &engine.flag("is_kev"));

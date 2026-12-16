@@ -21,17 +21,17 @@ use vectispire_domain::rules::StoredFile;
 /// A rule configuration.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "kebab-case")]
-pub enum Choice {
+pub(crate) enum Choice {
     Bundled,
     Catalogue,
     CatalogueAll,
 }
 
 impl Choice {
-    pub const ALL: [Self; 3] = [Self::Bundled, Self::Catalogue, Self::CatalogueAll];
+    pub(crate) const ALL: [Self; 3] = [Self::Bundled, Self::Catalogue, Self::CatalogueAll];
 
     #[must_use]
-    pub const fn name(self) -> &'static str {
+    pub(crate) const fn name(self) -> &'static str {
         match self {
             Self::Bundled => "bundled",
             Self::Catalogue => "catalogue",
@@ -60,7 +60,7 @@ impl Choice {
 
 /// A configuration, ready to hand to a scan.
 #[derive(Debug, Clone)]
-pub struct Placed {
+pub(crate) struct Placed {
     /// The uploaded set; empty for `bundled`.
     pub files: Vec<StoredFile>,
     /// The set's hash, which the task names; `None` for `bundled`.
@@ -103,7 +103,7 @@ fn read_into(content: &str, into: &mut BTreeMap<String, BTreeSet<u32>>) -> usize
 ///
 /// # Errors
 /// A directory or file that cannot be read.
-pub fn entries_of(root: &Path) -> std::io::Result<Vec<Entry>> {
+pub(crate) fn entries_of(root: &Path) -> std::io::Result<Vec<Entry>> {
     let mut entries = Vec::new();
     let mut pending = vec![root.to_path_buf()];
     while let Some(directory) = pending.pop() {
@@ -153,7 +153,7 @@ fn bundled(into: &mut BTreeMap<String, BTreeSet<u32>>) -> usize {
 ///
 /// # Errors
 /// The catalogue refuses the selection — a language it does not hold, or nothing left.
-pub fn place(
+pub(crate) fn place(
     choice: Choice,
     catalogue: &Contents,
     languages: &BTreeSet<String>,

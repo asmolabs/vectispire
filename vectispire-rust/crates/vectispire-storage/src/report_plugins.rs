@@ -163,7 +163,7 @@ pub async fn history(
     if plugins.is_empty() {
         return Ok(Vec::new());
     }
-    let marks = vec!["?"; plugins.len()].join(", ");
+    let marks = crate::marks(plugins.len());
     let rows: Vec<ManifestRow> = on!(db, |pool, engine| {
         let text = format!(
             "select {} from t_report_plugin_manifest where plugin_id in ({marks}) order by registered_at desc, digest asc",

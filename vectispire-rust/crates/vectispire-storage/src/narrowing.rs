@@ -15,7 +15,7 @@ use vectispire_domain::target::ScanTarget;
 /// set matches nothing (`1 = 0`), never everything: `in ()` is a syntax error on one engine and the
 /// whole estate on others.
 #[must_use]
-pub fn targets_in(
+pub(crate) fn targets_in(
     repository_column: &str,
     container_column: &str,
     targets: &BTreeSet<ScanTarget>,
@@ -57,7 +57,7 @@ pub fn targets_in(
 /// The predicate for a table of repositories itself (`t_repository`): its id among the repositories of
 /// `targets`. An image grants no repository; an empty set matches nothing.
 #[must_use]
-pub fn repositories_in(id_column: &str, targets: &BTreeSet<ScanTarget>) -> String {
+pub(crate) fn repositories_in(id_column: &str, targets: &BTreeSet<ScanTarget>) -> String {
     ids_in(
         id_column,
         targets.iter().filter_map(|t| match t {
@@ -69,7 +69,7 @@ pub fn repositories_in(id_column: &str, targets: &BTreeSet<ScanTarget>) -> Strin
 
 /// The same for a table of images itself (`t_container`): a repository grants no image.
 #[must_use]
-pub fn containers_in(id_column: &str, targets: &BTreeSet<ScanTarget>) -> String {
+pub(crate) fn containers_in(id_column: &str, targets: &BTreeSet<ScanTarget>) -> String {
     ids_in(
         id_column,
         targets.iter().filter_map(|t| match t {
@@ -98,7 +98,7 @@ fn ids_in(id_column: &str, ids: impl Iterator<Item = i64>) -> String {
 /// each kind by its own value, since a repository and an image may carry the same number. Empty matches
 /// nothing.
 #[must_use]
-pub fn kind_and_id_in(
+pub(crate) fn kind_and_id_in(
     kind_column: &str,
     id_column: &str,
     targets: &BTreeSet<ScanTarget>,

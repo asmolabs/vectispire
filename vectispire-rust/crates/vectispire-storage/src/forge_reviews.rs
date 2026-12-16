@@ -67,9 +67,7 @@ fn column_int(days: i64) -> i32 {
     i32::try_from(days).unwrap_or(i32::MAX)
 }
 
-fn marks(count: usize) -> String {
-    vec!["?"; count].join(", ")
-}
+use crate::marks;
 
 /// Every repository read, for the turn's sweep of the readings no line asks for any more.
 pub async fn repositories_read(db: &Database) -> Result<Vec<i64>> {

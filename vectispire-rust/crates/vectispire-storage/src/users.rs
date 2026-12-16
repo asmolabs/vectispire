@@ -109,7 +109,7 @@ pub async fn find_by_id(db: &Database, id: i64) -> Result<Option<Account>> {
 pub async fn find_by_ids(db: &Database, ids: &[i64]) -> Result<Vec<Account>> {
     let mut found = Vec::with_capacity(ids.len());
     for batch in ids.chunks(1_000) {
-        let condition = format!("id in ({})", vec!["?"; batch.len()].join(", "));
+        let condition = format!("id in ({})", crate::marks(batch.len()));
         let rows: Vec<AccountRow> = on!(db, |pool, engine| {
             let sql = select(engine, &condition);
             let mut query = sqlx::query_as::<_, AccountRow>(&sql);
@@ -180,35 +180,14 @@ pub async fn insert(
     now: Instant,
 ) -> Result<i64> {
     rerun_on_eviction(|| async {
-        match db.pool() {
-            crate::Pool::MySql(pool) => {
-                let done = sqlx::query(INSERT)
-                    .bind(username)
-                    .bind(display_name)
-                    .bind(password_hash)
-                    .bind(role.wire_name())
-                    .bind(must_change_password)
-                    .bind(now.offset_date_time())
-                    .bind(now.offset_date_time())
-                    .execute(pool)
-                    .await?;
-                i64::try_from(done.last_insert_id())
-                    .map_err(|_| StorageError::Corrupt("an account id past i64".to_owned()))
-            }
-            crate::Pool::Postgres(pool) => Ok(sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-                "{} returning id",
-                Engine::Postgres.sql(INSERT)
-            )))
+        crate::insert_returning_id!(db, INSERT, |q| q
             .bind(username)
             .bind(display_name)
             .bind(password_hash)
             .bind(role.wire_name())
             .bind(must_change_password)
             .bind(now.offset_date_time())
-            .bind(now.offset_date_time())
-            .fetch_one(pool)
-            .await?),
-        }
+            .bind(now.offset_date_time()))
     })
     .await
 }

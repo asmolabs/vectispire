@@ -1,7 +1,7 @@
 //! The declared sources as the platform governor administers them (`t_sarif_source`) — Java's
 //! `SarifSourceService`'s writes. The imports read the same rows through [`crate::imports::source_for_key`].
 
-use crate::{Database, Engine, Result, StorageError, flag, on};
+use crate::{Database, Engine, InTransaction, Result, StorageError, flag, on};
 use vectispire_domain::imports::source::{DeclaredSource, SourceKind, SourceScope};
 use vectispire_domain::sarif_sources::{Declaration, SarifSourceView};
 use vectispire_kernel::instant::Instant;
@@ -143,21 +143,9 @@ pub async fn declare(
         if keys > 0 {
             return Ok(Err(Taken::Key));
         }
-        let id: i64 = match engine {
-            Engine::MySql => {
-                bound!(sqlx::query(INSERT))
-                    .execute(&mut *transaction)
-                    .await?;
-                sqlx::query_scalar("select cast(last_insert_id() as signed)")
-                    .fetch_one(&mut *transaction)
-                    .await?
-            }
-            Engine::Postgres => {
-                let text = format!("{} returning id", engine.sql(INSERT));
-                bound!(sqlx::query_scalar(sqlx::AssertSqlSafe(text)))
-                    .fetch_one(&mut *transaction)
-                    .await?
-            }
+        let id = {
+            let mut tx = InTransaction::from(&mut transaction);
+            crate::insert_returning_id!(in &mut tx, INSERT, |q| bound!(q))?
         };
         transaction.commit().await?;
         Ok(Ok(id))

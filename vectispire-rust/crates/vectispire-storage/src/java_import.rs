@@ -751,7 +751,7 @@ async fn read_page(
     let filter = match after {
         None => String::new(),
         Some(_) => {
-            let marks = vec!["?"; table.primary_key.len()].join(", ");
+            let marks = crate::marks(table.primary_key.len());
             format!(" where ({key}) > ({marks})")
         }
     };
@@ -827,7 +827,7 @@ async fn insert(db: &Database, table: &Table, rows: &[Row]) -> Result<()> {
         .map(|c| format!("`{}`", c.name))
         .collect::<Vec<_>>()
         .join(", ");
-    let one = format!("({})", vec!["?"; written.len()].join(", "));
+    let one = format!("({})", crate::marks(written.len()));
     let values = vec![one.as_str(); rows.len()].join(", ");
     // A `generated always as identity` column takes a value only when told to.
     let overriding = if engine == Engine::Postgres && written.iter().any(|c| c.identity) {

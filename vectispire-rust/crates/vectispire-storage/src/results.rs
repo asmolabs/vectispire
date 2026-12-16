@@ -314,6 +314,6 @@ const FINDING_COLUMNS: &str = "scan_id, type, source, identifier, severity, pack
      created_at, suppressed_in_source";
 
 fn finding_tuples(rows: usize) -> String {
-    let tuple = format!("({})", vec!["?"; FINDING_WIDTH].join(", "));
+    let tuple = format!("({})", crate::marks(FINDING_WIDTH));
     vec![tuple; rows].join(", ")
 }

@@ -220,7 +220,7 @@ pub async fn repository_evidence(db: &Database) -> Result<Vec<RepositoryEvidence
             "select s.status, s.examined_types, s.detected_languages, s.sast_languages from t_scan s
               where s.repo_id is not null
                 and s.id = (select max(l.id) from t_scan l where l.repo_id = s.repo_id and l.status in ({}))",
-            vec!["?"; finished.len()].join(", ")
+            crate::marks(finished.len())
         );
         let sql = engine.sql(&text);
         let mut query = sqlx::query_as::<_, EvidenceRow>(&sql);

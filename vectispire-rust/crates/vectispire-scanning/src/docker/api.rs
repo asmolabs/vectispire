@@ -285,7 +285,7 @@ impl DockerApi {
 ///
 /// # Errors
 /// A status not in `accepted`.
-pub async fn expect(
+pub(super) async fn expect(
     response: Response<Incoming>,
     accepted: &[u16],
 ) -> Result<Response<Incoming>, DockerError> {
@@ -322,7 +322,7 @@ fn status_text(status: StatusCode) -> String {
 }
 
 /// A body read to its end, or to `limit` bytes — `None` past it.
-pub async fn read_bounded(mut body: Incoming, limit: usize) -> Option<Vec<u8>> {
+pub(super) async fn read_bounded(mut body: Incoming, limit: usize) -> Option<Vec<u8>> {
     let mut read = Vec::new();
     while let Some(frame) = body.frame().await {
         let frame = frame.ok()?;
@@ -340,7 +340,7 @@ pub async fn read_bounded(mut body: Incoming, limit: usize) -> Option<Vec<u8>> {
 ///
 /// # Errors
 /// Unreadable, or not the JSON expected.
-pub async fn json(response: Response<Incoming>) -> Result<serde_json::Value, DockerError> {
+pub(super) async fn json(response: Response<Incoming>) -> Result<serde_json::Value, DockerError> {
     let body = read_bounded(response.into_body(), 16 * 1024 * 1024)
         .await
         .ok_or_else(|| {
@@ -435,7 +435,7 @@ fn tls_client(
 
 /// A query string's value, percent-encoded but for the unreserved characters.
 #[must_use]
-pub fn encode(value: &str) -> String {
+pub(super) fn encode(value: &str) -> String {
     let mut out = String::with_capacity(value.len());
     for byte in value.bytes() {
         if byte.is_ascii_alphanumeric() || b"-._~".contains(&byte) {
