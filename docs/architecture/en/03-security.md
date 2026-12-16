@@ -1,110 +1,127 @@
 # 03 — Security
 
-> The formal analysis is separate and longer: the
+> The formal analyses live beside this chapter: the
 > **[STRIDE threat model](../security/en/STRIDE_THREAT_MODEL.en.md)** walks each category with the
-> control that answers it. This page is the shape of the problem; that one is the enumeration.
+> control that answers it, and the
+> **[OWASP ASVS 5.0 register (Rust)](../security/en/ASVS_RUST.en.md)** links every level 2
+> requirement to its mechanism and its test.
 
 Vectispire is a security tool, which does not make it secure: it makes it **interesting to attack**.
-It holds deployment keys, it reaches a Docker daemon, it displays strings produced by hostile code,
-and it returns a verdict someone has an interest in making lie.
+It holds deployment keys, reaches Docker or Kubernetes, renders data produced by hostile trees, and
+returns compliance verdicts someone has an interest in making lie.
 
-## Assets and Assets Protection
+## Compile-time and memory guarantees
 
-| Asset | Where | Consequence of a leak |
+In Vectispire 2.0.0, core safety rules are compiler gates rather than review conventions:
+
+- **`#![forbid(unsafe_code)]`** across all 14 workspace crates, plus `overflow-checks = true` in
+  `[profile.release]` for the control plane and agent.
+- **No panics in production code**: `[workspace.lints.clippy]` denies `unwrap_used`, `expect_used`,
+  `panic`, `todo`, `unimplemented`, `dbg_macro`, `print_stdout`, `print_stderr`, and `mem_forget`.
+- **One secret wrapper (`vectispire_kernel::secret::Secret`)**: wraps `Zeroizing<String>`, redacts
+  `Debug` as `<redacted>`, implements no `Display`, requires explicit `.expose()` to read, wipes on
+  drop (`zeroize`), and provides `Secret::matches` comparing SHA-256 digests in constant time via
+  `subtle`.
+- **All 14 crates enforce `#![warn(unreachable_pub)]`** so the public surface of every crate is
+  deliberate.
+
+## Assets and protection
+
+| Asset | Where / Custody | Protection mechanism |
 |---|---|---|
-| SSH deployment keys | `ssh_key`, AES-GCM encrypted | read access to every watched repository |
-| HTTPS clone tokens | `t_git_token`, AES-GCM encrypted under the row's id; presented to the one host written when the token was added, which nothing edits ([0022](decisions/0022-https-clone-tokens-are-bound-to-a-host.md)) | what the token grants on that forge |
-| `ENCRYPTION_KEY` | environment, or a file it names | decrypts **all** the keys above |
-| Access to the Docker daemon | through `docker-socket-proxy`, never the socket file ([0018](decisions/0018-the-docker-socket-is-never-mounted.md)) | root-equivalent on the host that runs it |
-| The gate verdict | `issue`, `gate_policy` | a build that should have failed passes |
-| Raw gitleaks reports | `scan.cves`, purged | **secrets in clear text** |
-| Audit log | `audit_log`, chained | erases history |
+| SSH deployment keys, HTTPS clone tokens, forge tokens, document signing key(s), TOTP secrets & backup codes, tracker & notification secrets, OpenAI key, SIEM auth header, ASVS excerpts, checklist suggestion exchanges | **14 sealed stores** (`encryption_census::Store::ALL`) | AES-256-GCM (`v2:`, `SecretCipher`) bound to row-specific `Context` (`ssh_key:<id>`, `scan:<id>:asvs_excerpts`, …) or delegated to **HashiCorp Vault Transit** (`vault:v1:`, `Kms`), verified at startup (`Transit::start`) and audited via `GET /actuator/encryption` |
+| `ENCRYPTION_KEY` / Vault token | Environment or `/run/secrets/*` (`*_FILE`) | `EncryptionKey` is `ZeroizeOnDrop` with redacted `Debug`; rotated via `vectispire reseal-secrets`; Vault token refreshed every minute (`vault-token` job: file re-read + `renew-self`) |
+| Passwords & MFA | `t_user`, `t_mfa_challenge` | Argon2id (`m=19 MiB, t=2, p=1`) under a derivation semaphore; `NewPassword::parse` enforces 12+ chars, 46,296 offline SecLists passwords, context words, and optional offline HIBP breached-password file (`VECTISPIRE_BREACHED_PASSWORDS_FILE`); mandatory administrator MFA (`Standing::EnrolmentRequired` / `t_session.second_factor`) |
+| Docker / Kubernetes execution | `vectispire-scanning` (`ContainerExecutor`) | `docker-socket-proxy` or Kubernetes `restricted` Pod Security ([0018](decisions/0018-the-docker-socket-is-never-mounted.md), [0045](decisions/0045-on-a-cluster-without-docker-agents-run-each-scanner-as-a-pod.md)); `cap_drop ALL`, `no-new-privileges`, read-only root, never uid 0, network off except Syft/Grype |
+| Audit trail | `t_audit_log`, `VECTISPIRE_AUDIT_MIRROR`, `t_audit_anchor` | SHA-256 hash chain serialised under `t_audit_chain_head` row lock, external JSON-lines mirror written after commit, RFC 3161 TSA anchoring (`audit-anchoring`), offline verification via `vectispire-verify`, GDPR in-place erasure (`erased_by`) |
 
 ## Trust boundaries
 
 ```mermaid
 flowchart LR
     subgraph hostile["Hostile data"]
-        CODE["Scanned source code"]
-        FEED["Advisory feeds, package metadata"]
+        CODE["Scanned source code & images"]
+        FEED["Advisory feeds, forges, trackers, AI endpoints"]
     end
-    subgraph proc["Vectispire process — has ENCRYPTION_KEY"]
-        SCAN["Analysis containers<br/>cap_drop ALL, no-new-privileges, network off"]
-        APP["Services and API"]
+    subgraph proc["vectispire-server — holds ENCRYPTION_KEY / Vault token"]
+        APP["Axum routes, pipeline & services<br/>Caller&lt;R, A&gt;, Visibility, CSP"]
+        PIN["PinnedSender & OutboundGuard<br/>DNS pinned per request, no redirects"]
     end
-    subgraph daemon["Docker daemon — root on its host"]
-        PROXY["docker-socket-proxy<br/>ping, info, containers, images — no secrets, no exec start"]
+    subgraph scan["vectispire-scanning / vectispire-agent — NEVER storage"]
+        EXEC["Ephemeral containers<br/>cap_drop ALL, non-root, network off"]
     end
     subgraph edge["Edge"]
-        USER["Analyst's browser"]
-        CI["Build pipeline — API key"]
-        AGENT["Remote agent — agent-scoped key"]
+        USER["Analyst's browser (Dioxus 0.7 WASM)"]
+        CI["CI pipeline / SCIM — scoped key"]
+        AGENT["Remote agent — Ed25519 + X25519"]
+        AUD["Auditor — vectispire-verify (offline)"]
     end
 
-    CODE --> SCAN
-    SCAN -->|"results = data, never instructions"| APP
-    APP -->|"DOCKER_HOST, internal network"| PROXY
-    PROXY --> SCAN
-    FEED --> APP
-    APP -->|"CSP: an injected string is inert"| USER
+    CODE --> EXEC
+    EXEC -->|"results = typed data (Ed25519 signed by agent)"| APP
+    APP -->|"HTTPS / pinned TLS (X25519 sealed credentials)"| AGENT
+    FEED -->|"guarded & pinned"| PIN --> APP
+    APP -->|"CSP: base-uri 'none', style-src 'self', wasm-unsafe-eval"| USER
     CI --> APP
-    AGENT -->|"never the database"| APP
+    APP -->|"signed zips, DSSE & audit log"| AUD
 ```
 
-## Who sees what
+## Authentication, visibility, and stealth 404 confinement
 
-Every read that names a target is narrowed by a `Visibility`, resolved once per request by
-`VisibilityService`: everything for an administrator or a role with a global scope, otherwise the
-**union** of what the account was granted directly and what its teams were granted, **intersected**
-with the credential's own restriction. A grant names a repository, an image or a **project**; a
-project grant is resolved at that moment into the repositories and images filed in the project
-([0023](decisions/0023-solutions-projects-and-repositories.md)), so filing a repository or an image
-into a project grants it at once to the project's holders, and moving it out revokes it at once — the audit
-entry for the move says so. What reaches the queries is still a set of targets, and a target the
-reader may not see answers 404, exactly like one that does not exist.
+1. **Typed route admission (`auth::Caller<R, A>`)**: every handler declares both its role
+   requirement `R` (`Admin`, `GovernanceReader`, `SecurityLead`, `AuditLogReader`, `AnyAccount`, …)
+   and credential form `A` (`SessionOnly` by default, or `ReadScope` / `ScanScope` / `ExportScope`
+   for API keys). Any handler without `Caller` must be listed in `routes::ANONYMOUS`, verified
+   against the live router by `tests/http.rs`.
+2. **404, never 403, for target visibility**: `Visibility` intersects the account's direct and
+   team grants (including project grants resolved per request) with any API key restriction. A target
+   outside that estate returns **404**, indistinguishable from absence. `tests/http.rs`
+   (`every_target_route_resolves_visibility`) checks every route file taking a scoped caller to
+   ensure `.allowance(&state)` is resolved (or explicitly allow-listed as org-wide).
+3. **`Role::AuditReader` stealth confinement**: an `AuditReader` may inspect the audit log, verify
+   the chain, download the audit dossier, read the scan coverage report (names and dates only, no
+   findings), and manage its own account (`Requirement::OPEN_TO_THE_AUDIT_READER`). Every other
+   route answers **`404 no-such-route`**, audited `ACCESS_DENIED`.
+4. **Throttling across instances and edges**: password attempts are counted in `t_login_attempt`
+   before verification (uniform Argon2 timing on unknown users), tracker webhooks share fixed
+   windows in `t_rate_window`, refused bearer credentials hit `bearer_ceiling` (60/5 min per IP or
+   IPv6 `/64`), and `VECTISPIRE_TRUSTED_PROXIES` governs `X-Forwarded-For` parsing across exact
+   address families.
 
-## Three boundaries worth naming separately
+## Outbound SSRF & DNS-rebinding pinning, agent & verifier isolation
 
-**The daemon is the one that is narrowed rather than closed.** No Vectispire container mounts
-`/var/run/docker.sock`; a proxy holds it and allows the six API groups Vectispire calls. But
-`POST /containers/create` accepts `Binds`, and it is the call the product exists to make — so code
-execution inside the control plane can still reach the host. The boundary that actually separates
-the two is a second machine: a remote agent, with `VECTISPIRE_EMBEDDED_WORKER=false` here.
-[Decision 0018](decisions/0018-the-docker-socket-is-never-mounted.md) says this at length,
-including what it does not buy.
-
-**Handing back a scan result is the highest-integrity operation there is.** Artifacts that are
-present and empty mean "analysed, found nothing", which resolves the target's whole backlog of that
-type — correctly, per [0007](decisions/0007-none-is-not-an-empty-list.md). An operator may
-therefore pin an Ed25519 public key on an agent's row, out of band; that agent's results must then
-carry a signature over the scan id and the exact body. The key is deliberately **not** one the agent
-announces: a signature checked against a key its signer published on the same channel proves only
-what the bearer token already proved. A stolen API key can claim tasks; it cannot declare a target
-clean.
-
-**A forwarded header is worth the peer that sent it.** `X-Forwarded-For` decides who is
-rate-limited and which address the audit log records, and `X-Forwarded-Proto` whether the single
-sign-on hand-off cookie is marked `Secure`; both are honoured only from an address named in
-`vectispire.security.trusted-proxies`. (`X-Forwarded-Proto` also decided whether a deployment key
-could travel to an agent, until decision 0031 sealed every delegated credential whatever the link.)
-Empty — the default — means the peer is the client and only a genuinely encrypted connection counts.
-The address believed is the rightmost entry of `X-Forwarded-For` the list does not name, and it is
-only what that proxy saw: behind a hop that translates the source (a Kubernetes node's SNAT), it is
-the hop's.
+- **SSRF & DNS-rebinding defense (`PinnedSender` + `OutboundGuard`)**: `Guard` validates URLs and
+  every resolved IP against `ReservedEndpoints` (Docker daemon, database, Kubernetes API, metadata
+  ranges, link-local, loopback according to per-use `Policy`). `PinnedSender` (`OutboundPost`,
+  `OutboundHttp`, `OutboundDownload`, `OutboundBinary`) builds a one-shot HTTP client pinned to the
+  exact checked IP addresses with redirects disabled, no ambient proxy, strict body caps, and
+  private CAs trusted alone via `PinnedCa`. ClamAV (`antivirus::clamd`, scanning every upload before
+  parsing or storing) and SIEM TLS (`syslog`) enforce the same guard and pinning. CLI subcommands
+  (`migrate` and `reseal-secrets`) construct the same `Outbound` + `SystemResolver` guard when
+  connecting to Vault Transit.
+- **Agent isolation (`vectispire-agent` & `vectispire-scanning`)**: neither crate has any path to
+  `vectispire-storage` or any SQL driver (`vectispire-agent/tests/isolation.rs` and `deny.toml`,
+  [0003](decisions/0003-long-polling-for-agents.md)). Delegated credentials are sealed per scan to
+  the agent's verified ephemeral X25519 public key, and results/failures are signed with the agent's
+  pinned Ed25519 key. Plain HTTP is refused for non-loopback control-plane URLs.
+- **Offline verifier isolation (`vectispire-verify`)**: `vectispire-verify/tests/footprint.rs`
+  proves the verifier links no database driver, no Tokio runtime, no HTTP stack, and no TLS crate.
+  Auditors check signed exports, compliance bundles, hash chains, and RFC 3161 tokens against a
+  pinned public key without trusting the server.
+- **Content Security Policy**: `headers::security_headers` sets `base-uri 'none'`, `style-src 'self'`,
+  `script-src 'self' 'wasm-unsafe-eval'`, `frame-ancestors 'none'`, `X-Frame-Options: DENY`,
+  `Referrer-Policy: no-referrer`, and `Cache-Control: no-store` on API routes. No component emits
+  inline `<style>` or `style=` attributes, verified in Chromium on every push.
 
 ## Residual risks, stated rather than implied
 
-**A repository URL is checked against Vectispire's own endpoints where it is entered, not where it
-is cloned.** The git host allowlist refuses a URL naming the control plane's Docker daemon, its
-database or its cluster API (`ReservedEndpoints`), when the URL is entered and again when a scan
-task is built. Two things escape it. The name is resolved by that check and resolved again by the
-clone, which re-checks only link-local and metadata addresses: a name whose answer changes between
-the two (DNS rebinding) reaches what the first answer did not name. And an agent's own endpoints —
-its `DOCKER_HOST`, `agent-docker-proxy:2375` in the shipped compose — are not the control plane's to
-know. What reaches such an endpoint is the opening of an `https`, `ssh` or `git` transport, the only
-schemes a repository URL may use: a handshake, or a read of a path ending in `/info/refs`, never
-carrying a credential — a token is presented to its own host only. The plain-HTTP daemon proxies
-refuse all of it; an HTTPS API answers it as it answers an anonymous caller. Closing it would mean
-pinning, inside each of JGit's transports, the addresses checked; that was judged disproportionate
-to this impact before 1.0, and is reconsidered if a transport that speaks plain HTTP is ever
-accepted.
+- **Remote agent's local Docker/cluster endpoints**: `ReservedEndpoints` protects the control
+  plane's own daemon, database, and cluster API; a remote agent's local `DOCKER_HOST` is outside the
+  control plane's visibility, though clone commands only invoke `git`/`ssh` over allowed schemes
+  (with `git://` refused except on loopback).
+- **Local `ENCRYPTION_KEY` vs HashiCorp Vault**: under local key custody, a host compromise of the
+  control plane exposes `ENCRYPTION_KEY`; deploying with `VECTISPIRE_ENCRYPTION_KMS_TYPE=vault`
+  moves sealing custody to Vault Transit.
+- **Standalone embedded worker**: running with `VECTISPIRE_EMBEDDED_WORKER=true` keeps the
+  container endpoint beside the control plane ([0018](decisions/0018-the-docker-socket-is-never-mounted.md));
+  setting it to `false` with remote agents on separate hosts provides full host isolation.

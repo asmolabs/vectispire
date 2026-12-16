@@ -1,204 +1,162 @@
 # 04 — Exécution et déploiement
 
-Ce qu'un déploiement a le droit d'être, ce qui lui est refusé, et ce qui coordonne plusieurs
-instances.
+Ce qu'un déploiement a le droit d'être, ce qu'il refuse au démarrage, comment la charge et les
+échecs sont encadrés, et comment plusieurs instances se coordonnent.
 
-## Les deux formes
+## Worker embarqué vs agents distants
 
-Un seul binaire et un seul interrupteur. `VECTISPIRE_EMBEDDED_WORKER` décide si le plan de contrôle
-analyse aussi.
+Il existe un seul binaire de plan de contrôle (`vectispire`) et un interrupteur,
+`VECTISPIRE_EMBEDDED_WORKER`, qui décide si le plan de contrôle exécute aussi les conteneurs
+localement :
 
 | | Worker embarqué (`true`, par défaut) | Agents distants (`false`) |
 |---|---|---|
-| Qui détient la socket Docker | le plan de contrôle | chaque agent |
+| Qui détient l'accès Docker / Kubernetes | le plan de contrôle (`BuiltInWorker` + `Reports`) | chaque `vectispire-agent` |
 | Qui atteint la base de données | le plan de contrôle | le plan de contrôle, **uniquement** |
-| Qui détient `ENCRYPTION_KEY` | le plan de contrôle | le plan de contrôle, **uniquement** |
-| Ce qu'un agent reçoit | — | un jeton restreint, et du matériel scellé par analyse |
+| Qui détient `ENCRYPTION_KEY` / jeton Vault | le plan de contrôle | le plan de contrôle, **uniquement** |
+| Ce qu'un agent reçoit | — | une clé de portée `agent` et des secrets scellés par scan en X25519 |
 
-**L'interrupteur est porteur, pas cosmétique.** `ScanDispatcher` prend un `Optional<ScanRunner>` et
-refuse de réclamer du travail lorsqu'il est vide — un plan de contrôle sans capacité d'analyse ne
-doit pas réclamer une analyse pour ensuite la faire échouer. Mettre l'indicateur à `false` est ce
-qui fait dire à cette branche vide *« servi par des agents »* plutôt que *« personne n'a câblé le
-runner »* ; la seconde a été vraie, et chaque analyse en file restait `pending` pour toujours sans
-une seule ligne de journal.
+Lorsque `VECTISPIRE_EMBEDDED_WORKER=false`, `main.rs` construit `BuiltInWorker::off()` et
+`Reports::of_instance(None, …)` : `POST /api/v1/projects/{id}/reports` répond `409
+report-executor-unavailable` au lieu de mettre en file des travaux sans exécutant, et les tâches de
+fond `built-in-worker` et `report-worker` se déclarent oisives via `Pulse::idle`.
 
-Un agent n'ouvre jamais de connexion JDBC et ne détient jamais la clé de chiffrement. Il reçoit le
-travail par long polling ([0003](decisions/0003-long-polling-for-agents.md)) et renvoie les
-résultats par le même canal — ou, pour une analyse qu'il n'a pas pu exécuter, un rapport d'échec qui
-termine la tentative comme l'expiration du bail l'aurait fait, mais aussitôt et avec la raison
-(`AgentProtocolService.reportFailure`).
+Les agents distants (`vectispire-agent`) choisissent leur exécutant une fois au démarrage via
+`VECTISPIRE_AGENT_EXECUTOR` (`docker` par défaut, ou `kubernetes` selon la
+[décision 0045](decisions/0045-on-a-cluster-without-docker-agents-run-each-scanner-as-a-pod.md)). Ils reçoivent les tâches par long polling
+HTTP ([0003](decisions/0003-long-polling-for-agents.md)) sur HTTPS (le HTTP en clair est refusé hors
+loopback), annoncent `agent::CURRENT` sur `POST /api/v1/agent/hello` (servi sur la plage
+`OLDEST_SERVED..=CURRENT`, toute divergence répondant `409 ContractMismatch` fatale) et signalent
+les échecs via `POST /api/v1/agent/jobs/{id}/failure`.
 
-**Le contrat de l'agent est une plage** ([0043](decisions/0043-what-1-0-promises.md) §2). Un agent
-annonce le numéro de contrat avec lequel il a été construit ; le plan de contrôle sert de
-`AgentContract.OLDEST_SERVED` à `CURRENT`, refuse tout autre numéro par un 409 avant de confier le moindre
-travail, et répond à l'agent dans son propre numéro. Le numéro ne bouge que lorsque l'agent précédent lirait
-de travers ce qu'on lui remet — une nouvelle enveloppe, un nouveau champ obligatoire — et un tel changement
-prend **deux versions** : la première relève `CURRENT`, garde l'ancienne forme et choisit par agent selon le
-numéro enregistré à son `hello` ; la suivante relève `OLDEST_SERVED` et supprime l'ancienne forme. 0.11.0
-est la raison pour laquelle c'est écrit : son enveloppe scellée `v2` a atteint les agents 0.10 sous le
-numéro 1 inchangé. Le job `previous-agent` de la CI fait tourner l'image de l'agent de la dernière version,
-vérifiée par cosign, à travers la vérification d'analyse de la composition, contre chaque commit.
+- **Sidecar Docker sous Helm (`docker:dind`)** : sous Kubernetes, les pods d'agent exécutent soit
+  l'exécutant Kubernetes (un Pod `restricted` par étape avec `activeDeadlineSeconds` et
+  `terminationGracePeriodSeconds: 0`), soit un sidecar `docker:dind` (`privileged` ; `dind-rootless`
+  est refusé au rendu Helm sauf acquittement explicite car l'uid 1000 ne peut lire les espaces de
+  travail créés sous root, décision 0038).
+- **Drain gracieux de l'agent (`settle()`)** : sur `SIGTERM` / Ctrl-C, l'agent cesse de réclamer,
+  attend jusqu'à `VECTISPIRE_AGENT_DRAIN_TIMEOUT` (60 s par défaut) la fin des scans en cours,
+  interrompt les restants pour nettoyer conteneurs/pods et envoyer des rapports d'échec transitoire
+  signés (grâce de 15 s), puis appelle `agent.executor().settle(15 s)` pour attendre toutes les
+  suppressions en cours.
 
-## Une analyse qui n'a pas pu s'exécuter
+### Une analyse qui n'a pas pu s'exécuter
 
-**Une seule règle, quel que soit l'exécutant qui a échoué.** Le rapport d'un agent, l'échec propre du
-worker intégré et un bail expiré terminent tous la tentative par `ScanQueue.abandon` ou par la
-reprise, et tous deux appliquent `ScanQueue.afterFailure` (dans `vectispire-common`) : un échec
-**permanent** fait échouer l'analyse aussitôt, quelle que soit la tentative ; un échec **transitoire**
-la remet dans la file avec la tentative comptée et fixe `t_scan.not_before` — l'instant de l'échec plus
-1 minute après la première tentative, 5 après la deuxième, 15 après toute tentative suivante
-(`vectispire.queue.retry-delays`), dans la limite du nombre de tentatives. Chaque sélection de la prise
-et la prise conditionnelle elle-même ignorent une analyse dont le `not_before` est à venir, sur chaque
-moteur ; la prise l'efface.
+Les échecs rapportés par un agent, par le worker intégré ou par expiration de bail passent tous par
+`dispatch::end_attempt` et `domain::failure::FailureKind` : un échec **permanent** fait échouer
+l'analyse aussitôt ; un échec **transitoire** la remet en file avec un repli `t_scan.not_before`
+(1 min, 5 min, 15 min). Côté agent, les échecs de réclamation appliquent un repli exponentiel
+plafonné à 2 minutes avec gigue.
 
-**La nature est décidée là où se trouve l'exception.** L'agent l'envoie dans le `kind` du rapport —
-absent, il vaut transitoire, pour qu'un agent plus ancien garde la règle qu'il avait ; le worker
-intégré la lit sur les mêmes exceptions (`FailureKind.of`, qui parcourt les causes à la recherche d'un
-`ClassifiedFailure`). La nature d'un échec de clonage vient des types — la raison de déconnexion de
-MINA, la `NoRemoteRepositoryException` de JGit, les exceptions de socket, le statut HTTP lu sur la
-connexion — et de la phrase formatée par JGit pour une branche absente, la seule nature qu'aucun type
-ne porte (`GitClone.diagnose`). Une tâche que le plan de contrôle refuse de construire est une
-`TaskRefused`, permanente. Tout ce qui n'est pas classé est transitoire.
+## Validation unique au démarrage (`Config`)
 
-**Pourquoi l'attente.** Sans elle, un agent seul reprenait à son interrogation suivante l'analyse qu'il
-venait de signaler, et les trois tentatives censées survivre à un incident passager étaient consommées
-en quelques secondes. **Pourquoi le worker intégré a été aligné** : il faisait échouer une analyse pour
-de bon à la première erreur de son runner, avec le message brut non nettoyé, là où la même erreur sur
-un agent coûtait une tentative sur trois. Il s'agit d'une analyse qui n'a pas pu s'exécuter du tout ;
-une étape qui échoue dans une analyse qui s'est exécutée laisse son artefact absent, comme l'exige la
-décision [0007](decisions/0007-none-is-not-an-empty-list.md), et n'est pas retentée.
+`vectispire_server::config::Config` lit chaque variable d'environnement et secret
+`/run/secrets/<NOM>` / `<NOM>_FILE` une seule fois au démarrage avant d'ouvrir le port d'écoute :
 
-## La base de données
+- **Garde des secrets et base obligatoires** : refuse de démarrer sans `VECTISPIRE_DB_URL` ou sans
+  garde de chiffrement (`ENCRYPTION_KEY` ou `VECTISPIRE_ENCRYPTION_KMS_TYPE=vault`, où
+  `Transit::start` vérifie la clé Transit avant de servir).
+- **Pool et délais** : `VECTISPIRE_DB_POOL_SIZE` (16 par défaut, `1..=1000`),
+  `VECTISPIRE_DB_STATEMENT_TIMEOUT` (aligné sur le délai de requête de 60 s ; désactivé sur le pool
+  de migration à 2 connexions), `VECTISPIRE_TRUSTED_PROXIES` (vide par défaut, validé au
+  démarrage), `VECTISPIRE_METRICS_SCRAPE_TOKEN` (≥ 32 caractères si défini).
+- **Contrôles de démarrage** : `VECTISPIRE_BOOTSTRAP_PASSWORD` est validé via `NewPassword::parse`
+  à la création du premier compte ; `VECTISPIRE_BREACHED_PASSWORDS_FILE` est ouvert et vérifié avant
+  de servir ; `VECTISPIRE_CLAMAV_ADDRESS` est éprouvé au démarrage par `PING` et un flux de 32 Mio
+  (le plus grand téléversement) afin qu'un `StreamMaxLength` insuffisant bloque le démarrage plutôt
+  que les utilisateurs.
 
-**PostgreSQL ou MySQL. MySQL est le défaut** — c'est ce que livre `docker-compose.yml` — et le
-moteur est choisi par la seule variable `VECTISPIRE_DB_URL`
-([0014](decisions/0014-two-engines-and-a-test-fixture.md)).
+## Base de données
 
-**SQLite est refusé, et le refus mérite d'être énoncé parce qu'il a été documenté comme
-supporté.** Sous le `ddl-auto: validate` livré, l'application ne démarrait pas dessus : SQLite a
-des *affinités* de type plutôt que des types, il renvoyait donc une colonne d'horodatage comme un
-FLOAT et Hibernate rejetait la correspondance. Il est resté dans le dépôt comme la fixture de la
-suite de tests HTTP jusqu'à ce que [0034](decisions/0034-mysql-replaces-the-sqlite-fixture.md) fasse
-passer cette suite sur MySQL ; son pilote, son dialecte et ses migrations sont partis, et une URL
-`jdbc:sqlite:` ne démarre pas.
+**Deux familles de bases de données (MySQL 8.4 LTS / 9.x et PostgreSQL 17 / 19)** sont supportées
+et testées à l'identique en CI (`scripts/test-databases.sh`), choisies par `VECTISPIRE_DB_URL`.
+SQLite est refusé. Une base Java 1.0 est refusée au démarrage en renvoyant vers `vectispire migrate`.
 
-Le schéma appartient aux migrations Flyway, un jeu SQL natif par dialecte
-([0013](decisions/0013-flyway-multi-dialect-migrations.md)). Hibernate valide et ne réconcilie
-jamais : un déploiement dont le schéma diverge des entités échoue au démarrage plutôt qu'à la
-première requête qui touche la différence.
+## Pipeline de requêtes et délestage par classe (`pipeline.rs`)
 
-## Plusieurs instances à la fois
+Chaque requête HTTP traverse `pipeline::layered` de l'extérieur vers l'intérieur :
 
-Quatre tâches périodiques tournent dans chaque instance, et **une seule est élue par bail.** Cette
-distinction fait tout l'objet de cette section, car le résumé évident — « les tâches de fond sont
-coordonnées par un bail » — est faux et enverrait un lecteur chercher un bail qui n'existe pas.
+1. **`x-request-id`** : conserve un jeton client sain (≤ 64 caractères) ou génère un UUID, renvoyé
+   dans chaque réponse et cité comme `correlationId` sur les erreurs 500.
+2. **Span de trace structuré, en-têtes de sécurité** (`headers::security_headers`), **métriques
+   Prometheus** (`metrics`) et **capture de panics** (convertis en 500 `unexpected-failure`).
+3. **Adresse client et plafond de jetons porteurs** (`client_address`, `bearer_ceiling`).
+4. **Délestage isolé par classe (`admission_of`)** : la concurrence générale suit le pool
+   (`4 × pool_size`, soit **64** par défaut pour un pool de 16 ;
+   `VECTISPIRE_MAX_CONCURRENT_REQUESTS`), répondant `503 Retry-After: 1` à saturation :
+   - **Sondes et métriques** (`/actuator/health*`, `/actuator/prometheus`) ne sont **jamais délestées**.
+   - **Routes de connexion** (`SIGN_IN_ROUTES`) disposent d'un quota réservé (`max(4, bound / 8)`),
+     isolant les dérivations Argon2id du trafic d'interface.
+   - **Long-polls des agents** (`WAITING_ROUTES`) disposent de leur propre plafond (`1 024`) et
+     ne détiennent un permis que pendant l'examen de la file, le relâchant via `pipeline::Hold`
+     durant l'attente afin que la charge UI n'affame jamais la flotte d'agents.
+5. **Délais et `ReadBy`** : les routes standard expirent à **60 s** ; les exports, PDF et
+   téléversements listés dans `LONG_ROUTES` disposent de **10 min**
+   (`VECTISPIRE_LONG_REQUEST_TIMEOUT`). `ReadBy` applique le même délai à la lecture du corps.
+6. **Détachement (`detach` et `detach_future`)** : les méthodes modificatrices (`POST`/`PUT`/
+   `PATCH`/`DELETE`) s'exécutent dans des tâches détachées via `pipeline::detach`, et le retour
+   OIDC `GET /login/oauth2/code/oidc` détache sa transaction `sign_in` via `pipeline::detach_future`.
+   Chaque tâche détachée conserve son permis jusqu'à la fin, s'exécute sous le `TaskTracker` du
+   processus et est bornée par `Cut` à `2 × délai` (journalisant `REQUEST_CUT` en cas de coupure)
+   afin qu'une déconnexion client ne perde jamais une écriture d'audit après commit.
 
-| Tâche | Période | Coordination |
-|---|---|---|
-| Tick du worker d'analyse | 15 s | inutile : **réclamer** une analyse en file est le contrôle de concurrence |
-| Planificateur d'analyses | 60 s | **leader seul**, sur le bail `scheduler` dans `t_leader_lease` |
-| Relais de l'outbox — notifications et événements SIEM | 60 s | aucune : chaque message est **réservé** avant d'être envoyé, si bien que deux instances ne le livrent pas en même temps |
-| Maintenance horaire | 1 h | aucune : l'élagage est idempotent |
+## 21 tâches de fond supervisées (`maintenance::JOBS`) et sondes
 
-Le relais, le tick du planificateur et la maintenance horaire sont une seule classe, `MaintenanceJobs`,
-qui ne connaît aucun des travaux : chaque module apporte une `MaintenanceTask` depuis son propre
-paquet `internal` — la rétention des scans, le balayage des tickets, l'expiration des triages, les
-purges de preuves… — et le tick exécute les tâches d'une cadence dans leur ordre déclaré
-([0029](decisions/0029-core-domains-become-modules.md)). Seul un travail qui tolère de tourner sur
-plusieurs instances peut en être une.
+Les **21 tâches de fond** (`outbox-relay`, `lease-reclaim`, `triage-expiry`, `housekeeping`,
+`scan-scheduler`, `ticket-sweep`, `forge-discovery`, `forge-token-watch`, `change-reviews`,
+`compliance-history`, `owasp-weekly`, `threat-feeds`, `posture-digest`, `checklist-reminders`,
+`built-in-worker`, `credentialed-backlog`, `report-worker`, `report-run-sweep`,
+`report-evidence-retention`, `vault-token`, `audit-anchoring`) sont lancées ensemble par
+`maintenance::spawn` sous `maintenance::supervise` :
 
-Le planificateur est élu parce qu'il *crée* du travail : deux instances décidant indépendamment
-qu'une analyse nocturne est due la mettraient deux fois en file. Les autres réclament ce qui existe
-déjà ou répètent une opération dont la seconde exécution ne coûte rien — et une élection n'y
-apporterait rien tout en ajoutant un bail qui peut expirer en cours de passe.
+- **Supervision et `Pulse`** : chaque tâche bat son pouls `Pulse::beat(next_within)` à chaque passe
+  ou se déclare oisive (`Pulse::idle()`) lorsqu'elle est désactivée par configuration. Un panic ou un
+  retour non annoncé relance la tâche avec pause exponentielle (1 s jusqu'à 5 min) et bascule la
+  disponibilité à `DOWN` pendant 2 min de stabilité. Une tâche en retard au-delà de `3 × next_within
+  + 5 min` est signalée bloquée (*stalled*).
+- **Tâches par exécution (`spawn_in_slot` et `LeaseKeeper`)** : `forges::worker` et `reports`
+  exécutent leurs tâches unitaires sous `maintenance::spawn_in_slot`, protégées par `AbortOnDrop`
+  pour annuler les gardes `LeaseKeeper` et libérer les sémaphores en cas de panic ou d'arrêt.
+- **Coordination multi-instance** : `scan-scheduler` s'appuie sur `t_leader_lease` (`scheduler`) et
+  un verrou de ligne par cible ; `outbox-relay`, `forge-discovery`, `change-reviews`, `report-worker`,
+  `ticket-sweep`, `threat-feeds` et `built-in-worker` procèdent par réservation conditionnelle en
+  base ; `housekeeping`, `compliance-history`, `owasp-weekly` et `audit-anchoring` sont idempotents
+  ou arbitrés par clé unique.
+- **Vivacité vs disponibilité (`routes::health`)** :
+  - `/actuator/health/liveness` échoue **uniquement** sur une tâche bloquée — jamais sur une panne
+    de base de données ou pendant des redémarrages en boucle.
+  - `/actuator/health` (disponibilité) répond `DOWN` sur panne base de données, tâche en boucle
+    d'échec ou bloquée, ou jeton Vault refusé (`Kms::token_refused`), mais reste `UP` si ClamAV
+    tombe (les téléversements échouant déjà en fail-closed `503 antivirus-unavailable`). Aucune
+    sonde n'est jamais délestée.
 
-**Une tâche qui s'exécute une fois par base est réclamée, pas vérifiée.** La réparation des
-tentatives comptées par les réclamations retenues s'exécutait tant qu'aucune entrée
-`SCAN_ATTEMPTS_REPAIRED` n'existait : deux instances démarrant ensemble n'en trouvaient aucune,
-s'exécutaient toutes deux et en écrivaient chacune une. `OneShotJobs.claim` insère le nom de la
-tâche dans `t_one_shot_job` (depuis `V46`), première instruction de la transaction qui fait le
-travail ; la clé primaire laisse passer une insertion, l'autre attend cette transaction et échoue,
-et son instance n'écrit rien. Une exécution qui échoue annule sa réclamation avec elle, et le
-démarrage suivant réessaie. **Laquelle des deux était un échec, c'est la ligne validée qui le dit**
-(`OneShotJobs.hasRun`, lue après l'annulation), jamais l'exception : un verrou expiré ou une
-connexion perdue font échouer la même insertion (et la fixture SQLite d'alors signalait le refus de
-la clé comme une erreur non classée) — lus comme « réclamée ailleurs », chacun ferait passer la tâche pour exécutée alors que
-personne ne l'a exécutée.
+## Arrêt gracieux en 75 s et grâce Helm de 90 s
 
-**La coordination n'est pas la seule chose qu'elles auraient pu partager.** Ces quatre tâches
-tournent sur un ordonnanceur de quatre threads, déclaré dans `CoreConfiguration` plutôt que laissé
-au défaut de Spring Boot — qui est un pool d'**un seul**. Sur un thread unique, le tableau ci-dessus
-ne dit rien d'utile : une tâche lente ne retarde pas les autres, elle les arrête, et la tâche lente
-est toujours la même, puisque le tick du worker exécute les analyses qu'il réclame. Le tick confie
-désormais sa ronde à un thread que `ScanWorker` possède : la durée d'une analyse n'est plus la
-période de personne d'autre.
+Sur `SIGTERM` ou Ctrl-C (`main.rs`), le plan de contrôle déroule un arrêt ordonné sur 75 secondes :
 
-**Les long polls des agents ont leur propre ordonnanceur**, `agentPollScheduler`. `AgentJobPoller`
-revérifie la file par une tâche programmée, et cette tâche se trouvait dans le même pool à un thread
-que les tâches de fond : une analyse locale dans ce processus signifiait qu'aucun agent *distant* ne
-recevait de travail pendant toute sa durée. Un plan de contrôle exécutant son propre worker cessait
-de servir sa flotte, ce qui est l'inverse de ce pour quoi la
-[décision 0003](decisions/0003-long-polling-for-agents.md) les sépare. `SchedulerSeparationTest`
-maintient les deux pools distincts, car rien d'autre ne remarquerait qu'ils redeviennent un seul.
+1. **Écouteur HTTP (`SHUTDOWN_GRACE = 35 s`)** : annule le jeton d'arrêt et attend jusqu'à 35 s les
+   requêtes en vol (au-delà des 30 s du long-poll agent) avant de fermer les sockets restants.
+2. **Tâches de fond (`JOBS_GRACE = 10 s`)** : `maintenance::stop` interrompt et attend les 21
+   superviseurs.
+3. **Tâches détachées et audit (`TASKS_GRACE = 15 s`)** : `pipeline::drain` ferme et attend le
+   `TaskTracker` des mutations détachées, finalisations OIDC et écritures d'audit.
+4. **Nettoyage des conteneurs (`REMOVALS_GRACE = 15 s`)** : `tokio::join!(worker.settle(15 s),
+   reports.settle(15 s))` attend la suppression des conteneurs Docker issus des exécutions
+   interrompues.
 
-**Ce que chaque instance garde encore pour elle : les seaux de limitation de débit.**
-`LoginRateLimitFilter` et `BearerRateLimitFilter` comptent en mémoire, donc *n* instances laissent
-passer environ *n* fois le plafond configuré. C'est délibéré, et ce n'est pas ce qui protège les
-mots de passe — `t_login_attempt` s'en charge, en base, par compte et par client. Ces deux
-filtres-là sont un tamis grossier par adresse, dont la valeur annoncée est l'entrée d'audit écrite
-quand le plafond est atteint : l'approximer sur une flotte coûte de la précision, pas un contrôle.
-Dimensionnez-les par instance, pas par déploiement. **La MFA figurait sur cette liste et n'y est
-plus** : le défi vit dans `t_mfa_challenge` depuis `V23`, donc aucune affinité de session n'est
-requise sur `/api/v1/auth/**`. **Le plafond du webhook des trackers non plus**
-(`vectispire.security.webhook-requests-per-window`) : c'est la seule limite qu'un opérateur
-dimensionne d'après l'édition en masse d'un tracker plutôt que d'après un attaquant, et trois
-instances en donnaient trois à une adresse. `WebhookRateLimitFilter` garde son seau en tête, puis
-compte chaque livraison admise dans `t_rate_window` (depuis `V44`), par fenêtres fixes que toutes les
-instances partagent : le chiffre configuré est celui du déploiement. Une fenêtre fixe laisse une
-adresse dépenser son allocation à la fin d'une fenêtre puis au début de la suivante ; une base
-injoignable admet plutôt que de refuser, la livraison derrière elle ayant de toute façon besoin de
-la base.
+Dans `deploy/helm/vectispire/`, `terminationGracePeriodSeconds` vaut **90** par défaut (minimum 75
+au schéma) pour le plan de contrôle et `agents.shutdown.drainTimeoutSeconds + 15 + marginSeconds`
+(**90** s) pour les agents afin que Kubernetes n'envoie jamais `SIGKILL` en plein drain.
 
-**Chaque tâche attend avant sa première exécution.** `fixedDelay` espace les exécutions suivantes
-et ne fait rien pour la première, qui partirait sinon alors que Flyway vient de terminer et que le
-pool se remplit encore.
+## Métriques, conteneurs et Compose
 
-## Ce qu'un déploiement doit recevoir
-
-Deux variables n'ont pas de valeur par défaut, délibérément, et le conteneur refuse de démarrer
-sans elles :
-
-- `ENCRYPTION_KEY` — déchiffre chaque clé SSH de déploiement et chaque jeton d'intégration que
-  l'instance détient. Un défaut partagé signifierait que quiconque possède une copie de ce dépôt
-  peut les lire.
-- le mot de passe de la base, et celui du premier administrateur.
-
-`VECTISPIRE_TRUSTED_PROXIES` est vide par défaut, ce qui signifie que `X-Forwarded-For` est
-**ignoré** et que l'adresse du pair sert de clé de limitation de débit. Ne la renseigner que
-lorsqu'il y a réellement quelque chose devant : faire confiance à l'en-tête sans proxy laisse un
-appelant choisir son propre seau de limitation.
-
-## Le miroir d'audit
-
-`VECTISPIRE_AUDIT_MIRROR` est **désactivé dans l'application et activé dans compose**, ce qui
-paraît incohérent et ne l'est pas : l'application le livre désactivé parce qu'écrire vers un chemin
-par défaut échoue sur un système de fichiers en lecture seule, et un déploiement compose dispose
-d'un volume inscriptible — c'est donc le seul endroit où le défaut peut être « activé ».
-
-Il ferme le cas que la chaîne de hachage ne peut pas voir. Supprimer la *dernière* entrée — celle
-dont rien ne descend — laisse une chaîne qui se vérifie parfaitement. Le miroir impose à cette
-suppression une seconde édition dans un second médium, et un collecteur de journaux expédie
-normalement le fichier hors de la machine en quelques secondes. Pointez un collecteur sur ce
-volume ; un miroir que personne ne collecte ne fait qu'augmenter le coût d'une suppression.
-
-## Les images
-
-Trois images sont publiées — le plan de contrôle, l'agent et, à partir de la
-0.11.0, le plugin de rapport de démonstration ; la 0.10.0 publiait les deux premières. **La release
-livre les images de Jib** : `release.yml` lance `jibBuildTar`, comme le job `images` de chaque
-poussée, parce que Jib n'a besoin d'aucun démon et qu'il est rapide. Les `Dockerfile` sont la seconde
-voie, celle qui peut faire un `chown` du répertoire du miroir d'audit là où Jib ne peut poser qu'un
-mode ; le job `dockerfiles` les construit sur une poussée qui change ce qu'eux seuls lisent, et la
-tâche nocturne chaque nuit. Chaque image embarque `LICENSE` et `NOTICE`, et la tâche nocturne
-vérifie que le jar est bien là où l'image `Dockerfile` le dit — le défaut qui a rendu cette tâche nécessaire
-était un `COPY` d'un fichier que la construction ne produisait pas.
+- **Prometheus (`GET /actuator/prometheus`)** : exige `VECTISPIRE_METRICS_SCRAPE_TOKEN` (≥ 32
+  caractères, extracteur `Scraper` en temps constant). Jamais délesté ; les comptages SQL sont bornés
+  à 2 s (`vectispire_database_counts_up 0` en cas d'expiration, métriques absentes plutôt que nulles).
+  Les étiquettes n'emploient que les gabarits de route (`MatchedPath`).
+- **Images et Compose** : `vectispire-rust/Dockerfile` et `Dockerfile.agent` s'appuient sur
+  `debian:trixie-slim` avec `git` et `openssh-client` sous uid/gid `1000:1000`, et `vectispire probe`
+  en `HEALTHCHECK` (sans `curl` ni `wget`). `vectispire-rust/docker-compose.rust.yml` surcharge
+  `docker-compose.yml` avec les images Rust, le volume nommé du miroir d'audit, les répertoires
+  `work` et un proxy TLS Caddy (`agent-tls`) limitant le réseau agent à `/api/v1/agent/*`. Les
+  étiquettes de version (`2.Y.Z`, `2.Y`, `2`) ne déplacent jamais `latest`.
