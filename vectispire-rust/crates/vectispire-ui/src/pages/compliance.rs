@@ -67,6 +67,7 @@ pub fn FrameworkControls(lang: Lang, evaluation: ComplianceEvaluation) -> Elemen
     let l = lang;
     rsx! {
         h2 { "{evaluation.framework.title()} — " {status_word(l, evaluation.overall_status)} " " {score(evaluation.overall_status, evaluation.score_percentage)} }
+        div { class: "table-scroll", tabindex: "0", role: "region", aria_label: evaluation.framework.title(),
         table {
             thead { tr {
                 th { {Text::SoaColumnControl.get(l)} }
@@ -85,6 +86,7 @@ pub fn FrameworkControls(lang: Lang, evaluation: ComplianceEvaluation) -> Elemen
                 }
             }
         }
+        }
     }
 }
 
@@ -97,6 +99,7 @@ pub fn ComplianceMatrix(
 ) -> Element {
     let l = lang;
     rsx! {
+        div { class: "table-scroll", tabindex: "0", role: "region", aria_label: Text::ComplianceMatrixByTarget.get(l),
         table {
             thead { tr {
                 th { {Text::ComplianceTarget.get(l)} }
@@ -134,6 +137,7 @@ pub fn ComplianceMatrix(
                     }
                 }
             }
+        }
         }
     }
 }
@@ -252,16 +256,43 @@ pub fn Compliance() -> Element {
                         Figures { lang: l, summary: summary.clone() }
                         div { class: "frameworks",
                             for evaluation in summary.evaluations.iter() {
-                                button {
-                                    key: "{evaluation.framework.wire_name()}",
-                                    r#type: "button",
-                                    class: if evaluation.framework == chosen() { "framework selected" } else { "framework" },
-                                    onclick: {
-                                        let framework = evaluation.framework;
-                                        move |_| chosen.set(framework)
-                                    },
-                                    strong { "{evaluation.framework.title()}" } br {}
-                                    {status_word(l, evaluation.overall_status)} " " {score(evaluation.overall_status, evaluation.score_percentage)}
+                                {
+                                    let width = if evaluation.overall_status.measured() {
+                                        evaluation.score_percentage.clamp(0, 100)
+                                    } else {
+                                        0
+                                    };
+                                    let bar_class = match evaluation.overall_status {
+                                        Status::Compliant => "grow bar-ok",
+                                        Status::Partial => "grow bar-medium",
+                                        Status::NonCompliant => "grow bar-critical",
+                                        Status::NoData => "grow",
+                                    };
+                                    rsx! {
+                                        button {
+                                            key: "{evaluation.framework.wire_name()}",
+                                            r#type: "button",
+                                            class: if evaluation.framework == chosen() { "framework selected" } else { "framework" },
+                                            aria_pressed: if evaluation.framework == chosen() { "true" } else { "false" },
+                                            onclick: {
+                                                let framework = evaluation.framework;
+                                                move |_| chosen.set(framework)
+                                            },
+                                            span { class: "framework-head",
+                                                strong { "{evaluation.framework.title()}" }
+                                                span { class: "framework-score", {score(evaluation.overall_status, evaluation.score_percentage)} }
+                                            }
+                                            span { class: "framework-status status-{evaluation.overall_status.wire_name()}",
+                                                {status_word(l, evaluation.overall_status)}
+                                            }
+                                            svg { class: "bar", view_box: "0 0 100 6", preserve_aspect_ratio: "none", "aria-hidden": "true",
+                                                rect { class: "track", x: "0", y: "0", width: "100", height: "6", rx: "3" }
+                                                if width > 0 {
+                                                    rect { class: bar_class, x: "0", y: "0", width: "{width}", height: "6", rx: "3" }
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -348,6 +379,7 @@ pub fn StatementTable(
             {if statement.complete { Text::SoaCompleteYes.get(l) } else { Text::SoaCompleteNo.get(l) }}
         }
         if !statement.complete { p { class: "notice", {Text::SoaIncompleteNotice.get(l)} } }
+        div { class: "table-scroll", tabindex: "0", role: "region", aria_label: statement.framework.title(),
         table {
             thead { tr {
                 th { {Text::SoaColumnControl.get(l)} }
@@ -382,6 +414,7 @@ pub fn StatementTable(
                     }
                 }
             }
+        }
         }
     }
 }

@@ -244,9 +244,10 @@ pub fn OpenCurves(lang: Lang, weeks: Vec<Week>, categories: Vec<String>) -> Elem
                     text { x: "640", y: "200", text_anchor: "end", "{last}" }
                 }
                 g { transform: "translate(40 0)",
-                    path { class: "open", d: charts::line(&total, w, h, 0.0, top) }
+                    path { class: "open draw", d: charts::line(&total, w, h, 0.0, top), "pathLength": "1" }
                     for (index, (category, values)) in series.iter().enumerate() {
-                        path { key: "{category}", class: "series-{index % 4}", d: charts::line(values, w, h, 0.0, top) }
+                        path { key: "{category}", class: "series-{index % 4} draw", "pathLength": "1",
+                            d: charts::line(values, w, h, 0.0, top) }
                     }
                 }
             }
@@ -277,9 +278,9 @@ pub fn FlowBars(lang: Lang, weeks: Vec<Week>, category: Option<String>) -> Eleme
                 g { transform: "translate(40 0)",
                     for (index, bar) in bars.iter().enumerate() {
                         g { key: "{index}",
-                            rect { class: "bar opened", x: format!("{:.1}", bar.x), y: format!("{:.1}", bar.up.0), width: format!("{:.1}", bar.width), height: format!("{:.1}", bar.up.1) }
-                            rect { class: "bar reopened", x: format!("{:.1}", bar.x), y: format!("{:.1}", bar.stacked.0), width: format!("{:.1}", bar.width), height: format!("{:.1}", bar.stacked.1) }
-                            rect { class: "bar resolved-bar", x: format!("{:.1}", bar.x), y: format!("{:.1}", bar.down.0), width: format!("{:.1}", bar.width), height: format!("{:.1}", bar.down.1) }
+                            rect { class: "bar opened grow-up", x: format!("{:.1}", bar.x), y: format!("{:.1}", bar.up.0), width: format!("{:.1}", bar.width), height: format!("{:.1}", bar.up.1), rx: "2" }
+                            rect { class: "bar reopened grow-up", x: format!("{:.1}", bar.x), y: format!("{:.1}", bar.stacked.0), width: format!("{:.1}", bar.width), height: format!("{:.1}", bar.stacked.1), rx: "2" }
+                            rect { class: "bar resolved-bar grow-down", x: format!("{:.1}", bar.x), y: format!("{:.1}", bar.down.0), width: format!("{:.1}", bar.width), height: format!("{:.1}", bar.down.1), rx: "2" }
                         }
                     }
                 }

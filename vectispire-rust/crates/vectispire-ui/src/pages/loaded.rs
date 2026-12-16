@@ -248,7 +248,16 @@ impl<'a, T: 'static, E: Failure + 'static> Loaded<'a, T, E> {
 /// The wait. A pure component.
 #[component]
 pub fn Pending(lang: Lang) -> Element {
-    rsx! { p { class: "loading", role: "status", {Words::Loading.get(lang)} } }
+    rsx! {
+        p { class: "loading", role: "status",
+            svg { class: "loading-ring", view_box: "0 0 24 24", fill: "none", stroke: "currentColor",
+                stroke_width: "2.2", stroke_linecap: "round", "aria-hidden": "true", "focusable": "false",
+                circle { class: "loading-track", cx: "12", cy: "12", r: "9" }
+                circle { class: "loading-arc", cx: "12", cy: "12", r: "9", "pathLength": "1" }
+            }
+            span { {Words::Loading.get(lang)} }
+        }
+    }
 }
 
 /// A load that failed: what failed, and the button that asks again. A pure component.

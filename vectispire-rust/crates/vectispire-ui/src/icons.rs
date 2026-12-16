@@ -79,3 +79,23 @@ pub fn Icon(glyph: Glyph, #[props(default)] class: Option<&'static str>) -> Elem
         }
     }
 }
+
+/// Vectispire's geometric vector emblem: a crisp faceted shield around an active prism V, animated by CSS on
+/// arrival (respecting `prefers-reduced-motion`) and kept strictly decorative (`aria-hidden`).
+#[component]
+pub fn BrandMark(#[props(default)] class: Option<&'static str>) -> Element {
+    let class = class.map_or_else(
+        || "brand-svg".to_owned(),
+        |more| format!("brand-svg {more}"),
+    );
+    rsx! {
+        svg { class, view_box: "0 0 24 24", fill: "none", stroke: "currentColor", stroke_width: "1.9",
+            stroke_linecap: "round", stroke_linejoin: "round", "aria-hidden": "true", "focusable": "false",
+            path { class: "brand-shield draw", "pathLength": "1",
+                d: "M12 2.4L19.8 5.6V11.8C19.8 16.5 16.4 20.3 12 21.6C7.6 20.3 4.2 16.5 4.2 11.8V5.6L12 2.4Z" }
+            path { class: "brand-v draw", "pathLength": "1",
+                d: "M8.3 8.8L12 15.8L15.7 8.8" }
+            circle { class: "brand-node fade", cx: "12", cy: "10.6", r: "1.15" }
+        }
+    }
+}

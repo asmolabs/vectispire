@@ -4,7 +4,7 @@ use crate::api::{Api, BacklogFilter};
 use crate::i18n::access::AccessWords;
 use crate::i18n::shell::Words as ShellWords;
 use crate::i18n::{Lang, Text};
-use crate::icons::{Glyph, Icon};
+use crate::icons::{BrandMark, Glyph, Icon};
 use crate::menu::{menu, search};
 use crate::page::{self, Place};
 use crate::pages::Siem;
@@ -485,7 +485,7 @@ fn Shell() -> Element {
                     span { aria_hidden: "true", if open() { "\u{2715}" } else { "\u{2630}" } }
                 }
                 Link { to: Route::Dashboard {}, class: "brand",
-                    span { class: "brand-mark", aria_hidden: "true", "V" }
+                    span { class: "brand-mark", aria_hidden: "true", BrandMark {} }
                     BrandName { name: brand }
                 }
                 if let Some((heading, name)) = crumb {

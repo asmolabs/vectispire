@@ -46,6 +46,26 @@ pub fn area(values: &[u64], width: f64, height: f64, pad: f64, top: u64) -> Stri
     )
 }
 
+/// The coordinates `(x, y)` of the last plotted point, for a terminal marker dot; `None` when no line is drawn.
+#[must_use]
+pub fn last_point(
+    values: &[u64],
+    width: f64,
+    height: f64,
+    pad: f64,
+    top: u64,
+) -> Option<(f64, f64)> {
+    let last = *values.last()?;
+    if values.len() < 2 {
+        return None;
+    }
+    let top = values.iter().copied().max().unwrap_or(0).max(top).max(1);
+    let inner = 2.0f64.mul_add(-pad, height);
+    #[allow(clippy::cast_precision_loss)]
+    let y = pad + inner - (last as f64 / top as f64) * inner;
+    Some((width - pad, y))
+}
+
 /// A running total: the day's resolutions summed from the window's start.
 #[must_use]
 pub fn cumulative(values: &[u64]) -> Vec<u64> {
@@ -228,6 +248,8 @@ mod tests {
             area(&[0, 10], 10.0, 20.0, 0.0, 0),
             "M0.0 20.0 L10.0 0.0 L10.0 20.0 L0.0 20.0 Z"
         );
+        assert_eq!(last_point(&[0, 10], 10.0, 20.0, 0.0, 0), Some((10.0, 0.0)));
+        assert_eq!(last_point(&[5], 10.0, 20.0, 0.0, 0), None);
     }
 
     #[test]

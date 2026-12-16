@@ -6,6 +6,7 @@ use crate::app::use_lang;
 use crate::i18n::access::AccessWords;
 use crate::i18n::shell::Words as ShellWords;
 use crate::i18n::{KnownProblem, Lang, Text};
+use crate::icons::BrandMark;
 use crate::session::{Bearer, Session, SessionNotice, use_notice, use_session};
 use dioxus::prelude::*;
 use vectispire_contracts::api::SignInMethods;
@@ -190,7 +191,10 @@ pub fn Login() -> Element {
     let start = provider_start(arrival.return_path.as_ref());
     rsx! {
         section { class: "sign-in",
-            h1 { "Vectispire" }
+            h1 { class: "sign-in-title",
+                span { class: "brand-mark brand-mark-lg", aria_hidden: "true", BrandMark {} }
+                span { "Vectispire" }
+            }
             p { {Text::AuthLoginSubtitle.get(l)} }
             SessionNoticeLine { lang: l, notice: notice() }
             if !password_offered(offered.as_ref()) {

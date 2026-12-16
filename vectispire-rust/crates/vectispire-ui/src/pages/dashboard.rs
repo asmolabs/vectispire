@@ -125,6 +125,8 @@ pub fn KeyFigures(
         .map(|t| t.points.iter().map(|p| p.open).collect())
         .unwrap_or_default();
     let spark = charts::line(&opens, 110.0, 34.0, 2.0, 0);
+    let spark_area = charts::area(&opens, 110.0, 34.0, 2.0, 0);
+    let spark_end = charts::last_point(&opens, 110.0, 34.0, 2.0, 0);
     // The window's movement: the last day's open count against the first's, both the server's.
     let delta = match (opens.first(), opens.last()) {
         (Some(first), Some(last)) if opens.len() > 1 => {
@@ -153,7 +155,17 @@ pub fn KeyFigures(
                     p { class: "kpi-value", "{open}" }
                     if !spark.is_empty() {
                         svg { class: "spark", view_box: "0 0 110 34", "aria-hidden": "true",
+                            defs {
+                                linearGradient { id: "spark-area-fill", x1: "0", y1: "0", x2: "0", y2: "1",
+                                    stop { class: "area-stop-top", offset: "0%" }
+                                    stop { class: "area-stop-bottom", offset: "100%" }
+                                }
+                            }
+                            path { class: "spark-area fade", d: spark_area }
                             path { class: "draw", d: spark, "pathLength": "1" }
+                            if let Some((x, y)) = spark_end {
+                                circle { class: "spark-dot fade", cx: format!("{x:.1}"), cy: format!("{y:.1}"), r: "2.4" }
+                            }
                         }
                     }
                 }
@@ -266,16 +278,16 @@ pub fn BacklogBySeverity(lang: Lang, counts: BTreeMap<String, i64>, quality: i64
                                 stroke_dasharray: arc.dasharray(circumference), stroke_dashoffset: arc.dashoffset() }
                         }
                     }
-                    text { class: "ring-total", x: "70", y: "70", text_anchor: "middle", "{total}" }
-                    text { class: "ring-word", x: "70", y: "90", text_anchor: "middle", {Words::RingOpen.get(l)} }
+                    text { class: "ring-total", x: "70", y: "67", text_anchor: "middle", "{total}" }
+                    text { class: "ring-word", x: "70", y: "87", text_anchor: "middle", {Words::RingOpen.get(l)} }
                 }
             }
             ul { class: "backlog",
                 for (severity, count) in rows {
                     li { key: "{severity}", class: "severity-{severity}",
-                        {words::severity(l, severity)}
+                        span { class: "backlog-name", {words::severity(l, severity)} ": " }
                         // The figure opens the list it counts: this severity, open, settled triage left out.
-                        ": " strong { BacklogLink { filter: severity_filter(severity.wire_name()),
+                        strong { BacklogLink { filter: severity_filter(severity.wire_name()),
                             label: fill(FilterWords::SeeSeverity.get(l), &[("severity", &words::severity(l, severity).to_lowercase())]),
                             "{count}" } }
                     }
@@ -321,6 +333,7 @@ pub fn TrendChart(lang: Lang, trends: Trends) -> Element {
     let plot = w - left;
     let open_line = charts::line(&opens, plot, h, pad, top);
     let open_area = charts::area(&opens, plot, h, pad, top);
+    let open_end = charts::last_point(&opens, plot, h, pad, top);
     let resolved_line = charts::line(&resolved, plot, h, pad, top);
     let first = trends
         .points
@@ -353,6 +366,12 @@ pub fn TrendChart(lang: Lang, trends: Trends) -> Element {
             }
             // The axis' top figure sits above the plot's first line: the box starts above zero so it is not cut.
             svg { view_box: "0 -8 640 222", role: "img", "aria-label": label,
+                defs {
+                    linearGradient { id: "trend-area-fill", x1: "0", y1: "0", x2: "0", y2: "1",
+                        stop { class: "area-stop-top", offset: "0%" }
+                        stop { class: "area-stop-bottom", offset: "100%" }
+                    }
+                }
                 g { class: "grid",
                     for i in 0..=4_u32 {
                         path { key: "{i}", d: format!("M{left} {:.1}H640", f64::from(i) * h / 4.0) }
@@ -371,6 +390,10 @@ pub fn TrendChart(lang: Lang, trends: Trends) -> Element {
                     path { class: "area fade", d: open_area }
                     path { class: "open draw", d: open_line, "pathLength": "1" }
                     path { class: "resolved fade", d: resolved_line }
+                    if let Some((x, y)) = open_end {
+                        circle { class: "trend-halo fade", cx: format!("{x:.1}"), cy: format!("{y:.1}"), r: "6" }
+                        circle { class: "trend-dot fade", cx: format!("{x:.1}"), cy: format!("{y:.1}"), r: "3.2" }
+                    }
                 }
             }
             figcaption {

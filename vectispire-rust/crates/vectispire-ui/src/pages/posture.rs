@@ -304,6 +304,7 @@ pub fn Scoreboard(lang: Lang, rows: Vec<TargetMaturityScore>) -> Element {
     let l = lang;
     let dash = Words::Dash.get(l);
     rsx! {
+        div { class: "table-scroll", tabindex: "0", role: "region", aria_label: Words::ScoreboardTitle.get(l),
         table {
             thead { tr {
                 th { {Words::ColTarget.get(l)} }
@@ -318,7 +319,7 @@ pub fn Scoreboard(lang: Lang, rows: Vec<TargetMaturityScore>) -> Element {
             tbody {
                 for row in rows {
                     tr { key: "{row.target_kind.wire_name()}-{row.target_id}",
-                        td { "{row.target_name}" " (" {kind_word(l, row.target_kind)} ")" }
+                        td { class: "path", "{row.target_name}" " (" {kind_word(l, row.target_kind)} ")" }
                         td { class: "grade-{row.maturity_grade}", {words::grade(l, row.maturity_grade)} }
                         td { {row.security_score.map_or_else(|| dash.to_owned(), |s| s.to_string())} }
                         td { {row.risk_points.map_or_else(|| dash.to_owned(), |p| format!("{p:.1}"))} }
@@ -329,6 +330,7 @@ pub fn Scoreboard(lang: Lang, rows: Vec<TargetMaturityScore>) -> Element {
                     }
                 }
             }
+        }
         }
     }
 }

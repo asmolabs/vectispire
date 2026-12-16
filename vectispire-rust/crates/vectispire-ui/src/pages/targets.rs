@@ -234,6 +234,7 @@ pub fn RepositoryTable(
         if rows.is_empty() {
             p { {Text::RepositoriesNoRepo.get(l)} }
         } else {
+            div { class: "table-scroll", tabindex: "0", role: "region", aria_label: Text::RepositoriesTitle.get(l),
             table {
                 thead { tr {
                     th { {Text::CommonName.get(l)} }
@@ -250,31 +251,39 @@ pub fn RepositoryTable(
                         tr { key: "{row.id}",
                             td {
                                 strong { "{row.display_name}" }
-                                {
-                                    let id = row.id;
-                                    rsx! { " " button { r#type: "button", class: "link", aria_label: fill(crate::i18n::integrations::Words::ApisAria.get(l), &[("name", &row.display_name)]),
-                                        onclick: move |_| on_action.call(TargetAction::Apis(id)), "API" }
-                                        " " button { r#type: "button", class: "link",
-                                        aria_label: fill(crate::i18n::owasp::Words::ReportAria.get(l), &[("name", &row.display_name)]),
-                                        onclick: move |_| on_action.call(TargetAction::Owasp(id)), "OWASP" }
-                                        " " button { r#type: "button", class: "link",
-                                        aria_label: fill(Text::ExportsAria.get(l), &[("name", &row.display_name)]),
-                                        onclick: move |_| on_action.call(TargetAction::Export(id)), {Text::ExportsOpen.get(l)} }
-                                        " " button { r#type: "button", class: "link",
-                                        aria_label: fill(Text::SbomAria.get(l), &[("name", &row.display_name)]),
-                                        onclick: move |_| on_action.call(TargetAction::Sbom(id)), {Text::SbomOpen.get(l)} }
-                                        " " button { r#type: "button", class: "link",
-                                        aria_label: fill(ProjectWords::AriaImports.get(l), &[("name", &row.display_name)]),
-                                        onclick: move |_| on_action.call(TargetAction::Imports(id)), {ProjectWords::ImportsBtn.get(l)} }
-                                        " " button { r#type: "button", class: "link",
-                                        aria_label: fill(ProjectWords::AriaCicd.get(l), &[("name", &row.display_name)]),
-                                        onclick: move |_| on_action.call(TargetAction::Cicd(id)), "CI/CD" }
-                                        " " button { r#type: "button", class: "link",
-                                        aria_label: fill(ProjectWords::AriaBadge.get(l), &[("name", &row.display_name)]),
-                                        onclick: move |_| on_action.call(TargetAction::Badge(id)), {ProjectWords::BadgeBtn.get(l)} } }
+                                div { class: "target-links",
+                                    {
+                                        let id = row.id;
+                                        rsx! {
+                                            button { r#type: "button", class: "link", aria_label: fill(crate::i18n::integrations::Words::ApisAria.get(l), &[("name", &row.display_name)]),
+                                                onclick: move |_| on_action.call(TargetAction::Apis(id)), "API" }
+                                            button { r#type: "button", class: "link",
+                                                aria_label: fill(crate::i18n::owasp::Words::ReportAria.get(l), &[("name", &row.display_name)]),
+                                                onclick: move |_| on_action.call(TargetAction::Owasp(id)), "OWASP" }
+                                            button { r#type: "button", class: "link",
+                                                aria_label: fill(Text::ExportsAria.get(l), &[("name", &row.display_name)]),
+                                                onclick: move |_| on_action.call(TargetAction::Export(id)), {Text::ExportsOpen.get(l)} }
+                                            button { r#type: "button", class: "link",
+                                                aria_label: fill(Text::SbomAria.get(l), &[("name", &row.display_name)]),
+                                                onclick: move |_| on_action.call(TargetAction::Sbom(id)), {Text::SbomOpen.get(l)} }
+                                            button { r#type: "button", class: "link",
+                                                aria_label: fill(ProjectWords::AriaImports.get(l), &[("name", &row.display_name)]),
+                                                onclick: move |_| on_action.call(TargetAction::Imports(id)), {ProjectWords::ImportsBtn.get(l)} }
+                                            button { r#type: "button", class: "link",
+                                                aria_label: fill(ProjectWords::AriaCicd.get(l), &[("name", &row.display_name)]),
+                                                onclick: move |_| on_action.call(TargetAction::Cicd(id)), "CI/CD" }
+                                            button { r#type: "button", class: "link",
+                                                aria_label: fill(ProjectWords::AriaBadge.get(l), &[("name", &row.display_name)]),
+                                                onclick: move |_| on_action.call(TargetAction::Badge(id)), {ProjectWords::BadgeBtn.get(l)} }
+                                        }
+                                    }
                                 }
-                                if let Some(sub) = &row.sub_path { br {} small { "{sub}" } }
-                                if let Some(project) = &row.project_name { br {} small { {Text::RepositoriesProject.get(l)} " {project}" } }
+                                if row.sub_path.is_some() || row.project_name.is_some() {
+                                    div { class: "target-meta",
+                                        if let Some(sub) = &row.sub_path { small { "{sub}" } }
+                                        if let Some(project) = &row.project_name { small { {Text::RepositoriesProject.get(l)} " {project}" } }
+                                    }
+                                }
                             }
                             td { class: "path", "{row.url}" }
                             td { "{row.branch}" }
@@ -317,6 +326,7 @@ pub fn RepositoryTable(
                     }
                 }
             }
+            }
         }
     }
 }
@@ -334,6 +344,7 @@ pub fn ContainerTable(
         if rows.is_empty() {
             p { {Text::ContainersEmpty.get(l)} }
         } else {
+            div { class: "table-scroll", tabindex: "0", role: "region", aria_label: Text::ContainersTitle.get(l),
             table {
                 thead { tr {
                     th { {Text::CommonName.get(l)} }
@@ -398,6 +409,7 @@ pub fn ContainerTable(
                         }
                     }
                 }
+            }
             }
         }
     }
