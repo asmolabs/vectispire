@@ -8,7 +8,7 @@ use super::dashboard::{GradeDistribution, grade_class, kind_word, rule_word};
 use super::failure_text;
 use super::table::{SortHeader, SortKey, TablePager, use_table};
 use super::{BacklogLink, Loaded, LoadedValue, RouteLink, answered, use_api, use_api_when};
-use super::{ComplianceMatrix, FrameworkControls};
+use super::{ComplianceMatrix, FrameworkControls, FrameworkPicker};
 use crate::api::Api;
 use crate::api::BacklogFilter;
 use crate::app::{Route, use_lang};
@@ -1326,22 +1326,59 @@ pub fn Scorecards() -> Element {
     }
 }
 
-/// A project's or a solution's compliance and score: whole or partial in words, the scope's card, its
-/// frameworks and its per-target matrix — a pure component.
+/// A project's or a solution's compliance and score: its name with what it is and how many targets it
+/// covers — partial said as a warning —, its scorecard beside its frameworks to choose from, the chosen
+/// framework's controls, then each target's line — a pure component.
 #[component]
 pub fn ScopeCompliancePanel(lang: Lang, scope: ScopeCompliance) -> Element {
     let l = lang;
+    let first = scope
+        .compliance
+        .evaluations
+        .first()
+        .map_or(vectispire_contracts::compliance::Framework::Nis2, |e| {
+            e.framework
+        });
+    let mut chosen = use_signal(move || first);
+    let selected = scope
+        .compliance
+        .evaluations
+        .iter()
+        .find(|e| e.framework == chosen())
+        .cloned();
+    let kind = match scope.kind {
+        ScopeKind::Project => Words::ScopeKindProject.get(l),
+        ScopeKind::Solution => Words::ScopeKindSolution.get(l),
+    };
     rsx! {
-        h1 { {fill(Words::ScopeTitle.get(l), &[("name", &scope.name)])} }
-        p { {fill(
-            if scope.partial { Words::ScopePartial.get(l) } else { Words::ScopeWhole.get(l) },
-            &[("count", &scope.target_count.to_string())],
-        )} }
-        div { class: "card", ScorecardPanel { lang: l, card: scope.scorecard.clone() } }
-        for evaluation in scope.compliance.evaluations.iter() {
-            FrameworkControls { key: "{evaluation.framework}", lang: l, evaluation: evaluation.clone() }
+        div { class: "page-head",
+            div {
+                p { class: "back", RouteLink { to: Route::Solutions {}, "\u{2190} " {crate::i18n::Text::MenuSolutions.get(l)} } }
+                h1 { "{scope.name}" }
+                p { class: "subtitle",
+                    span { class: "tag", "{kind}" } " "
+                    {fill(Words::ScopeWhole.get(l), &[("count", &scope.target_count.to_string())])}
+                    " \u{b7} " {Words::ScopeSubtitle.get(l)} }
+            }
         }
-        ComplianceMatrix { lang: l, rows: scope.compliance.targets.clone(), on_inspect: |_| {} }
+        if scope.partial {
+            p { class: "warning", {fill(Words::ScopePartial.get(l), &[("count", &scope.target_count.to_string())])} }
+        }
+        div { class: "scope-grid",
+            div { class: "card", ScorecardPanel { lang: l, card: scope.scorecard.clone() } }
+            div { class: "card scope-frameworks",
+                div { class: "card-head", h2 { {Words::ScopeFrameworks.get(l)} } }
+                FrameworkPicker { lang: l, evaluations: scope.compliance.evaluations.clone(), chosen: chosen(),
+                    on_choose: move |framework| chosen.set(framework) }
+            }
+        }
+        if let Some(evaluation) = selected {
+            FrameworkControls { key: "{evaluation.framework.wire_name()}", lang: l, evaluation }
+        }
+        section { class: "card",
+            div { class: "card-head", h2 { {crate::i18n::Text::ComplianceMatrixByTarget.get(l)} } }
+            ComplianceMatrix { lang: l, rows: scope.compliance.targets.clone() }
+        }
     }
 }
 
@@ -1350,7 +1387,7 @@ fn scope_page(kind: ScopeKind, id: i64) -> Element {
     let scope =
         use_api(move |api, token| async move { api.scope_compliance(&token, kind, id).await });
     rsx! {
-        section {
+        section { class: "scope-compliance",
             {Loaded::of(l, scope).show(|scope| rsx! { ScopeCompliancePanel { lang: l, scope: scope.clone() } })}
         }
     }

@@ -173,6 +173,10 @@ words! {
 
         ScopeTitle => "Compliance and score of {{name}}", "Conformité et score de {{name}}";
         ScopePartial => "You see {{count}} of its targets; the figures cover those alone.", "Vous en voyez {{count}} cible(s) ; les chiffres ne couvrent que celles-ci.";
+        ScopeKindProject => "Project", "Projet";
+        ScopeKindSolution => "Solution", "Solution";
+        ScopeSubtitle => "compliance and score, graded by its weakest target.", "conformité et score, notés sur sa cible la plus faible.";
+        ScopeFrameworks => "Frameworks", "Référentiels";
         ScopeWhole => "{{count}} target(s).", "{{count}} cible(s).";
 
         RemediationTitle => "Remediation", "Remédiation";

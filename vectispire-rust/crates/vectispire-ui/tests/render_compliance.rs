@@ -166,3 +166,19 @@ fn the_statement_lists_every_control_and_offers_the_declaration_only_with_a_hand
         "{en}"
     );
 }
+
+#[test]
+fn what_every_control_says_alike_is_said_once_above_the_table() {
+    let fr = render(Lang::Fr, "controls", false);
+    let notice = fr
+        .find("class=\"notice\"")
+        .map(|at| &fr[at..])
+        .expect("a shared notice");
+    let sentence = &notice[notice.find('>').expect("tag") + 1..notice.find("</p>").expect("end")];
+    assert!(!sentence.is_empty(), "{fr}");
+    assert_eq!(
+        fr.matches(sentence).count(),
+        1,
+        "said once, never down every line: {fr}"
+    );
+}

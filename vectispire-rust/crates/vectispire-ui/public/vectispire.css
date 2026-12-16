@@ -2791,6 +2791,131 @@ table.maturity td.open > .tag {
   fill: var(--grade);
 }
 
+/* A scope's compliance — a project's, a solution's — and the frameworks' controls wherever they are shown:
+   statuses as tags, scores as bars, what every control says alike said once above its table. */
+p.back {
+  margin: 0 0 var(--space-1);
+  font-size: var(--text-sm);
+}
+
+.tag.compliance-COMPLIANT {
+  background: var(--success-soft);
+  color: var(--success-ink);
+}
+
+.tag.compliance-PARTIAL {
+  background: var(--warning-soft);
+  color: var(--warning-ink);
+}
+
+.tag.compliance-NON_COMPLIANT {
+  background: var(--danger-soft);
+  color: var(--danger-ink);
+}
+
+.tag.compliance-NO_DATA {
+  background: var(--surface-2);
+  color: var(--text-muted);
+}
+
+.scope-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--space-4);
+  align-items: start;
+  margin: 0 0 var(--space-5);
+}
+
+.scope-grid > .card {
+  margin: 0;
+}
+
+.scope-frameworks .frameworks {
+  grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
+  margin: 0;
+}
+
+@media (max-width: 1100px) {
+  .scope-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.framework-controls .card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+
+.framework-controls .head-status {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 14rem;
+}
+
+.framework-controls .head-status .score-cell {
+  flex: 1;
+}
+
+.framework-controls p.guidance {
+  margin: 0 0 var(--space-3);
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+
+table.controls {
+  table-layout: fixed;
+  width: 100%;
+  min-width: 44rem;
+}
+
+table.controls .measured {
+  width: 9rem;
+}
+
+table.controls .score {
+  width: 10rem;
+}
+
+table.controls td {
+  vertical-align: top;
+}
+
+table.controls td.what code {
+  font-size: var(--text-xs);
+}
+
+table.controls td.what small {
+  display: block;
+  margin-top: var(--space-1);
+}
+
+table.compliance-matrix {
+  min-width: 56rem;
+}
+
+table.compliance-matrix td {
+  vertical-align: middle;
+}
+
+table.compliance-matrix .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+table.compliance-matrix td.what > strong,
+table.compliance-matrix td.what > small {
+  display: block;
+}
+
+table.compliance-matrix td.overall {
+  white-space: nowrap;
+}
+
 /* A header that sorts its column: the whole label is the button, the mark says the order — a faint double arrow
    until it is the one sorted. */
 th > button.sort {
