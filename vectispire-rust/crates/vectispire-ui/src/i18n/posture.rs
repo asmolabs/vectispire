@@ -98,11 +98,18 @@ words! {
         SecuritySubtitle => "Every target you see, judged by the gate exactly as a pipeline is.", "Chaque cible que vous voyez, jugée par le gate exactement comme un pipeline.";
 
         QualityTitle => "Quality", "Qualité";
-        QualitySubtitle => "The shape of the open quality backlog: a handful of rules usually make most of it.", "La forme du backlog qualité ouvert : une poignée de règles en fait souvent l'essentiel.";
-        QualityFigures => "{{open}} open, {{rules}} distinct rules, {{files}} files.", "{{open}} ouverts, {{rules}} règles distinctes, {{files}} fichiers.";
-        QualityTopRules => "Most frequent rules", "Règles les plus fréquentes";
-        QualityTopFiles => "Most affected files", "Fichiers les plus touchés";
-        QualityTopTargets => "Densest repositories", "Dépôts les plus denses";
+        QualitySubtitle => "{{open}} open quality findings. They block no release.", "{{open}} constats qualité ouverts. Ils ne bloquent aucune mise en production.";
+        QualitySeeAll => "All quality findings", "Tous les constats qualité";
+        QualityRuleCount => "Rules involved", "Règles en cause";
+        QualityFileCount => "Files affected", "Fichiers touchés";
+        QualityRepositoryCount => "Repositories affected", "Dépôts touchés";
+        QualityTopRules => "By rule", "Par règle";
+        QualityTopFiles => "By file", "Par fichier";
+        QualityTopTargets => "By repository", "Par dépôt";
+        QualityColRule => "Rule", "Règle";
+        QualityColFile => "File", "Fichier";
+        QualityColRepository => "Repository", "Dépôt";
+        QualityColShare => "Share", "Part";
 
         ScorecardsTitle => "Scorecards", "Scorecards";
         ScorecardsSubtitle => "How many of your targets read each grade, and which one first. The estate has no single grade (decision 0036).", "Combien de vos cibles ont chaque note, et laquelle d'abord. Le parc n'a pas de note unique (décision 0036).";

@@ -414,54 +414,70 @@ pub async fn quality(db: &Database, visible: &Visibility) -> Result<QualityOverv
     };
     let within = repositories.unwrap_or_default();
     let base = format!("from t_issue i where i.state = 'open' and i.type = 'quality'{within}");
-    let (open_count, rule_count, file_count, rules, files, targets) = on!(db, |pool, engine| {
-        let n = engine.as_bigint("count(i.id)");
-        let scalar = |select: String| async move {
-            sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(select))
-                .fetch_one(pool)
-                .await
-        };
-        let open = scalar(format!("select {n} {base}")).await?;
-        let rules = scalar(format!(
-            "select {} {base} and i.identifier is not null",
-            engine.as_bigint("count(distinct i.identifier)")
-        ))
-        .await?;
-        let files = scalar(format!(
-            "select {} {base} and i.file_path is not null",
-            engine.as_bigint("count(distinct i.file_path)")
-        ))
-        .await?;
-        let ranked = |column: &'static str, extra: &'static str| {
-            let text = format!(
-                "select {column}, {n} as total {base}{extra} group by {column}
-                  order by total desc, {column} limit {TOP}"
-            );
-            async move {
-                sqlx::query_as::<_, (Option<String>, i64)>(sqlx::AssertSqlSafe(text))
-                    .fetch_all(pool)
+    let (open_count, rule_count, file_count, repository_count, rules, files, targets) =
+        on!(db, |pool, engine| {
+            let n = engine.as_bigint("count(i.id)");
+            let scalar = |select: String| async move {
+                sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(select))
+                    .fetch_one(pool)
                     .await
-            }
-        };
-        let by_rule = ranked("i.identifier", "").await?;
-        let by_file = ranked("i.file_path", "").await?;
-        let by_target: Vec<(i64, i64)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-            "select i.repo_id, {n} as total {base} and i.repo_id is not null group by i.repo_id
+            };
+            let open = scalar(format!("select {n} {base}")).await?;
+            let rules = scalar(format!(
+                "select {} {base} and i.identifier is not null",
+                engine.as_bigint("count(distinct i.identifier)")
+            ))
+            .await?;
+            let files = scalar(format!(
+                "select {} {base} and i.file_path is not null",
+                engine.as_bigint("count(distinct i.file_path)")
+            ))
+            .await?;
+            let repositories = scalar(format!(
+                "select {} {base} and i.repo_id is not null",
+                engine.as_bigint("count(distinct i.repo_id)")
+            ))
+            .await?;
+            let ranked = |column: &'static str, extra: &'static str| {
+                let text = format!(
+                    "select {column}, {n} as total {base}{extra} group by {column}
+                  order by total desc, {column} limit {TOP}"
+                );
+                async move {
+                    sqlx::query_as::<_, (Option<String>, i64)>(sqlx::AssertSqlSafe(text))
+                        .fetch_all(pool)
+                        .await
+                }
+            };
+            let by_rule = ranked("i.identifier", "").await?;
+            let by_file = ranked("i.file_path", "").await?;
+            let by_target: Vec<(i64, i64)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+                "select i.repo_id, {n} as total {base} and i.repo_id is not null group by i.repo_id
               order by total desc, i.repo_id limit {TOP}"
-        )))
-        .fetch_all(pool)
-        .await?;
-        (open, rules, files, by_rule, by_file, by_target)
-    });
+            )))
+            .fetch_all(pool)
+            .await?;
+            (
+                open,
+                rules,
+                files,
+                repositories,
+                by_rule,
+                by_file,
+                by_target,
+            )
+        });
     let names = crate::gate::target_names(db).await?;
     let bucket = |(label, count): (Option<String>, i64)| Bucket {
         label: label.unwrap_or_default(),
         count,
+        repository_id: None,
     };
     Ok(QualityOverview {
         open_count,
         rule_count,
         file_count,
+        repository_count,
         top_rules: rules.into_iter().map(bucket).collect(),
         top_files: files.into_iter().map(bucket).collect(),
         top_targets: targets
@@ -474,6 +490,7 @@ pub async fn quality(db: &Database, visible: &Visibility) -> Result<QualityOverv
                     .cloned()
                     .unwrap_or_else(|| vectispire_domain::scorecard::card::DELETED.to_owned()),
                 count,
+                repository_id: Some(id),
             })
             .collect(),
     })
