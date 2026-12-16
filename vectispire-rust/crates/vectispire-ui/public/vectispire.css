@@ -3965,8 +3965,9 @@ main .search-bar.search-bar > label.narrow {
   flex: 0 1 8rem;
 }
 
-.search-bar > label > input,
-.search-bar > label > select {
+main .search-bar.search-bar > label > input,
+main .search-bar.search-bar > label > select {
+  max-width: none;
   width: 100%;
   min-width: 0;
   flex: 0 0 auto;
