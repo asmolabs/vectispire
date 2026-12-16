@@ -606,6 +606,13 @@ words! {
         /// `project_checklist.moved_notice`
         PMovedNotice => "Revision {{revision}} opened on version {{ordinal}}.", "Révision {{revision}} ouverte sur la version {{ordinal}}.";
         /// `project_checklist.lines_title`
+        FLines => "Lines", "Lignes";
+        FAnswered => "Answered", "Répondues";
+        FAwaiting => "To confirm", "À confirmer";
+        FAwaitingNote => "an answer carried over, its line changed", "réponse reportée, ligne changée";
+        FProven => "With a proof", "Avec une preuve";
+        PSubmitBlockedMany => "Not ready to submit: {{count}} lines still need attention.", "Pas prête à être soumise : {{count}} lignes demandent encore de l'attention.";
+        PShowThoseOnly => "Show them only", "Les afficher seules";
         PLinesTitle => "Lines", "Lignes";
         /// `project_checklist.filter_profiles`
         PFilterProfiles => "Asked of", "Demandé à";
