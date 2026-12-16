@@ -928,6 +928,12 @@ pub fn DossierView(lang: Lang, dossier: Dossier, #[props(default)] documents: bo
         (false, Words::TabByScan.get(l), dossier.scans.len()),
         (true, Words::TabByIssue.get(l), issues.len()),
     ];
+    // The newest scan that observed something opens: a failed scan on top would open on nothing.
+    let opened = dossier
+        .scans
+        .iter()
+        .position(|scan| !scan.issues.is_empty())
+        .unwrap_or(0);
     rsx! {
         div { class: "views", role: "group", aria_label: Words::HistoryTitle.get(l),
             for (which, word, count) in tabs {
