@@ -26,8 +26,8 @@ measured at its ceiling. 50 agents declared, a `USER` reader whose team is grant
 | `readers` | 4 restricted readers | the backlog and a filtered backlog through their team's `Visibility`; the dashboard |
 | `exports` | 2 users | the monorepo as CSV, complete CSV and SARIF — 50,000 issues each, one after the other |
 
-The server is the release build, with its defaults: a pool of 16 connections, at most 1,024 requests in
-flight.
+The server is the release build, with its initial 2.0.0 baseline defaults: a pool of 16 connections, at most
+1,024 requests in flight (lowered to `4 × pool` = 64 by default since §3.4).
 
 ## 2. Targets and figures
 

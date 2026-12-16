@@ -10,10 +10,13 @@ its sealed rows are among the values this page moves.
 
 ## Rotating `ENCRYPTION_KEY`
 
-`ENCRYPTION_KEY` seals every secret Vectispire keeps: the SSH deploy keys and HTTPS clone tokens, the forge
-connections' tokens, the second factors (TOTP secrets and backup codes), the tracker, notification and SIEM
-secrets, the OpenAI key, the document signing key and the record of its published keys. Each is sealed for its
-own row: a value copied into another row does not open there.
+`ENCRYPTION_KEY` seals every secret store Vectispire keeps (14 stores in the encryption census): the SSH deploy
+keys and HTTPS clone tokens, the forge connections' tokens, the second factors (TOTP secrets and backup codes),
+the tracker, notification and SIEM secrets, the OpenAI key, the document signing key and the record of its
+published keys, plus the two V13 stores for checklist AI suggestions — ASVS source excerpts
+(`t_scan_asvs_excerpts.sealed`) and checklist suggestion model exchanges
+(`t_checklist_suggestion_exchange.sealed`). Each is sealed for its own row: a value copied into another row does
+not open there.
 
 Only `ENCRYPTION_KEY` seals. `VECTISPIRE_PREVIOUS_ENCRYPTION_KEYS` — comma-separated — only opens, for as
 long as a value still depends on it.
@@ -104,7 +107,9 @@ without it does.
 
 With `VECTISPIRE_ENCRYPTION_KMS_TYPE=vault`, Vault Transit seals every new value and the local keys only open the
 values sealed before Vault held custody. Those count as *under a previous key*, and the same command moves them
-into Vault: `vectispire reseal-secrets` with the instance's Vault settings, until it exits `0`. Keep
+into Vault: `vectispire reseal-secrets` with the instance's Vault settings, until it exits `0`. `vectispire reseal-secrets`
+supports DNS-hostname Vault Transit URLs via `SystemResolver` and `outbound_settings`, while keeping reserved
+database (`VECTISPIRE_DB_URL`), Docker host, and Kubernetes service endpoints refused. Keep
 `ENCRYPTION_KEY` set as long as backups from before the move are kept.
 
 Rotating **the Transit key itself** is Vault's: `vault write -f transit/keys/<key>/rotate`. New values are sealed

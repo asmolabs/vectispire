@@ -46,7 +46,7 @@ and checked as started by the test `the_maintenance_the_binary_starts_does_the_h
 | Account requests: proposed username, e-mail address, display name; the proposed password's hash until the decision | `t_account_request` | pending: until decided; decided: the evidence window (`evidence_retention_days`, 400 days by default; 0 keeps them) | the decision clears the password hash; the hourly purge **(new in 2.0)**; the deletion |
 | Gate verdicts: the calling pipeline's IP address, who asked | `t_gate_verdict` | the evidence window | the hourly purge |
 | Grants, team memberships, API keys of the account | `t_user_target`, `t_team_member`, `t_api_key` | as long as the account | the deletion |
-| Checklist contacts (an account named as a project's contact) | `t_checklist_contact` | as long as the account | the deletion **(new in 2.0: Java left them)** |
+| Checklist contacts (an account named as a contact for a project and template, `(project_id, template_id, profile)` since V14) | `t_checklist_contact` | as long as the account | the deletion **(new in 2.0: Java left them)** |
 | Messages to send (e-mail addresses of recipients, webhook payloads) | `t_outbox_message` | delivered: 7 days | the relay's hourly purge |
 | Free text people type: triage comments and justifications, checklist answers, control owners | many tables | as long as the record | not searched automatically — see §3.3 |
 | Signed documents: checklist statements and workbooks, report packages, exports | `t_checklist_document`, `t_report_document`, `t_report_export` | as long as the project | not rewritten — see §3.3 |
@@ -57,7 +57,7 @@ Outside the database:
   personal fields. Its retention is the log collector's that ships it.
 - **the SIEM**, which receives security events (sign-ins, refusals) with the actor and the address. Its
   retention is the SIEM's.
-- **the backups** ([`BACKUP_AND_RESTORE.md`](BACKUP_AND_RESTORE.md)), which hold all of the above until they
+- **the backups** ([`BACKUP_AND_RESTORE_RUST.md`](BACKUP_AND_RESTORE_RUST.md)), which hold all of the above until they
   expire.
 - **the process logs** (stdout): they name accounts on some errors; never a password or a token.
 

@@ -18,9 +18,11 @@ PostgreSQL, in the Rust workflow's `restore` job — the figures of §4 and the 
 | **Under Vault's custody: the Transit key** | Vault | every secret sealed since Vault took custody (`vault:v<N>:…`) |
 | The document signing key, when configured — `VECTISPIRE_SIGNING_KEY` | your secret store | verifying documents signed with it; when not configured, the key is generated, **sealed in the database** and needs `ENCRYPTION_KEY` like any secret |
 
-The secrets the database keeps are sealed under `ENCRYPTION_KEY`, each for its own row: the SSH deploy keys and HTTPS
-clone tokens, the forge connections' tokens, the second factors (TOTP secrets and backup codes), the tracker,
-notification and SIEM secrets, the OpenAI key, the document signing key and its published keys
+The secrets the database keeps are sealed under `ENCRYPTION_KEY` across 14 stores in the encryption census, each
+for its own row: the SSH deploy keys and HTTPS clone tokens, the forge connections' tokens, the second factors
+(TOTP secrets and backup codes), the tracker, notification and SIEM secrets, the OpenAI key, the document signing
+key and its published keys, plus the two V13 stores for checklist AI suggestions — ASVS source excerpts
+(`t_scan_asvs_excerpts.sealed`) and checklist suggestion model exchanges (`t_checklist_suggestion_exchange.sealed`)
 ([`KEY_ROTATION_RUST.md`](KEY_ROTATION_RUST.md)). Passwords, sessions, API keys and agent tokens are hashed, not
 sealed: they need no key.
 

@@ -20,14 +20,16 @@ of level A or AA (`wcag2a`, `wcag2aa`, `wcag21a`, `wcag21aa`), in the **light an
 
 | Screen | Path |
 |---|---|
-| Sign-in, and its second step (the authentication code) | `/` signed out |
-| Dashboard | `/` |
-| Backlog | `/issues` |
-| An issue | `/issues/{id}` |
-| Targets | `/repositories`, `/containers`, `/solutions`, `/scans` |
-| Administration | `/users`, `/teams`, `/api-keys`, `/agents`, `/credentials`, `/settings`, `/audit-log` |
+| Sign-in, and its second step (the authentication code) | `/` signed out (`/login`, `/login (second factor)`) |
+| Overview & posture | `/`, `/remediation` |
+| Findings & exploration | `/issues`, `/issues/{id}`, `/approvals`, `/attack-surface`, `/attack-paths` |
+| Targets, projects & scans | `/repositories`, `/containers`, `/solutions`, `/projects/{id}`, `/scans`, `/scans/{id}` |
+| Compliance & evidence | `/compliance`, `/certified-scope`, `/gate-verdicts`, `/owasp`, `/scan-coverage` |
+| Governance & configuration | `/gate-policies`, `/siem`, `/integrations`, `/licenses`, `/plugins`, `/settings` |
+| Administration | `/users`, `/teams`, `/api-keys`, `/agents`, `/credentials`, `/audit-log` |
 | One's own account | `/account` |
-| A confirmation dialog open over a screen | the repositories' deletion |
+| Repository tool panels | `/repositories` (CI/CD integration, Imports, Security badge) |
+| Dialogs open over a screen | `/gate-policies` (Edit the global policy), `/repositories` (Delete confirmation), `/compliance` (Verify the signature) |
 
 Any violation fails the job unless `vectispire-rust/e2e/axe-exceptions.txt` lists it — rule, screen, and the
 reason it is accepted. An exception that matches nothing in the run fails the job as well, so the list can only
@@ -94,9 +96,7 @@ Already in place before this work, and now held by the suite: the skip link, the
 
 - **A screen-reader pass** by a person: VoiceOver with Safari and NVDA with Firefox, on the screens of the table
   above — the announcement of a screen change, the dialog read as a question, a table's headers, a form's errors.
-- **The other screens.** About thirty screens of the menu (posture, compliance, OWASP, checklists, exploration,
-  configuration) are titled and use the same components, but axe does not open them yet; each added to the list
-  in `accessibility.spec.ts` is examined in both themes from then on.
+- **The other screens.** The remaining 18 screens of the 45-entry menu (Security, Quality, Posture analytics, Scorecards, Exceptions, Triage rules, Triage history, Threat intel, Blast radius, Notification center, Component inventory, Scan queue, Statement of applicability, Compliance history, Checklist templates, Rule sets, SARIF sources, Forge connections) and remaining detail views (such as a project's checklist or a rule set) are titled and use the same components, but axe does not open them yet; each added to `SCREENS` in `accessibility.spec.ts` (currently 31 paths plus 3 `/repositories` panels and 3 dialogs) is examined in both themes from then on.
 - **States the seed does not produce**: a form's refused submission, a long backlog with its pager, a project's
   checklist, the charts of the dashboard and the posture screens with data (their text alternatives).
 - **Reflow and resizing** (1.4.10, 1.4.4, 1.4.12): the phone width is laid out (one column, tables scrolling

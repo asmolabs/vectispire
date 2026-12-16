@@ -21,14 +21,16 @@ sombre**, sur :
 
 | Écran | Chemin |
 |---|---|
-| Connexion, et sa seconde étape (le code d'authentification) | `/` déconnecté |
-| Tableau de bord | `/` |
-| Backlog | `/issues` |
-| Une vulnérabilité | `/issues/{id}` |
-| Cibles | `/repositories`, `/containers`, `/solutions`, `/scans` |
-| Administration | `/users`, `/teams`, `/api-keys`, `/agents`, `/credentials`, `/settings`, `/audit-log` |
+| Connexion, et sa seconde étape (le code d'authentification) | `/` déconnecté (`/login`, `/login (second factor)`) |
+| Vue d'ensemble et posture | `/`, `/remediation` |
+| Constats et exploration | `/issues`, `/issues/{id}`, `/approvals`, `/attack-surface`, `/attack-paths` |
+| Cibles, projets et analyses | `/repositories`, `/containers`, `/solutions`, `/projects/{id}`, `/scans`, `/scans/{id}` |
+| Conformité et preuves | `/compliance`, `/certified-scope`, `/gate-verdicts`, `/owasp`, `/scan-coverage` |
+| Gouvernance et configuration | `/gate-policies`, `/siem`, `/integrations`, `/licenses`, `/plugins`, `/settings` |
+| Administration | `/users`, `/teams`, `/api-keys`, `/agents`, `/credentials`, `/audit-log` |
 | Son propre compte | `/account` |
-| Un dialogue de confirmation ouvert sur un écran | la suppression d'un dépôt |
+| Panneaux d'outils des dépôts | `/repositories` (intégration CI/CD, imports, badge de sécurité) |
+| Dialogues ouverts sur un écran | `/gate-policies` (édition de la politique globale), `/repositories` (confirmation de suppression), `/compliance` (vérification de signature) |
 
 Toute violation fait échouer le job, sauf si `vectispire-rust/e2e/axe-exceptions.txt` la liste — règle, écran,
 et la raison pour laquelle elle est acceptée. Une exception qui ne correspond à rien dans l'exécution le fait
@@ -98,9 +100,7 @@ couleur.
 - **Un passage au lecteur d'écran** par une personne : VoiceOver avec Safari et NVDA avec Firefox, sur les
   écrans du tableau ci-dessus — l'annonce d'un changement d'écran, le dialogue lu comme une question, les
   en-têtes d'un tableau, les erreurs d'un formulaire.
-- **Les autres écrans.** Une trentaine d'écrans du menu (posture, conformité, OWASP, checklists, exploration,
-  configuration) ont leur titre et utilisent les mêmes composants, mais axe ne les ouvre pas encore ; chacun
-  ajouté à la liste de `accessibility.spec.ts` est examiné dans les deux thèmes à partir de là.
+- **Les autres écrans.** Les 18 écrans restants du menu de 45 entrées (Sécurité, Qualité, Analytique de posture, Cartes de score, Exceptions, Règles de triage, Historique de triage, Renseignement sur les menaces, Rayon d'impact, Centre de notifications, Inventaire des composants, File d'analyses, Déclaration d'applicabilité, Historique de conformité, Modèles de checklist, Jeux de règles, Sources SARIF, Connexions aux forges) ainsi que les vues de détail restantes (comme la checklist d'un projet ou un jeu de règles) ont leur titre et utilisent les mêmes composants, mais axe ne les ouvre pas encore ; chacun ajouté à `SCREENS` dans `accessibility.spec.ts` (actuellement 31 chemins plus 3 panneaux sur `/repositories` et 3 dialogues) est examiné dans les deux thèmes à partir de là.
 - **Les états que le jeu de données ne produit pas** : l'envoi refusé d'un formulaire, un long backlog avec sa
   pagination, la checklist d'un projet, les graphiques du tableau de bord et de la posture avec des données
   (leurs alternatives textuelles).

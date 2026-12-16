@@ -19,11 +19,13 @@ dans le job `restore` du workflow Rust — les chiffres du §4 et les cas du §5
 | **Sous la garde de Vault : la clé Transit** | Vault | chaque secret scellé depuis que Vault en a la garde (`vault:v<N>:…`) |
 | La clé de signature des documents, si elle est configurée — `VECTISPIRE_SIGNING_KEY` | votre coffre à secrets | la vérification des documents qu'elle a signés ; non configurée, la clé est générée, **scellée dans la base** et demande `ENCRYPTION_KEY` comme tout secret |
 
-Les secrets que garde la base sont scellés sous `ENCRYPTION_KEY`, chacun pour sa ligne : les clés SSH de déploiement
-et les jetons de clonage HTTPS, les jetons des connexions aux forges, les seconds facteurs (secrets TOTP et codes de
-secours), les secrets du ticketing, des notifications et du SIEM, la clé OpenAI, la clé de signature des documents et
-ses clés publiées ([`KEY_ROTATION_RUST.fr.md`](KEY_ROTATION_RUST.fr.md)). Mots de passe, sessions, clés d'API et jetons
-d'agents sont hachés, pas scellés : ils n'ont besoin d'aucune clé.
+Les secrets que garde la base sont scellés sous `ENCRYPTION_KEY` dans 14 magasins du recensement de chiffrement,
+chacun pour sa ligne : les clés SSH de déploiement et les jetons de clonage HTTPS, les jetons des connexions aux
+forges, les seconds facteurs (secrets TOTP et codes de secours), les secrets du ticketing, des notifications et du
+SIEM, la clé OpenAI, la clé de signature des documents et ses clés publiées, ainsi que les deux magasins V13 des
+suggestions IA de checklist — extraits sources ASVS (`t_scan_asvs_excerpts.sealed`) et échanges avec le modèle
+(`t_checklist_suggestion_exchange.sealed`) ([`KEY_ROTATION_RUST.fr.md`](KEY_ROTATION_RUST.fr.md)). Mots de passe,
+sessions, clés d'API et jetons d'agents sont hachés, pas scellés : ils n'ont besoin d'aucune clé.
 
 **Chaque compte administrateur porte un secret scellé** : Vectispire 2 oblige les administrateurs à enrôler un second
 facteur, dont le secret est scellé comme les autres. Perdez la clé et plus aucun administrateur ne peut se connecter (§5).

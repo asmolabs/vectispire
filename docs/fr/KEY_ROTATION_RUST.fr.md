@@ -10,11 +10,13 @@ réenregistrer chaque magasin à la main. La clé de signature des documents a s
 
 ## Rotation de `ENCRYPTION_KEY`
 
-`ENCRYPTION_KEY` scelle tous les secrets que Vectispire conserve : les clés SSH de déploiement et les jetons de
-clonage HTTPS, les jetons des connexions aux forges, les seconds facteurs (secrets TOTP et codes de secours), les
-secrets du ticketing, des notifications et du SIEM, la clé OpenAI, la clé de signature des documents et le registre
-de ses clés publiées. Chacun est scellé pour sa propre ligne : une valeur copiée dans une autre ligne ne s'y ouvre
-pas.
+`ENCRYPTION_KEY` scelle tous les magasins de secrets que Vectispire conserve (14 magasins dans le recensement de
+chiffrement) : les clés SSH de déploiement et les jetons de clonage HTTPS, les jetons des connexions aux forges,
+les seconds facteurs (secrets TOTP et codes de secours), les secrets du ticketing, des notifications et du SIEM,
+la clé OpenAI, la clé de signature des documents et le registre de ses clés publiées, ainsi que les deux magasins
+V13 des suggestions IA de checklist — extraits sources ASVS (`t_scan_asvs_excerpts.sealed`) et échanges avec le
+modèle (`t_checklist_suggestion_exchange.sealed`). Chacun est scellé pour sa propre ligne : une valeur copiée
+dans une autre ligne ne s'y ouvre pas.
 
 Seule `ENCRYPTION_KEY` scelle. `VECTISPIRE_PREVIOUS_ENCRYPTION_KEYS` — séparées par des virgules — ne font
 qu'ouvrir, tant qu'une valeur dépend encore d'elles.
@@ -108,8 +110,10 @@ dit quoi garder séparé, et ce que fait une restauration sans elle.
 Avec `VECTISPIRE_ENCRYPTION_KMS_TYPE=vault`, Vault Transit scelle toute nouvelle valeur et les clés locales
 n'ouvrent plus que les valeurs scellées avant que Vault en ait la garde. Celles-ci comptent comme *sous une clé
 précédente*, et la même commande les fait entrer dans Vault : `vectispire reseal-secrets` avec les réglages Vault de
-l'instance, jusqu'à ce qu'elle sorte en `0`. Gardez `ENCRYPTION_KEY` tant que des sauvegardes d'avant ce passage
-sont conservées.
+l'instance, jusqu'à ce qu'elle sorte en `0`. `vectispire reseal-secrets` prend en charge les URL Vault Transit par
+nom d'hôte DNS via `SystemResolver` et `outbound_settings`, tout en continuant de refuser les points d'accès
+réservés de la base (`VECTISPIRE_DB_URL`), de l'hôte Docker et du service Kubernetes. Gardez `ENCRYPTION_KEY`
+tant que des sauvegardes d'avant ce passage sont conservées.
 
 La rotation **de la clé Transit elle-même** appartient à Vault : `vault write -f transit/keys/<clé>/rotate`. Les
 nouvelles valeurs sont scellées sous sa version la plus récente et les anciennes versions déchiffrent toujours :

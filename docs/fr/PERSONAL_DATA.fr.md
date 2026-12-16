@@ -49,7 +49,7 @@ démarrée avec le plan de contrôle, et dont le démarrage est vérifié par le
 | Demandes de compte : nom d'utilisateur, adresse, nom affiché proposés ; l'empreinte du mot de passe proposé jusqu'à la décision | `t_account_request` | en attente : jusqu'à la décision ; décidées : la fenêtre de preuve (`evidence_retention_days`, 400 jours par défaut ; 0 les garde) | la décision efface l'empreinte ; la purge horaire **(nouveau en 2.0)** ; la suppression |
 | Verdicts de la barrière : adresse IP du pipeline appelant, qui a demandé | `t_gate_verdict` | la fenêtre de preuve | la purge horaire |
 | Droits, appartenances aux équipes, clés d'API du compte | `t_user_target`, `t_team_member`, `t_api_key` | tant que le compte | la suppression |
-| Contacts de checklist (un compte désigné comme contact d'un projet) | `t_checklist_contact` | tant que le compte | la suppression **(nouveau en 2.0 : Java les laissait)** |
+| Contacts de checklist (un compte désigné comme contact d'un projet et d'un modèle, `(project_id, template_id, profile)` depuis la V14) | `t_checklist_contact` | tant que le compte | la suppression **(nouveau en 2.0 : Java les laissait)** |
 | Messages à envoyer (adresses des destinataires, contenus des webhooks) | `t_outbox_message` | livrés : 7 jours | la purge horaire du relais |
 | Texte libre saisi par des personnes : commentaires et justifications de tri, réponses aux checklists, responsables de contrôles | plusieurs tables | tant que l'enregistrement | non parcouru automatiquement — voir §3.3 |
 | Documents signés : déclarations et classeurs de checklists, paquets de rapports, exports | `t_checklist_document`, `t_report_document`, `t_report_export` | tant que le projet | non réécrits — voir §3.3 |
@@ -60,7 +60,7 @@ Hors de la base :
   personnels. Sa conservation est celle du collecteur de journaux qui l'emporte.
 - **le SIEM**, qui reçoit les événements de sécurité (connexions, refus) avec l'auteur et l'adresse. Sa
   conservation est celle du SIEM.
-- **les sauvegardes** ([`BACKUP_AND_RESTORE.fr.md`](BACKUP_AND_RESTORE.fr.md)), qui contiennent tout ce qui
+- **les sauvegardes** ([`BACKUP_AND_RESTORE_RUST.fr.md`](BACKUP_AND_RESTORE_RUST.fr.md)), qui contiennent tout ce qui
   précède jusqu'à leur expiration.
 - **les journaux du processus** (sortie standard) : ils nomment des comptes sur certaines erreurs ; jamais un
   mot de passe ni un jeton.

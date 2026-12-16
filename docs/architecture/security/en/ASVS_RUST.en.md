@@ -107,7 +107,7 @@ published keys — and a test calls every route without a credential to check it
 | Tracker webhook deliveries | 300 / minute | per address (/64 in IPv6), before any secret is read | 429, `Retry-After`; refusals audited sparingly |
 | Concurrent Argon2 derivations | 4, 10 s wait; an API key verified within the last minute is not derived again (its row is still read on every request) | process | 503, `Retry-After: 5` |
 | Requests in flight | four per pool connection, 64 by default (`VECTISPIRE_MAX_CONCURRENT_REQUESTS`); the sign-in a bound of its own (an eighth, at least 4); an agent's long poll a bound of its own while it looks at the queue, none while it waits, 16 waiting per general permit at most; the health probes and the metrics never shed | process | 503, `Retry-After: 1`, at once |
-| A request's duration | 60 s (`VECTISPIRE_REQUEST_TIMEOUT`, above the agents' 30 s long poll); 10 min for the documents rendered and the uploads (`VECTISPIRE_LONG_REQUEST_TIMEOUT`, `pipeline::LONG_ROUTES`); its body read against the same deadline; a change past it carried out, its answer abandoned, holding its load permit until it ends, and stopped at twice the deadline — the stop audited `REQUEST_CUT` | route | 503 problem |
+| A request's duration | 60 s (`VECTISPIRE_REQUEST_TIMEOUT`, above the agents' 30 s long poll); 10 min (`VECTISPIRE_LONG_REQUEST_TIMEOUT`, `pipeline::LONG_ROUTES`) for rendered documents and exports (including `GET /api/v1/audit-log/dossier.zip`), uploads and imports (including checklist template workbooks), forge imports (`POST .../forge-connections/{id}/imports`), rule-set catalogue import (`POST .../rule-sets/catalogue`), AI advisor and OWASP review (`POST .../ai-advisor/explain/{issue,cve}`, `POST .../owasp-review`), and threat-intel/EPSS sync (`POST .../threat-intel/sync`, `POST .../epss/sync`); its body read against the same deadline; a non-safe change — and the OIDC callback `GET /login/oauth2/code/oidc` via `pipeline::detach_future` on `state.work.tasks` — past it carried out, its answer abandoned, stopped at twice the deadline (`Cut`) and audited `REQUEST_CUT` (non-safe routes also hold their load permit until completion) | route | 503 problem |
 | A statement of the serving pool | the request deadline, 60 s (`VECTISPIRE_DB_STATEMENT_TIMEOUT`, `0` none): PostgreSQL `statement_timeout`, MySQL `max_execution_time` (read-only `select`s only: MySQL bounds no write's work); the migrations have none | connection | 503 problem |
 | A free database connection | 10 s | pool | 503, `Retry-After: 5` |
 | Request body | 1 MiB unless the route sets its own (a checklist workbook 10 MiB, a checklist proof 25 MiB, each import its own) | route | 413 |
@@ -189,14 +189,18 @@ to these rules at its next change.
 | `Personal` | all | the account's own sessions, its second factor's removal and replacement |
 | `AnyAccount` | all but AUDIT_READER | the reading routes — backlog, targets, scans, inventory, posture, exports, compliance figures — each narrowed by the caller's visibility |
 | `Writer` | ADMIN, CISO, SECURITY_CHAMPION, USER | gate verdict, triage, imports, tickets, checklist answers, model reviews |
-| `AuditLogReader` | SUPERUSER, ADMIN, CISO, AUDITOR, AUDIT_READER | audit log, its operation types and its verification |
+| `AuditLogReader` | SUPERUSER, ADMIN, CISO, AUDITOR, AUDIT_READER | audit log, its operation types, its verification, and `GET /api/v1/audit-log/dossier.zip` |
+| `CoverageReader` | all (including AUDIT_READER) | `/api/v1/scan-coverage`, `/api/v1/scan-coverage.csv`, `/api/v1/targets/{kind}/{id}/scan-coverage` (narrowed by visibility; AUDIT_READER sees every target's coverage dates and names, no findings) |
+| `EstateInventoryReader` | SUPERUSER, ADMIN, CISO, AUDITOR, AUDIT_READER | `/api/v1/scan-coverage/forges`, `/api/v1/scan-coverage/forges.csv` (forge inventory against declared targets) |
 | `GovernanceReader` | SUPERUSER, ADMIN, CISO, AUDITOR | gate policies, compliance's evidence bundle, SIEM configuration, rule sets |
 | `SecurityLead` | SUPERUSER, ADMIN, CISO | gate policies and rule sets written, exceptions reviewed, SIEM and notification tests, licence policy, checklist templates |
 | `Administrator` | SUPERUSER, ADMIN | accounts, teams and grants, integration keys, agents, clone credentials, forge connections, targets' administration, destinations in the settings |
 | `PlatformGovernor` | SUPERUSER | the integrations' switches, SARIF sources, plugins' and report plugins' approval |
 
 A role refusal answers 403 and writes `ACCESS_DENIED` to the audit log. **AUDIT_READER is confined**: on
-every route but `OwnAccount`, `Personal`, the enrolment and `AuditLogReader`, it is answered what a path no
+every route but `OwnAccount`, `Personal`, the enrolment (`Enrolling`), `AuditLogReader` (including
+`/api/v1/audit-log/dossier.zip`), `CoverageReader` (`/api/v1/scan-coverage`, `.csv`, and per-target coverage),
+and `EstateInventoryReader` (`/api/v1/scan-coverage/forges` and `.csv`), it is answered what a path no
 route serves answers (404, `no-such-route`), byte for byte, and the refusal is audited all the same — the
 account that reviews the trail learns nothing of what else exists (`the_audit_reader_reaches_the_trail_and_its_own_account_only`
 sweeps the router). An integration key is admitted only
@@ -225,7 +229,7 @@ it has without the comment: a commit cannot resolve an issue or pass the gate by
 
 | Use | Algorithm | Parameters | Key or secret | Where |
 |---|---|---|---|---|
-| Secrets at rest (SSH keys, clone and forge tokens, tracker token, webhook secrets, SIEM header, model API key, TOTP secrets and backup codes) | AES-256-GCM | 96-bit random nonce, 128-bit tag, the row as associated data, `v2:` format | `ENCRYPTION_KEY` (+ previous keys for rotation) | `crates/vectispire-crypto/src/cipher.rs` |
+| Secrets at rest — 14 sealed stores (SSH deploy keys, HTTPS clone tokens, forge connection tokens, document signing key, published document signing keys record, TOTP secrets and backup codes, tracker access token, inbound tracker webhook secret, notification webhook signing secret, OpenAI API key, SIEM authorization header, scan ASVS source excerpts `t_scan_asvs_excerpts`, and checklist suggestion model exchanges `t_checklist_suggestion_exchange`) | AES-256-GCM | 96-bit random nonce, 128-bit tag, the row as associated data, `v2:` format | `ENCRYPTION_KEY` (+ previous keys for rotation) | `crates/vectispire-crypto/src/cipher.rs` |
 | Deriving `ENCRYPTION_KEY` from a passphrase | scrypt | N = 2¹⁵, r = 8, p = 1, fixed public salt, NFKC | the operator's passphrase (≥ 20 characters) | `crates/vectispire-crypto/src/key.rs` |
 | Passwords, API and agent keys | Argon2id v1.3 | m = 19 MiB, t = 2, p = 1, 16-byte salt, 32-byte output, PHC format | — | `crates/vectispire-crypto/src/password.rs` |
 | Session tokens, the hand-off, MFA challenges | OS randomness + SHA-256 at rest | 32 bytes | — | `crates/vectispire-crypto/src/token.rs` |
@@ -285,7 +289,7 @@ too (`crates/vectispire-agent/tests/isolation.rs`, `deny.toml`).
 
 | Class | Examples | Protection |
 |---|---|---|
-| Access secrets | SSH keys, clone and forge tokens, the tracker token, webhook secrets, the SIEM header, the model API key, TOTP secrets and backup codes | AES-256-GCM, bound to their row; never returned, logged or audited; a setting's credential leaves for nobody, a secret only for an administrator |
+| Access secrets and sealed source data (14 stores) | SSH deploy keys, HTTPS clone tokens, forge connection tokens, document signing key and published keys record, tracker token, webhook secrets, SIEM header, OpenAI API key, TOTP secrets and backup codes, scan ASVS source excerpts (`t_scan_asvs_excerpts.sealed`), and checklist suggestion model exchanges (`t_checklist_suggestion_exchange.sealed`) | AES-256-GCM, bound to their row; never returned, logged or audited; a setting's credential leaves for nobody, a secret only for an administrator |
 | Account credentials | password, key and session hashes | Argon2id; SHA-256 only for random tokens; redacting `Debug` |
 | Master key and deployment secrets | `ENCRYPTION_KEY`, the OIDC client secret, the SCIM token, the mail relay's password | outside the database, as files or variables; wiped from memory when dropped (`zeroize`); never printed |
 | Scan results | findings, SBOMs, raw secret reports | read through the reader's visibility; the scans' raw payloads dropped past `retention_keep_per_target` and `retention_max_age_days`, the build SBOMs and the gate's verdicts purged past `evidence_retention_days` (V14.2.4) |
@@ -727,7 +731,7 @@ protections.
 | V13.4.2 | 2 | Verify that debug modes are disabled for all components in production environments to prevent exposure of debugging features and information leakage. | ✅ Implemented | No debug route or mode; errors never carry a trace. | `crates/vectispire-server/src/error.rs` |
 | V13.4.3 | 2 | Verify that web servers do not expose directory listings to clients unless explicitly intended. | ✅ Implemented | `ServeDir` lists no directory. | review |
 | V13.4.4 | 2 | Verify that using the HTTP TRACE method is not supported in production environments, to avoid potential information leakage. | ✅ Implemented | TRACE is routed nowhere: 405 on an existing route, the 404 problem elsewhere. | `crates/vectispire-server/tests/http.rs (trace_is_refused_and_a_repeated_parameter_too)` |
-| V13.4.5 | 2 | Verify that documentation (such as for internal APIs) and monitoring endpoints are not exposed unless explicitly intended. | ✅ Implemented | Only `/actuator/health` is anonymous, answering `UP` or `DOWN`; `/actuator/encryption` (counts per key, never a value) answers an administrator's session only, as Java's `ActuatorAccess`; no metrics or API documentation is served. | `crates/vectispire-server/tests/http.rs (every_route_refuses_the_anonymous_unless_listed), crates/vectispire-server/tests/deployment_controls.rs (the_census_lists_every_store_and_a_rotation_in_progress)` |
+| V13.4.5 | 2 | Verify that documentation (such as for internal APIs) and monitoring endpoints are not exposed unless explicitly intended. | ✅ Implemented | Only `/actuator/health` (plus `/liveness` and `/readiness`) is anonymous, answering `UP` or `DOWN`; `/actuator/encryption` (counts per key, never a value) answers an administrator's session only, as Java's `ActuatorAccess`; `/actuator/prometheus` is served solely to a valid `VECTISPIRE_METRICS_SCRAPE_TOKEN` bearer (never a session, API key, or agent key, answering 401 otherwise); and `/v3/api-docs` is served to signed-in accounts only (`AnyAccount`, never anonymously, 404 to confined `AUDIT_READER`). | `crates/vectispire-server/tests/http.rs (every_route_refuses_the_anonymous_unless_listed, the_api_contract_is_served_to_a_signed_in_account_only, saturated_the_instance_sheds_at_once_and_a_waiting_agent_does_not_count), crates/vectispire-server/src/metrics.rs (tests::only_the_configured_token_as_a_bearer_is_admitted), crates/vectispire-server/tests/deployment_controls.rs (the_census_lists_every_store_and_a_rotation_in_progress)` |
 
 ### V14 — Data Protection
 

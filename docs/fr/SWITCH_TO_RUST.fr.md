@@ -17,8 +17,11 @@ supprimez, la base Java reste exactement telle que Java l'a laissée.
   avec une version de Vectispire 2 qui la connaît. Le plus simple est d'amener d'abord l'installation Java à
   sa dernière version.
 - **Les clés.** Ayez l'`ENCRYPTION_KEY` du plan de contrôle Java (et `VECTISPIRE_PREVIOUS_ENCRYPTION_KEYS`
-  si une rotation était en cours). La conversion copie chaque valeur scellée telle quelle ; Vectispire 2 les
-  ouvre avec la même clé, et la conversion compte, des deux côtés, combien s'ouvrent avec elle.
+  si une rotation était en cours), ou la configuration Vault Transit (`VECTISPIRE_ENCRYPTION_KMS_TYPE=vault`).
+  `vectispire migrate` prend en charge la garde Vault Transit par nom d'hôte DNS via `SystemResolver` et
+  `outbound_settings_for`, tout en refusant les points d'accès de `--from`, `--to` et `VECTISPIRE_DB_URL` (ainsi
+  que ceux de l'hôte Docker et du service Kubernetes). La conversion copie chaque valeur scellée telle quelle ;
+  Vectispire 2 les ouvre avec la même clé, et la conversion compte, des deux côtés, combien s'ouvrent avec elle.
 - **Une base vide pour Vectispire 2**, MySQL (8.4 LTS ou 9.x) ou PostgreSQL (17 ou plus). Elle peut être
   sur l'autre moteur que la base Java : MySQL → PostgreSQL et l'inverse sont tous deux convertis. Créez-la
   avec les deux comptes que décrit [Comptes de base de données et leurs privilèges](#comptes-de-base-de-données-et-leurs-privilèges) : le

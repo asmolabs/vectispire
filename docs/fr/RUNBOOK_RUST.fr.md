@@ -106,7 +106,7 @@ Sur `SIGTERM` ou Ctrl-C (`main.rs`), le processus, dans l'ordre :
 1. cesse d'accepter des connexions et laisse **35 s** aux requêtes en cours (`SHUTDOWN_GRACE` ; l'attente longue d'un agent va jusqu'à 30 s) ;
 2. arrête les tâches de fond, en attendant **10 s** (`JOBS_GRACE`) ;
 3. attend **15 s** les changements dont le client est parti et les entrées d'audit encore en écriture (`TASKS_GRACE`) ;
-4. attend **15 s** que le worker intégré retire les conteneurs de scanner qu'un scan arrêté a laissés (`REMOVALS_GRACE`) ;
+4. attend **15 s** (`REMOVALS_GRACE`) en parallèle (`tokio::join!(state.work.worker.settle(REMOVALS_GRACE), state.work.reports.settle(REMOVALS_GRACE))`) que les conteneurs de scanner du worker intégré et les conteneurs des plugins de rapport qu'une exécution arrêtée a laissés se terminent ;
 5. journalise `stopped`.
 
 Soit jusqu'à **75 s**. Un superviseur qui tue plus tôt — le délai d'arrêt par défaut de Docker est de 10 s, celui de Kubernetes de
@@ -176,7 +176,7 @@ Un `503` du plan de contrôle est l'une de cinq choses. Le corps est `applicatio
 | `The service is at capacity. Try again in a moment.` | **Délestage** : `VECTISPIRE_MAX_CONCURRENT_REQUESTS` requêtes (par défaut **quatre par connexion du pool**, 64 pour le pool de 16) sont déjà en cours — ou, sur une route de connexion, la borne propre à la connexion (un huitième de la première, au moins 4) est pleine | 1 s | `pipeline.rs` (`shed`) |
 | `The service is busy. Try again in a few seconds.` | le pool de la base (`VECTISPIRE_DB_POOL_SIZE`, 16 par défaut) n'avait plus de connexion libre | 5 s | `error.rs` (`Busy::PoolExhausted`) |
 | `The request needed longer than the database allows one statement, and was stopped.` | une requête SQL a dépassé `VECTISPIRE_DB_STATEMENT_TIMEOUT` (par défaut : le délai de la requête ; `0` aucun) | aucun | `error.rs`, `config.rs` |
-| `The request took longer than 60 seconds and was stopped.` (ou `… its answer was abandoned; the change it asked for may still complete. Check before repeating it.`) | le **délai** : `VECTISPIRE_REQUEST_TIMEOUT` (60 s par défaut), ou `VECTISPIRE_LONG_REQUEST_TIMEOUT` (600 s) sur les routes longues — documents, exports, téléversements | aucun | `pipeline.rs` (`deadline`, `LONG_ROUTES`) |
+| `The request took longer than 60 seconds and was stopped.` (ou `… its answer was abandoned; the change it asked for may still complete. Check before repeating it.`) | le **délai** : `VECTISPIRE_REQUEST_TIMEOUT` (60 s par défaut), ou `VECTISPIRE_LONG_REQUEST_TIMEOUT` (600 s) sur `LONG_ROUTES` — documents rendus et exports (y compris `GET /api/v1/audit-log/dossier.zip`), imports et téléversements (y compris les classeurs de modèles de checklist), imports de forges (`POST .../forge-connections/{id}/imports`), import du catalogue de règles (`POST .../rule-sets/catalogue`), conseiller IA et revue OWASP (`POST .../ai-advisor/explain/{issue,cve}`, `POST .../owasp-review`), et synchronisations threat-intel/EPSS (`POST .../threat-intel/sync`, `POST .../epss/sync`) | aucun | `pipeline.rs` (`deadline`, `LONG_ROUTES`) |
 | `The request ran past … and was stopped; the change it asked for may be partly applied.` | un changement détaché a dépassé **deux fois** son délai et a été coupé (journal d'erreur `a detached change ran past its bound and was stopped`) | aucun | `pipeline.rs` (`DETACHED_FACTOR`) |
 
 Aussi un 503, d'autres causes : `antivirus-unavailable` ([ClamAV](#42-clamav-absent-ou-signatures-périmées)) et un `unavailable` nommant Vault
@@ -205,7 +205,9 @@ le test de charge a tenu 356 requêtes en cours, chaque liste prenait 10 à 17 s
 Une requête qui peut changer quelque
 chose (toute méthode sauf `GET`, `HEAD`, `OPTIONS`, `TRACE`) s'exécute dans une tâche à part et **garde son permis jusqu'à la fin du travail**,
 pas jusqu'à l'envoi de sa réponse — de sorte qu'un client qui poste puis se déconnecte en boucle remplit la borne de changements abandonnés
-et est délesté comme les autres. Une requête délestée écrit `a request was shed: the instance is at its limit` (warn, avec `limit` et `class`) et
+et est délesté comme les autres. De plus, le retour OIDC `GET /login/oauth2/code/oidc` détache sa connexion et son écriture d'audit sur
+`state.work.tasks` via `pipeline::detach_future` avec application du délai `Cut` (`single_sign_on.rs`), afin que les validations en base et
+les entrées d'audit restent atomiques en cas de déconnexion du client. Une requête délestée écrit `a request was shed: the instance is at its limit` (warn, avec `limit` et `class`) et
 compte dans `vectispire_http_requests_shed_total{class=…}`.
 
 **Confirmer** laquelle c'est :
@@ -491,7 +493,8 @@ en échec transitoire : ils se remettent en file d'eux-mêmes.
 
 - **Faire tourner `ENCRYPTION_KEY`** : mettez la nouvelle clé dans `ENCRYPTION_KEY`, l'ancienne dans `VECTISPIRE_PREVIOUS_ENCRYPTION_KEYS`, comptez ce qui reste, lancez
   `vectispire reseal-secrets` (`--check` compte sans écrire ; il scelle sous la clé courante toute valeur qu'une clé précédente ouvre encore, et sous la garde de Vault
-  déplace les valeurs locales dans Vault), puis retirez l'ancienne clé. Une valeur qu'aucune clé n'ouvre est dite et jamais touchée. La procédure complète est
+  déplace les valeurs locales dans Vault, en résolvant les points d'accès Vault Transit par nom DNS via `SystemResolver` + `outbound_settings` tout en continuant de
+  refuser les points réservés de la base), puis retirez l'ancienne clé. Une valeur qu'aucune clé n'ouvre est dite et jamais touchée. La procédure complète est
   [`KEY_ROTATION_RUST.fr.md`](KEY_ROTATION_RUST.fr.md) ; `GET /actuator/encryption` (session d'administrateur) dit si elle est finie.
 - **Le jeton Vault** : [fiche 4.1](#41-vault-injoignable-ou-jeton-refusé) et [`KEY_ROTATION_RUST.fr.md`](KEY_ROTATION_RUST.fr.md).
 - **Données personnelles** — ce qui est gardé sur les personnes, combien de temps, et comment les données d'un compte sont effacées à sa suppression sans casser la chaîne d'audit :
