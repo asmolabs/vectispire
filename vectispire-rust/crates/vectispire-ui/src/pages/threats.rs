@@ -75,7 +75,7 @@ pub fn FeedStatusPanel(
             ])} }
             p { class: "muted", title: "{when(status.last_synced_at)}", {read_line(l, status.last_synced_at, now)} }
             if let Some(error) = &status.last_error {
-                p { class: "error", {fill(Words::FeedError.get(l), &[("at", &when(status.last_attempt_at)), ("error", error)])} }
+                p { class: "error", title: "{error}", {fill(Words::FeedError.get(l), &[("at", &when(status.last_attempt_at)), ("error", error)])} }
             }
             if status.backlog_updated_count > 0 {
                 p { class: "muted", {fill(Words::FeedUpdated.get(l), &[("count", &status.backlog_updated_count.to_string())])} }
@@ -91,7 +91,7 @@ pub fn FeedStatusPanel(
             p { class: "muted", title: "{when(epss.last_synced_at)}", {read_line(l, epss.last_synced_at, now)} }
             if epss.in_progress { p { role: "status", {Words::FeedInProgress.get(l)} } }
             if let Some(error) = &epss.last_error {
-                p { class: "error", {fill(Words::FeedError.get(l), &[("at", &when(epss.last_attempt_at)), ("error", error)])} }
+                p { class: "error", title: "{error}", {fill(Words::FeedError.get(l), &[("at", &when(epss.last_attempt_at)), ("error", error)])} }
             }
             if epss.backlog_updated_count > 0 {
                 p { class: "muted", {fill(Words::FeedUpdated.get(l), &[("count", &epss.backlog_updated_count.to_string())])} }
