@@ -1647,8 +1647,10 @@ table.queue .until {
   width: 8.5rem;
 }
 
+/* Wide enough for both gestures side by side in French, the longer words: narrower, the last button
+   spilled past the table's edge and the whole queue scrolled sideways for it. */
 table.queue .actions {
-  width: 11rem;
+  width: 15rem;
   text-align: right;
   white-space: nowrap;
 }
