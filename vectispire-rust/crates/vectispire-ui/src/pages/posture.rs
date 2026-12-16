@@ -6,9 +6,10 @@
 
 use super::dashboard::{GradeDistribution, kind_word, rule_word};
 use super::failure_text;
+use super::{BacklogLink, Loaded, answered, use_api, use_api_when};
 use super::{ComplianceMatrix, FrameworkControls};
-use super::{Loaded, answered, use_api, use_api_when};
 use crate::api::Api;
+use crate::api::BacklogFilter;
 use crate::app::{Route, use_lang};
 use crate::i18n::posture::{self as words, Words};
 use crate::i18n::{Lang, fill};
@@ -260,28 +261,170 @@ pub fn Security() -> Element {
     }
 }
 
-fn buckets(lang: Lang, title: Words, rows: &[Bucket]) -> Element {
-    let l = lang;
-    rsx! {
-        h2 { {title.get(l)} }
-        if rows.is_empty() { p { {Words::Nothing.get(l)} } }
-        ol { for (i, row) in rows.iter().enumerate() { li { key: "{i}", code { "{row.label}" } " — " strong { "{row.count}" } } } }
+/// One ranking of the quality backlog — by rule, by file or by repository.
+#[derive(Clone, Copy, PartialEq)]
+enum Ranking {
+    Rule,
+    File,
+    Repository,
+}
+
+impl Ranking {
+    const ALL: [Self; 3] = [Self::Rule, Self::File, Self::Repository];
+
+    fn title(self) -> Words {
+        match self {
+            Self::Rule => Words::QualityTopRules,
+            Self::File => Words::QualityTopFiles,
+            Self::Repository => Words::QualityTopTargets,
+        }
+    }
+
+    fn column(self) -> Words {
+        match self {
+            Self::Rule => Words::QualityColRule,
+            Self::File => Words::QualityColFile,
+            Self::Repository => Words::QualityColRepository,
+        }
+    }
+
+    fn figure(self) -> Words {
+        match self {
+            Self::Rule => Words::QualityRuleCount,
+            Self::File => Words::QualityFileCount,
+            Self::Repository => Words::QualityRepositoryCount,
+        }
+    }
+
+    fn total(self, overview: &QualityOverview) -> i64 {
+        match self {
+            Self::Rule => overview.rule_count,
+            Self::File => overview.file_count,
+            Self::Repository => overview.repository_count,
+        }
+    }
+
+    fn rows(self, overview: &QualityOverview) -> &[Bucket] {
+        match self {
+            Self::Rule => &overview.top_rules,
+            Self::File => &overview.top_files,
+            Self::Repository => &overview.top_targets,
+        }
+    }
+
+    /// The backlog a row opens: the backlog's search matches an issue's rule identifier and its file path, and
+    /// a repository is taken by id — its name is not unique.
+    fn filter(self, row: &Bucket) -> BacklogFilter {
+        let quality = BacklogFilter {
+            kind: Some("quality".to_owned()),
+            ..BacklogFilter::default()
+        };
+        match (self, row.repository_id) {
+            (Self::Repository, Some(id)) => BacklogFilter {
+                repository_id: Some(id),
+                ..quality
+            },
+            _ => BacklogFilter {
+                search: row.label.clone(),
+                ..quality
+            },
+        }
     }
 }
 
-/// The quality backlog's shape — a pure component.
+/// A file's name, then the folder it is in: the name is what a reader looks for, and a whole path pushes it
+/// out of a narrow column. The whole path stays in the row's title.
+fn file_label(path: &str) -> (&str, Option<&str>) {
+    match path.rsplit_once('/') {
+        Some((folder, name)) if !name.is_empty() => (name, folder.rsplit('/').next()),
+        _ => (path, None),
+    }
+}
+
+/// A ranking's card: a header row, then one row a bucket — its label, its share of the open backlog drawn
+/// as a bar, and its count — on three columns every card shares, so that the cards line up.
+fn ranking(lang: Lang, ranking: Ranking, overview: &QualityOverview) -> Element {
+    let l = lang;
+    let open = overview.open_count.max(1);
+    let rows = ranking.rows(overview);
+    rsx! {
+        div { class: "card ranking",
+            h2 { {ranking.title().get(l)} }
+            if rows.is_empty() {
+                p { class: "empty", {Words::Nothing.get(l)} }
+            } else {
+                div { class: "ranking-row ranking-head", "aria-hidden": "true",
+                    span { {ranking.column().get(l)} }
+                    span { {Words::QualityColShare.get(l)} }
+                    span { class: "num", {Words::ColCount.get(l)} }
+                }
+                ol {
+                    for (i, row) in rows.iter().enumerate() {
+                        li { key: "{i}", class: "ranking-row", title: "{row.label}",
+                            span { class: "ranking-label",
+                                BacklogLink { filter: ranking.filter(row),
+                                    if ranking == Ranking::File {
+                                        {
+                                            let (name, folder) = file_label(&row.label);
+                                            rsx! {
+                                                "{name}"
+                                                if let Some(folder) = folder { span { class: "ranking-folder", " · {folder}" } }
+                                            }
+                                        }
+                                    } else if ranking == Ranking::Rule {
+                                        code { "{row.label}" }
+                                    } else {
+                                        "{row.label}"
+                                    }
+                                }
+                            }
+                            // The count beside it says the number; the bar only draws its share.
+                            svg { class: "bar", view_box: "0 0 100 6", preserve_aspect_ratio: "none", "aria-hidden": "true",
+                                rect { class: "track", x: "0", y: "0", width: "100", height: "6", rx: "3" }
+                                rect { class: "grow", x: "0", y: "0", width: "{(row.count * 100 / open).clamp(0, 100)}", height: "6", rx: "3" }
+                            }
+                            span { class: "num", "{row.count}" }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The quality backlog's shape — a pure component: three figures, each above the ranking it counts.
 #[component]
 pub fn QualityLists(lang: Lang, overview: QualityOverview) -> Element {
     let l = lang;
+    let all = BacklogFilter {
+        kind: Some("quality".to_owned()),
+        ..BacklogFilter::default()
+    };
     rsx! {
-        p { {fill(Words::QualityFigures.get(l), &[
-            ("open", &overview.open_count.to_string()),
-            ("rules", &overview.rule_count.to_string()),
-            ("files", &overview.file_count.to_string()),
-        ])} }
-        {buckets(l, Words::QualityTopRules, &overview.top_rules)}
-        {buckets(l, Words::QualityTopFiles, &overview.top_files)}
-        {buckets(l, Words::QualityTopTargets, &overview.top_targets)}
+        div { class: "page-head",
+            div {
+                h1 { {Words::QualityTitle.get(l)} }
+                p { class: "subtitle", {fill(Words::QualitySubtitle.get(l), &[("open", &overview.open_count.to_string())])} }
+            }
+            if overview.open_count > 0 {
+                BacklogLink { filter: all, class: "button secondary".to_owned(),
+                    {Words::QualitySeeAll.get(l)}
+                }
+            }
+        }
+        div { class: "kpis three",
+            for ranking in Ranking::ALL {
+                div { key: "{ranking.figure():?}", class: "card",
+                    p { class: "kpi-label", {ranking.figure().get(l)} }
+                    p { class: "kpi-value", "{ranking.total(&overview)}" }
+                }
+            }
+        }
+        div { class: "rankings",
+            for ranking in Ranking::ALL {
+                {self::ranking(l, ranking, &overview)}
+            }
+        }
     }
 }
 
@@ -291,8 +434,6 @@ pub fn Quality() -> Element {
     let overview = use_api(move |api, token| async move { api.quality_overview(&token).await });
     rsx! {
         section {
-            h1 { {Words::QualityTitle.get(l)} }
-            p { class: "subtitle", {Words::QualitySubtitle.get(l)} }
             {Loaded::of(l, overview).show(|overview| rsx! { QualityLists { lang: l, overview: overview.clone() } })}
         }
     }

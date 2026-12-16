@@ -21946,6 +21946,14 @@
           "count": {
             "type": "integer",
             "format": "int64"
+          },
+          "repositoryId": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The repository a `top_targets` row names, so that the row can open that repository's backlog: a name\nis not unique, and the backlog filters by id. Absent from the rule and file rankings."
           }
         },
         "required": [
@@ -33763,6 +33771,12 @@
             "type": "integer",
             "format": "int64"
           },
+          "repositoryCount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many distinct repositories the whole backlog touches — `top_targets` holds the first few only.",
+            "default": 0
+          },
           "topRules": {
             "type": "array",
             "items": {
@@ -33787,6 +33801,7 @@
           "openCount",
           "ruleCount",
           "fileCount",
+          "repositoryCount",
           "topRules",
           "topFiles",
           "topTargets"
