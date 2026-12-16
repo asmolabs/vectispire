@@ -245,7 +245,7 @@ pub fn RepositoryTable(
         if rows.is_empty() {
             p { class: "empty", {Text::RepositoriesNoRepo.get(l)} }
         } else {
-            div { class: "table-scroll card flush", tabindex: "0", role: "region", aria_label: Text::RepositoriesTitle.get(l),
+            div { class: "table-scroll card flush with-menus", tabindex: "0", role: "region", aria_label: Text::RepositoriesTitle.get(l),
             table { class: "repositories",
                 thead { tr {
                     SortHeader { table, column: "name", label: Text::CommonName.get(l) }
@@ -255,7 +255,7 @@ pub fn RepositoryTable(
                     th { {Text::RepositoriesCredentialLabel.get(l)} }
                     SortHeader { table, column: "scan", label: Text::CommonStatus.get(l) }
                     SortHeader { table, column: "issues", label: Text::RepositoriesOpenIssues.get(l), class: "num" }
-                    th { class: "menu", span { class: "visually-hidden", {Text::CommonActions.get(l)} } }
+                    th { class: "row-actions", span { class: "visually-hidden", {Text::CommonActions.get(l)} } }
                 } }
                 tbody {
                     for row in rows.iter() {
@@ -281,7 +281,7 @@ pub fn RepositoryTable(
                                 super::BacklogLink { filter: crate::api::BacklogFilter { repository_id: Some(row.id), ..Default::default() },
                                     label: fill(FilterWords::IssuesOfNamed.get(l), &[("name", &row.display_name)]),
                                     {outstanding(l, row.open_issues)} } }
-                            td { class: "menu",
+                            td { class: "row-actions",
                                 {
                                     let (id, name) = (row.id, row.display_name.clone());
                                     let item = move |action: TargetAction, aria: String, word: String, danger: bool| rsx! {
