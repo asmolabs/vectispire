@@ -5489,9 +5489,11 @@ ol.history > li {
   }
 }
 
+/* `backwards`, not `both`: held after it ends, the animation's transform kept every block a containing block, and
+   a panel fixed over the screen inside one — the scorecard, the backlog's preview — was placed on that block. */
 main > section > *,
 .cards > * {
-  animation: rise 400ms var(--ease) both;
+  animation: rise 400ms var(--ease) backwards;
 }
 
 main > section > :nth-child(2),
