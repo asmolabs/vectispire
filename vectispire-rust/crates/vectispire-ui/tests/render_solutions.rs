@@ -193,7 +193,10 @@ fn a_project_page_names_its_solution_and_says_an_incomplete_inventory_is_incompl
     let header =
         dioxus_ssr::render_element(rsx! { ProjectHeader { lang: Lang::Fr, project: detail } });
     assert!(header.contains("Dans la solution Shop"), "{header}");
-    assert!(header.contains("Constats ouverts : 3"), "{header}");
+    assert!(
+        header.contains("Vulnérabilités ouvertes") && header.contains(">3<"),
+        "{header}"
+    );
 
     let targets = vec![
         TargetInventoryView {

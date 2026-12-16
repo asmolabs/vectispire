@@ -132,16 +132,18 @@ fn a_project_says_what_it_holds_and_leads_to_each_part() {
     let screen = render("/projects/11", Role::Ciso, Lang::En, project(false));
     let main = text(screen.main());
     for expected in [
-        "Checkout In the solution Shop The cart and the payment. Repositories: 1 · Images: 1",
-        "Open issues: 13 — Critical 2",
+        "Checkout In the solution Shop The cart and the payment. Compliance and score",
+        // The counts as figures, the open issues by severity under their total.
+        "Repositories 1 Images 1 Open issues 13",
+        "Critical 2",
         "High 4",
         "Medium 7",
         "Its security checklist is open to you.",
         // One target never scanned: the list says it is incomplete rather than passing for the whole.
         "Incomplete list: 1 target listed no components",
-        "payments-api — 2 components",
+        "Repository payments-api — 2 components",
         "scanned 2026-12-01 09:30",
-        "registry.example/web:1.4 — Never scanned",
+        "Image registry.example/web:1.4 — Never scanned",
         "Component Version Type Carried by",
         "log4j-core pkg:maven/org.apache.logging.log4j/log4j-core@2.14.1 2.14.1 library payments-api",
         "spring-web 6.1.2 library payments-api",
@@ -152,6 +154,7 @@ fn a_project_says_what_it_holds_and_leads_to_each_part() {
     let links = screen.links();
     for link in [
         "/solutions",
+        "/projects/11/compliance",
         "/issues?project_id=11&severity=critical&unsettled=true",
         "/issues?project_id=11&unsettled=true",
         "/projects/11/checklist",
@@ -195,6 +198,11 @@ fn a_partial_view_offers_no_checklist() {
         "{main}"
     );
     assert!(main.contains("Checkout"), "{main}");
+    // The plugins' route is governance's: a champion is not shown a section that could only refuse.
+    assert!(
+        !main.contains("Scan plugins") && !main.contains("not allowed"),
+        "{main}"
+    );
 }
 
 #[test]
