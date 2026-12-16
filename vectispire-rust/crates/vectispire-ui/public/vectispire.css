@@ -2629,6 +2629,165 @@ ol.recommendations > li + li {
   margin-top: var(--space-1);
 }
 
+/* Posture over time: four figures, the window's days beside the speed of each severity, then the ranking
+   weakest first, each name opening its scorecard. */
+.kpi-value.ok-ink {
+  color: var(--success-ink);
+}
+
+.kpi svg.bar {
+  margin: var(--space-2) 0 0;
+}
+
+.posture-pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr));
+  gap: var(--space-4);
+  margin: 0 0 var(--space-5);
+}
+
+.posture-pair > .card {
+  margin: 0;
+}
+
+svg.posture-days {
+  display: block;
+  width: 100%;
+  height: 8rem;
+}
+
+svg.posture-days .axis {
+  stroke: var(--border);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+
+svg.posture-days rect.opened {
+  fill: var(--mark-critical);
+}
+
+svg.posture-days rect.resolved {
+  fill: var(--mark-ok);
+}
+
+svg.posture-days polyline.backlog {
+  fill: none;
+  stroke: var(--chart-line);
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+}
+
+.posture ul.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  list-style: none;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+
+.posture ul.legend .swatch {
+  display: inline-block;
+  width: 0.625rem;
+  height: 0.625rem;
+  margin: 0 var(--space-1) 0 0;
+  border: 0;
+  border-radius: 2px;
+  vertical-align: middle;
+}
+
+.posture ul.legend .swatch.opened {
+  background: var(--mark-critical);
+}
+
+.posture ul.legend .swatch.resolved {
+  background: var(--mark-ok);
+}
+
+.posture ul.legend .swatch.backlog {
+  background: var(--chart-line);
+}
+
+ul.mttr-bars {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-sm);
+}
+
+ul.mttr-bars > li {
+  display: grid;
+  grid-template-columns: 6rem minmax(0, 1fr) 4rem;
+  gap: var(--space-3);
+  align-items: center;
+  padding: var(--space-1) 0;
+}
+
+ul.mttr-bars svg.bar {
+  margin: 0;
+}
+
+ul.mttr-bars .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.ranking-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+table.maturity {
+  table-layout: fixed;
+  width: 100%;
+  min-width: 50rem;
+}
+
+table.maturity .badge {
+  width: 3rem;
+}
+
+table.maturity .score {
+  width: 11rem;
+}
+
+table.maturity .num {
+  width: 7rem;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+table.maturity td {
+  vertical-align: middle;
+}
+
+table.maturity td.what > button,
+table.maturity td.what > strong,
+table.maturity td.what > small {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+}
+
+table.maturity td.open {
+  display: table-cell;
+}
+
+table.maturity td.open > .tag {
+  margin: 0 var(--space-1) var(--space-1) 0;
+}
+
+.score-cell svg.bar rect[class^="grade-"] {
+  fill: var(--grade);
+}
+
 /* A header that sorts its column: the whole label is the button, the mark says the order — a faint double arrow
    until it is the one sorted. */
 th > button.sort {

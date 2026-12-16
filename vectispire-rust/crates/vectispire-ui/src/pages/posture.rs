@@ -910,40 +910,184 @@ pub fn ScopeTree(
     }
 }
 
-/// The maturity ranking: each target's card grade, what it closed and how fast — a pure component.
+/// The maturity ranking, weakest first — a target with no score yet last —: each target's grade as a badge,
+/// its score as a bar, its risk points, what it has open, what it closed and how fast — a pure component.
+/// `on_open`, when given, makes each name open the target's scorecard.
 #[component]
-pub fn Scoreboard(lang: Lang, rows: Vec<TargetMaturityScore>) -> Element {
+pub fn Scoreboard(
+    lang: Lang,
+    rows: Vec<TargetMaturityScore>,
+    #[props(default)] on_open: Option<EventHandler<ScanTarget>>,
+) -> Element {
     let l = lang;
     let dash = Words::Dash.get(l);
+    let mut weakest_first = rows;
+    weakest_first.sort_by_key(|row| (row.security_score.is_none(), row.security_score));
+    let table = use_table();
+    let total = weakest_first.len();
+    let rows = table.arrange(&weakest_first, |row, column| match column {
+        "target" => SortKey::text(&row.target_name),
+        "risk" => SortKey::decimal(row.risk_points),
+        "resolved" => SortKey::number(i64::try_from(row.total_resolved).ok()),
+        "mttr" => SortKey::decimal(row.target_mttr_days),
+        _ => SortKey::number(row.security_score),
+    });
     rsx! {
         div { class: "table-scroll", tabindex: "0", role: "region", aria_label: Words::ScoreboardTitle.get(l),
-        table {
+        table { class: "maturity",
             thead { tr {
-                th { {Words::ColTarget.get(l)} }
-                th { {Words::ColGrade.get(l)} }
-                th { {Words::ColScore.get(l)} }
-                th { {Words::ColRiskPoints.get(l)} }
-                th { {words::severity(l, vectispire_contracts::issue::Severity::Critical)} }
-                th { {words::severity(l, vectispire_contracts::issue::Severity::High)} }
-                th { {Words::ColResolved.get(l)} }
-                th { {Words::ColMttr.get(l)} }
+                th { class: "badge", span { class: "visually-hidden", {Words::ColGrade.get(l)} } }
+                SortHeader { table, column: "target", label: Words::ColTarget.get(l) }
+                SortHeader { table, column: "score", label: Words::ColScore.get(l), class: "score" }
+                SortHeader { table, column: "risk", label: Words::ColRiskPoints.get(l), class: "num" }
+                th { {Words::PostureColOpen.get(l)} }
+                SortHeader { table, column: "resolved", label: Words::ColResolved.get(l), class: "num" }
+                SortHeader { table, column: "mttr", label: Words::ColMttr.get(l), class: "num" }
             } }
             tbody {
-                for row in rows {
+                for row in rows.iter() {
                     tr { key: "{row.target_kind.wire_name()}-{row.target_id}",
-                        td { class: "path", "{row.target_name}" " (" {kind_word(l, row.target_kind)} ")" }
-                        td { class: "grade-{row.maturity_grade}", {words::grade(l, row.maturity_grade)} }
-                        td { {row.security_score.map_or_else(|| dash.to_owned(), |s| s.to_string())} }
-                        td { {row.risk_points.map_or_else(|| dash.to_owned(), |p| format!("{p:.1}"))} }
-                        td { "{row.open_critical}" }
-                        td { "{row.open_high}" }
-                        td { "{row.total_resolved}" }
-                        td { {row.target_mttr_days.map_or_else(|| dash.to_owned(), |d| format!("{d:.1}"))} }
+                        td { class: "badge",
+                            span { class: "grade-badge small {grade_class(row.maturity_grade)}", "aria-hidden": "true",
+                                {if row.security_score.is_some() { row.maturity_grade.label() } else { "\u{2014}" }} }
+                            span { class: "visually-hidden", {words::grade(l, row.maturity_grade)} } }
+                        td { class: "what",
+                            match on_open {
+                                Some(open) => {
+                                    let target = scan_target(row);
+                                    rsx! { button { r#type: "button", class: "link-button", onclick: move |_| open.call(target), "{row.target_name}" } }
+                                }
+                                None => rsx! { strong { "{row.target_name}" } },
+                            }
+                            small { class: "muted", {kind_word(l, row.target_kind)} } }
+                        td { class: "score",
+                            match row.security_score {
+                                Some(score) => rsx! {
+                                    span { class: "score-cell",
+                                        svg { class: "bar", view_box: "0 0 100 6", preserve_aspect_ratio: "none", "aria-hidden": "true",
+                                            rect { class: "track", x: "0", y: "0", width: "100", height: "6", rx: "3" }
+                                            rect { class: "{grade_class(row.maturity_grade)}", x: "0", y: "0", height: "6", rx: "3", width: "{score.clamp(0, 100)}" } }
+                                        span { class: "num", "{score}" } }
+                                },
+                                None => rsx! { span { class: "muted", {Words::ScoreNoScore.get(l)} } },
+                            } }
+                        td { class: "num", {row.risk_points.map_or_else(|| dash.to_owned(), |p| format!("{p:.1}"))} }
+                        td { class: "open",
+                            if row.open_critical > 0 {
+                                span { class: "tag severity-critical", {fill(Words::PostureOpenCritical.get(l), &[("count", &row.open_critical.to_string())])} } }
+                            if row.open_high > 0 {
+                                span { class: "tag severity-high", {fill(Words::PostureOpenHigh.get(l), &[("count", &row.open_high.to_string())])} } }
+                            if row.open_critical == 0 && row.open_high == 0 { span { class: "muted", "\u{2014}" } } }
+                        td { class: "num", "{row.total_resolved}" }
+                        td { class: if row.target_mttr_days.is_some() { "num" } else { "num muted" },
+                            {row.target_mttr_days.map_or_else(|| dash.to_owned(), |d| fill(Words::PostureDays.get(l), &[("days", &format!("{d:.1}"))]))} }
                     }
                 }
             }
         }
         }
+        TablePager { lang: l, table, total }
+    }
+}
+
+/// The window's days: what was found and what was resolved as bars, the open backlog as a line, on one scale —
+/// said in words beside it, for whoever does not see it.
+#[component]
+pub fn PostureDays(
+    lang: Lang,
+    analytics: vectispire_contracts::posture::analytics::PostureTrendAnalytics,
+) -> Element {
+    let l = lang;
+    let points = &analytics.daily_series;
+    let width = points.len().max(1) * 10;
+    let top = points
+        .iter()
+        .map(|p| p.open_backlog.max(p.newly_discovered).max(p.newly_resolved))
+        .max()
+        .unwrap_or(0)
+        .max(1);
+    let y = |value: u64| 100 - value * 92 / top;
+    let line = points
+        .iter()
+        .enumerate()
+        .map(|(i, p)| format!("{},{}", i * 10 + 5, y(p.open_backlog)))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let from = points.first().map_or(0, |p| p.open_backlog);
+    let to = points.last().map_or(0, |p| p.open_backlog);
+    let said = fill(
+        Words::PostureChartSaid.get(l),
+        &[
+            ("opened", &analytics.total_opened_in_window.to_string()),
+            ("resolved", &analytics.total_resolved_in_window.to_string()),
+            ("days", &analytics.window_days.to_string()),
+            ("from", &from.to_string()),
+            ("to", &to.to_string()),
+        ],
+    );
+    rsx! {
+        svg { class: "posture-days", view_box: "0 0 {width} 100", preserve_aspect_ratio: "none", role: "img", "aria-label": "{said}",
+            line { class: "axis", x1: "0", y1: "100", x2: "{width}", y2: "100" }
+            for (i, point) in points.iter().enumerate() {
+                if point.newly_discovered > 0 {
+                    rect { key: "o{i}", class: "opened", x: "{i * 10 + 1}", y: "{y(point.newly_discovered)}", width: "4",
+                        height: "{100 - y(point.newly_discovered)}" }
+                }
+                if point.newly_resolved > 0 {
+                    rect { key: "r{i}", class: "resolved", x: "{i * 10 + 5}", y: "{y(point.newly_resolved)}", width: "4",
+                        height: "{100 - y(point.newly_resolved)}" }
+                }
+            }
+            polyline { class: "backlog", points: "{line}" }
+        }
+        ul { class: "legend",
+            li { span { class: "swatch opened" } {Words::PostureOpened.get(l)} }
+            li { span { class: "swatch resolved" } {Words::PostureResolved.get(l)} }
+            li { span { class: "swatch backlog" } {Words::PostureBacklog.get(l)} }
+        }
+    }
+}
+
+/// How long each severity took to resolve over the window, as bars on one scale; a severity nothing of which
+/// was resolved reads a dash, never a zero — nothing resolved is no speed.
+#[component]
+pub fn MttrBySeverity(
+    lang: Lang,
+    mttr: std::collections::BTreeMap<String, Option<f64>>,
+) -> Element {
+    use vectispire_contracts::issue::Severity;
+    let l = lang;
+    let order = [
+        ("CRITICAL", Severity::Critical),
+        ("HIGH", Severity::High),
+        ("MEDIUM", Severity::Medium),
+        ("LOW", Severity::Low),
+    ];
+    let top = mttr
+        .values()
+        .flatten()
+        .fold(0.0_f64, |a, b| a.max(*b))
+        .max(f64::EPSILON);
+    rsx! {
+        ul { class: "mttr-bars",
+            for (key, severity) in order {
+                li { key: "{key}",
+                    span { {words::severity(l, severity)} }
+                    svg { class: "bar", view_box: "0 0 100 6", preserve_aspect_ratio: "none", "aria-hidden": "true",
+                        rect { class: "track", x: "0", y: "0", width: "100", height: "6", rx: "3" }
+                        if let Some(days) = mttr.get(key).copied().flatten() {
+                            rect { class: "grow", x: "0", y: "0", height: "6", rx: "3",
+                                width: "{((days / top) * 100.0).round().clamp(1.0, 100.0)}" }
+                        }
+                    }
+                    match mttr.get(key).copied().flatten() {
+                        Some(days) => rsx! { span { class: "num", {fill(Words::PostureDays.get(l), &[("days", &format!("{days:.1}"))])} } },
+                        None => rsx! { span { class: "num muted", "\u{2014}" } },
+                    }
+                }
+            }
+        }
+        p { class: "kpi-note", {Words::PostureMttrNone.get(l)} }
     }
 }
 
@@ -955,26 +1099,74 @@ pub fn PostureAnalytics() -> Element {
         let days = days();
         async move { api.posture_analytics(&token, days).await }
     });
+    let mut chosen = use_signal(|| None::<ScanTarget>);
+    let card = use_api_when(move |api, token| {
+        chosen().map(|target| async move { api.scorecard(&token, target).await })
+    });
     rsx! {
-        section {
-            h1 { {Words::AnalyticsTitle.get(l)} }
-            nav { class: "window",
-                for choice in [30_u32, 90, 365] {
-                    button { key: "{choice}", r#type: "button", aria_pressed: days() == choice, onclick: move |_| days.set(choice),
-                        {fill(Words::TrendDays.get(l), &[("days", &choice.to_string())])} }
+        section { class: "posture",
+            div { class: "page-head",
+                div {
+                    h1 { {Words::AnalyticsTitle.get(l)} }
+                    p { class: "subtitle", {Words::PostureSubtitle.get(l)} }
+                }
+                div { class: "segmented text", role: "group", aria_label: Words::TrendWindow.get(l),
+                    for choice in [30_u32, 90, 365] {
+                        button { key: "{choice}", r#type: "button",
+                            aria_pressed: if days() == choice { "true" } else { "false" },
+                            onclick: move |_| days.set(choice),
+                            {fill(Words::TrendDays.get(l), &[("days", &choice.to_string())])} }
+                    }
                 }
             }
-            {Loaded::of(l, analytics).show(|a| rsx! {
-                    p { {fill(Words::AnalyticsFigures.get(l), &[
-                        ("opened", &a.total_opened_in_window.to_string()),
-                        ("resolved", &a.total_resolved_in_window.to_string()),
-                        ("days", &a.window_days.to_string()),
-                        ("rate", &format!("{:.1}", a.net_resolution_rate_percentage)),
-                        ("mttr", &a.overall_mttr_days.map_or_else(|| Words::Dash.get(l).to_owned(), |d| format!("{d:.1}"))),
-                    ])} }
-                    h2 { {Words::ScoreboardTitle.get(l)} }
-                    Scoreboard { lang: l, rows: a.target_scoreboard.clone() }
+            {Loaded::of(l, analytics).show(|a| {
+                let window = fill(Words::PostureOverDays.get(l), &[("days", &a.window_days.to_string())]);
+                let rate = a.net_resolution_rate_percentage.clamp(0.0, 100.0);
+                let tint = if rate >= 100.0 { "grow bar-ok" } else if rate >= 50.0 { "grow bar-medium" } else { "grow bar-critical" };
+                rsx! {
+                    div { class: "kpis",
+                        div { class: "card kpi",
+                            p { class: "kpi-label", {Words::PostureOpened.get(l)} }
+                            p { class: if a.total_opened_in_window > 0 { "kpi-value danger-ink" } else { "kpi-value" }, "{a.total_opened_in_window}" }
+                            p { class: "kpi-note", "{window}" } }
+                        div { class: "card kpi",
+                            p { class: "kpi-label", {Words::PostureResolved.get(l)} }
+                            p { class: "kpi-value ok-ink", "{a.total_resolved_in_window}" }
+                            p { class: "kpi-note", "{window}" } }
+                        div { class: "card kpi",
+                            p { class: "kpi-label", {Words::PostureNetRate.get(l)} }
+                            p { class: "kpi-value", {format!("{:.1} %", a.net_resolution_rate_percentage)} }
+                            svg { class: "bar", view_box: "0 0 100 6", preserve_aspect_ratio: "none", "aria-hidden": "true",
+                                rect { class: "track", x: "0", y: "0", width: "100", height: "6", rx: "3" }
+                                rect { class: tint, x: "0", y: "0", height: "6", rx: "3", width: "{rate.round()}" } } }
+                        div { class: "card kpi",
+                            p { class: "kpi-label", "MTTR" }
+                            p { class: "kpi-value",
+                                match a.overall_mttr_days {
+                                    Some(d) => rsx! { {format!("{d:.1}")} span { class: "kpi-of", " " {Words::PostureDaysUnit.get(l)} } },
+                                    None => rsx! { span { class: "muted", "\u{2014}" } },
+                                } }
+                            p { class: "kpi-note", {fill(Words::PostureOverResolutions.get(l), &[("count", &a.total_resolved_in_window.to_string())])} } }
+                    }
+                    div { class: "posture-pair",
+                        div { class: "card",
+                            div { class: "card-head", h2 { {Words::PostureByDay.get(l)} } }
+                            PostureDays { lang: l, analytics: a.clone() } }
+                        div { class: "card",
+                            div { class: "card-head", h2 { {Words::PostureMttrTitle.get(l)} } }
+                            MttrBySeverity { lang: l, mttr: a.mttr_by_severity.clone() } }
+                    }
+                    div { class: "card-head ranking-head",
+                        h2 { {Words::ScoreboardTitle.get(l)} }
+                        span { class: "hint", {Words::PostureRankingHint.get(l)} } }
+                    Scoreboard { lang: l, rows: a.target_scoreboard.clone(), on_open: move |target| chosen.set(Some(target)) }
+                }
+            })}
+            if chosen().is_some() {
+                {Loaded::asked(l, card).show(|card| rsx! {
+                    ScorecardDrawer { lang: l, card: card.clone(), on_close: move |()| chosen.set(None) }
                 })}
+            }
         }
     }
 }
