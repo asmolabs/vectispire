@@ -25,6 +25,15 @@ fn status(lang: Lang, status: ShadowStatus) -> &'static str {
     .get(lang)
 }
 
+fn short_status(lang: Lang, status: ShadowStatus) -> &'static str {
+    match status {
+        ShadowStatus::Documented => Words::StatusDocumented,
+        ShadowStatus::ShadowApi => Words::StatusShadowShort,
+        ShadowStatus::Undocumented => Words::StatusUndocumentedShort,
+    }
+    .get(lang)
+}
+
 /// A method's tint: what reads green, what writes amber, what deletes red.
 pub(crate) fn method_tint(method: &str) -> &'static str {
     match method.to_ascii_uppercase().as_str() {
@@ -69,8 +78,11 @@ pub fn EndpointTable(lang: Lang, rows: Vec<EndpointView>) -> Element {
                                 else { span { class: "tag verdict-failing", {Words::ApisAuthNone.get(l)} } } }
                             td { class: "visibility", span { class: "tag", "{row.visibility}" } }
                             td { class: "status",
+                                // The tag says it short, the full sentence a hover away and read by a screen reader.
                                 span { class: if row.shadow_status == ShadowStatus::Documented { "tag verdict-passing" } else { "tag scan-pending" },
-                                    {status(l, row.shadow_status)} } }
+                                    title: status(l, row.shadow_status),
+                                    {short_status(l, row.shadow_status)}
+                                    span { class: "visually-hidden", " \u{2014} " {status(l, row.shadow_status)} } } }
                         }
                     }
                 }

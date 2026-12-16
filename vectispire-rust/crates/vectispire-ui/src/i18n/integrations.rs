@@ -169,6 +169,8 @@ words! {
         ApisLocation => "Where", "Où";
         ApisStatus => "Contract", "Contrat";
         StatusDocumented => "documented", "documenté";
+        StatusShadowShort => "shadow API", "API fantôme";
+        StatusUndocumentedShort => "no contract", "sans contrat";
         StatusShadow => "shadow API — not in the declared contracts", "API fantôme — absente des contrats déclarés";
         StatusUndocumented => "no contract declared", "aucun contrat déclaré";
         ApisKpiTotal => "Endpoints", "Points d'entrée";
