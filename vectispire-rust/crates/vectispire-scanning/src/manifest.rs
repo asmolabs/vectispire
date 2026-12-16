@@ -45,7 +45,7 @@ struct Reader {
 
 struct Unreadable;
 
-const READERS: [Reader; 5] = [
+const READERS: [Reader; 6] = [
     Reader {
         file_name: "pom.xml",
         kind: "maven",
@@ -60,6 +60,11 @@ const READERS: [Reader; 5] = [
         file_name: "build.gradle",
         kind: "gradle",
         version: |source, _| gradle(source),
+    },
+    Reader {
+        file_name: "Cargo.toml",
+        kind: "cargo",
+        version: |_, manifest| Ok(cargo_version(&String::from_utf8_lossy(&bytes(manifest)?))),
     },
     Reader {
         file_name: "package.json",
@@ -184,14 +189,24 @@ static PYTHON_VERSION_LINE: LazyLock<Regex> = LazyLock::new(|| {
 /// in: the first `version =` in document order belongs to whichever table happens to come first.
 #[must_use]
 pub fn python_version(content: &str) -> Option<String> {
-    let mut in_project_table = false;
+    toml_version(content, &["[project]", "[tool.poetry]"])
+}
+
+/// Cargo's `[package]` or `[workspace.package]` version.
+#[must_use]
+pub fn cargo_version(content: &str) -> Option<String> {
+    toml_version(content, &["[package]", "[workspace.package]"])
+}
+
+fn toml_version(content: &str, tables: &[&str]) -> Option<String> {
+    let mut in_table = false;
     for line in java_line_breaks(content) {
         let trimmed_line = java_strip(line);
         if trimmed_line.starts_with('[') {
-            in_project_table = trimmed_line == "[project]" || trimmed_line == "[tool.poetry]";
+            in_table = tables.contains(&trimmed_line);
             continue;
         }
-        if in_project_table && let Some(version) = PYTHON_VERSION_LINE.captures(trimmed_line) {
+        if in_table && let Some(version) = PYTHON_VERSION_LINE.captures(trimmed_line) {
             return trimmed(version.get(1).map(|m| m.as_str()));
         }
     }
@@ -343,6 +358,21 @@ mod tests {
         let content = "[tool.black]\nversion = \"9\"\n[project]\nname = \"x\"\n  version = '1.2.3'  # pinned\n";
         assert_eq!(python_version(content).as_deref(), Some("1.2.3"));
         assert_eq!(python_version("[project]\nname = 'x'\n"), None);
+    }
+
+    #[test]
+    fn cargo_toml_reads_package_or_workspace_version() {
+        assert_eq!(
+            cargo_version(
+                "[dependencies]\nserde = \"1\"\n[package]\nname = \"app\"\nversion = \"2.0.0\"\n"
+            )
+            .as_deref(),
+            Some("2.0.0")
+        );
+        assert_eq!(
+            cargo_version("[workspace.package]\nversion = '0.4.1'\n").as_deref(),
+            Some("0.4.1")
+        );
     }
 
     #[test]

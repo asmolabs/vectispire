@@ -495,6 +495,7 @@ fn grid() -> Grid {
         ]),
         declared_by_rules: BTreeSet::from(["A03".to_owned()]),
         open_by_category: BTreeMap::new(),
+        ..Measurement::default()
     };
     let evidence = [
         Evidence {

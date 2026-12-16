@@ -244,6 +244,8 @@ struct SarifRecord<'a> {
     file: Option<&'a str>,
     line: Option<i32>,
     message: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    owasp_category: Option<&'a str>,
 }
 
 impl<'a> From<&'a SarifFinding> for SarifRecord<'a> {
@@ -254,6 +256,7 @@ impl<'a> From<&'a SarifFinding> for SarifRecord<'a> {
             file: f.file.as_deref(),
             line: f.line,
             message: f.message.as_deref(),
+            owasp_category: f.owasp_category.as_deref(),
         }
     }
 }

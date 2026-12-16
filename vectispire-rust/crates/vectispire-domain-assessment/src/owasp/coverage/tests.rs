@@ -95,3 +95,29 @@ fn a_fold_leaves_a_target_nothing_can_examine_aside() {
         Some(State::NotCovered)
     );
 }
+
+#[test]
+fn sarif_plugin_and_import_findings_light_up_their_declared_categories() {
+    let repo = examined(repository(1), &[FindingType::Vulnerability]);
+    let mut measurement = Measurement::default();
+    measurement
+        .open_external_by_category
+        .insert("A01".to_owned(), 3);
+    measurement
+        .open_external_by_category
+        .insert("A03".to_owned(), 2);
+    let grid = assess(&measurement, std::slice::from_ref(&repo));
+    assert_eq!(state(&grid, "A01"), State::Findings);
+    assert_eq!(grid.lines[0].findings, 3);
+    assert_eq!(state(&grid, "A03"), State::Findings);
+    assert_eq!(grid.lines[2].findings, 2);
+    assert_eq!(state(&grid, "A04"), State::NotCovered);
+    assert_eq!(
+        placement_with_sarif(FindingType::Plugin, Some("A01")),
+        Some("A01")
+    );
+    assert_eq!(
+        placement_with_sarif(FindingType::Imported, Some("A10")),
+        Some("A10")
+    );
+}

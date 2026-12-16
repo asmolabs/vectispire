@@ -1,0 +1,466 @@
+# Vectispire-authored OWASP Top 10:2021 Semgrep rule pack for Rust (Axum / Actix / Tokio / SQLx / Reqwest).
+# Covers A01 through A10 deterministically without AI (high/medium confidence, non-audit).
+# Rule IDs are part of issue fingerprints: never rename existing IDs after findings exist.
+rules:
+  - id: vectispire.rust.owasp.a01.cors-permissive-layer
+    languages: [rust]
+    severity: ERROR
+    metadata:
+      category: security
+      owasp:
+        - A01:2021 - Broken Access Control
+      cwe:
+        - CWE-942
+      confidence: HIGH
+      impact: HIGH
+      likelihood: MEDIUM
+      subcategory:
+        - vuln
+      technology:
+        - rust
+        - axum
+    message: >-
+      `CorsLayer::permissive()` or `AllowOrigin::any()` with credentials allows any third-party
+      origin to call authenticated endpoints. Restrict allowed origins explicitly.
+    pattern-either:
+      - pattern: tower_http::cors::CorsLayer::permissive()
+      - pattern: CorsLayer::permissive()
+      - pattern: $C.allow_origin(AllowOrigin::any()). ... .allow_credentials(true)
+
+  - id: vectispire.rust.owasp.a01.path-join-traversal
+    languages: [rust]
+    severity: ERROR
+    metadata:
+      category: security
+      owasp:
+        - A01:2021 - Broken Access Control
+      cwe:
+        - CWE-22
+      confidence: MEDIUM
+      impact: HIGH
+      likelihood: MEDIUM
+      subcategory:
+        - vuln
+      technology:
+        - rust
+    message: >-
+      In Rust, `Path::join("/etc/passwd")` replaces the base path entirely and does not clean
+      `..` segments. Canonicalize both paths and assert `starts_with(&root)` before reading.
+    patterns:
+      - pattern-either:
+          - pattern: std::fs::read($BASE.join($INPUT))
+          - pattern: std::fs::read_to_string($BASE.join($INPUT))
+          - pattern: std::fs::File::open($BASE.join($INPUT))
+          - pattern: tokio::fs::read($BASE.join($INPUT))
+          - pattern: tokio::fs::File::open($BASE.join($INPUT))
+      - pattern-not: std::fs::read($BASE.join("..."))
+      - pattern-not: std::fs::read_to_string($BASE.join("..."))
+      - pattern-not: std::fs::File::open($BASE.join("..."))
+      - pattern-not: tokio::fs::read($BASE.join("..."))
+      - pattern-not: tokio::fs::File::open($BASE.join("..."))
+
+  - id: vectispire.rust.owasp.a02.reqwest-invalid-tls
+    languages: [rust]
+    severity: ERROR
+    metadata:
+      category: security
+      owasp:
+        - A02:2021 - Cryptographic Failures
+      cwe:
+        - CWE-295
+      confidence: HIGH
+      impact: HIGH
+      likelihood: MEDIUM
+      subcategory:
+        - vuln
+      technology:
+        - rust
+        - reqwest
+    message: >-
+      TLS certificate or hostname verification is disabled on `reqwest::ClientBuilder`, exposing
+      HTTPS traffic to active interception.
+    pattern-either:
+      - pattern: $B.danger_accept_invalid_certs(true)
+      - pattern: $B.danger_accept_invalid_hostnames(true)
+
+  - id: vectispire.rust.owasp.a02.weak-hash-md5-sha1
+    languages: [rust]
+    severity: WARNING
+    metadata:
+      category: security
+      owasp:
+        - A02:2021 - Cryptographic Failures
+      cwe:
+        - CWE-328
+      confidence: HIGH
+      impact: MEDIUM
+      likelihood: MEDIUM
+      subcategory:
+        - vuln
+      technology:
+        - rust
+    message: >-
+      `MD5` and `SHA-1` have practical collision attacks. Use `sha2::Sha256` or `blake3` for
+      integrity digests and `argon2` for password hashing.
+    pattern-either:
+      - pattern: md5::compute(...)
+      - pattern: md5::Md5::new()
+      - pattern: sha1::Sha1::new()
+
+  - id: vectispire.rust.owasp.a03.sqlx-formatted-query
+    languages: [rust]
+    severity: ERROR
+    metadata:
+      category: security
+      owasp:
+        - A03:2021 - Injection
+      cwe:
+        - CWE-89
+      confidence: HIGH
+      impact: HIGH
+      likelihood: HIGH
+      subcategory:
+        - vuln
+      technology:
+        - rust
+        - sqlx
+    message: >-
+      A SQL query is formatted dynamically with `format!` before passing to `sqlx`. Use static SQL
+      with `.bind(...)` parameters or `sqlx::query!`.
+    pattern-either:
+      - pattern: sqlx::query(&format!(...))
+      - pattern: sqlx::query_as(&format!(...))
+      - pattern: sqlx::query_scalar(&format!(...))
+      - pattern: $TX.execute(format!(...).as_str())
+
+  - id: vectispire.rust.owasp.a03.command-shell-format
+    languages: [rust]
+    severity: ERROR
+    metadata:
+      category: security
+      owasp:
+        - A03:2021 - Injection
+      cwe:
+        - CWE-78
+      confidence: HIGH
+      impact: HIGH
+      likelihood: MEDIUM
+      subcategory:
+        - vuln
+      technology:
+        - rust
+    message: >-
+      Invoking `sh -c` or `bash -c` with a `format!` string reintroduces shell command injection
+      even in Rust. Pass `.arg(...)` values directly to `Command::new(program)` without a shell.
+    pattern-either:
+      - pattern: std::process::Command::new("sh").arg("-c").arg(format!(...))
+      - pattern: std::process::Command::new("bash").arg("-c").arg(format!(...))
+      - pattern: tokio::process::Command::new("sh").arg("-c").arg(format!(...))
+      - pattern: tokio::process::Command::new("bash").arg("-c").arg(format!(...))
+
+  - id: vectispire.rust.owasp.a03.axum-raw-html-format
+    languages: [rust]
+    severity: ERROR
+    metadata:
+      category: security
+      owasp:
+        - A03:2021 - Injection
+      cwe:
+        - CWE-79
+      confidence: HIGH
+      impact: HIGH
+      likelihood: MEDIUM
+      subcategory:
+        - vuln
+      technology:
+        - rust
+        - axum
+    message: >-
+      Constructing an `Html` response directly with `format!` embeds unescaped strings into HTML
+      responses (XSS). Use an auto-escaping template engine (`askama`, `maud`, `tera`).
+    pattern-either:
+      - pattern: axum::response::Html(format!(...))
+      - pattern: Html(format!(...))
+
+  - id: vectispire.rust.owasp.a04.axum-body-limit-disabled
+    languages: [rust]
+    severity: WARNING
+    metadata:
+      category: security
+      owasp:
+        - A04:2021 - Insecure Design
+      cwe:
+        - CWE-770
+      confidence: HIGH
+      impact: MEDIUM
+      likelihood: MEDIUM
+      subcategory:
+        - vuln
+      technology:
+        - rust
+        - axum
+    message: >-
+      `DefaultBodyLimit::disable()` removes Axum's request body cap, risking memory exhaustion
+      under large uploads. Set a bounded `DefaultBodyLimit::max(...)`.
+    pattern-either:
+      - pattern: axum::extract::DefaultBodyLimit::disable()
+      - pattern: DefaultBodyLimit::disable()
+
+  - id: vectispire.rust.owasp.a04.unsafe-transmute-or-raw-slice
+    languages: [rust]
+    severity: WARNING
+    metadata:
+      category: security
+      owasp:
+        - A04:2021 - Insecure Design
+      cwe:
+        - CWE-676
+      confidence: MEDIUM
+      impact: HIGH
+      likelihood: LOW
+      subcategory:
+        - vuln
+      technology:
+        - rust
+    message: >-
+      `std::mem::transmute` and `from_raw_parts` bypass Rust's type and bounds invariants and
+      require strict manual layout/lifetime verification. Prefer safe conversions (`bytemuck`,
+      `TryFrom`, or bounded slice methods).
+    pattern-either:
+      - pattern: std::mem::transmute(...)
+      - pattern: std::mem::transmute::<$A, $B>(...)
+      - pattern: std::slice::from_raw_parts(...)
+      - pattern: std::slice::from_raw_parts_mut(...)
+
+  - id: vectispire.rust.owasp.a05.unsafe-env-set-var
+    languages: [rust]
+    severity: WARNING
+    metadata:
+      category: security
+      owasp:
+        - A05:2021 - Security Misconfiguration
+      cwe:
+        - CWE-362
+      confidence: HIGH
+      impact: HIGH
+      likelihood: MEDIUM
+      subcategory:
+        - vuln
+      technology:
+        - rust
+    message: >-
+      Mutating process environment variables via `std::env::set_var` or `remove_var` in a
+      multi-threaded server causes undefined behavior in libc `getenv` and is unsafe in Rust 2024.
+    pattern-either:
+      - pattern: std::env::set_var(...)
+      - pattern: std::env::remove_var(...)
+
+  - id: vectispire.rust.owasp.a05.axum-internal-error-text
+    languages: [rust]
+    severity: WARNING
+    metadata:
+      category: security
+      owasp:
+        - A05:2021 - Security Misconfiguration
+      cwe:
+        - CWE-209
+      confidence: MEDIUM
+      impact: MEDIUM
+      likelihood: MEDIUM
+      subcategory:
+        - vuln
+      technology:
+        - rust
+        - axum
+    message: >-
+      Returning raw internal errors (`err.to_string()`) in HTTP 500 responses can expose SQL
+      schema, file paths, or backend addresses. Log detailed errors server-side and return an
+      opaque reference to clients.
+    pattern-either:
+      - pattern: (StatusCode::INTERNAL_SERVER_ERROR, $ERR.to_string())
+      - pattern: (axum::http::StatusCode::INTERNAL_SERVER_ERROR, $ERR.to_string())
+
+  - id: vectispire.rust.owasp.a06.libloading-dynamic-ffi
+    languages: [rust]
+    severity: ERROR
+    metadata:
+      category: security
+      owasp:
+        - A06:2021 - Vulnerable and Outdated Components
+      cwe:
+        - CWE-829
+      confidence: MEDIUM
+      impact: HIGH
+      likelihood: LOW
+      subcategory:
+        - vuln
+      technology:
+        - rust
+    message: >-
+      Loading native shared libraries dynamically at runtime bypasses Cargo.lock provenance and
+      static SBOM visibility.
+    patterns:
+      - pattern: libloading::Library::new($PATH)
+      - pattern-not: libloading::Library::new("...")
+
+  - id: vectispire.rust.owasp.a07.jwt-disable-validation
+    languages: [rust]
+    severity: ERROR
+    metadata:
+      category: security
+      owasp:
+        - A07:2021 - Identification and Authentication Failures
+      cwe:
+        - CWE-347
+      confidence: HIGH
+      impact: HIGH
+      likelihood: HIGH
+      subcategory:
+        - vuln
+      technology:
+        - rust
+    message: >-
+      `jsonwebtoken::Validation` explicitly disables signature or expiration verification,
+      allowing forged or expired tokens to pass authentication.
+    pattern-either:
+      - pattern: $VAL.insecure_disable_signature_validation()
+      - pattern: $VAL.validate_exp = false
+
+  - id: vectispire.rust.owasp.a07.cookie-insecure-flags
+    languages: [rust]
+    severity: WARNING
+    metadata:
+      category: security
+      owasp:
+        - A07:2021 - Identification and Authentication Failures
+      cwe:
+        - CWE-614
+      confidence: HIGH
+      impact: MEDIUM
+      likelihood: MEDIUM
+      subcategory:
+        - vuln
+      technology:
+        - rust
+    message: >-
+      Authentication cookie explicitly disables `http_only` or `secure` flags. Keep both `true`
+      for session and CSRF cookies.
+    pattern-either:
+      - pattern: $COOKIE.http_only(false)
+      - pattern: $COOKIE.secure(false)
+
+  - id: vectispire.rust.owasp.a08.unbounded-bincode-deserialize
+    languages: [rust]
+    severity: WARNING
+    metadata:
+      category: security
+      owasp:
+        - A08:2021 - Software and Data Integrity Failures
+      cwe:
+        - CWE-502
+      confidence: HIGH
+      impact: MEDIUM
+      likelihood: MEDIUM
+      subcategory:
+        - vuln
+      technology:
+        - rust
+    message: >-
+      `bincode::deserialize` without an explicit allocation/size limit allows a tiny malicious
+      payload to declare a huge vector length and panic/OOM the process. Use `Options::with_limit`.
+    pattern-either:
+      - pattern: bincode::deserialize(...)
+      - pattern: bincode::deserialize_from(...)
+
+  - id: vectispire.rust.owasp.a08.build-script-network-download
+    languages: [rust]
+    severity: ERROR
+    metadata:
+      category: security
+      owasp:
+        - A08:2021 - Software and Data Integrity Failures
+      cwe:
+        - CWE-494
+      confidence: HIGH
+      impact: HIGH
+      likelihood: MEDIUM
+      subcategory:
+        - vuln
+      technology:
+        - rust
+    paths:
+      include:
+        - "**/build.rs"
+        - "build.rs"
+    message: >-
+      `build.rs` executes external download tools or network requests at compile time. Pin
+      artifacts inside the repository or verify exact SHA-256 digests without network access in
+      reproducible builds.
+    pattern-either:
+      - pattern: Command::new("curl")
+      - pattern: Command::new("wget")
+      - pattern: std::process::Command::new("curl")
+      - pattern: std::process::Command::new("wget")
+      - pattern: reqwest::blocking::get(...)
+      - pattern: reqwest::blocking::Client::new(...)
+
+  - id: vectispire.rust.owasp.a09.discarded-audit-or-auth-result
+    languages: [rust]
+    severity: WARNING
+    metadata:
+      category: security
+      owasp:
+        - A09:2021 - Security Logging and Monitoring Failures
+      cwe:
+        - CWE-391
+      confidence: MEDIUM
+      impact: MEDIUM
+      likelihood: MEDIUM
+      subcategory:
+        - vuln
+      technology:
+        - rust
+    message: >-
+      `let _ = ...` silently discards the `Result` of an audit, logging, or security check call,
+      hiding failures from operators and attackers' audit trails.
+    pattern-either:
+      - pattern: let _ = $AUDIT.record(...);
+      - pattern: let _ = $AUDIT.log(...);
+      - pattern: let _ = $AUTH.verify(...);
+
+  - id: vectispire.rust.owasp.a10.ssrf-reqwest-dynamic-url
+    languages: [rust]
+    severity: ERROR
+    metadata:
+      category: security
+      owasp:
+        - A10:2021 - Server-Side Request Forgery (SSRF)
+      cwe:
+        - CWE-918
+      confidence: MEDIUM
+      impact: HIGH
+      likelihood: MEDIUM
+      subcategory:
+        - vuln
+      technology:
+        - rust
+        - reqwest
+    message: >-
+      An outbound `reqwest` call receives a dynamic URL. Route external URLs through an outbound
+      guard with scheme checks, IP range filtering, and DNS pinning (`PinnedSender`).
+    patterns:
+      - pattern-either:
+          - pattern: reqwest::get($URL)
+          - pattern: $CLIENT.get($URL)
+          - pattern: $CLIENT.post($URL)
+          - pattern: $CLIENT.put($URL)
+          - pattern: $CLIENT.request($METHOD, $URL)
+      - pattern-not: reqwest::get("...")
+      - pattern-not: $CLIENT.get("...")
+      - pattern-not: $CLIENT.post("...", ...)
+      - pattern-not: $CLIENT.put("...", ...)
+      - pattern-not: $CLIENT.request($METHOD, "...")
+      - pattern-not-inside: |
+          fn resolve_and_pin(...) -> $R { ... }
+      - pattern-not-inside: |
+          impl PinnedSender { ... }

@@ -128,6 +128,7 @@ fn measurement(case: &Case) -> Measurement {
             .iter()
             .map(|(c, n)| ((*c).to_owned(), *n))
             .collect(),
+        ..Measurement::default()
     }
 }
 

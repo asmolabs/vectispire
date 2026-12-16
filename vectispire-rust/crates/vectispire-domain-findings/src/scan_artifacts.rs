@@ -239,6 +239,8 @@ pub struct SarifFinding {
     pub file: Option<String>,
     pub line: Option<i32>,
     pub message: Option<String>,
+    /// OWASP 2021 category (`A01`…`A10`) read from the plugin's SARIF metadata or CWE; never inferred.
+    pub owasp_category: Option<String>,
 }
 
 /// What became of one plugin — `PluginStep`, discriminated on the wire by `state`.
@@ -626,6 +628,7 @@ impl SarifFinding {
             file: text(object, "file")?,
             line: jackson::integer(field(object, "line")).map_err(|e| e.at("line"))?,
             message: text(object, "message")?,
+            owasp_category: text(object, "owaspCategory")?,
         })
     }
 }

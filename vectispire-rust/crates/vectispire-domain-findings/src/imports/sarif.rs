@@ -34,6 +34,9 @@ pub struct SarifFinding {
     /// The region's first line; never in the fingerprint.
     pub line: Option<i32>,
     pub message: Option<String>,
+    /// OWASP 2021 category (`A01`…`A10`) declared by the rule/result metadata or mapped from its CWE;
+    /// read, never inferred.
+    pub owasp_category: Option<String>,
 }
 
 /// One run.
@@ -230,6 +233,7 @@ fn read_finding(
     let message = text(get(Some(result), "message"), "text")
         .or_else(|| text(get(rule, "shortDescription"), "text"))
         .or_else(|| text(get(rule, "fullDescription"), "text"));
+    let owasp_category = owasp_category(result, rule);
 
     Ok(Some(SarifFinding {
         rule_id,
@@ -237,6 +241,7 @@ fn read_finding(
         file,
         line,
         message,
+        owasp_category,
     }))
 }
 
@@ -305,6 +310,99 @@ fn score(value: Option<&Value>) -> Option<f64> {
         _ => return None,
     };
     (parsed.is_finite() && (0.0..=10.0).contains(&parsed)).then_some(parsed)
+}
+
+/// The OWASP 2021 category declared on a SARIF result or its rule (`owasp`, `owasp_category`, `tags`),
+/// falling back to any mapped CWE in `properties`, `taxa`, or `rule.relationships`. Read, never inferred.
+fn owasp_category(result: &Value, rule: Option<&Value>) -> Option<String> {
+    let result_props = get(Some(result), "properties");
+    let rule_props = get(rule, "properties");
+
+    for props in [result_props, rule_props] {
+        for key in ["owasp", "owasp_category", "owaspCategory", "tags"] {
+            if let Some(found) = first_in_value(get(props, key), |text| {
+                crate::owasp_tag::category_of_declaration(text)
+            }) {
+                return Some(found);
+            }
+        }
+    }
+
+    for props in [result_props, rule_props] {
+        for key in ["cwe", "cwes", "cwe_id", "cweId"] {
+            if let Some(found) = first_cwe_in_value(get(props, key)) {
+                return Some(found);
+            }
+        }
+    }
+
+    for taxon in elements(get(Some(result), "taxa")) {
+        if let Some(found) = taxon_cwe(Some(taxon)) {
+            return Some(found);
+        }
+    }
+    for relationship in elements(get(rule, "relationships")) {
+        let target = get(Some(relationship), "target");
+        let component = text(get(target, "toolComponent"), "name");
+        if component
+            .as_deref()
+            .is_some_and(|name| !name.eq_ignore_ascii_case("cwe"))
+        {
+            continue;
+        }
+        if let Some(found) = taxon_cwe(target) {
+            return Some(found);
+        }
+    }
+
+    for props in [result_props, rule_props] {
+        if let Some(found) = first_in_value(get(props, "tags"), |text| {
+            crate::owasp_tag::category_of_cwe_declaration(text).map(str::to_owned)
+        }) {
+            return Some(found);
+        }
+    }
+    None
+}
+
+fn first_in_value(
+    value: Option<&Value>,
+    reader: impl Fn(&str) -> Option<String>,
+) -> Option<String> {
+    match value? {
+        Value::String(text) => reader(text),
+        Value::Array(items) => items.iter().filter_map(Value::as_str).find_map(&reader),
+        _ => None,
+    }
+}
+
+fn first_cwe_in_value(value: Option<&Value>) -> Option<String> {
+    match value? {
+        Value::String(text) => cwe_text_or_number(text),
+        Value::Number(num) => num
+            .as_u64()
+            .and_then(|n| u32::try_from(n).ok())
+            .and_then(crate::owasp_tag::category_of_cwe)
+            .map(str::to_owned),
+        Value::Array(items) => items.iter().find_map(|item| first_cwe_in_value(Some(item))),
+        _ => None,
+    }
+}
+
+fn taxon_cwe(node: Option<&Value>) -> Option<String> {
+    let id = text(node, "id")?;
+    cwe_text_or_number(&id)
+}
+
+fn cwe_text_or_number(text: &str) -> Option<String> {
+    crate::owasp_tag::category_of_cwe_declaration(text)
+        .or_else(|| {
+            vectispire_kernel::text::java_trim(text)
+                .parse::<u32>()
+                .ok()
+                .and_then(crate::owasp_tag::category_of_cwe)
+        })
+        .map(str::to_owned)
 }
 
 /// The driver's rules, reachable by index and by identifier (the first of an identifier wins).
@@ -395,6 +493,7 @@ mod tests {
             file: file.map(str::to_owned),
             line,
             message: message.map(str::to_owned),
+            owasp_category: None,
         }
     }
 
@@ -574,5 +673,44 @@ mod tests {
         assert_eq!(results[2].message.as_deref(), Some("one"));
         assert_eq!(results[3].line, Some(3));
         assert_eq!(results[4].line, None);
+    }
+
+    #[test]
+    fn extracts_owasp_2021_from_properties_tags_cwes_and_relationships() {
+        let report = read(&log(
+            r#"{"tool":{"driver":{"name":"multi","rules":[
+                {"id":"TAGGED","properties":{"tags":["HIGH CONFIDENCE","OWASP-A03:2021 - Injection"]}},
+                {"id":"CWE_REL","relationships":[{"target":{"id":"CWE-918","toolComponent":{"name":"CWE"}},"kinds":["superset"]}]},
+                {"id":"CWE_PROP","properties":{"cwe":[89],"owasp":"A01:2017 - Injection"}},
+                {"id":"OVERRIDE","properties":{"owasp":"A02:2021 - Cryptographic Failures"}}
+            ]}},
+            "results":[
+                {"ruleId":"TAGGED"},
+                {"ruleId":"CWE_REL"},
+                {"ruleId":"CWE_PROP"},
+                {"ruleId":"OVERRIDE","properties":{"owasp":["A05:2021 - Security Misconfiguration"]}},
+                {"ruleId":"TAXA","taxa":[{"id":"CWE-502"}]},
+                {"ruleId":"PLAIN","properties":{"tags":["CWE-22: Path Traversal"]}}
+            ]}"#,
+        ))
+        .expect("read");
+        let categories: Vec<Option<&str>> = report.runs[0]
+            .results
+            .as_ref()
+            .expect("results")
+            .iter()
+            .map(|f| f.owasp_category.as_deref())
+            .collect();
+        assert_eq!(
+            categories,
+            [
+                Some("A03"),
+                Some("A10"),
+                Some("A03"),
+                Some("A05"),
+                Some("A08"),
+                Some("A01"),
+            ]
+        );
     }
 }

@@ -17,18 +17,18 @@ pub struct ScannerImages {
 }
 
 pub const SYFT: &str =
-    "anchore/syft@sha256:1288ea4c8b38767b4e620c1e312c8cb26b6e887a99b4f07ab6cd19fc6f225026";
+    "anchore/syft@sha256:e97e20b6e6d1699c60296b66ab337941724f9bd06ac279d893eda89601fc4b2a";
 pub const GRYPE: &str =
-    "anchore/grype@sha256:1e71065c0a4cff3e6bd3b8add525ffac4343eb4971694eb90a31cf6d4d3e85db";
+    "anchore/grype@sha256:661583704a253c0448ed63998b5ea2cd9d5a76ee71eedc4aed439b8ce3e93a1c";
 pub const GITLEAKS: &str =
     "zricethezav/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f";
 pub const CHECKOV: &str =
-    "bridgecrew/checkov@sha256:12a62da01af22654883aee3b9da18ba4297f123f5122663bf65235db37934144";
+    "bridgecrew/checkov@sha256:acd111fb24e3d81856817aa2fbd113f39f0d40fcc895fb7670e5421731a053bc";
 pub const SEMGREP: &str =
-    "semgrep/semgrep@sha256:bdf7013b2c3634a487671158da77c554f531742326b543a9464d2adf6c433ac8";
+    "semgrep/semgrep@sha256:2408c330d17e5454690bb878ecbe48161ca20dca131c763128f0dc4b01e27d40";
 
-/// cosign v3.1.3, the version the release workflow signs Vectispire with.
-pub const COSIGN: &str = "ghcr.io/sigstore/cosign/cosign@sha256:9e5c2f2edc34351160407ca3416c61855bdf9403c3c5936e0f0be7fc261611b8";
+/// cosign v3.1.6, the version the release workflow signs Vectispire with.
+pub const COSIGN: &str = "ghcr.io/sigstore/cosign/cosign@sha256:7d08ec40d6f6fd9ced81a498c367ee6d4dd90d73218f58a791f78661bdbef769";
 
 /// The holder of a plugin's output directory, busybox 1.37.
 pub const OUTPUT_HOLDER: &str =
@@ -103,5 +103,27 @@ mod tests {
             workflow.contains(&format!("grype={GRYPE}")),
             "rust.yml does not scan with {GRYPE}"
         );
+    }
+
+    #[test]
+    fn every_pinned_digest_has_64_lowercase_hex_digits() {
+        for image in [
+            SYFT,
+            GRYPE,
+            GITLEAKS,
+            CHECKOV,
+            SEMGREP,
+            COSIGN,
+            OUTPUT_HOLDER,
+        ] {
+            let Some((_, hex)) = image.rsplit_once("@sha256:") else {
+                panic!("{image} is not pinned by @sha256:");
+            };
+            assert_eq!(hex.len(), 64, "{image} digest length");
+            assert!(
+                hex.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')),
+                "{image} digest hex"
+            );
+        }
     }
 }

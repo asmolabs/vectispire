@@ -1,0 +1,478 @@
+# Vectispire-authored OWASP Top 10:2021 Semgrep rule pack for .NET C# / ASP.NET Core.
+# Covers A01 through A10 deterministically without AI (high/medium confidence, non-audit).
+# Rule IDs are part of issue fingerprints: never rename existing IDs after findings exist.
+rules:
+  - id: vectispire.csharp.owasp.a01.cors-any-origin-credentials
+    languages: [csharp]
+    severity: ERROR
+    metadata:
+      category: security
+      owasp:
+        - A01:2021 - Broken Access Control
+      cwe:
+        - CWE-942
+      confidence: HIGH
+      impact: HIGH
+      likelihood: MEDIUM
+      subcategory:
+        - vuln
+      technology:
+        - csharp
+        - aspnetcore
+    message: >-
+      ASP.NET Core CORS policy allows arbitrary origins while enabling credentials, permitting
+      any site to issue authenticated cross-origin requests.
+    pattern-either:
+      - pattern: $P.AllowAnyOrigin(). ... .AllowCredentials()
+      - pattern: $P.SetIsOriginAllowed($_ => true). ... .AllowCredentials()
+
+  - id: vectispire.csharp.owasp.a01.ignore-antiforgery-token
+    languages: [csharp]
+    severity: WARNING
+    metadata:
+      category: security
+      owasp:
+        - A01:2021 - Broken Access Control
+      cwe:
+        - CWE-352
+      confidence: HIGH
+      impact: MEDIUM
+      likelihood: MEDIUM
+      subcategory:
+        - vuln
+      technology:
+        - csharp
+        - aspnetcore
+    message: >-
+      `[IgnoreAntiforgeryToken]` disables CSRF protection on a controller or action. Ensure the
+      endpoint does not rely on cookie authentication.
+    pattern-regex: '\[\s*IgnoreAntiforgeryToken\b'
+
+  - id: vectispire.csharp.owasp.a01.path-combine-traversal
+    languages: [csharp]
+    severity: ERROR
+    metadata:
+      category: security
+      owasp:
+        - A01:2021 - Broken Access Control
+      cwe:
+        - CWE-22
+      confidence: MEDIUM
+      impact: HIGH
+      likelihood: MEDIUM
+      subcategory:
+        - vuln
+      technology:
+        - csharp
+    message: >-
+      `Path.Combine` returns the second argument directly if it is rooted (e.g. `/etc/passwd`)
+      and does not guard against `..` segments. Canonicalize with `Path.GetFullPath` and verify
+      the base directory prefix.
+    patterns:
+      - pattern: Path.Combine($ROOT, $INPUT)
+      - pattern-not: Path.Combine($ROOT, "...")
+      - pattern-not-inside: |
+          ...
+          if (!$FULL.StartsWith(...)) { ... }
+          ...
+
+  - id: vectispire.csharp.owasp.a02.weak-hash-algorithm
+    languages: [csharp]
+    severity: WARNING
+    metadata:
+      category: security
+      owasp:
+        - A02:2021 - Cryptographic Failures
+      cwe:
+        - CWE-328
+      confidence: HIGH
+      impact: MEDIUM
+      likelihood: MEDIUM
+      subcategory:
+        - vuln
+      technology:
+        - csharp
+    message: >-
+      `MD5` and `SHA1` are cryptographically broken. Replace them with `SHA256` / `SHA512` for
+      hashing and Argon2id / PBKDF2 for passwords.
+    pattern-either:
+      - pattern: MD5.Create()
+      - pattern: SHA1.Create()
+      - pattern: new MD5CryptoServiceProvider()
+      - pattern: new SHA1Managed()
+
+  - id: vectispire.csharp.owasp.a02.weak-cipher-des-ecb
+    languages: [csharp]
+    severity: ERROR
+    metadata:
+      category: security
+      owasp:
+        - A02:2021 - Cryptographic Failures
+      cwe:
+        - CWE-327
+      confidence: HIGH
+      impact: HIGH
+      likelihood: MEDIUM
+      subcategory:
+        - vuln
+      technology:
+        - csharp
+    message: >-
+      Weak ciphers (`DES`, `TripleDES`, `RC2`) or `CipherMode.ECB` expose plaintext structure.
+      Use `AesGcm` or `Aes` with CBC + HMAC.
+    pattern-either:
+      - pattern: DES.Create()
+      - pattern: TripleDES.Create()
+      - pattern: RC2.Create()
+      - pattern: $ALG.Mode = CipherMode.ECB
+
+  - id: vectispire.csharp.owasp.a02.tls-validation-bypass
+    languages: [csharp]
+    severity: ERROR
+    metadata:
+      category: security
+      owasp:
+        - A02:2021 - Cryptographic Failures
+      cwe:
+        - CWE-295
+      confidence: HIGH
+      impact: HIGH
+      likelihood: MEDIUM
+      subcategory:
+        - vuln
+      technology:
+        - csharp
+    message: >-
+      TLS server certificate validation is unconditionally accepted, disabling certificate
+      authentication against man-in-the-middle attacks.
+    pattern-either:
+      - pattern: $H.ServerCertificateCustomValidationCallback = ($A, $B, $C, $D) => true
+      - pattern: ServicePointManager.ServerCertificateValidationCallback = ($A, $B, $C, $D) => true
+
+  - id: vectispire.csharp.owasp.a03.efcore-raw-sql-interpolation
+    languages: [csharp]
+    severity: ERROR
+    metadata:
+      category: security
+      owasp:
+        - A03:2021 - Injection
+      cwe:
+        - CWE-89
+      confidence: HIGH
+      impact: HIGH
+      likelihood: HIGH
+      subcategory:
+        - vuln
+      technology:
+        - csharp
+        - efcore
+    message: >-
+      Raw SQL methods are invoked with concatenated or interpolated strings. Use
+      `FromSqlInterpolated`, `ExecuteSqlInterpolated`, or bound `SqlParameter` values.
+    pattern-either:
+      - pattern: $CTX.$SET.FromSqlRaw($"...")
+      - pattern: $CTX.$SET.FromSqlRaw($A + $B)
+      - pattern: $DB.ExecuteSqlRaw($"...")
+      - pattern: $DB.ExecuteSqlRaw($A + $B)
+      - pattern: new SqlCommand($"...", ...)
+      - pattern: new SqlCommand($A + $B, ...)
+
+  - id: vectispire.csharp.owasp.a03.command-injection-shell
+    languages: [csharp]
+    severity: ERROR
+    metadata:
+      category: security
+      owasp:
+        - A03:2021 - Injection
+      cwe:
+        - CWE-78
+      confidence: MEDIUM
+      impact: HIGH
+      likelihood: MEDIUM
+      subcategory:
+        - vuln
+      technology:
+        - csharp
+    message: >-
+      Launching a shell (`cmd.exe`, `bash`, `sh`) with dynamic arguments exposes the service to
+      OS command injection. Pass `ArgumentList` directly to a fixed executable without a shell.
+    patterns:
+      - pattern-either:
+          - pattern: Process.Start("cmd.exe", $ARGS)
+          - pattern: Process.Start("bash", $ARGS)
+          - pattern: Process.Start("sh", $ARGS)
+          - pattern: Process.Start("/bin/sh", $ARGS)
+      - pattern-not: Process.Start("cmd.exe", "...")
+      - pattern-not: Process.Start("bash", "...")
+      - pattern-not: Process.Start("sh", "...")
+      - pattern-not: Process.Start("/bin/sh", "...")
+
+  - id: vectispire.csharp.owasp.a03.xxe-dtd-parse-or-resolver
+    languages: [csharp]
+    severity: ERROR
+    metadata:
+      category: security
+      owasp:
+        - A03:2021 - Injection
+      cwe:
+        - CWE-611
+      confidence: HIGH
+      impact: HIGH
+      likelihood: MEDIUM
+      subcategory:
+        - vuln
+      technology:
+        - csharp
+    message: >-
+      XML DTD parsing or external `XmlUrlResolver` is enabled, exposing the parser to XML
+      External Entity (XXE) injection and billion-laughs DoS.
+    pattern-either:
+      - pattern: $SETTINGS.DtdProcessing = DtdProcessing.Parse
+      - pattern: $DOC.XmlResolver = new XmlUrlResolver()
+
+  - id: vectispire.csharp.owasp.a04.disable-request-size-limit
+    languages: [csharp]
+    severity: WARNING
+    metadata:
+      category: security
+      owasp:
+        - A04:2021 - Insecure Design
+      cwe:
+        - CWE-770
+      confidence: HIGH
+      impact: MEDIUM
+      likelihood: MEDIUM
+      subcategory:
+        - vuln
+      technology:
+        - csharp
+        - aspnetcore
+    message: >-
+      `[DisableRequestSizeLimit]` removes body size bounds on an endpoint, leaving memory and
+      disk exposed to unbounded upload exhaustion. Enforce `[RequestSizeLimit(...)]`.
+    pattern-regex: '\[\s*DisableRequestSizeLimit\b'
+
+  - id: vectispire.csharp.owasp.a04.regex-without-timeout
+    languages: [csharp]
+    severity: WARNING
+    metadata:
+      category: security
+      owasp:
+        - A04:2021 - Insecure Design
+      cwe:
+        - CWE-1333
+      confidence: MEDIUM
+      impact: MEDIUM
+      likelihood: MEDIUM
+      subcategory:
+        - vuln
+      technology:
+        - csharp
+    message: >-
+      Constructing `Regex` without a match timeout exposes the service to catastrophic
+      backtracking (ReDoS) on untrusted input. Pass a bounded `TimeSpan` timeout.
+    patterns:
+      - pattern: new Regex($PAT, $OPTS)
+      - pattern-not: new Regex($PAT, $OPTS, $TIMEOUT)
+
+  - id: vectispire.csharp.owasp.a05.developer-exception-page-unguarded
+    languages: [csharp]
+    severity: WARNING
+    metadata:
+      category: security
+      owasp:
+        - A05:2021 - Security Misconfiguration
+      cwe:
+        - CWE-215
+      confidence: MEDIUM
+      impact: MEDIUM
+      likelihood: MEDIUM
+      subcategory:
+        - vuln
+      technology:
+        - csharp
+        - aspnetcore
+    message: >-
+      `UseDeveloperExceptionPage()` is called outside an `IsDevelopment()` guard and can leak
+      stack traces, environment details, and source snippets in production.
+    patterns:
+      - pattern: $APP.UseDeveloperExceptionPage()
+      - pattern-not-inside: |
+          if ($ENV.IsDevelopment()) { ... }
+
+  - id: vectispire.csharp.owasp.a06.dynamic-assembly-load
+    languages: [csharp]
+    severity: ERROR
+    metadata:
+      category: security
+      owasp:
+        - A06:2021 - Vulnerable and Outdated Components
+      cwe:
+        - CWE-829
+      confidence: MEDIUM
+      impact: HIGH
+      likelihood: LOW
+      subcategory:
+        - vuln
+      technology:
+        - csharp
+    message: >-
+      Dynamic assembly loading (`Assembly.LoadFrom` / `UnsafeLoadFrom`) pulls code outside the
+      NuGet lock/SBOM inventory and executes unverified binaries.
+    patterns:
+      - pattern-either:
+          - pattern: Assembly.LoadFrom($PATH)
+          - pattern: Assembly.UnsafeLoadFrom($PATH)
+      - pattern-not: Assembly.LoadFrom("...")
+      - pattern-not: Assembly.UnsafeLoadFrom("...")
+
+  - id: vectispire.csharp.owasp.a07.jwt-validation-disabled
+    languages: [csharp]
+    severity: ERROR
+    metadata:
+      category: security
+      owasp:
+        - A07:2021 - Identification and Authentication Failures
+      cwe:
+        - CWE-347
+      confidence: HIGH
+      impact: HIGH
+      likelihood: HIGH
+      subcategory:
+        - vuln
+      technology:
+        - csharp
+        - aspnetcore
+    message: >-
+      JWT `TokenValidationParameters` disables signing key or expiration verification, allowing
+      forged or expired tokens to authenticate.
+    pattern-either:
+      - pattern: |
+          new TokenValidationParameters {
+              ...,
+              ValidateIssuerSigningKey = false,
+              ...
+          }
+      - pattern: |
+          new TokenValidationParameters {
+              ...,
+              ValidateLifetime = false,
+              ...
+          }
+
+  - id: vectispire.csharp.owasp.a07.cookie-insecure-flags
+    languages: [csharp]
+    severity: WARNING
+    metadata:
+      category: security
+      owasp:
+        - A07:2021 - Identification and Authentication Failures
+      cwe:
+        - CWE-614
+      confidence: HIGH
+      impact: MEDIUM
+      likelihood: MEDIUM
+      subcategory:
+        - vuln
+      technology:
+        - csharp
+        - aspnetcore
+    message: >-
+      Cookie options disable `HttpOnly` or mark `Secure` as `CookieSecurePolicy.None`, exposing
+      authentication cookies to script theft or plaintext interception.
+    pattern-either:
+      - pattern: |
+          new CookieOptions {
+              ...,
+              HttpOnly = false,
+              ...
+          }
+      - pattern: |
+          new CookieOptions {
+              ...,
+              Secure = false,
+              ...
+          }
+      - pattern: $OPTS.Secure = CookieSecurePolicy.None
+
+  - id: vectispire.csharp.owasp.a08.binary-formatter-or-typenamehandling
+    languages: [csharp]
+    severity: ERROR
+    metadata:
+      category: security
+      owasp:
+        - A08:2021 - Software and Data Integrity Failures
+      cwe:
+        - CWE-502
+      confidence: HIGH
+      impact: HIGH
+      likelihood: HIGH
+      subcategory:
+        - vuln
+      technology:
+        - csharp
+    message: >-
+      `BinaryFormatter`, `NetDataContractSerializer`, `LosFormatter`, and non-None Newtonsoft
+      `TypeNameHandling` allow remote code execution when deserializing untrusted payloads.
+    pattern-either:
+      - pattern: new BinaryFormatter().Deserialize(...)
+      - pattern: new NetDataContractSerializer().Deserialize(...)
+      - pattern: new LosFormatter().Deserialize(...)
+      - pattern: TypeNameHandling = TypeNameHandling.All
+      - pattern: TypeNameHandling = TypeNameHandling.Objects
+      - pattern: TypeNameHandling = TypeNameHandling.Auto
+
+  - id: vectispire.csharp.owasp.a09.empty-security-catch
+    languages: [csharp]
+    severity: WARNING
+    metadata:
+      category: security
+      owasp:
+        - A09:2021 - Security Logging and Monitoring Failures
+      cwe:
+        - CWE-390
+      confidence: HIGH
+      impact: MEDIUM
+      likelihood: MEDIUM
+      subcategory:
+        - vuln
+      technology:
+        - csharp
+    message: >-
+      Silently swallowing security or authorization exceptions hides attack attempts and breaks
+      audit trails. Log structured context and rethrow or deny access.
+    pattern-either:
+      - pattern: |
+          try { ... } catch (SecurityException $E) { }
+      - pattern: |
+          try { ... } catch (UnauthorizedAccessException $E) { }
+
+  - id: vectispire.csharp.owasp.a10.httpclient-dynamic-url
+    languages: [csharp]
+    severity: ERROR
+    metadata:
+      category: security
+      owasp:
+        - A10:2021 - Server-Side Request Forgery (SSRF)
+      cwe:
+        - CWE-918
+      confidence: MEDIUM
+      impact: HIGH
+      likelihood: MEDIUM
+      subcategory:
+        - vuln
+      technology:
+        - csharp
+    message: >-
+      `HttpClient` fetches a dynamically constructed URL. Enforce an allow-list and block
+      loopback, private, and cloud metadata IP ranges before connecting.
+    patterns:
+      - pattern-either:
+          - pattern: $HTTP.GetAsync($URL)
+          - pattern: $HTTP.GetStringAsync($URL)
+          - pattern: $HTTP.PostAsync($URL, ...)
+          - pattern: $HTTP.SendAsync(new HttpRequestMessage($M, $URL))
+      - pattern-not: $HTTP.GetAsync("...")
+      - pattern-not: $HTTP.GetStringAsync("...")
+      - pattern-not: $HTTP.PostAsync("...", ...)
+      - pattern-not: $HTTP.SendAsync(new HttpRequestMessage($M, "..."))

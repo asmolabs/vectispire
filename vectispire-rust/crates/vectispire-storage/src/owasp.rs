@@ -161,7 +161,8 @@ pub async fn open_counts(db: &Database, visible: &Visibility) -> Result<Vec<Open
             "select i.repo_id, i.container_id, i.type as kind, i.owasp_category as category,
                     {} as settled, {} as count
                from t_issue i
-              where i.state = 'open' and (i.type in ({}) or i.type = 'sast') {narrowed}
+              where i.state = 'open'
+                and (i.type in ({}) or i.type = 'sast' or (i.type in ('plugin', 'imported') and i.owasp_category is not null)) {narrowed}
               group by i.repo_id, i.container_id, i.type, i.owasp_category, i.triage_status",
             engine.as_bigint(&format!(
                 "case when i.triage_status in ({}) then 1 else 0 end",

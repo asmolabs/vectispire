@@ -44,7 +44,7 @@ public class ScanPods {
                 "{\"nodeSelector\":{\"vectispire.dev/agents\":\"true\"},\"tolerations\":[{\"key\":\"dedicated\",\"operator\":\"Exists\"}]}");
         KubernetesExecutor.Settings scanner = new KubernetesExecutor.Settings("vs-scans", "Edge Agent #1", HELPER, "1000:1000",
                 Duration.ofMinutes(5), LIMITS, pool, null, null, null);
-        ContainerRun syft = ContainerRun.of("anchore/syft@sha256:1288ea4c8b38767b4e620c1e312c8cb26b6e887a99b4f07ab6cd19fc6f225026",
+        ContainerRun syft = ContainerRun.of("anchore/syft@sha256:e97e20b6e6d1699c60296b66ab337941724f9bd06ac279d893eda89601fc4b2a",
                         List.of("dir:/repo/source/services/api", "-o", "json"),
                         List.of(ContainerRun.Mount.readOnly("/tmp/vectispire-scan-1", "/repo")), "syft (directory SBOM)")
                 .runningAs("1000:1000").withEntrypoint(List.of("/syft"));
@@ -57,7 +57,7 @@ public class ScanPods {
                 Duration.ofMinutes(5), LIMITS, affinity,
                 new KubernetesExecutor.MatcherCache("matcher-cache", Path.of("/var/lib/vectispire/db/generations"), "node-7"),
                 "10.43.0.1:443", null);
-        ContainerRun grype = ContainerRun.of("anchore/grype@sha256:1e71065c0a4cff3e6bd3b8add525ffac4343eb4971694eb90a31cf6d4d3e85db",
+        ContainerRun grype = ContainerRun.of("anchore/grype@sha256:661583704a253c0448ed63998b5ea2cd9d5a76ee71eedc4aed439b8ce3e93a1c",
                         List.of("db", "update"),
                         List.of(ContainerRun.Mount.readOnly("/tmp/vectispire-scan-2", "/repo"),
                                 ContainerRun.Mount.readOnly("/var/lib/vectispire/db/generations/1764000000000-0a1b2c3d", "/cache"),
@@ -89,7 +89,7 @@ public class ScanPods {
         KubernetesExecutor.Settings nodeless = new KubernetesExecutor.Settings("scans", "a", HELPER, "1000:1000",
                 Duration.ofMinutes(5), LIMITS, JSON.createObjectNode(),
                 new KubernetesExecutor.MatcherCache("cache", Path.of("/db/generations"), ""), null, null);
-        ContainerRun match = ContainerRun.of("anchore/grype@sha256:1e71065c0a4cff3e6bd3b8add525ffac4343eb4971694eb90a31cf6d4d3e85db",
+        ContainerRun match = ContainerRun.of("anchore/grype@sha256:661583704a253c0448ed63998b5ea2cd9d5a76ee71eedc4aed439b8ce3e93a1c",
                         List.of("sbom:/repo/sbom.json", "-o", "json"),
                         List.of(ContainerRun.Mount.readOnly("/db/generations/1764000000001-ffffffff", "/cache")),
                         "grype (SBOM analysis)")

@@ -279,7 +279,7 @@ fn a_vulnerability_carries_its_package_and_its_directness() {
 fn a_plugins_findings_carry_its_tool_and_default_to_medium() {
     let observed = observed(&format!(
         r#"{{"plugins":[{{"state":"produced","pluginId":"acme-lint","manifestDigest":"{DIGEST}","toolName":"acme","toolVersion":"4.2",
-             "findings":[{{"ruleId":"ACME001","severity":"HIGH","file":"src/a.py","line":3,"message":"m"}},
+             "findings":[{{"ruleId":"ACME001","severity":"HIGH","file":"src/a.py","line":3,"message":"m","owaspCategory":"A01"}},
                          {{"ruleId":"ACME002"}}]}}]}}"#
     ));
     let [high, bare] = observed.rows.as_slice() else {
@@ -290,8 +290,10 @@ fn a_plugins_findings_carry_its_tool_and_default_to_medium() {
     assert_eq!(high.tool.as_deref(), Some("plugin:acme-lint"));
     assert_eq!(high.tool_name.as_deref(), Some("acme"));
     assert_eq!(high.tool_version.as_deref(), Some("4.2"));
+    assert_eq!(high.owasp_category.as_deref(), Some("A01"));
     assert_eq!((high.severity, high.line), (Severity::High, Some(3)));
     assert_eq!((bare.severity, bare.line), (Severity::Medium, None));
+    assert_eq!(bare.owasp_category, None);
     assert_eq!(
         observed.observation.findings[1].tool.as_deref(),
         Some("plugin:acme-lint")

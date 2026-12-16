@@ -94,7 +94,7 @@ fn a_scanner_s_pod_is_java_s() {
         None,
     );
     let syft = ContainerRun::of(
-        "anchore/syft@sha256:1288ea4c8b38767b4e620c1e312c8cb26b6e887a99b4f07ab6cd19fc6f225026",
+        "anchore/syft@sha256:e97e20b6e6d1699c60296b66ab337941724f9bd06ac279d893eda89601fc4b2a",
         args(&["dir:/repo/source/services/api", "-o", "json"]),
         vec![Mount::read_only("/tmp/vectispire-scan-1", "/repo")],
         "syft (directory SBOM)",
@@ -129,7 +129,7 @@ fn the_matcher_s_pod_mounts_its_cached_generation_on_the_agent_s_node() {
         }),
     );
     let grype = ContainerRun::of(
-        "anchore/grype@sha256:1e71065c0a4cff3e6bd3b8add525ffac4343eb4971694eb90a31cf6d4d3e85db",
+        "anchore/grype@sha256:661583704a253c0448ed63998b5ea2cd9d5a76ee71eedc4aed439b8ce3e93a1c",
         args(&["db", "update"]),
         vec![
             Mount::read_only("/tmp/vectispire-scan-2", "/repo"),
@@ -220,7 +220,7 @@ fn a_cache_with_no_node_adds_no_affinity() {
         }),
     );
     let matched = ContainerRun::of(
-        "anchore/grype@sha256:1e71065c0a4cff3e6bd3b8add525ffac4343eb4971694eb90a31cf6d4d3e85db",
+        "anchore/grype@sha256:661583704a253c0448ed63998b5ea2cd9d5a76ee71eedc4aed439b8ce3e93a1c",
         args(&["sbom:/repo/sbom.json", "-o", "json"]),
         vec![Mount::read_only(
             "/db/generations/1764000000001-ffffffff",

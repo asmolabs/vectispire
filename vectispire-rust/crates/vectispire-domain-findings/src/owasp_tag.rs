@@ -359,4 +359,111 @@ mod tests {
         assert!(declared_in(yaml).is_empty());
         assert_eq!(untagged_reason_of(yaml), Some(Untagged::Only2017Edition));
     }
+
+    #[test]
+    fn the_curated_owasp_pack_covers_all_ten_categories_across_all_four_stacks() {
+        use crate::rule_catalogue::{Filters, rules};
+        use crate::rule_set::{Coverage, CoverageExt, CoverageState};
+        use crate::rules::{Language, StoredFile};
+        use std::collections::BTreeSet;
+
+        let files = [
+            (
+                "java/owasp-java-2021.yaml",
+                include_str!("../../../rules/owasp-pack/java/owasp-java-2021.yaml"),
+                Language::Java,
+            ),
+            (
+                "csharp/owasp-csharp-2021.yaml",
+                include_str!("../../../rules/owasp-pack/csharp/owasp-csharp-2021.yaml"),
+                Language::Csharp,
+            ),
+            (
+                "python/owasp-python-2021.yaml",
+                include_str!("../../../rules/owasp-pack/python/owasp-python-2021.yaml"),
+                Language::Python,
+            ),
+            (
+                "rust/owasp-rust-2021.yaml",
+                include_str!("../../../rules/owasp-pack/rust/owasp-rust-2021.yaml"),
+                Language::Rust,
+            ),
+        ];
+        let extra_files = [
+            (
+                "java/owasp-java-spring-properties-2021.yaml",
+                include_str!(
+                    "../../../rules/owasp-pack/java/owasp-java-spring-properties-2021.yaml"
+                ),
+            ),
+            (
+                "yaml/owasp-spring-config-2021.yaml",
+                include_str!("../../../rules/owasp-pack/yaml/owasp-spring-config-2021.yaml"),
+            ),
+        ];
+
+        let mut ids = BTreeSet::new();
+        let mut stored = Vec::with_capacity(files.len() + extra_files.len());
+        let default_filters = Filters::default();
+
+        for (index, (origin, content)) in files
+            .iter()
+            .map(|(o, c, _)| (*o, *c))
+            .chain(extra_files.iter().copied())
+            .enumerate()
+        {
+            let parsed = rules::rules_of(content).expect("valid rules list layout");
+            assert!(!parsed.is_empty(), "{origin} must declare rules");
+            for rule in parsed {
+                assert!(ids.insert(rule.id.clone()), "duplicate rule id {}", rule.id);
+                assert!(
+                    default_filters.keeps(&rule),
+                    "pack rule {} must not be dropped by default audit/confidence filters",
+                    rule.id
+                );
+            }
+            stored.push(StoredFile {
+                path: format!("rule-{:04}.yaml", index + 1),
+                original_name: Some(origin.to_owned()),
+                content: Some(content.to_owned()),
+            });
+        }
+
+        let installed = installed(&stored);
+        assert!(
+            installed.tagging.untagged.is_empty(),
+            "{:?}",
+            installed.tagging
+        );
+        assert_eq!(installed.tagging.tagged, 7); // 1 bundled + 6 pack files
+
+        let expected: BTreeSet<String> = (1..=10).map(|n| format!("A{n:02}")).collect();
+        for (_, _, language) in files {
+            assert_eq!(
+                installed.by_language.get(&language),
+                Some(&expected),
+                "missing OWASP 2021 categories for {language:?}"
+            );
+        }
+        assert_eq!(
+            installed.by_language.get(&Language::Yaml),
+            Some(&BTreeSet::from([
+                "A01".to_owned(),
+                "A05".to_owned(),
+                "A09".to_owned()
+            ]))
+        );
+
+        let coverage = Coverage::assess(
+            &stored,
+            &[
+                "pkg:maven/org.springframework/spring-web".to_owned(),
+                "pkg:nuget/Microsoft.AspNetCore.App".to_owned(),
+                "pkg:pypi/django".to_owned(),
+                "pkg:cargo/axum".to_owned(),
+            ],
+        );
+        assert_eq!(coverage.state, CoverageState::Covered);
+        assert!(coverage.uncovered.is_empty());
+    }
 }

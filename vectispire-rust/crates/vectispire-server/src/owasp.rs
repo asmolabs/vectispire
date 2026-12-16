@@ -164,6 +164,7 @@ pub async fn reading(state: &AppState) -> ApiResult<Reading> {
 fn measurement(reading: &Reading, counts: &[&OpenCount], exclude_settled: bool) -> Measurement {
     let mut open_by_type: BTreeMap<FindingType, i64> = BTreeMap::new();
     let mut open_by_category: BTreeMap<String, i64> = BTreeMap::new();
+    let mut open_external_by_category: BTreeMap<String, i64> = BTreeMap::new();
     for row in counts.iter().filter(|r| !(exclude_settled && r.settled)) {
         let Some(kind) = row.kind.known() else {
             continue;
@@ -175,6 +176,12 @@ fn measurement(reading: &Reading, counts: &[&OpenCount], exclude_settled: bool) 
             && let Some(category) = &row.category
         {
             *open_by_category.entry(category.clone()).or_default() += row.count;
+        } else if matches!(kind, FindingType::Plugin | FindingType::Imported)
+            && let Some(category) = &row.category
+        {
+            *open_external_by_category
+                .entry(category.clone())
+                .or_default() += row.count;
         }
     }
     Measurement {
@@ -183,6 +190,7 @@ fn measurement(reading: &Reading, counts: &[&OpenCount], exclude_settled: bool) 
         open_by_type,
         declared_by_rules: reading.declared.clone(),
         open_by_category,
+        open_external_by_category,
     }
 }
 

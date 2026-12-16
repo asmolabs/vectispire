@@ -28,7 +28,7 @@ use vectispire_domain::exports::cyclonedx::{ProjectNotFound, VisibleScope};
 use vectispire_domain::issue::FindingType;
 use vectispire_domain::owasp::coverage::DeclaredGridExt;
 use vectispire_domain::owasp::coverage::{
-    self, CATEGORIES, DeclaredGrid, FRAMEWORK, OwaspScope, placement_of,
+    self, CATEGORIES, DeclaredGrid, FRAMEWORK, OwaspScope, placement_with_sarif,
 };
 use vectispire_domain::owasp::review::ReportExt;
 use vectispire_domain::owasp::review::StoredReviewExt;
@@ -220,7 +220,7 @@ pub(super) async fn weekly_coverage(
     let mut flows: BTreeMap<_, BTreeMap<String, Flow>> = BTreeMap::new();
     for row in store::flows(&state.db, &visible, &weeks).await? {
         let Some(category) = FindingType::from_wire(&row.kind)
-            .and_then(|kind| placement_of(kind, row.category.as_deref()))
+            .and_then(|kind| placement_with_sarif(kind, row.category.as_deref()))
         else {
             continue;
         };

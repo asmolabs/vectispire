@@ -208,12 +208,15 @@ fn owasp(f: &mut Filters, placement: OwaspPlacement) {
         OwaspPlacement::Anywhere => OWASP_CATEGORIES.to_vec(),
     };
     either.push(format!(
-        "(i.type = ? and i.owasp_category in ({}))",
+        "(i.type in ({}) and i.owasp_category in ({}))",
+        crate::marks(OwaspPlacement::DECLARING_TYPES.len()),
         crate::marks(declared.len())
     ));
-    values.push(Value::Text(
-        OwaspPlacement::DECLARING.wire_name().to_owned(),
-    ));
+    values.extend(
+        OwaspPlacement::DECLARING_TYPES
+            .iter()
+            .map(|kind| Value::Text(kind.wire_name().to_owned())),
+    );
     values.extend(declared.iter().map(|c| Value::Text((*c).to_owned())));
     f.and(format!("({})", either.join(" or ")), values);
 }

@@ -262,6 +262,10 @@ impl Walk<'_> {
             extract_python_endpoints(&content, &relative, &mut self.endpoints);
         } else if name.ends_with(".go") {
             extract_go_endpoints(&content, &relative, &mut self.endpoints);
+        } else if name.ends_with(".rs") {
+            extract_rust_endpoints(&content, &relative, &mut self.endpoints);
+        } else if name.ends_with(".cs") {
+            extract_csharp_endpoints(&content, &relative, &mut self.endpoints);
         }
         Ok(())
     }
@@ -349,6 +353,23 @@ pattern!(FLASK_ROUTE, r#"@app\.route\s*\(\s*['"`]([^'"`]+)['"`]"#);
 pattern!(
     GIN_ROUTE,
     r#"(?:r|router|engine|group|api)\.(GET|POST|PUT|DELETE|PATCH)\s*\(\s*["']([^"']+)["']"#
+);
+pattern!(AXUM_ROUTE, r#"\.route\s*\(\s*"([^"]+)"\s*,\s*(.+)$"#);
+pattern!(
+    AXUM_METHOD,
+    r"(?-u:\b)(get|post|put|delete|patch|options|head)\s*\("
+);
+pattern!(
+    ACTIX_ROUTE,
+    r#"#\[(get|post|put|delete|patch)\s*\(\s*"([^"]+)"\s*(?:,[^]]*)?\)\]"#
+);
+pattern!(
+    CSHARP_CONTROLLER_ROUTE,
+    r#"\[Route\s*\(\s*"([^"]*)"\s*\)\]"#
+);
+pattern!(
+    CSHARP_HTTP_ATTR,
+    r#"\[(Http(?:Get|Post|Put|Delete|Patch))\s*(?:\(\s*"([^"]*)"\s*\))?\]"#
 );
 
 const HTTP_METHODS: [&str; 7] = ["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS", "HEAD"];
@@ -1055,6 +1076,130 @@ fn extract_go_endpoints(content: &str, relative: &str, endpoints: &mut Vec<ApiEn
     }
 }
 
+/// Axum (`.route("/path", get(h).post(h))`) and Actix-web (`#[get("/path")]`), stopping at `#[cfg(test)]`.
+fn extract_rust_endpoints(content: &str, relative: &str, endpoints: &mut Vec<ApiEndpoint>) {
+    let lines = java_split_lines(content);
+    let file_layer_auth = content.contains("route_layer(") && content.contains("auth");
+    for (index, line) in lines.iter().enumerate() {
+        let trimmed = java_trim(line);
+        if trimmed.starts_with("#[cfg(test)]") {
+            break;
+        }
+        if let Some(found) = AXUM_ROUTE.captures(line)
+            && let (Some(path), Some(rest)) = (found.get(1), found.get(2))
+        {
+            let rest = rest.as_str();
+            let calls: Vec<(usize, String)> = AXUM_METHOD
+                .captures_iter(rest)
+                .filter_map(|cap| {
+                    let whole = cap.get(0)?;
+                    let method = cap.get(1)?;
+                    Some((whole.start(), method.as_str().to_uppercase()))
+                })
+                .collect();
+            let auth_markers = ["auth", "Auth", "Caller", "Admin", "Claims", "Bearer"];
+            if calls.is_empty() {
+                let auth = file_layer_auth || auth_markers.iter().any(|m| rest.contains(m));
+                endpoints.push(endpoint(
+                    "ALL",
+                    path.as_str(),
+                    auth,
+                    if auth { "AXUM_MIDDLEWARE" } else { "NONE" },
+                    relative,
+                    index + 1,
+                    "AXUM",
+                    None,
+                    None,
+                    "Rust/Axum",
+                ));
+            } else {
+                for (pos, (start, method)) in calls.iter().enumerate() {
+                    let end = calls.get(pos + 1).map_or(rest.len(), |(next, _)| *next);
+                    let slice = &rest[*start..end];
+                    let auth = file_layer_auth || auth_markers.iter().any(|m| slice.contains(m));
+                    endpoints.push(endpoint(
+                        method,
+                        path.as_str(),
+                        auth,
+                        if auth { "AXUM_MIDDLEWARE" } else { "NONE" },
+                        relative,
+                        index + 1,
+                        "AXUM",
+                        None,
+                        None,
+                        "Rust/Axum",
+                    ));
+                }
+            }
+        }
+        if let Some(found) = ACTIX_ROUTE.captures(line)
+            && let (Some(method), Some(path)) = (found.get(1), found.get(2))
+        {
+            let window_end = (index + 6).min(lines.len());
+            let handler_block = lines[index.saturating_sub(2)..window_end].join(" ");
+            let auth = ["Auth", "Bearer", "Claims", "Identity", "wrap(", "from_fn"]
+                .iter()
+                .any(|marker| handler_block.contains(marker));
+            endpoints.push(endpoint(
+                &method.as_str().to_uppercase(),
+                path.as_str(),
+                auth,
+                if auth { "ACTIX_GUARD" } else { "NONE" },
+                relative,
+                index + 1,
+                "ACTIX_WEB",
+                None,
+                None,
+                "Rust/Actix",
+            ));
+        }
+    }
+}
+
+/// ASP.NET Core controllers (`[Route("...")]` + `[HttpGet("...")]` / `[Authorize]`).
+fn extract_csharp_endpoints(content: &str, relative: &str, endpoints: &mut Vec<ApiEndpoint>) {
+    let lines = java_split_lines(content);
+    let prefix = CSHARP_CONTROLLER_ROUTE
+        .captures(content)
+        .and_then(|found| found.get(1))
+        .map(|p| p.as_str().to_owned());
+    let class_at = CLASS_DECLARATION.find(content).map_or(0, |m| m.start());
+    let class_auth = content[..class_at].contains("[Authorize");
+    for (index, line) in lines.iter().enumerate() {
+        if let Some(found) = CSHARP_HTTP_ATTR.captures(line)
+            && let Some(attr) = found.get(1)
+        {
+            let method = match attr.as_str() {
+                "HttpGet" => "GET",
+                "HttpPost" => "POST",
+                "HttpPut" => "PUT",
+                "HttpDelete" => "DELETE",
+                "HttpPatch" => "PATCH",
+                _ => "ALL",
+            };
+            let sub = found.get(2).map(|m| m.as_str());
+            let full_path = combine_paths(prefix.as_deref(), sub);
+            // Method attributes appear on or immediately above the action signature, never below it.
+            let window_start = index.saturating_sub(3);
+            let local = lines[window_start..=index].join(" ");
+            let allow_anon = local.contains("[AllowAnonymous]");
+            let auth = !allow_anon && (class_auth || local.contains("[Authorize"));
+            endpoints.push(endpoint(
+                method,
+                &full_path,
+                auth,
+                if auth { "ASPNET_AUTHORIZE" } else { "NONE" },
+                relative,
+                index + 1,
+                "ASPNET_CORE",
+                None,
+                None,
+                "C#/ASP.NET",
+            ));
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1083,6 +1228,53 @@ mod tests {
         assert_eq!(
             strip_comments("\"//not\" /*x*/"),
             format!("\"//not\"{}", " ".repeat(6))
+        );
+    }
+
+    #[test]
+    fn discovers_rust_axum_actix_and_csharp_aspnet_endpoints() {
+        let mut endpoints = Vec::new();
+        extract_rust_endpoints(
+            "Router::new()\n  .route(\"/api/v1/items\", get(list).post(create_auth_handler))\n#[get(\"/health\")]\nasync fn health() {}\n#[cfg(test)]\nmod tests {\n  #[get(\"/ignored\")] fn t() {}\n}\n",
+            "src/routes.rs",
+            &mut endpoints,
+        );
+        assert_eq!(endpoints.len(), 3);
+        assert_eq!(
+            (
+                endpoints[0].method.as_deref(),
+                endpoints[0].path.as_str(),
+                endpoints[0].auth_required
+            ),
+            (Some("GET"), "/api/v1/items", false)
+        );
+        assert_eq!(
+            (
+                endpoints[1].method.as_deref(),
+                endpoints[1].path.as_str(),
+                endpoints[1].auth_required
+            ),
+            (Some("POST"), "/api/v1/items", true)
+        );
+        assert_eq!(
+            (endpoints[2].path.as_str(), endpoints[2].auth_required),
+            ("/health", false)
+        );
+
+        let mut csharp = Vec::new();
+        extract_csharp_endpoints(
+            "[ApiController]\n[Route(\"api/orders\")]\n[Authorize]\npublic class Orders {\n  [HttpGet(\"{id}\")]\n  public IActionResult Get() => Ok();\n  [AllowAnonymous]\n  [HttpPost]\n  public IActionResult Public() => Ok();\n}\n",
+            "Controllers/Orders.cs",
+            &mut csharp,
+        );
+        assert_eq!(csharp.len(), 2);
+        assert_eq!(
+            (csharp[0].path.as_str(), csharp[0].auth_required),
+            ("/api/orders/{id}", true)
+        );
+        assert_eq!(
+            (csharp[1].path.as_str(), csharp[1].auth_required),
+            ("/api/orders", false)
         );
     }
 }

@@ -287,6 +287,7 @@ pub fn observe_with(
                 file_path: result.file.clone(),
                 line: result.line,
                 description: result.message.clone(),
+                owasp_category: result.owasp_category.clone(),
                 tool: Some(produced.tool.as_str().to_owned()),
                 tool_name: produced.tool_name.clone(),
                 tool_version: produced.tool_version.clone(),

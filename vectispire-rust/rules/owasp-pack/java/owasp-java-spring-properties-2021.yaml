@@ -1,0 +1,53 @@
+# Vectispire-authored OWASP Top 10:2021 rules for Java Spring Boot `.properties` files.
+# Stored under `java/` so Vectispire credits Java coverage while `paths.include` scopes matches
+# strictly to `application*.properties`.
+rules:
+  - id: vectispire.java.owasp.a01.spring-actuator-wildcard-properties
+    languages: [generic]
+    severity: ERROR
+    metadata:
+      category: security
+      owasp:
+        - A01:2021 - Broken Access Control
+      cwe:
+        - CWE-284
+      confidence: HIGH
+      impact: HIGH
+      likelihood: MEDIUM
+      subcategory:
+        - vuln
+      technology:
+        - java
+        - spring
+    paths:
+      include:
+        - "**/application*.properties"
+    message: >-
+      Spring Boot Actuator exposes `*` or sensitive `env`/`heapdump` endpoints in `.properties`,
+      exposing internal beans, properties, or heap memory if left unauthenticated.
+    pattern-regex: '^management\.endpoints\.web\.exposure\.include\s*=\s*(?:\*|[^\r\n]*\b(?:heapdump|env|shutdown)\b)'
+
+  - id: vectispire.java.owasp.a05.spring-stacktrace-or-h2-properties
+    languages: [generic]
+    severity: ERROR
+    metadata:
+      category: security
+      owasp:
+        - A05:2021 - Security Misconfiguration
+      cwe:
+        - CWE-215
+      confidence: HIGH
+      impact: HIGH
+      likelihood: MEDIUM
+      subcategory:
+        - vuln
+      technology:
+        - java
+        - spring
+    paths:
+      include:
+        - "**/application*.properties"
+    message: >-
+      Spring Boot `.properties` enables full stacktraces, exception messages, or the H2 console.
+      Disable these settings outside local development.
+    pattern-regex: '^(?:server\.error\.include-stacktrace\s*=\s*always|server\.error\.include-message\s*=\s*always|spring\.h2\.console\.enabled\s*=\s*true)\b'
