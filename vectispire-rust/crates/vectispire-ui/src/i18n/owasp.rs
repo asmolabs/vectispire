@@ -75,11 +75,12 @@ words! {
         ReportAsking => "The model is writing the report…", "Le modèle rédige le rapport…";
         ReportRunning => "A report is being written.", "Un rapport est en cours de rédaction.";
         ReportFailed => "The last run did not produce a report:", "La dernière exécution n'a pas produit de rapport :";
-        ReportMeta => "Model {{model}} · scan #{{scan}} · {{at}}", "Modèle {{model}} · scan #{{scan}} · {{at}}";
         ReportCategoryFindings => "{{count}} open finding(s) of this category in the backlog", "{{count}} constat(s) ouvert(s) de cette catégorie dans le backlog";
         ReportLinked => "{{identifier}}: {{count}} open issue(s)", "{{identifier}} : {{count}} issue(s) ouverte(s)";
+        ReportMetaScan => "on scan #{{scan}} · {{at}}", "sur le scan n° {{scan}} · {{at}}";
+        ReportCited => "Issues it names", "Vulnérabilités citées";
+        ReportCitedOpen => "{{count}} open", "{{count}} ouverte(s)";
         ReportInputs => "What the model was shown", "Ce que le modèle a reçu";
-        ReportBack => "Back to the repositories", "Retour aux dépôts";
 
         TestReachable => "Reachable, and the model \"{{model}}\" is available.", "Joignable, et le modèle « {{model}} » est disponible.";
         TestMissingModel => "Reachable, but the model \"{{model}}\" is not there. Offered: {{models}}.",

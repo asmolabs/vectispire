@@ -7,7 +7,7 @@
 
 use super::failure_text;
 use super::{BacklogLink, sunday_of};
-use super::{Loaded, use_api};
+use super::{Loaded, LoadedValue, use_api};
 use crate::api::{Api, BacklogFilter, OwaspScope};
 use crate::app::{Route, use_lang};
 use crate::i18n::issue_filters::FilterWords;
@@ -349,70 +349,131 @@ pub fn ReportBlocks(
         repository_id: repository,
         ..BacklogFilter::default()
     };
+    let links = report.issue_links.clone().unwrap_or_default();
     rsx! {
-        p { class: "hint", {fill(Words::ReportMeta.get(l), &[
-            ("model", &report.model),
-            ("scan", &report.scan_id.to_string()),
-            ("at", &report.created_at.display_seconds()),
-        ])} }
+        p { class: "report-meta muted",
+            span { class: "tag", "{report.model}" } " "
+            {fill(Words::ReportMetaScan.get(l), &[
+                ("scan", &report.scan_id.to_string()),
+                ("at", &report.created_at.display_seconds()),
+            ])}
+        }
         match report.status.as_str() {
             "running" => rsx! { p { role: "status", {Words::ReportRunning.get(l)} } },
             "failed" => rsx! { p { class: "error", role: "alert",
                 {Words::ReportFailed.get(l)} " " {report.error.clone().unwrap_or_default()} } },
             _ => rsx! {},
         }
-        for (index, block) in report.blocks.iter().enumerate() {
-            {match block.kind {
-                Kind::Heading | Kind::Category => rsx! {
-                    h3 { key: "{index}", "{block.text}" }
-                    if let Some((category, count)) = block.category.as_ref().and_then(|c| report.category_findings.get(c).map(|n| (c, n))) {
-                        p { class: "hint",
-                            if repository.is_some() && *count > 0 {
-                                BacklogLink { filter: category_filter(category, true).with_scope(&here),
-                                    label: fill(FilterWords::CategoryFindings.get(l), &[("category", category)]),
-                                    {fill(Words::ReportCategoryFindings.get(l), &[("count", &count.to_string())])} }
-                            } else {
-                                {fill(Words::ReportCategoryFindings.get(l), &[("count", &count.to_string())])}
+        div { class: if links.is_empty() { "report-grid alone" } else { "report-grid" },
+            section { class: "card report-body",
+                for (index, block) in report.blocks.iter().enumerate() {
+                    {match block.kind {
+                        Kind::Heading | Kind::Category => rsx! {
+                            h3 { key: "{index}", "{block.text}" }
+                            if let Some((category, count)) = block.category.as_ref().and_then(|c| report.category_findings.get(c).map(|n| (c, n))) {
+                                p { class: "hint",
+                                    if repository.is_some() && *count > 0 {
+                                        BacklogLink { filter: category_filter(category, true).with_scope(&here),
+                                            label: fill(FilterWords::CategoryFindings.get(l), &[("category", category)]),
+                                            {fill(Words::ReportCategoryFindings.get(l), &[("count", &count.to_string())])} }
+                                    } else {
+                                        {fill(Words::ReportCategoryFindings.get(l), &[("count", &count.to_string())])}
+                                    }
+                                }
                             }
-                        }
-                    }
-                },
-                Kind::Bullet => rsx! { ul { key: "{index}", li { "{block.text}" } } },
-                Kind::Numbered => rsx! { p { key: "{index}", {block.marker.clone().unwrap_or_default()} ". " "{block.text}" } },
-                Kind::Blockquote => rsx! { blockquote { key: "{index}", "{block.text}" } },
-                Kind::Table => rsx! {
-                    table { key: "{index}",
-                        thead { tr { for cell in block.headers.clone().unwrap_or_default() { th { "{cell}" } } } }
-                        tbody { for row in block.rows.clone().unwrap_or_default() { tr { for cell in row { td { "{cell}" } } } } }
-                    }
-                },
-                Kind::Paragraph => rsx! { p { key: "{index}", "{block.text}" } },
-            }}
-        }
-        if let Some(links) = &report.issue_links {
-            ul { class: "links",
-                for (identifier, link) in links.iter() {
-                    li { key: "{identifier}",
-                        {
-                            let words = fill(Words::ReportLinked.get(l), &[("identifier", identifier), ("count", &link.count.to_string())]);
-                            // Only the identifiers the server resolved become links: one issue opens itself, several the
-                            // list of them in this repository, matched exactly — never anything that merely reads like one.
-                            match (link.issue_id, repository) {
-                                (Some(issue), _) => rsx! { super::RouteLink { to: Route::IssueDetail { id: issue }, "{words}" } },
-                                (None, Some(_)) if link.count > 1 => rsx! {
-                                    BacklogLink { filter: BacklogFilter { identifier: Some(identifier.clone()), ..here.clone() }, "{words}" }
-                                },
-                                _ => rsx! { "{words}" },
+                        },
+                        Kind::Bullet => match owasp_lead(&block.text) {
+                            Some((code, title, rest)) => rsx! {
+                                div { key: "{index}", class: "report-item",
+                                    span { class: "tag owasp-code", "{code}" }
+                                    div {
+                                        strong { "{title}" }
+                                        if !rest.is_empty() { p { class: "muted", "{rest}" } }
+                                    }
+                                }
+                            },
+                            None => rsx! { ul { key: "{index}", li { "{block.text}" } } },
+                        },
+                        Kind::Numbered => rsx! { p { key: "{index}", {block.marker.clone().unwrap_or_default()} ". " "{block.text}" } },
+                        Kind::Blockquote => rsx! { blockquote { key: "{index}", "{block.text}" } },
+                        Kind::Table => rsx! {
+                            div { key: "{index}", class: "table-scroll",
+                                table {
+                                    thead { tr { for cell in block.headers.clone().unwrap_or_default() { th { "{cell}" } } } }
+                                    tbody { for row in block.rows.clone().unwrap_or_default() { tr { for cell in row { td { "{cell}" } } } } }
+                                }
+                            }
+                        },
+                        Kind::Paragraph => rsx! { p { key: "{index}", "{block.text}" } },
+                    }}
+                }
+                if let Some(inputs) = &report.inputs {
+                    details { class: "report-inputs", summary { {Words::ReportInputs.get(l)} } pre { "{inputs}" } }
+                }
+            }
+            if !links.is_empty() {
+                aside { class: "card report-cited",
+                    h2 { {Words::ReportCited.get(l)} }
+                    ul { class: "links",
+                        for (identifier, link) in links.iter() {
+                            li { key: "{identifier}",
+                                {
+                                    let words = fill(Words::ReportLinked.get(l), &[("identifier", identifier), ("count", &link.count.to_string())]);
+                                    // Only the identifiers the server resolved become links: one issue opens itself, several the
+                                    // list of them in this repository, matched exactly — never anything that merely reads like one.
+                                    let name = rsx! { code { "{identifier}" } };
+                                    let named = match (link.issue_id, repository) {
+                                        (Some(issue), _) => rsx! { super::RouteLink { to: Route::IssueDetail { id: issue }, {name} } },
+                                        (None, Some(_)) if link.count > 1 => rsx! {
+                                            BacklogLink { filter: BacklogFilter { identifier: Some(identifier.clone()), ..here.clone() }, label: words.clone(), {name} }
+                                        },
+                                        _ => name,
+                                    };
+                                    rsx! {
+                                        {named}
+                                        span { class: "count", title: "{words}", {fill(Words::ReportCitedOpen.get(l), &[("count", &link.count.to_string())])} }
+                                    }
+                                }
                             }
                         }
                     }
                 }
             }
         }
-        if let Some(inputs) = &report.inputs {
-            details { summary { {Words::ReportInputs.get(l)} } pre { "{inputs}" } }
-        }
     }
+}
+
+/// A finding the model leads with its OWASP category — `A06:2021 — Vulnerable components: upgrade log4j` — read
+/// as the category's code, its name and what is said of it; anything else stays the line it was.
+fn owasp_lead(text: &str) -> Option<(String, String, String)> {
+    let bytes = text.as_bytes();
+    let numbered = bytes.len() > 3
+        && bytes[0] == b'A'
+        && bytes[1].is_ascii_digit()
+        && bytes[2].is_ascii_digit();
+    if !numbered {
+        return None;
+    }
+    let code = &text[..3];
+    let mut rest = &text[3..];
+    if let Some(year) = rest.strip_prefix(':')
+        && year.len() >= 4
+        && year.as_bytes()[..4].iter().all(u8::is_ascii_digit)
+    {
+        rest = &year[4..];
+    }
+    let rest = rest.trim_start_matches(|c: char| {
+        c.is_whitespace() || matches!(c, '\u{2014}' | '\u{2013}' | '-' | ':')
+    });
+    if rest.is_empty() {
+        return None;
+    }
+    let (title, said) = rest.split_once(": ").unwrap_or((rest, ""));
+    Some((
+        code.to_owned(),
+        title.trim().to_owned(),
+        said.trim().to_owned(),
+    ))
 }
 
 /// The review PDF a reader asked for: a gesture's outcome, not a load — offered to save, or refused with why.
@@ -470,17 +531,33 @@ pub fn OwaspReport(id: i64) -> Element {
         }
     };
     let has_report = report.read().as_ref().is_some_and(Result::is_ok);
+    // The repository's name, from the list the reader sees: a list that fails leaves the title without it.
+    let repositories = use_api(|api, token| async move { api.repositories(&token).await });
+    let name = move || {
+        repositories.loaded().and_then(|found| {
+            found
+                .into_iter()
+                .find(|r| r.id == id)
+                .map(|r| r.display_name)
+        })
+    };
     rsx! {
-        section {
-            Link { to: Route::Repositories {}, {Words::ReportBack.get(l)} }
-            h1 { {Words::ReportTitle.get(l)} }
-            p { class: "subtitle", {Words::ReportHint.get(l)} }
-            if acts {
-                button { r#type: "button", disabled: asking(), onclick: ask, {Words::ReportAsk.get(l)} }
-            }
-            if has_report {
-                " "
-                button { r#type: "button", onclick: take_pdf, {ProjectWords::OwaspPdf.get(l)} }
+        section { class: "owasp-report",
+            p { class: "back", super::RouteLink { to: Route::Repositories {}, "\u{2190} " {crate::i18n::Text::MenuRepositories.get(l)} } }
+            div { class: "page-head with-action",
+                div {
+                    h1 { {Words::ReportTitle.get(l)}
+                        if let Some(name) = name() { " " span { class: "muted", "\u{2014} {name}" } } }
+                    p { class: "subtitle", {Words::ReportHint.get(l)} }
+                }
+                div { class: "head-actions",
+                    if acts {
+                        button { r#type: "button", disabled: asking(), onclick: ask, {Words::ReportAsk.get(l)} }
+                    }
+                    if has_report {
+                        button { r#type: "button", class: "secondary", onclick: take_pdf, {ProjectWords::OwaspPdf.get(l)} }
+                    }
+                }
             }
             match pdf() {
                 None => rsx! {},
@@ -497,5 +574,30 @@ pub fn OwaspReport(id: i64) -> Element {
                 .refusal(|failure| (failure.status == 404).then(|| rsx! { p { {Words::ReportNone.get(l)} } }))
                 .show(|found| rsx! { ReportBlocks { lang: l, report: found.clone(), repository: Some(id) } })}
         }
+    }
+}
+
+#[cfg(test)]
+mod lead_tests {
+    use super::owasp_lead;
+
+    #[test]
+    fn a_finding_led_by_its_category_reads_as_code_name_and_what_is_said() {
+        assert_eq!(
+            owasp_lead("A06:2021 \u{2014} Vulnerable and Outdated Components: upgrade log4j-core."),
+            Some((
+                "A06".to_owned(),
+                "Vulnerable and Outdated Components".to_owned(),
+                "upgrade log4j-core.".to_owned()
+            ))
+        );
+        assert_eq!(
+            owasp_lead("A03 - Injection"),
+            Some(("A03".to_owned(), "Injection".to_owned(), String::new()))
+        );
+        // A line that only looks like one stays the line it was.
+        assert_eq!(owasp_lead("Re-run the gate."), None);
+        assert_eq!(owasp_lead("A06"), None);
+        assert_eq!(owasp_lead("Ab1: nothing"), None);
     }
 }
