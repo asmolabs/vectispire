@@ -1,28 +1,20 @@
 # Vectispire REST API Reference
 
-This document is a **curated selection** of the REST endpoints exposed by the **Vectispire Control
+This document is a **curated selection** of the REST endpoints exposed by the **Vectispire 2.0 Control
 Plane** — the ones somebody reads before writing a client — not the full list. The complete,
-generated contract is the OpenAPI document,
-[`vectispire-angular/openapi.json`](../../../vectispire-angular/openapi.json), which a test keeps
-in step with the routes the server answers; every row below is checked against it.
+generated contract is [`vectispire-rust/contracts/openapi.json`](../../../vectispire-rust/contracts/openapi.json)
+(OpenAPI 3.1, served by the control plane at `GET /v3/api-docs` to any signed-in account, never anonymously).
 
-**Between releases the contract only grows.** CI compares that document with the one at the last
-release tag and fails on a change that breaks a client of it — a route, an operation, an
+**Between releases the contract only grows.** The `api-compat` job of `.github/workflows/rust.yml` compares
+that document with the newest `v2.*` release and fails on a change that breaks a client — a route, an operation, an
 `operationId` or a response field removed, a request field made required, a request enum
 narrowed, a type changed ([decision 0043](../../architecture/en/decisions/0043-what-1-0-promises.md),
 §1). A break accepted on purpose is listed, with its reason, in
-[`ci/openapi/accepted-breaks.txt`](../../../ci/openapi/accepted-breaks.txt) and named in the release
+[`vectispire-rust/contracts/accepted-breaks.txt`](../../../vectispire-rust/contracts/accepted-breaks.txt) and named in the release
 notes. New response fields and new enum values are not breaks: a client ignores a field it does not
-know and shows a value it does not know as sent.
-
-**Vectispire 2 (the Rust implementation) has a contract of its own**, generated from its handlers:
-[`vectispire-rust/contracts/openapi.json`](../../../vectispire-rust/contracts/openapi.json), OpenAPI 3.1, served
-by the control plane at `GET /v3/api-docs` to any signed-in account (never anonymously). The same rule holds
-against the last `v2.*` release — the `api-compat` job of `.github/workflows/rust.yml` — and a break accepted on
-purpose is listed in
-[`vectispire-rust/contracts/accepted-breaks.txt`](../../../vectispire-rust/contracts/accepted-breaks.txt). An
-operation's `x-vectispire-requirement` names the role it asks, `x-vectispire-api-key-scope` the scope an API key
-needs; an answer marked `x-vectispire-untyped` (a file, a PDF, a redirect) is one the contract does not describe.
+know and shows a value it does not know as sent. An operation's `x-vectispire-requirement` names the role
+it asks, `x-vectispire-api-key-scope` the scope an API key needs; an answer marked `x-vectispire-untyped`
+(a file, a PDF, a redirect) is one the contract does not describe.
 
 ---
 

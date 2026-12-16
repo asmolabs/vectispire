@@ -21,7 +21,7 @@ projet d'écrire (V15.1.1) et de tenir (V15.2.1).
 crate déjà livrée rend rouge l'exécution suivante, où qu'elle tourne. Il n'existe aucun état où un avis
 connu est vert sans décision écrite. Grype n'échoue que sur un avis élevé ou critique corrigeable ; un avis
 moyen ou faible qu'il est seul à signaler figure dans son tableau, pour qui le lit. Le côté Java est tenu par
-Grype sur ses propres SBOM ([`ci.yml`](../../.github/workflows/ci.yml), job `vulnerabilities`) et n'est pas
+Grype sur ses propres SBOM ([`rust.yml`](../../.github/workflows/rust.yml), job `vulnerabilities`) et n'est pas
 l'objet de cette page.
 
 ## Délais

@@ -1,18 +1,10 @@
 # C4 model — Structurizr DSL / Modélisation C4 — Structurizr DSL
 
-The **Vectispire 2.0.0** (Rust + Dioxus 0.7) C4 model lives in [`workspace-rust.dsl`](workspace-rust.dsl)
+The **Vectispire 2.0.0** (Rust + Dioxus 0.7) C4 model lives in [`workspace.dsl`](workspace.dsl)
 and is rendered inline below across Levels 1, 2, and 3.
 
-> **Legacy 1.0 C4 model (`workspace.dsl`):** [`workspace.dsl`](workspace.dsl) and the generated
-> PNGs under [`diagrams/`](diagrams/) are the frozen 1.0 model, kept untouched until the legacy
-> `c4-drift` check is retired.
-
 Le modèle C4 de **Vectispire 2.0.0** (Rust + Dioxus 0.7) vit dans
-[`workspace-rust.dsl`](workspace-rust.dsl) et est rendu ci-dessous aux niveaux 1, 2 et 3.
-
-> **Modèle C4 1.0 figé (`workspace.dsl`) :** [`workspace.dsl`](workspace.dsl) et les PNG générés
-> dans [`diagrams/`](diagrams/) correspondent au modèle 1.0 figé, conservés intacts jusqu'au retrait
-> de la vérification `c4-drift`.
+[`workspace.dsl`](workspace.dsl) et est rendu ci-dessous aux niveaux 1, 2 et 3.
 
 ---
 

@@ -15,8 +15,8 @@
 # the daemon — the socket proxy's `CONTAINERS: 1` included. Handed over as variables,
 # `ENCRYPTION_KEY`, the database password and the first administrator's password were one inspect
 # away from every other client of the daemon. The `secrets:` below are copied into
-# `/run/secrets/` at start and appear in no inspect; the key is read through `ENCRYPTION_KEY_FILE`,
-# the passwords through `spring.config.import: optional:configtree:/run/secrets/`.
+# `/run/secrets/` at start and appear in no inspect; the Rust control plane and agent read them
+# from `/run/secrets/<NAME>` (or `<NAME>_FILE`).
 #
 # The document signing key and the OIDC client secret go the same way, as files named after the
 # property they set (`vectispire.signing.key`, `vectispire.oidc.client-secret`), and so do the
@@ -46,8 +46,8 @@ services:
     # tag; on 2026-10-15 it resolved to 8.4.11, the 8.4 LTS line, and that line is what is pinned
     # (8.4.13 since 2026-10-29) — not a move to another line. Dependabot (`docker-compose`) proposes the next 8.4 patch with its
     # digest, and never MySQL 9: a server major is a one-way upgrade of the volume below. 8.4 is
-    # the integration campaign's oldest supported version (decision 0043 §3), and
-    # `scripts/check-db-pins.py` fails CI if this pin leaves the versions `Engine.java` runs.
+    # the integration campaign's oldest supported MySQL version, and `scripts/check-db-pins.py`
+    # fails CI if this pin leaves the versions `vectispire-rust/scripts/test-databases.sh` runs.
     image: mysql:8.4.13@sha256:a0225d1ea6631c8bc2385dc4c2faba17bbf1834ecf369e1659a9a382bd8d5dd7
     container_name: vectispire-db
     # A report's export is kept in one row and the driver sends it hex-encoded, at twice its size: at
@@ -77,7 +77,7 @@ services:
     # password in mysqladmin's arguments every ten seconds, and a process's arguments are what `ps`
     # shows to every user of the container — and of the host. `printf` is a shell builtin, so the
     # secret is never an argument of anything; the file is readable by its owner alone and removed
-    # whatever the ping answers. The same pattern as the backup in docs/en/BACKUP_AND_RESTORE.md.
+    # whatever the ping answers. The same pattern as the backup in docs/en/BACKUP_AND_RESTORE_RUST.md.
     healthcheck:
       test:
         - CMD-SHELL
@@ -96,7 +96,7 @@ services:
       # security property (decision 0003) — and from Keycloak.
       - vectispire-db
 
-  # --- Vectispire Control Plane (Spring Boot Backend + Angular UI) ---------------------------
+  # --- Vectispire 2 Control Plane (Axum Backend + Dioxus UI) --------------------------------
   # --- The only service that touches the Docker socket --------------------------------------
   #
   # **Mounting `/var/run/docker.sock` into the control plane gives it root on the host.** The
@@ -175,28 +175,19 @@ services:
   control-plane:
     build:
       context: .
-      dockerfile: Dockerfile
-    # **Published, so nobody has to build it to run it.** This was `vectispire:latest` — a bare
-    # local tag, which `docker compose up` cannot pull: the shipped composition only worked for
-    # somebody who had already built the image, while the installation guide promised a path that
-    # needed no JDK.
+      dockerfile: vectispire-rust/Dockerfile
+    # **Published, so nobody has to build it to run it.**
     #
-    # Pinned to the version rather than `latest`: a composition that follows a moving tag upgrades
-    # the control plane on a `docker compose pull` nobody asked for, and the two images would drift
-    # apart the day one of them is republished. Not pinned by digest, unlike the third-party images
-    # below, because this file ships inside the release that builds them — a digest here would have
-    # to be rewritten by the release job, and nothing does that.
-    image: &control-plane-image ghcr.io/asmolabs/vectispire:1.0.0-rc.1
+    # Pinned to the major/minor release line rather than `latest`: a composition that follows a moving
+    # tag upgrades unexpectedly, and a Java database must be converted first (`vectispire migrate`,
+    # see `docs/en/SWITCH_TO_RUST.md`).
+    image: &control-plane-image ghcr.io/asmolabs/vectispire:2.0.0
     container_name: vectispire-control-plane
     ports:
       - "${VECTISPIRE_PORT:-3180}:3180"
-    # **The OIDC variables arrive through a file, never as an empty value.**
-    # `@ConditionalOnProperty("vectispire.oidc.issuer")` activates as soon as the property *exists*
-    # — an empty string included — and discovery would then fail on an empty issuer, at start-up, on
-    # an installation that never asked for SSO. An optional `env_file` does not have that defect:
-    # absent, no variable is set and the feature stays absent rather than present and refusing. Copy
-    # `.env.oidc.example` to switch it on. The client secret is not among them: it is a credential,
-    # and it arrives as a file like the others (`secrets:` below).
+    # **The OIDC variables arrive through a file, never as an empty value.** An optional `env_file`
+    # keeps SSO disabled when absent cleanly. Copy `.env.oidc.example` to switch it on. The client
+    # secret is not among them: it is a credential, and arrives as `/run/secrets/vectispire.oidc.client-secret`.
     env_file:
       - path: .env.oidc
         required: false
@@ -244,29 +235,11 @@ services:
       # honours `DOCKER_HOST` before any autodetection, so nothing changes in the code: there is no
       # socket left to detect in this container.
       DOCKER_HOST: tcp://docker-proxy:2375
-      # **The temporary directory is where every scan lives, so it has to be the host's.** A scan's
-      # workspace, an exported image and the matcher's database are all created under
-      # `java.io.tmpdir` and then handed to the daemon as bind mounts — and the daemon resolves a
-      # bind's source on *its* host, not in this container. Left at the container's own `/tmp`,
-      # every scanner was given a directory the daemon created empty on the host: the shipped
-      # composition failed every scan ("no source providers were able to resolve the input
-      # /repo/source", "open /repo/rules/gitleaks/gitleaks.toml: no such file or directory").
-      # `JDK_JAVA_OPTIONS` rather than `JAVA_TOOL_OPTIONS`: the launcher reads it, and an operator
-      # who sets the other one for a proxy does not silently take this away.
-      #
-      # **And the home is set, because the image's own does not last.** It runs as 1000 with no
-      # passwd entry; until the image carried `HOME=/home/vectispire`, `user.home` was `/`: the
-      # known-hosts file an SSH clone records its hosts in could not be created, and every clone
-      # with a deployment key failed ("The known-hosts file could not be prepared: /.ssh"), along
-      # with JGit's own configuration ("Creating directories for /.config/jgit failed"). The image's
-      # home is in the container's writable layer, gone with the container. Under the work directory
-      # it is this process's alone — the agent has its own — and it survives a re-creation, so a host
-      # recorded once is checked against from then on rather than met again. This flag wins over the
-      # image's `HOME`, which the JVM reads only when nothing names the home. Scanners are handed
-      # their workspace, never this.
-      JDK_JAVA_OPTIONS: >-
-        -Djava.io.tmpdir=${VECTISPIRE_WORK_DIR:-/var/lib/vectispire/work}
-        -Duser.home=${VECTISPIRE_WORK_DIR:-/var/lib/vectispire/work}/home
+      # **The scans' directory and the home**: a workspace is created under the temporary
+      # directory and handed to the daemon as a bind mount, which the daemon resolves on its host;
+      # the home is where an SSH clone's known hosts are recorded, and must outlive the container.
+      TMPDIR: ${VECTISPIRE_WORK_DIR:-/var/lib/vectispire/work}
+      HOME: ${VECTISPIRE_WORK_DIR:-/var/lib/vectispire/work}/home
     secrets:
       - source: mysql_password
         target: VECTISPIRE_DB_PASSWORD
@@ -304,13 +277,9 @@ services:
     # `group_add: docker` went with the socket mount: there is no longer a file whose group has to
     # be held. It is also one less piece of host configuration to guess — it was a name on some
     # hosts and a numeric GID on others.
-    # **Declared here, because the published image has none.** The `Dockerfile` carries a
-    # HEALTHCHECK, but the image this file pulls is built by Jib, which writes none — and the
-    # agent below waits for `service_healthy`, so `--profile with-agent up` stopped at "container
-    # vectispire-control-plane has no healthcheck configured" and the agent never started. Same probe as the
-    # Dockerfile's: the health endpoint knows whether the database answers, the port alone does not.
+    # **The image's own probe**: it carries no `wget`.
     healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:3180/actuator/health"]
+      test: ["CMD", "vectispire", "probe"]
       interval: 15s
       timeout: 5s
       retries: 5
@@ -409,32 +378,24 @@ services:
   agent:
     build:
       context: .
-      dockerfile: Dockerfile.agent
+      dockerfile: vectispire-rust/Dockerfile.agent
     # Same reasoning as the control plane above, and the same version: an agent from one release
-    # talking to a plane from another is a protocol mismatch nobody set out to test.
-    image: &agent-image ghcr.io/asmolabs/vectispire-agent:1.0.0-rc.1
+    # talking to a plane from another is checked across the `AgentContract` range (`OLDEST_SERVED..=CURRENT`).
+    image: &agent-image ghcr.io/asmolabs/vectispire-agent:2.0.0
     container_name: vectispire-agent
     profiles:
       - with-agent
     environment:
       # **Over TLS, through `agent-tls` below, never `http://control-plane:3180`.** The agent sends its API
       # key on every call and the results that resolve a target's backlog; in clear they are readable and
-      # rewritable by anything on the path. The Rust agent refuses plain HTTP to any host but this
-      # machine's loopback (ASVS V12.3.1) and would not start on the old URL.
+      # rewritable by anything on the path. The agent refuses plain HTTP to any host but this machine's
+      # loopback (ASVS V12.3.1).
       VECTISPIRE_URL: https://agent-tls:8443
-      # **The private CA that issued `agent-tls`'s certificate, and nothing else, for this link.** The
-      # Rust agent reads this PEM in place of the public roots (`VECTISPIRE_TLS_CA_BUNDLE`). The Java agent
-      # ignores the variable and reads the JVM's trust store, named in `JDK_JAVA_OPTIONS` below.
+      # **The private CA that issued `agent-tls`'s certificate, and nothing else, for this link.**
       VECTISPIRE_TLS_CA_BUNDLE: /etc/vectispire-tls/ca.pem
-      # **The token and the signing key arrive as files, never as environment** — see `secrets:`
-      # below and the header of this file. They were variables here, and an agent's environment is
-      # one `GET /containers/{id}/json` away from every client of the daemon, both socket proxies
-      # included: the token polls for work as this agent, and the signing key is what makes the
-      # control plane believe an empty result — the one that resolves a target's whole backlog. Read
-      # through the configuration tree, as the Helm chart's agents and the control plane read theirs.
-      SPRING_CONFIG_IMPORT: optional:configtree:/run/secrets/
-      # The Rust agent reads the same two files through their `_FILE` variables; Spring ignores them. A
-      # signing key declared empty mounts no file, and the Rust agent then runs without one, as Java's.
+      # **The token and the signing key arrive as files, never as environment** — see `secrets:` below
+      # and the header of this file. Declared empty in `.env`, the signing key mounts no file and the
+      # agent runs without one.
       VECTISPIRE_AGENT_TOKEN_FILE: /run/secrets/VECTISPIRE_AGENT_TOKEN
       VECTISPIRE_AGENT_SIGNING_KEY_FILE: /run/secrets/VECTISPIRE_AGENT_SIGNING_KEY
       # Blank keeps the pinned digests. Set to pull scanners from an internal registry.
@@ -450,22 +411,8 @@ services:
       # another machine and talks to that machine's daemon, which holds neither the database nor
       # `ENCRYPTION_KEY` — that is its whole purpose.
       DOCKER_HOST: tcp://agent-docker-proxy:2375
-      # The agent creates its workspaces the way the built-in worker does, and hands them to its
-      # daemon the same way: same defect, same cure — see the control plane's. Its home too, for the
-      # same reason, and in its own directory: a `delegated` agent's keyed clones record their hosts
-      # there. A `local` agent clones with that home's `.ssh` — empty unless you put a dedicated
-      # deployment key there, never the operator's own.
-      #
-      # **The Java agent's trust store is replaced as a whole** by `javax.net.ssl.trustStore`, and it is
-      # the one its clones over HTTPS use too: `agent-tls-init` therefore writes the private CA *and* the
-      # public roots of its image into it. Java's own `cacerts` is not read any more in this container.
-      JDK_JAVA_OPTIONS: >-
-        -Djava.io.tmpdir=${VECTISPIRE_AGENT_WORK_DIR:-/var/lib/vectispire/agent-work}
-        -Duser.home=${VECTISPIRE_AGENT_WORK_DIR:-/var/lib/vectispire/agent-work}/home
-        -Djavax.net.ssl.trustStore=/etc/vectispire-tls/truststore.p12
-        -Djavax.net.ssl.trustStoreType=PKCS12
-      # The Rust agent's: its workspaces under the temporary directory, which must be the host's path for
-      # the same reason as above, and its home beside them. The JVM reads neither: its flags win.
+      # Its workspaces live under the temporary directory, which must be the host's path so daemon
+      # bind mounts resolve cleanly, and its home sits beside them.
       TMPDIR: ${VECTISPIRE_AGENT_WORK_DIR:-/var/lib/vectispire/agent-work}
       HOME: ${VECTISPIRE_AGENT_WORK_DIR:-/var/lib/vectispire/agent-work}/home
     # Compose refuses to start this service when `.env` does not declare them, naming the variable,

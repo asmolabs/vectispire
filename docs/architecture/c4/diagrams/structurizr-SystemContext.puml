@@ -1,5 +1,5 @@
 @startuml
-title <size:24>System Context View: Vectispire Platform</size>\n<size:24>Level 1: System Context Diagram for Vectispire ASPM Platform</size>
+title <size:24>System Context View: Vectispire Platform 2.0.0</size>\n<size:24>Level 1: System Context Diagram for Vectispire 2.0.0</size>
 
 set separator none
 top to bottom direction
@@ -14,18 +14,28 @@ top to bottom direction
 !include <C4/C4>
 !include <C4/C4_Context>
 
-Person(SecurityAnalystAdmin, "Security Analyst / Admin", $descr="Monitors posture, triages vulnerabilities, configures compliance policies and team access.", $tags="", $link="")
-Person(SoftwareDeveloper, "Software Developer", $descr="Views repository findings, inspects SCA/Secrets/SAST issues, and remediates vulnerabilities.", $tags="", $link="")
-Person(CICDPipelineJenkinsGitHubActionsGitLabCI, "CI/CD Pipeline (Jenkins / GitHub Actions / GitLab CI)", $descr="Queries the Quality Gate API (POST /api/v1/gate) to enforce security compliance before deployment.", $tags="", $link="")
-System(ExternalThreatFeeds, "External Threat Feeds", $descr="Public threat intelligence sources (CISA KEV, EPSS, endoflife.date).", $tags="", $link="")
-System(NotificationSystems, "Notification Systems", $descr="Microsoft Teams, Email gateways, and signed HTTP webhooks.", $tags="", $link="")
-System(VectispirePlatform, "Vectispire Platform", $descr="Application Security Posture Management (ASPM) & Compliance Control Plane.", $tags="", $link="")
+Person(SecurityAnalystAdmin, "Security Analyst / Admin", $descr="Monitors posture, triages findings under four-eyes, manages checklists, compliance policies, and administration.", $tags="", $link="")
+Person(SoftwareDeveloper, "Software Developer", $descr="Inspects repository/container findings and remediates vulnerabilities.", $tags="", $link="")
+System(ExternalThreatFeedsForges, "External Threat Feeds & Forges", $descr="CISA KEV, FIRST EPSS, endoflife.date, GitHub/GitLab forges, and upstream rule catalogues.", $tags="", $link="")
+System(NotificationsTrackersSIEM, "Notifications, Trackers & SIEM", $descr="Webhooks, Slack/Teams/Discord, SMTP mail relays, Jira/GitLab/GitHub/ServiceNow, and SIEM HTTP/syslog.", $tags="", $link="")
+System(HashiCorpVaultTransit, "HashiCorp Vault Transit", $descr="Optional external key custody (transit encrypt/decrypt and token renewal).", $tags="", $link="")
+Person(Auditor, "Auditor", $descr="Reviews audit trail, scan coverage, compliance evidence bundles, and verifies signed exports offline.", $tags="", $link="")
+System(ClamAVclamd, "ClamAV (clamd)", $descr="Optional malware scanning daemon screening every uploaded file before parsing or storage.", $tags="", $link="")
+System(RFC3161TSA, "RFC 3161 TSA", $descr="Optional external time-stamping authority anchoring the audit chain head.", $tags="", $link="")
+System(IdentityProviderOIDCSCIM, "Identity Provider (OIDC / SCIM)", $descr="External OpenID Connect issuer and SCIM 2.0 directory.", $tags="", $link="")
+Person(CICDPipeline, "CI/CD Pipeline", $descr="Evaluates Quality Gate verdicts (POST /api/v1/gate), triggers scans, and imports SARIF/SBOM/coverage artifacts.", $tags="", $link="")
+System(VectispirePlatform200, "Vectispire Platform 2.0.0", $descr="Application Security Posture Management (ASPM) & Compliance Control Plane in Rust + Dioxus 0.7.", $tags="", $link="")
 
-Rel(SecurityAnalystAdmin, VectispirePlatform, "Uses for triage, compliance inspection, and system administration", $techn="HTTPS", $tags="", $link="")
-Rel(SoftwareDeveloper, VectispirePlatform, "Views findings and remediates security issues", $techn="HTTPS", $tags="", $link="")
-Rel(CICDPipelineJenkinsGitHubActionsGitLabCI, VectispirePlatform, "Evaluates Quality Gate verdicts (POST /api/v1/gate)", $techn="HTTP/HTTPS (API Key)", $tags="", $link="")
-Rel(VectispirePlatform, ExternalThreatFeeds, "Enriches vulnerabilities with KEV status, EPSS scores, and EOL metadata", $techn="HTTPS", $tags="", $link="")
-Rel(VectispirePlatform, NotificationSystems, "Dispatches real-time alerts & outbox messages", $techn="HTTP Webhooks / SMTP", $tags="", $link="")
+Rel(SecurityAnalystAdmin, VectispirePlatform200, "Uses for triage, checklists, compliance, and administration", $techn="HTTPS", $tags="", $link="")
+Rel(SoftwareDeveloper, VectispirePlatform200, "Inspects findings and remediates vulnerabilities", $techn="HTTPS", $tags="", $link="")
+Rel(CICDPipeline, VectispirePlatform200, "Evaluates Quality Gate verdicts & uploads SARIF/SBOMs", $techn="HTTPS (API Key)", $tags="", $link="")
+Rel(IdentityProviderOIDCSCIM, VectispirePlatform200, "Authenticates users (OIDC) & provisions accounts/teams (SCIM 2.0)", $techn="HTTPS", $tags="", $link="")
+Rel(Auditor, VectispirePlatform200, "Reads audit trail, coverage, and exports signed dossier", $techn="HTTPS", $tags="", $link="")
+Rel(VectispirePlatform200, ExternalThreatFeedsForges, "Fetches KEV, EPSS, EOL, rule catalogues, and forge metadata", $techn="Pinned HTTPS (OutboundGuard)", $tags="", $link="")
+Rel(VectispirePlatform200, NotificationsTrackersSIEM, "Sends outbox notifications, tracker updates, mail, and SIEM events", $techn="Pinned HTTPS / STARTTLS / Syslog TLS", $tags="", $link="")
+Rel(VectispirePlatform200, HashiCorpVaultTransit, "Seals/opens secrets & tends Transit token", $techn="Pinned HTTPS (Vault Transit)", $tags="", $link="")
+Rel(VectispirePlatform200, ClamAVclamd, "Screens uploads before parsing/storing", $techn="zINSTREAM (InternalRequired)", $tags="", $link="")
+Rel(VectispirePlatform200, RFC3161TSA, "Anchors audit chain head", $techn="Pinned HTTPS (RFC 3161)", $tags="", $link="")
 
 SHOW_LEGEND(true)
 hide stereotypes

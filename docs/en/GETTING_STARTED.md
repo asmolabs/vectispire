@@ -6,23 +6,20 @@ This document covers everything needed to run Vectispire locally: prerequisites,
 
 | Requirement | Why |
 |---|---|
-| **JDK 25** | The Gradle toolchain of `vectispire-java/` asks for 25; only needed to build or run from source. |
-| **Node 24 (LTS)** | Pinned by `.nvmrc`. Angular 22 refuses Node 25. |
-| **Docker**, running and reachable | Vectispire runs Syft, Grype, gitleaks, checkov and Semgrep as ephemeral containers through a Docker daemon — in the shipped composition through a `docker-socket-proxy`, never the socket itself. It is also what starts MySQL in development and for the test suites. |
-| **MySQL 8.4 LTS or 9.x** | The supported engine, at the two versions the integration campaign runs (PostgreSQL still starts but is no longer tested, and will not be part of 1.0 — [decision 0043](../architecture/en/decisions/0043-what-1-0-promises.md) §3); MySQL is what `VECTISPIRE_DB_URL` points at when unset and what `docker-compose.yml` ships. SQLite is not supported, and is no longer in the build at all ([ADR 0034](../architecture/en/decisions/0034-mysql-replaces-the-sqlite-fixture.md)). In development, a container is enough. |
+| **Rust (toolchain in `vectispire-rust/rust-toolchain.toml`)** | Rust `1.99.1`, `wasm32-unknown-unknown` target and `dx` (Dioxus CLI); only needed to build or run from source. |
+| **Docker**, running and reachable | Vectispire runs Syft, Grype, gitleaks, checkov and Semgrep as ephemeral containers through a Docker daemon — in the shipped composition through a `docker-socket-proxy`, never the socket itself. It is also what starts MySQL/PostgreSQL in development and for the test suites. |
+| **MySQL 8.4 LTS / 9.x or PostgreSQL 17 / 19** | Both database families are supported and verified by the four-engine integration campaign (`vectispire-rust/scripts/test-databases.sh`); MySQL 8.4 LTS is what `docker-compose.yml` ships. SQLite is not supported ([ADR 0034](../architecture/en/decisions/0034-mysql-replaces-the-sqlite-fixture.md)). In development, a container is enough. |
 | **Git** | To clone this repository, and used by Vectispire itself to clone what it scans. |
 
 ## 2. Install
 
 ```bash
 git clone <this-repo-url>
-cd vectispire
-npm ci                                  # the interface; respects the lockfile
-cd vectispire-java && ./gradlew build   # the control plane: compile, unit, architecture and HTTP suites (needs Docker)
+cd vectispire/vectispire-rust
+cargo build --locked -p vectispire-server --bin vectispire
 ```
 
-`npm` covers the interface alone. The control plane is a Gradle build in `vectispire-java/` and
-shares nothing with it but the HTTP contract.
+The control plane and its Dioxus 0.7 WASM interface live together in `vectispire-rust/` and share wire types via `vectispire-contracts`.
 
 ## 3. Configuration
 
@@ -50,9 +47,7 @@ The environment variables that matter before the first run:
 
 ## 4. Database
 
-MySQL 8.4 LTS or 9.x, the two versions the integration campaign runs. 8.4 is what `docker-compose.yml`
-ships, pinned by digest, and the database `VECTISPIRE_DB_URL` points at when nothing overrides it. PostgreSQL is no longer
-tested and will not be part of 1.0; the engine is read from the URL and there is no separate dialect setting.
+MySQL 8.4 LTS / 9.x and PostgreSQL 17 / 19 are all supported and verified by the integration campaign (`vectispire-rust/scripts/test-databases.sh`). MySQL 8.4 LTS is what `docker-compose.yml` ships, pinned by digest. The engine is read from the URL:
 
 ```bash
 docker run -d --name vectispire-db -p 127.0.0.1:3306:3306 \
@@ -61,13 +56,13 @@ docker run -d --name vectispire-db -p 127.0.0.1:3306:3306 \
   mysql:8.4
 ```
 
-An existing installation on PostgreSQL (untested, to move to MySQL before 1.0) points `VECTISPIRE_DB_URL` at it:
+Or with PostgreSQL 17:
 
 ```bash
 docker run -d --name vectispire-db -p 127.0.0.1:5432:5432 \
   -e POSTGRES_USER=vectispire -e POSTGRES_PASSWORD=vectispire -e POSTGRES_DB=vectispire \
-  postgres:16-alpine
-# VECTISPIRE_DB_URL=jdbc:postgresql://localhost:5432/vectispire
+  postgres:17.6-alpine
+# VECTISPIRE_DB_URL=postgres://vectispire:vectispire@localhost:5432/vectispire
 ```
 
 Both bind to `127.0.0.1`, not to every interface: `-p 3306:3306` publishes the port on all of the
@@ -75,17 +70,7 @@ host's addresses — Docker also writes its own firewall rules, so a host firewa
 necessarily stop it — and these are development passwords. Vectispire, run on the same machine,
 reaches `localhost` either way.
 
-The schema belongs to **Flyway migrations**, applied at startup:
-
-```bash
-# Flyway applies migrations at startup — there is no separate command to run.
-# A new change is a new migration script: once in vectispire-core/src/main/resources/db/migration/common/
-# with the type placeholders when only the column types differ, or once per dialect in
-# db/migration/<dialect>/ when the structure does (ADR 0027).
-```
-
-`ddl-auto` is `validate`, deliberately: a schema synthesised from the entities is not the one
-production will receive, and testing against it would let a faulty migration through.
+The schema belongs to **native SQL migrations** (`vectispire-rust/crates/vectispire-storage/schema/`, `V1`–`V14`), applied with `vectispire upgrade-schema` (or automatically on a fresh empty database). An existing Java 1.0 (V106) database converts offline with `vectispire migrate` (see [`SWITCH_TO_RUST.md`](SWITCH_TO_RUST.md)).
 
 There is no self-registration page, so the first account comes from the bootstrap
 variables — set them before the first start and the SUPERUSER is created when the user
@@ -100,15 +85,14 @@ VECTISPIRE_BOOTSTRAP_PASSWORD=<at least 12 characters>
 ## 5. Launching the application
 
 ```bash
-# Flyway brings the schema up to date at startup; nothing to run by hand.
-cd vectispire-java && ./gradlew :vectispire-core:bootRun --args='--server.port=3180'   # API on http://localhost:3180 (for Angular dev proxy)
-npm --workspace @vectispire/frontend start                                         # UI on http://localhost:4280 (proxies /api to 3180)
+cd vectispire-rust/crates/vectispire-ui && dx build --release --features web --locked
+cd ../.. && VECTISPIRE_UI_DIR=target/dx/vectispire-ui/release/web/public \
+  cargo run --locked -p vectispire-server --bin vectispire   # API + UI on http://localhost:3180
 ```
 
-The first start creates a SUPERUSER from `VECTISPIRE_BOOTSTRAP_USERNAME` and
+The first start creates an administrator account from `VECTISPIRE_BOOTSTRAP_USERNAME` and
 `VECTISPIRE_BOOTSTRAP_PASSWORD` when the user table is empty. Once an account exists, both
-variables are ignored. Open `http://localhost:4280`, sign in with that account and change its
-password.
+variables are ignored. Open `http://localhost:3180`, sign in, change its password, and enrol TOTP MFA.
 
 **Password rules in Vectispire 2.0 (the Rust implementation, [`vectispire-rust/`](../../vectispire-rust/)).**
 Beyond the 12 characters, a password set anywhere — the bootstrap account, an account an administrator
@@ -193,8 +177,9 @@ interface — so a change is audited and needs no restart.
 ## 7. Running the tests
 
 ```bash
-cd vectispire-java && ./gradlew build              # unit, architecture and HTTP suites
-cd vectispire-java && ./gradlew integrationTest    # starts MySQL via testcontainers (-Pdialect= for the others)
+cd vectispire-rust
+cargo test --workspace --locked            # unit, domain, contracts, crypto, isolation tests
+scripts/test-databases.sh mysql            # MySQL 9.4 (also: mysql84, postgres17, postgres19, cross)
 ```
 
 The integration suites start their own database and **do not skip** when one is missing:
@@ -358,7 +343,7 @@ supports.
 
 ## 10. REST API Documentation & Swagger UI
 
-- **Official REST Reference**: Consult the [REST API Reference Documentation](api/rest_api_reference.md) for the authentication schemes — an opaque session token, an agent key or an integration API key, each as `Authorization: Bearer`, with `X-API-Key` accepted for a key — a curated selection of endpoints, and `curl` examples. The complete contract is the OpenAPI document, [`vectispire-angular/openapi.json`](../../vectispire-angular/openapi.json).
+- **Official REST Reference**: Consult the [REST API Reference Documentation](api/rest_api_reference.md) for the authentication schemes — an opaque session token, an agent key or an integration API key, each as `Authorization: Bearer`, with `X-API-Key` accepted for a key — a curated selection of endpoints, and `curl` examples. The complete contract is the OpenAPI document, [`vectispire-rust/contracts/openapi.json`](../../vectispire-rust/contracts/openapi.json).
 - **Swagger UI (Development & Staging)**:
   Swagger UI is disabled by default in production. You can activate it in local development environments:
   ```bash

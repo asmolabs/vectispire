@@ -21,7 +21,7 @@ keep (V15.2.1).
 crate already shipped turns the next run red wherever it runs: there is no state in which a known advisory
 is green without a written decision. Grype fails only on a fixable high or critical; a medium or a low it
 alone reports is in its table, for whoever reads it. Java's side is held by Grype on its own SBOMs
-([`ci.yml`](../../.github/workflows/ci.yml), job `vulnerabilities`) and is not this page's subject.
+([`rust.yml`](../../.github/workflows/rust.yml), job `vulnerabilities`) and is not this page's subject.
 
 ## Time frames
 

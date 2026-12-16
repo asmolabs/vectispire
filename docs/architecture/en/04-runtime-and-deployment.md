@@ -150,7 +150,6 @@ agents so Kubernetes never sends `SIGKILL` mid-drain.
   route templates (`MatchedPath`), never raw identifiers.
 - **Container images & Compose**: `vectispire-rust/Dockerfile` and `Dockerfile.agent` build on
   `debian:trixie-slim` with `git` and `openssh-client` as uid/gid `1000:1000`, using `vectispire
-  probe` as `HEALTHCHECK` (no `curl`/`wget`). `vectispire-rust/docker-compose.rust.yml` overlays
-  `docker-compose.yml` with the Rust images, named audit mirror volume, `work` directory mounts,
-  and a Caddy TLS proxy (`agent-tls`) isolating `/api/v1/agent/*`. Release tags (`2.Y.Z`, `2.Y`,
+  probe` as `HEALTHCHECK` (no `curl`/`wget`). `docker-compose.yml` deploys the Rust images, named audit
+  mirror volume, `work` directory mounts, and a Caddy TLS proxy (`agent-tls`) isolating `/api/v1/agent/*`. Release tags (`2.Y.Z`, `2.Y`,
   `2`) never move `latest`.

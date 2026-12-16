@@ -31,7 +31,7 @@ un argument ne porte pas de décoration.
   - [Architecture Decision Records (ADR)](en/decisions/)
   - [STRIDE Threat Model](security/en/STRIDE_THREAT_MODEL.en.md)
   - [OWASP ASVS 5.0 Register (Rust)](security/en/ASVS_RUST.en.md)
-  - [C4 Structurizr DSL Models](c4/README.md) ([Rust 2.0.0](c4/workspace-rust.dsl) · [Java 1.0 frozen](c4/workspace.dsl))
+  - [C4 Structurizr DSL Model](c4/README.md) ([`c4/workspace.dsl`](c4/workspace.dsl))
 
 ---
 
@@ -45,4 +45,4 @@ un argument ne porte pas de décoration.
   - [Registre des Décisions d'Architecture (ADR)](fr/decisions/)
   - [Modélisation des Menaces STRIDE](security/fr/STRIDE_THREAT_MODEL.fr.md)
   - [Registre OWASP ASVS 5.0 (Rust)](security/fr/ASVS_RUST.fr.md)
-  - [Modèles C4 Structurizr DSL](c4/README.md) ([Rust 2.0.0](c4/workspace-rust.dsl) · [Java 1.0 figé](c4/workspace.dsl))
+  - [Modèles C4 Structurizr DSL](c4/README.md) ([`c4/workspace.dsl`](c4/workspace.dsl))

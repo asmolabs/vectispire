@@ -10,13 +10,13 @@
 # **What it compares.** `vectispire-rust/contracts/openapi.json` at HEAD — the generated document, by that test —
 # against the same file at the newest `v2.*` tag reachable from HEAD, release candidates included
 # (`versionsort.suffix=-rc` puts `v2.1.0` after `v2.1.0-rc.3`; a tag on a line HEAD does not descend from is not
-# what HEAD's users run). Java's 1.x tags (`v1.*`, ci/openapi/compat.sh) are another API: 2.0.0 owns its contracts.
+# what HEAD's users run). Java's 1.x tags (`v1.*`) are another API: 2.0.0 owns its contracts.
 #
 # **Before the first `v2.*` tag there is nothing to break**, and the run says so and passes — out loud, as a
 # GitHub notice and in the log, never as a silent skip. A shallow clone is refused instead: there, no tag reachable
 # says nothing about which release is last.
 #
-# **With what.** oasdiff, at the digest ci/openapi/compat.sh pins: the rules for what breaks a client of an
+# **With what.** oasdiff at the pinned v1.33.0 digest: the rules for what breaks a client of an
 # OpenAPI document are many (some 750 checks) and a hand-written diff would cover the half its author thought of.
 # Its levels are adjusted below, each with its reason.
 #
@@ -30,7 +30,10 @@
 
 set -euo pipefail
 
-# v1.33.0, the digest ci/openapi/compat.sh pins: one tool for both contracts' checks.
+# Capture before `cd` to repo root so `./scripts/api-compat.sh` works from `vectispire-rust/` as well.
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+
+# v1.33.0 digest pinned for OpenAPI breaking-change checks.
 OASDIFF_IMAGE="tufin/oasdiff@sha256:6263a96dd2ef0726c54e21fea9b8e1607eac4841add0079324b424c1f52b819c"
 SPEC="vectispire-rust/contracts/openapi.json"
 ACCEPTED="vectispire-rust/contracts/accepted-breaks.txt"
@@ -123,4 +126,4 @@ docker run --rm -v "$WORK:/s:ro" "$OASDIFF_IMAGE" breaking /s/base.json /s/head.
 docker run --rm -v "$WORK:/s:ro" "$OASDIFF_IMAGE" breaking /s/base.json /s/head.json \
   --severity-levels /s/severity-levels.txt --format text || true
 
-python3 "$(dirname "$0")/api_compat_verdict.py" "$WORK/breaks.json" "$ACCEPTED" "$BASE_TAG"
+python3 "$SCRIPT_DIR/api_compat_verdict.py" "$WORK/breaks.json" "$ACCEPTED" "$BASE_TAG"

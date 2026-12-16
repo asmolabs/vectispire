@@ -156,7 +156,7 @@ au schéma) pour le plan de contrôle et `agents.shutdown.drainTimeoutSeconds + 
   Les étiquettes n'emploient que les gabarits de route (`MatchedPath`).
 - **Images et Compose** : `vectispire-rust/Dockerfile` et `Dockerfile.agent` s'appuient sur
   `debian:trixie-slim` avec `git` et `openssh-client` sous uid/gid `1000:1000`, et `vectispire probe`
-  en `HEALTHCHECK` (sans `curl` ni `wget`). `vectispire-rust/docker-compose.rust.yml` surcharge
-  `docker-compose.yml` avec les images Rust, le volume nommé du miroir d'audit, les répertoires
-  `work` et un proxy TLS Caddy (`agent-tls`) limitant le réseau agent à `/api/v1/agent/*`. Les
+  en `HEALTHCHECK` (sans `curl` ni `wget`). `docker-compose.yml` déploie les images Rust, le volume
+  nommé du miroir d'audit, les répertoires `work` et un proxy TLS Caddy (`agent-tls`) limitant le
+  réseau agent à `/api/v1/agent/*`. Les
   étiquettes de version (`2.Y.Z`, `2.Y`, `2`) ne déplacent jamais `latest`.

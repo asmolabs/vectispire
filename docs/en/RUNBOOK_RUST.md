@@ -62,24 +62,20 @@ Every secret can be given as the variable, as `<NAME>_FILE` naming a file, or as
 
 ### With Docker Compose
 
-Vectispire 2 runs through an **overlay** on the root composition: `vectispire-rust/docker-compose.rust.yml` replaces the Java
-images with the Rust ones (`ghcr.io/asmolabs/vectispire:2.0.0`, `ghcr.io/asmolabs/vectispire-agent:2.0.0`) and drops what only a JVM
-reads (`JDK_JAVA_OPTIONS`, `SPRING_CONFIG_IMPORT`). Everything else of `docker-compose.yml` — the secrets as files, the socket proxies,
-the database's own network, the `clamav` service, the agent's TLS link — holds for both. The overlay's header gives the commands; it needs
-Compose 2.24 or later (`!reset`).
+Vectispire 2 runs directly from [`docker-compose.yml`](../../docker-compose.yml) (images `ghcr.io/asmolabs/vectispire:2.0.0` and `ghcr.io/asmolabs/vectispire-agent:2.0.0`), with secrets as files, `docker-socket-proxy`, `db`, `clamav`, and the agent's Caddy TLS link (`agent-tls`):
 
 ```bash
-docker compose -f docker-compose.yml -f vectispire-rust/docker-compose.rust.yml up -d
-docker compose -f docker-compose.yml -f vectispire-rust/docker-compose.rust.yml --profile with-agent up -d   # with the agent
-docker compose -f docker-compose.yml -f vectispire-rust/docker-compose.rust.yml logs -f control-plane        # the JSON log
-docker compose -f docker-compose.yml -f vectispire-rust/docker-compose.rust.yml ps                           # `healthy` is the HEALTHCHECK, below
-docker compose -f docker-compose.yml -f vectispire-rust/docker-compose.rust.yml stop control-plane           # SIGTERM, see "Stopping"
+docker compose up -d
+docker compose --profile with-agent up -d   # with the agent
+docker compose logs -f control-plane        # the JSON log
+docker compose ps                           # `healthy` is the HEALTHCHECK, below
+docker compose stop control-plane           # SIGTERM, see "Stopping"
 ```
 
-(The rest of this page writes `docker compose …` for brevity; add the two `-f` of the first line.) **Convert first**: started on a Java database,
-the control plane refuses and names `vectispire migrate` ([`SWITCH_TO_RUST.md`](SWITCH_TO_RUST.md#3-convert)). The overlay sets `TMPDIR` and
+**Convert first**: started on a legacy Java 1.0 database,
+the control plane refuses and names `vectispire migrate` ([`SWITCH_TO_RUST.md`](SWITCH_TO_RUST.md#3-convert)). The composition sets `TMPDIR` and
 `HOME` to `${VECTISPIRE_WORK_DIR:-/var/lib/vectispire/work}`: the scans' workspaces are created there and handed to the Docker daemon as binds.
-The root file makes `MYSQL_PASSWORD`, `MYSQL_ROOT_PASSWORD`, `ENCRYPTION_KEY` and `VECTISPIRE_BOOTSTRAP_PASSWORD` required (`:?`): Compose
+It makes `MYSQL_PASSWORD`, `MYSQL_ROOT_PASSWORD`, `ENCRYPTION_KEY` and `VECTISPIRE_BOOTSTRAP_PASSWORD` required (`:?`): Compose
 refuses to render without them.
 
 The image's health check is the binary asking itself: `HEALTHCHECK --interval=30s --timeout=5s --start-period=40s CMD ["vectispire", "probe"]`

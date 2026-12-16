@@ -23,7 +23,7 @@ migrated yet.
 ```bash
 ENCRYPTION_KEY="<new key>" \
 VECTISPIRE_PREVIOUS_ENCRYPTION_KEYS="<old key>" \
-cd vectispire-java && ./gradlew :vectispire-core:bootRun
+vectispire reseal-secrets
 ```
 
 The old key is used **for decryption only** — every write goes under the new one. **The old key

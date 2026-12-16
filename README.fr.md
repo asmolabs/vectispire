@@ -9,9 +9,9 @@ vie, l'infrastructure-as-code et, en option, le code source lui-même — et con
 comme une issue dotée d'un historique, d'une décision de triage et d'un verdict qu'un pipeline CI
 peut demander. Chaque scanner tourne dans un conteneur sans réseau, sur vos machines.
 
-Un plan de contrôle Spring Boot sur JDK 25, une interface Angular, MySQL ou PostgreSQL, sous
-[licence Apache 2.0](LICENSE). **Le projet n'a pas atteint la 1.0** : `0.10.x` est la ligne suivie
-([SECURITY.md](SECURITY.md)), et le guide utilisateur est publié sur
+Un plan de contrôle Rust 2024 (`vectispire-server`, Axum 0.8), une interface Dioxus 0.7 (WASM), MySQL (8.4 LTS / 9.x) ou PostgreSQL (17 / 19), sous
+[licence Apache 2.0](LICENSE). Vectispire 2.0.0 vit dans [`vectispire-rust/`](vectispire-rust/) — voir
+[`vectispire-rust/ARCHITECTURE.md`](vectispire-rust/ARCHITECTURE.md), et le guide utilisateur est publié sur
 <https://asmolabs.github.io/vectispire/>.
 
 ## À quoi il sert
@@ -126,17 +126,17 @@ Le détail de chaque fonctionnalité, et ce qu'elle refuse de faire, est dans le
 
 ## Démarrage rapide
 
-Prérequis : JDK 25, Node 24 (épinglé par `.nvmrc` — Angular refuse Node 25), et Docker, pour les
+Prérequis : Rust (`vectispire-rust/rust-toolchain.toml`, cible `wasm32-unknown-unknown` et `dx`) et Docker, pour les
 scanners et, en développement, pour la base. `docker compose up` lance toute la pile à la place ;
 le [guide d'installation](https://asmolabs.github.io/vectispire/) le décrit.
 
 ```bash
-npm ci
-cd vectispire-java && ./gradlew :vectispire-core:bootRun   # API sur http://localhost:3180
-npm --workspace @vectispire/frontend start            # interface sur http://localhost:4280
+cd vectispire-rust
+cargo run --locked -p vectispire-server --bin vectispire   # API + interface sur http://localhost:3180
 ```
 
-Le schéma appartient aux migrations Flyway, appliquées au démarrage ; `ddl-auto` reste `validate`.
+Le schéma appartient aux migrations SQL natives (`V1`–`V14` sous `vectispire-rust/crates/vectispire-storage/schema/`),
+vérifiées sur MySQL 8.4/9.x et PostgreSQL 17/19 ; `vectispire migrate` convertit une base Java 1.0 (`docs/fr/SWITCH_TO_RUST.fr.md`).
 
 ### Pages principales
 
@@ -168,9 +168,8 @@ Le schéma appartient aux migrations Flyway, appliquées au démarrage ; `ddl-au
 - [Référence de l'API REST](docs/fr/api/rest_api_reference.md)
 - [Intégration CI/CD](docs/fr/CI_CD_INTEGRATION.fr.md) et
   [conformité réglementaire](docs/fr/COMPLIANCE_AND_REGULATORY.fr.md)
-- [Rotation d'`ENCRYPTION_KEY`](docs/fr/KEY_ROTATION.fr.md) et
-  [sauvegarde et restauration](docs/fr/BACKUP_AND_RESTORE.fr.md) — vérifiée chaque nuit, pas
-  seulement écrite
+- [Rotation d'`ENCRYPTION_KEY`](docs/fr/KEY_ROTATION_RUST.fr.md) et
+  [sauvegarde et restauration](docs/fr/BACKUP_AND_RESTORE_RUST.fr.md) — vérifiées dans `rust.yml`
 - [Exposition d'identifiants d'août 2026](docs/analysis/fr/2026-08-06_incident_exposition_identifiants.fr.md) — un compte
   rendu, pas une procédure
 - [Dossier d'architecture](docs/architecture/fr/) et
@@ -187,6 +186,6 @@ et ce qu'elle doit apporter, et toute personne qui participe suit le
 
 Vectispire est distribué sous [licence Apache 2.0](LICENSE), octroi de brevets compris ; les
 contributions sont placées sous les mêmes conditions, sans accord de contribution.
-[`NOTICE`](NOTICE) liste les composants tiers que le jar et l'image embarquent. La licence couvre le
+[`NOTICE`](NOTICE) liste les composants tiers que les binaires et images embarquent. La licence couvre le
 code, pas le nom : Apache-2.0 n'accorde aucun droit sur la marque, et un fork peut tout reprendre
 sauf le nom Vectispire.

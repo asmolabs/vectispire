@@ -5,7 +5,7 @@
 # condition to a job that does not need one. A workflow that fires only on `main`, and only when
 # the site's source has changed, says what it does in its `on:`.
 #
-# Every `uses:` is pinned to a commit SHA, with the version in a trailing comment, as in `ci.yml`.
+# Every `uses:` is pinned to a commit SHA, with the version in a trailing comment, as in `rust.yml`.
 # A tag is mutable: `actions/checkout@v4` means whatever its owner decides today, and this
 # workflow's `deploy` job holds `pages: write` and an OIDC token.
 
@@ -36,7 +36,7 @@ name: docs
 # `deploy` job, and the steps that talk to Pages, stay behind a `main` condition.
 on:
   push:
-    branches: [main, develop]
+    branches: [main, rust-2]
     paths:
       - 'docs-site/**'
       - 'mkdocs.yml'
@@ -59,7 +59,7 @@ on:
 #
 # **These were workflow-wide, and that put them in the wrong job.** `build` runs third-party code
 # — mkdocs and its plugins — which executed with a Pages write token and an OIDC token in reach,
-# while `release.yml` asserted that it was the only workflow holding `id-token`. The packages are
+# `rust.yml`'s `checks` holds that this workflow is only one of the repo's workflows.
 # now hash-pinned as well, but a pin says which code runs, not that it is harmless. `build` needs
 # to read Pages' configuration and nothing more.
 permissions:

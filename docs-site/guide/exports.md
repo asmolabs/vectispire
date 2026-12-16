@@ -240,7 +240,7 @@ incomplete.
 
 **Its schema** is `vectispire-project-export`, versioned `MAJOR.MINOR` and stated in the export's first
 two fields. The installation serves the one it produces at `/api/v1/schemas/project-export/1`; the file
-is [`v1.schema.json`](https://github.com/asmolabs/vectispire/blob/main/vectispire-java/vectispire-common/src/main/resources/schemas/project-export/v1.schema.json)
+is [`v1.schema.json`](https://github.com/asmolabs/vectispire/blob/main/vectispire-rust/crates/vectispire-domain-delivery/assets/schemas/project-export/v1.schema.json)
 in the source. A minor only adds optional fields: a plugin must ignore what it does not know. A major is
 a new file, and the release notes say when one appears and when the previous one stops being produced.
 

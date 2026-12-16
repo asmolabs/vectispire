@@ -62,26 +62,23 @@ Chaque secret peut être donné comme variable, comme `<NOM>_FILE` désignant un
 
 ### Avec Docker Compose
 
-Vectispire 2 tourne par une **surcouche** de la composition de la racine : `vectispire-rust/docker-compose.rust.yml` remplace les images Java par les images
-Rust (`ghcr.io/asmolabs/vectispire:2.0.0`, `ghcr.io/asmolabs/vectispire-agent:2.0.0`) et retire ce que seule une JVM lit (`JDK_JAVA_OPTIONS`,
-`SPRING_CONFIG_IMPORT`). Tout le reste de `docker-compose.yml` — les secrets en fichiers, les mandataires de socket, le réseau propre de la base, le service
-`clamav`, le lien TLS de l'agent — vaut pour les deux. L'en-tête de la surcouche donne les commandes ; elle demande Compose 2.24 ou plus (`!reset`).
+Vectispire 2 tourne directement via [`docker-compose.yml`](../../docker-compose.yml) (images `ghcr.io/asmolabs/vectispire:2.0.0` et `ghcr.io/asmolabs/vectispire-agent:2.0.0`), avec les secrets en fichiers, les mandataires de socket, `db`, `clamav` et le lien TLS Caddy de l'agent (`agent-tls`) :
 
 ```bash
-docker compose -f docker-compose.yml -f vectispire-rust/docker-compose.rust.yml up -d
-docker compose -f docker-compose.yml -f vectispire-rust/docker-compose.rust.yml --profile with-agent up -d   # avec l'agent
-docker compose -f docker-compose.yml -f vectispire-rust/docker-compose.rust.yml logs -f control-plane        # le journal JSON
-docker compose -f docker-compose.yml -f vectispire-rust/docker-compose.rust.yml ps                           # `healthy` est le HEALTHCHECK, ci-dessous
-docker compose -f docker-compose.yml -f vectispire-rust/docker-compose.rust.yml stop control-plane           # SIGTERM, voir « Arrêter »
+docker compose up -d
+docker compose --profile with-agent up -d   # avec l'agent
+docker compose logs -f control-plane        # le journal JSON
+docker compose ps                           # `healthy` est le HEALTHCHECK, ci-dessous
+docker compose stop control-plane           # SIGTERM, voir « Arrêter »
 ```
 
-(Le reste de cette page écrit `docker compose …` par brièveté ; ajoutez les deux `-f` de la première ligne.) **Convertissez d'abord** : démarré sur une base Java,
-le plan de contrôle refuse et nomme `vectispire migrate` ([`SWITCH_TO_RUST.fr.md`](SWITCH_TO_RUST.fr.md)). La surcouche pose `TMPDIR` et `HOME` à
-`${VECTISPIRE_WORK_DIR:-/var/lib/vectispire/work}` : les espaces de travail des scans y sont créés et remis au démon Docker en montages. Le fichier de la racine
+**Convertissez d'abord** : démarré sur une base Java 1.0,
+le plan de contrôle refuse et nomme `vectispire migrate` ([`SWITCH_TO_RUST.fr.md`](SWITCH_TO_RUST.fr.md)). La composition pose `TMPDIR` et `HOME` à
+`${VECTISPIRE_WORK_DIR:-/var/lib/vectispire/work}` : les espaces de travail des scans y sont créés et remis au démon Docker en montages. Le fichier
 rend `MYSQL_PASSWORD`, `MYSQL_ROOT_PASSWORD`, `ENCRYPTION_KEY` et `VECTISPIRE_BOOTSTRAP_PASSWORD` obligatoires (`:?`) : Compose refuse de se rendre sans eux.
 
 Le contrôle de santé de l'image, c'est le binaire qui s'interroge lui-même : `HEALTHCHECK --interval=30s --timeout=5s --start-period=40s CMD ["vectispire", "probe"]`
-(`vectispire-rust/Dockerfile` ; la surcouche le répète pour le service). `vectispire probe` demande `GET /actuator/health` sur `127.0.0.1:$VECTISPIRE_PORT` (3180 par
+(`vectispire-rust/Dockerfile` et `docker-compose.yml`). `vectispire probe` demande `GET /actuator/health` sur `127.0.0.1:$VECTISPIRE_PORT` (3180 par
 défaut), attend 4 secondes au plus, sort en `0` sur un `200` et en `1` sinon (`crates/vectispire-server/src/probe.rs`). L'image n'a ni `curl` ni `wget`, exprès ; de
 l'extérieur, servez-vous de votre client sur le port publié. **Rien dans ce dépôt ne montre cette composition exécutée en entier en production** : dites-le dans votre fiche de changement.
 

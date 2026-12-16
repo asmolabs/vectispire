@@ -121,12 +121,12 @@ leur ligne (`2.0`, `2`), chacune déplacée seulement vers la plus haute release
 Vectispire 1** : une installation qui la suit ne bascule pas sans l'avoir décidé. Après la conversion, remplacez
 `latest` par `2`, ou mieux par le digest de la release.
 
-**Avec la composition livrée**, posez dessus la surcouche de Vectispire 2 : elle remplace les images et retire ce que
-seule une JVM lisait (`JDK_JAVA_OPTIONS`, l'arbre de configuration de Spring), en gardant tels quels les secrets en
-fichiers, les proxys de socket, les répertoires de travail et le lien TLS de l'agent. Le même `.env` sert.
+**Avec la composition livrée**, `docker-compose.yml` déploie directement les images Rust 2
+(`ghcr.io/asmolabs/vectispire:2.0.0`, `ghcr.io/asmolabs/vectispire-agent:2.0.0`) en gardant les secrets en
+fichiers, les proxys de socket, les répertoires de travail et le lien TLS de l'agent. Le même `.env` sert :
 
 ```bash
-docker compose -f docker-compose.yml -f vectispire-rust/docker-compose.rust.yml up -d
+docker compose up -d
 ```
 
 **Avec le chart Helm**, faites pointer `image` et `agents.image` vers les images de Vectispire 2 par leurs digests ;
@@ -394,8 +394,8 @@ l'application qui démarre sur le résultat.
 ## Pour les développeurs : prendre en charge une version Java plus récente
 
 La conversion connaît exactement les versions dont l'arbre porte les fichiers Flyway
-(une copie figée dans `vectispire-rust/crates/vectispire-storage/java-flyway/`, embarquée à la compilation,
-jamais lue dans `vectispire-java/`) et la ligne de base générée à partir de la plus récente. Pour prendre en
+(une copie figée dans `vectispire-rust/crates/vectispire-storage/java-flyway/`, embarquée à la compilation —
+l'ancien arbre source Java a été retiré de cette branche) et la ligne de base générée à partir de la plus récente. Pour prendre en
 charge une migration Java ajoutée plus tard : copiez son fichier octet pour octet dans ce répertoire, ajoutez
 sa somme de contrôle Flyway à `java-flyway/CHECKSUMS`, régénérez la ligne de base (`VECTISPIRE_WRITE_BASELINE=1` sur `the_baseline_is_the_schema_java_builds` —
 MySQL sur 9.4, PostgreSQL sur 19), relevez `BASELINE_JAVA_VERSION` et passez les suites de migration sur

@@ -1,5 +1,5 @@
 @startuml
-title <size:24>Container View: Vectispire Platform</size>\n<size:24>Level 2: Container Diagram showing frontend, backend, database, Docker daemon, and agents</size>
+title <size:24>Container View: Vectispire Platform 2.0.0</size>\n<size:24>Level 2: Container Diagram (Dioxus 0.7 WASM UI, Axum Control Plane, Database, Agent, Scanners, Offline Verifier)</size>
 
 set separator none
 top to bottom direction
@@ -15,30 +15,42 @@ top to bottom direction
 !include <C4/C4_Context>
 !include <C4/C4_Container>
 
-Person(SecurityAnalystAdmin, "Security Analyst / Admin", $descr="Monitors posture, triages vulnerabilities, configures compliance policies and team access.", $tags="", $link="")
-Person(SoftwareDeveloper, "Software Developer", $descr="Views repository findings, inspects SCA/Secrets/SAST issues, and remediates vulnerabilities.", $tags="", $link="")
-Person(CICDPipelineJenkinsGitHubActionsGitLabCI, "CI/CD Pipeline (Jenkins / GitHub Actions / GitLab CI)", $descr="Queries the Quality Gate API (POST /api/v1/gate) to enforce security compliance before deployment.", $tags="", $link="")
-System(ExternalThreatFeeds, "External Threat Feeds", $descr="Public threat intelligence sources (CISA KEV, EPSS, endoflife.date).", $tags="", $link="")
-System(NotificationSystems, "Notification Systems", $descr="Microsoft Teams, Email gateways, and signed HTTP webhooks.", $tags="", $link="")
+Person(SecurityAnalystAdmin, "Security Analyst / Admin", $descr="Monitors posture, triages findings under four-eyes, manages checklists, compliance policies, and administration.", $tags="", $link="")
+Person(SoftwareDeveloper, "Software Developer", $descr="Inspects repository/container findings and remediates vulnerabilities.", $tags="", $link="")
+Person(Auditor, "Auditor", $descr="Reviews audit trail, scan coverage, compliance evidence bundles, and verifies signed exports offline.", $tags="", $link="")
+Person(CICDPipeline, "CI/CD Pipeline", $descr="Evaluates Quality Gate verdicts (POST /api/v1/gate), triggers scans, and imports SARIF/SBOM/coverage artifacts.", $tags="", $link="")
+System(ExternalThreatFeedsForges, "External Threat Feeds & Forges", $descr="CISA KEV, FIRST EPSS, endoflife.date, GitHub/GitLab forges, and upstream rule catalogues.", $tags="", $link="")
+System(NotificationsTrackersSIEM, "Notifications, Trackers & SIEM", $descr="Webhooks, Slack/Teams/Discord, SMTP mail relays, Jira/GitLab/GitHub/ServiceNow, and SIEM HTTP/syslog.", $tags="", $link="")
+System(HashiCorpVaultTransit, "HashiCorp Vault Transit", $descr="Optional external key custody (transit encrypt/decrypt and token renewal).", $tags="", $link="")
+System(ClamAVclamd, "ClamAV (clamd)", $descr="Optional malware scanning daemon screening every uploaded file before parsing or storage.", $tags="", $link="")
+System(RFC3161TSA, "RFC 3161 TSA", $descr="Optional external time-stamping authority anchoring the audit chain head.", $tags="", $link="")
+System(IdentityProviderOIDCSCIM, "Identity Provider (OIDC / SCIM)", $descr="External OpenID Connect issuer and SCIM 2.0 directory.", $tags="", $link="")
 
-System_Boundary("VectispirePlatform_boundary", "Vectispire Platform", $tags="") {
-  ContainerDb(VectispirePlatform.DatabaseEngine, "Database Engine", $techn="PostgreSQL / MySQL (Flyway Migrations)", $descr="Stores targets, scans, findings, issues, VEX triage history, audit logs, and system settings.", $tags="", $link="")
-  Container(VectispirePlatform.DockerDaemonScanners, "Docker Daemon & Scanners", $techn="Docker Engine / ContainerRunner", $descr="Runs isolated ephemeral containers for SCA, Secrets, IaC, and SAST analysis.", $tags="", $link="")
-  Container(VectispirePlatform.VectispireRemoteAgent, "Vectispire Remote Agent", $techn="Spring Boot / Java 25", $descr="Executes scans on remote worker nodes using HTTP long-polling.", $tags="", $link="")
-  Container(VectispirePlatform.AngularFrontendUI, "Angular Frontend UI", $techn="Angular 22 / Optimus UI / TypeScript", $descr="Provides security overview, repository posture, compliance matrices, issue triage, and administration interface.", $tags="", $link="")
-  Container(VectispirePlatform.SpringBootControlPlane, "Spring Boot Control Plane", $techn="Spring Boot 4.1 / JDK 25", $descr="Manages scan scheduling, issue lifecycle, VEX triage, policy gate evaluations, and audit logging.", $tags="", $link="")
+System_Boundary("VectispirePlatform200_boundary", "Vectispire Platform 2.0.0", $tags="") {
+  ContainerDb(VectispirePlatform200.DatabaseEngine, "Database Engine", $techn="MySQL 8.4 LTS / 9.x or PostgreSQL 17 / 19", $descr="Stores targets, scans, findings, issues, triage history, checklists, audit chain, and anchors (V1-V14).", $tags="", $link="")
+  Container(VectispirePlatform200.ContainerRuntimeDockerKubernetes, "Container Runtime (Docker / Kubernetes)", $techn="Docker Engine or Kubernetes Pods", $descr="Runs isolated ephemeral scanner and report-plugin containers (cap_drop ALL, non-root, read-only root, network off by default).", $tags="", $link="")
+  Container(VectispirePlatform200.VectispireRemoteAgentvectispireagent, "Vectispire Remote Agent (vectispire-agent)", $techn="Rust 2024 Binary", $descr="Standalone polling worker: HTTP long-polling, X25519 credential unsealing, Ed25519 result attestation, settle() cleanup; never links storage.", $tags="", $link="")
+  Container(VectispirePlatform200.OfflineAuditorVerifiervectispireverify, "Offline Auditor Verifier (vectispire-verify)", $techn="Rust 2024 Binary", $descr="Standalone binary & CLI subcommand verifying signed exports, evidence bundles, audit chains, and RFC 3161 tokens offline.", $tags="", $link="")
+  Container(VectispirePlatform200.Dioxus07WASMUI, "Dioxus 0.7 WASM UI", $techn="Dioxus 0.7 / Rust (wasm32-unknown-unknown)", $descr="Single-origin WebAssembly application built from vectispire-contracts and vectispire-kernel (never domain or sqlx).", $tags="", $link="")
+  Container(VectispirePlatform200.RustControlPlanevectispireserver, "Rust Control Plane (vectispire-server)", $techn="Rust 2024 / Axum 0.8 / Tokio", $descr="Axum HTTP API, request pipeline, auth/visibility, 21 supervised background jobs, built-in worker, and CLI subcommands.", $tags="", $link="")
 }
 
-Rel(SecurityAnalystAdmin, VectispirePlatform.AngularFrontendUI, "Uses for triage, compliance inspection, and system administration", $techn="HTTPS", $tags="", $link="")
-Rel(SoftwareDeveloper, VectispirePlatform.AngularFrontendUI, "Views findings and remediates security issues", $techn="HTTPS", $tags="", $link="")
-Rel(CICDPipelineJenkinsGitHubActionsGitLabCI, VectispirePlatform.SpringBootControlPlane, "Evaluates Quality Gate verdicts (POST /api/v1/gate)", $techn="HTTP/HTTPS (API Key)", $tags="", $link="")
-Rel(VectispirePlatform.AngularFrontendUI, VectispirePlatform.SpringBootControlPlane, "Sends API requests & fetches posture state", $techn="JSON / REST API over HTTP", $tags="", $link="")
-Rel(VectispirePlatform.SpringBootControlPlane, VectispirePlatform.DatabaseEngine, "Reads & writes domain entities, scans, issues, and audit logs", $techn="JDBC / JPA Hibernate", $tags="", $link="")
-Rel(VectispirePlatform.SpringBootControlPlane, VectispirePlatform.DockerDaemonScanners, "Launches ephemeral scanner containers (Syft, Grype, Gitleaks, Checkov, Semgrep)", $techn="Docker Socket / ContainerRunner", $tags="", $link="")
-Rel(VectispirePlatform.SpringBootControlPlane, ExternalThreatFeeds, "Enriches vulnerabilities with KEV status, EPSS scores, and EOL metadata", $techn="HTTPS", $tags="", $link="")
-Rel(VectispirePlatform.SpringBootControlPlane, NotificationSystems, "Dispatches real-time alerts & outbox messages", $techn="HTTP Webhooks / SMTP", $tags="", $link="")
-Rel(VectispirePlatform.VectispireRemoteAgent, VectispirePlatform.SpringBootControlPlane, "Fetches scan tasks via HTTP Long-Polling (GET /api/v1/agent/jobs)", $techn="HTTP/REST API (Agent Key)", $tags="", $link="")
-Rel(VectispirePlatform.VectispireRemoteAgent, VectispirePlatform.DockerDaemonScanners, "Executes analysis containers on remote worker machine", $techn="Docker Socket", $tags="", $link="")
+Rel(SecurityAnalystAdmin, VectispirePlatform200.Dioxus07WASMUI, "Uses for triage, checklists, compliance, and administration", $techn="HTTPS", $tags="", $link="")
+Rel(SoftwareDeveloper, VectispirePlatform200.Dioxus07WASMUI, "Inspects findings and remediates vulnerabilities", $techn="HTTPS", $tags="", $link="")
+Rel(CICDPipeline, VectispirePlatform200.RustControlPlanevectispireserver, "Evaluates Quality Gate verdicts & uploads SARIF/SBOMs", $techn="HTTPS (API Key)", $tags="", $link="")
+Rel(IdentityProviderOIDCSCIM, VectispirePlatform200.RustControlPlanevectispireserver, "Authenticates users (OIDC) & provisions accounts/teams (SCIM 2.0)", $techn="HTTPS", $tags="", $link="")
+Rel(Auditor, VectispirePlatform200.RustControlPlanevectispireserver, "Reads audit trail, coverage, and exports signed dossier", $techn="HTTPS", $tags="", $link="")
+Rel(Auditor, VectispirePlatform200.OfflineAuditorVerifiervectispireverify, "Verifies exported zips, manifests, and audit chains offline", $techn="CLI / Pinned Public Key", $tags="", $link="")
+Rel(VectispirePlatform200.Dioxus07WASMUI, VectispirePlatform200.RustControlPlanevectispireserver, "Calls /api/v1 using shared vectispire-contracts types", $techn="JSON / HTTPS (same origin)", $tags="", $link="")
+Rel(VectispirePlatform200.RustControlPlanevectispireserver, VectispirePlatform200.DatabaseEngine, "Executes typed queries & V1-V14 migrations", $techn="sqlx 0.9 (TLS)", $tags="", $link="")
+Rel(VectispirePlatform200.RustControlPlanevectispireserver, VectispirePlatform200.ContainerRuntimeDockerKubernetes, "Runs built-in worker scans & signed report plugins", $techn="Docker Socket Proxy", $tags="", $link="")
+Rel(VectispirePlatform200.RustControlPlanevectispireserver, ExternalThreatFeedsForges, "Fetches KEV, EPSS, EOL, rule catalogues, and forge metadata", $techn="Pinned HTTPS (OutboundGuard)", $tags="", $link="")
+Rel(VectispirePlatform200.RustControlPlanevectispireserver, NotificationsTrackersSIEM, "Sends outbox notifications, tracker updates, mail, and SIEM events", $techn="Pinned HTTPS / STARTTLS / Syslog TLS", $tags="", $link="")
+Rel(VectispirePlatform200.RustControlPlanevectispireserver, HashiCorpVaultTransit, "Seals/opens secrets & tends Transit token", $techn="Pinned HTTPS (Vault Transit)", $tags="", $link="")
+Rel(VectispirePlatform200.RustControlPlanevectispireserver, ClamAVclamd, "Screens uploads before parsing/storing", $techn="zINSTREAM (InternalRequired)", $tags="", $link="")
+Rel(VectispirePlatform200.RustControlPlanevectispireserver, RFC3161TSA, "Anchors audit chain head", $techn="Pinned HTTPS (RFC 3161)", $tags="", $link="")
+Rel(VectispirePlatform200.VectispireRemoteAgentvectispireagent, VectispirePlatform200.RustControlPlanevectispireserver, "Claims scans & submits Ed25519-signed results via long polling", $techn="HTTPS /api/v1/agent/* (Agent Key)", $tags="", $link="")
+Rel(VectispirePlatform200.VectispireRemoteAgentvectispireagent, VectispirePlatform200.ContainerRuntimeDockerKubernetes, "Executes ephemeral scanner containers/pods", $techn="Docker API or Kubernetes Pods", $tags="", $link="")
 
 SHOW_LEGEND(true)
 hide stereotypes

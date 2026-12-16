@@ -405,11 +405,10 @@ demandez un rapport, comme plus haut. L'image est publique sur GHCR : le plan de
 `ghcr.io` et le journal de transparence public de Sigstore, et n'a besoin d'aucun identifiant de registre.
 Une installation qui reflète ses plugins (`VECTISPIRE_PLUGIN_REGISTRY`) copie l'image **avec sa signature**.
 
-**Écrire le vôtre à partir de lui.** Le source est
-[`vectispire-java/vectispire-report-demo`](https://github.com/asmolabs/vectispire/tree/main/vectispire-java/vectispire-report-demo) :
-un programme Java qui ne dépend de rien de Vectispire — un plugin connaît le
-[schéma](../guide/exports.fr.md#export-de-projet) de l'export, pas la plateforme — construit en image distroless
-par Jib. Ce qu'il faut en garder, quel que soit le langage du vôtre : lire l'export comme un arbre et ignorer
+**Écrire le vôtre à partir du contrat.** Le schéma de l'export de projet est
+[`v1.schema.json`](https://github.com/asmolabs/vectispire/blob/main/vectispire-rust/crates/vectispire-domain-delivery/assets/schemas/project-export/v1.schema.json) :
+un plugin connaît uniquement le [schéma](../guide/exports.fr.md#export-de-projet) de l'export, pas la
+plateforme. Ce qu'il faut garder, quel que soit le langage du vôtre : lire l'export comme un arbre et ignorer
 ce qu'on ne connaît pas ; refuser une autre majeure plutôt que deviner ; ne jamais rendre une partie absente
 comme une partie vide ; écrire le fichier une fois, en entier ; ne prendre aucun instant à l'horloge.
 

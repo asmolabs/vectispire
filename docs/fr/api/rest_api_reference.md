@@ -1,27 +1,19 @@
 # Référence de l'API REST Vectispire
 
 Ce document est une **sélection commentée** des endpoints REST exposés par le Control Plane
-**Vectispire** — ceux qu'on lit avant d'écrire un client —, pas leur liste complète. Le contrat
-complet, généré, est le document OpenAPI,
-[`vectispire-angular/openapi.json`](../../../vectispire-angular/openapi.json), qu'un test garde
-aligné sur les routes que le serveur répond ; chaque ligne ci-dessous est vérifiée contre lui.
+**Vectispire 2.0** — ceux qu'on lit avant d'écrire un client —, pas leur liste complète. Le contrat
+complet, généré depuis ses handlers, est [`vectispire-rust/contracts/openapi.json`](../../../vectispire-rust/contracts/openapi.json)
+(OpenAPI 3.1, servi par le plan de contrôle à `GET /v3/api-docs` à tout compte connecté, jamais en anonyme).
 
-**D'une version à l'autre, le contrat ne fait que grandir.** La CI compare ce document à celui du
-dernier tag de version et échoue sur un changement qui casse un client — une route, une opération,
-un `operationId` ou un champ de réponse retiré, un champ de requête devenu obligatoire, une énumération
-de requête restreinte, un type changé ([décision 0043](../../architecture/fr/decisions/0043-what-1-0-promises.md),
+**D'une version à l'autre, le contrat ne fait que grandir.** Le job `api-compat` de `.github/workflows/rust.yml`
+compare ce document à celui de la dernière version `v2.*` et échoue sur un changement qui casse un client —
+une route, une opération, un `operationId` ou un champ de réponse retiré, un champ de requête devenu obligatoire,
+une énumération de requête restreinte, un type changé ([décision 0043](../../architecture/fr/decisions/0043-what-1-0-promises.md),
 §1). Une rupture acceptée délibérément est inscrite, avec sa raison, dans
-[`ci/openapi/accepted-breaks.txt`](../../../ci/openapi/accepted-breaks.txt) et nommée dans les notes de
+[`vectispire-rust/contracts/accepted-breaks.txt`](../../../vectispire-rust/contracts/accepted-breaks.txt) et nommée dans les notes de
 version. Un nouveau champ de réponse ou une nouvelle valeur d'énumération n'est pas une rupture : un
 client ignore un champ qu'il ne connaît pas et affiche tel quel une valeur qu'il ne connaît pas.
-
-**Vectispire 2 (l'implémentation Rust) a son propre contrat**, généré depuis ses handlers :
-[`vectispire-rust/contracts/openapi.json`](../../../vectispire-rust/contracts/openapi.json), OpenAPI 3.1, servi
-par le plan de contrôle à `GET /v3/api-docs` à tout compte connecté (jamais en anonyme). La même règle vaut
-contre la dernière version `v2.*` — le job `api-compat` de `.github/workflows/rust.yml` — et une rupture acceptée
-délibérément est inscrite dans
-[`vectispire-rust/contracts/accepted-breaks.txt`](../../../vectispire-rust/contracts/accepted-breaks.txt). Le
-`x-vectispire-requirement` d'une opération nomme le rôle qu'elle exige, `x-vectispire-api-key-scope` la portée
+Le `x-vectispire-requirement` d'une opération nomme le rôle qu'elle exige, `x-vectispire-api-key-scope` la portée
 qu'il faut à une clé d'API ; une réponse marquée `x-vectispire-untyped` (un fichier, un PDF, une redirection) est
 une réponse que le contrat ne décrit pas.
 

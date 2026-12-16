@@ -9,10 +9,10 @@ source itself — and keeps every finding as an issue with a history, a triage d
 verdict a CI pipeline can ask for. Every scanner runs in a container with the network disabled,
 on your machines.
 
-A Spring Boot control plane on JDK 25, an Angular interface, MySQL, released under
-[Apache 2.0](LICENSE). **The project is pre-1.0**: `0.10.x` is the supported line
-([SECURITY.md](SECURITY.md)), and the user guide is published at
-<https://asmolabs.github.io/vectispire/>.
+A control plane in Rust (edition 2024, `vectispire-server`, Axum 0.8), a Dioxus 0.7 (WASM) interface (`vectispire-ui`),
+supporting both MySQL (8.4 LTS / 9.x) and PostgreSQL (17 / 19), released under [Apache 2.0](LICENSE).
+Vectispire 2.0.0 lives in [`vectispire-rust/`](vectispire-rust/) — see [`vectispire-rust/ARCHITECTURE.md`](vectispire-rust/ARCHITECTURE.md),
+and the user guide is published at <https://asmolabs.github.io/vectispire/>.
 
 ## What it is for
 
@@ -146,7 +146,7 @@ which CVE a repository carries.
 
 Results are normalized into a single `Finding` table (type, severity, identifier, package, source, EPSS/CVSS scores, KEV status, fix version), in addition to the raw JSON blobs (`Scan.sbom`, `Scan.cves`) kept for audit purposes.
 
-A `Finding` is an *observation*, valid for one scan. Above it, an `Issue` tracks the same problem across scans — identified by a fingerprint that deliberately ignores the package version, so a dependency that stays vulnerable through three patch releases keeps one history and one triage decision. Two axes are kept strictly separate: `state` (open/resolved) is written only by the pipeline, from what the scanners observe; `triage_status` (VEX) is written only by a human. Conflating them would make "resolved" meaningless — a suppressed finding and a genuinely fixed one must not look alike. See [`IssueSyncService`](vectispire-java/vectispire-core/src/main/java/com/asmolabs/vectispire/core/issues/IssueSyncService.java).
+A `Finding` is an *observation*, valid for one scan. Above it, an `Issue` tracks the same problem across scans — identified by a fingerprint that deliberately ignores the package version, so a dependency that stays vulnerable through three patch releases keeps one history and one triage decision. Two axes are kept strictly separate: `state` (open/resolved) is written only by the pipeline, from what the scanners observe; `triage_status` (VEX) is written only by a human. Conflating them would make "resolved" meaningless — a suppressed finding and a genuinely fixed one must not look alike. See [`Issue::fingerprint`](vectispire-rust/crates/vectispire-domain-findings/src/issue.rs).
 
 The architecture dossier — overview, data model, security, deployment, and a decision register with the discarded alternatives — is in [`docs/architecture/`](docs/architecture/), in English and French. For diagrams of the layered architecture, the full database schema, and the scan pipeline's sequence flow, see [`docs/en/TECHNICAL_DOCUMENTATION.md`](docs/en/TECHNICAL_DOCUMENTATION.md).
 
@@ -184,15 +184,15 @@ ability to decrypt every deploy key Vectispire holds.
 # On the agent's machine — the key comes from /agents, shown once
 VECTISPIRE_URL=https://vectispire.internal \
 VECTISPIRE_AGENT_TOKEN=zsk_... \
-java -jar vectispire-agent.jar      # ./gradlew :vectispire-agent:bootJar, JDK 25
+vectispire-agent                  # cargo build --release -p vectispire-agent
 ```
 
 Or as a container, which is how it is meant to be deployed:
 
 ```bash
-docker build -f Dockerfile.agent -t vectispire-agent .
+docker build -f vectispire-rust/Dockerfile.agent -t vectispire-agent:2 .
 docker run --rm -e VECTISPIRE_URL=... -e VECTISPIRE_AGENT_TOKEN=zsk_... \
-  -e DOCKER_HOST=tcp://docker-proxy:2375 vectispire-agent
+  -e DOCKER_HOST=tcp://docker-proxy:2375 vectispire-agent:2
 ```
 
 **The socket is not mounted, here or anywhere.** `docker-compose.yml` puts a
@@ -204,11 +204,11 @@ arrive as files under `/run/secrets`, where no `docker inspect` shows them. What
 it does not is written out in
 [decision 0018](docs/architecture/en/decisions/0018-the-docker-socket-is-never-mounted.md).
 
-The agent runs **the same `ScanRunner`** as the built-in worker, which is what makes a
-result produced elsewhere indistinguishable from a local one. A layering test enforces
-what it may import: `scanning/` and `domain/`, never `persistence/` — an agent with a
-database connection would also need `ENCRYPTION_KEY`, i.e. the ability to decrypt every
-deploy key Vectispire holds.
+The agent runs the same shared `vectispire-scanning` (`ContainerExecutor`) code as the built-in worker,
+which is what makes a result produced elsewhere indistinguishable from a local one. A compile-time crate
+graph rule (`deny.toml` and `isolation.rs`) guarantees `vectispire-agent` cannot depend on `vectispire-storage`
+or any SQL driver — an agent with a database connection would also need `ENCRYPTION_KEY`, i.e. the ability
+to decrypt every deploy key Vectispire holds.
 
 **Container image scans are distributed too**, and they carry no key at all: an image is
 pulled from a registry, not cloned from git, so registry credentials belong to the Docker
@@ -224,10 +224,9 @@ scan claim takes each scan by a conditional update that only one worker can win,
 one owner across the fleet, startup recovery no longer fails another worker's scans, and
 the login throttle is counted in the database rather than in process memory. What it requires:
 
-- **MySQL** (`VECTISPIRE_DB_URL`; the engine is read from the URL), which keeps a claimed scan from
+- **MySQL 8.4/9.x or PostgreSQL 17/19** (`VECTISPIRE_DB_URL`; the engine is read from the URL), which keeps a claimed scan from
   reaching two workers;
-- **nothing to run for the schema.** Flyway applies the migrations at startup, and the
-  leader lease is what stops two instances migrating at once;
+- **explicit schema migration.** Run `vectispire upgrade-schema` before starting the new version (or let the leader initialize on fresh databases), while the `t_leader_lease` stops two instances competing;
 - nothing else. Sessions live in the database, not in process memory, so a client that
   lands on the other instance stays signed in. No cache, no shared state service.
 
@@ -239,28 +238,19 @@ Start it wrong and the application says so: it refuses, or warns, with the reaso
 
 ## Quick start
 
-Prerequisites: JDK 25, Node 24 (as `.nvmrc` pins it — Angular refuses Node 25), and Docker, for the
-scanners and, in development, for the database. `docker compose up` starts the whole stack instead;
+Prerequisites: Rust (`vectispire-rust/rust-toolchain.toml`, `wasm32-unknown-unknown` target and `dx`), and Docker,
+for the scanners and, in development, for the database. `docker compose up` starts the whole stack instead;
 the [installation guide](https://asmolabs.github.io/vectispire/) covers it.
 
 ```bash
-npm ci
-cd vectispire-java && ./gradlew :vectispire-core:bootRun   # API on http://localhost:3180
-npm --workspace @vectispire/frontend start            # UI on http://localhost:4280
+cd vectispire-rust
+cargo run --locked -p vectispire-server --bin vectispire   # API + UI on http://localhost:3180
 ```
 
-The schema is owned by **Flyway migrations** (`src/main/resources/db/migration/common/`, then `db/migration/{vendor}/`) — `ddl-auto` is `validate`, deliberately: a
-schema synthesised from the entities is not the one production will receive, and testing
-against it would let a faulty script through. `SchemaParityIntegrationTest` asks Hibernate
-to validate the entities against the schema Flyway really built, on both deployable engines, and
-the HTTP suite does the same on MySQL at every context start ([ADR 0034](docs/architecture/en/decisions/0034-mysql-replaces-the-sqlite-fixture.md)).
-
-```bash
-# Flyway applies migrations at startup — there is no separate command to run.
-# A new change is a new migration script: once in vectispire-core/src/main/resources/db/migration/common/
-# with the type placeholders when only the column types differ, or once per dialect in
-# db/migration/<dialect>/ when the structure does (ADR 0027).
-```
+The schema belongs to native SQL migrations (`V1`–`V14` under `vectispire-rust/crates/vectispire-storage/schema/`).
+All four target server versions (**MySQL 9.x**, **MySQL 8.4 LTS**, **PostgreSQL 17**, **PostgreSQL 19**) are
+tested against real containers (`vectispire-rust/scripts/test-databases.sh`). An existing Java 1.0 (V106)
+database converts offline via `vectispire migrate` (`docs/en/SWITCH_TO_RUST.md`).
 
 ### Main pages
 
@@ -415,10 +405,10 @@ Operational tuning (all optional, shown with their defaults):
 | `VECTISPIRE_LEADER_LEASE` | `180s` | How long the scheduler lease is held without renewal. Comfortably longer than one tick, so a slow tick does not hand the job to somebody else; short enough that a dead leader is replaced in about two minutes. |
 | `VECTISPIRE_IMAGE_SCAN_PLATFORM` | — | Platform to pull for a container scan, e.g. `linux/amd64` — the image scanned should be the one that runs in production, not the one that matches the scanner's host. |
 | `VECTISPIRE_SESSION_LIFETIME` / `VECTISPIRE_SESSION_IDLE` | `12h` / `60m` | Absolute and idle session lifetimes. The absolute one bounds a stolen token's usefulness and no activity extends it; the idle one protects an unlocked screen. |
-| `VECTISPIRE_VEX_AUTHOR` / `VECTISPIRE_VERSION` | `Vectispire` / the build's version | Author and tool version recorded in exported documents — a VEX is an assertion about who said what, and when. Leave `VECTISPIRE_VERSION` unset: every document (SARIF, CSAF, CycloneDX, in-toto) then states the version the jar was built as. Set it only for a rebuild shipped under a version of its own. |
+| `VECTISPIRE_VEX_AUTHOR` / `VECTISPIRE_VERSION` | `Vectispire` / the build's version | Author and tool version recorded in exported documents — a VEX is an assertion about who said what, and when. Leave `VECTISPIRE_VERSION` unset: every document (SARIF, CSAF, CycloneDX, in-toto) then states the build version. Set it only for a rebuild shipped under a version of its own. |
 
 **The scanner images are pinned by digest, and an override replaces the pin, not the review.** The
-five digests are constants in [`ScannerImages`](vectispire-java/vectispire-common/src/main/java/com/asmolabs/vectispire/common/scanning/scanners/ScannerImages.java):
+five digests are constants in [`images.rs`](vectispire-rust/crates/vectispire-scanning/src/images.rs):
 they execute on the scanning host and read input nobody controls, so they *are* Vectispire's
 supply chain — whoever controls `anchore/syft:latest` controls what runs there. Moving a pin is a
 commit that goes through review; update deliberately with `docker buildx imagetools inspect <image>:latest`.
@@ -436,25 +426,8 @@ The database file is not part of the repository (it holds password hashes and en
 
 ### Choosing a database
 
-**MySQL is the supported engine.** PostgreSQL's code is still here and still starts, but no CI job runs
-it any more, and it will not be part of 1.0
-([decision 0043](docs/architecture/en/decisions/0043-what-1-0-promises.md) §3, amended 2026-10-29): an
-installation on PostgreSQL plans its move to MySQL. What follows is how the project came to two engines,
-and what running both found — kept because the code for both is.
-
-**Two engines were deployable — PostgreSQL and MySQL — and there was never a third.** That is
-[ADR 0014](docs/architecture/en/decisions/0014-two-engines-and-a-test-fixture.md), which superseded an
-earlier decision to support four; this page said "four" for five days after that reversal, which is
-how a register stops being the thing anybody reads. ADR 0014 kept SQLite as the test suites'
-fixture; [ADR 0034](docs/architecture/en/decisions/0034-mysql-replaces-the-sqlite-fixture.md) moved
-those suites to MySQL and removed SQLite altogether. The full integration campaign runs on MySQL. Flyway applies native SQL migrations: once
-under `db/migration/common/`, with type placeholders spelled per engine, when only the column types
-differ, and per dialect under `db/migration/{vendor}/` (`postgresql`, `mysql`) when the
-structure does ([ADR 0027](docs/architecture/en/decisions/0027-common-migrations-with-type-placeholders.md)). Point `VECTISPIRE_DB_URL` at the engine; it is read from
-the URL, and MySQL is the default — the engine `docker-compose.yml` ships, so the shortest path
-and the documented one agree. A portability defect is invisible to reading and to a single
-engine; running the campaign across both is the only way it gets found, and it found
-several.
+**Two database engines are supported — PostgreSQL (17 / 19) and MySQL (8.4 LTS / 9.x).**
+Vectispire 2.0.0 runs its full integration campaign across all four servers via `vectispire-rust/scripts/test-databases.sh` (`mysql`, `mysql84`, `postgres17`, `postgres19`, plus `cross` for cross-engine Java migration verification). Schema SQL lives in `vectispire-rust/crates/vectispire-storage/schema/` (`common/` with type placeholders, and per vendor in `mysql/` and `postgresql/` where syntax diverges). Point `VECTISPIRE_DB_URL` at the engine; MySQL 8.4 LTS is the default `docker-compose.yml` service.
 
 | | PostgreSQL | MySQL |
 |---|---|---|
@@ -528,69 +501,41 @@ Two things to know:
 ## Tests
 
 ```bash
-cd vectispire-java && ./gradlew build              # unit, architecture and HTTP suites — on MySQL, needs Docker
-cd vectispire-java && ./gradlew integrationTest    # one engine (MySQL; -Pdialect=postgres), via Testcontainers
-cd vectispire-java && ./gradlew integrationTestAll # MySQL 9.x and 8.4 LTS, the supported versions — needs Docker
-npm ci && npm run build && npm test                # the Angular interface
+cd vectispire-rust
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace --locked
+scripts/test-databases.sh mysql          # mysql | mysql84 | postgres17 | postgres19 | cross
 ```
 
-The unit, architecture and HTTP suites run on every push, the last two on MySQL; the integration
-campaign runs against a real MySQL server. **No count is quoted here on
-purpose** — this page said "around 840" long after the figure had passed 1300, because a number
-in prose is a number nothing re-reads. `scripts/check-doc-facts.py` pins the claims that *can* be
-checked against the tree, and a test count is not one of them: it changes with every commit,
-which makes it the wrong kind of fact to write down. `verify` runs the first command and the Angular
-ones; the engine campaign belongs to `nightly.yml`, which fires on a schedule from the default
-branch. **A green tick on a push therefore does not mean portability was checked** — the nightly
-is what checks it, and only on whatever the default branch holds.
-
-**The integration suites do not skip.** There is no "skip if the database is missing" guard,
-deliberately: a suite that skips itself reports green having verified nothing. The harness starts
-the container itself, so a missing Docker fails loudly — which is the correct behaviour, and
-exactly the class of defect this project exists to find.
-
-The migrations rather than `ddl-auto: update`, for the same reason: the schema under test is the
-one production will receive.
-
-The backend compiles under `-Werror` and a **layering test** (`ArchitectureTest`, ArchUnit)
-that fails the build when an import crosses the wrong way. That test is not decoration: it is
-what keeps the domain layer — fingerprints, gate verdicts, schedules — free of Hibernate and
-HTTP, and therefore testable without a database.
-
-One rule governs what is enabled: a gate that fires on noise is switched off within a week.
-So the rules here are the ones whose findings were all real.
+No test count is quoted in prose on purpose (`scripts/check-doc-facts.py` checks schema/framework/version claims against the code). `.github/workflows/rust.yml` runs the unit, compile-time isolation, HTTP, browser/WASM, Vault, ClamAV, Docker, Kubernetes, restore-drill, and four-server database suites on every push.
 
 ## Project structure
 
 ```
-vectispire-java/
-├── vectispire-common/        # Shared with the agent
-│   ├── domain/               # Pure rules: fingerprint, gate, exports, schedule, payloads
-│   └── scanning/             # Runs the scanners — no database
-├── vectispire-core/          # The control plane: one vertical module per domain
-│   ├── <module>/             # Its API: services, views, events, ports (access, targets, scanning, issues…)
-│   │   ├── web/              # Its HTTP controllers
-│   │   ├── internal/         # What only its services use: port implementations, periodic tasks
-│   │   └── persistence/      # JPA entities and <Entity>Repository interfaces — the only place that speaks SQL
-│   └── config/               # Datasource and per-engine setup; the schema lives in db/migration/
-└── vectispire-agent/         # The remote worker. Does NOT depend on vectispire-core.
-vectispire-angular/src/app/   # Angular: 17 page areas, Sparked layout over Optimus UI
-docs/architecture/            # ADR
+vectispire-rust/
+├── crates/
+│   ├── vectispire-kernel/             # Leaf vocabulary: Secret, Lenient<T>, Instant, wire enums
+│   ├── vectispire-contracts/          # Wire DTOs & shared validators (built into WASM)
+│   ├── vectispire-crypto/             # AEAD AES-256-GCM, Vault Transit, Argon2id, Ed25519/X25519, TSA
+│   ├── vectispire-domain-platform/    # Accounts, roles, sessions, audit, agents, settings
+│   ├── vectispire-domain-findings/    # Targets, scans, evidence, issues, inventory, exports
+│   ├── vectispire-domain-assessment/  # Compliance, OWASP, scorecards, posture, triage, reports
+│   ├── vectispire-domain-delivery/    # Checklists, notifications, tickets, forges, bundles
+│   ├── vectispire-domain/             # Facade re-exporting all 4 domain area crates
+│   ├── vectispire-storage/            # Exclusive sqlx 0.9 SQL layer + V1–V14 schema + migrate
+│   ├── vectispire-scanning/           # Git/SSH clone, Docker & Kubernetes ContainerExecutor
+│   ├── vectispire-server/             # Axum HTTP API, pipeline, auth, background jobs, built-in worker
+│   ├── vectispire-agent/              # Remote worker binary (no storage dependency in build graph)
+│   ├── vectispire-verify/             # Offline auditor verifier CLI & library
+│   └── vectispire-ui/                 # Dioxus 0.7 WebAssembly frontend
+docs/architecture/                     # Core chapters, C4, B. Florat dossier, STRIDE, ASVS & ADRs
 ```
 
-**`vectispire-agent` not depending on `vectispire-core` is a security property, not packaging.** No
-JDBC driver is on its classpath, so it cannot hold a database connection — which it would need
-`ENCRYPTION_KEY` for, and that key decrypts every deployment key Vectispire stores. The violation
-fails to compile rather than failing review.
-
-The import direction is enforced by `ArchitectureTest`, inside every module:
-`domain ← scanning ← persistence ← services ← api` — a module's `persistence` holds its entities and
-its repositories, its root and `internal` are the services, its `web` the api. Between modules,
-Spring Modulith's `verify()` holds each module to the list its `package-info` declares
-([decision 0030](docs/architecture/en/decisions/0030-modulith-verifies-the-module-boundaries.md)).
-The domain layer knows
-nothing of Hibernate or HTTP, which is what makes the rules that matter — a fingerprint, a
-gate verdict, a due date — testable without a database.
+**`vectispire-agent` not depending on `vectispire-storage` is a compile-time security property.**
+No database driver can enter its dependency graph (`deny.toml` and `isolation.rs`), so it cannot
+hold a database connection or need `ENCRYPTION_KEY`.
+The domain crates remain free of HTTP and SQL so business rules are testable without a database.
 
 
 ## Contributing and security
@@ -603,12 +548,9 @@ public issue.
 ## License
 
 Vectispire is licensed under the [Apache License 2.0](LICENSE) — patent grant included, and
-contributions are under the same terms without a CLA. [`NOTICE`](NOTICE) lists the
-third-party components the jar and the image bundle, including MySQL Connector/J, which is
-copyleft; both JDBC drivers are `runtimeOnly`, and moving the copyleft one onto the compile
-classpath changes the legal position and not just the build file. The AGPL was the alternative and lost on
-adoption — [decision 0012](docs/architecture/en/decisions/0012-apache-2-0.md) says on what
-judgement, and what it would cost to reverse.
+contributions are under the same terms without a CLA. [`NOTICE`](NOTICE) lists the third-party components bundled in the binaries and container images.
+The AGPL was the alternative and lost on adoption — [decision 0012](docs/architecture/en/decisions/0012-apache-2-0.md)
+says on what judgement, and what it would cost to reverse.
 
 The licence covers the code, not the name: Apache-2.0 grants no trademark rights, so a fork
 may use all of this and may not call itself Vectispire.

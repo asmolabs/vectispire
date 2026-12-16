@@ -256,7 +256,7 @@ incomplet.
 **Son schéma** est `vectispire-project-export`, versionné `MAJEURE.MINEURE` et indiqué dans les deux
 premiers champs de l'export. L'installation sert celui qu'elle produit à
 `/api/v1/schemas/project-export/1` ; le fichier est
-[`v1.schema.json`](https://github.com/asmolabs/vectispire/blob/main/vectispire-java/vectispire-common/src/main/resources/schemas/project-export/v1.schema.json)
+[`v1.schema.json`](https://github.com/asmolabs/vectispire/blob/main/vectispire-rust/crates/vectispire-domain-delivery/assets/schemas/project-export/v1.schema.json)
 dans les sources. Une mineure ne fait qu'ajouter des champs optionnels : un plugin doit ignorer ce qu'il
 ne connaît pas. Une majeure est un nouveau fichier, et les notes de version disent quand elle apparaît et
 quand la précédente cesse d'être produite.

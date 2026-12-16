@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The load test's environment: a MySQL of its own and the control plane's boot jar, nothing shared.
+# The load test's environment: a MySQL of its own and the Rust control plane binary, nothing shared.
 #
 #   load/env.sh up      start MySQL (container + volume named below), then the control plane
 #   load/env.sh app     (re)start the control plane only, against the running MySQL
@@ -34,11 +34,9 @@ SNAPSHOT="vectispire-loadtest-$ENGINE-snapshot"
 LABEL="com.asmolabs.vectispire.loadtest=$ENGINE"
 DB_PORT="${LOAD_DB_PORT:-33906}"
 APP_PORT="${LOAD_APP_PORT:-3190}"
-# The Helm chart's default: a 2 GiB limit, of which the image's `MaxRAMPercentage=75` makes 1.5 GiB.
-HEAP="${LOAD_HEAP:-1536m}"
-# Hikari's default, which no shipped configuration changes. Raised only to measure the effect.
-POOL="${LOAD_POOL_SIZE:-10}"
-JAR="$ROOT/vectispire-java/vectispire-core/build/libs/vectispire-core.jar"
+# MySQL pool size.
+POOL="${LOAD_POOL_SIZE:-16}"
+BIN="$ROOT/vectispire-rust/target/release/vectispire"
 
 # Throwaway secrets, written once per state directory: none of them protects anything real.
 secret() { [ -f "$STATE/$1" ] || openssl rand -hex "$2" > "$STATE/$1"; cat "$STATE/$1"; }
@@ -78,24 +76,16 @@ mysql_up() {
 }
 
 app_up() {
-  [ -f "$JAR" ] || (cd "$ROOT/vectispire-java" && ./gradlew :vectispire-core:bootJar -x test -q)
+  [ -x "$BIN" ] || (cd "$ROOT/vectispire-rust" && cargo build --release --locked -p vectispire-server --bin vectispire)
   app_stop
-  # Every limit a load generator meets on one address is lifted, and only those: the sign-in limit
-  # (ten a minute per address) and the per-key request limit (600 a minute) would otherwise measure the
-  # throttles. The built-in worker is off — the scans are executed by `seed/fake_agent.py`, through the
-  # agent protocol, as a remote agent would.
-  VECTISPIRE_DB_URL="jdbc:mysql://127.0.0.1:$DB_PORT/vectispire" \
-  VECTISPIRE_DB_USER=vectispire VECTISPIRE_DB_PASSWORD="$(cat "$STATE/db_password")" \
+  VECTISPIRE_DB_URL="mysql://vectispire:$(cat "$STATE/db_password")@127.0.0.1:$DB_PORT/vectispire" \
+  VECTISPIRE_DB_POOL_MAX="$POOL" \
   ENCRYPTION_KEY="$(encryption_key)" \
   VECTISPIRE_BOOTSTRAP_USERNAME=governor VECTISPIRE_BOOTSTRAP_PASSWORD="$(secret bootstrap_password 18)" \
   VECTISPIRE_EMBEDDED_WORKER=false VECTISPIRE_PORT="$APP_PORT" \
   VECTISPIRE_API_KEY_REQUESTS_PER_MINUTE=1000000 \
-  nohup java -Xms"$HEAP" -Xmx"$HEAP" -XX:+UseG1GC \
-    -Xlog:gc*:file="$STATE/gc.log":time,uptime:filecount=5,filesize=50m \
-    -jar "$JAR" \
-    --spring.datasource.hikari.maximum-pool-size="$POOL" \
-    --vectispire.security.login-attempts-per-window=1000000 \
-    --vectispire.jobs.maintenance-interval=24h \
+  VECTISPIRE_LOGIN_ATTEMPTS_PER_WINDOW=1000000 \
+  nohup "$BIN" \
     > "$STATE/app.log" 2>&1 &
   echo $! > "$STATE/app.pid"
   echo -n "waiting for the control plane on :$APP_PORT (pid $(cat "$STATE/app.pid"))"
@@ -108,7 +98,7 @@ app_up() {
 }
 
 app_stop() {
-  # Only the PID this script started: other Java processes on the machine are other people's builds.
+  # Only the PID this script started.
   if [ -f "$STATE/app.pid" ] && kill -0 "$(cat "$STATE/app.pid")" 2>/dev/null; then
     kill "$(cat "$STATE/app.pid")"
     for _ in $(seq 1 30); do kill -0 "$(cat "$STATE/app.pid")" 2>/dev/null || break; sleep 1; done

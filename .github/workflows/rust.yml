@@ -1,6 +1,6 @@
 # The Rust implementation (vectispire-rust/) — its own workflow while it lives on its own branch.
 #
-# Every `uses:` is pinned to a commit SHA, as in ci.yml, and every image to a digest
+# Every `uses:` is pinned to a commit SHA, and every image to a digest
 # (vectispire-rust/scripts/test-databases.sh). The toolchain is the one rust-toolchain.toml names,
 # installed by the runner's rustup; cargo-deny, cargo-cyclonedx, cargo-llvm-cov, dx and wasm-bindgen are installed at the versions
 # security/tools.txt pins, and a tool downloaded as a binary (the browser job's wasm-opt and esbuild) by its digest.
@@ -11,7 +11,7 @@
 # grew with every commit. Saved from pushes only: a pull request restores the branch's cache and writes none.
 #
 # **Pushes run on `rust-2` only**, the branch the implementation lives on; any other branch is checked through its
-# pull request. When the tree merges into `develop`, the branch list moves with it.
+# pull request.
 name: rust
 
 on:
@@ -37,7 +37,7 @@ permissions:
   contents: read
 
 # A pull request's older run is worthless once a newer commit is pushed; a branch commit keeps its
-# own verdict (see ci.yml for why that distinction matters).
+# own verdict.
 concurrency:
   group: rust-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -49,9 +49,7 @@ env:
   CARGO_PROFILE_TEST_DEBUG: line-tables-only
 
 jobs:
-  # **The secrets scan, on the Rust branches too**: ci.yml's `secrets` runs on `develop` and on pull requests,
-  # so a push to a Rust branch reached the remote unscanned until a pull request was opened. The same image,
-  # digest-pinned as in ci.yml, the same `.gitleaks.toml` and `.gitleaksignore`, and the same refusal of a run
+  # **The secrets scan**: digest-pinned `.gitleaks.toml` and `.gitleaksignore`, refusing a run
   # that read nothing. `HEAD` is the whole history of the pushed commit, so the pushed range is inside it
   # whatever the push did — a force push included, whose `before` may no longer exist to start a range from.
   secrets:
@@ -124,13 +122,6 @@ jobs:
           cache-directories: ~/.cache/vectispire/rust-tools
           key: ${{ hashFiles('vectispire-rust/security/tools.txt') }}
           save-if: ${{ github.event_name == 'push' }}
-      # **The Rust tree stands alone**: Java's control plane is frozen at 1.0 final and will be deleted, so
-      # everything below runs with `vectispire-java/` gone. What Rust needs of it — the Flyway migrations
-      # `vectispire migrate` reads a Java database against, the bundled rules, the export schema, the
-      # fixtures — is copied under vectispire-rust/; an `include_str!` or a build script reaching back into
-      # the Java tree fails to compile here.
-      - name: without the Java tree
-        run: rm -rf ../vectispire-java
       - name: formatting
         run: cargo fmt --all -- --check
       - name: clippy, every warning an error
@@ -147,9 +138,12 @@ jobs:
         run: |
           ./security/install-tools.sh cargo-deny
           "$(./security/install-tools.sh --bin)/cargo-deny" check
-      - name: the ASVS register — every requirement assessed, every proof existing, nothing stale
+      - name: docs, links, facts, pins, and ASVS register
         working-directory: .
         run: |
+          python3 scripts/check-doc-links.py
+          python3 scripts/check-doc-facts.py
+          python3 scripts/check-db-pins.py
           python3 vectispire-rust/security/asvs/register.py --check
           # The copy the user-guide site publishes for auditors, the source byte for byte under its header.
           python3 scripts/check-asvs-published.py
@@ -407,9 +401,6 @@ jobs:
           # The five engines build the same test binaries: one cache, not five.
           shared-key: rust-databases
           save-if: ${{ github.event_name == 'push' }}
-      # As in `checks`: the oracle is migrated from the frozen copy (crates/vectispire-storage/java-flyway).
-      - name: without the Java tree
-        run: rm -rf ../vectispire-java
       # Starts the server, migrates its `flyway_oracle` with the real Flyway 12.4.0, runs the storage and
       # HTTP suites — the same script a developer runs. They fail without a server; they never skip.
       - name: the storage and HTTP suites on ${{ matrix.engine }}
@@ -472,8 +463,6 @@ jobs:
           shared-key: rust-coverage
           cache-directories: ~/.cache/vectispire/rust-tools
           save-if: ${{ github.event_name == 'push' }}
-      - name: without the Java tree
-        run: rm -rf ../vectispire-java
       - name: cargo-llvm-cov, at the version tools.txt pins
         run: |
           ./security/install-tools.sh cargo-llvm-cov
@@ -527,8 +516,6 @@ jobs:
         with:
           workspaces: vectispire-rust -> target
           save-if: ${{ github.event_name == 'push' }}
-      - name: without the Java tree
-        run: rm -rf ../vectispire-java
       # Starts k3s, sets up the namespace, the account and the chart's Role, runs the suite — the same script a
       # developer runs. Without the cluster the suite fails; it never skips.
       - name: the Kubernetes executor's suite on k3s
@@ -570,8 +557,6 @@ jobs:
         with:
           workspaces: vectispire-rust -> target
           save-if: ${{ github.event_name == 'push' }}
-      - name: without the Java tree
-        run: rm -rf ../vectispire-java
       # The same script a developer runs; without the daemon or the database the suites fail, they never skip.
       - name: the Docker executor's suites
         env:
@@ -609,8 +594,6 @@ jobs:
         with:
           workspaces: vectispire-rust -> target
           save-if: ${{ github.event_name == 'push' }}
-      - name: without the Java tree
-        run: rm -rf ../vectispire-java
       # The service's Vault, named to the script, which then starts none of its own; it fails without it, never
       # skips.
       - name: the Vault Transit suite
@@ -642,8 +625,6 @@ jobs:
         with:
           workspaces: vectispire-rust -> target
           save-if: ${{ github.event_name == 'push' }}
-      - name: without the Java tree
-        run: rm -rf ../vectispire-java
       # The same script a developer runs; without clamd or the database the suite fails, it never skips.
       - name: the antivirus suite
         run: ./scripts/test-clamav.sh

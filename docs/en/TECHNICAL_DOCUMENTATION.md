@@ -12,92 +12,64 @@ the whole estate from.*
 
 ---
 
-## 1. Layered architecture
+## 1. Crate & layered architecture
 
-Two artifacts, built by different toolchains: a Spring Boot control plane in `vectispire-java/`
-and an Angular front end in `vectispire-angular/` that talks to it over the same HTTP API a CI
-pipeline or a remote agent uses.
+One Rust 2024 workspace in [`vectispire-rust/`](../../vectispire-rust/) produces both the control
+plane (`vectispire-server`, Axum 0.8) and its Dioxus 0.7 WebAssembly UI (`vectispire-ui`), talking over
+the same HTTP API a CI pipeline or remote agent uses, plus the remote agent (`vectispire-agent`) and
+offline verifier (`vectispire-verify`).
 
 ```mermaid
 flowchart TB
-    subgraph front["Angular front end — vectispire-angular/src/app/"]
-        Pages["Pages<br/>dashboard, security, quality, repositories, issues,<br/>containers, scans, ssh-keys, api-keys, agents,<br/>settings, users, audit-log, teams, compliance,<br/>gate-policies, rule-sets, history, inventory, owasp"]
+    subgraph front["Dioxus 0.7 WASM UI — crates/vectispire-ui/"]
+        Pages["Pages & components (shared wire types via vectispire-contracts)"]
     end
 
-    subgraph agent["vectispire-agent — no database on its classpath"]
-        AG["AgentRunner · AgentProtocol"]
+    subgraph agent["vectispire-agent — zero database dependencies in build graph"]
+        AG["Agent poll loop · X25519/Ed25519 · ContainerExecutor"]
     end
 
-    subgraph core["vectispire-core — one vertical module per domain, core/‹module›/"]
-        Web["web/ — controllers<br/>auth, scans, issues, gate, exports, quality,<br/>repositories, containers, dashboard, settings,<br/>users, ssh-keys, api-keys, audit-log, compliance,<br/>csaf, cyclonedx, vex, agents, teams, rule-sets, owasp,<br/>sbom, remediation"]
-        Svc["module root + internal/ — services, transactions<br/>scanning: ScanDispatcher · ScanWorker · ScanIngestor · SchedulerService · LeaderElection · RetentionService<br/>issues: IssueSyncService · IssueTriageService · VexIngestorService<br/>compliance, exports: ComplianceService · EvidenceVaultService · CsafGeneratorService · CycloneDxGeneratorService<br/>inventory, posture: SbomDiffService · SecurityDebtService<br/>threatintel: EnrichmentService · EndOfLifeService · ThreatIntelFeedService<br/>ai · notifications · outbox · tickets: AiReviewService · NotificationService · OutboxService · TicketService<br/>maintenance: MaintenanceJobs<br/>access · audit · settings · crypto: AuthService · ApiKeyAuthService · VisibilityService · BootstrapService<br/>AuditLogService · SettingsService · EncryptionService"]
-        Per["persistence/ — entities and repositories, no business rule<br/>ScanRepository · IssueRepository · GitRepositoryRepository · ContainerRepository<br/>AuditLogRepository · SessionRepository · TeamRepository · …"]
-        Mig["Flyway migrations<br/>db/migration/common · db/migration/{vendor}"]
+    subgraph server["vectispire-server — Axum 0.8 control plane"]
+        Web["routes/* + pipeline.rs + Caller<R, A> + Visibility"]
+        Svc["extracted services + 21 supervised maintenance::JOBS + BuiltInWorker"]
     end
 
-    subgraph common["vectispire-common — shared by the control plane and the agent"]
-        D["common/domain/ — pure, depends on nothing<br/>fingerprint · gate · audit chain · exports · csaf · cyclonedx · triage<br/>compliance · url-guard · crypto (PasswordHasher) · retention · scheduling · …"]
-        S["common/scanning/ — runs containers, no database<br/>ScanRunner · ContainerRunner<br/>syft · grype · gitleaks · checkov · semgrep"]
+    subgraph storage["vectispire-storage — exclusive sqlx 0.9 SQL crate"]
+        Per["typed SQL functions · Engine::sql dialect rewriting · V1–V14 migrations"]
     end
 
-    Pages -->|"/api over HTTP"| Web
-    AG -->|"/api/v1/agent over HTTP"| Web
+    subgraph domain["vectispire-domain — 4 ordered area crates"]
+        D["platform -> findings -> assessment -> delivery (+ kernel, contracts, crypto)"]
+    end
+
+    Pages -->|"/api/v1 JSON"| Web
+    AG -->|"/api/v1/agent HTTPS"| Web
     Web --> Svc
     Svc --> Per
-    Per --> Mig
-    Svc --> S
     Svc --> D
     Per --> D
-    S --> D
-    AG --> S
+    AG --> vectispire-scanning
+    vectispire-scanning --> D
 ```
 
-**Dependency injection is Spring's**, by constructor. Every collaborator a class needs is a
-parameter it cannot be built without, which is also what makes the unit suites possible: a
-test hands a stub where the container hands a bean, and nothing has to be intercepted.
-
-**The layering is enforced, not documented.** The packages by layer — `api/`, `services/`,
-`repositories/`, `persistence/` — are gone: every domain is a module, `core/<module>/` with `web/`,
-`internal/` and `persistence/` beneath it, and `core/config/` is the one package outside a module
-([decisions 0028](../architecture/en/decisions/0028-vertical-modules.md) and
-[0029](../architecture/en/decisions/0029-core-domains-become-modules.md);
-[01 — overview](../architecture/en/01-overview.md#modules-and-the-layers-inside-them)).
-[`ArchitectureTest`](../../vectispire-java/vectispire-core/src/test/java/com/asmolabs/vectispire/core/ArchitectureTest.java)
-reads the import graph with ArchUnit and fails the suite when a layer inside a module imports from
-above itself, when a service holds a query API, or when a `domain` class imports a framework;
-[`ModularityTest`](../../vectispire-java/vectispire-core/src/test/java/com/asmolabs/vectispire/core/ModularityTest.java)
-has Spring Modulith fail it on a cycle between modules, a reach into another module's internals, or a
-dependency a module's `package-info` does not list
-([decision 0030](../architecture/en/decisions/0030-modulith-verifies-the-module-boundaries.md)).
-
-**The agent's isolation is stronger than that test.** `vectispire-agent` does not depend on
-`vectispire-core`, so no JDBC driver is on its compile classpath and the violation fails to
-compile rather than failing a suite somebody could delete — a security property, not a style
-rule, see [decision 0003](../architecture/en/decisions/0003-long-polling-for-agents.md). A rule
-written
-only in a document is true the day it is written and false six months later.
-
-`domain` is pure because it carries the calculations where a mistake raises no exception but
-destroys data: an issue's fingerprint, the audit chain, the gate verdict, the export formats.
-It depends on nothing but the JDK, BouncyCastle and Jackson.
+**No heavyweight DI framework**: state (`AppState`) flows explicitly to handlers and extracted
+services. **Crate isolation is enforced at compile time by [`cargo-deny`](../../vectispire-rust/deny.toml)**
+and integration tests (`area_graph.rs`, `module_graph.rs` — 0 SCC cycles, [`isolation.rs`](../../vectispire-rust/crates/vectispire-agent/tests/isolation.rs),
+and `#![forbid(unsafe_code)]` across the workspace). `vectispire-agent` and `vectispire-scanning`
+cannot depend on `vectispire-storage` or `sqlx`, making [decision 0003](../architecture/en/decisions/0003-long-polling-for-agents.md)
+a compile-time property of the build graph rather than a comment.
 
 ## 2. Database schema
 
-The schema belongs to **Flyway migrations**, under
-[`src/main/resources/db/migration/`](../../vectispire-java/vectispire-core/src/main/resources/db/migration/) — native SQL, written once
-in `common/` with per-engine type placeholders when only the column types differ, and once per
-engine (`postgresql`, `mysql`) when the structure does
-([ADR 0027](../architecture/en/decisions/0027-common-migrations-with-type-placeholders.md); the
-`sqlite` set went with the fixture, [ADR 0034](../architecture/en/decisions/0034-mysql-replaces-the-sqlite-fixture.md)). `ddl-auto` is `validate`
-and stays that way: Hibernate must never alter the schema at runtime.
+The schema belongs to native SQL migrations under
+[`crates/vectispire-storage/schema/`](../../vectispire-rust/crates/vectispire-storage/schema/) (`V1`–`V14`) —
+written once in `common/` with per-engine placeholders when only column types differ, and once per
+vendor (`mysql/`, `postgresql/`) when structure diverges
+([ADR 0027](../architecture/en/decisions/0027-common-migrations-with-type-placeholders.md)).
 
-**The engine is chosen by `VECTISPIRE_DB_URL` and nothing else** — Hibernate and Flyway both read
-it from the JDBC URL, so there is no separate dialect setting to keep in step with it. MySQL is
-the default, the engine `docker-compose.yml` ships; PostgreSQL is the other. Both pass the whole integration campaign
-([decision 0014](../architecture/en/decisions/0014-two-engines-and-a-test-fixture.md), which superseded
-[decision 0009](../architecture/en/decisions/0009-four-engines.md); [decision 0013](../architecture/en/decisions/0013-flyway-multi-dialect-migrations.md)).
-[`SchemaParityIntegrationTest`](../../vectispire-java/vectispire-core/src/integrationTest/java/com/asmolabs/vectispire/core/persistence/SchemaParityIntegrationTest.java)
-asks on each engine whether the entities and schema agree.
+**Both engines are first-class and tested end-to-end**: **MySQL (8.4 LTS and 9.x)** and
+**PostgreSQL (17 and 19)** both pass the full integration campaign (`vectispire-rust/scripts/test-databases.sh`),
+plus cross-engine Java 1.0 migration (`vectispire migrate`). See [`vectispire-rust/ARCHITECTURE.md`](../../vectispire-rust/ARCHITECTURE.md).
 
 ### The scan and issue model
 
@@ -311,13 +283,10 @@ Points that are not obvious from the diagram:
   (fingerprints dropped despite `--config`) and every `.semgrepignore` (files excluded despite
   `--no-git-ignore`). Each silenced a planted finding on the pinned image, and a silenced scanner's
   clean report resolves the backlog. The removal runs in `ScanRunner`, so on the built-in worker
-  and on agents alike, and is logged; see
-  [`ScannerConfigurationFiles`](../../vectispire-java/vectispire-common/src/main/java/com/asmolabs/vectispire/common/scanning/ScannerConfigurationFiles.java).
+  and on agents alike, and is logged (`config_files::remove_from` in [`config_files.rs`](../../vectispire-rust/crates/vectispire-scanning/src/config_files.rs)).
 - **Rules are copied into the scan's workspace.** Counter-intuitive but mandatory: volume
   paths are resolved by the Docker *daemon*, so a directory inside Vectispire's own image is
-  invisible to the sibling scanner container. See
-  [`RulePlacement`](../../vectispire-java/vectispire-common/src/main/java/com/asmolabs/vectispire/common/scanning/RulePlacement.java), which also
-  merges the operator's `VECTISPIRE_SEMGREP_RULES_DIR`.
+  invisible to the sibling scanner container (`RulePlacement` in [`rules.rs`](../../vectispire-rust/crates/vectispire-scanning/src/rules.rs), which also merges `VECTISPIRE_SEMGREP_RULES_DIR`).
 - **Secrets, IaC and SAST never run on a container image.** They look in source code;
   declaring them scanned would silently resolve that target's whole history for those
   types. They stay absent.
@@ -340,12 +309,7 @@ to fetch.
 | AI review | local Ollama | local, opt-in | `ai_review` findings |
 | Plugins | yours, pinned by digest, per project | **cut off** unless declared with a justification | `plugin` findings — produced, not applicable or absent |
 
-There is **one** runner, [`ScanRunner`](../../vectispire-java/vectispire-common/src/main/java/com/asmolabs/vectispire/common/scanning/ScanRunner.java), and it runs
-Docker. An earlier design had a `ScannerEngine` interface with three implementations; the
-port kept only the Docker one and
-[decision 0010](../architecture/en/decisions/0010-one-scan-runner.md) abandons the seam rather
-than rebuilding it around a single implementation. Moving execution elsewhere is done by
-running an agent elsewhere.
+There is **one** runner architecture, [`ContainerExecutor`](../../vectispire-rust/crates/vectispire-scanning/src/runner.rs), with Docker and Kubernetes backends. Moving execution elsewhere is done by running an agent elsewhere.
 
 **A plugin is one more scanner, not an exception to them**
 ([decision 0017](../architecture/en/decisions/0017-custom-checks-as-container-images.md)): the same
@@ -360,9 +324,9 @@ Syft could pull the image itself — handing root on the host to a process whose
 hostile by definition. Vectispire now pulls and exports the image, and presents the container
 with a read-only archive.
 
-### AI code review (Ollama), off by default
+### AI code review (Ollama / OpenAI-compatible), off by default
 
-[`AiReviewService`](../../vectispire-java/vectispire-core/src/main/java/com/asmolabs/vectispire/core/ai/AiReviewService.java) is a light complement to
+The AI review service ([`ai.rs`](../../vectispire-rust/crates/vectispire-server/src/ai.rs)) is a light complement to
 the scanners, not a SAST engine: one prompt, no guaranteed reproducibility. The sample sent
 is a sorted, extension-filtered concatenation of source files capped at 40,000 characters —
 no chunking, so large repositories are truncated.
@@ -419,59 +383,20 @@ A service writes no SQL, and a repository holds no business rule;
 
 ## 6. The front end
 
-Angular 22 and TypeScript 6.0 with [Optimus UI](https://github.com/openng-org/optimus-ui) 2, the
-community fork of PrimeNG v21 — PrimeTek archived PrimeNG and moved v22 to a commercial
-license; Optimus 2 is that fork carried to Angular 22. The shell comes from the Sparked template
-(MIT), OpenNG's port of PrimeTek's Sakai onto Optimus, and its Tailwind utilities from
-`@openng/optimus-ui-tailwindcss`, OpenNG's MIT fork of `tailwindcss-primeui`. The icons are
-`@openng/icons`, OpenNG's MIT fork of `primeicons` 7.0.0: primeicons 8.x followed PrimeNG under a proprietary license, which is what moving to Optimus was meant to avoid. See [`vectispire-angular/README.md`](../../vectispire-angular/README.md).
+**Dioxus 0.7** compiled to WebAssembly (`wasm32-unknown-unknown`) in [`crates/vectispire-ui/`](../../vectispire-rust/crates/vectispire-ui/), served from the same origin as the API (precompressed Brotli/gzip assets, CSP without inline script/style). It depends solely on `vectispire-contracts` and `vectispire-kernel` (`ui/tests/footprint.rs`), keeping SQL and domain rules out of the browser bundle.
 
-The view models the browser receives are typed and computed server-side
-([`core/api.models.ts`](../../vectispire-angular/src/app/core/api.models.ts)): finished values, not
-arithmetic. In particular the gate verdict shown on the Security screen is the one
-`POST /api/v1/gate` returns, because both go through the same `PolicyGate` — not a
-second implementation in SQL, which would agree today and diverge the first time a policy
-flag was added.
+The view models the browser receives are computed server-side (`vectispire-contracts`): finished values, not arithmetic. In particular the gate verdict shown on the Security screen uses the same `vectispire-domain-assessment` evaluator as `POST /api/v1/gate`.
 
-`npm test` starts with `scripts/check-assets.mjs`, which refuses any reference to a
-third-party domain in `index.html` and `styles.scss` and verifies the declared fonts exist
-and are real `woff2`. Not zeal: the CSP refuses third-party stylesheets, and such a
-reference breaks nothing visible — the request is blocked, the page falls back to the system
-font, and nothing reports it. That is exactly how a typography never
-reached production.
-
-The same script fails on any `pi-*` icon class the installed `openng-icons.css` does not define:
-an unknown class renders an empty box and reports nothing either, and four had been shipped
-blank that way.
+Playwright + `axe-core` tests (`vectispire-rust/e2e/`) check WCAG 2.1 AA contrast, keyboard navigation, dialogs, and CSP compliance against a real running server.
 
 ## 7. Testing approach
 
-`./gradlew build` runs the unit, architecture and HTTP suites; the context and HTTP suites run on
-MySQL, the engine `docker-compose.yml` ships — a Testcontainers container, so Docker must be running,
-or the server `VECTISPIRE_TEST_DB_URL` names, as CI's `jvm` job does with a job service. Without
-either they fail rather than skip, and Hibernate validates the schema at every context start
-([ADR 0034](../architecture/en/decisions/0034-mysql-replaces-the-sqlite-fixture.md)). The interface's
-suite is `npm test`.
-
-On a developer's machine the container can be kept across runs and shared by every worktree:
-`echo testcontainers.reuse.enable=true >> ~/.testcontainers.properties` (or
-`TESTCONTAINERS_REUSE_ENABLE=true`). The suites then start `vectispire-test-mysql`, labelled
-`com.asmolabs.vectispire.test=mysql`, once and find it running afterwards, outside the reach of
-Testcontainers' reaper (Ryuk). Each test JVM still works in a database of its own,
-`vectispire_test_<epoch seconds>_<random>`, dropped when the JVM exits; the next JVM drops those a
-killed one left once they are a day old, and nothing else. `docker rm -f vectispire-test-mysql`
-removes the container. CI does not reuse: it names a job service through `VECTISPIRE_TEST_DB_URL`, and
-the integration campaign keeps a fresh server per class, because a concurrency check there counts the
-lock waits of the whole server. The details are in
-[`vectispire-java/README.md`](../../vectispire-java/README.md#one-mysql-kept-across-runs-on-your-machine).
-
-The integration suites start a real engine through **testcontainers**, apply every
-migration, and roll each test back in its own transaction — so the schema under test is the
-one production will receive, and the cases cannot see each other.
+`cargo test --workspace --locked` runs all unit, domain, crypto, contract, and compile-time isolation tests. `vectispire-rust/scripts/test-databases.sh <engine>` runs the storage and HTTP suites against real containers (`mysql`, `mysql84`, `postgres17`, `postgres19`, plus `cross`), with each test isolated into a suffixed schema and `VECTISPIRE_TEST_KEEP` cleanup.
 
 ```bash
-cd vectispire-java && ./gradlew integrationTest                # MySQL (-Pdialect=postgres)
-cd vectispire-java && ./gradlew integrationTestAll             # both engines
+cd vectispire-rust
+cargo test --workspace --locked
+scripts/test-databases.sh mysql          # mysql | mysql84 | postgres17 | postgres19 | cross
 ```
 
 Two rules the harness enforces on itself:
@@ -581,18 +506,14 @@ Two rules the harness enforces on itself:
 ## 15. OpenAPI 3.0 Documentation & REST Reference
 
 - **Static Reference Documentation**:
-  - [`docs/en/api/rest_api_reference.md`](api/rest_api_reference.md): bilingual reference of a curated selection of REST endpoints — not all of them — with authentication headers and `curl` examples. The complete contract is [`vectispire-angular/openapi.json`](../../vectispire-angular/openapi.json); `ApiReferenceTest` fails the build on a documented route the contract does not carry.
-- **Optional OpenAPI 3.0 & Swagger UI**:
-  - In production deployments, Swagger UI and `/v3/api-docs` are **strictly disabled by default** (`springdoc.swagger-ui.enabled: false`) to avoid unnecessary exposure.
-  - Can be activated in development or staging environments via `VECTISPIRE_SWAGGER_UI_ENABLED=true` and `VECTISPIRE_API_DOCS_ENABLED=true`.
-  - Who may read them is a second setting, closed by default: `vectispire.security.anonymous-api-docs` decides whether an anonymous caller is allowed. A complete endpoint catalogue is exactly the reconnaissance a control plane like this one reports on other people's deployments.
-
+  - [`docs/en/api/rest_api_reference.md`](api/rest_api_reference.md): bilingual reference of a curated selection of REST endpoints — not all of them — with authentication headers and `curl` examples. The complete contract is [`vectispire-rust/contracts/openapi.json`](../../vectispire-rust/contracts/openapi.json), generated by `openapi.rs` and checked for compatibility by `scripts/api-compat.sh`.
+- **Optional OpenAPI 3.1**:
+  - Exposed at `/v3/api-docs` only to authenticated callers (`Caller`), disabled anonymously by default.
 
 ## 16. Operational metrics (Prometheus)
 
-The control plane serves Micrometer's registry at `/actuator/prometheus` (`micrometer-registry-prometheus`, version managed by Spring Boot). The user guide's [Monitoring](../../docs-site/administration/monitoring.md) page lists every metric, its labels and suggested alerts; this section is the design.
+The control plane serves Prometheus metrics at `/actuator/prometheus` (`metrics.rs`). The user guide's [Monitoring](../../docs-site/administration/monitoring.md) page lists every metric, its labels and suggested alerts; this section is the design.
 
-- **Who may read it.** Never anonymous. An administrator's session (`ActuatorAccess`), or the **scrape token** — `VECTISPIRE_METRICS_SCRAPE_TOKEN` or `…_FILE`, at least 32 characters, refused at start when shorter. It follows the SCIM token's model: a static secret held by one third system, recognised by `BearerAuthenticationFilter` on `/actuator/prometheus` alone, whose principal carries a single authority (`SCOPE_METRICS_SCRAPE`) that only that path's rule accepts. Elsewhere it is an unknown bearer, refused and counted by the bearer ceiling. `PrometheusScrapeTest` proves the anonymous refusal, the confinement to the one page, and that the page carries the Vectispire meters.
-- **What is measured.** The queue by kind (`repository`, `container`) and the age of its oldest waiting scan; the scans' attempts started, completed and failed by kind and executor (`embedded`, `agent`), failures split by whether the scan is failed for good, and the leases reclaimed; their duration from claim to result; the agents enabled, online (the agents screen's two-minute rule), the silence of the least recently seen, their polls and what became of their claims (`delivered`, `undelivered`, `withheld`); the credentialed backlog and the outbox. Spring Boot adds the JVM, HTTP and Hikari meters. No label carries a repository, target, user or agent: every label takes two or three values.
-- **Gauges never query at the scrape.** `PlatformMetrics` (scanning) and `AgentMetrics` (agents) keep a snapshot that their `MaintenanceTask`s — `ScanMetricsTask`, `AgentMetricsTask`, on the scheduling minute — refresh; a scrape reads it without a connection. A scrape that queried would wait on the connection pool exactly when it is exhausted, and the series would vanish during the incident. `vectispire_metrics_snapshot_age_seconds` exposes the snapshot's age, so a stopped tick reads as stale rather than as a quiet queue; before the first tick the gauges read NaN. Ages are computed at the scrape from the instants the snapshot kept.
-- **Counters exist at zero from the start**, so an alert on their rate fires on the first event.
+- **Who may read it.** Only authenticated requests bearing the **scrape token** (`VECTISPIRE_METRICS_SCRAPE_TOKEN` or `…_FILE`, at least 32 characters, validated by constant-time `Scraper` extractor on `/actuator/prometheus` alone).
+- **What is measured.** Queue depth/age, scan counts and durations, agent availability, credentialed backlog, outbox, and bounded SQL snapshots (`VECTISPIRE_DB_STATEMENT_TIMEOUT` / 2 s cap with `vectispire_database_counts_up`), with low-cardinality route labels (`MatchedPath`).
+- **Gauges never block at scrape** and **counters initialize to zero** from startup.

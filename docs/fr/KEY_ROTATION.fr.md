@@ -24,7 +24,7 @@ lectures qui n'ont pas encore migré.
 ```bash
 ENCRYPTION_KEY="<nouvelle clé>" \
 VECTISPIRE_PREVIOUS_ENCRYPTION_KEYS="<ancienne clé>" \
-cd vectispire-java && ./gradlew :vectispire-core:bootRun
+vectispire reseal-secrets
 ```
 
 L'ancienne clé sert **au déchiffrement uniquement** — toute écriture passe sous la nouvelle.

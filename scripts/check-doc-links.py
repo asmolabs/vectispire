@@ -64,8 +64,8 @@ def markdown_files(root: str):
 # architecture tree became bilingual. Every Markdown link to it was correct, so the link check
 # was green for weeks — it walked `*.md` and nothing else, and the one dead pointer sat in the
 # file somebody reads while standing up a deployment.
-PROSE_REFERENCES = ("Dockerfile", "Dockerfile.agent", "Dockerfile.cli",
-                    "docker-compose.yml", ".env.example")
+PROSE_REFERENCES = ("vectispire-rust/Dockerfile", "vectispire-rust/Dockerfile.agent",
+                    "Dockerfile.cli", "docker-compose.yml", ".env.example")
 
 # A bare `docs/...` path mentioned in running text or a comment, backticked or not.
 DOC_PATH = re.compile(r"(?<![\w/.-])(docs/[\w./-]+\.md)")
@@ -91,11 +91,31 @@ def broken_links_in(path: str) -> list[str]:
     with open(path, encoding="utf-8", errors="replace") as handle:
         text = handle.read()
 
+    rel_doc = os.path.relpath(path)
+    is_historical_analysis = rel_doc.startswith(os.path.join("docs", "analysis") + os.sep)
+
     broken = []
     for match in LINK.finditer(text):
         target = match.group(1)
 
         if target.startswith(EXTERNAL):
+            continue
+
+        # Historical 1.0 archives (`docs/analysis/` and immutable 1.0 decision records under `decisions/`)
+        # keep their original relative links to removed Java/Angular/1.0 artifacts so historical records
+        # are not altered.
+        is_historical_decision = (os.sep + "decisions" + os.sep) in rel_doc
+        if (is_historical_analysis or is_historical_decision) and any(
+            legacy in target
+            for legacy in (
+                "vectispire-java/",
+                "vectispire-angular/",
+                "Dockerfile",
+                ".github/workflows/ci.yml",
+                ".github/workflows/nightly.yml",
+                ".github/workflows/release.yml",
+            )
+        ):
             continue
 
         # An absolute local path is broken by construction: it resolves on exactly

@@ -127,12 +127,12 @@ line (`2.0`, `2`), each moved only to the highest release of its line. **`latest
 installation following it does not switch without deciding to. Once converted, replace `latest` with `2`, or better
 with the release's digest.
 
-**With the shipped composition**, lay Vectispire 2's overlay over it: it swaps the images and drops what only a JVM
-read (`JDK_JAVA_OPTIONS`, Spring's configuration tree), keeping the secrets as files, the socket proxies, the work
-directories and the agent's TLS link as they are. The same `.env` serves.
+**With the shipped composition**, `docker-compose.yml` runs the Rust 2 images (`ghcr.io/asmolabs/vectispire:2.0.0`,
+`ghcr.io/asmolabs/vectispire-agent:2.0.0`) with the secrets as files, the socket proxies, the work directories
+and the agent's TLS link. The same `.env` serves:
 
 ```bash
-docker compose -f docker-compose.yml -f vectispire-rust/docker-compose.rust.yml up -d
+docker compose up -d
 ```
 
 **With the Helm chart**, point `image` and `agents.image` at Vectispire 2's images by their digests; the chart renders
@@ -385,8 +385,8 @@ a target owned by the owner, and the application's account starting on the resul
 ## For developers: supporting a newer Java version
 
 The conversion knows exactly the versions whose Flyway files the tree carries
-(a frozen copy in `vectispire-rust/crates/vectispire-storage/java-flyway/`, embedded at build time, never
-read from `vectispire-java/`) and the baseline generated from the newest of them. To support a Java
+(a frozen copy in `vectispire-rust/crates/vectispire-storage/java-flyway/`, embedded at build time — the
+legacy Java source tree has been removed from this branch) and the baseline generated from the newest of them. To support a Java
 migration added later: copy its file byte for byte into that directory, add its Flyway checksum to
 `java-flyway/CHECKSUMS`, regenerate the baseline
 (`VECTISPIRE_WRITE_BASELINE=1` on `the_baseline_is_the_schema_java_builds` — MySQL on 9.4, PostgreSQL on

@@ -81,12 +81,11 @@ through `sqlx` 0.9 (`on!` macro and `Engine::sql` dialect adaptation, no ORM).
    [ADR 0018](../../en/decisions/0018-the-docker-socket-is-never-mounted.md), the Docker socket is
    isolated behind `docker-socket-proxy` (allowing `PING`, `VERSION`, `INFO`, `CONTAINERS`, `IMAGES`,
    `POST`; denying `EXEC`) on an internal network.
-2. **Compose Overlay ([`docker-compose.rust.yml`](../../../../vectispire-rust/docker-compose.rust.yml))**:
-   Switches the composition to the Rust images (`ghcr.io/asmolabs/vectispire:2.0.0` and
-   `vectispire-agent:2.0.0`), replaces `HEALTHCHECK` with `vectispire probe`, sets `TMPDIR`/`HOME`
-   under the UID `1000` work directory, and routes remote agents through Caddy (`agent-tls` on
-   `https://agent-tls:8443`, exposing `/api/v1/agent/*` only, 404 otherwise) with
-   `VECTISPIRE_TLS_CA_BUNDLE`.
+2. **Compose Deployment ([`docker-compose.yml`](../../../../docker-compose.yml))**:
+   Runs the Rust images (`ghcr.io/asmolabs/vectispire:2.0.0` and `vectispire-agent:2.0.0`),
+   uses `vectispire probe` as `HEALTHCHECK`, sets `TMPDIR`/`HOME` under the UID `1000` work
+   directory, and routes remote agents through Caddy (`agent-tls` on `https://agent-tls:8443`,
+   exposing `/api/v1/agent/*` only, 404 otherwise) with `VECTISPIRE_TLS_CA_BUNDLE`.
 3. **Helm Chart ([`deploy/helm/vectispire/values.yaml`](../../../../deploy/helm/vectispire/values.yaml))**:
    - **Control Plane Shutdown**: `terminationGracePeriodSeconds: 90` (schema minimum `75` —
      `35 s` HTTP drain, `10 s` background jobs, `15 s` detached mutations/audit appends, `15 s`

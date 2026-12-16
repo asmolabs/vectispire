@@ -30,7 +30,7 @@ from the folder above — a reader who enters at this page should not have to gu
 | [`vectispire-rust/ARCHITECTURE.md`](../../../vectispire-rust/ARCHITECTURE.md) | The implementation notebook for 2.0.0: every crate, every deliberate difference with Java 1.0, and the OWASP ASVS controls. |
 | [STRIDE threat model](../security/en/STRIDE_THREAT_MODEL.en.md) | The formal threat analysis behind [03](03-security.md): one pass per STRIDE category, with the control that answers it. |
 | [OWASP ASVS 5.0 register (Rust)](../security/en/ASVS_RUST.en.md) | The requirement-by-requirement ASVS level 2 register, naming the mechanism and the test for every control. |
-| [C4 model](../c4/README.md) | The Rust 2.0.0 architecture in [`workspace-rust.dsl`](../c4/workspace-rust.dsl) and embedded Mermaid C4 diagrams, beside the frozen Java 1.0 [`workspace.dsl`](../c4/workspace.dsl). |
+| [C4 model](../c4/README.md) | The Rust 2.0.0 architecture in [`workspace.dsl`](../c4/workspace.dsl) and embedded Mermaid C4 diagrams. |
 | [Architecture dossier](../bflorat/en/README.md) | The five views of the Bertrand Florat model — application, security, dimensioning, infrastructure, development. |
 
 ## Elsewhere in the documentation

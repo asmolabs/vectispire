@@ -16,7 +16,7 @@ rule exists, since most of them were written after the mistake they prevent.
   route deserves a few lines of discussion first: the [decision register](docs/architecture/en/decisions/)
   may already record why it was rejected, and a pull request that reverses a decision has to
   argue with that decision, not ignore it.
-- **Read [`AGENTS.md`](AGENTS.md) and [`vectispire-java/README.md`](vectispire-java/README.md).**
+- **Read [`AGENTS.md`](AGENTS.md) and [`vectispire-rust/ARCHITECTURE.md`](vectispire-rust/ARCHITECTURE.md).**
   They are written for anyone changing the code, human or not, and they list the traps that have
   already cost this project data.
 
@@ -27,15 +27,15 @@ Send them.
 
 | | |
 |---|---|
-| JDK | 25 |
-| Node | 24, as `.nvmrc` pins it — Angular refuses Node 25 |
-| Docker | required: the unit and HTTP suites run on MySQL in a container, and every scanner runs in one |
+| Rust | toolchain pinned by `vectispire-rust/rust-toolchain.toml` (`1.99.1`), plus `wasm32-unknown-unknown` and `dx` for the UI |
+| Docker | required: the integration suites run on real MySQL and PostgreSQL containers, and every scanner runs in one |
 
 ```bash
-cd vectispire-java && ./gradlew build                # compile, unit, architecture and HTTP suites
-cd vectispire-java && ./gradlew integrationTestAll   # MySQL 9.x and 8.4 LTS — when the change touches persistence
-
-npm ci && npm run lint && npm run build && npm test  # the Angular interface, from the repository root
+cd vectispire-rust
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace --locked
+scripts/test-databases.sh mysql      # mysql | mysql84 | postgres17 | postgres19 | cross
 ```
 
 A suite that cannot reach its database **fails**; it does not skip. That is deliberate — a suite
@@ -77,30 +77,25 @@ guard prevents, or the alternative that failed, is what stops the next person fr
 
 These fail the pipeline, so knowing them saves a round trip:
 
-- **Layering and module boundaries** — `ArchitectureTest` and `ModularityTest` (Spring Modulith).
-  A service writing SQL, a controller touching JPA, or a module reaching into another's internals
-  fails the build. A new entry in a module's `allowedDependencies` is a review decision; write its
-  reason beside it.
-- **Authorization coverage** — `AuthorizationCoverageTest`. A route that names a target resolves a
-  `Visibility` and refuses with **404, never 403**: a refusal must look like an absence. Being
-  signed in is not the same as being allowed to see *this* repository.
-- **Migrations** — the schema belongs to Flyway, `ddl-auto` stays `validate`, and `V1`–`V39` are
-  never edited. A migration whose structure differs between engines is written once per engine;
-  `MigrationLayoutTest` refuses anything in between.
-- **The API contract** — `ClientContractSpecTest`. When a route's shape changes, regenerate the
-  contract and the client types, and commit both:
+- **Crate graph and module boundaries** — enforced by `cargo-deny` (`vectispire-rust/deny.toml`),
+  `area_graph.rs` and `module_graph.rs`. `vectispire-storage` is the only crate allowed to depend on
+  `sqlx`, `vectispire-ui` depends only on `vectispire-contracts` + `vectispire-kernel`, and
+  `vectispire-agent` cannot depend on storage at compile time.
+- **Authorization coverage** — `every_target_route_resolves_visibility`. Every route naming a target
+  resolves `caller.allowance(&state)` into a `Visibility` and refuses with **404, never 403**: a refusal
+  must look like an absence. Being signed in is not the same as being allowed to see *this* repository.
+- **Migrations** — the native SQL schema (`V1`–`V14`) lives in `vectispire-rust/crates/vectispire-storage/schema/`,
+  run by `vectispire upgrade-schema` and checked across both MySQL and PostgreSQL.
+- **The API contract** — `contracts/openapi.json` (kept aligned by `crates/vectispire-server/tests/openapi.rs`
+  and `vectispire-rust/scripts/api-compat.sh`):
 
   ```bash
-  cd vectispire-java && ./gradlew :vectispire-core:test --tests '*ClientContractSpecTest*' -Dvectispire.openapi.write=true
-  cd .. && npm run generate:api --workspace @vectispire/frontend
+  cd vectispire-rust && VECTISPIRE_REGENERATE_CONTRACT=1 cargo test -p vectispire-server --test openapi --locked
   ```
 
-- **Dependency verification** — every artifact is checked against
-  `vectispire-java/gradle/verification-metadata.xml`. Adding or bumping a dependency means running
-  `./gradle/update-verification-metadata.sh` and committing the diff, which is reviewed line by
-  line: it is the one place where trust is extended to somebody else's code.
+- **Dependency verification** — `cargo deny check` against `vectispire-rust/deny.toml` and `Cargo.lock`.
 - **Secrets** — Gitleaks scans the full history. A test fixture shaped like a secret carries a
-  trailing `// gitleaks:allow` and a comment saying the value is invented.
+  trailing `# gitleaks:allow` / `// gitleaks:allow` and a comment saying the value is invented.
 
 ## Two things that look harmless and are not
 
@@ -126,18 +121,14 @@ separate contributor agreement to sign.
 
 ## Cutting a release
 
-The project has one maintainer, so the procedure is written here rather than kept in a head
-([decision 0043](docs/architecture/en/decisions/0043-what-1-0-promises.md) §5). Most of it is the `release` workflow.
+The project has one maintainer, so the procedure is written here and implemented by `.github/workflows/release-rust.yml`:
 
-1. `develop` is green, and the last nightly on `main` is green: a release does not go out on a red night.
-2. The release notes (`docs-site/reference/release-notes{,.fr}.md`) have the version's section, in both
-   languages, with "Before you upgrade" first.
-3. `main` moves by fast-forward to that `develop` commit, and nothing else.
-4. Tag that commit `vX.Y.Z` and push the tag. The `release` workflow builds, signs with Sigstore keyless,
-   verifies its own signature, and publishes; a patch tag that changes the migrations is refused
-   ([decision 0047](docs/architecture/en/decisions/0047-patch-releases-carry-no-migration.md)).
-5. Check the published images with the same `cosign verify` a consumer runs, then update `SECURITY.md`'s
-   supported-versions table: the new line, and the previous line's end date.
+1. The `rust` and `zap-rust` / `precision` checks are green.
+2. The release notes (`vectispire-rust/release-notes/<version>.{en,fr}.md` and `docs-site/reference/release-notes{,.fr}.md`)
+   have the version's section in both languages.
+3. Tag the verified commit `v2.Y.Z` and push the tag (`release-rust.yml` builds cold, signs with Sigstore keyless,
+   verifies its own signature and publishes; a patch tag changing SQL migrations is refused per ADR 0047).
+4. Check the published images with `cosign verify` and update `SECURITY.md`'s supported-versions table.
 
 ## Conduct
 
@@ -163,7 +154,7 @@ qu'elles empêchent.
   [registre des décisions](docs/architecture/fr/decisions/) dit peut-être déjà pourquoi l'idée a été
   écartée, et une pull request qui revient sur une décision doit argumenter contre elle, pas
   l'ignorer.
-- **Lisez [`AGENTS.md`](AGENTS.md) et [`vectispire-java/README.md`](vectispire-java/README.md).**
+- **Lisez [`AGENTS.md`](AGENTS.md) et [`vectispire-rust/ARCHITECTURE.md`](vectispire-rust/ARCHITECTURE.md).**
   Ils sont écrits pour quiconque modifie le code, humain ou non, et recensent les pièges qui ont
   déjà coûté des données à ce projet.
 
@@ -174,15 +165,15 @@ n'ont besoin de rien de tout cela. Envoyez-les.
 
 | | |
 |---|---|
-| JDK | 25 |
-| Node | 24, comme l'épingle `.nvmrc` — Angular refuse Node 25 |
-| Docker | nécessaire : les suites unitaires et HTTP tournent sur MySQL dans un conteneur, et chaque scanner tourne dans le sien |
+| Rust | chaîne épinglée par `vectispire-rust/rust-toolchain.toml` (`1.99.1`), plus `wasm32-unknown-unknown` et `dx` |
+| Docker | nécessaire : les suites d'intégration tournent sur de vrais serveurs MySQL et PostgreSQL, et chaque scanner tourne dans un conteneur |
 
 ```bash
-cd vectispire-java && ./gradlew build                # compilation, suites unitaires, d'architecture et HTTP
-cd vectispire-java && ./gradlew integrationTestAll   # MySQL 9.x et 8.4 LTS — quand le changement touche la persistance
-
-npm ci && npm run lint && npm run build && npm test  # l'interface Angular, depuis la racine du dépôt
+cd vectispire-rust
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace --locked
+scripts/test-databases.sh mysql      # mysql | mysql84 | postgres17 | postgres19 | cross
 ```
 
 Une suite qui ne joint pas sa base **échoue** ; elle ne se saute pas. C'est délibéré — une suite qui
@@ -226,25 +217,25 @@ personne suivante de la retirer.
 
 Elles font échouer le pipeline ; les connaître évite un aller-retour :
 
-- **Couches et frontières de modules** — `ArchitectureTest` et `ModularityTest` (Spring Modulith).
-  Un service qui écrit du SQL, un contrôleur qui touche JPA ou un module qui va chercher dans les
-  internes d'un autre fait échouer le build. Une nouvelle entrée dans les `allowedDependencies` d'un
-  module est une décision de revue ; écrivez sa raison à côté.
-- **Couverture de l'autorisation** — `AuthorizationCoverageTest`. Une route qui nomme une cible
-  résout une `Visibility` et refuse par **404, jamais 403** : un refus doit ressembler à une absence.
+- **Graphe des crates et frontières de modules** — appliqués par `cargo-deny` (`vectispire-rust/deny.toml`),
+  `area_graph.rs` et `module_graph.rs`. `vectispire-storage` est la seule crate autorisée à dépendre de
+  `sqlx`, `vectispire-ui` ne dépend que de `vectispire-contracts` + `vectispire-kernel`, et
+  `vectispire-agent` ne peut pas dépendre du stockage à la compilation.
+- **Couverture de l'autorisation** — `every_target_route_resolves_visibility`. Une route qui nomme une cible
+  résout `caller.allowance(&state)` en `Visibility` et refuse par **404, jamais 403** : un refus doit ressembler à une absence.
   Être connecté n'est pas être autorisé à voir *ce* dépôt.
-- **Migrations** — le schéma appartient à Flyway, `ddl-auto` reste `validate`, et `V1`–`V39` ne sont
-  jamais modifiées. Une migration dont la structure diffère selon le moteur est écrite une fois par
-  moteur ; `MigrationLayoutTest` refuse tout entre-deux.
-- **Le contrat d'API** — `ClientContractSpecTest`. Quand la forme d'une route change, régénérez le
-  contrat et les types du client, et committez les deux (commandes dans la section anglaise
-  ci-dessus).
-- **Vérification des dépendances** — chaque artefact est vérifié contre
-  `vectispire-java/gradle/verification-metadata.xml`. Ajouter ou monter une dépendance, c'est lancer
-  `./gradle/update-verification-metadata.sh` et committer le diff, relu ligne à ligne : c'est le seul
-  endroit où l'on étend sa confiance au code de quelqu'un d'autre.
+- **Migrations** — le schéma SQL natif (`V1`–`V14`) vit dans `vectispire-rust/crates/vectispire-storage/schema/`,
+  appliqué par `vectispire upgrade-schema` et vérifié sur MySQL comme sur PostgreSQL.
+- **Le contrat d'API** — `contracts/openapi.json` (maintenu par `crates/vectispire-server/tests/openapi.rs`
+  et `vectispire-rust/scripts/api-compat.sh`) :
+
+  ```bash
+  cd vectispire-rust && VECTISPIRE_REGENERATE_CONTRACT=1 cargo test -p vectispire-server --test openapi --locked
+  ```
+
+- **Vérification des dépendances** — `cargo deny check` contre `vectispire-rust/deny.toml` et `Cargo.lock`.
 - **Secrets** — Gitleaks parcourt tout l'historique. Une donnée de test qui a la forme d'un secret
-  porte un `// gitleaks:allow` en fin de ligne et un commentaire disant que la valeur est inventée.
+  porte un `// gitleaks:allow` / `# gitleaks:allow` et un commentaire disant que la valeur est inventée.
 
 ## Deux choses qui ont l'air anodines et ne le sont pas
 
@@ -270,18 +261,14 @@ Il n'y a pas d'accord de contribution séparé à signer.
 
 ## Publier une version
 
-Le projet a un seul mainteneur : la procédure est écrite ici plutôt que gardée en tête
-([décision 0043](docs/architecture/fr/decisions/0043-what-1-0-promises.md) §5). L'essentiel est le workflow `release`.
+Le projet a un seul mainteneur : la procédure est portée par `.github/workflows/release-rust.yml` :
 
-1. `develop` est vert, et la dernière nightly sur `main` est verte : on ne publie pas sur une nuit rouge.
-2. Les notes de version (`docs-site/reference/release-notes{,.fr}.md`) ont la section de la version, dans
-   les deux langues, avec « Avant la mise à jour » en premier.
-3. `main` avance en avance rapide jusqu'à ce commit de `develop`, et rien d'autre.
-4. Taguer ce commit `vX.Y.Z` et pousser le tag. Le workflow `release` construit, signe avec Sigstore sans
-   clé, vérifie sa propre signature et publie ; un tag correctif qui change les migrations est refusé
-   ([décision 0047](docs/architecture/fr/decisions/0047-patch-releases-carry-no-migration.md)).
-5. Vérifier les images publiées avec le même `cosign verify` qu'un consommateur, puis mettre à jour le
-   tableau des versions maintenues de `SECURITY.md` : la nouvelle ligne, et la date de fin de la précédente.
+1. Les contrôles `rust` (`zap-rust` et `precision` inclus) sont verts.
+2. Les notes de version (`vectispire-rust/release-notes/<version>.{en,fr}.md` et `docs-site/reference/release-notes{,.fr}.md`)
+   ont la section de la version dans les deux langues.
+3. Taguer le commit vérifié `v2.Y.Z` et pousser le tag (`release-rust.yml` construit à froid, signe avec Sigstore sans
+   clé, vérifie sa propre signature et publie ; un tag correctif qui change les migrations SQL est refusé per ADR 0047).
+4. Vérifier les images publiées avec `cosign verify` et mettre à jour `SECURITY.md`.
 
 ## Conduite
 
