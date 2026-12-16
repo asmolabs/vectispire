@@ -4424,6 +4424,15 @@ table.agents td.labels .tag {
   margin: 0 2px 2px 0;
 }
 
+/* API keys: an expired key's row dimmed, its scopes as tags. */
+table.api-keys tr.expired td {
+  opacity: 0.65;
+}
+
+table.api-keys td.scopes .tag {
+  margin: 0 2px 2px 0;
+}
+
 /* A header that sorts its column: the whole label is the button, the mark says the order — a faint double arrow
    until it is the one sorted. */
 th > button.sort {

@@ -6,13 +6,14 @@
 //! list is read again from the server, which never sends it. An agent's key is not this screen's: the
 //! agent scope is not offered (the server refuses it too) — declaring the agent makes its key.
 
-use super::admin::{Confirm, SecretOnce};
+use super::admin::{Confirm, Dialog, SecretOnce};
 use super::failure_text;
 use super::table::{SortHeader, SortKey, TablePager, use_table};
 use super::words::day;
 use super::{Loaded, use_api};
 use crate::api::{Api, ApiFailure};
 use crate::app::use_lang;
+use crate::i18n::access::AccessWords;
 use crate::i18n::{Lang, Text, fill};
 use crate::session::Bearer;
 use crate::session::use_session;
@@ -89,7 +90,8 @@ pub fn ApiKeyTable(
         if rows.is_empty() {
             p { {Text::ApiKeysNoKeys.get(l)} }
         } else {
-            table {
+            div { class: "table-scroll card flush",
+            table { class: "api-keys",
                 thead { tr {
                     SortHeader { table, column: "name", label: Text::ApiKeysName.get(l) }
                     SortHeader { table, column: "prefix", label: Text::ApiKeysPrefix.get(l) }
@@ -98,29 +100,40 @@ pub fn ApiKeyTable(
                     SortHeader { table, column: "owner", label: Text::ApiKeysOwner.get(l) }
                     SortHeader { table, column: "used", label: Text::ApiKeysLastUsed.get(l) }
                     SortHeader { table, column: "expires", label: Text::ApiKeysExpiration.get(l) }
-                    th {}
+                    th { span { class: "visually-hidden", {Text::CommonActions.get(l)} } }
                 } }
                 tbody {
                     for key in rows {
                         {
                             let k = key.clone();
                             rsx! {
-                                tr { key: "{key.id}",
+                                tr { key: "{key.id}", class: if key.expired { "expired" } else { "" },
                                     td { strong { "{key.name}" } }
                                     td { code { {key.prefix.clone().unwrap_or_else(|| "—".to_owned())} } }
-                                    td { {key.scopes.iter().map(|s| stored_scope(l, s)).collect::<Vec<_>>().join(", ")} }
-                                    td { {key.target_label.clone().unwrap_or_else(|| Text::ApiKeysTargetAll.get(l).to_owned())} }
-                                    td { {key.owner.clone().unwrap_or_else(|| Text::ApiKeysNoOwner.get(l).to_owned())} }
+                                    td { class: "scopes",
+                                        for (at, scope) in key.scopes.iter().enumerate() {
+                                            span { key: "{at}", class: "tag", {stored_scope(l, scope)} } " "
+                                        }
+                                    }
+                                    td { match &key.target_label {
+                                        Some(target) => rsx! { code { "{target}" } },
+                                        None => rsx! { span { class: "muted", {Text::ApiKeysTargetAll.get(l)} } },
+                                    } }
+                                    td { match &key.owner {
+                                        Some(owner) => rsx! { "{owner}" },
+                                        None => rsx! { span { class: "tag severity-medium", {Text::ApiKeysNoOwner.get(l)} } },
+                                    } }
                                     td { {key.last_used_at.map_or_else(|| Text::ApiKeysNever.get(l).to_owned(), day)} }
                                     td {
                                         {key.expires_at.map_or_else(|| Text::ApiKeysNever.get(l).to_owned(), day)}
-                                        if key.expired { " " span { class: "badge danger", {Text::ApiKeysExpiredBadge.get(l)} } }
+                                        if key.expired { " " span { class: "tag severity-critical", {Text::ApiKeysExpiredBadge.get(l)} } }
                                     }
+                                    // A word rather than ✕: revoking cuts a pipeline off, it is not closing a row.
                                     td { class: "actions",
-                                        button { r#type: "button", class: "danger",
+                                        button { r#type: "button", class: "secondary danger-ink",
                                             aria_label: fill(Text::ApiKeysAriaRevoke.get(l), &[("name", &key.name)]),
                                             onclick: move |_| on_revoke.call(k.clone()),
-                                            "✕"
+                                            {AccessWords::ApiKeysRevoke.get(l)}
                                         }
                                     }
                                 }
@@ -128,6 +141,7 @@ pub fn ApiKeyTable(
                         }
                     }
                 }
+            }
             }
             TablePager { lang: l, table, total }
         }
@@ -228,6 +242,7 @@ pub fn ApiKeys() -> Element {
     // The secret, and nothing else holds it.
     let mut secret = use_signal(|| None::<Secret>);
     let mut revoking = use_signal(|| None::<ApiKeySummary>);
+    let mut issuing = use_signal(|| false);
     let refused = move |what: Text, failure: &ApiFailure| {
         format!("{} {}", what.get(l), failure_text(l, failure))
     };
@@ -240,6 +255,7 @@ pub fn ApiKeys() -> Element {
                 match api.issue_api_key(&token(), &request).await {
                     Ok(issued) => {
                         error.set(None);
+                        issuing.set(false);
                         secret.set(Some(issued.secret));
                         keys.restart();
                     }
@@ -266,9 +282,16 @@ pub fn ApiKeys() -> Element {
     };
 
     rsx! {
-        section {
-            h1 { {Text::ApiKeysTitle.get(l)} }
-            p { class: "subtitle", {Text::ApiKeysSubtitle.get(l)} }
+        section { class: "api-keys-page",
+            div { class: "page-head with-action",
+                div {
+                    h1 { {Text::ApiKeysTitle.get(l)} }
+                    p { class: "subtitle", {Text::ApiKeysSubtitle.get(l)} }
+                }
+                div { class: "head-actions",
+                    button { r#type: "button", onclick: move |_| issuing.set(true), {Text::ApiKeysModalTitle.get(l)} }
+                }
+            }
             if let Some(message) = error() {
                 p { class: "error", role: "alert", "{message}" }
             }
@@ -283,10 +306,17 @@ pub fn ApiKeys() -> Element {
                     on_confirm: confirm.clone(), on_cancel: move |()| revoking.set(None) }
             }
             {Loaded::of(l, keys).worded(|failure| refused(Text::ApiKeysErrorLoad, failure)).show(|rows| rsx! { ApiKeyTable { lang: l, rows: rows.clone(), on_revoke: move |key| revoking.set(Some(key)) } })}
+            if issuing() {
+            Dialog { label: Text::ApiKeysModalTitle.get(l).to_owned(), class: "form-dialog", on_cancel: move |()| issuing.set(false),
             h2 { {Text::ApiKeysModalTitle.get(l)} }
+            // Shown here too: the page's own line sits behind the dialog.
+            if let Some(message) = error() { p { class: "error", role: "alert", "{message}" } }
             // Without the targets the form would offer no restriction, and a key meant for one repository would
             // be issued for every one: the failure is said, and asked again, rather than the form shown bare.
             {Loaded::of(l, targets).show(|options| rsx! { IssueKeyForm { lang: l, targets: options.clone(), on_issue: issue.clone() } })}
+            button { r#type: "button", class: "secondary", onclick: move |_| issuing.set(false), {Text::CommonCancel.get(l)} }
+            }
+            }
         }
     }
 }

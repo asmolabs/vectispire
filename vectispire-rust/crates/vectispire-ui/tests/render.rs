@@ -954,8 +954,10 @@ fn the_keys_read_in_both_languages_with_no_secret_anywhere() {
     for expected in [
         "ci-runner",
         "vsk_ab12",
-        "Read, Trigger a scan",
-        "SARIF import, quantum",
+        "Read",
+        "Trigger a scan",
+        "SARIF import",
+        "quantum",
         "All targets",
         "payments",
         "No account — inactive",
