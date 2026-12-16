@@ -190,7 +190,10 @@ pub fn AuditLog() -> Element {
                                 for entry in entries.items.iter() {
                                     tr { key: "{entry.id}",
                                         td { class: "when", {entry.timestamp.display_seconds()} }
-                                        td { title: "{entry.operation_type}", {audit_operations::of_code(l, &entry.operation_type)} }
+                                        td { class: "operation", title: "{entry.operation_type}",
+                                            // A refusal or a failure stands out of a column of sign-ins.
+                                            span { class: if ["DENIED", "FAIL", "REJECT", "LOCK"].iter().any(|word| entry.operation_type.to_ascii_uppercase().contains(word)) { "tag severity-critical" } else { "tag" },
+                                                {audit_operations::of_code(l, &entry.operation_type)} } }
                                         td { {entry.user_id.clone().unwrap_or_default()} }
                                         td { "{entry.description}" }
                                         td { {entry.ip_address.clone().unwrap_or_default()} }

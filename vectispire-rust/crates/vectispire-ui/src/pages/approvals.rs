@@ -474,7 +474,7 @@ pub fn DossierDownload(lang: Lang, save: EvidenceSave, on_take: EventHandler<Per
         section { class: "card", aria_labelledby: "audit-dossier",
             h2 { id: "audit-dossier", {Words::DossierTitle.get(l)} }
             p { class: "muted", {Words::DossierHint.get(l)} }
-            form {
+            form { class: "search-bar",
                 onsubmit: move |event: FormEvent| {
                     event.prevent_default();
                     // The server's own reading of the dates, so the form refuses what the route would.
@@ -486,10 +486,11 @@ pub fn DossierDownload(lang: Lang, save: EvidenceSave, on_take: EventHandler<Per
                         Err(_) => refused.set(true),
                     }
                 },
-                label { {Words::DossierFrom.get(l)}
-                    input { value: "{from}", inputmode: "numeric", oninput: move |e| from.set(e.value()) } }
-                label { {Words::DossierTo.get(l)}
-                    input { value: "{to}", inputmode: "numeric", oninput: move |e| to.set(e.value()) } }
+                // A date picker writes `YYYY-MM-DD`, the reading `Period::parse` makes.
+                label { class: "narrow", {Words::DossierFrom.get(l)}
+                    input { r#type: "date", value: "{from}", oninput: move |e| from.set(e.value()) } }
+                label { class: "narrow", {Words::DossierTo.get(l)}
+                    input { r#type: "date", value: "{to}", oninput: move |e| to.set(e.value()) } }
                 button { r#type: "submit", disabled: busy, {Words::DossierTake.get(l)} }
             }
             if refused() { p { class: "error", role: "alert", {Words::DossierBadDates.get(l)} } }
