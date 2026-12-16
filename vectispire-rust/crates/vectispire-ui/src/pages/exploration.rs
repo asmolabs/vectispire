@@ -108,7 +108,7 @@ pub fn OccurrenceTable(lang: Lang, results: SearchResults) -> Element {
                                     vectispire_contracts::target::TargetKind::Repository => crate::i18n::Text::ComplianceKindRepository,
                                     vectispire_contracts::target::TargetKind::Container => crate::i18n::Text::ComplianceKindImage,
                                 }.get(l)} } }
-                            td { if let Some(b) = &occurrence.branch { code { "{b}" } } else { span { class: "muted", "—" } } }
+                            td { if let Some(b) = occurrence.branch.as_ref().filter(|b| !b.is_empty()) { code { "{b}" } } else { span { class: "muted", "—" } } }
                             td { {optional(occurrence.project_version.as_ref())} }
                             td { span { class: "tag", {source(occurrence)} } }
                             td { {match occurrence.direct {
