@@ -947,7 +947,7 @@ pub fn DossierView(lang: Lang, dossier: Dossier, #[props(default)] documents: bo
             }
         } else {
             for (index, scan) in dossier.scans.iter().enumerate() {
-                details { key: "{scan.id}", class: "scan-trail", open: index == 0,
+                details { key: "{scan.id}", class: "scan-trail", open: index == opened,
                     summary {
                         span { class: "tag scan-{scan.status}", {super::words::scan_status(l, &scan.status)} }
                         span { class: "when", {super::words::minute(scan.created_at)}
