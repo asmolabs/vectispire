@@ -6,6 +6,7 @@
 //! test are offered to whom the server admits — and the server refuses the rest anyway.
 
 use super::failure_text;
+use super::table::{SortHeader, SortKey, TablePager, use_table};
 use super::{Loaded, answered, use_api, use_api_when};
 use crate::api::Api;
 use crate::app::{Route, use_lang};
@@ -70,6 +71,19 @@ pub fn FeedStatusPanel(lang: Lang, status: ThreatIntelStatus) -> Element {
 #[component]
 pub fn PrioritiesTable(lang: Lang, summary: FleetSummary) -> Element {
     let l = lang;
+    let table = use_table();
+    let total = summary.top_priorities.len();
+    let priorities = table.arrange(&summary.top_priorities, |issue, column| match column {
+        "target" => SortKey::text(&issue.target_name),
+        "cvss" => SortKey::decimal(issue.cvss_score),
+        "epss" => SortKey::decimal(issue.epss_score),
+        // Known exploited first when ascending, as the most urgent comes first in every other column.
+        "kev" => SortKey::number(Some(i64::from(!issue.kev))),
+        "priority" => SortKey::number(Some(i64::from(issue.priority_score))),
+        // Declared most urgent first: the tier's order, not its name's.
+        "tier" => SortKey::number(Some(issue.priority_tier as i64)),
+        _ => SortKey::text(&issue.identifier),
+    });
     rsx! {
         p { {fill(Words::PrioritiesFigures.get(l), &[
             ("total", &summary.total_vulnerabilities.to_string()),
@@ -80,12 +94,17 @@ pub fn PrioritiesTable(lang: Lang, summary: FleetSummary) -> Element {
         if !summary.top_priorities.is_empty() {
             table {
                 thead { tr {
-                    th { {Words::ColIdentifier.get(l)} } th { {Words::ColTarget.get(l)} } th { {Words::ColCvss.get(l)} }
-                    th { {Words::ColEpss.get(l)} } th { "KEV" } th { {Words::ColPriority.get(l)} }
-                    th { {Words::ColTier.get(l)} } th { {Words::ColAction.get(l)} }
+                    SortHeader { table, column: "identifier", label: Words::ColIdentifier.get(l) }
+                    SortHeader { table, column: "target", label: Words::ColTarget.get(l) }
+                    SortHeader { table, column: "cvss", label: Words::ColCvss.get(l) }
+                    SortHeader { table, column: "epss", label: Words::ColEpss.get(l) }
+                    SortHeader { table, column: "kev", label: "KEV" }
+                    SortHeader { table, column: "priority", label: Words::ColPriority.get(l) }
+                    SortHeader { table, column: "tier", label: Words::ColTier.get(l) }
+                    th { {Words::ColAction.get(l)} }
                 } }
                 tbody {
-                    for issue in summary.top_priorities.iter() {
+                    for issue in priorities.iter() {
                         tr { key: "{issue.issue_id}", class: if issue.kev { "danger" } else { "" },
                             td { "{issue.identifier}" br {} small { "{issue.title}" } }
                             td { "{issue.target_name}" }
@@ -99,6 +118,7 @@ pub fn PrioritiesTable(lang: Lang, summary: FleetSummary) -> Element {
                     }
                 }
             }
+            TablePager { lang: l, table, total }
         }
     }
 }
@@ -331,6 +351,24 @@ pub fn ExceptionTable(
 ) -> Element {
     let l = lang;
     let c = register.counts;
+    let table = use_table();
+    let total = register.entries.len();
+    let entries = table.arrange(&register.entries, |entry, column| match column {
+        "target" => SortKey::text(entry.target_name.as_deref().unwrap_or_default()),
+        "decision" => SortKey::text(&entry.decision),
+        "expires" => SortKey::instant(entry.expires_at),
+        "reviewed" => SortKey::instant(entry.last_reviewed_at),
+        _ => SortKey::text(entry.identifier.as_deref().unwrap_or_default()),
+    });
+    let rule_table = use_table();
+    let rule_total = register.rules.len();
+    let rules = rule_table.arrange(&register.rules, |rule, column| match column {
+        "state" => SortKey::text(&super::rule_state(l, &rule.state)),
+        "decision" => SortKey::text(&rule.decision),
+        "issues" => SortKey::number(Some(rule.issues)),
+        "expires" => SortKey::instant(Some(rule.expires_at)),
+        _ => SortKey::number(Some(rule.rule_id)),
+    });
     let row_class = |entry: &ExceptionEntry| if entry.lapsed { "danger" } else { "" };
     rsx! {
         p { {fill(Words::ExceptionsFigures.get(l), &[
@@ -340,13 +378,17 @@ pub fn ExceptionTable(
         if register.entries.is_empty() { p { {Words::Nothing.get(l)} } } else {
             table {
                 thead { tr {
-                    th { {Words::ColIdentifier.get(l)} } th { {Words::ColTarget.get(l)} } th { {Words::ColDecision.get(l)} }
-                    th { {Words::ColJustification.get(l)} } th { {Words::ColDecidedBy.get(l)} } th { {Words::ColExpires.get(l)} }
-                    th { {Words::ColReviewed.get(l)} }
+                    SortHeader { table, column: "identifier", label: Words::ColIdentifier.get(l) }
+                    SortHeader { table, column: "target", label: Words::ColTarget.get(l) }
+                    SortHeader { table, column: "decision", label: Words::ColDecision.get(l) }
+                    th { {Words::ColJustification.get(l)} }
+                    th { {Words::ColDecidedBy.get(l)} }
+                    SortHeader { table, column: "expires", label: Words::ColExpires.get(l) }
+                    SortHeader { table, column: "reviewed", label: Words::ColReviewed.get(l) }
                     if reviews { th {} }
                 } }
                 tbody {
-                    for entry in register.entries.iter() {
+                    for entry in entries.iter() {
                         tr { key: "{entry.issue_id}", class: row_class(entry),
                             td { {entry.identifier.clone().unwrap_or_else(|| format!("#{}", entry.issue_id))} }
                             td { {entry.target_name.clone().unwrap_or_else(|| "—".to_owned())} }
@@ -371,18 +413,23 @@ pub fn ExceptionTable(
                     }
                 }
             }
+            TablePager { lang: l, table, total }
         }
         if !register.rules.is_empty() {
             h2 { {RuleWords::RegisterRulesTitle.get(l)} }
             p { class: "hint", {RuleWords::RegisterRulesSubtitle.get(l)} }
             table {
                 thead { tr {
-                    th { {RuleWords::ColRule.get(l)} } th { {RuleWords::ColState.get(l)} } th { {RuleWords::ColMatch.get(l)} }
-                    th { {RuleWords::ColDecision.get(l)} } th { {RuleWords::RegisterRulesIssues.get(l)} }
-                    th { {RuleWords::RegisterRulesApproved.get(l)} } th { {Words::ColExpires.get(l)} }
+                    SortHeader { table: rule_table, column: "rule", label: RuleWords::ColRule.get(l) }
+                    SortHeader { table: rule_table, column: "state", label: RuleWords::ColState.get(l) }
+                    th { {RuleWords::ColMatch.get(l)} }
+                    SortHeader { table: rule_table, column: "decision", label: RuleWords::ColDecision.get(l) }
+                    SortHeader { table: rule_table, column: "issues", label: RuleWords::RegisterRulesIssues.get(l) }
+                    th { {RuleWords::RegisterRulesApproved.get(l)} }
+                    SortHeader { table: rule_table, column: "expires", label: Words::ColExpires.get(l) }
                 } }
                 tbody {
-                    for rule in register.rules.iter() {
+                    for rule in rules.iter() {
                         tr { key: "rule-{rule.rule_id}",
                             td { super::RouteLink { to: Route::TriageRuleDetail { id: rule.rule_id },
                                 {fill(RuleWords::RuleNumber.get(l), &[("id", &rule.rule_id.to_string())])} } }
@@ -397,6 +444,7 @@ pub fn ExceptionTable(
                     }
                 }
             }
+            TablePager { lang: l, table: rule_table, total: rule_total }
         }
     }
 }
@@ -566,6 +614,20 @@ pub fn ActivityView(
 ) -> Element {
     let l = lang;
     let s = activity.stats;
+    let running_table = use_table();
+    let running_total = activity.running.len();
+    let running = running_table.arrange(&activity.running, |scan, column| match column {
+        "agent" => SortKey::text(&scan.agent_name),
+        "waited" => SortKey::number(Some(scan.duration_seconds)),
+        _ => SortKey::text(&scan.target_name),
+    });
+    let pending_table = use_table();
+    let pending_total = activity.pending.len();
+    let pending = pending_table.arrange(&activity.pending, |scan, column| match column {
+        "label" => SortKey::text(scan.required_label.as_deref().unwrap_or_default()),
+        "waited" => SortKey::number(Some(scan.wait_seconds)),
+        _ => SortKey::text(&scan.target_name),
+    });
     rsx! {
         p { {fill(Words::QueueFigures.get(l), &[
             ("online", &s.online_agents.to_string()), ("total", &s.total_agents.to_string()),
@@ -577,22 +639,30 @@ pub fn ActivityView(
         h2 { {Words::QueueRunning.get(l)} }
         if activity.running.is_empty() { p { {Words::Nothing.get(l)} } } else {
             table {
-                thead { tr { th { {Words::ColTarget.get(l)} } th { {Words::ColAgent.get(l)} } th { {Words::ColWaited.get(l)} } } }
+                thead { tr {
+                    SortHeader { table: running_table, column: "target", label: Words::ColTarget.get(l) }
+                    SortHeader { table: running_table, column: "agent", label: Words::ColAgent.get(l) }
+                    SortHeader { table: running_table, column: "waited", label: Words::ColWaited.get(l) }
+                } }
                 tbody {
-                    for scan in activity.running.iter() {
+                    for scan in running.iter() {
                         tr { key: "{scan.scan_id}", td { "{scan.target_name}" } td { "{scan.agent_name}" } td { "{scan.duration_seconds} s" } }
                     }
                 }
             }
+            TablePager { lang: l, table: running_table, total: running_total }
         }
         h2 { {Words::QueuePending.get(l)} }
         if activity.pending.is_empty() { p { {Words::Nothing.get(l)} } } else {
             table {
                 thead { tr {
-                    th { {Words::ColTarget.get(l)} } th { {Words::ColLabel.get(l)} } th { {Words::ColWaited.get(l)} } th { {Words::ColWhy.get(l)} }
+                    SortHeader { table: pending_table, column: "target", label: Words::ColTarget.get(l) }
+                    SortHeader { table: pending_table, column: "label", label: Words::ColLabel.get(l) }
+                    SortHeader { table: pending_table, column: "waited", label: Words::ColWaited.get(l) }
+                    th { {Words::ColWhy.get(l)} }
                 } }
                 tbody {
-                    for scan in activity.pending.iter() {
+                    for scan in pending.iter() {
                         tr { key: "{scan.scan_id}", class: if scan.routable && scan.executor_available { "" } else { "danger" },
                             td { "{scan.target_name}" }
                             td { {scan.required_label.clone().unwrap_or_else(|| Words::NoLabel.get(l).to_owned())} }
@@ -608,6 +678,7 @@ pub fn ActivityView(
                     }
                 }
             }
+            TablePager { lang: l, table: pending_table, total: pending_total }
         }
         h2 { {Words::UnroutableTitle.get(l)} }
         if unroutable.is_empty() { p { {Words::Nothing.get(l)} } }

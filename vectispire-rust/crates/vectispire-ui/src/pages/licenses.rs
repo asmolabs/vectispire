@@ -3,6 +3,7 @@
 //! proprietary release, the compatibility matrix, and the policy — a security lead's to change.
 
 use super::failure_text;
+use super::table::{SortHeader, SortKey, TablePager, use_table};
 use super::{Loaded, LoadedValue, use_api};
 use crate::api::{Api, ApiFailure};
 use crate::app::use_lang;
@@ -16,24 +17,31 @@ use vectispire_contracts::license_inventory::{LicenseEntry, LicensePolicyRequest
 use vectispire_contracts::license_policy::LicenseRiskCategory;
 use vectispire_contracts::role::Role;
 
-/// Rows per page of the inventory.
-const PAGE: usize = 50;
-
 /// The inventory — a pure component.
 #[component]
 pub fn LicenseTable(lang: Lang, rows: Vec<LicenseEntry>) -> Element {
     let l = lang;
+    let table = use_table();
+    let total = rows.len();
+    let rows = table.arrange(&rows, |entry, column| match column {
+        "version" => SortKey::text(&entry.package_version),
+        "license" => SortKey::text(&entry.license),
+        // The categories are declared from the most open to the most restricted: that order, not the alphabet's.
+        "risk" => SortKey::number(Some(entry.risk_category as i64)),
+        "target" => SortKey::text(&entry.target_name),
+        _ => SortKey::text(entry.package_name.as_deref().unwrap_or_default()),
+    });
     rsx! {
         if rows.is_empty() {
             p { {Words::LicensesNone.get(l)} }
         } else {
             table {
                 thead { tr {
-                    th { {Words::LicensesColPackage.get(l)} }
-                    th { {Words::LicensesColVersion.get(l)} }
-                    th { {Words::LicensesColLicense.get(l)} }
-                    th { {Words::LicensesColRisk.get(l)} }
-                    th { {Words::LicensesColTarget.get(l)} }
+                    SortHeader { table, column: "package", label: Words::LicensesColPackage.get(l) }
+                    SortHeader { table, column: "version", label: Words::LicensesColVersion.get(l) }
+                    SortHeader { table, column: "license", label: Words::LicensesColLicense.get(l) }
+                    SortHeader { table, column: "risk", label: Words::LicensesColRisk.get(l) }
+                    SortHeader { table, column: "target", label: Words::LicensesColTarget.get(l) }
                 } }
                 tbody {
                     for (index, entry) in rows.into_iter().enumerate() {
@@ -48,6 +56,7 @@ pub fn LicenseTable(lang: Lang, rows: Vec<LicenseEntry>) -> Element {
                     }
                 }
             }
+            TablePager { lang: l, table, total }
         }
     }
 }
@@ -86,7 +95,6 @@ pub fn Licenses() -> Element {
     });
     let matrix = use_api(move |api, token| async move { api.license_matrix(&token).await });
     let policy = use_api(move |api, token| async move { api.license_policy(&token).await });
-    let mut page = use_signal(|| 0_usize);
     let mut categories = use_signal(Vec::<LicenseRiskCategory>::new);
     let mut allowed = use_signal(String::new);
     let mut disallowed = use_signal(String::new);
@@ -140,17 +148,10 @@ pub fn Licenses() -> Element {
                     ("unique", &figures.unique_licenses.to_string()),
                     ("refused", &figures.non_compliant_count.to_string()),
                 ])} } })}
-            {Loaded::of(l, inventory).worded(|failure| refused(Words::LicensesErrorLoad, failure)).show(|rows| {
-                    let pages = rows.len().div_ceil(PAGE).max(1);
-                    let shown: Vec<LicenseEntry> = rows.iter().skip(page() * PAGE).take(PAGE).cloned().collect();
-                    rsx! {
-                        LicenseTable { lang: l, rows: shown }
-                        nav {
-                            button { r#type: "button", disabled: page() == 0, onclick: move |_| page -= 1, {Words::LicensesPrevious.get(l)} }
-                            span { {fill(Words::LicensesPage.get(l), &[("page", &format!("{}/{pages}", page() + 1))])} }
-                            button { r#type: "button", disabled: page() + 1 >= pages, onclick: move |_| page += 1, {Words::LicensesNext.get(l)} }
-                        }
-                    }
+            // The whole inventory goes to the table, which pages it: sorting one page cut beforehand would order
+            // the wrong rows.
+            {Loaded::of(l, inventory).worded(|failure| refused(Words::LicensesErrorLoad, failure)).show(|rows| rsx! {
+                    LicenseTable { lang: l, rows: rows.clone() }
                 })}
             h2 { {if proprietary() { Words::LicensesConflicts.get(l) } else { Gov::LicensesConflictsOpen.get(l) }} }
             div { class: "switches",

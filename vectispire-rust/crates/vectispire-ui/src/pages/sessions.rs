@@ -4,6 +4,7 @@
 //! forgotten the token. Ending another asks for a recent sign-in: refused so, the screen offers to sign in
 //! again, and the sign-in comes back to this page.
 
+use super::table::{SortHeader, SortKey, TablePager, use_table};
 use super::words::minute;
 use super::{Loaded, failure_text, use_api};
 use crate::api::Api;
@@ -26,14 +27,23 @@ pub fn SessionTable(
     let l = lang;
     let unknown = AccessWords::SessionsUnknown.get(l);
     let others = rows.iter().any(|row| !row.current);
+    let table = use_table();
+    let total = rows.len();
+    let rows = table.arrange(&rows, |row, column| match column {
+        "used" => SortKey::instant(Some(row.last_seen_at)),
+        "ends" => SortKey::instant(Some(row.expires_at)),
+        "address" => SortKey::text(row.client_address.as_deref().unwrap_or_default()),
+        "browser" => SortKey::text(row.user_agent.as_deref().unwrap_or_default()),
+        _ => SortKey::instant(Some(row.created_at)),
+    });
     rsx! {
         table {
             thead { tr {
-                th { {AccessWords::SessionsStarted.get(l)} }
-                th { {AccessWords::SessionsLastUsed.get(l)} }
-                th { {AccessWords::SessionsEnds.get(l)} }
-                th { {AccessWords::SessionsAddress.get(l)} }
-                th { {AccessWords::SessionsBrowser.get(l)} }
+                SortHeader { table, column: "started", label: AccessWords::SessionsStarted.get(l) }
+                SortHeader { table, column: "used", label: AccessWords::SessionsLastUsed.get(l) }
+                SortHeader { table, column: "ends", label: AccessWords::SessionsEnds.get(l) }
+                SortHeader { table, column: "address", label: AccessWords::SessionsAddress.get(l) }
+                SortHeader { table, column: "browser", label: AccessWords::SessionsBrowser.get(l) }
                 th {}
             } }
             tbody {
@@ -65,6 +75,7 @@ pub fn SessionTable(
                 }
             }
         }
+        TablePager { lang: l, table, total }
         if others {
             button { r#type: "button", class: "danger", onclick: move |_| on_end_others.call(()),
                 {AccessWords::SessionsEndOthers.get(l)} }

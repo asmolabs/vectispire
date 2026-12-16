@@ -3,6 +3,7 @@
 //! server's answer within the reader's estate; the purge is offered to a security lead only.
 
 use super::failure_text;
+use super::table::{SortHeader, SortKey, TablePager, use_table};
 use super::{BacklogLink, Loaded, answered, use_api};
 use crate::api::{Api, ApiFailure, BacklogFilter, ScanExport, history_pdf};
 use crate::app::{Route, use_lang};
@@ -24,6 +25,16 @@ use vectispire_contracts::triage_history::{Dossier, RepositoryHistory};
 
 /// Rows per page of a paged list.
 const PAGE: u32 = 50;
+
+/// A count as a sort key.
+fn count(n: usize) -> SortKey {
+    SortKey::number(i64::try_from(n).ok())
+}
+
+/// A yes-or-no column: yes first when ascending, as it reads in the cell.
+fn yes_first(value: Option<bool>) -> SortKey {
+    SortKey::number(value.map(|v| i64::from(!v)))
+}
 
 fn optional(value: Option<&String>) -> String {
     value.cloned().unwrap_or_else(|| "—".to_owned())
@@ -56,6 +67,18 @@ pub fn OccurrenceTable(lang: Lang, results: SearchResults) -> Element {
             None => listed.to_owned(),
         }
     };
+    let table = use_table();
+    let total = results.occurrences.len();
+    let occurrences = table.arrange(&results.occurrences, |row, column| match column {
+        "version" => SortKey::text(row.component_version.as_deref().unwrap_or_default()),
+        "target" => SortKey::text(&row.target.name),
+        "branch" => SortKey::text(row.branch.as_deref().unwrap_or_default()),
+        "project" => SortKey::text(row.project_version.as_deref().unwrap_or_default()),
+        "source" => SortKey::text(&source(row)),
+        "direct" => yes_first(row.direct),
+        "scan" => SortKey::number(Some(row.scan_id)),
+        _ => SortKey::text(&row.component),
+    });
     rsx! {
         if results.truncated {
             p { class: "hint", role: "status", {fill(Words::InventoryTruncated.get(l), &[("count", &results.total.to_string())])} }
@@ -65,17 +88,17 @@ pub fn OccurrenceTable(lang: Lang, results: SearchResults) -> Element {
         if !results.occurrences.is_empty() {
             table {
                 thead { tr {
-                    th { {Words::ColComponent.get(l)} }
-                    th { {Words::ColComponentVersion.get(l)} }
-                    th { {Words::ColTarget.get(l)} }
-                    th { {Words::ColBranch.get(l)} }
-                    th { {Words::ColProjectVersion.get(l)} }
-                    th { {Words::ColSource.get(l)} }
-                    th { {Words::ColDirect.get(l)} }
-                    th { {Words::ColScan.get(l)} }
+                    SortHeader { table, column: "component", label: Words::ColComponent.get(l) }
+                    SortHeader { table, column: "version", label: Words::ColComponentVersion.get(l) }
+                    SortHeader { table, column: "target", label: Words::ColTarget.get(l) }
+                    SortHeader { table, column: "branch", label: Words::ColBranch.get(l) }
+                    SortHeader { table, column: "project", label: Words::ColProjectVersion.get(l) }
+                    SortHeader { table, column: "source", label: Words::ColSource.get(l) }
+                    SortHeader { table, column: "direct", label: Words::ColDirect.get(l) }
+                    SortHeader { table, column: "scan", label: Words::ColScan.get(l) }
                 } }
                 tbody {
-                    for (index, occurrence) in results.occurrences.iter().enumerate() {
+                    for (index, occurrence) in occurrences.iter().enumerate() {
                         tr { key: "{index}",
                             td { "{occurrence.component}" }
                             td { {optional(occurrence.component_version.as_ref())} }
@@ -89,6 +112,7 @@ pub fn OccurrenceTable(lang: Lang, results: SearchResults) -> Element {
                     }
                 }
             }
+            TablePager { lang: l, table, total }
         }
     }
 }
@@ -97,6 +121,29 @@ pub fn OccurrenceTable(lang: Lang, results: SearchResults) -> Element {
 #[component]
 pub fn SbomDiffView(lang: Lang, diff: SbomDiff) -> Element {
     let l = lang;
+    let component_table = use_table();
+    let component_total = diff.component_deltas.len();
+    let components =
+        component_table.arrange(&diff.component_deltas, |delta, column| match column {
+            "change" => SortKey::text(delta.change_type.wire_name()),
+            "old" => SortKey::text(delta.old_version.as_deref().unwrap_or_default()),
+            "new" => SortKey::text(delta.new_version.as_deref().unwrap_or_default()),
+            _ => SortKey::text(&delta.name),
+        });
+    let cve_table = use_table();
+    let cve_total = diff.cve_deltas.len();
+    let cves = cve_table.arrange(&diff.cve_deltas, |delta, column| match column {
+        "status" => SortKey::text(delta.status.wire_name()),
+        // Worst first, as `Severity` is declared, not the alphabet's order.
+        "severity" => SortKey::number(
+            delta
+                .severity
+                .as_deref()
+                .map(|s| vectispire_contracts::issue::Severity::lenient(Some(s)) as i64),
+        ),
+        "package" => SortKey::text(delta.package_name.as_deref().unwrap_or_default()),
+        _ => SortKey::text(&delta.cve_id),
+    });
     rsx! {
         p { {fill(Words::DiffFigures.get(l), &[
             ("from", &diff.from_version), ("to", &diff.to_version),
@@ -107,11 +154,14 @@ pub fn SbomDiffView(lang: Lang, diff: SbomDiff) -> Element {
         if !diff.component_deltas.is_empty() {
             table {
                 thead { tr {
-                    th { {Words::ColComponent.get(l)} } th { {Words::ColChange.get(l)} }
-                    th { {Words::ColOld.get(l)} } th { {Words::ColNew.get(l)} } th { {Words::ColLicence.get(l)} }
+                    SortHeader { table: component_table, column: "component", label: Words::ColComponent.get(l) }
+                    SortHeader { table: component_table, column: "change", label: Words::ColChange.get(l) }
+                    SortHeader { table: component_table, column: "old", label: Words::ColOld.get(l) }
+                    SortHeader { table: component_table, column: "new", label: Words::ColNew.get(l) }
+                    th { {Words::ColLicence.get(l)} }
                 } }
                 tbody {
-                    for (index, delta) in diff.component_deltas.iter().enumerate() {
+                    for (index, delta) in components.iter().enumerate() {
                         tr { key: "{index}",
                             td { "{delta.name}" }
                             td { {delta.change_type.wire_name()} }
@@ -122,15 +172,18 @@ pub fn SbomDiffView(lang: Lang, diff: SbomDiff) -> Element {
                     }
                 }
             }
+            TablePager { lang: l, table: component_table, total: component_total }
         }
         if !diff.cve_deltas.is_empty() {
             table {
                 thead { tr {
-                    th { {Words::ColIdentifier.get(l)} } th { {Words::ColStatus.get(l)} }
-                    th { {Words::ColSeverity.get(l)} } th { {Words::ColPackage.get(l)} }
+                    SortHeader { table: cve_table, column: "identifier", label: Words::ColIdentifier.get(l) }
+                    SortHeader { table: cve_table, column: "status", label: Words::ColStatus.get(l) }
+                    SortHeader { table: cve_table, column: "severity", label: Words::ColSeverity.get(l) }
+                    SortHeader { table: cve_table, column: "package", label: Words::ColPackage.get(l) }
                 } }
                 tbody {
-                    for (index, delta) in diff.cve_deltas.iter().enumerate() {
+                    for (index, delta) in cves.iter().enumerate() {
                         tr { key: "{index}",
                             td { "{delta.cve_id}" }
                             td { {delta.status.wire_name()} }
@@ -140,6 +193,7 @@ pub fn SbomDiffView(lang: Lang, diff: SbomDiff) -> Element {
                     }
                 }
             }
+            TablePager { lang: l, table: cve_table, total: cve_total }
         }
     }
 }
@@ -268,6 +322,17 @@ fn blast_filter(
 #[component]
 pub fn BlastReportView(lang: Lang, report: BlastRadiusReport) -> Element {
     let l = lang;
+    let table = use_table();
+    let total = report.targets.len();
+    let targets = table.arrange(&report.targets, |row, column| match column {
+        "context" => SortKey::text(&row.target_context),
+        "package" => SortKey::text(&row.package_name),
+        "version" => SortKey::text(&row.package_version),
+        "direct" => yes_first(Some(row.direct)),
+        "cves" => count(row.cves.len()),
+        "source" => SortKey::text(&row.source_file),
+        _ => SortKey::text(&row.target_name),
+    });
     rsx! {
         p { {fill(Words::BlastFigures.get(l), &[
             ("score", &report.blast_radius_score.to_string()),
@@ -281,12 +346,16 @@ pub fn BlastReportView(lang: Lang, report: BlastRadiusReport) -> Element {
         }
         table {
             thead { tr {
-                th { {Words::ColTarget.get(l)} } th { {Words::ColContext.get(l)} } th { {Words::ColPackage.get(l)} }
-                th { {Words::ColVersion.get(l)} } th { {Words::ColDirect.get(l)} } th { {Words::ColCves.get(l)} }
-                th { {Words::ColSourceFile.get(l)} }
+                SortHeader { table, column: "target", label: Words::ColTarget.get(l) }
+                SortHeader { table, column: "context", label: Words::ColContext.get(l) }
+                SortHeader { table, column: "package", label: Words::ColPackage.get(l) }
+                SortHeader { table, column: "version", label: Words::ColVersion.get(l) }
+                SortHeader { table, column: "direct", label: Words::ColDirect.get(l) }
+                SortHeader { table, column: "cves", label: Words::ColCves.get(l) }
+                SortHeader { table, column: "source", label: Words::ColSourceFile.get(l) }
             } }
             tbody {
-                for (index, target) in report.targets.iter().enumerate() {
+                for (index, target) in targets.iter().enumerate() {
                     tr { key: "{index}",
                         td { "{target.target_name}" } td { "{target.target_context}" } td { "{target.package_name}" }
                         td { "{target.package_version}" }
@@ -307,6 +376,7 @@ pub fn BlastReportView(lang: Lang, report: BlastRadiusReport) -> Element {
                 }
             }
         }
+        TablePager { lang: l, table, total }
     }
 }
 
@@ -314,12 +384,26 @@ pub fn BlastReportView(lang: Lang, report: BlastRadiusReport) -> Element {
 #[component]
 pub fn TopImpactTable(lang: Lang, rows: Vec<TopImpactPackage>) -> Element {
     let l = lang;
+    let table = use_table();
+    let total = rows.len();
+    let rows = table.arrange(&rows, |row, column| match column {
+        "ecosystem" => SortKey::text(&row.ecosystem),
+        "targets" => count(row.affected_targets_count),
+        "cves" => count(row.total_cves),
+        "cvss" => SortKey::decimal(Some(row.max_cvss)),
+        "score" => SortKey::number(Some(i64::from(row.blast_radius_score))),
+        _ => SortKey::text(&row.package_name),
+    });
     rsx! {
         if rows.is_empty() { p { {Words::Nothing.get(l)} } } else {
             table {
                 thead { tr {
-                    th { {Words::ColPackage.get(l)} } th { {Words::ColEcosystem.get(l)} } th { {Words::ColTargets.get(l)} }
-                    th { {Words::ColCves.get(l)} } th { {Words::ColMaxCvss.get(l)} } th { {Words::ColScore.get(l)} }
+                    SortHeader { table, column: "package", label: Words::ColPackage.get(l) }
+                    SortHeader { table, column: "ecosystem", label: Words::ColEcosystem.get(l) }
+                    SortHeader { table, column: "targets", label: Words::ColTargets.get(l) }
+                    SortHeader { table, column: "cves", label: Words::ColCves.get(l) }
+                    SortHeader { table, column: "cvss", label: Words::ColMaxCvss.get(l) }
+                    SortHeader { table, column: "score", label: Words::ColScore.get(l) }
                 } }
                 tbody {
                     for (index, row) in rows.iter().enumerate() {
@@ -330,6 +414,7 @@ pub fn TopImpactTable(lang: Lang, rows: Vec<TopImpactPackage>) -> Element {
                     }
                 }
             }
+            TablePager { lang: l, table, total }
         }
     }
 }
@@ -374,12 +459,28 @@ pub fn BlastRadius() -> Element {
 
 // ------------------------------------------------------------------------------------- attack surface
 
-fn endpoint_rows(l: Lang, rows: &[EndpointView]) -> Element {
+/// The endpoints' table. A component, not a function, so that each of the screen's two tables keeps its own
+/// order and page.
+#[component]
+fn EndpointTable(lang: Lang, rows: Vec<EndpointView>) -> Element {
+    let l = lang;
+    let table = use_table();
+    let total = rows.len();
+    let rows = table.arrange(&rows, |row, column| match column {
+        "method" => SortKey::text(&row.method),
+        "path" => SortKey::text(&row.path),
+        "auth" => yes_first(Some(row.auth_required)),
+        "visibility" => SortKey::text(&row.visibility.to_string()),
+        _ => SortKey::number(row.repository_id),
+    });
     rsx! {
         table {
             thead { tr {
-                th { {Words::ColRepository.get(l)} } th { {Words::ColMethod.get(l)} } th { {Words::ColPath.get(l)} }
-                th { {Words::ColAuth.get(l)} } th { {Words::ColVisibility.get(l)} }
+                SortHeader { table, column: "repository", label: Words::ColRepository.get(l) }
+                SortHeader { table, column: "method", label: Words::ColMethod.get(l) }
+                SortHeader { table, column: "path", label: Words::ColPath.get(l) }
+                SortHeader { table, column: "auth", label: Words::ColAuth.get(l) }
+                SortHeader { table, column: "visibility", label: Words::ColVisibility.get(l) }
             } }
             tbody {
                 for (index, endpoint) in rows.iter().enumerate() {
@@ -392,6 +493,7 @@ fn endpoint_rows(l: Lang, rows: &[EndpointView]) -> Element {
                 }
             }
         }
+        TablePager { lang: l, table, total }
     }
 }
 
@@ -412,13 +514,13 @@ pub fn SurfaceView(lang: Lang, surface: GlobalAttackSurface) -> Element {
             p { {fill(Words::SurfaceFrameworks.get(l), &[("list", &surface.frameworks.join(", "))])} }
         }
         h2 { {Words::SurfaceHighRisk.get(l)} }
-        if surface.high_risk_endpoints.is_empty() { p { {Words::Nothing.get(l)} } } else { {endpoint_rows(l, &surface.high_risk_endpoints)} }
+        if surface.high_risk_endpoints.is_empty() { p { {Words::Nothing.get(l)} } } else { EndpointTable { lang: l, rows: surface.high_risk_endpoints.clone() } }
         // Every route, narrowed by the reader: the high-risk table above answers "what first", this one "where is
         // that route" — a search and three filters over what the server already sent, never a second request.
         h2 { {ProjectWords::SurfaceAllTitle.get(l)} }
         super::EndpointFilterBar { lang: l, filter: filter(), shown: shown.len(), total: surface.all_endpoints.len(),
             on_change: move |f| filter.set(f) }
-        if !shown.is_empty() { {endpoint_rows(l, &shown)} }
+        if !shown.is_empty() { EndpointTable { lang: l, rows: shown } }
     }
 }
 

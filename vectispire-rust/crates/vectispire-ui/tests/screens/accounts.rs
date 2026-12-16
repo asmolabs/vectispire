@@ -74,6 +74,10 @@ fn an_administrator_acts_on_others_never_on_itself_nor_on_a_governor() {
     assert_eq!(
         buttons,
         [
+            // The requests' headers, which sort the queue.
+            "Change",
+            "Requested by",
+            "Requested",
             "Approve",
             "Reject",
             "Change the e-mail address of ada",

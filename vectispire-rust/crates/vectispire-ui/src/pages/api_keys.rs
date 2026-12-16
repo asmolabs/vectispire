@@ -8,6 +8,7 @@
 
 use super::admin::{Confirm, SecretOnce};
 use super::failure_text;
+use super::table::{SortHeader, SortKey, TablePager, use_table};
 use super::words::day;
 use super::{Loaded, use_api};
 use crate::api::{Api, ApiFailure};
@@ -74,19 +75,29 @@ pub fn ApiKeyTable(
     on_revoke: EventHandler<ApiKeySummary>,
 ) -> Element {
     let l = lang;
+    let table = use_table();
+    let total = rows.len();
+    let rows = table.arrange(&rows, |row, column| match column {
+        "prefix" => SortKey::text(row.prefix.as_deref().unwrap_or_default()),
+        "target" => SortKey::text(row.target_label.as_deref().unwrap_or_default()),
+        "owner" => SortKey::text(row.owner.as_deref().unwrap_or_default()),
+        "used" => SortKey::instant(row.last_used_at),
+        "expires" => SortKey::instant(row.expires_at),
+        _ => SortKey::text(&row.name),
+    });
     rsx! {
         if rows.is_empty() {
             p { {Text::ApiKeysNoKeys.get(l)} }
         } else {
             table {
                 thead { tr {
-                    th { {Text::ApiKeysName.get(l)} }
-                    th { {Text::ApiKeysPrefix.get(l)} }
+                    SortHeader { table, column: "name", label: Text::ApiKeysName.get(l) }
+                    SortHeader { table, column: "prefix", label: Text::ApiKeysPrefix.get(l) }
                     th { {Text::ApiKeysScopes.get(l)} }
-                    th { {Text::ApiKeysTarget.get(l)} }
-                    th { {Text::ApiKeysOwner.get(l)} }
-                    th { {Text::ApiKeysLastUsed.get(l)} }
-                    th { {Text::ApiKeysExpiration.get(l)} }
+                    SortHeader { table, column: "target", label: Text::ApiKeysTarget.get(l) }
+                    SortHeader { table, column: "owner", label: Text::ApiKeysOwner.get(l) }
+                    SortHeader { table, column: "used", label: Text::ApiKeysLastUsed.get(l) }
+                    SortHeader { table, column: "expires", label: Text::ApiKeysExpiration.get(l) }
                     th {}
                 } }
                 tbody {
@@ -118,6 +129,7 @@ pub fn ApiKeyTable(
                     }
                 }
             }
+            TablePager { lang: l, table, total }
         }
     }
 }

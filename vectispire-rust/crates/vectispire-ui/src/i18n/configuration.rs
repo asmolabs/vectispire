@@ -167,9 +167,6 @@ words! {
         LicensesPolicyDisallowed => "Refused by name (comma-separated SPDX identifiers)", "Refusées nommément (identifiants SPDX séparés par des virgules)";
         LicensesPolicySaved => "Policy saved.", "Politique enregistrée.";
         LicensesErrorLoad => "Could not load the licences.", "Impossible de charger les licences.";
-        LicensesPage => "Page {{page}}", "Page {{page}}";
-        LicensesPrevious => "Previous", "Précédente";
-        LicensesNext => "Next", "Suivante";
 
         CommonLoading => "Loading…", "Chargement…";
         CommonCancel => "Cancel", "Annuler";

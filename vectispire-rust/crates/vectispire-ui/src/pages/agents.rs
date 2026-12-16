@@ -5,6 +5,7 @@
 
 use super::admin::Dialog;
 use super::failure_text;
+use super::table::{SortHeader, SortKey, TablePager, use_table};
 use super::{Loaded, use_api};
 use crate::api::Api;
 use crate::app::use_lang;
@@ -121,16 +122,24 @@ pub fn AgentTable(
     on_action: EventHandler<AgentAction>,
 ) -> Element {
     let l = lang;
+    let table = use_table();
+    let total = rows.len();
+    let rows = table.arrange(&rows, |row, column| match column {
+        "machine" => SortKey::instant(row.last_seen_at),
+        "state" => SortKey::text(&state(l, row)),
+        "labels" => SortKey::text(row.labels.as_deref().unwrap_or_default()),
+        _ => SortKey::text(&row.name),
+    });
     rsx! {
         if rows.is_empty() {
             p { {Text::AgentsNoAgents.get(l)} }
         } else {
             table {
                 thead { tr {
-                    th { {Text::AgentsNameLabel.get(l)} }
-                    th { {Text::AgentsMachine.get(l)} }
-                    th { {Text::AgentsState.get(l)} }
-                    th { {Text::AgentsLabels.get(l)} }
+                    SortHeader { table, column: "name", label: Text::AgentsNameLabel.get(l) }
+                    SortHeader { table, column: "machine", label: Text::AgentsMachine.get(l) }
+                    SortHeader { table, column: "state", label: Text::AgentsState.get(l) }
+                    SortHeader { table, column: "labels", label: Text::AgentsLabels.get(l) }
                     th { {Text::AgentsCredentials.get(l)} }
                     th {}
                 } }
@@ -201,6 +210,7 @@ pub fn AgentTable(
                     }
                 }
             }
+            TablePager { lang: l, table, total }
         }
     }
 }

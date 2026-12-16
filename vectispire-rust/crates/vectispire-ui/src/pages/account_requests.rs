@@ -5,6 +5,7 @@
 //! server words it (an approver the requester administered, a request gone stale).
 
 use super::admin::role_label;
+use super::table::{SortHeader, SortKey, TablePager, use_table};
 use super::words::day;
 use super::{Loaded, failure_text, use_api};
 use crate::api::Api;
@@ -63,12 +64,19 @@ pub fn RequestTable(
     on_action: EventHandler<RequestAction>,
 ) -> Element {
     let l = lang;
+    let table = use_table();
+    let total = rows.len();
+    let rows = table.arrange(&rows, |row, column| match column {
+        "by" => SortKey::text(&row.requested_by),
+        "at" => SortKey::instant(Some(row.requested_at)),
+        _ => SortKey::text(&described(l, row)),
+    });
     rsx! {
         table { class: "account-requests",
             thead { tr {
-                th { {AccessWords::RequestsColChange.get(l)} }
-                th { {AccessWords::RequestsColBy.get(l)} }
-                th { {AccessWords::RequestsColAt.get(l)} }
+                SortHeader { table, column: "change", label: AccessWords::RequestsColChange.get(l) }
+                SortHeader { table, column: "by", label: AccessWords::RequestsColBy.get(l) }
+                SortHeader { table, column: "at", label: AccessWords::RequestsColAt.get(l) }
                 th { {Text::CommonActions.get(l)} }
             } }
             tbody {
@@ -97,6 +105,7 @@ pub fn RequestTable(
                 }
             }
         }
+        TablePager { lang: l, table, total }
     }
 }
 

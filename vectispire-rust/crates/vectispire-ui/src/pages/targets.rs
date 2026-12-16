@@ -352,6 +352,15 @@ pub fn ContainerTable(
     on_action: EventHandler<TargetAction>,
 ) -> Element {
     let l = lang;
+    let table = use_table();
+    let total = rows.len();
+    let rows = table.arrange(&rows, |row, column| match column {
+        "registry" => SortKey::text(row.registry.as_deref().unwrap_or_default()),
+        "tier" => SortKey::text(&row.tier),
+        "agent" => SortKey::text(row.required_agent_label.as_deref().unwrap_or_default()),
+        "scan" => SortKey::instant(row.last_scan.as_ref().map(|s| s.created_at)),
+        _ => SortKey::text(&row.reference),
+    });
     rsx! {
         if rows.is_empty() {
             p { {Text::ContainersEmpty.get(l)} }
@@ -359,12 +368,12 @@ pub fn ContainerTable(
             div { class: "table-scroll", tabindex: "0", role: "region", aria_label: Text::ContainersTitle.get(l),
             table {
                 thead { tr {
-                    th { {Text::CommonName.get(l)} }
-                    th { {Text::ContainersRegistry.get(l)} }
-                    th { {Text::RepositoriesTargetTier.get(l)} }
+                    SortHeader { table, column: "name", label: Text::CommonName.get(l) }
+                    SortHeader { table, column: "registry", label: Text::ContainersRegistry.get(l) }
+                    SortHeader { table, column: "tier", label: Text::RepositoriesTargetTier.get(l) }
                     th { {Text::ScheduleCronLabel.get(l)} }
-                    th { {Text::RepositoriesAgentLabel.get(l)} }
-                    th { {Text::CommonStatus.get(l)} }
+                    SortHeader { table, column: "agent", label: Text::RepositoriesAgentLabel.get(l) }
+                    SortHeader { table, column: "scan", label: Text::CommonStatus.get(l) }
                     if administers { th { {Text::CommonActions.get(l)} } }
                 } }
                 tbody {
@@ -423,6 +432,7 @@ pub fn ContainerTable(
                 }
             }
             }
+            TablePager { lang: l, table, total }
         }
     }
 }

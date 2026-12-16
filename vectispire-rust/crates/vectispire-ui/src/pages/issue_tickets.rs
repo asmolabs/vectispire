@@ -4,6 +4,7 @@
 //! ([`vectispire_contracts::role::Role::can_cause_effects`]); the server refuses anyone else anyway.
 
 use super::failure_text;
+use super::table::{SortHeader, SortKey, TablePager, use_table};
 use super::words::{day, safe_href};
 use super::{Loaded, use_api};
 use crate::api::Api;
@@ -19,16 +20,24 @@ use vectispire_contracts::tickets::links::{AttachTicketRequest, IssueTicketView,
 #[component]
 pub fn TicketLinkTable(lang: Lang, rows: Vec<IssueTicketView>) -> Element {
     let l = lang;
+    let table = use_table();
+    let total = rows.len();
+    let rows = table.arrange(&rows, |row, column| match column {
+        "key" => SortKey::text(&row.ticket_key),
+        "status" => SortKey::text(&row.status),
+        "linked" => SortKey::instant(Some(row.created_at)),
+        _ => SortKey::text(&row.provider),
+    });
     rsx! {
         if rows.is_empty() {
             p { small { {Words::TicketsNoLinks.get(l)} } }
         } else {
             table {
                 thead { tr {
-                    th { {Words::TicketsProvider.get(l)} }
-                    th { {Words::TicketsKey.get(l)} }
-                    th { {Words::TicketsStatus.get(l)} }
-                    th { {Words::TicketsLinked.get(l)} }
+                    SortHeader { table, column: "provider", label: Words::TicketsProvider.get(l) }
+                    SortHeader { table, column: "key", label: Words::TicketsKey.get(l) }
+                    SortHeader { table, column: "status", label: Words::TicketsStatus.get(l) }
+                    SortHeader { table, column: "linked", label: Words::TicketsLinked.get(l) }
                 } }
                 tbody {
                     for row in rows.iter() {
@@ -48,6 +57,7 @@ pub fn TicketLinkTable(lang: Lang, rows: Vec<IssueTicketView>) -> Element {
                     }
                 }
             }
+            TablePager { lang: l, table, total }
         }
     }
 }

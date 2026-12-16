@@ -98,8 +98,10 @@ fn the_policies_say_every_rule_and_who_set_it() {
 #[test]
 fn a_writer_edits_and_a_reader_only_reads() {
     let writer = render("/gate-policies", Role::Ciso, Lang::En, estate()).buttons();
-    assert_eq!(writer.len(), 6, "{writer:?}");
+    assert_eq!(writer.len(), 8, "{writer:?}");
     assert_eq!(&writer[..2], ["Add an override", "Edit the global policy"]);
+    // The overrides sort by their target and by their threshold; the flags' columns do not.
+    assert_eq!(&writer[2..4], ["Target", "Threshold"]);
     // Each override's edit and removal, named for its target.
     for target in ["payments-api", "registry.example/web:1.4"] {
         assert!(
@@ -116,7 +118,8 @@ fn a_writer_edits_and_a_reader_only_reads() {
         );
     }
     let reader = render("/gate-policies", Role::SecurityChampion, Lang::En, estate());
-    assert!(reader.buttons().is_empty(), "{:?}", reader.buttons());
+    // Nothing to change: only the headers that sort the table.
+    assert_eq!(reader.buttons(), ["Target", "Threshold"]);
     assert!(text(reader.main()).contains("Read only: a security lead changes the policies."));
 }
 

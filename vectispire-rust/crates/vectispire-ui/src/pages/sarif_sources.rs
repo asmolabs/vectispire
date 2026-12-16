@@ -8,6 +8,7 @@
 
 use super::admin::Confirm;
 use super::failure_text;
+use super::table::{SortHeader, SortKey, TablePager, use_table};
 use super::words::day;
 use super::{Loaded, LoadedValue, use_api};
 use crate::api::{Api, ApiFailure};
@@ -68,19 +69,32 @@ pub fn SourceTable(
     on_action: EventHandler<SourceAction>,
 ) -> Element {
     let l = lang;
+    let table = use_table();
+    let total = rows.len();
+    let rows = table.arrange(&rows, |row, column| match column {
+        "scope" => SortKey::text(&scope(l, row, &repositories)),
+        "key" => SortKey::text(row.api_key_name.as_deref().unwrap_or_default()),
+        "state" => SortKey::text(if row.enabled {
+            Text::SarifSourcesEnabled.get(l)
+        } else {
+            Text::SarifSourcesDisabled.get(l)
+        }),
+        "declared" => SortKey::instant(Some(row.created_at)),
+        _ => SortKey::text(&row.slug),
+    });
     rsx! {
         if rows.is_empty() {
             p { {Text::SarifSourcesNone.get(l)} }
         } else {
             table {
                 thead { tr {
-                    th { {Text::SarifSourcesColSlug.get(l)} }
+                    SortHeader { table, column: "slug", label: Text::SarifSourcesColSlug.get(l) }
                     th { {Text::SarifSourcesColKinds.get(l)} }
                     th { {Text::SarifSourcesColTools.get(l)} }
-                    th { {Text::SarifSourcesColScope.get(l)} }
-                    th { {Text::SarifSourcesColKey.get(l)} }
-                    th { {Text::SarifSourcesColState.get(l)} }
-                    th { {Text::SarifSourcesColDeclared.get(l)} }
+                    SortHeader { table, column: "scope", label: Text::SarifSourcesColScope.get(l) }
+                    SortHeader { table, column: "key", label: Text::SarifSourcesColKey.get(l) }
+                    SortHeader { table, column: "state", label: Text::SarifSourcesColState.get(l) }
+                    SortHeader { table, column: "declared", label: Text::SarifSourcesColDeclared.get(l) }
                     if governs { th { {Text::CommonActions.get(l)} } }
                 } }
                 tbody {
@@ -120,6 +134,7 @@ pub fn SourceTable(
                     }
                 }
             }
+            TablePager { lang: l, table, total }
         }
     }
 }

@@ -9,6 +9,7 @@
 
 use super::admin::Confirm;
 use super::failure_text;
+use super::table::{SortHeader, SortKey, TablePager, use_table};
 use super::words::day;
 use super::{Loaded, use_api};
 use crate::api::{Api, ApiFailure};
@@ -93,17 +94,27 @@ fn StateCell(lang: Lang, kind: Credential, state: EncryptionState) -> Element {
 #[component]
 pub fn SshKeyTable(lang: Lang, rows: Vec<SshKeySummary>, on_delete: EventHandler<Uuid>) -> Element {
     let l = lang;
+    let table = use_table();
+    let total = rows.len();
+    let rows = table.arrange(&rows, |row, column| match column {
+        "key" => SortKey::text(row.public_key.as_deref().unwrap_or_default()),
+        "added" => SortKey::instant(Some(row.created_at)),
+        // Declared from sound to unreadable: descending puts the secrets to deal with first.
+        "encryption" => SortKey::number(Some(row.encryption_state as i64)),
+        "repositories" => SortKey::number(Some(row.used_by_repositories)),
+        _ => SortKey::text(&row.name),
+    });
     rsx! {
         if rows.is_empty() {
             p { {Text::SshKeysNoKeys.get(l)} }
         } else {
             table {
                 thead { tr {
-                    th { {Text::CommonName.get(l)} }
-                    th { {Text::SshKeysPublicKeyLabel.get(l)} }
-                    th { {Text::SshKeysAdded.get(l)} }
-                    th { {Text::SshKeysEncryption.get(l)} }
-                    th { {Text::SshKeysRepositories.get(l)} }
+                    SortHeader { table, column: "name", label: Text::CommonName.get(l) }
+                    SortHeader { table, column: "key", label: Text::SshKeysPublicKeyLabel.get(l) }
+                    SortHeader { table, column: "added", label: Text::SshKeysAdded.get(l) }
+                    SortHeader { table, column: "encryption", label: Text::SshKeysEncryption.get(l) }
+                    SortHeader { table, column: "repositories", label: Text::SshKeysRepositories.get(l) }
                     th { {Text::CommonActions.get(l)} }
                 } }
                 tbody {
@@ -123,6 +134,7 @@ pub fn SshKeyTable(lang: Lang, rows: Vec<SshKeySummary>, on_delete: EventHandler
                     }
                 }
             }
+            TablePager { lang: l, table, total }
         }
     }
 }
@@ -135,18 +147,28 @@ pub fn GitTokenTable(
     on_delete: EventHandler<Uuid>,
 ) -> Element {
     let l = lang;
+    let table = use_table();
+    let total = rows.len();
+    let rows = table.arrange(&rows, |row, column| match column {
+        "host" => SortKey::text(&row.host),
+        "username" => SortKey::text(row.username.as_deref().unwrap_or_default()),
+        "added" => SortKey::instant(Some(row.created_at)),
+        "encryption" => SortKey::number(Some(row.encryption_state as i64)),
+        "repositories" => SortKey::number(Some(row.used_by_repositories)),
+        _ => SortKey::text(&row.name),
+    });
     rsx! {
         if rows.is_empty() {
             p { {Text::GitTokensNone.get(l)} }
         } else {
             table {
                 thead { tr {
-                    th { {Text::CommonName.get(l)} }
-                    th { {Text::GitTokensHost.get(l)} }
-                    th { {Text::GitTokensUsername.get(l)} }
-                    th { {Text::SshKeysAdded.get(l)} }
-                    th { {Text::SshKeysEncryption.get(l)} }
-                    th { {Text::SshKeysRepositories.get(l)} }
+                    SortHeader { table, column: "name", label: Text::CommonName.get(l) }
+                    SortHeader { table, column: "host", label: Text::GitTokensHost.get(l) }
+                    SortHeader { table, column: "username", label: Text::GitTokensUsername.get(l) }
+                    SortHeader { table, column: "added", label: Text::SshKeysAdded.get(l) }
+                    SortHeader { table, column: "encryption", label: Text::SshKeysEncryption.get(l) }
+                    SortHeader { table, column: "repositories", label: Text::SshKeysRepositories.get(l) }
                     th { {Text::CommonActions.get(l)} }
                 } }
                 tbody {
@@ -167,6 +189,7 @@ pub fn GitTokenTable(
                     }
                 }
             }
+            TablePager { lang: l, table, total }
         }
     }
 }

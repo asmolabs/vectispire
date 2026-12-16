@@ -6,6 +6,7 @@
 //! asked to keep them, and the notice says how many were left out.
 
 use super::failure_text;
+use super::table::{SortHeader, SortKey, TablePager, use_table};
 use super::words::day;
 use super::{Loaded, LoadedValue, use_api};
 use crate::api::{Api, ApiFailure};
@@ -90,18 +91,32 @@ pub fn RuleSetTable(
     on_preview: EventHandler<RuleSetSummary>,
 ) -> Element {
     let l = lang;
+    let table = use_table();
+    let total = rows.len();
+    let rows = table.arrange(&rows, |row, column| match column {
+        "rules" => SortKey::number(Some(i64::from(row.rule_count))),
+        "files" => SortKey::number(Some(i64::from(row.file_count))),
+        "hash" => SortKey::text(&row.content_hash),
+        "uploaded" => SortKey::instant(Some(row.uploaded_at)),
+        "state" => SortKey::text(if row.active {
+            Words::RuleSetsActive.get(l)
+        } else {
+            Words::RuleSetsInactive.get(l)
+        }),
+        _ => SortKey::text(&row.name),
+    });
     rsx! {
         if rows.is_empty() {
             p { {Words::RuleSetsNone.get(l)} }
         } else {
             table {
                 thead { tr {
-                    th { {Words::RuleSetsColName.get(l)} }
-                    th { {Words::RuleSetsColRules.get(l)} }
-                    th { {Words::RuleSetsColFiles.get(l)} }
-                    th { {Words::RuleSetsColHash.get(l)} }
-                    th { {Words::RuleSetsColUploaded.get(l)} }
-                    th { {Words::RuleSetsColState.get(l)} }
+                    SortHeader { table, column: "name", label: Words::RuleSetsColName.get(l) }
+                    SortHeader { table, column: "rules", label: Words::RuleSetsColRules.get(l) }
+                    SortHeader { table, column: "files", label: Words::RuleSetsColFiles.get(l) }
+                    SortHeader { table, column: "hash", label: Words::RuleSetsColHash.get(l) }
+                    SortHeader { table, column: "uploaded", label: Words::RuleSetsColUploaded.get(l) }
+                    SortHeader { table, column: "state", label: Words::RuleSetsColState.get(l) }
                     if writes { th {} }
                 } }
                 tbody {
@@ -126,6 +141,7 @@ pub fn RuleSetTable(
                     }
                 }
             }
+            TablePager { lang: l, table, total }
         }
     }
 }
