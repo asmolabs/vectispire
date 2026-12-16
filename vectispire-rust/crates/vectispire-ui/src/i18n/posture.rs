@@ -213,6 +213,23 @@ words! {
 
         AnalyticsTitle => "Posture over time", "Posture dans le temps";
         AnalyticsFigures => "{{opened}} opened, {{resolved}} resolved in {{days}} days — {{rate}} % net resolution, MTTR {{mttr}} days.", "{{opened}} ouverts, {{resolved}} résolus en {{days}} jours — {{rate}} % de résolution nette, MTTR {{mttr}} jours.";
+        PostureSubtitle => "What opens, what is resolved, and how fast, over the window chosen.", "Ce qui s'ouvre, ce qui se résout, et à quelle vitesse, sur la fenêtre choisie.";
+        PostureOpened => "Opened", "Ouvertes";
+        PostureResolved => "Resolved", "Résolues";
+        PostureBacklog => "Open backlog", "Backlog ouvert";
+        PostureOverDays => "over {{days}} days", "sur {{days}} jours";
+        PostureNetRate => "Net resolution", "Résolution nette";
+        PostureDaysUnit => "days", "jours";
+        PostureDays => "{{days}} d", "{{days}} j";
+        PostureOverResolutions => "over {{count}} resolution(s)", "sur {{count}} résolution(s)";
+        PostureByDay => "Day by day", "Par jour";
+        PostureChartSaid => "{{opened}} opened and {{resolved}} resolved over {{days}} days; the open backlog went from {{from}} to {{to}}.", "{{opened}} ouvertes et {{resolved}} résolues sur {{days}} jours ; le backlog ouvert est passé de {{from}} à {{to}}.";
+        PostureMttrTitle => "MTTR by severity", "MTTR par sévérité";
+        PostureMttrNone => "A dash: nothing of that severity was resolved over the window.", "« — » : aucune résolution de cette sévérité sur la fenêtre.";
+        PostureRankingHint => "Weakest first; a name opens its scorecard.", "La plus faible en tête ; un nom ouvre sa fiche.";
+        PostureColOpen => "Open", "Ouvertes";
+        PostureOpenCritical => "{{count}} critical", "{{count}} critique(s)";
+        PostureOpenHigh => "{{count}} high", "{{count}} haute(s)";
         ScoreboardTitle => "Maturity ranking", "Classement de maturité";
 
         HistoryTitle => "Compliance progression", "Progression de la conformité";
