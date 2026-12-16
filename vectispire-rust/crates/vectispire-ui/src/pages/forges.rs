@@ -8,6 +8,7 @@
 
 use super::admin::Confirm;
 use super::failure_text;
+use super::table::{SortHeader, SortKey, TablePager, use_table};
 use super::words::day;
 use super::{Loaded, use_api};
 use crate::api::{Api, ApiFailure};
@@ -120,17 +121,26 @@ pub fn ForgeConnectionTable(
     on_action: EventHandler<ForgeAction>,
 ) -> Element {
     let l = lang;
+    let table = use_table();
+    let total = rows.len();
+    let rows = table.arrange(&rows, |row, column| match column {
+        "forge" => SortKey::text(&row.base_url),
+        "credential" => SortKey::text(&row.credential_kind),
+        "discovery" => SortKey::instant(row.last_discovery.as_ref().map(|run| run.requested_at)),
+        "imported" => SortKey::number(Some(row.imported_targets)),
+        _ => SortKey::text(&row.name),
+    });
     rsx! {
         if rows.is_empty() {
             p { {Words::ForgesNone.get(l)} }
         } else {
             table {
                 thead { tr {
-                    th { {Words::ForgesColName.get(l)} }
-                    th { {Words::ForgesColForge.get(l)} }
-                    th { {Words::ForgesColCredential.get(l)} }
-                    th { {Words::ForgesColDiscovery.get(l)} }
-                    th { {Words::ForgesColImported.get(l)} }
+                    SortHeader { table, column: "name", label: Words::ForgesColName.get(l) }
+                    SortHeader { table, column: "forge", label: Words::ForgesColForge.get(l) }
+                    SortHeader { table, column: "credential", label: Words::ForgesColCredential.get(l) }
+                    SortHeader { table, column: "discovery", label: Words::ForgesColDiscovery.get(l) }
+                    SortHeader { table, column: "imported", label: Words::ForgesColImported.get(l) }
                     th { {Words::ForgesColActions.get(l)} }
                 } }
                 tbody {
@@ -194,6 +204,7 @@ pub fn ForgeConnectionTable(
                     }
                 }
             }
+            TablePager { lang: l, table, total }
         }
     }
 }

@@ -8,6 +8,7 @@
 
 use super::project_checklist::save_href;
 use super::scan_evidence::EvidenceSave;
+use super::table::{SortHeader, SortKey, TablePager, use_table};
 use super::{Loaded, failure_text, use_api};
 use crate::api::Api;
 use crate::api::RuleGesture;
@@ -85,18 +86,42 @@ pub fn PendingTable(
 ) -> Element {
     let l = lang;
     let unrecorded = Words::Unrecorded.get(l);
+    let issue_table = use_table();
+    let issue_total = pending.issues.len();
+    let issues = issue_table.arrange(&pending.issues, |entry, column| match column {
+        "target" => SortKey::text(entry.target_name.as_deref().unwrap_or_default()),
+        "asked" => SortKey::text(entry.requested_status.as_deref().unwrap_or_default()),
+        "by" => SortKey::text(entry.requested_by.as_deref().unwrap_or_default()),
+        "at" => SortKey::instant(entry.requested_at.or(entry.decided_at)),
+        "expires" => SortKey::instant(entry.expires_at),
+        _ => SortKey::text(entry.identifier.as_deref().unwrap_or_default()),
+    });
+    let rule_table = use_table();
+    let rule_total = pending.rules.len();
+    let rules = rule_table.arrange(&pending.rules, |rule, column| match column {
+        "asked" => SortKey::text(&rule.decision()),
+        "by" => SortKey::text(&rule.proposed_by),
+        "at" => SortKey::instant(Some(rule.proposed_at)),
+        "expires" => SortKey::instant(Some(rule.expires_at)),
+        _ => SortKey::number(Some(rule.id)),
+    });
     rsx! {
         h2 { {Words::IssuesTitle.get(l)} }
         if pending.issues.is_empty() { p { class: "empty", {Words::Nothing.get(l)} } } else {
             div { class: "table-scroll",
             table {
                 thead { tr {
-                    th { {Words::ColIssue.get(l)} } th { {Words::ColTarget.get(l)} } th { {Words::ColAsked.get(l)} }
-                    th { {Words::ColWhy.get(l)} } th { {Words::ColRequestedBy.get(l)} } th { {Words::ColRequestedAt.get(l)} }
-                    th { {Words::ColExpires.get(l)} } th {}
+                    SortHeader { table: issue_table, column: "issue", label: Words::ColIssue.get(l) }
+                    SortHeader { table: issue_table, column: "target", label: Words::ColTarget.get(l) }
+                    SortHeader { table: issue_table, column: "asked", label: Words::ColAsked.get(l) }
+                    th { {Words::ColWhy.get(l)} }
+                    SortHeader { table: issue_table, column: "by", label: Words::ColRequestedBy.get(l) }
+                    SortHeader { table: issue_table, column: "at", label: Words::ColRequestedAt.get(l) }
+                    SortHeader { table: issue_table, column: "expires", label: Words::ColExpires.get(l) }
+                    th {}
                 } }
                 tbody {
-                    for entry in pending.issues.iter() {
+                    for entry in issues.iter() {
                         tr { key: "issue-{entry.issue_id}",
                             td { super::RouteLink { to: Route::IssueDetail { id: entry.issue_id },
                                 {entry.identifier.clone().unwrap_or_else(|| format!("#{}", entry.issue_id))} } }
@@ -117,6 +142,7 @@ pub fn PendingTable(
                 }
             }
             }
+            TablePager { lang: l, table: issue_table, total: issue_total }
         }
         if pending.truncated { p { class: "hint", role: "status", {Words::Truncated.get(l)} } }
         h2 { {Words::RulesTitle.get(l)} }
@@ -124,11 +150,15 @@ pub fn PendingTable(
             div { class: "table-scroll",
             table {
                 thead { tr {
-                    th { {Words::ColIssue.get(l)} } th { {Words::ColAsked.get(l)} } th { {Words::ColRequestedBy.get(l)} }
-                    th { {Words::ColRequestedAt.get(l)} } th { {Words::ColExpires.get(l)} } th {}
+                    SortHeader { table: rule_table, column: "rule", label: Words::ColIssue.get(l) }
+                    SortHeader { table: rule_table, column: "asked", label: Words::ColAsked.get(l) }
+                    SortHeader { table: rule_table, column: "by", label: Words::ColRequestedBy.get(l) }
+                    SortHeader { table: rule_table, column: "at", label: Words::ColRequestedAt.get(l) }
+                    SortHeader { table: rule_table, column: "expires", label: Words::ColExpires.get(l) }
+                    th {}
                 } }
                 tbody {
-                    for rule in pending.rules.iter() {
+                    for rule in rules.iter() {
                         tr { key: "rule-{rule.id}",
                             td { super::RouteLink { to: Route::TriageRuleDetail { id: rule.id },
                                 "#{rule.id} · {rule.finding_type} · {rule.identifier.clone().unwrap_or_else(|| Words::AnyIdentifier.get(l).to_owned())} · {rule.path_glob}" } }
@@ -144,6 +174,7 @@ pub fn PendingTable(
                 }
             }
             }
+            TablePager { lang: l, table: rule_table, total: rule_total }
         }
     }
 }

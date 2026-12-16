@@ -21,6 +21,7 @@
 
 use super::failure_text;
 use super::project_checklist::{DownloadHref, save_href};
+use super::table::{SortHeader, SortKey, TablePager, use_table};
 use super::words::minute;
 use super::{Loaded, LoadedValue, use_api};
 use crate::api::{Api, ApiFailure};
@@ -274,12 +275,19 @@ pub fn ReportRunsTable(
 ) -> Element {
     let l = lang;
     let dash = || "—".to_owned();
+    let table = use_table();
+    let total = runs.len();
+    let runs = table.arrange(&runs, |run, column| match column {
+        "state" => SortKey::text(&state_words(l, &run.state)),
+        "requested" => SortKey::instant(Some(run.requested_at)),
+        _ => SortKey::text(&plugin_name(&activations, &run.plugin_id)),
+    });
     rsx! {
         table { class: "report-runs",
             thead { tr {
-                th { {ProjectWords::ColPlugin.get(l)} }
-                th { {ProjectWords::ColState.get(l)} }
-                th { {ProjectWords::ColRequested.get(l)} }
+                SortHeader { table, column: "plugin", label: ProjectWords::ColPlugin.get(l) }
+                SortHeader { table, column: "state", label: ProjectWords::ColState.get(l) }
+                SortHeader { table, column: "requested", label: ProjectWords::ColRequested.get(l) }
                 th { {ProjectWords::ColDocument.get(l)} }
             } }
             tbody {
@@ -359,6 +367,7 @@ pub fn ReportRunsTable(
                 }
             }
         }
+        TablePager { lang: l, table, total }
     }
 }
 

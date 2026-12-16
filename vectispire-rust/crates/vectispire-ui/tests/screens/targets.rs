@@ -134,12 +134,41 @@ fn the_images_say_each_target_and_its_failed_scan() {
         );
     }
     let reader = render("/containers", Role::Auditor, Lang::Fr, estate());
-    assert_eq!(reader.buttons().len(), 2, "{:?}", reader.buttons());
+    // The headers that sort the images, then the two reads every row offers — and nothing that changes a target.
+    assert_eq!(
+        reader.buttons(),
+        [
+            "Nom",
+            "Registre",
+            "Palier de criticité métier",
+            "Agent requis",
+            "Statut",
+            "Exporter les issues de registry.example/web:1.4",
+            "Dernier SBOM de registry.example/web:1.4",
+        ]
+    );
     let main = text(reader.main());
     assert!(
         main.contains("Palier 2 · Opérationnel chaque heure") && main.contains("Échoué 4 en cours"),
         "{main}"
     );
+}
+
+#[test]
+fn the_images_offer_their_columns_to_sort_and_keep_the_server_order_until_asked() {
+    let screen = render("/containers", Role::Admin, Lang::En, estate());
+    let html = screen.main();
+    // A sortable header is a button inside the `th`, which says to a screen reader that nothing is sorted yet.
+    assert!(
+        html.contains(
+            r#"<th aria-sort="none"><button type="button" class="sort">Registry<span class="sort-mark" aria-hidden="true"></span></button></th>"#
+        ),
+        "{html}"
+    );
+    // A column whose cell is not one value to order by stays a plain header.
+    assert!(html.contains("<th>Cron expression</th>"), "{html}");
+    // One image fits on the smallest page: no pager under it.
+    assert!(!html.contains(r#"class="pager""#), "{html}");
 }
 
 #[test]

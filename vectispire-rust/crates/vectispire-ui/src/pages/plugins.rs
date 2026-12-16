@@ -5,6 +5,7 @@
 //! (JSON, the manifest's own spelling), which is what the agent fetches and the digest covers.
 
 use super::failure_text;
+use super::table::{SortHeader, SortKey, TablePager, use_table};
 use super::words::day;
 use super::{DownloadHref, save_href};
 use super::{Loaded, LoadedValue, use_api, use_api_when};
@@ -55,17 +56,34 @@ pub fn PluginTable(
     on_action: EventHandler<PluginAction>,
 ) -> Element {
     let l = lang;
+    let table = use_table();
+    let total = rows.len();
+    let rows = table.arrange(&rows, |row, column| match column {
+        "image" => SortKey::text(
+            row.manifest
+                .as_ref()
+                .and_then(|m| m.image())
+                .unwrap_or_default(),
+        ),
+        "signer" => SortKey::text(&signer(l, row)),
+        "state" => SortKey::text(if row.enabled {
+            Words::PluginsEnabled.get(l)
+        } else {
+            Words::PluginsDisabled.get(l)
+        }),
+        _ => SortKey::text(&row.id),
+    });
     rsx! {
         if rows.is_empty() {
             p { {Words::PluginsNone.get(l)} }
         } else {
             table {
                 thead { tr {
-                    th { {Words::PluginsColId.get(l)} }
-                    th { {Words::PluginsColImage.get(l)} }
+                    SortHeader { table, column: "id", label: Words::PluginsColId.get(l) }
+                    SortHeader { table, column: "image", label: Words::PluginsColImage.get(l) }
                     th { {Words::PluginsColLanguages.get(l)} }
-                    th { {Words::PluginsColSigner.get(l)} }
-                    th { {Words::PluginsColState.get(l)} }
+                    SortHeader { table, column: "signer", label: Words::PluginsColSigner.get(l) }
+                    SortHeader { table, column: "state", label: Words::PluginsColState.get(l) }
                     th {}
                 } }
                 tbody {
@@ -104,6 +122,7 @@ pub fn PluginTable(
                     }
                 }
             }
+            TablePager { lang: l, table, total }
         }
     }
 }

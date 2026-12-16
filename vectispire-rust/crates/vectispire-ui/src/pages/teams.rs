@@ -5,6 +5,7 @@
 
 use super::admin::{Confirm, Grantee, GrantsPanel};
 use super::failure_text;
+use super::table::{SortHeader, SortKey, TablePager, use_table};
 use super::{Loaded, use_api};
 use crate::api::{Api, ApiFailure};
 use crate::app::use_lang;
@@ -33,15 +34,22 @@ pub fn TeamTable(
     on_action: EventHandler<TeamAction>,
 ) -> Element {
     let l = lang;
+    let table = use_table();
+    let total = rows.len();
+    let rows = table.arrange(&rows, |row, column| match column {
+        "members" => SortKey::number(Some(row.member_count)),
+        "targets" => SortKey::number(Some(row.target_count)),
+        _ => SortKey::text(&row.name),
+    });
     rsx! {
         if rows.is_empty() {
             p { {Text::TeamsEmpty.get(l)} }
         } else {
             table {
                 thead { tr {
-                    th { {Text::TeamsColTeam.get(l)} }
-                    th { {Text::TeamsColMembers.get(l)} }
-                    th { {Text::TeamsColTargets.get(l)} }
+                    SortHeader { table, column: "name", label: Text::TeamsColTeam.get(l) }
+                    SortHeader { table, column: "members", label: Text::TeamsColMembers.get(l) }
+                    SortHeader { table, column: "targets", label: Text::TeamsColTargets.get(l) }
                     th { {Text::TeamsColNotifications.get(l)} }
                     th { {Text::CommonActions.get(l)} }
                 } }
@@ -86,6 +94,7 @@ pub fn TeamTable(
                     }
                 }
             }
+            TablePager { lang: l, table, total }
         }
     }
 }

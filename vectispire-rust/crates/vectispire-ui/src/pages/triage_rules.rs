@@ -9,6 +9,7 @@
 
 use super::admin::Confirm;
 use super::failure_text;
+use super::table::{SortHeader, SortKey, TablePager, use_table};
 use super::words::{day, finding_type, justification, minute, triage_status};
 use super::{Loaded, use_api};
 use crate::api::{Api, RuleGesture};
@@ -85,13 +86,27 @@ fn decision_line(lang: Lang, rule: &TriageRuleView) -> String {
 #[component]
 pub fn RuleTable(lang: Lang, rules: Vec<TriageRuleView>) -> Element {
     let l = lang;
+    let table = use_table();
+    let total = rules.len();
+    // State and decision sort by the words shown, not the wire values the reader never sees.
+    let rules = table.arrange(&rules, |rule, column| match column {
+        "state" => SortKey::text(&rule_state(l, &rule.state)),
+        "decision" => SortKey::text(&decision_line(l, rule)),
+        "review" => SortKey::instant(Some(rule.expires_at)),
+        "proposer" => SortKey::text(&rule.proposed_by),
+        _ => SortKey::number(Some(rule.id)),
+    });
     rsx! {
         if rules.is_empty() { p { class: "muted", {Words::Empty.get(l)} } } else {
             table {
                 thead { tr {
-                    th { {Words::ColRule.get(l)} } th { {Words::ColState.get(l)} } th { {Words::ColMatch.get(l)} }
-                    th { {Words::ColScope.get(l)} } th { {Words::ColDecision.get(l)} } th { {Words::ColReview.get(l)} }
-                    th { {Words::ColProposedBy.get(l)} }
+                    SortHeader { table, column: "rule", label: Words::ColRule.get(l) }
+                    SortHeader { table, column: "state", label: Words::ColState.get(l) }
+                    th { {Words::ColMatch.get(l)} }
+                    th { {Words::ColScope.get(l)} }
+                    SortHeader { table, column: "decision", label: Words::ColDecision.get(l) }
+                    SortHeader { table, column: "review", label: Words::ColReview.get(l) }
+                    SortHeader { table, column: "proposer", label: Words::ColProposedBy.get(l) }
                 } }
                 tbody {
                     for rule in rules.iter() {
@@ -107,6 +122,7 @@ pub fn RuleTable(lang: Lang, rules: Vec<TriageRuleView>) -> Element {
                     }
                 }
             }
+            TablePager { lang: l, table, total }
         }
     }
 }
