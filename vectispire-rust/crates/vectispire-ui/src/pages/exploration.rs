@@ -633,7 +633,7 @@ pub fn SurfaceView(
             {figure(Words::SurfaceKpiSensitive.get(l), s.sensitive_unprotected_endpoints, "danger-ink")}
         }
         if !surface.frameworks.is_empty() {
-            p { class: "frameworks muted", {Words::SurfaceFrameworksLabel.get(l)} " "
+            p { class: "surface-frameworks muted", {Words::SurfaceFrameworksLabel.get(l)} " "
                 for framework in surface.frameworks.iter() { span { key: "{framework}", class: "tag", "{framework}" } " " } }
         }
         section { class: "card",

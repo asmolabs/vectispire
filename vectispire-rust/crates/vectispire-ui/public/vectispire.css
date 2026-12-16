@@ -3365,7 +3365,7 @@ table.endpoints.surface .repository {
   width: 11rem;
 }
 
-.attack-surface .frameworks {
+.attack-surface .surface-frameworks {
   margin: 0 0 var(--space-3);
 }
 
@@ -3835,7 +3835,8 @@ button.node.on-path {
   }
 }
 
-/* The repositories: a line each — its name, short address and project, branch, tier, schedule, credential, last
+/* The repositories: a line each (the menu's column is `row-actions`: `.menu` is the side navigation's, and a
+   cell carrying it took its full height — every row of the list grew to the window's). A line each — its name, short address and project, branch, tier, schedule, credential, last
    scan and backlog — its tools and an administrator's gestures behind one menu at the end of the line. */
 .table-scroll.card.flush {
   padding: 0;
@@ -3859,8 +3860,8 @@ table.repositories td.last-scan > small {
   margin-top: 2px;
 }
 
-table.repositories th.menu,
-table.repositories td.menu {
+table.repositories th.row-actions,
+table.repositories td.row-actions {
   width: 3rem;
   text-align: right;
 }
@@ -3900,7 +3901,18 @@ details.row-menu > .menu-list {
   text-align: left;
 }
 
+/* A row's menu opens over what follows: a wrapper that scrolls would clip it, so the table scrolls sideways only
+   where the window is too narrow for it. */
+@media (min-width: 1200px) {
+  .table-scroll.with-menus {
+    overflow: visible;
+  }
+}
+
 details.row-menu .menu-item {
+  display: block;
+  width: 100%;
+  justify-content: flex-start;
   margin: 0;
   padding: var(--space-1) var(--space-3);
   border: 0;
