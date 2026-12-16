@@ -149,8 +149,6 @@ words! {
 
         RemediationTitle => "Remediation", "Remédiation";
         RemediationSubtitle => "What the open backlog costs, which upgrades close the most of it, and how long fixes really take.", "Ce que coûte le backlog ouvert, quelles mises à jour en ferment le plus, et le temps réel des corrections.";
-        DebtFigures => "{{open}} open issue(s): about {{hours}} hours, {{days}} person-days.", "{{open}} problème(s) ouvert(s) : environ {{hours}} heures, {{days}} jours-personne.";
-        DebtBuckets => "Vulnerabilities {{vuln}} h · secrets {{secrets}} h · code {{sast}} h · IaC {{iac}} h · licences {{licence}} h · end of life {{eol}} h", "Vulnérabilités {{vuln}} h · secrets {{secrets}} h · code {{sast}} h · IaC {{iac}} h · licences {{licence}} h · fin de vie {{eol}} h";
         FixesTitle => "Upgrades worth doing first", "Mises à jour à faire en premier";
         ColPackage => "Package", "Paquet";
         ColUpgrade => "Upgrade", "Mise à jour";
@@ -162,13 +160,28 @@ words! {
         CoverageFigures => "{{addressable}} of {{open}} open finding(s) can be closed by an upgrade; {{beyond}} cannot.", "{{addressable}} constat(s) ouvert(s) sur {{open}} peuvent être fermés par une mise à jour ; {{beyond}} non.";
         FamilyUnpackaged => "vulnerabilities naming no package", "vulnérabilités sans paquet";
         DistributionTitle => "Remediation time, per severity", "Délai de remédiation, par sévérité";
-        ColDeadline => "Deadline (days)", "Délai (jours)";
-        ColWithin => "Within", "Dans le délai";
-        ColLate => "Late", "En retard";
-        ColMedian => "Median (days)", "Médiane (jours)";
-        ColNinetieth => "90th percentile (days)", "90e percentile (jours)";
-        ColOpenOverdue => "Open, overdue", "Ouverts, en retard";
-        ColOldest => "Oldest open (days)", "Plus ancien ouvert (jours)";
+        ColDeadline => "Deadline", "Délai";
+        ColMedian => "Median", "Médiane";
+        ColOpenOverdue => "Overdue", "Hors délai";
+        ColOldest => "Oldest open", "Plus ancien";
+        HoursShort => "{{hours}} h", "{{hours}} h";
+        DaysShort => "{{days}} d", "{{days}} j";
+        KpiEffort => "Estimated effort", "Effort estimé";
+        KpiEffortNote => "{{days}} person-days · {{open}} open findings", "{{days}} jours-personne · {{open}} constats ouverts";
+        KpiByUpgrade => "Closed by an upgrade", "Fermés par une mise à jour";
+        KpiByUpgradeNote => "{{beyond}} need another fix", "{{beyond}} demandent une autre correction";
+        KpiOverdueOpen => "Open past their deadline", "Ouverts hors délai";
+        KpiOverdueOpenNote => "Every severity with a deadline", "Toutes les gravités qui ont un délai";
+        KpiOldest => "Oldest open", "Le plus ancien ouvert";
+        EffortTitle => "Effort by kind", "Effort par type";
+        ColHours => "Hours", "Heures";
+        EffectHint => "Leverage: the risk an upgrade closes per hour of work. A count of identifiers opens them.", "Levier : le risque qu'une mise à jour ferme par heure de travail. Le nombre d'identifiants les déplie.";
+        CoverageShort => "{{beyond}} of {{open}}", "{{beyond}} sur {{open}}";
+        ColResolvedSplit => "Resolved: within / late", "Résolus : dans le délai / en retard";
+        ColOnTime => "On time", "À temps";
+        NoResolution => "no resolution", "aucune résolution";
+        WithinLate => "{{within}} / {{late}}", "{{within}} / {{late}}";
+        NinetiethTitle => "90th percentile: {{days}} d", "90e centile : {{days}} j";
 
         AnalyticsTitle => "Posture over time", "Posture dans le temps";
         AnalyticsFigures => "{{opened}} opened, {{resolved}} resolved in {{days}} days — {{rate}} % net resolution, MTTR {{mttr}} days.", "{{opened}} ouverts, {{resolved}} résolus en {{days}} jours — {{rate}} % de résolution nette, MTTR {{mttr}} jours.";
