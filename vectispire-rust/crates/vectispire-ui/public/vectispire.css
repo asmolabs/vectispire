@@ -3508,6 +3508,103 @@ table.endpoints td.status .tag {
   gap: var(--space-2);
 }
 
+/* The compliance progression: a card a framework, its newest score and what moved it, its line — dashed where
+   the estate kept changing, a shape rather than a trend — and its months folded underneath. */
+.history-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(22rem, 1fr));
+  gap: var(--space-4);
+  align-items: start;
+}
+
+.history-card > * {
+  margin: 0 0 var(--space-2);
+}
+
+.history-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.history-head h2 {
+  margin: 0;
+  font-size: var(--text-base);
+}
+
+.history-now {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+
+.history-now .kpi-value {
+  margin: 0;
+}
+
+svg.history-line {
+  display: block;
+  width: 100%;
+  height: 3.5rem;
+}
+
+svg.history-line .axis {
+  stroke: var(--border);
+  stroke-width: 1;
+}
+
+svg.history-line polyline {
+  fill: none;
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+}
+
+svg.history-line.shape-only polyline {
+  stroke-dasharray: 4 3;
+}
+
+svg.history-line.line-ok polyline,
+svg.history-line.line-ok circle {
+  stroke: var(--mark-ok);
+  fill: var(--mark-ok);
+}
+
+svg.history-line.line-medium polyline,
+svg.history-line.line-medium circle {
+  stroke: var(--mark-medium);
+  fill: var(--mark-medium);
+}
+
+svg.history-line.line-critical polyline,
+svg.history-line.line-critical circle {
+  stroke: var(--mark-critical);
+  fill: var(--mark-critical);
+}
+
+svg.history-line.line-none polyline,
+svg.history-line.line-none circle {
+  stroke: var(--text-muted);
+  fill: var(--text-muted);
+}
+
+svg.history-line polyline,
+svg.history-line[class] polyline {
+  fill: none;
+}
+
+.history-months summary {
+  cursor: pointer;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.history-months table {
+  margin-top: var(--space-2);
+  font-size: var(--text-sm);
+}
+
 /* A header that sorts its column: the whole label is the button, the mark says the order — a faint double arrow
    until it is the one sorted. */
 th > button.sort {

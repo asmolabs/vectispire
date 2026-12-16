@@ -240,6 +240,11 @@ words! {
         HistorySubtitle => "Each framework's verdict month by month, with what plausibly moved it. A series whose estate kept changing has a shape, not a trend.", "Le verdict de chaque référentiel mois par mois, avec ce qui l'a vraisemblablement fait bouger. Une série dont le parc a changé a une forme, pas une tendance.";
         HistoryComparable => "Comparable month to month.", "Comparable d'un mois à l'autre.";
         HistoryNotComparable => "Not comparable: the estate or the rules moved.", "Non comparable : le parc ou les règles ont bougé.";
+        HistoryComparableShort => "comparable", "comparable";
+        HistoryNotComparableShort => "estate changed", "parc changé";
+        HistoryMoved => "{{delta}} over {{months}} months", "{{delta}} sur {{months}} mois";
+        HistoryMonths => "Month by month", "Mois par mois";
+        HistoryLineSaid => "Score from {{from}} % to {{to}} % over {{months}} months", "Score de {{from}} % à {{to}} % sur {{months}} mois";
         HistoryEmpty => "No month has been captured yet.", "Aucun mois n'a encore été capturé.";
         ColPeriod => "Month", "Mois";
         ColDelta => "Change", "Écart";
