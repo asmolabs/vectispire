@@ -4109,6 +4109,72 @@ table.sessions td.actions {
   text-align: right;
 }
 
+/* The compliance matrix: its documents a menu in the head, its scope one line, its figures four cards. */
+details.head-menu > summary {
+  padding: var(--space-2) var(--space-3);
+  line-height: 1.2;
+  font-weight: 500;
+  background: var(--surface);
+}
+
+details.exports-menu > .menu-list {
+  min-width: 18rem;
+  max-width: 24rem;
+}
+
+details.exports-menu .menu-hint {
+  margin: var(--space-1) var(--space-3) var(--space-2);
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  white-space: normal;
+}
+
+details.exports-menu .menu-downloads .actions {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+  margin: 0;
+}
+
+details.exports-menu .menu-downloads .actions > button,
+details.exports-menu a.menu-item {
+  justify-content: flex-start;
+  margin: 0;
+  padding: var(--space-1) var(--space-3);
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--text);
+  font-weight: 400;
+  text-align: left;
+  text-decoration: none;
+}
+
+details.exports-menu .menu-downloads .actions > button:hover {
+  background: var(--surface-2);
+}
+
+details.exports-menu .menu-downloads > p {
+  margin: var(--space-1) var(--space-3);
+  white-space: normal;
+}
+
+label.compliance-scope {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-3);
+}
+
+label.compliance-scope > select {
+  max-width: 24rem;
+}
+
+.compliance-kpis {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
 /* A header that sorts its column: the whole label is the button, the mark says the order — a faint double arrow
    until it is the one sorted. */
 th > button.sort {
