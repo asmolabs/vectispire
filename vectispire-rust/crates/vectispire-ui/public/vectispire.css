@@ -2901,6 +2901,119 @@ table.sla .late,
   }
 }
 
+/* The scorecards screen: the key figures, the grades, one card a target narrowed by grade chips, then the
+   projects' tree beside the folded simulation. A target never graded is quieter, and says what to do. */
+.chip[class*="grade-"]::before {
+  content: "";
+  display: inline-block;
+  width: 0.5rem;
+  height: 0.5rem;
+  margin-right: var(--space-1);
+  border-radius: 2px;
+  background: var(--grade);
+}
+
+.chips + .target-scores {
+  margin-top: var(--space-3);
+}
+
+.target-score.unobserved {
+  background: var(--surface-2);
+}
+
+.target-score.unobserved .target-score-name small,
+.target-score.unobserved .kpi-note {
+  color: var(--text-muted);
+}
+
+.target-score-name button.link {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+  text-align: left;
+}
+
+.scorecards-foot {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  gap: var(--space-4);
+  align-items: start;
+}
+
+.scorecards-foot > .card {
+  margin: 0;
+}
+
+.scope-tree ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.scope-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 1.75rem 4rem 5.5rem;
+  gap: var(--space-3);
+  align-items: center;
+  min-height: 2.25rem;
+  border-bottom: 1px solid var(--border);
+  font-size: var(--text-sm);
+}
+
+.scope-row:last-child {
+  border-bottom: 0;
+}
+
+.scope-row:not(.nested) {
+  font-weight: 600;
+}
+
+.scope-row.nested .ranking-label {
+  padding-left: var(--space-4);
+}
+
+.scope-row .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.scope-row .late {
+  color: var(--danger-ink);
+}
+
+.grade-badge.small {
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: var(--radius-sm);
+  font-size: var(--text-xs);
+}
+
+details.simulation > summary h2 {
+  display: inline;
+  font-size: var(--text-lg);
+}
+
+form.weights {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+  align-items: end;
+}
+
+form.weights > button {
+  grid-column: 1 / -1;
+  justify-self: start;
+}
+
+@media (max-width: 1100px) {
+  .scorecards-foot {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .card-head {
   display: flex;
   align-items: baseline;
