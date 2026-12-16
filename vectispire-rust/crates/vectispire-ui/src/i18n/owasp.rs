@@ -32,6 +32,11 @@ words! {
         ColState => "State", "État";
         ColWhy => "Why", "Pourquoi";
         ColDeclaration => "Declaration", "Déclaration";
+        KpiFindings => "With open findings", "Avec constats ouverts";
+        KpiClean => "Measured, nothing open", "Mesurées, rien d'ouvert";
+        KpiUnmeasured => "Not measured", "Non mesurées";
+        KpiUnmeasuredNote => "a scanner covers it, no scan has looked", "un scanner la couvre, aucun scan n'a regardé";
+        KpiUncovered => "No scanner here", "Sans scanner ici";
         StateFindings => "Findings ({{count}})", "Constats ({{count}})";
         StateNotMeasured => "Not measured", "Non mesurée";
         StateNotCovered => "No scanner here", "Aucun scanner ici";

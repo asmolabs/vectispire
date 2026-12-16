@@ -4175,6 +4175,87 @@ label.compliance-scope > select {
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
+/* The OWASP Top 10: four figures, each category's state a tag, the weeks a heatmap of open findings. */
+.owasp-kpis {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+label.inline-select {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  font-size: var(--text-sm);
+}
+
+table.owasp-grid td.why {
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  max-width: 42rem;
+}
+
+table.owasp-grid td.muted {
+  font-size: var(--text-xs);
+}
+
+.tag.owasp.findings {
+  background: var(--danger-soft, rgba(240, 82, 82, 0.15));
+  color: var(--danger-ink);
+  text-decoration: none;
+}
+
+.tag.owasp.not-measured {
+  background: var(--warning-soft, rgba(245, 166, 35, 0.15));
+  color: var(--warning-ink);
+}
+
+.tag.owasp.no-finding {
+  background: var(--ok-soft, rgba(46, 186, 120, 0.15));
+  color: var(--ok-ink);
+}
+
+table.owasp-heat th.reconstructed {
+  font-style: italic;
+  color: var(--text-muted);
+}
+
+table.owasp-heat td {
+  min-width: 3rem;
+  padding: var(--space-1);
+  border: 2px solid var(--surface);
+  border-radius: var(--radius-sm, 4px);
+}
+
+table.owasp-heat td a {
+  display: block;
+  text-decoration: none;
+  color: inherit;
+}
+
+table.owasp-heat td.heat-0 {
+  color: var(--text-muted);
+}
+
+table.owasp-heat td.heat-1 {
+  background: rgba(245, 166, 35, 0.18);
+  color: var(--warning-ink);
+}
+
+table.owasp-heat td.heat-2 {
+  background: rgba(240, 120, 60, 0.3);
+  color: var(--text);
+}
+
+table.owasp-heat td.heat-3 {
+  background: rgba(240, 82, 82, 0.45);
+  color: var(--text);
+  font-weight: 600;
+}
+
+table.owasp-heat td.not-covered {
+  background: repeating-linear-gradient(45deg, transparent 0 4px, var(--surface-2) 4px 8px);
+}
+
 /* A header that sorts its column: the whole label is the button, the mark says the order — a faint double arrow
    until it is the one sorted. */
 th > button.sort {
