@@ -45,6 +45,9 @@ words! {
         ComplianceOpenIssues => "Open issues", "Issues Ouvertes";
         /// `compliance.target`
         ComplianceTarget => "Target", "Cible";
+        ScansDuration => "Duration", "Durée";
+        ScansSubtitle => "Every scan you may see, the newest first: what each found, what was new, what it resolved.", "Chaque scan visible, du plus récent au plus ancien : ce qu'il a trouvé, ce qui était nouveau, ce qu'il a résolu.";
+        ScansShowing => "Scans {{from}}–{{to}}", "Scans {{from}} à {{to}}";
         ComplianceKindRepository => "Repository", "Dépôt";
         ComplianceKindImage => "Image", "Image";
         /// `compliance.gate`

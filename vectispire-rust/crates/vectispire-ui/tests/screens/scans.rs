@@ -66,10 +66,11 @@ fn the_history_lists_each_run_with_its_outcome() {
     );
     let main = text(screen.main());
     for expected in [
-        "Scan Target Branch When State Issues New issues Resolved issues",
-        "#812 payments-api main 2026-12-01 09:30 Completed 23 2 5",
+        "Scan Target When State Duration Issues New issues Resolved issues",
+        // The branch under the target, how long it ran, and what was new signed.
+        "#812 payments-api main 2026-12-01 09:30 Completed 12 min 34 s 23 +2 5",
         // A failed run says why; an image has no branch.
-        "#813 registry.example/web:1.4 2026-12-01 09:30 Failed image pull refused 0 0 0",
+        "#813 registry.example/web:1.4 2026-12-01 09:30 Failed image pull refused 4 s 0 0 0",
         // A queued run held back after a failed attempt says when it may start.
         "#814 payments-api main 2026-12-01 09:30 Queued Its last attempt could not run: the next may start at 2026-12-01 11:05.",
     ] {
@@ -105,15 +106,17 @@ fn a_scan_says_what_it_observed_and_what_it_offers() {
     let screen = render("/scans/812", Role::SecurityChampion, Lang::En, scan());
     let main = text(screen.main());
     for expected in [
-        // Its target, branch, moment, duration and the project it found.
-        "Scan #812 payments-api · main · 2026-12-01 09:30 · 754 s · maven",
-        "State Completed Issues 23 New issues 2 Resolved issues 5 Version 2.4.1",
-        "Examined : Vulnerability, Exposed secret, Infrastructure configuration",
+        // Its state beside its number; its target, branch, version, moment and the project it found.
+        "Scan #812 State Completed payments-api · main · 2.4.1 · 2026-12-01 09:30 · maven",
+        // Its counts as figures, how long it ran with them.
+        "New issues 2 Resolved issues 5 Duration 12 min 34 s",
+        "Examined : Vulnerability Exposed secret Infrastructure configuration",
         "lint: Not applicable — looked for go, none present",
         // Twenty-three reported, two carried: said, not hidden.
         "23 occurrences in total; the first 2 are shown.",
         "Critical Vulnerability CVE-2021-44228 reported by grype log4j-core 2.14.1 fixed in 2.17.1 pom.xml",
-        "High Exposed secret aws-access-token reported by gitleaks — none published deploy/env.yml:12",
+        // No component, so no fix to speak of.
+        "High Exposed secret aws-access-token reported by gitleaks — deploy/env.yml:12",
     ] {
         assert!(main.contains(expected), "{expected}: {main}");
     }
@@ -131,6 +134,15 @@ fn a_scan_says_what_it_observed_and_what_it_offers() {
         );
     }
     assert!(screen.links().contains(&"/scans".to_owned()));
+    // The target names the way to its backlog.
+    assert!(
+        screen
+            .links()
+            .iter()
+            .any(|link| link.contains("repository_id=")),
+        "{:?}",
+        screen.links()
+    );
 }
 
 #[test]

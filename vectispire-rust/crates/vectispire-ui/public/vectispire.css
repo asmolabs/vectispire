@@ -2916,6 +2916,124 @@ table.compliance-matrix td.overall {
   white-space: nowrap;
 }
 
+/* The scans: the history one line a run, its state with why it failed under it; one scan's head with its
+   state beside its number, its counts as figures, what it found beside what it examined. */
+table.scans {
+  table-layout: fixed;
+  width: 100%;
+  min-width: 58rem;
+}
+
+table.scans .id {
+  width: 5.5rem;
+}
+
+table.scans .when {
+  width: 10rem;
+  white-space: nowrap;
+}
+
+table.scans .state {
+  width: 15rem;
+}
+
+table.scans .num {
+  width: 7rem;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+table.scans td {
+  vertical-align: middle;
+}
+
+table.scans td.what > strong,
+table.scans td.what > small,
+table.scans td.state > small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+table.scans td.state > small {
+  margin-top: var(--space-1);
+}
+
+.scan-head h1 .tag {
+  margin-left: var(--space-2);
+  vertical-align: middle;
+  font-size: var(--text-sm);
+}
+
+.scan-head .subtitle code {
+  font-size: var(--text-xs);
+}
+
+table.findings {
+  table-layout: fixed;
+  width: 100%;
+  min-width: 44rem;
+}
+
+table.findings .severity {
+  width: 7rem;
+}
+
+table.findings .kind {
+  width: 10rem;
+}
+
+table.findings td {
+  vertical-align: top;
+}
+
+table.findings td.what > strong,
+table.findings td.what > span,
+table.findings td.what > small {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+table.findings td.location code {
+  overflow-wrap: anywhere;
+  font-size: var(--text-xs);
+}
+
+p.examined {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin: 0;
+}
+
+ul.plugins {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-sm);
+}
+
+ul.plugins > li {
+  padding: var(--space-2) 0 var(--space-2) var(--space-3);
+  border-left: 3px solid var(--border-strong);
+  margin: 0 0 var(--space-2);
+  overflow-wrap: anywhere;
+}
+
+ul.plugins > li.verdict-passing {
+  border-left-color: var(--mark-ok);
+}
+
+ul.plugins > li.verdict-failing {
+  border-left-color: var(--mark-critical);
+}
+
+ul.plugins > li.scan-pending {
+  border-left-color: var(--mark-medium);
+}
+
 /* A header that sorts its column: the whole label is the button, the mark says the order — a faint double arrow
    until it is the one sorted. */
 th > button.sort {
