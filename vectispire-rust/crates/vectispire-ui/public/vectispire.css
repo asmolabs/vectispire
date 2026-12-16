@@ -2747,7 +2747,7 @@ table.maturity {
   min-width: 50rem;
 }
 
-table.maturity .badge {
+table.maturity .grade-col {
   width: 3rem;
 }
 
@@ -2755,7 +2755,8 @@ table.maturity .score {
   width: 11rem;
 }
 
-table.maturity .num {
+table.maturity th.num,
+table.maturity td.num {
   width: 7rem;
   text-align: right;
   font-variant-numeric: tabular-nums;
