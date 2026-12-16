@@ -1631,6 +1631,7 @@ p.empty {
 table.queue {
   table-layout: fixed;
   width: 100%;
+  min-width: 60rem;
 }
 
 table.queue .severity {
@@ -1696,9 +1697,12 @@ table.queue td.actions > button {
 
 /* The standing rules: one line a rule on fixed columns — what it matches over the path it holds to, the scope by
    name over its kind, the decision over its reason — and an ended rule dimmed. */
+/* A floor under the fixed columns: on a narrow screen the table scrolls rather than squeeze what the rule
+   matches to nothing. */
 table.rules {
   table-layout: fixed;
   width: 100%;
+  min-width: 60rem;
 }
 
 table.rules .number {
@@ -2353,6 +2357,16 @@ form.triage > h2:first-child {
 .page-head h1,
 .page-head .subtitle {
   margin-bottom: 0;
+}
+
+/* The title and its sentence take the room; the button beside them keeps its own and stays at the top. */
+.page-head.with-action > div:first-child {
+  flex: 1 1 28rem;
+}
+
+.page-head.with-action > button {
+  flex: none;
+  align-self: flex-start;
 }
 
 .segmented.text {
