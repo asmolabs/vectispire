@@ -245,7 +245,8 @@ fn a_rules_page_says_who_decided_it_and_what_it_would_match() {
         false,
     );
     for expected in [
-        "Rule #42 · Active",
+        "Rule #42",
+        ">Active<",
         "<code>src/test/**</code>",
         "Fixtures only.",
         "dev · 2026-06-01 09:00",

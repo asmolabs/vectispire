@@ -280,59 +280,97 @@ pub fn RuleSheet(
     gestures: Vec<RuleGesture>,
     proposer: bool,
     on_gesture: EventHandler<RuleGesture>,
+    /// The scopes' names, where they could be read: a number otherwise.
+    #[props(default)]
+    names: Option<ScopeNames>,
 ) -> Element {
     let l = lang;
-    let approval = match (&rule.approved_by, rule.approved_at) {
-        (Some(by), Some(at)) => format!("{by} · {}", minute(at)),
-        _ => Words::NotApproved.get(l).to_owned(),
-    };
     let ended = rule.ended_at.map(|at| {
         let by = rule
             .ended_by
             .clone()
             .unwrap_or_else(|| Words::EndedByNobody.get(l).to_owned());
-        format!("{by} · {}", minute(at))
+        format!("{by} \u{b7} {}", minute(at))
     });
+    let (scope_name, scope_kind) = match &names {
+        Some(names) => scope_cell(l, &rule, names),
+        None => (scope_line(l, &rule), ""),
+    };
     rsx! {
-        h1 { {fill(Words::RuleNumber.get(l), &[("id", &rule.id.to_string())])} " · " {rule_state(l, &rule.state)} }
-        h2 { {Words::MatchTitle.get(l)} }
-        dl { class: "facts",
-            dt { {Words::FieldType.get(l)} } dd { {finding_type(l, &rule.finding_type)} }
-            dt { {Words::FieldIdentifier.get(l)} } dd { {rule.identifier.clone().unwrap_or_else(|| Words::AnyIdentifier.get(l).to_owned())} }
-            dt { {Words::FieldPath.get(l)} } dd { code { "{rule.path_glob}" } }
-            if let Some(tool) = &rule.tool { dt { {Words::FieldTool.get(l)} } dd { code { "{tool}" } } }
-            dt { {Words::FieldScope.get(l)} } dd { {scope_line(l, &rule)} }
-        }
-        h2 { {Words::DecisionTitle.get(l)} }
-        dl { class: "facts",
-            dt { {Words::FieldStatus.get(l)} } dd { {decision_line(l, &rule)} }
-            dt { {Words::FieldComment.get(l)} } dd { blockquote { "{rule.comment}" } }
-            dt { {Words::FieldReview.get(l)} } dd { {day(rule.expires_at)} }
-        }
-        h2 { {Words::LifeTitle.get(l)} }
-        dl { class: "facts",
-            dt { {Words::Proposed.get(l)} } dd { "{rule.proposed_by} · " {minute(rule.proposed_at)} }
-            dt { {Words::Approved.get(l)} } dd { "{approval}" }
-            if let Some(ended) = ended {
-                dt { {Words::Ended.get(l)} }
-                dd { "{ended}" if let Some(reason) = &rule.ended_reason { blockquote { "{reason}" } } }
+        div { class: "page-head with-action rule-head",
+            div {
+                h1 { {fill(Words::RuleNumber.get(l), &[("id", &rule.id.to_string())])} " "
+                    span { class: "tag rule-{rule.state}", {rule_state(l, &rule.state)} } }
+                p { class: "subtitle", {decision_line(l, &rule)} " \u{b7} " "{scope_name}" " \u{b7} " {Words::FieldReview.get(l)} " " {day(rule.expires_at)} }
             }
-        }
-        if !gestures.is_empty() {
-            div { class: "actions",
-                for gesture in gestures.iter().copied() {
-                    button { key: "{gesture.verb()}", r#type: "button",
-                        class: if matches!(gesture, RuleGesture::Revoke) { "danger" } else { "" },
-                        onclick: move |_| on_gesture.call(gesture),
-                        {gesture_word(gesture, proposer).get(l)} }
+            if !gestures.is_empty() {
+                div { class: "head-actions",
+                    for gesture in gestures.iter().copied() {
+                        button { key: "{gesture.verb()}", r#type: "button",
+                            class: if matches!(gesture, RuleGesture::Revoke) { "danger" } else { "" },
+                            onclick: move |_| on_gesture.call(gesture),
+                            {gesture_word(gesture, proposer).get(l)} }
+                    }
                 }
             }
-            if gestures.contains(&RuleGesture::Approve) { p { class: "hint", {Words::ApproveHelp.get(l)} } }
         }
-        if let Some(found) = matches {
-            h2 { {Words::MatchesTitle.get(l)} }
-            p { class: "hint", {Words::MatchesHelp.get(l)} }
-            RuleMatches { lang: l, matches: found }
+        if gestures.contains(&RuleGesture::Approve) { p { class: "hint", {Words::ApproveHelp.get(l)} } }
+        div { class: "issue-grid rule-grid",
+            div { class: "issue-main",
+                section { class: "card",
+                    h2 { {Words::MatchTitle.get(l)} }
+                    dl { class: "facts",
+                        dt { {Words::FieldType.get(l)} } dd { {finding_type(l, &rule.finding_type)} }
+                        dt { {Words::FieldIdentifier.get(l)} }
+                        dd { match &rule.identifier {
+                            Some(identifier) => rsx! { code { "{identifier}" } },
+                            None => rsx! { span { class: "muted", {Words::AnyIdentifier.get(l)} } },
+                        } }
+                        dt { {Words::FieldPath.get(l)} } dd { code { "{rule.path_glob}" } }
+                        if let Some(tool) = &rule.tool { dt { {Words::FieldTool.get(l)} } dd { code { "{tool}" } } }
+                        dt { {Words::FieldScope.get(l)} }
+                        dd { if !scope_kind.is_empty() { span { class: "tag", "{scope_kind}" } " " } "{scope_name}" }
+                    }
+                }
+                section { class: "card",
+                    h2 { {Words::DecisionTitle.get(l)} }
+                    dl { class: "facts",
+                        dt { {Words::FieldStatus.get(l)} } dd { {decision_line(l, &rule)} }
+                        dt { {Words::FieldComment.get(l)} } dd { blockquote { "{rule.comment}" } }
+                        dt { {Words::FieldReview.get(l)} } dd { {day(rule.expires_at)} }
+                    }
+                }
+                if let Some(found) = matches {
+                    section { class: "card",
+                        h2 { {Words::MatchesTitle.get(l)} }
+                        p { class: "hint", {Words::MatchesHelp.get(l)} }
+                        RuleMatches { lang: l, matches: found }
+                    }
+                }
+            }
+            aside { class: "issue-side",
+                section { class: "card",
+                    h2 { {Words::LifeTitle.get(l)} }
+                    ol { class: "history",
+                        li {
+                            strong { {Words::Proposed.get(l)} }
+                            p { class: "muted", "{rule.proposed_by} \u{b7} " {minute(rule.proposed_at)} } }
+                        li {
+                            strong { {Words::Approved.get(l)} }
+                            p { class: "muted",
+                                {match (&rule.approved_by, rule.approved_at) {
+                                    (Some(by), Some(at)) => format!("{by} \u{b7} {}", minute(at)),
+                                    _ => Words::NotApproved.get(l).to_owned(),
+                                }} } }
+                        if let Some(ended) = ended {
+                            li {
+                                strong { {Words::Ended.get(l)} }
+                                p { class: "muted", "{ended}" }
+                                if let Some(reason) = &rule.ended_reason { blockquote { "{reason}" } } }
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -666,6 +704,29 @@ pub fn TriageRuleDetail(id: i64) -> Element {
     let mut rule = use_api(move |api, token| async move { api.triage_rule(&token, id).await });
     let mut matches =
         use_api(move |api, token| async move { api.triage_rule_matches(&token, id).await });
+    // The scopes' names, as the list shows them: a list that fails leaves the number.
+    let repositories = use_api(|api, token| async move { api.repositories(&token).await });
+    let projects = use_api(|api, token| async move { api.solution_tree(&token).await });
+    let names = ScopeNames {
+        repositories: repositories
+            .loaded()
+            .map(|found| found.into_iter().map(|r| (r.id, r.display_name)).collect())
+            .unwrap_or_default(),
+        projects: projects
+            .loaded()
+            .map(|tree| {
+                tree.solutions
+                    .into_iter()
+                    .flat_map(|solution| {
+                        solution
+                            .projects
+                            .into_iter()
+                            .map(move |p| (p.id, format!("{} \u{203a} {}", solution.name, p.name)))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default(),
+    };
     let make = move |gesture: RuleGesture| {
         let api = api.clone();
         let why = Some(reason()).filter(|r| !r.trim().is_empty());
@@ -692,8 +753,8 @@ pub fn TriageRuleDetail(id: i64) -> Element {
         }
     };
     rsx! {
-        section {
-            Link { to: Route::TriageRules {}, {Words::Back.get(l)} }
+        section { class: "rule-detail",
+            p { class: "back", Link { to: Route::TriageRules {}, {Words::Back.get(l)} } }
             if let Some(message) = notice() { p { role: "status", "{message}" } }
             if let Some(gesture) = asking() {
                 Confirm { lang: l,
@@ -711,14 +772,17 @@ pub fn TriageRuleDetail(id: i64) -> Element {
             {Loaded::of(l, rule).lead(Words::DetailLoadFailed.get(l)).show(|found| {
                 let offered = gestures(found, &reader, can_triage, can_approve);
                 let proposer = found.proposed_by == reader;
+                // The matches inside the sheet's card once read; a failure to read them said on its own.
+                let found_matches = matches.loaded();
                 rsx! {
-                    RuleSheet { lang: l, rule: found.clone(), matches: None,
-                        gestures: offered, proposer, on_gesture: ask.clone() }
-                    h2 { {Words::MatchesTitle.get(l)} }
-                    p { class: "hint", {Words::MatchesHelp.get(l)} }
-                    {Loaded::of(l, matches).lead(Words::MatchesLoadFailed.get(l)).show(|found| rsx! {
-                        RuleMatches { lang: l, matches: found.clone() }
-                    })}
+                    RuleSheet { lang: l, rule: found.clone(), matches: found_matches,
+                        gestures: offered, proposer, on_gesture: ask.clone(), names: Some(names.clone()) }
+                    if matches.loaded().is_none() {
+                        section { class: "card",
+                            h2 { {Words::MatchesTitle.get(l)} }
+                            {Loaded::of(l, matches).lead(Words::MatchesLoadFailed.get(l)).show(|_| rsx! {})}
+                        }
+                    }
                 }
             })}
         }
