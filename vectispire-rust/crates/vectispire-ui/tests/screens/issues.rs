@@ -275,12 +275,15 @@ fn an_issue_s_page_says_everything_about_it() {
     let screen = render("/issues/41", Role::Ciso, Lang::En, detail());
     let main = text(screen.main());
     for expected in [
-        "CVE-2021-44228 payments-api · Vulnerability · seen 6 times",
-        "Severity Critical State Open Triage Affected by carol Fix 2.17.1",
-        "Detected by grype First seen by scan #790, last by scan #812",
+        // The head: what it is, its tags, where — then its one action.
+        "CVE-2021-44228 Critical Open Affected Vulnerability KEV on payments-api · seen 6 times Triage",
         "Remote code execution through JNDI lookups.",
-        "Component · log4j-core 2.14.1 Location · pom.xml Dependency · declared by this project",
-        "CVSS · 10 EPSS · 0.97 Actively exploited (CISA KEV)",
+        "Location pom.xml Component log4j-core 2.14.1 Dependency declared by this project Fix 2.17.1",
+        "CVSS 10.0 EPSS 97.0 %",
+        "Actively exploited (CISA KEV)",
+        // The side: the triage, then who detected it and the scans that saw it first and last.
+        "Triage Affected by carol",
+        "Detected by grype First Seen 2026-11-02 08:00 · #790 Last Seen 2026-12-01 09:30 · #812",
         // Every scan that saw it, on which version.
         "#790 2026-11-02 08:00 main 2.14.0 Critical",
         "#812 2026-12-01 09:30 main 2.14.1 Critical",
@@ -305,7 +308,7 @@ fn an_issue_s_page_says_everything_about_it() {
     for button in [
         "Triage",
         "Link a ticket",
-        "Attach",
+        "Attach a reference",
         "Show the proposed remediation",
         "Copy the JSON",
         "View raw output",
@@ -325,7 +328,7 @@ fn an_auditor_reads_an_issue_and_changes_nothing() {
     for button in [
         "Triage",
         "Link a ticket",
-        "Attach",
+        "Attach a reference",
         "Show the proposed remediation",
     ] {
         assert!(
@@ -345,7 +348,7 @@ fn an_auditor_reads_an_issue_and_changes_nothing() {
 #[test]
 fn an_issue_reads_in_french() {
     let main = text(render("/issues/41", Role::Ciso, Lang::Fr, detail()).main());
-    for expected in ["Gravité Critique", "Affecté par carol", "vu 6 fois"] {
+    for expected in ["Critique Ouvert Affecté", "Affecté par carol", "vu 6 fois"] {
         assert!(main.contains(expected), "{expected}: {main}");
     }
 }

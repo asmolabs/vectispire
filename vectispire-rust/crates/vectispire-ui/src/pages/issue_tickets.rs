@@ -32,7 +32,7 @@ pub fn TicketLinkTable(lang: Lang, rows: Vec<IssueTicketView>) -> Element {
         if rows.is_empty() {
             p { small { {Words::TicketsNoLinks.get(l)} } }
         } else {
-            table {
+            table { class: "compact ticket-links",
                 thead { tr {
                     SortHeader { table, column: "provider", label: Words::TicketsProvider.get(l) }
                     SortHeader { table, column: "key", label: Words::TicketsKey.get(l) }
@@ -95,6 +95,8 @@ pub fn IssueTickets(
     let mut provider = use_signal(|| "jira".to_owned());
     let mut key = use_signal(String::new);
     let mut link_url = use_signal(String::new);
+    // Which form is open: none until asked, so that the card reads as what is attached, not as two forms.
+    let mut opened = use_signal(|| None::<bool>);
     let attach = {
         let api = api.clone();
         move |event: FormEvent| {
@@ -110,6 +112,7 @@ pub fn IssueTickets(
                         message.set(Some((false, Words::TicketsAttached.get(l).to_owned())));
                         new_reference.set(String::new());
                         new_url.set(String::new());
+                        opened.set(None);
                         on_changed.call(());
                     }
                     Err(failure) => message.set(Some((
@@ -140,6 +143,7 @@ pub fn IssueTickets(
                         message.set(Some((false, Words::TicketsLinkedDone.get(l).to_owned())));
                         key.set(String::new());
                         link_url.set(String::new());
+                        opened.set(None);
                         links.restart();
                     }
                     Err(failure) => message.set(Some((
@@ -154,37 +158,50 @@ pub fn IssueTickets(
             });
         }
     };
+    let attaching = opened() == Some(true);
+    let linking = opened() == Some(false);
     rsx! {
-        section { class: "tickets",
+        section { class: "card tickets",
             h2 { {Words::TicketsTitle.get(l)} }
             if let Some((failed, text)) = message() {
                 p { class: if failed { "error" } else { "notice" }, role: if failed { "alert" } else { "status" }, "{text}" }
             }
-            p {
-                strong { {Words::TicketsReference.get(l)} ": " }
-                TicketReference { lang: l, reference: reference.clone(), url: url.clone() }
+            dl { class: "facts",
+                dt { {Words::TicketsReference.get(l)} }
+                dd { TicketReference { lang: l, reference: reference.clone(), url: url.clone() } }
             }
-            if may_act {
-                form { class: "inline", onsubmit: attach,
-                    input { value: "{new_reference}", required: true, maxlength: "64", aria_label: Words::TicketsReference.get(l),
-                        oninput: move |e| new_reference.set(e.value()) }
-                    input { value: "{new_url}", maxlength: "500", placeholder: Words::TicketsUrl.get(l), oninput: move |e| new_url.set(e.value()) }
-                    button { r#type: "submit", {Words::TicketsAttach.get(l)} }
-                    small { {Words::TicketsReferenceHint.get(l)} }
-                }
-            }
-            h3 { {Words::TicketsLinks.get(l)} }
             {Loaded::of(l, links).show(|rows| rsx! { TicketLinkTable { lang: l, rows: rows.clone() } })}
             if may_act {
-                form { class: "inline", onsubmit: link,
-                    select { value: "{provider}", aria_label: Words::TicketsProvider.get(l), onchange: move |e| provider.set(e.value()),
-                        option { value: "jira", "Jira" }
-                        option { value: "github", "GitHub" }
-                        option { value: "gitlab", "GitLab" }
+                div { class: "actions",
+                    button { r#type: "button", class: "secondary", aria_expanded: "{attaching}",
+                        onclick: move |_| opened.set(if attaching { None } else { Some(true) }), {Words::TicketsAttachOpen.get(l)} }
+                    button { r#type: "button", class: "secondary", aria_expanded: "{linking}",
+                        onclick: move |_| opened.set(if linking { None } else { Some(false) }), {Words::TicketsLink.get(l)} }
+                }
+                if attaching {
+                    form { class: "stacked", onsubmit: attach,
+                        label { {Words::TicketsReference.get(l)}
+                            input { value: "{new_reference}", required: true, maxlength: "64", oninput: move |e| new_reference.set(e.value()) } }
+                        label { {Words::TicketsUrl.get(l)}
+                            input { value: "{new_url}", maxlength: "500", placeholder: "https://", oninput: move |e| new_url.set(e.value()) } }
+                        small { class: "hint", {Words::TicketsReferenceHint.get(l)} }
+                        button { r#type: "submit", {Words::TicketsAttach.get(l)} }
                     }
-                    input { value: "{key}", required: true, maxlength: "128", aria_label: Words::TicketsKey.get(l), oninput: move |e| key.set(e.value()) }
-                    input { value: "{link_url}", required: true, maxlength: "512", placeholder: "https://", oninput: move |e| link_url.set(e.value()) }
-                    button { r#type: "submit", {Words::TicketsLink.get(l)} }
+                }
+                if linking {
+                    form { class: "stacked", onsubmit: link,
+                        label { {Words::TicketsProvider.get(l)}
+                            select { value: "{provider}", onchange: move |e| provider.set(e.value()),
+                                option { value: "jira", "Jira" }
+                                option { value: "github", "GitHub" }
+                                option { value: "gitlab", "GitLab" }
+                            } }
+                        label { {Words::TicketsKey.get(l)}
+                            input { value: "{key}", required: true, maxlength: "128", placeholder: "SEC-123", oninput: move |e| key.set(e.value()) } }
+                        label { {Words::TicketsLinkUrl.get(l)}
+                            input { value: "{link_url}", required: true, maxlength: "512", placeholder: "https://", oninput: move |e| link_url.set(e.value()) } }
+                        button { r#type: "submit", {Words::TicketsLink.get(l)} }
+                    }
                 }
             }
         }

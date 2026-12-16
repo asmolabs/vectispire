@@ -1,7 +1,9 @@
 //! Single issue detail view, sightings, history, remediation advice and triage flow.
 
 use super::super::words::{finding_type, issue_state, justification, minute, safe_href, severity};
-use super::super::{AdviceView, IssueTickets, Loaded, RouteLink, answered, failure_text, use_api};
+use super::super::{
+    AdviceView, Dialog, IssueTickets, Loaded, RouteLink, answered, failure_text, use_api,
+};
 use super::evidence::{IssueScannerOutput, JsonCopy, issue_scanner_tool, latest_issue_scan};
 use super::{TriageDraft, TriageForm, refused, triage_cell};
 use crate::api::{Api, BacklogFilter};
@@ -72,9 +74,35 @@ fn decision_line(l: Lang, decision: &TriageDecision) -> String {
     line
 }
 
-/// An issue's detail — a pure component: what it is, where it was seen, what was decided.
+/// One line a scan that saw the issue, and how many places it saw it in: the server answers one sighting a
+/// place, and two identical lines for #1002 read as a duplicate, not as two places.
+fn sightings_by_scan(
+    sightings: &[vectispire_contracts::issue_view::Sighting],
+) -> Vec<(&vectispire_contracts::issue_view::Sighting, usize)> {
+    let mut lines: Vec<(&vectispire_contracts::issue_view::Sighting, usize)> = Vec::new();
+    for sighting in sightings {
+        match lines
+            .iter_mut()
+            .find(|(seen, _)| seen.scan_id == sighting.scan_id)
+        {
+            Some((_, places)) => *places += 1,
+            None => lines.push((sighting, 1)),
+        }
+    }
+    lines
+}
+
+/// An issue's detail — a pure component: a head that names it and carries `actions`, what it is, where it was
+/// seen and what was decided in the main column, then `after` (the raw output, the remediation); its triage and
+/// detection in the side column, then `side` (the tickets).
 #[component]
-pub fn IssueSheet(lang: Lang, detail: IssueDetailView) -> Element {
+pub fn IssueSheet(
+    lang: Lang,
+    detail: IssueDetailView,
+    #[props(default)] actions: Option<Element>,
+    #[props(default)] after: Option<Element>,
+    #[props(default)] side: Option<Element>,
+) -> Element {
     let l = lang;
     let issue = &detail.issue;
     let seen = if issue.times_seen == 1 {
@@ -87,106 +115,156 @@ pub fn IssueSheet(lang: Lang, detail: IssueDetailView) -> Element {
     };
     let link = safe_href(issue.link.as_deref());
     let json = serde_json::to_string_pretty(&detail).unwrap_or_default();
+    let target = BacklogFilter {
+        repository_id: issue.repo_id,
+        container_id: issue.container_id,
+        ..BacklogFilter::default()
+    };
+    let severity_class = issue.severity.as_ref().map_or("unknown", Lenient::as_str);
+    let lines = sightings_by_scan(&detail.sightings);
     rsx! {
-        h1 { {issue.identifier.clone().unwrap_or_else(|| issue.kind.as_str().to_owned())} }
-        p { class: "muted", "{detail.target_name} · {finding_type(l, issue.kind.as_str())} · {seen}" }
-        dl { class: "facts",
-            dt { {Text::IssuesFilterSeverity.get(l)} } dd { {severity(l, issue.severity.as_ref().map(Lenient::as_str))} }
-            dt { {Text::IssuesFilterState.get(l)} } dd { {issue_state(l, issue.state.as_str())} }
-            dt { {Text::HistoryTriage.get(l)} }
-            dd {
-                {triage_cell(l, issue)}
-                if let Some(rule) = issue.triage_rule_id {
-                    br {}
-                    RouteLink { to: Route::TriageRuleDetail { id: rule },
-                        {fill(RuleWords::SettledByRule.get(l), &[("id", &rule.to_string())])} }
+        div { class: "page-head with-action issue-head",
+            div {
+                h1 { {issue.identifier.clone().unwrap_or_else(|| issue.kind.as_str().to_owned())} }
+                p { class: "issue-tags",
+                    span { class: "tag severity-{severity_class}", {severity(l, issue.severity.as_ref().map(Lenient::as_str))} }
+                    span { class: "tag", {issue_state(l, issue.state.as_str())} }
+                    span { class: "tag triage-{issue.triage_status}", {super::super::words::triage_status(l, issue.triage_status.as_str())} }
+                    span { class: "tag", {finding_type(l, issue.kind.as_str())} }
+                    if issue.is_kev { span { class: "tag danger", "KEV" } }
+                    span { class: "muted",
+                        {Text::IssuesOnTarget.get(l)} " "
+                        super::super::BacklogLink { filter: target, "{detail.target_name}" }
+                        " \u{b7} {seen}" }
                 }
             }
-            dt { "Fix" } dd { {issue.fix_versions.clone().unwrap_or_else(|| Text::IssuesFixNonePublished.get(l).to_owned())} }
-            dt { {Text::IssuesDetectedBy.get(l)} }
-            dd {
-                {issue.detected_by().unwrap_or("—").to_owned()}
-                if let Some(version) = &issue.tool_version { span { class: "muted", " {version}" } }
-                if let (Some(first), Some(last)) = (issue.first_seen_scan_id, issue.last_seen_scan_id) {
-                    br {}
-                    small { class: "muted", {fill(Text::IssuesScansSeen.get(l), &[("first", &first.to_string()), ("last", &last.to_string())])} }
+            if let Some(actions) = actions { div { class: "head-actions", {actions} } }
+        }
+        div { class: "issue-grid",
+            div { class: "issue-main",
+                section { class: "card",
+                    h2 { {Text::IssuesWhatItIs.get(l)} }
+                    if let Some(description) = &issue.description { p { class: "issue-description", "{description}" } }
+                    dl { class: "facts",
+                        if let Some(path) = &issue.file_path {
+                            dt { {Text::IssuesLocation.get(l)} }
+                            dd { code { "{path}" if let Some(line) = issue.line { ":{line}" } } }
+                        }
+                        if let Some(name) = &issue.package_name {
+                            dt { {Text::IssuesComponent.get(l)} }
+                            dd { code { "{name} {issue.package_version.clone().unwrap_or_default()}" } }
+                        }
+                        if let Some(direct) = issue.is_direct_dependency {
+                            dt { {Text::IssuesDependency.get(l)} }
+                            dd { {if direct { Text::IssuesDeclaredDirect.get(l) } else { Text::IssuesTransitiveDep.get(l) }} }
+                        }
+                        dt { {Text::IssuesFix.get(l)} }
+                        dd { {issue.fix_versions.clone().unwrap_or_else(|| Text::IssuesFixNonePublished.get(l).to_owned())} }
+                        if let Some(score) = issue.cvss_score { dt { {Text::IssuesCvss.get(l)} } dd { "{score:.1}" } }
+                        if let Some(score) = issue.epss_score { dt { {Text::IssuesEpss.get(l)} } dd { {format!("{:.1} %", score * 100.0)} } }
+                        if let Some(href) = &link {
+                            dt { {Text::IssuesReference.get(l)} }
+                            dd { a { href: "{href}", target: "_blank", rel: "noopener noreferrer", "{href}" } }
+                        }
+                    }
+                    if issue.is_kev { p { class: "error", {Text::IssuesCisaKevBadge.get(l)} } }
+                    if let Some(waiver) = &issue.suppressed_in_source {
+                        p { class: "warning", {Text::IssuesSuppressedInSource.get(l)} " \u{b7} " code { "{waiver}" } }
+                    }
                 }
-            }
-        }
-        h2 { {Text::IssuesWhatItIs.get(l)} }
-        if let Some(description) = &issue.description { p { "{description}" } }
-        ul { class: "facts",
-            if let Some(name) = &issue.package_name {
-                li { {Text::IssuesComponent.get(l)} " · {name} {issue.package_version.clone().unwrap_or_default()}" }
-            }
-            if let Some(path) = &issue.file_path {
-                li { {Text::IssuesLocation.get(l)} " · {path}" if let Some(line) = issue.line { ":{line}" } }
-            }
-            if let Some(direct) = issue.is_direct_dependency {
-                li { {Text::IssuesDependency.get(l)} " · "
-                    {if direct { Text::IssuesDeclaredDirect.get(l) } else { Text::IssuesTransitiveDep.get(l) }} }
-            }
-            if let Some(score) = issue.cvss_score { li { {Text::IssuesCvss.get(l)} " · {score}" } }
-            if let Some(score) = issue.epss_score { li { {Text::IssuesEpss.get(l)} " · {score}" } }
-            if issue.is_kev { li { class: "danger", {Text::IssuesCisaKevBadge.get(l)} } }
-            if let Some(waiver) = &issue.suppressed_in_source {
-                li { class: "warning", {Text::IssuesSuppressedInSource.get(l)} " · {waiver}" }
-            }
-            li { {Text::IssuesFirstSeen.get(l)} " · {minute(issue.first_seen_at)}" }
-            li { {Text::IssuesLastSeen.get(l)} " · {minute(issue.last_seen_at)}" }
-        }
-        if let Some(href) = link {
-            p { a { href: "{href}", target: "_blank", rel: "noopener noreferrer", "{href}" } }
-        }
-        if issue.kind.is(FindingType::Plugin) || issue.kind.is(FindingType::Imported) {
-            h2 { {Text::IssuesProvenance.get(l)} }
-            p { {if issue.kind.is(FindingType::Plugin) { Text::IssuesProvenancePlugin.get(l) } else { Text::IssuesProvenanceImported.get(l) }} }
-        }
-        h2 { {Text::IssuesTicket.get(l)} }
-        if issue.ticket_ref.is_none() { p { class: "muted", {Text::IssuesTicketNone.get(l)} } }
-        h2 { {Text::IssuesSightingsTitle.get(l)} small { class: "muted", " {Text::IssuesSightingsSubtitle.get(l)}" } }
-        if detail.sightings.is_empty() {
-            p { class: "muted", {Text::IssuesSightingsEmpty.get(l)} }
-        } else {
-            table {
-                thead { tr {
-                    th { {Text::IssuesColScan.get(l)} }
-                    th { {Text::IssuesColWhen.get(l)} }
-                    th { {Text::HistoryBranch.get(l)} }
-                    th { {Text::HistoryVersion.get(l)} }
-                    th { {Text::IssuesFilterSeverity.get(l)} }
-                } }
-                tbody {
-                    for sighting in detail.sightings.iter() {
-                        tr { key: "{sighting.scan_id}",
-                            td { "#{sighting.scan_id}" }
-                            td { {minute(sighting.scanned_at)} }
-                            td { "{sighting.branch}" }
-                            td { {sighting.version.clone().unwrap_or_else(|| Text::HistoryUnknownVersion.get(l).to_owned())} }
-                            td { {severity(l, sighting.severity.as_ref().map(Lenient::as_str))} }
+                if issue.kind.is(FindingType::Plugin) || issue.kind.is(FindingType::Imported) {
+                    section { class: "card",
+                        h2 { {Text::IssuesProvenance.get(l)} }
+                        p { {if issue.kind.is(FindingType::Plugin) { Text::IssuesProvenancePlugin.get(l) } else { Text::IssuesProvenanceImported.get(l) }} }
+                    }
+                }
+                section { class: "card",
+                    h2 { {Text::IssuesSightingsTitle.get(l)} small { class: "muted", " {Text::IssuesSightingsSubtitle.get(l)}" } }
+                    if lines.is_empty() {
+                        p { class: "muted", {Text::IssuesSightingsEmpty.get(l)} }
+                    } else {
+                        div { class: "table-scroll",
+                        table { class: "sightings",
+                            thead { tr {
+                                th { {Text::IssuesColScan.get(l)} }
+                                th { {Text::IssuesColWhen.get(l)} }
+                                th { {Text::HistoryBranch.get(l)} }
+                                th { {Text::HistoryVersion.get(l)} }
+                                th { {Text::IssuesFilterSeverity.get(l)} }
+                            } }
+                            tbody {
+                                for (sighting, places) in lines.iter() {
+                                    tr { key: "{sighting.scan_id}",
+                                        td { RouteLink { to: Route::ScanDetail { id: sighting.scan_id }, "#{sighting.scan_id}" } }
+                                        td { {minute(sighting.scanned_at)} }
+                                        td { "{sighting.branch}" }
+                                        td { {sighting.version.clone().unwrap_or_else(|| Text::HistoryUnknownVersion.get(l).to_owned())} }
+                                        td {
+                                            span { class: "tag severity-{sighting.severity.as_ref().map_or(\"unknown\", Lenient::as_str)}",
+                                                {severity(l, sighting.severity.as_ref().map(Lenient::as_str))} }
+                                            if *places > 1 {
+                                                span { class: "muted", " \u{b7} ", {fill(Text::IssuesPlaces.get(l), &[("count", &places.to_string())])} }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         }
                     }
                 }
-            }
-        }
-        h2 { {Text::HistoryDecisions.get(l)} }
-        if detail.decisions.is_empty() {
-            p { class: "muted", {Text::HistoryNoDecisionRecorded.get(l)} }
-        } else {
-            ol { class: "history",
-                for decision in detail.decisions.iter() {
-                    li {
-                        span { class: "muted", {decision.occurred_at.map(minute).unwrap_or_default()} " " }
-                        {decision_line(l, decision)}
-                        if let Some(comment) = &decision.comment { blockquote { "{comment}" } }
+                section { class: "card",
+                    h2 { {Text::HistoryDecisions.get(l)} }
+                    if detail.decisions.is_empty() {
+                        p { class: "muted", {Text::HistoryNoDecisionRecorded.get(l)} }
+                    } else {
+                        ol { class: "history events",
+                            for decision in detail.decisions.iter() {
+                                li {
+                                    small { class: "muted", {decision.occurred_at.map(minute).unwrap_or_default()} }
+                                    div { {decision_line(l, decision)} }
+                                    if let Some(comment) = &decision.comment { blockquote { "{comment}" } }
+                                }
+                            }
+                        }
                     }
                 }
+                if let Some(after) = after { {after} }
+                details { class: "raw",
+                    summary { {Text::IssuesAllData.get(l)} }
+                    JsonCopy { key: "{issue.id}", lang: l, text: json.clone() }
+                    pre { tabindex: "0", role: "region", aria_label: Text::IssuesAllData.get(l), code { "{json}" } }
+                }
             }
-        }
-        details { class: "raw",
-            summary { {Text::IssuesAllData.get(l)} }
-            JsonCopy { key: "{issue.id}", lang: l, text: json.clone() }
-            pre { tabindex: "0", role: "region", aria_label: Text::IssuesAllData.get(l), code { "{json}" } }
+            aside { class: "issue-side",
+                section { class: "card",
+                    h2 { {Text::HistoryTriage.get(l)} }
+                    div { class: "triage-facts",
+                        {triage_cell(l, issue)}
+                        if let Some(rule) = issue.triage_rule_id {
+                            div { RouteLink { to: Route::TriageRuleDetail { id: rule },
+                                {fill(RuleWords::SettledByRule.get(l), &[("id", &rule.to_string())])} } }
+                        }
+                    }
+                }
+                section { class: "card",
+                    h2 { {Text::IssuesDetection.get(l)} }
+                    dl { class: "facts",
+                        dt { {Text::IssuesDetectedBy.get(l)} }
+                        dd {
+                            {issue.detected_by().unwrap_or("\u{2014}").to_owned()}
+                            if let Some(version) = &issue.tool_version { span { class: "muted", " {version}" } }
+                        }
+                        dt { {Text::IssuesFirstSeen.get(l)} }
+                        dd { {minute(issue.first_seen_at)}
+                            if let Some(scan) = issue.first_seen_scan_id { " \u{b7} " RouteLink { to: Route::ScanDetail { id: scan }, "#{scan}" } } }
+                        dt { {Text::IssuesLastSeen.get(l)} }
+                        dd { {minute(issue.last_seen_at)}
+                            if let Some(scan) = issue.last_seen_scan_id { " \u{b7} " RouteLink { to: Route::ScanDetail { id: scan }, "#{scan}" } } }
+                    }
+                }
+                if let Some(side) = side { {side} }
+            }
         }
     }
 }
@@ -204,6 +282,7 @@ fn IssueRemediation(lang: Lang, id: i64, on_apply: Option<EventHandler<Advice>>)
         Lang::Fr => "fr",
     };
     rsx! {
+        section { class: "card",
         h2 { {Text::IssuesRemediationTitle.get(l)} }
         if advice().is_none() {
             button { r#type: "button", disabled: asking(),
@@ -233,6 +312,7 @@ fn IssueRemediation(lang: Lang, id: i64, on_apply: Option<EventHandler<Advice>>)
                 }
             }
         })}
+        }
     }
 }
 
@@ -275,53 +355,68 @@ pub fn IssueDetail(id: i64) -> Element {
     } else {
         Text::IssuesTriageRequest
     };
+    let close = move |()| {
+        deciding.set(false);
+        error.set(None);
+        suggested.set(None);
+    };
     rsx! {
-        section {
+        section { class: "issue-page",
             Link { to: NavigationTarget::Internal(super::super::backlog_address(&BacklogFilter::default())), {Text::IssuesBackToIssues.get(l)} }
-            {Loaded::of(l, detail).lead(Text::IssuesDetailLoadFailed.get(l)).show(|found| rsx! {
-                    IssueSheet { lang: l, detail: found.clone() }
-                    if let Some(tool) = issue_scanner_tool(&found.issue) {
-                        {
-                            let scan = latest_issue_scan(found);
-                            let scan_key = scan.map_or_else(|| "none".to_owned(), |id| id.to_string());
-                            let tool_name = tool.wire_name();
-                            rsx! {
+            {Loaded::of(l, detail).lead(Text::IssuesDetailLoadFailed.get(l)).show(|found| {
+                let tracker = safe_href(found.issue.ticket_url.as_deref());
+                let scan = latest_issue_scan(found);
+                let tool = issue_scanner_tool(&found.issue);
+                let heading = Text::IssuesTriageHeaderSingle.get(l).to_owned();
+                rsx! {
+                    if can_triage && deciding() {
+                        Dialog { label: heading.clone(), class: "form-dialog", on_cancel: close,
+                            TriageForm { key: "{found.issue.triage_status}-{found.decisions.len()}-{suggested().map_or(0, |(n, _)| n)}", lang: l,
+                                heading,
+                                draft: suggested().map_or_else(|| TriageDraft::of(&found.issue), |(_, draft)| draft), can_approve, error: error(),
+                                on_submit: submit.clone(), on_cancel: close }
+                        }
+                    }
+                    IssueSheet { lang: l, detail: found.clone(),
+                        actions: rsx! {
+                            if let Some(href) = tracker {
+                                a { class: "button secondary", href: "{href}", target: "_blank", rel: "noopener noreferrer", {Text::IssuesOpenTicket.get(l)} }
+                            }
+                            if can_triage {
+                                button { r#type: "button", onclick: move |_| deciding.set(true), {action.get(l)} }
+                            } else {
+                                span { class: "muted", {Text::IssuesReadsOnly.get(l)} }
+                            }
+                        },
+                        after: rsx! {
+                            if let Some(tool) = tool {
                                 IssueScannerOutput {
-                                    key: "{found.issue.id}-{scan_key}-{tool_name}",
+                                    key: "{found.issue.id}-{scan.map_or_else(|| \"none\".to_owned(), |id| id.to_string())}-{tool.wire_name()}",
                                     lang: l,
                                     scan,
                                     tool,
                                 }
                             }
-                        }
+                            if can_triage {
+                                IssueRemediation { lang: l, id,
+                                    on_apply: {
+                                        let issue = found.issue.clone();
+                                        move |advice: Advice| {
+                                            let count = suggested.peek().as_ref().map_or(0, |(n, _)| *n) + 1;
+                                            suggested.set(Some((count, TriageDraft::suggested(&issue, &advice, l))));
+                                            error.set(None);
+                                            deciding.set(true);
+                                        }
+                                    } }
+                            }
+                        },
+                        side: rsx! {
+                            IssueTickets { issue: id, reference: found.issue.ticket_ref.clone(), url: found.issue.ticket_url.clone(),
+                                on_changed: move |()| detail.restart() }
+                        },
                     }
-                    if can_triage {
-                        IssueRemediation { lang: l, id,
-                            on_apply: {
-                                let issue = found.issue.clone();
-                                move |advice: Advice| {
-                                    let count = suggested.peek().as_ref().map_or(0, |(n, _)| *n) + 1;
-                                    suggested.set(Some((count, TriageDraft::suggested(&issue, &advice, l))));
-                                    error.set(None);
-                                    deciding.set(true);
-                                }
-                            } }
-                    }
-                    IssueTickets { issue: id, reference: found.issue.ticket_ref.clone(), url: found.issue.ticket_url.clone(),
-                        on_changed: move |()| detail.restart() }
-                    if can_triage {
-                        if deciding() {
-                            TriageForm { key: "{found.issue.triage_status}-{found.decisions.len()}-{suggested().map_or(0, |(n, _)| n)}", lang: l,
-                                heading: Text::IssuesTriageHeaderSingle.get(l).to_owned(),
-                                draft: suggested().map_or_else(|| TriageDraft::of(&found.issue), |(_, draft)| draft), can_approve, error: error(),
-                                on_submit: submit.clone(), on_cancel: move |()| { deciding.set(false); error.set(None); suggested.set(None); } }
-                        } else {
-                            button { r#type: "button", onclick: move |_| deciding.set(true), {action.get(l)} }
-                        }
-                    } else {
-                        p { class: "muted", {Text::IssuesReadsOnly.get(l)} }
-                    }
-                })}
+                }
+            })}
         }
     }
 }
