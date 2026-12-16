@@ -24,13 +24,13 @@ fn the_repositories_say_each_target_and_offer_an_administrator_every_action() {
     let screen = render("/repositories", Role::Admin, Lang::En, estate());
     let main = text(screen.main());
     for expected in [
-        "Name Repository URL Branch Business Criticality Tier Cron expression Clone credential Status Actions",
-        // Its name, project, address, branch, tier, schedule, credential by name, last scan and backlog.
-        "payments-api API OWASP Export SBOM Imports CI/CD Badge Project: Checkout \
-         https://github.com/example/payments-api.git main Tier 1 · Mission Critical every day HTTPS token: forge \
-         Completed 23 outstanding",
-        "team/ledger API OWASP Export SBOM Imports CI/CD Badge git@example.com:team/ledger.git develop \
-         Tier 3 · Internal manual only SSH key: deploy nothing outstanding",
+        "Name Branch Business Criticality Tier Cron expression Clone credential Status Open Actions",
+        // Its name, short address, project, branch, tier, schedule, credential by name, last scan and backlog,
+        // then its menu: the tools, and an administrator's gestures.
+        "payments-api example/payments-api Project: Checkout main Tier 1 · Mission Critical every day \
+         HTTPS token: forge Completed 2026-12-01 09:30:00 23 outstanding",
+        "API surface OWASP report SBOM Export Imports CI/CD Badge ▶ Scan ✎ Edit ⇄ File into a project ✕ Delete",
+        "team/ledger team/ledger develop Tier 3 · Internal manual only SSH key: deploy nothing outstanding",
     ] {
         assert!(main.contains(expected), "{expected}: {main}");
     }
@@ -102,7 +102,12 @@ fn a_reader_sees_the_repositories_and_changes_none() {
         !main.contains("22222222-") && !main.contains("11111111-"),
         "{main}"
     );
-    assert!(!main.contains("Actions"), "{main}");
+    // The tools are a reader's; no gesture of an administrator's is.
+    assert!(main.contains("API surface OWASP report SBOM"), "{main}");
+    assert!(
+        !main.contains("Delete") && !main.contains("File into a project"),
+        "{main}"
+    );
 }
 
 #[test]

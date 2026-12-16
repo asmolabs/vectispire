@@ -1290,6 +1290,12 @@ words! {
         /// `repositories.nothing_outstanding`
         RepositoriesNothingOutstanding => "nothing outstanding", "rien en cours";
         /// `repositories.project`
+        RepositoriesOpenIssues => "Open", "Ouvertes";
+        TargetsMenuAria => "Actions on {{name}}", "Actions sur {{name}}";
+        TargetsMenuScan => "Scan", "Scanner";
+        TargetsMenuEdit => "Edit", "Modifier";
+        TargetsMenuFile => "File into a project", "Classer dans un projet";
+        TargetsMenuDelete => "Delete", "Supprimer";
         RepositoriesProject => "Project:", "Projet :";
         /// `containers.title`
         ContainersTitle => "Container Images", "Images Conteneurs";

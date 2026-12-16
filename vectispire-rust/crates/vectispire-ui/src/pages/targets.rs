@@ -243,91 +243,69 @@ pub fn RepositoryTable(
     };
     rsx! {
         if rows.is_empty() {
-            p { {Text::RepositoriesNoRepo.get(l)} }
+            p { class: "empty", {Text::RepositoriesNoRepo.get(l)} }
         } else {
-            div { class: "table-scroll", tabindex: "0", role: "region", aria_label: Text::RepositoriesTitle.get(l),
-            table {
+            div { class: "table-scroll card flush", tabindex: "0", role: "region", aria_label: Text::RepositoriesTitle.get(l),
+            table { class: "repositories",
                 thead { tr {
                     SortHeader { table, column: "name", label: Text::CommonName.get(l) }
-                    SortHeader { table, column: "url", label: Text::RepositoriesUrlLabel.get(l) }
                     SortHeader { table, column: "branch", label: Text::RepositoriesBranch.get(l) }
                     SortHeader { table, column: "tier", label: Text::RepositoriesTargetTier.get(l) }
                     th { {Text::ScheduleCronLabel.get(l)} }
                     th { {Text::RepositoriesCredentialLabel.get(l)} }
                     SortHeader { table, column: "scan", label: Text::CommonStatus.get(l) }
-                    if administers { th { {Text::CommonActions.get(l)} } }
+                    SortHeader { table, column: "issues", label: Text::RepositoriesOpenIssues.get(l), class: "num" }
+                    th { class: "menu", span { class: "visually-hidden", {Text::CommonActions.get(l)} } }
                 } }
                 tbody {
                     for row in rows.iter() {
                         tr { key: "{row.id}",
-                            td {
+                            td { class: "name",
                                 strong { "{row.display_name}" }
-                                div { class: "target-links",
-                                    {
-                                        let id = row.id;
-                                        rsx! {
-                                            button { r#type: "button", class: "link", aria_label: fill(crate::i18n::integrations::Words::ApisAria.get(l), &[("name", &row.display_name)]),
-                                                onclick: move |_| on_action.call(TargetAction::Apis(id)), "API" }
-                                            button { r#type: "button", class: "link",
-                                                aria_label: fill(crate::i18n::owasp::Words::ReportAria.get(l), &[("name", &row.display_name)]),
-                                                onclick: move |_| on_action.call(TargetAction::Owasp(id)), "OWASP" }
-                                            button { r#type: "button", class: "link",
-                                                aria_label: fill(Text::ExportsAria.get(l), &[("name", &row.display_name)]),
-                                                onclick: move |_| on_action.call(TargetAction::Export(id)), {Text::ExportsOpen.get(l)} }
-                                            button { r#type: "button", class: "link",
-                                                aria_label: fill(Text::SbomAria.get(l), &[("name", &row.display_name)]),
-                                                onclick: move |_| on_action.call(TargetAction::Sbom(id)), {Text::SbomOpen.get(l)} }
-                                            button { r#type: "button", class: "link",
-                                                aria_label: fill(ProjectWords::AriaImports.get(l), &[("name", &row.display_name)]),
-                                                onclick: move |_| on_action.call(TargetAction::Imports(id)), {ProjectWords::ImportsBtn.get(l)} }
-                                            button { r#type: "button", class: "link",
-                                                aria_label: fill(ProjectWords::AriaCicd.get(l), &[("name", &row.display_name)]),
-                                                onclick: move |_| on_action.call(TargetAction::Cicd(id)), "CI/CD" }
-                                            button { r#type: "button", class: "link",
-                                                aria_label: fill(ProjectWords::AriaBadge.get(l), &[("name", &row.display_name)]),
-                                                onclick: move |_| on_action.call(TargetAction::Badge(id)), {ProjectWords::BadgeBtn.get(l)} }
-                                        }
-                                    }
-                                }
-                                if row.sub_path.is_some() || row.project_name.is_some() {
-                                    div { class: "target-meta",
-                                        if let Some(sub) = &row.sub_path { small { "{sub}" } }
-                                        if let Some(project) = &row.project_name { small { {Text::RepositoriesProject.get(l)} " {project}" } }
-                                    }
+                                small { class: "muted", title: "{row.url}", {short_address(&row.url)}
+                                    if let Some(sub) = &row.sub_path { " \u{b7} {sub}" } }
+                                if let Some(project) = &row.project_name {
+                                    span { class: "tag", span { class: "visually-hidden", {Text::RepositoriesProject.get(l)} " " } "{project}" }
                                 }
                             }
-                            td { class: "path", "{row.url}" }
-                            td { "{row.branch}" }
-                            td { {tier_label(l, &row.tier)} }
-                            td { {schedule_label(l, &row.schedule, row.scan_cron.as_deref())} }
-                            td { {credential(row)} }
+                            td { code { "{row.branch}" } }
+                            td { span { class: "tag {tier_tint(&row.tier)}", {tier_label(l, &row.tier)} } }
+                            td { class: "muted", {schedule_label(l, &row.schedule, row.scan_cron.as_deref())} }
+                            td { class: "muted", {credential(row)} }
                             td { class: "last-scan",
                                 {last_scan(l, row.last_scan.as_ref())}
-                                // The target's own backlog: what "n outstanding" counts.
-                                small { super::BacklogLink { filter: crate::api::BacklogFilter { repository_id: Some(row.id), ..Default::default() },
+                                if let Some(scan) = &row.last_scan { small { class: "muted", {scan.created_at.display_seconds()} } }
+                            }
+                            // The target's own backlog: what "n outstanding" counts.
+                            td { class: "num",
+                                super::BacklogLink { filter: crate::api::BacklogFilter { repository_id: Some(row.id), ..Default::default() },
                                     label: fill(FilterWords::IssuesOfNamed.get(l), &[("name", &row.display_name)]),
                                     {outstanding(l, row.open_issues)} } }
-                            }
-                            if administers {
-                                td { class: "actions",
-                                    {
-                                        let (id, name) = (row.id, row.display_name.clone());
-                                        rsx! {
-                                            button { r#type: "button",
-                                                aria_label: fill(Text::RepositoriesAriaScan.get(l), &[("name", &name)]),
-                                                onclick: move |_| on_action.call(TargetAction::Scan(id)), "▶"
-                                            }
-                                            button { r#type: "button",
-                                                aria_label: fill(Text::RepositoriesAriaEdit.get(l), &[("name", &name)]),
-                                                onclick: move |_| on_action.call(TargetAction::Edit(id)), "✎"
-                                            }
-                                            button { r#type: "button",
-                                                aria_label: fill(Text::FilingAria.get(l), &[("name", &name)]),
-                                                onclick: move |_| on_action.call(TargetAction::File(id)), "⇄"
-                                            }
-                                            button { r#type: "button", class: "danger",
-                                                aria_label: fill(Text::RepositoriesAriaDelete.get(l), &[("name", &name)]),
-                                                onclick: move |_| on_action.call(TargetAction::Delete(id)), "✕"
+                            td { class: "menu",
+                                {
+                                    let (id, name) = (row.id, row.display_name.clone());
+                                    let item = move |action: TargetAction, aria: String, word: String, danger: bool| rsx! {
+                                        button { r#type: "button", class: if danger { "menu-item danger" } else { "menu-item" },
+                                            aria_label: "{aria}", onclick: move |_| on_action.call(action), "{word}" }
+                                    };
+                                    rsx! {
+                                        details { class: "row-menu",
+                                            summary { aria_label: fill(Text::TargetsMenuAria.get(l), &[("name", &name)]), "\u{22ef}" }
+                                            div { class: "menu-list",
+                                                {item(TargetAction::Apis(id), fill(crate::i18n::integrations::Words::ApisAria.get(l), &[("name", &name)]), crate::i18n::integrations::Words::ApisTitle.get(l).to_owned(), false)}
+                                                {item(TargetAction::Owasp(id), fill(crate::i18n::owasp::Words::ReportAria.get(l), &[("name", &name)]), crate::i18n::owasp::Words::ReportTitle.get(l).to_owned(), false)}
+                                                {item(TargetAction::Sbom(id), fill(Text::SbomAria.get(l), &[("name", &name)]), Text::SbomOpen.get(l).to_owned(), false)}
+                                                {item(TargetAction::Export(id), fill(Text::ExportsAria.get(l), &[("name", &name)]), Text::ExportsOpen.get(l).to_owned(), false)}
+                                                {item(TargetAction::Imports(id), fill(ProjectWords::AriaImports.get(l), &[("name", &name)]), ProjectWords::ImportsBtn.get(l).to_owned(), false)}
+                                                {item(TargetAction::Cicd(id), fill(ProjectWords::AriaCicd.get(l), &[("name", &name)]), "CI/CD".to_owned(), false)}
+                                                {item(TargetAction::Badge(id), fill(ProjectWords::AriaBadge.get(l), &[("name", &name)]), ProjectWords::BadgeBtn.get(l).to_owned(), false)}
+                                                if administers {
+                                                    hr {}
+                                                    {item(TargetAction::Scan(id), fill(Text::RepositoriesAriaScan.get(l), &[("name", &name)]), format!("\u{25b6} {}", Text::TargetsMenuScan.get(l)), false)}
+                                                    {item(TargetAction::Edit(id), fill(Text::RepositoriesAriaEdit.get(l), &[("name", &name)]), format!("\u{270e} {}", Text::TargetsMenuEdit.get(l)), false)}
+                                                    {item(TargetAction::File(id), fill(Text::FilingAria.get(l), &[("name", &name)]), format!("\u{21c4} {}", Text::TargetsMenuFile.get(l)), false)}
+                                                    {item(TargetAction::Delete(id), fill(Text::RepositoriesAriaDelete.get(l), &[("name", &name)]), format!("\u{2715} {}", Text::TargetsMenuDelete.get(l)), true)}
+                                                }
                                             }
                                         }
                                     }
@@ -340,6 +318,46 @@ pub fn RepositoryTable(
             }
             TablePager { lang: l, table, total }
         }
+    }
+}
+
+/// A repository's address without its scheme, host or `.git`: `payments/checkout-api`; the full one is its title.
+fn short_address(url: &str) -> String {
+    let path = match url.split_once("://") {
+        // `https://host/team/repo.git`: the path after the host.
+        Some((_, rest)) => rest.split_once('/').map_or(rest, |(_, path)| path),
+        // `git@host:team/repo.git`: the path after the colon.
+        None => url.split_once(':').map_or(url, |(_, path)| path),
+    };
+    let path = path.trim_end_matches('/');
+    path.strip_suffix(".git").unwrap_or(path).to_owned()
+}
+
+#[cfg(test)]
+mod address_tests {
+    use super::short_address;
+
+    #[test]
+    fn an_address_reads_as_its_path_whatever_its_form() {
+        assert_eq!(
+            short_address("https://github.com/example/payments-api.git"),
+            "example/payments-api"
+        );
+        assert_eq!(
+            short_address("git@example.com:team/ledger.git"),
+            "team/ledger"
+        );
+        assert_eq!(short_address("ssh://git@host:22/team/x"), "team/x");
+        assert_eq!(short_address("local"), "local");
+    }
+}
+
+/// A tier's tint: what the business cannot lose reads first.
+fn tier_tint(tier: &str) -> &'static str {
+    match tier {
+        "TIER_1_MISSION_CRITICAL" => "severity-critical",
+        "TIER_2_BUSINESS_OPERATIONAL" => "severity-medium",
+        _ => "",
     }
 }
 
