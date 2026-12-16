@@ -18,6 +18,29 @@ use vectispire_contracts::license_policy::LicenseRiskCategory;
 use vectispire_contracts::role::Role;
 
 /// The inventory — a pure component.
+/// A risk in the reader's words.
+const fn risk_word(lang: Lang, risk: LicenseRiskCategory) -> &'static str {
+    match risk {
+        LicenseRiskCategory::Permissive => Words::LicensesRiskPermissive,
+        LicenseRiskCategory::WeakCopyleft => Words::LicensesRiskWeakCopyleft,
+        LicenseRiskCategory::StrongCopyleft => Words::LicensesRiskStrongCopyleft,
+        LicenseRiskCategory::Forbidden => Words::LicensesRiskForbidden,
+        LicenseRiskCategory::Unknown => Words::LicensesRiskUnknown,
+    }
+    .get(lang)
+}
+
+/// How loud a risk is drawn: none for permissive, rising with what a licence asks of the product.
+const fn risk_tint(risk: LicenseRiskCategory) -> &'static str {
+    match risk {
+        LicenseRiskCategory::Permissive => "verdict-passing",
+        LicenseRiskCategory::WeakCopyleft => "severity-medium",
+        LicenseRiskCategory::StrongCopyleft => "severity-high",
+        LicenseRiskCategory::Forbidden => "severity-critical",
+        LicenseRiskCategory::Unknown => "",
+    }
+}
+
 #[component]
 pub fn LicenseTable(lang: Lang, rows: Vec<LicenseEntry>) -> Element {
     let l = lang;
@@ -35,7 +58,8 @@ pub fn LicenseTable(lang: Lang, rows: Vec<LicenseEntry>) -> Element {
         if rows.is_empty() {
             p { {Words::LicensesNone.get(l)} }
         } else {
-            table {
+            div { class: "table-scroll card flush",
+            table { class: "licences",
                 thead { tr {
                     SortHeader { table, column: "package", label: Words::LicensesColPackage.get(l) }
                     SortHeader { table, column: "version", label: Words::LicensesColVersion.get(l) }
@@ -46,15 +70,17 @@ pub fn LicenseTable(lang: Lang, rows: Vec<LicenseEntry>) -> Element {
                 tbody {
                     for (index, entry) in rows.into_iter().enumerate() {
                         tr { key: "{index}", class: if entry.compliant { "" } else { "danger" },
-                            td { {entry.package_name.clone().unwrap_or_default()} }
-                            td { "{entry.package_version}" }
-                            td { "{entry.license}" br {}
-                                small { {if entry.compliant { Words::LicensesCompliant.get(l) } else { Words::LicensesRefused.get(l) }} } }
-                            td { {entry.risk_category.wire_name()} }
-                            td { "{entry.target_name}" }
+                            td { strong { {entry.package_name.clone().unwrap_or_default()} } }
+                            td { code { "{entry.package_version}" } }
+                            td { code { "{entry.license}" } " "
+                                span { class: if entry.compliant { "tag verdict-passing" } else { "tag severity-critical" },
+                                    {if entry.compliant { Words::LicensesCompliant.get(l) } else { Words::LicensesRefused.get(l) }} } }
+                            td { span { class: "tag {risk_tint(entry.risk_category)}", {risk_word(l, entry.risk_category)} } }
+                            td { class: "target", title: "{entry.target_name}", "{entry.target_name}" }
                         }
                     }
                 }
+            }
             }
             TablePager { lang: l, table, total }
         }
@@ -143,11 +169,21 @@ pub fn Licenses() -> Element {
             if let Some(message) = error() { p { class: "error", role: "alert", "{message}" } }
             if let Some(message) = notice() { p { class: "ok", role: "status", "{message}" } }
             // The estate's figures answer 404 to an account that does not see the whole estate: that is an answer.
-            {Loaded::of(l, summary).pending(rsx! {}).refusal(withheld(l)).show(|figures| rsx! { p { {fill(Words::LicensesTotal.get(l), &[
+            {Loaded::of(l, summary).pending(rsx! {}).refusal(withheld(l)).show(|figures| rsx! {
+                div { class: "kpis licence-kpis",
+                    div { class: "card kpi", span { class: "kpi-label", {Words::LicensesKpiDependencies.get(l)} }
+                        span { class: "kpi-value", "{figures.total_dependencies}" } }
+                    div { class: "card kpi", span { class: "kpi-label", {Words::LicensesKpiLicences.get(l)} }
+                        span { class: "kpi-value", "{figures.unique_licenses}" } }
+                    div { class: "card kpi", span { class: "kpi-label", {Words::LicensesKpiRefused.get(l)} }
+                        span { class: if figures.non_compliant_count > 0 { "kpi-value danger-ink" } else { "kpi-value ok-ink" }, "{figures.non_compliant_count}" } }
+                }
+                p { class: "visually-hidden", {fill(Words::LicensesTotal.get(l), &[
                     ("total", &figures.total_dependencies.to_string()),
                     ("unique", &figures.unique_licenses.to_string()),
                     ("refused", &figures.non_compliant_count.to_string()),
-                ])} } })}
+                ])} }
+            })}
             // The whole inventory goes to the table, which pages it: sorting one page cut beforehand would order
             // the wrong rows.
             {Loaded::of(l, inventory).worded(|failure| refused(Words::LicensesErrorLoad, failure)).show(|rows| rsx! {

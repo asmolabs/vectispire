@@ -156,6 +156,14 @@ words! {
         LicensesColLicense => "Licence", "Licence";
         LicensesColRisk => "Risk", "Risque";
         LicensesColTarget => "Target", "Cible";
+        LicensesRiskPermissive => "permissive", "permissive";
+        LicensesRiskWeakCopyleft => "weak copyleft", "copyleft faible";
+        LicensesRiskStrongCopyleft => "strong copyleft", "copyleft fort";
+        LicensesRiskForbidden => "forbidden", "interdite";
+        LicensesRiskUnknown => "unknown", "inconnue";
+        LicensesKpiDependencies => "Dependencies", "Dépendances";
+        LicensesKpiLicences => "Distinct licences", "Licences distinctes";
+        LicensesKpiRefused => "Refused by the policy", "Refusées par la politique";
         LicensesCompliant => "allowed", "autorisée";
         LicensesRefused => "refused", "refusée";
         LicensesConflicts => "Conflicts with a proprietary release", "Conflits avec une diffusion propriétaire";

@@ -94,13 +94,24 @@ pub fn PluginTable(
                             rsx! {
                                 tr { key: "{plugin.id}",
                                     td { code { "{plugin.id}" } br {} small { "{plugin.name}" } }
-                                    td { code { {plugin.manifest.as_ref().and_then(|m| m.image()).unwrap_or_default().to_owned()} } }
+                                    {
+                                        // `registry/name@sha256:…` cut to the name and the digest's first twelve: the
+                                        // whole reference, sixty-four hex digits, pushed every other column off the screen.
+                                        let image = plugin.manifest.as_ref().and_then(|m| m.image()).unwrap_or_default().to_owned();
+                                        let short = match image.split_once("@sha256:") {
+                                            Some((name, digest)) => format!("{}@{}", name.rsplit('/').next().unwrap_or(name), digest.chars().take(12).collect::<String>()),
+                                            None => image.clone(),
+                                        };
+                                        rsx! { td { class: "image", title: "{image}", code { "{short}" } } }
+                                    }
                                     td { "{languages}" }
                                     td { {signer(l, &plugin)}
                                         if let Some(waiver) = &plugin.unsigned_waiver {
                                             br {} small { class: "warning", {fill(Words::PluginsWaived.get(l), &[("justification", &waiver.justification)])} }
                                         } }
-                                    td { {if plugin.enabled { Words::PluginsEnabled.get(l) } else { Words::PluginsDisabled.get(l) }} br {} small { {day(plugin.updated_at)} } }
+                                    td { span { class: if plugin.enabled { "tag verdict-passing" } else { "tag severity-medium" },
+                                        {if plugin.enabled { Words::PluginsEnabled.get(l) } else { Words::PluginsDisabled.get(l) }} }
+                                        br {} small { class: "muted", {day(plugin.updated_at)} } }
                                     td { class: "actions",
                                         if reads_projects {
                                             button { r#type: "button", onclick: { let id = id.clone(); move |_| on_action.call(PluginAction::Projects(id.clone())) }, {Words::PluginsProjects.get(l)} }
