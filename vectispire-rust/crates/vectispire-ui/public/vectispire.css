@@ -1429,14 +1429,53 @@ legend {
   padding: 0 var(--space-2);
 }
 
-/* A setting of the catalogue: its name, its field, then what it does and who may change it. */
+/* A setting of the catalogue: its name and what it does on the left, read as a sentence; its field on the right,
+   where an eye running down the page finds every value in one column. */
 .setting {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--space-1);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(12rem, 18rem);
+  column-gap: var(--space-5);
+  row-gap: var(--space-1);
+  align-items: start;
   padding: var(--space-3) 0;
   border-bottom: 1px solid var(--border);
+}
+
+.setting > label {
+  grid-column: 1;
+  font-weight: 600;
+}
+
+.setting > input,
+.setting > select,
+.setting > em {
+  grid-column: 2;
+  grid-row: 1 / span 4;
+  justify-self: stretch;
+  width: 100%;
+  max-width: none;
+}
+
+.setting > input[type="checkbox"] {
+  justify-self: end;
+  width: auto;
+}
+
+.setting > small {
+  grid-column: 1;
+}
+
+@media (max-width: 860px) {
+  .setting {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .setting > input,
+  .setting > select,
+  .setting > em {
+    grid-column: 1;
+    grid-row: auto;
+  }
 }
 
 fieldset > .setting:last-child {
@@ -1448,7 +1487,7 @@ fieldset > .setting:last-child {
   max-width: 60rem;
 }
 
-.setting > label {
+.setting > label.setting-label-free {
   max-width: none;
 }
 
