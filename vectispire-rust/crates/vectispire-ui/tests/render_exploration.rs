@@ -333,14 +333,24 @@ fn a_comparison_and_a_path_are_said_in_the_readers_words() {
 #[test]
 fn a_dossier_names_nobody_for_an_expiry_and_says_what_was_never_decided() {
     let en = render(Lang::En, "dossier");
-    assert!(
-        en.contains("not_affected → under_review by nobody (expiry)"),
-        "{en}"
-    );
-    assert!(en.contains("Detected and never decided upon."));
+    // The decision, folded under its issue: the move in words, nobody, and why.
+    for expected in [
+        "Not affected",
+        "Under review",
+        "nobody · expiry",
+        "1 decision",
+        "none",
+        "By scan",
+        "By issue",
+    ] {
+        assert!(en.contains(expected), "{expected} missing from {en}");
+    }
+    // The newest scan opens; never a sentence under every issue.
+    assert!(en.contains("<details class=\"scan-trail\" open"), "{en}");
+    assert!(!en.contains("Detected and never decided upon."), "{en}");
     let fr = render(Lang::Fr, "dossier");
-    assert!(fr.contains("par personne (expiry)"), "{fr}");
-    assert!(fr.contains("Détecté et jamais tranché."));
+    assert!(fr.contains("personne · expiration"), "{fr}");
+    assert!(fr.contains("aucune"), "{fr}");
 }
 
 #[test]
