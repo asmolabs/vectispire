@@ -207,12 +207,11 @@ pub fn RuleTable(
                                     td { class: "what",
                                         div { class: "cell-line",
                                             if rule.tool.is_some() { {super::issues::tool_badge(rule.tool.as_deref())} " " }
-                                            span { class: "muted", {finding_type(l, &rule.finding_type)} " \u{b7} " }
                                             match &rule.identifier {
                                                 Some(identifier) => rsx! { code { "{identifier}" } },
                                                 None => rsx! { em { {Words::AnyIdentifier.get(l)} } },
                                             } }
-                                        small { class: "muted", code { "{rule.path_glob}" } } }
+                                        small { class: "muted", {finding_type(l, &rule.finding_type)} " \u{b7} " code { "{rule.path_glob}" } } }
                                     td { class: "scope", "{scope}" small { class: "muted", "{scope_kind}" } }
                                     td { class: "decision",
                                         span { class: "tag triage-{rule.status}", {triage_status(l, &rule.status)} }
@@ -587,7 +586,8 @@ pub fn TriageRules() -> Element {
     let mut rules = use_api(move |api, token| async move { api.triage_rules(&token, None).await });
     // The names of the scopes: a list that fails leaves the numbers, never the page.
     let repositories = use_api(|api, token| async move { api.repositories(&token).await });
-    let projects = use_api(|api, token| async move { api.projects(&token).await });
+    // The tree, which every reader reads as far as they see it — the list of projects is the administrators'.
+    let projects = use_api(|api, token| async move { api.solution_tree(&token).await });
     let names = ScopeNames {
         repositories: repositories
             .loaded()
@@ -595,7 +595,17 @@ pub fn TriageRules() -> Element {
             .unwrap_or_default(),
         projects: projects
             .loaded()
-            .map(|found| found.into_iter().map(|p| (p.id, p.name)).collect())
+            .map(|tree| {
+                tree.solutions
+                    .into_iter()
+                    .flat_map(|solution| {
+                        solution
+                            .projects
+                            .into_iter()
+                            .map(move |p| (p.id, format!("{} \u{203a} {}", solution.name, p.name)))
+                    })
+                    .collect()
+            })
             .unwrap_or_default(),
     };
     let navigator = use_navigator();
