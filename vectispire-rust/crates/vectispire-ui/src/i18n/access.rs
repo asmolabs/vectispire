@@ -97,6 +97,7 @@ words! {
         TeamsMenuAria => "Gestures for {{name}}", "Gestes pour {{name}}";
         TeamsMenuRename => "Rename…", "Renommer…";
         ApiKeysRevoke => "Revoke", "Révoquer";
+        SourcesMenuAria => "Gestures for {{name}}", "Gestes pour {{name}}";
         AccountSessionsSee => "See my sessions", "Voir mes sessions";
         SessionsTitle => "My sessions", "Mes sessions";
         SessionsSubtitle => "Where your account is signed in now. End a session you do not recognise, or every other one; a session ended here asks for the password again.", "Les endroits où votre compte est connecté en ce moment. Terminez une session que vous ne reconnaissez pas, ou toutes les autres ; une session terminée ici redemande le mot de passe.";
