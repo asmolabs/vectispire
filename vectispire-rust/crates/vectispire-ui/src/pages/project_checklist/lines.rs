@@ -835,7 +835,7 @@ pub(super) fn ChecklistLines(checklist: ChecklistView, is_latest: bool) -> Eleme
     let groups = by_domain(&filter_lines(&checklist.lines, &filter()));
     let words = checklist.answer_words.clone();
     rsx! {
-        section { class: "lines",
+        section { class: "card lines",
             h3 { {Words::PLinesTitle.get(l)} }
             {Loaded::asked(l, desk.measurements)
                 .pending(rsx! { p { class: "muted", {Words::PMeasurementsLoading.get(l)} } })
@@ -849,9 +849,19 @@ pub(super) fn ChecklistLines(checklist: ChecklistView, is_latest: bool) -> Eleme
             }
             LineFilterBar { lang: l, lines: checklist.lines.clone(), contacts: desk.contacts.loaded(), filter: filter(),
                 on_change: move |next| filter.set(next) }
-            for (domain, objectives) in groups {
-                section { key: "{domain}",
-                    h4 { {if domain.is_empty() { Words::PNoDomain.get(l).to_owned() } else { domain.clone() }} }
+            for (index, (domain, objectives)) in groups.into_iter().enumerate() {
+                details { key: "{domain}", class: "chapter",
+                    // The first chapter open, every one where the filter narrows: seventy lines unfolded at once
+                    // were a page to scroll before reaching the second chapter.
+                    open: index == 0 || filter().active(),
+                    summary {
+                        span { class: "chapter-name", {if domain.is_empty() { Words::PNoDomain.get(l).to_owned() } else { domain.clone() }} }
+                        {
+                            let all: Vec<&LineView> = objectives.iter().flat_map(|(_, lines)| lines.iter()).collect();
+                            let done = all.iter().filter(|line| line.answer.is_some()).count();
+                            rsx! { span { class: "chapter-count", "{done} / {all.len()}" } }
+                        }
+                    }
                     for (objective, lines) in objectives {
                         h5 { {if objective.is_empty() { Words::PNoObjective.get(l).to_owned() } else { objective.clone() }} }
                         for line in lines {
