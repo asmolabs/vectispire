@@ -171,6 +171,12 @@ words! {
         StatusDocumented => "documented", "documenté";
         StatusShadow => "shadow API — not in the declared contracts", "API fantôme — absente des contrats déclarés";
         StatusUndocumented => "no contract declared", "aucun contrat déclaré";
+        ApisKpiTotal => "Endpoints", "Points d'entrée";
+        ApisKpiPublic => "Public", "Publics";
+        ApisKpiUnauthenticated => "Without authentication", "Sans authentification";
+        ApisKpiSensitive => "Sensitive, unprotected", "Sensibles non protégés";
+        ApisKpiShadow => "Missing from the contracts", "Absents des contrats";
+        ApisKpiShadowNote => "shadow APIs", "API fantômes";
         ApisSummary => "{{total}} endpoints: {{public}} public, {{unauthenticated}} without authentication, {{sensitive}} sensitive and unprotected.", "{{total}} points d'entrée : {{public}} publics, {{unauthenticated}} sans authentification, {{sensitive}} sensibles et non protégés.";
         ApisContracts => "Declared contracts", "Contrats déclarés";
         ApisNoContracts => "No contract declared.", "Aucun contrat déclaré.";
