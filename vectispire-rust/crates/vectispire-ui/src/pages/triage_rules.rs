@@ -619,7 +619,7 @@ pub fn TriageRules() -> Element {
     };
     rsx! {
         section {
-            div { class: "page-head",
+            div { class: "page-head with-action",
                 div {
                     h1 { {Words::Title.get(l)} }
                     p { class: "subtitle", {Words::Subtitle.get(l)} }
