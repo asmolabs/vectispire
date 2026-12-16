@@ -2472,6 +2472,163 @@ main form.stacked > button {
   }
 }
 
+/* The security screen: one line a target judged by the gate, each rule it breaks as a tag holding the first
+   identifiers it names; the scorecard opens in a panel over the right of the screen, the list left where it was
+   read. */
+table.verdicts {
+  table-layout: fixed;
+  width: 100%;
+  min-width: 56rem;
+}
+
+table.verdicts .verdict {
+  width: 6rem;
+}
+
+table.verdicts .observation {
+  width: 9.5rem;
+}
+
+table.verdicts .scan {
+  width: 8rem;
+}
+
+table.verdicts .actions {
+  width: 7rem;
+  text-align: right;
+}
+
+table.verdicts td {
+  vertical-align: middle;
+}
+
+table.verdicts td.what > strong,
+table.verdicts td.what > small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+table.verdicts .tag {
+  white-space: normal;
+}
+
+table.verdicts ul.violations {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+table.verdicts ul.violations > li {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1);
+  max-width: 100%;
+  margin: 0;
+  white-space: normal;
+}
+
+table.verdicts ul.violations > li code {
+  font-size: var(--text-xs);
+  background: transparent;
+  padding: 0;
+  overflow-wrap: anywhere;
+}
+
+aside.preview.sheet-drawer {
+  position: fixed;
+  top: calc(var(--topbar) + var(--space-4));
+  right: var(--space-4);
+  z-index: 30;
+  width: min(24rem, calc(100vw - 2 * var(--space-4)));
+  max-height: calc(100vh - var(--topbar) - var(--space-6));
+}
+
+.sheet-drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0 0 var(--space-3);
+}
+
+.sheet-drawer-head > button {
+  margin: 0;
+}
+
+.scorecard-sheet h3 {
+  margin: 0;
+  font-size: var(--text-md);
+  overflow-wrap: anywhere;
+}
+
+.scorecard-sheet h4 {
+  margin: var(--space-4) 0 var(--space-2);
+  font-size: var(--text-xs);
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.sheet-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.sheet-head > .grade-badge {
+  flex: none;
+  width: 2.75rem;
+  height: 2.75rem;
+  font-size: var(--text-xl);
+}
+
+.sheet-name {
+  flex: 1;
+  min-width: 0;
+}
+
+.sheet-name > p {
+  margin: var(--space-1) 0 0;
+  font-size: var(--text-sm);
+}
+
+.sheet-name > svg.bar {
+  margin: var(--space-2) 0 0;
+}
+
+.sheet-figures {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-2);
+  margin: var(--space-4) 0 0;
+}
+
+.sheet-figure {
+  display: flex;
+  flex-direction: column;
+  padding: var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.sheet-figure > strong {
+  font-size: var(--text-lg);
+  font-variant-numeric: tabular-nums;
+}
+
+ol.recommendations {
+  margin: 0;
+  padding-left: var(--space-5);
+  font-size: var(--text-sm);
+}
+
+ol.recommendations > li + li {
+  margin-top: var(--space-1);
+}
+
 /* A header that sorts its column: the whole label is the button, the mark says the order — a faint double arrow
    until it is the one sorted. */
 th > button.sort {

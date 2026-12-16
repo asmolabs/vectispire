@@ -308,3 +308,27 @@ fn the_progression_says_what_moved_each_month_in_the_reader_s_language() {
         "{fr}"
     );
 }
+
+#[test]
+fn each_recommendation_opens_the_issues_it_counts_on_the_card_s_scope() {
+    use vectispire_ui::pages::recommendation_links;
+    // A project's card with one critical and two overdue: the coverage line comes first and opens nothing —
+    // no filter lists targets never scanned —, the others open that project's critical and overdue issues.
+    let said = recommendation_links(Lang::En, &card(Some(50), 1, 2));
+    assert_eq!(said.len(), 3, "{said:?}");
+    assert!(said[0].1.is_none(), "{said:?}");
+    let critical = said[1].1.clone().expect("critical opens the backlog");
+    assert_eq!(critical.project_id, Some(1));
+    assert_eq!(critical.severity.as_deref(), Some("critical"));
+    let overdue = said[2].1.clone().expect("overdue opens the backlog");
+    assert_eq!(overdue.project_id, Some(1));
+    assert!(overdue.overdue && overdue.severity.is_none());
+    // A card of no scope opens nothing: its figures are no single filter's, and the estate's backlog is not them.
+    let mut estate = card(Some(50), 2, 2);
+    estate.target_id = None;
+    assert!(
+        recommendation_links(Lang::En, &estate)
+            .iter()
+            .all(|(_, filter)| filter.is_none())
+    );
+}

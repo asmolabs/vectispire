@@ -145,6 +145,22 @@ words! {
         RecommendCoverage => "Scan the {{never}} target(s) never scanned: the score covers {{observed}}/{{total}} target(s), and is capped at that share.", "Analyser les {{never}} cible(s) jamais analysée(s) : le score couvre {{observed}}/{{total}} cible(s) et est plafonné à cette part.";
         RecommendMaintain => "Maintain the current posture with continuous automated scanning.", "Maintenir la posture actuelle par des analyses automatiques continues.";
         Open => "Open", "Ouvrir";
+        SheetOpen => "Scorecard", "Fiche";
+        SheetTitle => "Scorecard", "Fiche de score";
+        SheetClose => "Close the scorecard", "Fermer la fiche";
+        SheetCritical => "Critical", "Critiques";
+        SheetHigh => "High", "Hautes";
+        SheetKev => "Exploited", "Exploitées";
+        SheetOverdue => "Overdue", "En retard";
+        SheetLicences => "Licences", "Licences";
+        SheetCoverage => "Observed", "Observées";
+        SecurityKpiFailing => "Targets failing their policy", "Cibles en échec";
+        SecurityKpiNever => "{{count}} never scanned", "{{count}} jamais scannée(s)";
+        SecurityKpiIssues => "open issues", "vulnérabilités ouvertes";
+        SecurityKpiInProgress => "{{count}} scan(s) in progress", "{{count}} scan(s) en cours";
+        SecurityTabFailing => "Failing", "En échec";
+        SecurityTabPassing => "Passing", "Conformes";
+        SecurityTabAll => "All", "Toutes";
 
         SimulationTitle => "Simulate other weights (experimental)", "Simuler d'autres poids (expérimental)";
         SimulationHint => "Nothing is stored and no card, badge or ranking changes. Left empty, a weight is the production one.", "Rien n'est enregistré et aucune carte, badge ou classement ne change. Laissé vide, un poids est celui de production.";
