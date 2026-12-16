@@ -5,10 +5,10 @@
 //! session, it answers `mfa_required` with a challenge's token, and `/mfa/verify` trades the token and a
 //! code for the session.
 
-use super::mfa::Challenge;
 use crate::auth::{Caller, Client, OwnAccount};
 use crate::error::{ApiError, ApiResult};
 use crate::extract::Body;
+use crate::mfa_service::{self, Challenge, Verdict};
 use crate::single_sign_on::HANDOFF_COOKIE;
 use crate::state::AppState;
 use axum::Json;
@@ -33,7 +33,7 @@ use vectispire_storage::sessions::{self, Origin, Session};
 use vectispire_storage::users::{self, Account};
 
 /// The account as the interface reads it, on a session whose sign-in proved `assurance`.
-pub(super) fn summary(account: &Account, assurance: Assurance) -> UserSummary {
+pub(crate) fn summary(account: &Account, assurance: Assurance) -> UserSummary {
     UserSummary {
         username: account.username.clone(),
         display_name: account.display_name.clone(),
@@ -45,7 +45,7 @@ pub(super) fn summary(account: &Account, assurance: Assurance) -> UserSummary {
     }
 }
 
-pub async fn login(
+pub(super) async fn login(
     State(state): State<AppState>,
     client: Client,
     Body(body): Body<LoginRequest>,
@@ -208,10 +208,10 @@ pub async fn login(
                 .by(account.username.clone()),
             )
             .await;
-        return match super::mfa::challenge(&state, &account, &client).await? {
+        return match mfa_service::challenge(&state, &account, &client).await? {
             // A locked second factor issues no challenge.
             Challenge::Locked(wait) => Err(ApiError::throttled(ProblemCode::RateLimited, wait)),
-            Challenge::Saturated => Err(super::mfa::saturated()),
+            Challenge::Saturated => Err(mfa_service::saturated()),
             Challenge::Issued(token) => Ok(Json(LoginResponse {
                 token: None,
                 expires_at: None,
@@ -314,15 +314,15 @@ async fn code_sent_with_password(
     if !reserved.admitted() {
         return Ok(false);
     }
-    let verdict = super::mfa::code_verdict(state, account, code).await?;
-    if let super::mfa::Verdict::Unopenable = verdict {
-        // Not compared: nothing counted, nothing audited as a failure (`mfa::code_verdict`, which logs the
+    let verdict = mfa_service::code_verdict(state, account, code).await?;
+    if let Verdict::Unopenable = verdict {
+        // Not compared: nothing counted, nothing audited as a failure (`mfa_service::code_verdict`, which logs the
         // custody's failure). Answered as the refusal is, and not with the custody's 503: reached only with a
         // right password, a distinct answer would tell a guesser which password was right.
         state.access.throttle.release(db, reserved).await?;
         return Ok(false);
     }
-    if let super::mfa::Verdict::Proved = verdict {
+    if let Verdict::Proved = verdict {
         state.access.throttle.release(db, reserved).await?;
         state
             .access
@@ -362,14 +362,14 @@ async fn code_sent_with_password(
 }
 
 /// A session just opened: the token — its only copy, the row holds the hash — and when it ends.
-pub(super) struct Issued {
-    pub token: Secret,
-    pub expires_at: vectispire_kernel::instant::Instant,
+pub(crate) struct Issued {
+    pub(crate) token: Secret,
+    pub(crate) expires_at: vectispire_kernel::instant::Instant,
 }
 
 /// Opens a session for the account — its sign-in having proved `assurance` —, recorded as opened from
 /// `user_agent` and `ip_address`.
-pub(super) async fn open_session(
+pub(crate) async fn open_session(
     state: &AppState,
     account: i64,
     assurance: Assurance,
@@ -427,7 +427,7 @@ fn handoff_token(headers: &HeaderMap) -> Option<String> {
 /// own, **once** — the hand-off row is consumed, and of two exchanges of one cookie only the one whose
 /// delete removed it is answered with a session. The cookie is cleared whatever the outcome: it is worth
 /// one attempt. The hand-off is opened by single sign-on's callback ([`crate::single_sign_on`]).
-pub async fn exchange(
+pub(super) async fn exchange(
     State(state): State<AppState>,
     headers: HeaderMap,
 ) -> crate::openapi::WithCookie<ApiResult<Json<LoginResponse>>> {
@@ -484,7 +484,7 @@ async fn exchanged(state: &AppState, token: &str) -> ApiResult<LoginResponse> {
 /// the provider's button with its label — and the installation's name, as `VECTISPIRE_BRAND_NAME` spells it,
 /// which the interface's header shows with that case. Answered to anyone, as Java answers it: a name a
 /// signed-out visitor may read.
-pub async fn methods(State(state): State<AppState>) -> Json<SignInMethods> {
+pub(super) async fn methods(State(state): State<AppState>) -> Json<SignInMethods> {
     let methods = state.access.sign_on.methods();
     Json(SignInMethods {
         password: methods.password_allowed(),
@@ -495,12 +495,12 @@ pub async fn methods(State(state): State<AppState>) -> Json<SignInMethods> {
     })
 }
 
-pub async fn me(caller: Caller<OwnAccount>) -> Json<UserSummary> {
+pub(super) async fn me(caller: Caller<OwnAccount>) -> Json<UserSummary> {
     Json(summary(&caller.account, caller.credential.assurance))
 }
 
 /// The row disappears: signing out is real, a tab left open elsewhere included.
-pub async fn logout(
+pub(super) async fn logout(
     State(state): State<AppState>,
     caller: Caller<OwnAccount>,
 ) -> ApiResult<StatusCode> {
@@ -508,7 +508,7 @@ pub async fn logout(
     Ok(StatusCode::NO_CONTENT)
 }
 
-pub async fn change_password(
+pub(super) async fn change_password(
     State(state): State<AppState>,
     caller: Caller<OwnAccount>,
     Body(body): Body<ChangePasswordRequest>,

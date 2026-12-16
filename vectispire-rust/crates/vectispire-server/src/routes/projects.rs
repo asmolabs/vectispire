@@ -89,7 +89,7 @@ async fn visible_project<A: crate::auth::Admission>(
 
 /// `GET /api/v1/projects/{id}`: the project as its node in the tree describes it — the same rule, the same
 /// figures, over the project's targets only — with its solution named.
-pub async fn get_one(
+pub(super) async fn get_one(
     State(state): State<AppState>,
     caller: Caller<AnyAccount, ReadScope>,
     Path(raw): Path<String>,
@@ -126,7 +126,7 @@ pub async fn get_one(
 /// `GET /api/v1/projects/{id}/components`: the components of the newest completed scan of each target of
 /// the project the caller sees, merged by package URL and version, each naming its carriers; every visible
 /// target listed with what was read of it.
-pub async fn components(
+pub(super) async fn components(
     State(state): State<AppState>,
     caller: Caller<AnyAccount, ReadScope>,
     Path(raw): Path<String>,
@@ -145,7 +145,7 @@ pub async fn components(
 
 /// `PATCH /api/v1/projects/{id}`: renames, describes, or moves it to another solution — its repositories,
 /// images, grants, checklists, plugin activations and SARIF sources follow it.
-pub async fn update(
+pub(super) async fn update(
     State(state): State<AppState>,
     caller: Caller<Administrator>,
     Path(raw): Path<String>,
@@ -167,7 +167,7 @@ pub async fn update(
 
 /// `DELETE /api/v1/projects/{id}`: its repositories and images return to no project and its grants are
 /// revoked; no repository, image or finding is deleted.
-pub async fn remove(
+pub(super) async fn remove(
     State(state): State<AppState>,
     caller: Caller<Administrator>,
     Path(raw): Path<String>,
@@ -190,7 +190,7 @@ pub async fn remove(
 }
 
 /// `GET /api/v1/projects`: every project, by solution, as `Solution / Project`.
-pub async fn list(
+pub(super) async fn list(
     State(state): State<AppState>,
     _caller: Caller<Administrator>,
 ) -> ApiResult<Json<Vec<ProjectChoice>>> {
@@ -273,7 +273,7 @@ fn image(raw: &str) -> ApiResult<ScanTarget> {
 
 /// `PUT /api/v1/projects/{id}/repositories/{repositoryId}`: files it here, out of any other project;
 /// repeating it changes nothing.
-pub async fn file_repository(
+pub(super) async fn file_repository(
     State(state): State<AppState>,
     caller: Caller<Administrator>,
     Path((project, target)): Path<(String, String)>,
@@ -284,7 +284,7 @@ pub async fn file_repository(
 
 /// `DELETE /api/v1/projects/{id}/repositories/{repositoryId}`: back to no project; 404 when it is not in
 /// this one.
-pub async fn unfile_repository(
+pub(super) async fn unfile_repository(
     State(state): State<AppState>,
     caller: Caller<Administrator>,
     Path((project, target)): Path<(String, String)>,
@@ -294,7 +294,7 @@ pub async fn unfile_repository(
 }
 
 /// `PUT /api/v1/projects/{id}/containers/{containerId}`.
-pub async fn file_container(
+pub(super) async fn file_container(
     State(state): State<AppState>,
     caller: Caller<Administrator>,
     Path((project, target)): Path<(String, String)>,
@@ -304,7 +304,7 @@ pub async fn file_container(
 }
 
 /// `DELETE /api/v1/projects/{id}/containers/{containerId}`.
-pub async fn unfile_container(
+pub(super) async fn unfile_container(
     State(state): State<AppState>,
     caller: Caller<Administrator>,
     Path((project, target)): Path<(String, String)>,

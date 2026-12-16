@@ -14,7 +14,7 @@ use vectispire_storage::scans::{self, Requested, Trigger};
 
 /// Queues a scan of `target` for `caller`: 404 when the caller may not see it or it does not exist, in
 /// one sentence; 409 while a scan of it is already waiting; audited once queued.
-pub async fn queue<R: Requirement, A: Admission>(
+pub(super) async fn queue<R: Requirement, A: Admission>(
     state: &AppState,
     caller: &Caller<R, A>,
     target: ScanTarget,

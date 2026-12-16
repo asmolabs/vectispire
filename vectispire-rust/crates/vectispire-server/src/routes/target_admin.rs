@@ -50,7 +50,7 @@ impl From<AlreadyRegistered> for ApiError {
 
 /// `GET /api/v1/repositories/credentials`: the SSH keys and HTTPS tokens the form offers, by name —
 /// never a secret.
-pub async fn credentials(
+pub(super) async fn credentials(
     State(state): State<AppState>,
     _caller: Caller<Administrator>,
 ) -> ApiResult<Json<CredentialChoices>> {
@@ -150,7 +150,7 @@ async fn container_summary(
 }
 
 /// `POST /api/v1/repositories`.
-pub async fn create_repository(
+pub(super) async fn create_repository(
     State(state): State<AppState>,
     caller: Caller<Administrator>,
     Body(body): Body<RepositoryRequest>,
@@ -190,7 +190,7 @@ pub async fn create_repository(
 /// `PATCH /api/v1/repositories/{id}`: absent leaves a field, empty clears it. **Changing the URL keeps
 /// the issues** — the fingerprint does not include the repository — which is right for a repository that
 /// moved host; the audit entry names both URLs so the surprise has an explanation.
-pub async fn change_repository(
+pub(super) async fn change_repository(
     State(state): State<AppState>,
     caller: Caller<Administrator>,
     Path(raw): Path<String>,
@@ -304,7 +304,7 @@ async fn delete(
 /// `DELETE /api/v1/repositories/{id}`: the repository and everything naming it — scans, findings,
 /// issues and their triage, imports, gate policies, grants and the keys restricted to it — in one
 /// transaction.
-pub async fn delete_repository(
+pub(super) async fn delete_repository(
     State(state): State<AppState>,
     caller: Caller<Administrator>,
     Path(raw): Path<String>,
@@ -317,7 +317,7 @@ pub async fn delete_repository(
 }
 
 /// `POST /api/v1/containers`.
-pub async fn create_container(
+pub(super) async fn create_container(
     State(state): State<AppState>,
     caller: Caller<Administrator>,
     Body(body): Body<ContainerRequest>,
@@ -339,7 +339,7 @@ pub async fn create_container(
 }
 
 /// `PATCH /api/v1/containers/{id}`. Changing the reference keeps the issues, as for a repository's URL.
-pub async fn change_container(
+pub(super) async fn change_container(
     State(state): State<AppState>,
     caller: Caller<Administrator>,
     Path(raw): Path<String>,
@@ -370,7 +370,7 @@ pub async fn change_container(
 }
 
 /// `DELETE /api/v1/containers/{id}`, as for a repository.
-pub async fn delete_container(
+pub(super) async fn delete_container(
     State(state): State<AppState>,
     caller: Caller<Administrator>,
     Path(raw): Path<String>,

@@ -76,7 +76,7 @@ fn not_found() -> ApiError {
 
 /// `GET /api/v1/projects/{projectId}/checklists/{revision}/document`: a signed-off revision's package as it
 /// was signed, stored; any other revision rendered now, unsigned. Audited `CHECKLIST_EXPORTED`.
-pub async fn checklist_document(
+pub(super) async fn checklist_document(
     State(state): State<AppState>,
     caller: Caller<AnyAccount, ExportScope>,
     Path((raw_project, raw_revision)): Path<(String, String)>,
@@ -176,7 +176,7 @@ pub async fn checklist_document(
 
 /// `GET /api/v1/projects/{projectId}/export`: `export.json` and `export.json.sig`, its detached signature by
 /// the platform's key. Audited `PROJECT_EXPORTED` (signalled `VECTI-SEC-032`) once built.
-pub async fn export(
+pub(super) async fn export(
     State(state): State<AppState>,
     caller: Caller<AnyAccount, ExportScope>,
     Path(raw): Path<String>,
@@ -237,7 +237,7 @@ pub async fn export(
 }
 
 /// `GET /api/v1/schemas/project-export/{major}`: the JSON Schema of a major this installation produces.
-pub async fn schema(
+pub(super) async fn schema(
     _caller: Caller<AnyAccount, ExportScope>,
     Path(raw): Path<String>,
 ) -> ApiResult<Response> {

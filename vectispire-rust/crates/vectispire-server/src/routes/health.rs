@@ -14,7 +14,7 @@ use vectispire_domain::api::Health;
 /// image's `HEALTHCHECK` and the composition read this one; it is the readiness probe's answer too.
 ///
 /// What it reads is all it extracts — the database and the jobs' sub-state, each through `FromRef`.
-pub async fn health(
+pub(super) async fn health(
     State(db): State<vectispire_storage::Database>,
     State(work): State<std::sync::Arc<Work>>,
     State(keys): State<crate::kms::Kms>,
@@ -24,7 +24,7 @@ pub async fn health(
 
 /// `GET /actuator/health/readiness`: whether to route requests here — [`health`]'s answer, under the name
 /// Kubernetes' readiness probe asks for. A pod that lost its database stops receiving traffic and is not killed.
-pub async fn readiness(
+pub(super) async fn readiness(
     State(db): State<vectispire_storage::Database>,
     State(work): State<std::sync::Arc<Work>>,
     State(keys): State<crate::kms::Kms>,
@@ -37,7 +37,9 @@ pub async fn readiness(
 /// pod at once whenever MySQL went away, each restart a cold start against a database still not answering, and
 /// the requests in flight cut. A crash-looping job is not a reason either: its supervisor already restarts it, with
 /// a back-off, and a process restart would cut the requests in flight to run the same failing turn again.
-pub async fn liveness(State(work): State<std::sync::Arc<Work>>) -> (StatusCode, Json<Health>) {
+pub(super) async fn liveness(
+    State(work): State<std::sync::Arc<Work>>,
+) -> (StatusCode, Json<Health>) {
     answer(Probe::Liveness, &work, None).await
 }
 
@@ -114,7 +116,7 @@ const fn judged(probe: Probe, stalled: bool, failing: bool) -> Option<bool> {
 /// say a rotation of `ENCRYPTION_KEY` is finished. An administrator's own session only, as Java's
 /// `ActuatorAccess` allows: not a key, not a session owing a new password (`Caller`'s default admission and
 /// requirement). How many values stand where, never what they hold.
-pub async fn encryption(
+pub(super) async fn encryption(
     State(state): State<AppState>,
     _caller: crate::auth::Caller<crate::auth::Administrator>,
 ) -> crate::error::ApiResult<Json<vectispire_domain::encryption_census::EncryptionReport>> {

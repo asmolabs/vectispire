@@ -75,7 +75,7 @@ async fn view(state: &AppState, row: PluginRow) -> ApiResult<ReportPluginView> {
 }
 
 /// `GET /api/v1/report-plugins`: by id, each with its manifests' history.
-pub async fn list(
+pub(super) async fn list(
     State(state): State<AppState>,
     _caller: Caller<GovernanceReader>,
     Params(query): Params<ListQuery>,
@@ -90,7 +90,7 @@ pub async fn list(
 }
 
 /// `GET /api/v1/report-plugins/{id}`.
-pub async fn get(
+pub(super) async fn get(
     State(state): State<AppState>,
     _caller: Caller<GovernanceReader>,
     Path(id): Path<String>,
@@ -112,7 +112,7 @@ fn stored(manifest: &ReportPluginManifest) -> ApiResult<(String, String)> {
 }
 
 /// `POST /api/v1/report-plugins`: a new id; approved at once with four-eyes off, pending otherwise.
-pub async fn register(
+pub(super) async fn register(
     State(state): State<AppState>,
     caller: Caller<PlatformGovernor>,
     Body(manifest): Body<ReportPluginManifest>,
@@ -157,7 +157,7 @@ pub async fn register(
 
 /// `PUT /api/v1/report-plugins/{id}`: a new manifest under the same id. The pending or approved manifest
 /// again changes nothing and records nothing.
-pub async fn update(
+pub(super) async fn update(
     State(state): State<AppState>,
     caller: Caller<PlatformGovernor>,
     Path(id): Path<String>,
@@ -208,7 +208,7 @@ pub async fn update(
 }
 
 /// `POST /api/v1/report-plugins/{id}/manifests/{digest}/approval`.
-pub async fn approve(
+pub(super) async fn approve(
     State(state): State<AppState>,
     caller: Caller<SecurityLead>,
     Path((id, digest)): Path<(String, String)>,
@@ -265,7 +265,7 @@ pub async fn approve(
 
 /// `POST /api/v1/report-plugins/{id}/manifests/{digest}/withdrawal`: the digest never runs again and
 /// cannot be registered again; its documents stay, served as withdrawn.
-pub async fn withdraw(
+pub(super) async fn withdraw(
     State(state): State<AppState>,
     caller: Caller<PlatformGovernor>,
     Path((id, digest)): Path<(String, String)>,
@@ -296,7 +296,7 @@ pub async fn withdraw(
 
 /// `PUT /api/v1/report-plugins/{id}/enabled`: disabling stops every activation from rendering without
 /// forgetting them. Repeating it records nothing.
-pub async fn set_enabled(
+pub(super) async fn set_enabled(
     State(state): State<AppState>,
     caller: Caller<PlatformGovernor>,
     Path(id): Path<String>,
@@ -371,7 +371,7 @@ pub(super) async fn require_whole_project(
 }
 
 /// `GET /api/v1/projects/{id}/report-plugins`.
-pub async fn project_plugins(
+pub(super) async fn project_plugins(
     State(state): State<AppState>,
     caller: Caller<crate::auth::AnyAccount>,
     Path(raw): Path<String>,
@@ -389,7 +389,7 @@ pub async fn project_plugins(
 }
 
 /// `PUT /api/v1/projects/{id}/report-plugins/{pluginId}`: refused for a plugin with no approved manifest.
-pub async fn activate_for_project(
+pub(super) async fn activate_for_project(
     State(state): State<AppState>,
     caller: Caller<SecurityLead>,
     Path((raw, plugin)): Path<(String, String)>,
@@ -420,7 +420,7 @@ pub async fn activate_for_project(
 }
 
 /// `DELETE /api/v1/projects/{id}/report-plugins/{pluginId}`: 404 when it was not on.
-pub async fn deactivate_for_project(
+pub(super) async fn deactivate_for_project(
     State(state): State<AppState>,
     caller: Caller<SecurityLead>,
     Path((raw, plugin)): Path<(String, String)>,

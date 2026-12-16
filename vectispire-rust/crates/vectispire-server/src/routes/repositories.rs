@@ -21,13 +21,13 @@ use vectispire_storage::targets;
 
 /// `limit` and `offset`, read as Spring reads an `Integer` — then held to `ListWindow`'s rule.
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
-pub struct ListQuery {
+pub(super) struct ListQuery {
     limit: Option<String>,
     offset: Option<String>,
 }
 
 impl ListQuery {
-    pub fn window(&self) -> ApiResult<Option<ListWindow>> {
+    pub(super) fn window(&self) -> ApiResult<Option<ListWindow>> {
         let limit = query_param::integer("limit", self.limit.as_deref())?;
         let offset = query_param::integer("offset", self.offset.as_deref())?;
         Ok(ListWindow::requested(
@@ -39,7 +39,7 @@ impl ListQuery {
 
 /// The whole list when asked nothing, as before paging existed; a page when asked one — cut from
 /// what the caller sees, the visibility applied first.
-pub async fn list(
+pub(super) async fn list(
     State(state): State<AppState>,
     caller: Caller<AnyAccount, ReadScope>,
     Params(query): Params<ListQuery>,
@@ -53,7 +53,7 @@ pub async fn list(
 
 /// `POST /api/v1/repositories/{id}/scan`. An administrator's — a scan costs machine time and the queue
 /// is shared — or a key with the `scan` scope whose account is one.
-pub async fn trigger_scan(
+pub(super) async fn trigger_scan(
     State(state): State<AppState>,
     caller: Caller<Administrator, ScanScope>,
     Path(id): Path<String>,
@@ -68,7 +68,7 @@ pub async fn trigger_scan(
 /// sub-path, grouped — of those the caller sees — each group oldest first; every group, or one page of
 /// groups, never a group cut in two, which would read as a target filed once. An administrator's: merging
 /// is done by hand.
-pub async fn duplicates(
+pub(super) async fn duplicates(
     State(state): State<AppState>,
     caller: Caller<Administrator>,
     Params(query): Params<super::accounts::ListQuery>,

@@ -82,7 +82,7 @@ impl From<RuleRefusal> for ApiError {
 
 #[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct ListParams {
+pub(super) struct ListParams {
     /// One state — `pending_approval`, `active`, `retired`, `revoked`, `lapsed`, `refused` — or every one.
     state: Option<String>,
 }
@@ -91,7 +91,7 @@ pub struct ListParams {
 
 /// `GET /api/v1/triage-rules?state=`: the rules whose scope the caller sees — a repository it sees, or a
 /// project the solutions tree shows it — newest first, in one state or all of them (400 for another value).
-pub async fn list(
+pub(super) async fn list(
     State(state): State<AppState>,
     caller: Caller<AnyAccount>,
     Params(params): Params<ListParams>,
@@ -112,7 +112,7 @@ pub async fn list(
 }
 
 /// `GET /api/v1/triage-rules/{id}`: one rule — 404 for an absent one and one whose scope is hidden alike.
-pub async fn get_one(
+pub(super) async fn get_one(
     State(state): State<AppState>,
     caller: Caller<AnyAccount>,
     Path(raw): Path<String>,
@@ -125,7 +125,7 @@ pub async fn get_one(
 /// what the caller sees, at most 500 by id (`truncated` says there are more). A list to read: the rule never
 /// applies to an issue that already exists, and settling these is a person's bulk triage,
 /// `POST /api/v1/issues/triage`.
-pub async fn matches(
+pub(super) async fn matches(
     State(state): State<AppState>,
     caller: Caller<AnyAccount>,
     Path(raw): Path<String>,
@@ -181,7 +181,7 @@ pub async fn matches(
 /// off, or a role that approves) and the rule is not about secrets; waiting for a second person otherwise.
 /// 400 for anything the rule may not say; 404 for a scope that does not exist or that the caller does not
 /// see whole.
-pub async fn propose(
+pub(super) async fn propose(
     State(state): State<AppState>,
     caller: Caller<Writer>,
     Body(request): Body<ProposeTriageRuleRequest>,
@@ -221,7 +221,7 @@ pub async fn propose(
 /// role that approves triage (403 otherwise); never the proposer (400); under four-eyes — and for a secret
 /// rule whatever the setting — never an account the proposer administered within the independence window
 /// (409, `approver-not-independent`); for a secret rule, never one that administered the proposer either.
-pub async fn approve(
+pub(super) async fn approve(
     State(state): State<AppState>,
     caller: Caller<Writer>,
     Path(raw): Path<String>,
@@ -273,7 +273,7 @@ pub async fn approve(
 
 /// `POST /api/v1/triage-rules/{id}/refuse`: turns a waiting rule down — by an approver, or by its proposer
 /// withdrawing it (403 for anybody else). It never applied to anything.
-pub async fn refuse(
+pub(super) async fn refuse(
     State(state): State<AppState>,
     caller: Caller<Writer>,
     Path(raw): Path<String>,
@@ -325,7 +325,7 @@ pub async fn refuse(
 
 /// `POST /api/v1/triage-rules/{id}/retire`: stops an active rule — it settles nothing new, and the issues it
 /// settled keep their decision until their own review date, the rule's, which each took.
-pub async fn retire(
+pub(super) async fn retire(
     State(state): State<AppState>,
     caller: Caller<Writer>,
     Path(raw): Path<String>,
@@ -371,7 +371,7 @@ pub async fn retire(
 /// `POST /api/v1/triage-rules/{id}/revoke`: withdraws an active or retired rule — it settles nothing new, and
 /// every issue still carrying its decision goes back under review now, each with a `review` entry naming the
 /// rule. 409 `issue-changed-meanwhile` when a scan or a person wrote one of them meanwhile: nothing is revoked.
-pub async fn revoke(
+pub(super) async fn revoke(
     State(state): State<AppState>,
     caller: Caller<Writer>,
     Path(raw): Path<String>,

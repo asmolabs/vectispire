@@ -23,13 +23,13 @@ use vectispire_domain::query_param;
 use vectispire_storage::{gate_register, targets};
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
-pub struct RegisterQuery {
+pub(super) struct RegisterQuery {
     limit: Option<String>,
     cursor: Option<String>,
 }
 
 /// `GET /api/v1/gate/verdicts`.
-pub async fn register(
+pub(super) async fn register(
     State(state): State<AppState>,
     caller: Caller<GovernanceReader, ReadScope>,
     Params(query): Params<RegisterQuery>,

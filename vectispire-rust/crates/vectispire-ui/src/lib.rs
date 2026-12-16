@@ -4,6 +4,8 @@
 //! renamed field fails this crate's build instead of a screen in production. Role capabilities
 //! are `vectispire_contracts::role::Role`'s methods, never a list of names compared here.
 
+#![warn(unreachable_pub)]
+
 pub mod api;
 pub mod app;
 pub mod charts;

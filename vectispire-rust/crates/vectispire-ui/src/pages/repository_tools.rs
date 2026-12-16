@@ -24,20 +24,20 @@ use vectispire_contracts::imports::views::{
 use vectispire_contracts::scorecard::BadgeState;
 
 /// The release this interface is, whose CLI the snippets download.
-pub const RELEASE: &str = env!("CARGO_PKG_VERSION");
+pub(super) const RELEASE: &str = env!("CARGO_PKG_VERSION");
 /// The SHA-256 of `scripts/vectispire-cli.sh`, which the release publishes as its `vectispire-cli.sh` asset.
-pub const CLI_SCRIPT_SHA256: &str =
+pub(super) const CLI_SCRIPT_SHA256: &str =
     "0397ab0375e60e4a9793e85a3aa95e2a61f1dec906df2522ab8011b29cce359a";
 
 /// Where the release's CLI is downloaded from: the asset of this release's tag, never a branch.
 #[must_use]
-pub fn cli_script_url() -> String {
+pub(super) fn cli_script_url() -> String {
     format!("https://github.com/asmolabs/vectispire/releases/download/v{RELEASE}/vectispire-cli.sh")
 }
 
 /// The identity the release workflow signs with — per tag, naming the workflow file, never the repository alone.
 #[must_use]
-pub fn cli_signer() -> String {
+pub(super) fn cli_signer() -> String {
     format!(
         "https://github.com/asmolabs/vectispire/.github/workflows/release.yml@refs/tags/v{RELEASE}"
     )

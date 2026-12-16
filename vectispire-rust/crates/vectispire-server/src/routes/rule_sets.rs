@@ -98,7 +98,7 @@ fn rules_of(set: &StoredSet) -> Result<Vec<StoredFile>, InvalidRuleSet> {
 }
 
 /// `GET /api/v1/rule-sets`: newest first, without their rules.
-pub async fn list(
+pub(super) async fn list(
     State(state): State<AppState>,
     _caller: Caller<GovernanceReader>,
     Params(query): Params<ListQuery>,
@@ -113,7 +113,7 @@ pub async fn list(
 
 /// `POST /api/v1/rule-sets`: stored, never activated — the audit and low-confidence rules left out unless
 /// the request keeps them.
-pub async fn upload(
+pub(super) async fn upload(
     State(state): State<AppState>,
     caller: Caller<SecurityLead>,
     Body(body): Body<UploadRequest>,
@@ -219,7 +219,7 @@ async fn stored(
 }
 
 /// `GET /api/v1/rule-sets/coverage`: whether the installed rules reach the ecosystems in the estate.
-pub async fn coverage(
+pub(super) async fn coverage(
     State(state): State<AppState>,
     _caller: Caller<GovernanceReader>,
 ) -> ApiResult<Json<Coverage>> {
@@ -232,7 +232,7 @@ pub async fn coverage(
 }
 
 /// `GET /api/v1/rule-sets/{id}/impact`: what activating the set would cost — said before the button.
-pub async fn impact(
+pub(super) async fn impact(
     State(state): State<AppState>,
     _caller: Caller<GovernanceReader>,
     Path(raw): Path<String>,
@@ -255,7 +255,7 @@ pub async fn impact(
 }
 
 /// `GET /api/v1/rule-sets/deactivate/impact`: what returning to the bundled rules alone would cost.
-pub async fn deactivation_impact(
+pub(super) async fn deactivation_impact(
     State(state): State<AppState>,
     _caller: Caller<GovernanceReader>,
 ) -> ApiResult<Json<TriageImpact>> {
@@ -271,7 +271,7 @@ pub async fn deactivation_impact(
 }
 
 /// `POST /api/v1/rule-sets/{id}/activate`: refused unless the loss it causes is the one accepted.
-pub async fn activate(
+pub(super) async fn activate(
     State(state): State<AppState>,
     caller: Caller<SecurityLead>,
     Path(raw): Path<String>,
@@ -322,12 +322,12 @@ pub async fn activate(
 
 /// `POST /api/v1/rule-sets/deactivate`'s answer: no set is active.
 #[derive(Debug, Serialize, schemars::JsonSchema)]
-pub struct Deactivated {
+pub(super) struct Deactivated {
     active: Option<i64>,
 }
 
 /// `POST /api/v1/rule-sets/deactivate`: back to the bundled rules alone, refused like an activation.
-pub async fn deactivate(
+pub(super) async fn deactivate(
     State(state): State<AppState>,
     caller: Caller<SecurityLead>,
     OptionalBody(body): OptionalBody<DeactivateRequest>,
@@ -360,7 +360,7 @@ pub async fn deactivate(
 /// `GET /api/v1/rule-sets/catalogue`: what the upstream holds at the head of `main`, and under what terms —
 /// fetched, not remembered: the licence is read from the archive, kept ten minutes. A security lead's, as the
 /// import is: answering costs a download.
-pub async fn catalogue(
+pub(super) async fn catalogue(
     State(state): State<AppState>,
     _caller: Caller<SecurityLead>,
 ) -> ApiResult<Json<CataloguePreview>> {
@@ -370,7 +370,7 @@ pub async fn catalogue(
 /// `POST /api/v1/rule-sets/catalogue`: fetches again, refuses unless the commit and the licence are still the
 /// ones read, and stores the chosen languages as a set. Does not activate: a fetched set destroys triage
 /// exactly as an uploaded one can, and goes through the same impact preview.
-pub async fn import_catalogue(
+pub(super) async fn import_catalogue(
     State(state): State<AppState>,
     caller: Caller<SecurityLead>,
     Body(body): Body<CatalogueRequest>,

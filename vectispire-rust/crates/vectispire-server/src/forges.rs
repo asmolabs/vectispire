@@ -11,6 +11,7 @@
 mod pager;
 pub mod probe;
 pub mod reviews;
+pub(crate) mod service;
 pub mod token_watch;
 pub mod worker;
 

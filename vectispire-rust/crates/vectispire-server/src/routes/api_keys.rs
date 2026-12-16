@@ -85,7 +85,7 @@ async fn names_for(state: &AppState, keys: &[AdministeredKey]) -> ApiResult<Targ
 
 /// `GET /api/v1/api-keys`: the integration keys, newest first, all of them or one page — never a hash.
 /// Paged by the statement once the agents' keys are left out, and only the page's targets named.
-pub async fn list(
+pub(super) async fn list(
     State(state): State<AppState>,
     _caller: Caller<Administrator>,
     Params(query): Params<ListQuery>,
@@ -100,7 +100,7 @@ pub async fn list(
 }
 
 /// `POST /api/v1/api-keys`: a key acting for the caller — **the only answer that carries its secret**.
-pub async fn issue(
+pub(super) async fn issue(
     State(state): State<AppState>,
     caller: Caller<Administrator>,
     Body(body): Body<KeyRequest>,
@@ -162,7 +162,7 @@ pub async fn issue(
 
 /// `DELETE /api/v1/api-keys/{id}`: the row goes. **A governor's key is administered by a governor**, as
 /// its account is: an administrator could otherwise stop the pipeline of the role that lifts the rules.
-pub async fn revoke(
+pub(super) async fn revoke(
     State(state): State<AppState>,
     caller: Caller<Administrator>,
     Path(raw): Path<String>,
@@ -199,7 +199,7 @@ pub async fn revoke(
 
 /// `GET /api/v1/api-keys/targets`: what a key may be restricted to, named, in the order the targets
 /// were created.
-pub async fn restriction_targets(
+pub(super) async fn restriction_targets(
     State(state): State<AppState>,
     _caller: Caller<Administrator>,
 ) -> ApiResult<Json<KeyTargets>> {

@@ -334,7 +334,7 @@ pub fn provider_start(return_path: Option<&ReturnPath>) -> String {
 
 /// What the screen says on arriving back from the provider, before anything else happens.
 #[must_use]
-pub const fn arrival_words(outcome: Option<SignOnOutcome>) -> Option<AccessWords> {
+pub(super) const fn arrival_words(outcome: Option<SignOnOutcome>) -> Option<AccessWords> {
     match outcome {
         Some(SignOnOutcome::Complete) => Some(AccessWords::SsoCompleting),
         Some(SignOnOutcome::Refused(reason)) => Some(refusal_words(reason)),

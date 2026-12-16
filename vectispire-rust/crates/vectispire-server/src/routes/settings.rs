@@ -70,7 +70,7 @@ impl From<OversizedCredential> for ApiError {
 }
 
 /// `GET /api/v1/settings`: the catalogue and the values this reader may see.
-pub async fn catalogue(
+pub(super) async fn catalogue(
     State(state): State<AppState>,
     caller: Caller<AnyAccount>,
 ) -> ApiResult<Json<Catalogue>> {
@@ -96,7 +96,7 @@ fn members(
 
 /// `PUT /api/v1/settings`: every change validated, then all written in one transaction, then audited
 /// — forwarded to the SIEM when one of them decides what the deployment protects.
-pub async fn update(
+pub(super) async fn update(
     State(state): State<AppState>,
     caller: Caller<SecurityLead>,
     Body(body): Body<serde_json::Map<String, serde_json::Value>>,
@@ -247,7 +247,7 @@ async fn token_state(state: &AppState, configured: bool) -> ApiResult<TicketToke
 /// tracker is asked at once what it knows of the new one — GitLab and GitHub report its expiry — and any
 /// change announced (`TicketService.checkTokenNow`). A tracker that does not answer leaves the answer
 /// saying what is stored; a suspended one is not asked.
-pub async fn set_ticket_token(
+pub(super) async fn set_ticket_token(
     State(state): State<AppState>,
     caller: Caller<Administrator>,
     Body(body): Body<TokenRequest>,
@@ -262,7 +262,7 @@ pub async fn set_ticket_token(
 }
 
 /// `GET /api/v1/settings/ticket-token`: the token's state, never the token.
-pub async fn ticket_token(
+pub(super) async fn ticket_token(
     State(state): State<AppState>,
     _caller: Caller<AnyAccount>,
 ) -> ApiResult<Json<TicketTokenState>> {
@@ -288,7 +288,7 @@ async fn set_secret(
 }
 
 /// `PUT /api/v1/settings/webhook-secret`: the signing secret of every outbound webhook message.
-pub async fn set_webhook_secret(
+pub(super) async fn set_webhook_secret(
     State(state): State<AppState>,
     caller: Caller<Administrator>,
     Body(body): Body<SecretRequest>,
@@ -297,7 +297,7 @@ pub async fn set_webhook_secret(
 }
 
 /// `PUT /api/v1/settings/ai-openai-key`.
-pub async fn set_openai_key(
+pub(super) async fn set_openai_key(
     State(state): State<AppState>,
     caller: Caller<Administrator>,
     Body(body): Body<SecretRequest>,
@@ -306,7 +306,7 @@ pub async fn set_openai_key(
 }
 
 /// `PUT /api/v1/settings/ticket-webhook-secret`: what the tracker presents when it calls us.
-pub async fn set_ticket_webhook_secret(
+pub(super) async fn set_ticket_webhook_secret(
     State(state): State<AppState>,
     caller: Caller<Administrator>,
     Body(body): Body<SecretRequest>,
@@ -322,7 +322,7 @@ async fn stored(state: &AppState, setting: Setting) -> ApiResult<String> {
 /// `GET /api/v1/settings/webhook-secret`: read from the row, not decrypted — an undecryptable secret
 /// is still a configured one, and "not configured" would send an operator to replace what receivers
 /// still hold.
-pub async fn webhook_secret(
+pub(super) async fn webhook_secret(
     State(state): State<AppState>,
     _caller: Caller<AnyAccount>,
 ) -> ApiResult<Json<CredentialState>> {
@@ -333,7 +333,7 @@ pub async fn webhook_secret(
 }
 
 /// `GET /api/v1/settings/ai-openai-key`: whether a key is stored, read without decrypting it.
-pub async fn openai_key(
+pub(super) async fn openai_key(
     State(state): State<AppState>,
     _caller: Caller<AnyAccount>,
 ) -> ApiResult<Json<CredentialState>> {
@@ -344,7 +344,7 @@ pub async fn openai_key(
 }
 
 /// `GET /api/v1/settings/ticket-webhook-secret`: configured when it is a secret the webhook can use.
-pub async fn ticket_webhook_secret(
+pub(super) async fn ticket_webhook_secret(
     State(state): State<AppState>,
     _caller: Caller<AnyAccount>,
 ) -> ApiResult<Json<CredentialState>> {
@@ -358,7 +358,7 @@ pub async fn ticket_webhook_secret(
 /// earliest expiry — read without the dates, so a lapsed CA is shown to be replaced; a stored text that no
 /// longer reads as a CA (a row edited by hand) is pinned with neither. An administrator's: the CA's name maps
 /// the internal PKI the tracker's URL, withheld from other roles, sits behind.
-pub async fn ticket_ca(
+pub(super) async fn ticket_ca(
     State(state): State<AppState>,
     _caller: Caller<Administrator>,
 ) -> ApiResult<Json<TicketCaState>> {
@@ -390,7 +390,7 @@ pub async fn ticket_ca(
 /// provider switched off is refused as every feature refuses it, not reported "unreachable". It reports
 /// rather than throws: "unreachable" answers the question the button asks. **The URL is an
 /// administrator's to read**: a security lead gets `null` and sentences naming no host.
-pub async fn test_model_endpoint(
+pub(super) async fn test_model_endpoint(
     State(state): State<AppState>,
     caller: Caller<SecurityLead>,
 ) -> ApiResult<Json<EndpointCheck>> {

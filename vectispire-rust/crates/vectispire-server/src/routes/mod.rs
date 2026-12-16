@@ -12,7 +12,7 @@ mod api_keys;
 mod attestations;
 mod audit;
 mod audit_dossier;
-mod auth;
+pub(crate) mod auth;
 mod badges;
 mod build;
 mod checklist_templates;

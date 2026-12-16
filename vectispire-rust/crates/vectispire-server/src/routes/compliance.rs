@@ -37,7 +37,7 @@ use vectispire_kernel::ids::{ContainerId, RepositoryId};
 use vectispire_storage::{compliance, issues};
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
-pub struct SummaryQuery {
+pub(super) struct SummaryQuery {
     #[serde(rename = "targetId")]
     target_id: Option<String>,
 }
@@ -94,7 +94,7 @@ pub(crate) async fn estate(state: &AppState, visible: &Visibility) -> ApiResult<
 
 /// `GET /api/v1/compliance/summary`: every framework, the MTTR, the counts and the per-target matrix —
 /// of the estate, or of the target `targetId` names (`repository:<id>` or `container:<id>`).
-pub async fn summary(
+pub(super) async fn summary(
     State(state): State<AppState>,
     caller: Caller<AnyAccount, ReadScope>,
     Params(query): Params<SummaryQuery>,
@@ -108,7 +108,7 @@ pub async fn summary(
 /// estate, or of the target `targetId` names — as a document for an auditor (a session, or an `export` key).
 /// **Audited `REPORT_EXPORTED` once the figures are read**, before it is drawn, naming the scope the summary
 /// read: an absent, blank, `ALL`, `null` or `undefined` target is the whole estate, never a target so named.
-pub async fn export_pdf(
+pub(super) async fn export_pdf(
     State(state): State<AppState>,
     caller: Caller<AnyAccount, ExportScope>,
     Params(query): Params<SummaryQuery>,
@@ -152,7 +152,7 @@ pub async fn export_pdf(
 
 /// `GET /api/v1/compliance/frameworks/{framework}`: the estate's evaluation of one framework, named
 /// as people spell it (`NIS2`, `iso-27001`, `EU_CRA`).
-pub async fn framework(
+pub(super) async fn framework(
     State(state): State<AppState>,
     caller: Caller<AnyAccount, ReadScope>,
     Path(framework): Path<String>,
@@ -188,7 +188,7 @@ impl From<UnknownControl> for ApiError {
 /// of the estate. **The visibility narrows the measurement, never the declaration**: a declaration
 /// belongs to the management system, not to anybody's estate. A governance reader's: a declaration
 /// names no target for a visibility to narrow, so the role is the lock.
-pub async fn statements(
+pub(super) async fn statements(
     State(state): State<AppState>,
     caller: Caller<GovernanceReader>,
 ) -> ApiResult<Json<Vec<SoaStatement>>> {
@@ -208,7 +208,7 @@ pub async fn statements(
 }
 
 /// `GET /api/v1/compliance/soa/{framework}`: one framework's declaration, line by line.
-pub async fn statement(
+pub(super) async fn statement(
     State(state): State<AppState>,
     caller: Caller<GovernanceReader>,
     Path(framework): Path<String>,
@@ -232,7 +232,7 @@ pub async fn statement(
 
 /// `GET /api/v1/compliance/soa/reviews/overdue`: the lines whose review has lapsed, oldest first,
 /// across every framework.
-pub async fn reviews_overdue(
+pub(super) async fn reviews_overdue(
     State(state): State<AppState>,
     _caller: Caller<GovernanceReader>,
 ) -> ApiResult<Json<Vec<Declaration>>> {
@@ -243,7 +243,7 @@ pub async fn reviews_overdue(
 
 /// `PUT /api/v1/compliance/soa/{framework}/{controlId}`: writes or revises one line — a claim recorded
 /// under the security lead's name, audited `CONTROL_DECLARED`.
-pub async fn declare(
+pub(super) async fn declare(
     State(state): State<AppState>,
     caller: Caller<SecurityLead>,
     Path((framework, control_id)): Path<(String, String)>,
@@ -292,7 +292,7 @@ async fn scope_view(state: &AppState, visible: &Visibility) -> ApiResult<ScopeVi
 /// its interface's route guard: the scope says which of the estate's assets an ISMS certification
 /// covers and how many are left out, and an ordinary account had that answer by calling the route the
 /// menu hid from it. A permission withheld by the client alone is not withheld.
-pub async fn certified_scope(
+pub(super) async fn certified_scope(
     State(state): State<AppState>,
     caller: Caller<GovernanceReader>,
 ) -> ApiResult<Json<ScopeView>> {
@@ -327,7 +327,7 @@ async fn set_scope(
     Ok(Json(scope_view(state, &visible).await?))
 }
 
-pub async fn scope_repository(
+pub(super) async fn scope_repository(
     State(state): State<AppState>,
     caller: Caller<SecurityLead>,
     Path(id): Path<String>,
@@ -343,7 +343,7 @@ pub async fn scope_repository(
     .await
 }
 
-pub async fn scope_container(
+pub(super) async fn scope_container(
     State(state): State<AppState>,
     caller: Caller<SecurityLead>,
     Path(id): Path<String>,

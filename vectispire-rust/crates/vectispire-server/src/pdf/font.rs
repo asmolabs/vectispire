@@ -35,7 +35,7 @@ pub(super) struct Embedded {
 
 impl Embedded {
     /// The face's glyph for `c`, if it has one other than `.notdef`.
-    pub fn glyph(&self, c: char) -> Option<u16> {
+    pub(super) fn glyph(&self, c: char) -> Option<u16> {
         self.charmap
             .map(c)
             .and_then(|glyph| u16::try_from(glyph.to_u32()).ok())
@@ -43,7 +43,7 @@ impl Embedded {
     }
 
     /// A glyph's advance in thousandths of the size.
-    pub fn advance(&self, glyph: u16) -> f32 {
+    pub(super) fn advance(&self, glyph: u16) -> f32 {
         let units = self
             .advances
             .advance_width(GlyphId::new(u32::from(glyph)))
@@ -52,7 +52,7 @@ impl Embedded {
     }
 
     /// A value in font units, in thousandths of the size.
-    pub fn scaled(&self, units: f32) -> f32 {
+    pub(super) fn scaled(&self, units: f32) -> f32 {
         units * 1000.0 / f32::from(self.metrics.units_per_em)
     }
 }

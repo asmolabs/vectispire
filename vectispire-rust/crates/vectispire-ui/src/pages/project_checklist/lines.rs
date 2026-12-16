@@ -37,7 +37,7 @@ use vectispire_kernel::instant::Instant;
 use vectispire_kernel::lenient::Lenient;
 
 /// A domain's lines, by objective.
-pub type Objectives = Vec<(String, Vec<LineView>)>;
+pub(super) type Objectives = Vec<(String, Vec<LineView>)>;
 
 /// The lines grouped as the template groups them: by domain, then by objective, in the lines' order — a
 /// domain or an objective that comes back later is a group of its own, as the sheet shows it.

@@ -50,7 +50,7 @@ use vectispire_kernel::ids::{ContainerId, RepositoryId};
 use vectispire_storage::{gate, issues, posture as store, scans, settings, solutions};
 
 /// Every posture route, merged into the router by `routes::router`.
-pub fn routes() -> super::Routes {
+pub(super) fn routes() -> super::Routes {
     super::Routes::new()
         .route("/api/v1/dashboard", get(dashboard))
         .route("/api/v1/dashboard/trends", get(trends))
@@ -131,7 +131,7 @@ async fn postures(
 
 /// `GET /api/v1/dashboard`: the gate's posture, the backlog by severity, the quality figure apart, the
 /// failing targets and the latest scans — every one of them the caller's.
-pub async fn dashboard(
+pub(super) async fn dashboard(
     State(state): State<AppState>,
     caller: Caller<AnyAccount>,
 ) -> ApiResult<Json<DashboardOverview>> {
@@ -152,13 +152,13 @@ pub async fn dashboard(
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct DaysQuery {
+pub(super) struct DaysQuery {
     days: Option<i64>,
 }
 
 /// `GET /api/v1/dashboard/trends?days=`: the backlog's three series over `days` UTC days (90 by default,
 /// 1 to 365), and the mean time to resolve what was resolved in them.
-pub async fn trends(
+pub(super) async fn trends(
     State(state): State<AppState>,
     caller: Caller<AnyAccount>,
     Params(query): Params<DaysQuery>,
@@ -179,7 +179,7 @@ pub async fn trends(
 
 /// `GET /api/v1/dashboard/posture-analytics?days=`: the window's curve and mean times (30 days by
 /// default, 7 to 365), and the all-time maturity ranking graded by the cards.
-pub async fn posture_analytics(
+pub(super) async fn posture_analytics(
     State(state): State<AppState>,
     caller: Caller<AnyAccount>,
     Params(query): Params<DaysQuery>,
@@ -221,7 +221,7 @@ async fn graded(state: &AppState, visible: &Visibility) -> ApiResult<Grading> {
 
 /// `GET /api/v1/security/overview`: every target the caller sees, judged by the gate as `POST /gate`
 /// judges it.
-pub async fn security_overview(
+pub(super) async fn security_overview(
     State(state): State<AppState>,
     caller: Caller<AnyAccount>,
 ) -> ApiResult<Json<SecurityOverview>> {
@@ -233,7 +233,7 @@ pub async fn security_overview(
 
 /// `GET /api/v1/quality/overview`: the open quality backlog's most frequent rules, files and repositories,
 /// over the repositories the caller sees.
-pub async fn quality_overview(
+pub(super) async fn quality_overview(
     State(state): State<AppState>,
     caller: Caller<AnyAccount>,
 ) -> ApiResult<Json<QualityOverview>> {
@@ -245,7 +245,7 @@ pub async fn quality_overview(
 
 /// `GET /api/v1/scorecards/global`: how many of the caller's targets read each grade, the weakest, and
 /// the risk points of everything open — no grade of its own (decision 0036).
-pub async fn portfolio(
+pub(super) async fn portfolio(
     State(state): State<AppState>,
     caller: Caller<AnyAccount>,
 ) -> ApiResult<Json<PortfolioScorecard>> {
@@ -308,7 +308,7 @@ async fn target_card(
 }
 
 /// `GET /api/v1/scorecards/repositories/{id}`.
-pub async fn repository_card(
+pub(super) async fn repository_card(
     State(state): State<AppState>,
     caller: Caller<AnyAccount>,
     Path(raw): Path<String>,
@@ -318,7 +318,7 @@ pub async fn repository_card(
 }
 
 /// `GET /api/v1/scorecards/containers/{id}`.
-pub async fn container_card(
+pub(super) async fn container_card(
     State(state): State<AppState>,
     caller: Caller<AnyAccount>,
     Path(raw): Path<String>,
@@ -330,7 +330,7 @@ pub async fn container_card(
 /// `GET /api/v1/scorecards/simulation`: **experimental**, administrators only — every visible target's,
 /// project's and solution's score under the production formula beside a candidate's. Nothing is written.
 /// Still narrowed to the caller, so the day the role admits a narrower reader nothing leaks.
-pub async fn simulation(
+pub(super) async fn simulation(
     State(state): State<AppState>,
     caller: Caller<Administrator>,
     Params(query): Params<SimulationQuery>,
@@ -360,7 +360,7 @@ pub async fn simulation(
 /// One target to narrow a remediation view to, or none — at most one.
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct RemediationQuery {
+pub(super) struct RemediationQuery {
     repository_id: Option<i64>,
     container_id: Option<i64>,
     limit: Option<i64>,
@@ -407,7 +407,7 @@ async fn ranked_fixes(
 }
 
 /// `GET /api/v1/remediation/debt`: the open, unsettled backlog costed, and the ten fixes worth most.
-pub async fn debt(
+pub(super) async fn debt(
     State(state): State<AppState>,
     caller: Caller<AnyAccount>,
     Params(query): Params<RemediationQuery>,
@@ -422,7 +422,7 @@ pub async fn debt(
 
 /// `GET /api/v1/remediation/high-impact-fixes?limit=`: the work order alone, 1 to 50 lines (ten by
 /// default).
-pub async fn high_impact_fixes(
+pub(super) async fn high_impact_fixes(
     State(state): State<AppState>,
     caller: Caller<AnyAccount>,
     Params(query): Params<RemediationQuery>,
@@ -433,7 +433,7 @@ pub async fn high_impact_fixes(
 }
 
 /// `GET /api/v1/remediation/coverage`: what an upgrade can close, and which families it cannot.
-pub async fn coverage(
+pub(super) async fn coverage(
     State(state): State<AppState>,
     caller: Caller<AnyAccount>,
     Params(query): Params<RemediationQuery>,
@@ -446,7 +446,7 @@ pub async fn coverage(
 
 /// `GET /api/v1/remediation/distribution?days=`: per severity, the share within the deadline, the median,
 /// the ninetieth percentile and the open tail (90 days by default, 7 to 365).
-pub async fn distribution(
+pub(super) async fn distribution(
     State(state): State<AppState>,
     caller: Caller<AnyAccount>,
     Params(query): Params<RemediationQuery>,
@@ -497,7 +497,7 @@ async fn scope_compliance(state: &AppState, scope: &Scope) -> ApiResult<Json<Sco
 
 /// `GET /api/v1/projects/{id}/compliance` — a CI/CD contract: "Project not found." for a project that
 /// does not exist and one the caller sees nothing of.
-pub async fn project_compliance(
+pub(super) async fn project_compliance(
     State(state): State<AppState>,
     caller: Caller<AnyAccount, ReadScope>,
     Path(raw): Path<String>,
@@ -519,7 +519,7 @@ pub async fn project_compliance(
 
 /// `GET /api/v1/solutions/{id}/compliance` — a CI/CD contract: over the targets filed in the solution's
 /// projects; "Solution not found." for one that does not exist and one the caller sees nothing of.
-pub async fn solution_compliance(
+pub(super) async fn solution_compliance(
     State(state): State<AppState>,
     caller: Caller<AnyAccount, ReadScope>,
     Path(raw): Path<String>,
@@ -543,7 +543,7 @@ pub async fn solution_compliance(
 /// `GET /api/v1/compliance/history`: every framework's monthly captures, each attributed to what plausibly
 /// moved it. A governance reader's: a capture describes the whole estate as the deployment saw it, and
 /// narrowing it per reader would give each a different past.
-pub async fn compliance_history(
+pub(super) async fn compliance_history(
     State(state): State<AppState>,
     _caller: Caller<GovernanceReader>,
 ) -> ApiResult<Json<Vec<vectispire_domain::compliance::history::Series>>> {

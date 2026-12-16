@@ -67,7 +67,7 @@ fn not_found() -> ApiError {
 
 /// `GET /api/v1/me/sessions`: the caller's live sessions, the newest first, the one asking marked — all of
 /// them or one page.
-pub async fn list(
+pub(super) async fn list(
     State(state): State<AppState>,
     caller: Caller<Personal>,
     Params(query): Params<ListQuery>,
@@ -92,7 +92,7 @@ pub async fn list(
 }
 
 /// `DELETE /api/v1/me/sessions/{id}`: ends one of the caller's sessions — this one too, which is signing out.
-pub async fn end(
+pub(super) async fn end(
     State(state): State<AppState>,
     caller: Caller<Personal>,
     Path(raw): Path<String>,
@@ -120,7 +120,7 @@ pub async fn end(
 }
 
 /// `DELETE /api/v1/me/sessions?others=true`: ends every session of the caller's but this one.
-pub async fn end_others(
+pub(super) async fn end_others(
     State(state): State<AppState>,
     caller: Caller<Personal>,
     Params(query): Params<EndSessionsQuery>,

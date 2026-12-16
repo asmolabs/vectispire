@@ -36,12 +36,12 @@ use vectispire_storage::{exports as store, scans, targets};
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
-pub struct AuthorQuery {
+pub(super) struct AuthorQuery {
     author: Option<String>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
-pub struct StateQuery {
+pub(super) struct StateQuery {
     state: Option<String>,
 }
 
@@ -150,7 +150,7 @@ pub(super) fn target_file(target: ScanTarget, extension: &str) -> String {
 }
 
 /// `GET /api/v1/targets/{kind}/{id}/issues.sarif`: the open backlog, triaged issues as suppressions.
-pub async fn target_sarif(
+pub(super) async fn target_sarif(
     State(state): State<AppState>,
     caller: Caller<AnyAccount, ExportScope>,
     Path((kind, id)): Path<(String, String)>,
@@ -173,7 +173,7 @@ pub async fn target_sarif(
 }
 
 /// `GET /api/v1/targets/{kind}/{id}/vex`: the triage decisions as OpenVEX; the caller may name the author.
-pub async fn target_vex(
+pub(super) async fn target_vex(
     State(state): State<AppState>,
     State(documents): State<std::sync::Arc<crate::state::Documents>>,
     caller: Caller<AnyAccount, ExportScope>,
@@ -210,7 +210,7 @@ pub async fn target_vex(
 }
 
 /// `GET /api/v1/targets/{kind}/{id}/issues.csaf.json`: the triage decisions as CSAF 2.0 (VEX profile).
-pub async fn target_csaf(
+pub(super) async fn target_csaf(
     State(state): State<AppState>,
     State(documents): State<std::sync::Arc<crate::state::Documents>>,
     caller: Caller<AnyAccount, ExportScope>,
@@ -239,7 +239,7 @@ pub async fn target_csaf(
 
 /// `GET /api/v1/targets/{kind}/{id}/issues.csv`: every issue (`state`: one triage state, or `all`), one row
 /// each, formulas neutralised.
-pub async fn target_csv(
+pub(super) async fn target_csv(
     State(state): State<AppState>,
     caller: Caller<AnyAccount, ExportScope>,
     Path((kind, id)): Path<(String, String)>,
@@ -260,7 +260,7 @@ pub async fn target_csv(
 /// beside the observation, the backlog's figures, every issue a row (`state`: one state, or `all`). The
 /// verdict is the one the security screen computes, narrowed to this target: a second computation here
 /// would let the document and the screen disagree.
-pub async fn target_posture_pdf(
+pub(super) async fn target_posture_pdf(
     State(state): State<AppState>,
     caller: Caller<AnyAccount, ExportScope>,
     Path((kind, id)): Path<(String, String)>,
@@ -343,7 +343,7 @@ fn produced(state: &AppState) -> Produced<'static> {
 }
 
 /// `GET /api/v1/csaf/scans/{scanId}/csaf.json`.
-pub async fn scan_csaf(
+pub(super) async fn scan_csaf(
     State(state): State<AppState>,
     caller: Caller<AnyAccount, ExportScope>,
     Path(scan_id): Path<String>,
@@ -358,7 +358,7 @@ pub async fn scan_csaf(
 }
 
 /// `GET /api/v1/csaf/aggregate.json`.
-pub async fn aggregate_csaf(
+pub(super) async fn aggregate_csaf(
     State(state): State<AppState>,
     caller: Caller<AnyAccount, ExportScope>,
 ) -> ApiResult<Response> {
@@ -372,7 +372,7 @@ pub async fn aggregate_csaf(
 }
 
 /// `GET /api/v1/vex/scans/{scanId}/openvex.json`.
-pub async fn scan_openvex(
+pub(super) async fn scan_openvex(
     State(state): State<AppState>,
     caller: Caller<AnyAccount, ExportScope>,
     Path(scan_id): Path<String>,
@@ -387,7 +387,7 @@ pub async fn scan_openvex(
 }
 
 /// `GET /api/v1/vex/aggregate.json`.
-pub async fn aggregate_openvex(
+pub(super) async fn aggregate_openvex(
     State(state): State<AppState>,
     caller: Caller<AnyAccount, ExportScope>,
 ) -> ApiResult<Response> {
@@ -402,7 +402,7 @@ pub async fn aggregate_openvex(
 
 /// `GET /api/v1/cyclonedx/scans/{scanId}/cyclonedx-vex.json`: each finding analysed from the issue of the
 /// scan's target that carries its identifier.
-pub async fn scan_cyclonedx(
+pub(super) async fn scan_cyclonedx(
     State(state): State<AppState>,
     caller: Caller<AnyAccount, ExportScope>,
     Path(scan_id): Path<String>,
@@ -441,7 +441,7 @@ pub async fn scan_cyclonedx(
 }
 
 /// `GET /api/v1/cyclonedx/aggregate.json`.
-pub async fn aggregate_cyclonedx(
+pub(super) async fn aggregate_cyclonedx(
     State(state): State<AppState>,
     caller: Caller<AnyAccount, ExportScope>,
 ) -> ApiResult<Response> {
@@ -457,7 +457,7 @@ pub async fn aggregate_cyclonedx(
 /// `GET /api/v1/cyclonedx/projects/{projectId}/cyclonedx-vex.json`: the project's consolidated SBOM — the
 /// newest completed scan of each target the caller sees, merged — with its CVE issues. "Project not
 /// found." for a project absent and for one the caller sees nothing of.
-pub async fn project_cyclonedx(
+pub(super) async fn project_cyclonedx(
     State(state): State<AppState>,
     caller: Caller<AnyAccount, ExportScope>,
     Path(project_id): Path<String>,

@@ -170,7 +170,7 @@ pub fn token_health(lang: Lang, state: &TicketTokenState) -> Vec<String> {
 /// What the endpoint's test answered, in the reader's language; the server's own sentence where it is the
 /// guard's reason, which quotes what was refused.
 #[must_use]
-pub fn endpoint_words(l: Lang, check: &vectispire_contracts::ai::EndpointCheck) -> String {
+pub(super) fn endpoint_words(l: Lang, check: &vectispire_contracts::ai::EndpointCheck) -> String {
     use crate::i18n::owasp::Words as Owasp;
     match (check.reachable, check.model_installed) {
         (true, true) => fill(Owasp::TestReachable.get(l), &[("model", &check.model)]),

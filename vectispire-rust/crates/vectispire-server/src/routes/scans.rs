@@ -43,7 +43,7 @@ const MAX_HISTORY: i32 = 200;
 const SCAN_NOT_FOUND: &str = "Scan not found.";
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
-pub struct HistoryQuery {
+pub(super) struct HistoryQuery {
     repo_id: Option<String>,
     container_id: Option<String>,
     limit: Option<String>,
@@ -51,7 +51,7 @@ pub struct HistoryQuery {
 }
 
 /// `GET /api/v1/scans`: newest first, among the targets the caller sees.
-pub async fn history(
+pub(super) async fn history(
     State(state): State<AppState>,
     caller: Caller<AnyAccount, ReadScope>,
     Params(query): Params<HistoryQuery>,
@@ -82,7 +82,7 @@ async fn visible_scan(state: &AppState, visible: &Visibility, id: i64) -> ApiRes
 }
 
 /// `GET /api/v1/scans/{id}`: the scan, its most severe five hundred findings and how many it had.
-pub async fn detail(
+pub(super) async fn detail(
     State(state): State<AppState>,
     caller: Caller<AnyAccount, ReadScope>,
     Path(id): Path<String>,
@@ -98,7 +98,7 @@ pub async fn detail(
 /// `GET /api/v1/scans/{id}/sbom`: the SBOM exactly as the cataloguer wrote it — Syft's JSON, byte for
 /// byte, as an attachment. 404 when the scan produced none: an empty document would claim it
 /// inventoried nothing.
-pub async fn sbom(
+pub(super) async fn sbom(
     State(state): State<AppState>,
     caller: Caller<AnyAccount, ReadScope>,
     Path(id): Path<String>,
@@ -133,7 +133,7 @@ pub async fn sbom(
 ///
 /// A hidden repository and an absent one are the same 404: a refusal must not confirm the target exists.
 /// A repository without an SBOM is a 200 saying so — it exists, and the caller sees it.
-pub async fn latest_sbom(
+pub(super) async fn latest_sbom(
     State(state): State<AppState>,
     caller: Caller<AnyAccount, ReadScope>,
     Path(id): Path<String>,
@@ -156,7 +156,7 @@ pub async fn latest_sbom(
 ///
 /// Every refusal is the same 404: a hidden image, an absent one — and one with no completed scan carrying an
 /// SBOM in the window, since there is then nothing to name. A visible image's answer always has `scan`.
-pub async fn container_latest_sbom(
+pub(super) async fn container_latest_sbom(
     State(state): State<AppState>,
     caller: Caller<AnyAccount, ReadScope>,
     Path(id): Path<String>,
@@ -215,7 +215,7 @@ async fn evidence_read(
 /// no signature: anybody who sees the scan reads it, since it carries nothing its findings' reader does not
 /// already rely on. `reported: false` with no tools is a scan whose executor recorded nothing, not one where
 /// nothing ran.
-pub async fn provenance(
+pub(super) async fn provenance(
     State(state): State<AppState>,
     caller: Caller<AnyAccount, ReadScope>,
     Path(id): Path<String>,
@@ -240,7 +240,7 @@ const EVIDENCE_REFUSED: &str = "A scan's evidence is taken by a write account or
 /// The outputs travel as they are stored: each gzip member's deflate stream becomes its zip entry, never
 /// inflated here — the request holds the compressed bytes, bounded by the cap when they were stored, and no
 /// temporary file (ARCHITECTURE.md, "Differences with Java").
-pub async fn evidence(
+pub(super) async fn evidence(
     State(state): State<AppState>,
     caller: Caller<AnyAccount, ExportScope>,
     Path(id): Path<String>,
@@ -342,7 +342,7 @@ pub async fn evidence(
 /// the platform governor answers `403` after the scan is proven visible, and an absent scanner step or an
 /// unkept output answers `404` naming why — never an empty body (decision 0007). Audited
 /// `SCAN_EVIDENCE_EXPORTED`.
-pub async fn tool_evidence(
+pub(super) async fn tool_evidence(
     State(state): State<AppState>,
     caller: Caller<AnyAccount, ExportScope>,
     Path((id, tool_name)): Path<(String, String)>,

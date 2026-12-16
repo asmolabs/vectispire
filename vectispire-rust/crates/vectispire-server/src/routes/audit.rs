@@ -20,7 +20,7 @@ const DEFAULT_LIMIT: u32 = 50;
 const SEARCH_MAX: usize = 200;
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
-pub struct PageQuery {
+pub(super) struct PageQuery {
     operation_type: Option<String>,
     user_id: Option<String>,
     search: Option<String>,
@@ -46,7 +46,7 @@ pub(super) fn view(entry: StoredEntry) -> ApiResult<AuditEntryView> {
 /// Newest first, a page at a time, by the one paging rule (`ListWindow`): a limit past 500 or an
 /// offset between two pages is a 400. The audit log is the screens' own route — Java clamped the
 /// limit to 200 instead, and no other program depends on that.
-pub async fn page(
+pub(super) async fn page(
     State(state): State<AppState>,
     _caller: Caller<AuditLogReader>,
     Params(query): Params<PageQuery>,
@@ -77,14 +77,14 @@ pub async fn page(
 
 /// `GET /api/v1/audit-log/anchors`: every anchor of the chain, oldest first, with its token — what an auditor
 /// verifies a log against, offline (`vectispire-verify --anchors … --tsa-cert …`). The audit log's readers.
-pub async fn anchors(
+pub(super) async fn anchors(
     State(state): State<AppState>,
     _caller: Caller<AuditLogReader>,
 ) -> ApiResult<Json<vectispire_domain::audit_anchor::AnchorsDocument>> {
     Ok(Json(crate::audit_anchoring::document(&state.db).await?))
 }
 
-pub async fn operation_types(
+pub(super) async fn operation_types(
     State(state): State<AppState>,
     _caller: Caller<AuditLogReader>,
 ) -> ApiResult<Json<Vec<String>>> {
@@ -95,7 +95,7 @@ pub async fn operation_types(
 /// `AuditLogQueryService.verify`. **The chain holding is not the whole answer**: an entry the mirror has
 /// and the table lost leaves the chain intact by construction, so `intact` says both. A tampering found is
 /// said to the SIEM every time it is found, through the outbox the tampering did not touch.
-pub async fn verify(
+pub(super) async fn verify(
     State(state): State<AppState>,
     _caller: Caller<AuditLogReader>,
 ) -> ApiResult<Json<AuditVerification>> {
@@ -103,7 +103,7 @@ pub async fn verify(
 }
 
 /// The whole trail in chain order and its verification — the route's answer, and the audit dossier's.
-pub async fn verified(state: &AppState) -> ApiResult<(Vec<StoredEntry>, AuditVerification)> {
+pub(super) async fn verified(state: &AppState) -> ApiResult<(Vec<StoredEntry>, AuditVerification)> {
     let entries = audit::all_in_chain_order(&state.db).await?;
     let verifiable: Vec<_> = entries.iter().map(StoredEntry::verifiable).collect();
     let result = verify_chain(&verifiable);

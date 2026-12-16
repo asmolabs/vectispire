@@ -89,20 +89,20 @@ impl From<Refusal> for ApiError {
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct ImportQuery {
+pub(super) struct ImportQuery {
     name: Option<String>,
     label: Option<String>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct RevisionQuery {
+pub(super) struct RevisionQuery {
     revision: Option<i64>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct SheetQuery {
+pub(super) struct SheetQuery {
     sheet: Option<String>,
 }
 
@@ -146,7 +146,7 @@ fn require_workbook_type(headers: &HeaderMap) -> ApiResult<()> {
 // ------------------------------------------------------------------ reads
 
 /// `GET /api/v1/checklist-templates`: every template by slug, with its versions; all or one page.
-pub async fn list(
+pub(super) async fn list(
     State(state): State<AppState>,
     _caller: Caller<GovernanceReader>,
     Params(query): Params<ListQuery>,
@@ -156,7 +156,7 @@ pub async fn list(
 }
 
 /// `GET /api/v1/checklist-templates/{slug}`.
-pub async fn get_one(
+pub(super) async fn get_one(
     State(state): State<AppState>,
     _caller: Caller<GovernanceReader>,
     Path(slug): Path<String>,
@@ -167,7 +167,7 @@ pub async fn get_one(
 }
 
 /// `GET /api/v1/checklist-templates/{slug}/versions/{ordinal}`.
-pub async fn version(
+pub(super) async fn version(
     State(state): State<AppState>,
     _caller: Caller<GovernanceReader>,
     Path((slug, ordinal)): Path<(String, String)>,
@@ -180,7 +180,7 @@ pub async fn version(
 
 /// `GET …/versions/{ordinal}/preview?sheet=`: the proposal from the workbook's structure, the confirmed
 /// layout, a sheet's cells, and each item's pairing with the previous version.
-pub async fn preview(
+pub(super) async fn preview(
     State(state): State<AppState>,
     _caller: Caller<GovernanceReader>,
     Path((slug, ordinal)): Path<(String, String)>,
@@ -202,7 +202,7 @@ pub async fn preview(
 
 /// `POST /api/v1/checklist-templates/{slug}/versions?name=&label=`: the `.xlsx` as the raw body, the
 /// template's next version — a draft. A new slug creates the template.
-pub async fn import(
+pub(super) async fn import(
     State(state): State<AppState>,
     caller: Caller<SecurityLead>,
     Path(slug): Path<String>,
@@ -251,7 +251,7 @@ pub async fn import(
 
 /// `PUT …/versions/{ordinal}/layout?revision=`: confirms a draft's layout and answer words, and reads its
 /// items by it. Pairs made earlier are cleared; requirements and rules kept by key.
-pub async fn confirm_layout(
+pub(super) async fn confirm_layout(
     State(state): State<AppState>,
     caller: Caller<SecurityLead>,
     Path((slug, ordinal)): Path<(String, String)>,
@@ -274,7 +274,7 @@ pub async fn confirm_layout(
 
 /// `PUT …/versions/{ordinal}/pairs?revision=`: an added item is a removed one reworded — it takes the
 /// old key, and a project's answer follows it, to be confirmed. The list replaces the draft's pairs.
-pub async fn pair_items(
+pub(super) async fn pair_items(
     State(state): State<AppState>,
     caller: Caller<SecurityLead>,
     Path((slug, ordinal)): Path<(String, String)>,
@@ -296,7 +296,7 @@ pub async fn pair_items(
 }
 
 /// `PUT …/versions/{ordinal}/evidence?revision=`: what proof some lines ask for, and how long it holds.
-pub async fn set_evidence(
+pub(super) async fn set_evidence(
     State(state): State<AppState>,
     caller: Caller<SecurityLead>,
     Path((slug, ordinal)): Path<(String, String)>,
@@ -321,7 +321,7 @@ pub async fn set_evidence(
 }
 
 /// `PUT …/versions/{ordinal}/rules?revision=`: the rule each listed line is measured by, `null` unbinding.
-pub async fn bind_rules(
+pub(super) async fn bind_rules(
     State(state): State<AppState>,
     caller: Caller<SecurityLead>,
     Path((slug, ordinal)): Path<(String, String)>,
@@ -343,7 +343,7 @@ pub async fn bind_rules(
 }
 
 /// `POST …/versions/{ordinal}/derive`: a new draft from a published version, without a new file.
-pub async fn derive(
+pub(super) async fn derive(
     State(state): State<AppState>,
     caller: Caller<SecurityLead>,
     Path((slug, ordinal)): Path<(String, String)>,
@@ -367,7 +367,7 @@ pub async fn derive(
 }
 
 /// `POST …/versions/{ordinal}/publish` `{revision}`: from now on, what projects open their checklists on.
-pub async fn publish(
+pub(super) async fn publish(
     State(state): State<AppState>,
     caller: Caller<SecurityLead>,
     Path((slug, ordinal)): Path<(String, String)>,
@@ -392,7 +392,7 @@ pub async fn publish(
 
 /// `POST …/versions/{ordinal}/retire`: a published version stops being offered — with four-eyes on, not
 /// by one of its authors — and a draft is set aside.
-pub async fn retire(
+pub(super) async fn retire(
     State(state): State<AppState>,
     caller: Caller<SecurityLead>,
     Path((slug, ordinal)): Path<(String, String)>,

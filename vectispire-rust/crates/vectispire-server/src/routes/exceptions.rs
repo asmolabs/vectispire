@@ -76,7 +76,7 @@ impl From<ReviewFailure> for ApiError {
 
 #[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct RegisterParams {
+pub(super) struct RegisterParams {
     limit: Option<String>,
     offset: Option<String>,
 }
@@ -145,7 +145,7 @@ pub(super) async fn rule_exceptions(
 
 /// `GET /api/v1/exceptions?limit=&offset=`: risk acceptances and dismissals, newest first, 200 unless asked.
 /// Any signed-in account, within what it may see.
-pub async fn register(
+pub(super) async fn register(
     State(state): State<AppState>,
     caller: Caller<crate::auth::AnyAccount>,
     Params(params): Params<RegisterParams>,
@@ -162,7 +162,7 @@ pub async fn register(
 /// `POST /api/v1/exceptions/{issueId}/reviews`: somebody revisited one exception — **a confirmation is the
 /// call that matters, and it changes nothing** but the record that it was looked at. The register's head
 /// as it now reads.
-pub async fn review(
+pub(super) async fn review(
     State(state): State<AppState>,
     caller: Caller<SecurityLead>,
     Path(issue): Path<String>,
@@ -197,7 +197,7 @@ pub async fn review(
 /// declared — whose `not_affected` statements are decided on the issues the caller sees, in the caller's name,
 /// in one transaction; one audit entry for the import, written after it commits, signalling the SOC when
 /// findings were settled (queued for approval, the import is a request and says nothing a SOC needs yet).
-pub async fn ingest_vex(
+pub(super) async fn ingest_vex(
     State(state): State<AppState>,
     caller: Caller<SecurityLead>,
     RawBody(payload): RawBody<{ vex_ingest::BODY_LIMIT }>,
@@ -283,7 +283,7 @@ const PENDING_LIMIT: i64 = 500;
 /// `GET /api/v1/exceptions/pending`: the exceptions waiting for a second person on the issues the reader sees,
 /// newest request first, and the standing rules waiting for theirs whose scope the reader sees whole. Any
 /// signed-in account: whoever asked follows their request, whoever approves finds it.
-pub async fn pending(
+pub(super) async fn pending(
     State(state): State<AppState>,
     caller: Caller<crate::auth::AnyAccount>,
 ) -> ApiResult<Json<PendingApprovals>> {
@@ -352,14 +352,14 @@ async fn waiting_issue(
 }
 
 /// `exception-not-pending`: the gesture names an issue that waits for nothing.
-pub const NOT_PENDING: &str = "exception-not-pending";
+pub(super) const NOT_PENDING: &str = "exception-not-pending";
 
 /// `POST /api/v1/exceptions/{issueId}/approve`: the second person grants the request **as it was asked** — its
 /// status, justification, comment and review date — and the issue settles from now on. A role that approves
 /// triage (403 otherwise); never the request's author (400), nor, under four-eyes, an account the author
 /// administered within the independence window (409 `approver-not-independent`); a request past its review date
 /// is not approved (409): the expiry is about to take it back.
-pub async fn approve(
+pub(super) async fn approve(
     State(state): State<AppState>,
     caller: Caller<Writer>,
     Path(raw): Path<String>,
@@ -454,7 +454,7 @@ pub async fn approve(
 /// `POST /api/v1/exceptions/{issueId}/refuse`: the request is turned down — by a role that approves triage, or
 /// by its author withdrawing it (403 for anybody else). The issue goes back under review, the reason in its
 /// history; it never hid anything.
-pub async fn refuse(
+pub(super) async fn refuse(
     State(state): State<AppState>,
     caller: Caller<Writer>,
     Path(raw): Path<String>,

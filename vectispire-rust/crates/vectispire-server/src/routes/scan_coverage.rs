@@ -35,7 +35,7 @@ use vectispire_storage::scan_coverage as store;
 /// The report's filters.
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct ReportQuery {
+pub(super) struct ReportQuery {
     /// A scanner whose last success is older than this many days is stale (1 to 3650; 30 when absent).
     stale_after_days: Option<i64>,
     /// `never_scanned`, `scanner_never_run`, `failing`, `stale`, or `covered` (no flag); every target when absent.
@@ -49,7 +49,7 @@ pub struct ReportQuery {
 /// The CSV's filters: the report's, without the window — the file holds every target the filter admits.
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct ExportQuery {
+pub(super) struct ExportQuery {
     stale_after_days: Option<i64>,
     state: Option<String>,
     kind: Option<String>,
@@ -58,7 +58,7 @@ pub struct ExportQuery {
 /// The window alone.
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct WindowQuery {
+pub(super) struct WindowQuery {
     stale_after_days: Option<i64>,
 }
 
@@ -125,7 +125,7 @@ async fn covered(
 /// `GET /api/v1/scan-coverage`: for every target the caller sees, when each scanner last succeeded and last
 /// failed, its standing against the window, and the target's flags — the counts over all of them, then one
 /// page of those the filter admits (100 by default).
-pub async fn report(
+pub(super) async fn report(
     State(state): State<AppState>,
     caller: Caller<CoverageReader>,
     Params(query): Params<ReportQuery>,
@@ -146,7 +146,7 @@ pub async fn report(
 }
 
 /// `GET /api/v1/scan-coverage.csv`: the same, every target the filter admits, a row per target and scanner.
-pub async fn report_csv(
+pub(super) async fn report_csv(
     State(state): State<AppState>,
     caller: Caller<CoverageReader>,
     Params(query): Params<ExportQuery>,
@@ -168,7 +168,7 @@ pub async fn report_csv(
 
 /// `GET /api/v1/targets/{kind}/{id}/scan-coverage`: one target's — 404 for one the caller does not see, as for
 /// one that does not exist.
-pub async fn target(
+pub(super) async fn target(
     State(state): State<AppState>,
     caller: Caller<CoverageReader>,
     Path((kind, id)): Path<(String, String)>,
@@ -211,7 +211,7 @@ async fn inventory(state: &AppState, days: i64) -> ApiResult<ForgeInventoryRepor
 
 /// `GET /api/v1/scan-coverage/forges`: each forge connection's latest listing against the targets — the
 /// repositories no target files, or `unknown` when the forge was never listed or its latest listing failed.
-pub async fn forges(
+pub(super) async fn forges(
     State(state): State<AppState>,
     _caller: Caller<EstateInventoryReader>,
     Params(query): Params<WindowQuery>,
@@ -222,7 +222,7 @@ pub async fn forges(
 
 /// `GET /api/v1/scan-coverage/forges.csv`: the same, a row per missing repository and one per forge with none
 /// or unknown.
-pub async fn forges_csv(
+pub(super) async fn forges_csv(
     State(state): State<AppState>,
     _caller: Caller<EstateInventoryReader>,
     Params(query): Params<WindowQuery>,

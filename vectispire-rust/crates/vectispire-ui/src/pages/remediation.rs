@@ -153,19 +153,19 @@ pub fn DistributionTable(lang: Lang, distribution: RemediationDistribution) -> E
 
 /// The size asked for after `wanted`: twice and five more, up to the route's ceiling.
 #[must_use]
-pub fn more(wanted: u32) -> u32 {
+pub(super) fn more(wanted: u32) -> u32 {
     (wanted * 2 + 5).min(FIXES_CEILING)
 }
 
 /// The most rows the work order asks for: the route's ceiling, and beyond it no longer a work order.
-pub const FIXES_CEILING: u32 = 50;
+pub(super) const FIXES_CEILING: u32 = 50;
 /// The rows asked for first.
-pub const FIXES_FIRST: u32 = 10;
+pub(super) const FIXES_FIRST: u32 = 10;
 
 /// What the rows shown close, and the hours they cost: one CVE under two packages counts twice — findings, not
 /// vulnerabilities, and the label says so.
 #[must_use]
-pub fn plan_total(fixes: &[HighImpactFix]) -> (i64, f64) {
+pub(super) fn plan_total(fixes: &[HighImpactFix]) -> (i64, f64) {
     let closed = fixes.iter().map(|f| f.cve_count_resolved).sum();
     let hours = fixes.iter().map(|f| f.estimated_hours).sum::<f64>();
     (closed, (hours * 10.0).round() / 10.0)

@@ -260,14 +260,17 @@ pub async fn list(
         Some(window) => window.cut(&every),
         None => every,
     };
-    let mut views = Vec::with_capacity(page.len());
-    for template in &page {
-        views.push(TemplateView::of(
-            template,
-            &store::versions(ctx.db, template.id).await?,
-        ));
-    }
-    Ok(views)
+    let db = ctx.db.clone();
+    let results = crate::join_bounded(page, 8, |template| {
+        let db = db.clone();
+        async move {
+            let versions = store::versions(&db, template.id).await?;
+            Ok::<_, Failure>(TemplateView::of(&template, &versions))
+        }
+    })
+    .await
+    .map_err(Failure::defect)?;
+    results.into_iter().collect()
 }
 
 /// One template by slug, with its versions.

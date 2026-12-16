@@ -52,7 +52,7 @@ async fn refuse_taken(state: &AppState, name: &TeamName, except: Option<i64>) ->
 }
 
 /// `GET /api/v1/teams`: by name whatever its casing, all of them or one page.
-pub async fn list(
+pub(super) async fn list(
     State(state): State<AppState>,
     _caller: Caller<Administrator>,
     Params(query): Params<ListQuery>,
@@ -66,7 +66,7 @@ pub async fn list(
 }
 
 /// `POST /api/v1/teams`.
-pub async fn create(
+pub(super) async fn create(
     State(state): State<AppState>,
     caller: Caller<Administrator>,
     Body(body): Body<TeamRequest>,
@@ -87,7 +87,7 @@ pub async fn create(
 }
 
 /// `PATCH /api/v1/teams/{id}`: either member may be left out, which leaves it as it is.
-pub async fn change(
+pub(super) async fn change(
     State(state): State<AppState>,
     caller: Caller<Administrator>,
     Path(raw): Path<String>,
@@ -126,7 +126,7 @@ pub async fn change(
 /// `DELETE /api/v1/teams/{id}`: every member loses, at once, everything the team owned — the entry names
 /// the counts, since "deleted team Backend" and "deleted Backend, 11 people, 40 repositories" are not the
 /// same sentence to whoever reads the log afterwards.
-pub async fn remove(
+pub(super) async fn remove(
     State(state): State<AppState>,
     caller: Caller<Administrator>,
     Path(raw): Path<String>,
@@ -147,7 +147,7 @@ pub async fn remove(
 }
 
 /// `GET /api/v1/teams/{id}/members`: the members' account ids, ascending, all of them or one page.
-pub async fn members(
+pub(super) async fn members(
     State(state): State<AppState>,
     _caller: Caller<Administrator>,
     Path(raw): Path<String>,
@@ -165,7 +165,7 @@ pub async fn members(
 /// `PUT /api/v1/teams/{id}/members`: wholesale. An id that is no account is refused rather than
 /// skipped: a screen sending one is out of date, and dropping it silently makes the result differ from
 /// what was sent without anybody being told.
-pub async fn replace_members(
+pub(super) async fn replace_members(
     State(state): State<AppState>,
     caller: Caller<Administrator>,
     Path(raw): Path<String>,
@@ -194,7 +194,7 @@ pub async fn replace_members(
 }
 
 /// `GET /api/v1/teams/{id}/targets`: what the team owns, each named — a project grant included.
-pub async fn grants(
+pub(super) async fn grants(
     State(state): State<AppState>,
     _caller: Caller<Administrator>,
     Path(raw): Path<String>,
@@ -212,7 +212,7 @@ pub async fn grants(
 
 /// `PUT /api/v1/teams/{id}/targets`: wholesale, each new grant checked against what exists and what
 /// the granter sees.
-pub async fn replace_grants(
+pub(super) async fn replace_grants(
     State(state): State<AppState>,
     caller: Caller<Administrator>,
     Path(raw): Path<String>,
@@ -240,7 +240,7 @@ pub async fn replace_grants(
 /// which is what stops a value written straight into the database. Setting one while the governor has
 /// switched `notification.webhook` off is refused (409 `integration-disabled`), before anything is
 /// resolved; removing one is always accepted.
-pub async fn set_webhook(
+pub(super) async fn set_webhook(
     State(state): State<AppState>,
     caller: Caller<Administrator>,
     Path(raw): Path<String>,

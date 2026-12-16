@@ -5007,6 +5007,10 @@ fn every_target_route_resolves_visibility() {
             "issue_reports.rs",
             "delegates to reports/issues visibility resolution in service layer",
         ),
+        (
+            "imports.rs",
+            "delegates to imports_service which resolves caller.allowance",
+        ),
     ];
 
     let routes_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/routes");

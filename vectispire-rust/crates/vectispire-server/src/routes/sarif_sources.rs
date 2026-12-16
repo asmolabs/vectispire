@@ -52,7 +52,7 @@ fn not_found(id: i64) -> ApiError {
 }
 
 /// `GET /api/v1/sarif-sources`: by slug, all of them or one page, each with its key's name.
-pub async fn list(
+pub(super) async fn list(
     State(state): State<AppState>,
     _caller: Caller<GovernanceReader>,
     Params(query): Params<ListQuery>,
@@ -67,7 +67,7 @@ pub async fn list(
 
 /// `POST /api/v1/sarif-sources`: refused with a reason the governor can act on, before anything is
 /// written — a declaration that could never work is worse than none.
-pub async fn declare(
+pub(super) async fn declare(
     State(state): State<AppState>,
     caller: Caller<PlatformGovernor>,
     Body(body): Body<DeclarationRequest>,
@@ -134,7 +134,7 @@ pub async fn declare(
 
 /// `PUT /api/v1/sarif-sources/{id}/enabled`: its key is refused while it is disabled. Repeating records
 /// nothing.
-pub async fn set_enabled(
+pub(super) async fn set_enabled(
     State(state): State<AppState>,
     caller: Caller<PlatformGovernor>,
     Path(raw): Path<String>,
@@ -166,7 +166,7 @@ pub async fn set_enabled(
 
 /// `DELETE /api/v1/sarif-sources/{id}`: the issues it imported stay, and keep naming it — a slug
 /// declared again continues the same backlog.
-pub async fn remove(
+pub(super) async fn remove(
     State(state): State<AppState>,
     caller: Caller<PlatformGovernor>,
     Path(raw): Path<String>,
