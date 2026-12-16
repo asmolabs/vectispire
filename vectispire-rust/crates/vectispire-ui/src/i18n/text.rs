@@ -45,6 +45,8 @@ words! {
         ComplianceOpenIssues => "Open issues", "Issues Ouvertes";
         /// `compliance.target`
         ComplianceTarget => "Target", "Cible";
+        ComplianceKindRepository => "Repository", "Dépôt";
+        ComplianceKindImage => "Image", "Image";
         /// `compliance.gate`
         ComplianceGate => "Gate", "Porte de Sécurité";
         /// `compliance.global_score`

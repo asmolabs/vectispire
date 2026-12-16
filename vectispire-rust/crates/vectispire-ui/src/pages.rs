@@ -102,8 +102,8 @@ pub use checklist_templates::{
     read_rule, rule_changes, skeleton, status_words, template_refusal,
 };
 pub use compliance::{
-    Compliance, ComplianceExports, ComplianceMatrix, FrameworkControls, StatementOfApplicability,
-    StatementTable,
+    Compliance, ComplianceExports, ComplianceMatrix, FrameworkControls, FrameworkPicker,
+    StatementOfApplicability, StatementTable,
 };
 pub use compliance_history::{ComplianceHistory, HistorySeries, because};
 pub use containers::Containers;

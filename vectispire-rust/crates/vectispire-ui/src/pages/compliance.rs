@@ -48,11 +48,6 @@ fn score(status: Status, percentage: i32) -> String {
     }
 }
 
-/// The matrix's status column: Java writes the words, so an unknown one is shown as sent.
-fn overall_word(lang: Lang, value: Status) -> String {
-    status_word(lang, value).to_owned()
-}
-
 fn gate_word(lang: Lang, value: &str) -> String {
     match value {
         "PASSED" => Text::ComplianceGatePassed.get(lang).to_owned(),
@@ -63,113 +58,208 @@ fn gate_word(lang: Lang, value: &str) -> String {
     }
 }
 
-/// What the row is measured on: the last successful scan within the window, and — beside it, never hidden
-/// behind it — a later attempt that failed or has not finished. A target measured on nothing says why.
-fn observation_word(lang: Lang, row: &TargetCompliance) -> String {
-    let Some(success) = row.last_success_at else {
-        return Text::ComplianceObservedNothing.get(lang).to_owned();
+/// A status as a tag: compliant green, partial amber, non-compliant red, no data grey.
+pub(crate) fn status_tag(lang: Lang, status: Status) -> Element {
+    rsx! { span { class: "tag compliance-{status.wire_name()}", {status_word(lang, status)} } }
+}
+
+/// A score as a bar tinted by its status, then its figure — nothing drawn where nothing was measured.
+fn score_bar(status: Status, percentage: i32) -> Element {
+    let tint = match status {
+        Status::Compliant => "grow bar-ok",
+        Status::Partial => "grow bar-medium",
+        Status::NonCompliant => "grow bar-critical",
+        Status::NoData => "grow",
     };
-    let at = minute(success);
-    if !row.observed {
-        return fill(
-            Text::ComplianceObservedOutsideWindow.get(lang),
-            &[("at", &at)],
-        );
-    }
-    // The newest scan's status says whether anything followed the success: completed, it is the success.
-    match (row.last_scan_status, row.last_scan_at) {
-        (Some(ScanStatus::Failed), Some(failed)) => fill(
-            Text::ComplianceObservedThenFailed.get(lang),
-            &[("at", &at), ("failed", &minute(failed))],
-        ),
-        (Some(status), Some(started)) if status.is_in_flight() => fill(
-            Text::ComplianceObservedThenRunning.get(lang),
-            &[("at", &at), ("started", &minute(started))],
-        ),
-        _ => fill(Text::ComplianceObservedOn.get(lang), &[("at", &at)]),
+    rsx! {
+        span { class: "score-cell",
+            svg { class: "bar", view_box: "0 0 100 6", preserve_aspect_ratio: "none", "aria-hidden": "true",
+                rect { class: "track", x: "0", y: "0", width: "100", height: "6", rx: "3" }
+                if status.measured() && percentage > 0 {
+                    rect { class: tint, x: "0", y: "0", width: "{percentage.clamp(0, 100)}", height: "6", rx: "3" }
+                }
+            }
+            span { class: if status.measured() { "num" } else { "num muted" }, {score(status, percentage)} }
+        }
     }
 }
 
-/// One framework's controls — a pure component, rendered in the tests without a server.
+/// The frameworks as cards to choose one from: its name, its score, its status and a bar — a pure component.
 #[component]
-pub fn FrameworkControls(lang: Lang, evaluation: ComplianceEvaluation) -> Element {
+pub fn FrameworkPicker(
+    lang: Lang,
+    evaluations: Vec<ComplianceEvaluation>,
+    chosen: Framework,
+    on_choose: EventHandler<Framework>,
+) -> Element {
     let l = lang;
     rsx! {
-        h2 { "{evaluation.framework.title()} — " {status_word(l, evaluation.overall_status)} " " {score(evaluation.overall_status, evaluation.score_percentage)} }
-        div { class: "table-scroll", tabindex: "0", role: "region", aria_label: evaluation.framework.title(),
-        table {
-            thead { tr {
-                th { {Text::SoaColumnControl.get(l)} }
-                th { {Text::SoaColumnMeasured.get(l)} }
-                th { {Text::ComplianceColScore.get(l)} }
-                th { {Text::ComplianceControlGuidance.get(l)} }
-            } }
-            tbody {
-                for assessment in evaluation.controls.iter() {
-                    tr { key: "{assessment.control.id}",
-                        td { strong { "{assessment.control.id}" } " " "{assessment.control.name}" br {} small { "{assessment.details}" } }
-                        td { class: "status-{assessment.status.wire_name()}", {status_word(l, assessment.status)} }
-                        td { {score(assessment.status, assessment.score_percentage)} }
-                        td { small { "{assessment.remediation_guidance}" } }
+        div { class: "frameworks", role: "group", aria_label: Text::ComplianceControlsBreakdown.get(l),
+            for evaluation in evaluations.iter() {
+                {
+                    let width = if evaluation.overall_status.measured() { evaluation.score_percentage.clamp(0, 100) } else { 0 };
+                    let bar_class = match evaluation.overall_status {
+                        Status::Compliant => "grow bar-ok",
+                        Status::Partial => "grow bar-medium",
+                        Status::NonCompliant => "grow bar-critical",
+                        Status::NoData => "grow",
+                    };
+                    let framework = evaluation.framework;
+                    rsx! {
+                        button {
+                            key: "{framework.wire_name()}",
+                            r#type: "button",
+                            class: if framework == chosen { "framework selected" } else { "framework" },
+                            aria_pressed: if framework == chosen { "true" } else { "false" },
+                            onclick: move |_| on_choose.call(framework),
+                            span { class: "framework-head",
+                                strong { "{framework.title()}" }
+                                span { class: "framework-score", {score(evaluation.overall_status, evaluation.score_percentage)} }
+                            }
+                            span { class: "framework-status status-{evaluation.overall_status.wire_name()}",
+                                {status_word(l, evaluation.overall_status)}
+                            }
+                            svg { class: "bar", view_box: "0 0 100 6", preserve_aspect_ratio: "none", "aria-hidden": "true",
+                                rect { class: "track", x: "0", y: "0", width: "100", height: "6", rx: "3" }
+                                if width > 0 {
+                                    rect { class: bar_class, x: "0", y: "0", width: "{width}", height: "6", rx: "3" }
+                                }
+                            }
+                        }
                     }
                 }
             }
         }
+    }
+}
+
+/// One framework's controls — a pure component, rendered in the tests without a server. Its status as a tag
+/// and its score as a bar; what every control says alike — before anything was scanned, the same sentence on
+/// each line — is said once above the table, never repeated down it; the guidance only where a control falls
+/// short, a compliant one needing none.
+#[component]
+pub fn FrameworkControls(lang: Lang, evaluation: ComplianceEvaluation) -> Element {
+    let l = lang;
+    let controls = &evaluation.controls;
+    let alike = |read: fn(&vectispire_contracts::compliance::engine::ControlAssessment) -> &str| {
+        controls.len() > 1 && controls.iter().all(|c| read(c) == read(&controls[0]))
+    };
+    let same_details = alike(|c| c.details.as_str());
+    let same_guidance = alike(|c| c.remediation_guidance.as_str());
+    rsx! {
+        section { class: "card framework-controls", aria_label: evaluation.framework.title(),
+            div { class: "card-head",
+                h2 { "{evaluation.framework.title()}" }
+                span { class: "head-status",
+                    {status_tag(l, evaluation.overall_status)}
+                    {score_bar(evaluation.overall_status, evaluation.score_percentage)} }
+            }
+            if same_details {
+                p { class: "notice", "{controls[0].details}" }
+            }
+            if same_guidance && controls[0].status != Status::Compliant {
+                p { class: "guidance", strong { {Text::ComplianceControlGuidance.get(l)} " " } "{controls[0].remediation_guidance}" }
+            }
+            div { class: "table-scroll", tabindex: "0", role: "region", aria_label: evaluation.framework.title(),
+            table { class: "controls",
+                thead { tr {
+                    th { {Text::SoaColumnControl.get(l)} }
+                    th { class: "measured", {Text::SoaColumnMeasured.get(l)} }
+                    th { class: "score", {Text::ComplianceColScore.get(l)} }
+                    if !same_guidance { th { {Text::ComplianceControlGuidance.get(l)} } }
+                } }
+                tbody {
+                    for assessment in controls.iter() {
+                        tr { key: "{assessment.control.id}",
+                            td { class: "what",
+                                code { "{assessment.control.id}" } " " strong { "{assessment.control.name}" }
+                                if !same_details { small { class: "muted", "{assessment.details}" } } }
+                            td { class: "measured", {status_tag(l, assessment.status)} }
+                            td { class: "score", {score_bar(assessment.status, assessment.score_percentage)} }
+                            if !same_guidance {
+                                td { class: "guidance",
+                                    if assessment.status == Status::Compliant { span { class: "muted", "\u{2014}" } }
+                                    else { small { "{assessment.remediation_guidance}" } } }
+                            }
+                        }
+                    }
+                }
+            }
+            }
         }
     }
 }
 
-/// The per-target table — a pure component. A framework a target was not measured on shows a dash.
+/// The per-target table — a pure component. A framework a target was not measured on shows a dash. The gate
+/// and the overall status as tags; `on_inspect`, when given, offers each target's own view.
 #[component]
 pub fn ComplianceMatrix(
     lang: Lang,
     rows: Vec<TargetCompliance>,
-    on_inspect: EventHandler<String>,
+    #[props(default)] on_inspect: Option<EventHandler<String>>,
 ) -> Element {
     let l = lang;
     rsx! {
         div { class: "table-scroll", tabindex: "0", role: "region", aria_label: Text::ComplianceMatrixByTarget.get(l),
-        table {
+        table { class: "compliance-matrix",
             thead { tr {
                 th { {Text::ComplianceTarget.get(l)} }
                 th { {Text::ComplianceGate.get(l)} }
-                th { {Text::ComplianceObservation.get(l)} }
-                th { {Text::ComplianceOpenIssues.get(l)} }
-                th { {Text::ComplianceOverdueFindings.get(l)} }
+                th { class: "num", {Text::ComplianceOpenIssues.get(l)} }
+                th { class: "num", {Text::ComplianceOverdueFindings.get(l)} }
                 for framework in Framework::ALL.iter() {
-                    th { key: "{framework.wire_name()}", "{framework.title()}" }
+                    th { key: "{framework.wire_name()}", class: "num", "{framework.title()}" }
                 }
                 th { {Text::ComplianceGlobalScore.get(l)} }
-                th { {Text::SoaColumnAction.get(l)} }
+                if on_inspect.is_some() { th { class: "actions", span { class: "visually-hidden", {Text::SoaColumnAction.get(l)} } } }
             } }
             tbody {
                 for row in rows.iter() {
                     tr { key: "{row.target_id}",
-                        td { "{row.name}" }
-                        td { {gate_word(l, &row.gate_status)} }
-                        td { {observation_word(l, row)} }
-                        td { "{row.open_issues_count}" }
-                        td { "{row.overdue_count}" }
+                        td { class: "what", strong { "{row.name}" } small { class: "muted", {kind_word(l, &row.kind)} } }
+                        td { span { class: "tag {gate_tag(&row.gate_status)}", {gate_word(l, &row.gate_status)} } }
+                        td { class: "num", "{row.open_issues_count}" }
+                        td { class: if row.overdue_count > 0 { "num danger-ink" } else { "num" }, "{row.overdue_count}" }
                         for framework in Framework::ALL.iter() {
-                            td { key: "{framework.wire_name()}",
-                                {row.framework_scores.get(framework).map_or_else(|| "—".to_owned(), |s| format!("{s} %"))}
+                            td { key: "{framework.wire_name()}", class: "num",
+                                {row.framework_scores.get(framework).map_or_else(|| "\u{2014}".to_owned(), |s| format!("{s} %"))}
                             }
                         }
-                        td {
-                            {overall_word(l, row.overall_status)}
-                            if row.overall_status != Status::NoData { " " "{row.overall_score} %" }
+                        td { class: "overall",
+                            {status_tag(l, row.overall_status)}
+                            if row.overall_status != Status::NoData { " " span { class: "num", "{row.overall_score} %" } }
                         }
-                        td {
-                            button { r#type: "button", onclick: {
-                                let id = row.target_id.clone();
-                                move |_| on_inspect.call(id.clone())
-                            }, {Text::ComplianceInspect.get(l)} }
+                        if let Some(inspect) = on_inspect {
+                            td { class: "actions",
+                                button { r#type: "button", onclick: {
+                                    let id = row.target_id.clone();
+                                    move |_| inspect.call(id.clone())
+                                }, {Text::ComplianceInspect.get(l)} }
+                            }
                         }
                     }
                 }
             }
         }
         }
+    }
+}
+
+/// The gate's tag: passing green, failing red, scanning amber, never observed grey.
+fn gate_tag(value: &str) -> &'static str {
+    match value {
+        "PASSED" => "verdict-passing",
+        "FAILED" => "verdict-failing",
+        "SCANNING" => "scan-pending",
+        _ => "compliance-NO_DATA",
+    }
+}
+
+/// A target's kind as the matrix sends it, in words.
+fn kind_word(lang: Lang, kind: &str) -> &'static str {
+    match kind.to_ascii_uppercase().as_str() {
+        "CONTAINER" | "IMAGE" => Text::ComplianceKindImage.get(lang),
+        _ => Text::ComplianceKindRepository.get(lang),
     }
 }
 
@@ -285,55 +375,15 @@ pub fn Compliance() -> Element {
                             }
                         }
                         Figures { lang: l, summary: summary.clone() }
-                        div { class: "frameworks",
-                            for evaluation in summary.evaluations.iter() {
-                                {
-                                    let width = if evaluation.overall_status.measured() {
-                                        evaluation.score_percentage.clamp(0, 100)
-                                    } else {
-                                        0
-                                    };
-                                    let bar_class = match evaluation.overall_status {
-                                        Status::Compliant => "grow bar-ok",
-                                        Status::Partial => "grow bar-medium",
-                                        Status::NonCompliant => "grow bar-critical",
-                                        Status::NoData => "grow",
-                                    };
-                                    rsx! {
-                                        button {
-                                            key: "{evaluation.framework.wire_name()}",
-                                            r#type: "button",
-                                            class: if evaluation.framework == chosen() { "framework selected" } else { "framework" },
-                                            aria_pressed: if evaluation.framework == chosen() { "true" } else { "false" },
-                                            onclick: {
-                                                let framework = evaluation.framework;
-                                                move |_| chosen.set(framework)
-                                            },
-                                            span { class: "framework-head",
-                                                strong { "{evaluation.framework.title()}" }
-                                                span { class: "framework-score", {score(evaluation.overall_status, evaluation.score_percentage)} }
-                                            }
-                                            span { class: "framework-status status-{evaluation.overall_status.wire_name()}",
-                                                {status_word(l, evaluation.overall_status)}
-                                            }
-                                            svg { class: "bar", view_box: "0 0 100 6", preserve_aspect_ratio: "none", "aria-hidden": "true",
-                                                rect { class: "track", x: "0", y: "0", width: "100", height: "6", rx: "3" }
-                                                if width > 0 {
-                                                    rect { class: bar_class, x: "0", y: "0", width: "{width}", height: "6", rx: "3" }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
+                        FrameworkPicker { lang: l, evaluations: summary.evaluations.clone(), chosen: chosen(),
+                            on_choose: move |framework| chosen.set(framework) }
                         h2 { {Text::ComplianceControlsBreakdown.get(l)} }
                         if let Some(evaluation) = selected {
                             FrameworkControls { lang: l, evaluation }
                         }
                         h2 { {Text::ComplianceMatrixByTarget.get(l)} }
                         p { {Text::ComplianceMatrixByTargetHelp.get(l)} }
-                        ComplianceMatrix { lang: l, rows: summary.targets.clone(), on_inspect: move |id| target.set(Some(id)) }
+                        ComplianceMatrix { lang: l, rows: summary.targets.clone(), on_inspect: move |id: String| target.set(Some(id)) }
                     }
                 })}
         }
