@@ -149,6 +149,14 @@ words! {
         TicketCaErrorLoad => "The tracker CA's state could not be read.", "L'état de la CA du gestionnaire n'a pas pu être lu.";
 
         // ------------------------------------------------------------------ an agent's concurrency
+        AgentsMenuAria => "Gestures for {{name}}", "Gestes pour {{name}}";
+        AgentsMenuDisable => "Disable", "Désactiver";
+        AgentsMenuEnable => "Re-enable", "Réactiver";
+        AgentsMenuConcurrency => "Scans at once…", "Analyses en parallèle…";
+        AgentsMenuRequireSigning => "Require signed results", "Exiger des résultats signés";
+        AgentsMenuStopSigning => "Stop requiring signatures", "Ne plus exiger de signature";
+        AgentsMenuResetSealing => "Forget the sealing key", "Oublier la clé de scellement";
+        AgentsMenuDelete => "Delete", "Supprimer";
         AgentsAriaConcurrency => "Change how many scans {{name}} runs at once", "Modifier le nombre d'analyses que {{name}} mène en parallèle";
         AgentsConcurrentTitle => "Concurrent scans — {{name}}", "Analyses simultanées — {{name}}";
         AgentsConcurrentHint => "Between 1 and 16. Each scan runs its scanner containers on the agent's machine, one after the other: allow about one CPU core and 2 GB of memory per scan, and 3 GB of free disk. A lowered limit applies to the next claim — running scans finish.", "Entre 1 et 16. Chaque analyse lance ses conteneurs de scanners sur la machine de l'agent, l'un après l'autre : comptez environ un cœur CPU et 2 Go de mémoire par analyse, et 3 Go de disque libre. Une limite abaissée s'applique à la prochaine prise en charge — les analyses en cours se terminent.";
