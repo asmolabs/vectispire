@@ -94,6 +94,8 @@ words! {
         UsersMenuLift => "Lift the password-change requirement", "Lever l'obligation de changer le mot de passe";
         UsersMenuSecondFactor => "Reset the second factor", "Réinitialiser le second facteur";
         UsersMenuDelete => "Delete", "Supprimer";
+        TeamsMenuAria => "Gestures for {{name}}", "Gestes pour {{name}}";
+        TeamsMenuRename => "Rename…", "Renommer…";
         AccountSessionsSee => "See my sessions", "Voir mes sessions";
         SessionsTitle => "My sessions", "Mes sessions";
         SessionsSubtitle => "Where your account is signed in now. End a session you do not recognise, or every other one; a session ended here asks for the password again.", "Les endroits où votre compte est connecté en ce moment. Terminez une session que vous ne reconnaissez pas, ou toutes les autres ; une session terminée ici redemande le mot de passe.";

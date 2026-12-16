@@ -198,9 +198,9 @@ fn a_request_filed_by_the_reader_is_withdrawn_never_approved() {
 #[test]
 fn a_team_row_offers_its_channel() {
     let en = render(Lang::En, "teams");
-    assert!(en.contains(">Channel<"), "{en}");
+    assert!(en.contains(">Channel…<"), "{en}");
     assert!(en.contains("own channel"));
-    assert!(render(Lang::Fr, "teams").contains(">Canal<"));
+    assert!(render(Lang::Fr, "teams").contains(">Canal…<"));
 }
 
 /// A 202 is read as the request it is, a 200 or 201 as the account: the screen tells the two apart by
