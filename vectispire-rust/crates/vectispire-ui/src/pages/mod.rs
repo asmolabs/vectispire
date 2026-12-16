@@ -47,6 +47,7 @@ mod settings;
 mod siem;
 mod signature_check;
 mod solutions;
+pub mod table;
 mod target_exports;
 mod targets;
 mod teams;

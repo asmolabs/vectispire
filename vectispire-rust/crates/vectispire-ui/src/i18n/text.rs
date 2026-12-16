@@ -259,6 +259,8 @@ words! {
         CommonPrevious => "Previous", "Précédent";
         /// `common.next`
         CommonNext => "Next", "Suivant";
+        CommonPageSize => "Rows per page", "Lignes par page";
+        CommonPerPage => "{{count}} per page", "{{count}} par page";
         /// `common.page_range`
         CommonPageRange => "{{from}}–{{to}} of {{total}}", "{{from}}–{{to}} sur {{total}}";
         /// `repositories.title`
