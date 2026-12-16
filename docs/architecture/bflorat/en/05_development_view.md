@@ -1,8 +1,8 @@
 # Architecture Document — 05. Development & Operations View
 
-* **Project:** Vectispire — ASPM & Security Control Plane
+* **Project:** Vectispire — ASPM & Security Control Plane (2.0.0 — Rust + Dioxus 0.7)
 * **Template:** `bflorat/modele-da` — Architecture Document Template (Bertrand Florat)
-* **Status:** Approved · **Version:** 1.0
+* **Status:** Approved · **Version:** 2.0
 
 ---
 
@@ -10,85 +10,134 @@
 
 | Component | Technology & Version | Build Tool & Package Manager |
 |---|---|---|
-| **Backend Control Plane** | JDK 25 / Spring Boot 4.1 | Gradle (Kotlin DSL `build.gradle.kts`) |
-| **Frontend Interface** | Node LTS 24 / Angular 22 / TypeScript 6.0 | npm Workspaces (`package.json` pinned `.nvmrc`) |
-| **UI Components** | Optimus UI / Vanilla CSS | Tailwind CSS (Strict confirmations) |
-| **Architecture Tests** | ArchUnit 1.3 | Gradle `:vectispire-core:test` |
-| **Integration Testing** | Testcontainers — PostgreSQL, MySQL | `./gradlew integrationTestAll` |
+| **Control Plane & Agent** | Rust edition 2024 (`rustc 1.99.1` pinned in `rust-toolchain.toml`), Axum 0.8, Tokio | Cargo Workspace (14 crates, resolver v3, `Cargo.lock`) |
+| **Database Layer** | `sqlx` 0.9 (`tls-rustls-ring-webpki`, `mysql-rsa`) — MySQL 8.4 LTS / 9.x & PostgreSQL 17 / 19 | Native SQL (`schema/{common,mysql,postgresql}/`, `scripts/test-databases.sh`) |
+| **Browser Interface** | Dioxus 0.7 (`0.7.10`), `wasm32-unknown-unknown`, CSS design system (`vectispire.css`) | `dx` (`dioxus-cli`), `wasm-bindgen-cli`, `wasm-opt`, `esbuild` (`security/tools.txt`) |
+| **Architecture & Graph Tests** | `cargo-deny`, `area_graph.rs`, `module_graph.rs`, `light.rs`, `footprint.rs`, `isolation.rs` | `cargo test --workspace` & `cargo deny check` |
+| **Integration Suites** | Real MySQL (8.4/9.4), PostgreSQL (17/19), Docker, k3s, Vault, `clamd`, Playwright | `scripts/test-{databases,docker,kubernetes,vault,clamav,browser,image}.sh` |
 
 ---
 
-## 2. Architectural Constraints & Automated Validation
+## 2. Architectural Constraints & Automated Validation (14-Crate DAG)
 
-### 2.1 Layer Coupling Rules (ArchUnit)
-Layer isolation is strictly enforced by ArchUnit in `ArchitectureTest`, inside every vertical module
-of `vectispire-core` (decisions 0028, 0029):
+Rather than runtime reflection checks, Vectispire 2.0.0 encodes architectural boundaries directly
+in the Cargo workspace graph and compiler/test gates:
+
 ```
-domain  ◄──  scanning  ◄──  persistence  ◄──  services  ◄──  api
+vectispire-kernel  ◄──  vectispire-crypto
+       ▲                       ▲
+       ├── vectispire-contracts ◄── vectispire-ui (wasm32; domain in dev-tests only)
+       │
+       └── vectispire-domain-platform
+                  ▲
+           vectispire-domain-findings
+                  ▲
+           vectispire-domain-assessment
+                  ▲
+           vectispire-domain-delivery
+                  ▲
+           vectispire-domain (re-export facade)
+             ▲       ▲       ▲
+             │       │       └── vectispire-verify (no storage, no runtime, no network)
+             │       └── vectispire-scanning ◄── vectispire-agent (zero SQL)
+             │                   ▲
+       vectispire-storage ◄── vectispire-server (built-in worker links vectispire-scanning)
 ```
-A module's `persistence` package holds its entities and its repositories, its root and `internal` are
-its services, its `web` its controllers; the packages by layer (`core.repositories` and the others)
-are gone. Between modules, Spring Modulith's `verify()` is the authority (decision 0030).
-- **Rule 1**: Domain layer must never import Spring framework classes.
-- **Rule 2**: Services must not execute raw SQL queries.
-- **Rule 2b**: A Spring Data repository is named `<Entity>Repository` and lives in its module's
-  `persistence`; nothing else ends in `Repository`.
-- **Rule 3**: `vectispire-agent` module must never include JDBC dependencies on its classpath.
+
+### 2.1 Automated Graph, Purity & Lint Gates
+- **`deny.toml` (`cargo deny check`)**: Bans `sqlx` and `sqlx-*` drivers everywhere outside
+  `vectispire-storage`; bans `vectispire-storage` everywhere outside `vectispire-server`; enforces
+  strict bottom-up dependencies between the 4 domain areas (`platform` → `findings` → `assessment` →
+  `delivery`) and requires all consumers to import via `vectispire-domain`; denies `multiple-versions`
+  (with documented proc-macro/transitive skips), `yanked`, and `unmaintained` crates.
+- **`vectispire-domain/tests/area_graph.rs` & `module_graph.rs`**: Verifies the 4-area hierarchy via
+  `cargo metadata` (including dev-dependencies) and runs **Tarjan's strongly connected components**
+  across every top-level domain module, enforcing **0 cycles** (`ALLOWED = &[]`).
+- **`vectispire-kernel/tests/light.rs`**: Enforces a strict allow-list on `vectispire-kernel`'s
+  transitive graph so `wasm32` builds never pull framework or entropy bloat.
+- **`footprint.rs` (`vectispire-contracts`, `vectispire-ui`, `vectispire-verify`)**: Ensures
+  `contracts` adds nothing beyond `kernel`'s graph, `ui` links no server/domain crates into `wasm32`,
+  and `verify` contains zero SQL, Tokio runtime, HTTP, TLS, or UI crates.
+- **`vectispire-agent/tests/isolation.rs`**: Inspects `cargo tree --all-features --target all` on
+  both `vectispire-agent` and `vectispire-scanning`, failing on any transitive path to
+  `vectispire-storage`, `sqlx`, or any SQL driver ([ADR 0003](../../en/decisions/0003-long-polling-for-agents.md)).
+- **Workspace Lints**: `unsafe_code = "forbid"`, Clippy `unwrap_used`/`expect_used`/`panic` denied,
+  and `#![warn(unreachable_pub)]` across crates to keep public surfaces minimal.
 
 ---
 
 ## 3. Continuous Integration Pipeline (CI/CD) & Supply Chain Security
 
-The pipeline is [`.github/workflows/`](../../../../.github/workflows/) — `ci.yml`, `nightly.yml`
-and `release.yml` — on GitHub, repository `asmolabs/vectispire`. The history is worth a sentence
-because it explains the shape: the checks were first written as GitHub Actions while the only
-remote was GitLab, so **none of them had ever run**, which the audit of 2026-08-25 established.
-They were then rewritten as `.gitlab-ci.yml` to run somewhere, and
-rewritten a second time when the project moved to GitHub — a rewrite each way rather than a
-translation, because the Docker-in-Docker constraints invert with the daemon's location. The
-GitLab file is kept until GitHub's pipeline has been green through a full cycle including a tag,
-and it is not maintained.
-
-The pipeline executes the following verification steps:
+The Rust pipeline lives in [`.github/workflows/`](../../../../.github/workflows/) across four
+dedicated workflows:
 
 ```mermaid
 flowchart LR
-    GitPush["Git Push / Tag"] --> UnitTests["Unit & ArchUnit Tests (Gradle & npm)"]
-    UnitTests --> SupplyChain["Supply Chain Audit (Syft SBOM & Grype Audit)"]
-    SupplyChain --> PackageJar["Package Fat JAR & Sign (Sigstore Keyless)"]
-    PackageJar --> VerifySignature["Verify Signature Before Release"]
+    Push["Push rust-2 / PR"] --> Checks["rust.yml: secrets, api-compat, checks (fmt/clippy/test/deny/ASVS/SBOM)"]
+    Checks --> Vuln["vulnerabilities (Grype)"]
+    Push --> Runtime["databases (MySQL 8.4/9.4, PG 17/19, cross), coverage, docker, k8s, vault, clamav, browser"]
+    Runtime --> Drills["image, restore, previous-agent, upgrade-drill"]
+    Nightly["Scheduled / Triggered"] --> ZAP["zap-rust.yml (OWASP ZAP + cross-account)"]
+    Nightly --> Precision["precision.yml (Benchmark / Juice Shop / WebGoat)"]
+    Tag["Tag v2.*"] --> Release["release-rust.yml (Cold build + Sigstore signing, never moves latest)"]
 ```
 
-1. **Supply Chain Audit (`supply-chain`)**: Syft builds an SBOM of the shipped JAR. Grype verifies
-   zero fixable High vulnerabilities.
-2. **Cryptographic Sigstore Signing**: Releases triggered by `v*` tags are signed keyless with
-   Sigstore, and the signature is automatically verified before publishing
-   ([AGENTS.md](../../../../AGENTS.md)).
+1. **[`rust.yml`](../../../../.github/workflows/rust.yml)**:
+   - `secrets`: Full-history `gitleaks` scan failing if 0 commits are read.
+   - `api-compat`: Runs `scripts/api-compat.sh` (`oasdiff`) comparing `contracts/openapi.json`
+     against the newest `v2.*` tag (`contracts/accepted-breaks.txt`).
+   - `checks`: Format, Clippy (`-D warnings` across all test features), workspace build & tests,
+     `cargo-deny`, ASVS register check (`register.py --check` + `scripts/check-asvs-published.py`),
+     and `cargo-cyclonedx` generating **CycloneDX 1.5** SBOMs for server, agent, and UI.
+   - `vulnerabilities`: Runs digest-pinned **Grype** against all three SBOMs (zero fixable High/Critical).
+   - `browser`: Compiles `vectispire-ui` (`dx build --release --features web`, `NO_DOWNLOADS=1`),
+     verifies zero inline `<script>`/`<style>`, enforces raw (`8,005,000 B`) and Brotli
+     (`1,904,000 B`) budgets, and runs Playwright + `axe-core` WCAG 2.1 AA across light/dark themes.
+   - `databases`: Runs `scripts/test-databases.sh` across two database families (`mysql`, `mysql84`,
+     `postgres17`, `postgres19`, plus `cross` migration checks).
+   - `coverage`: Measures per-crate coverage via `cargo-llvm-cov` against `coverage-floors.txt`,
+     rejecting any floor drop without explicit justification.
+   - `kubernetes`, `docker`, `vault`, `clamav`: Executes real-daemon suites against k3s (`restricted`),
+     Docker + pinned scanner images, HashiCorp Vault Transit, and `clamd`.
+   - `image`, `restore`, `previous-agent`, `upgrade-drill`: Starts built container images
+     (`scripts/test-image.sh`), executes key-rotation backup/restore drills (`scripts/restore-drill.sh`),
+     runs the previous `v2.*` agent verified with cosign (`scripts/previous-agent.sh`), and verifies
+     zero data loss across schema upgrades (`scripts/upgrade-drill.sh`).
+2. **[`zap-rust.yml`](../../../../.github/workflows/zap-rust.yml)**: OWASP ZAP passive & active
+   scanning against the built image on MySQL, plus cross-account 404 isolation checks (`scripts/zap-scan.sh`).
+3. **[`precision.yml`](../../../../.github/workflows/precision.yml)**: Measures scanner detection
+   precision against pinned OWASP Benchmark, Juice Shop, and WebGoat commits (`vectispire-precision`).
+4. **[`release-rust.yml`](../../../../.github/workflows/release-rust.yml)**: Triggered on `v2.*`
+   tags; enforces [decision 0047](../../en/decisions/0047-patch-releases-carry-no-migration.md) (no
+   migrations in patch releases), builds cold images and standalone binaries (including
+   `vectispire-verify`), signs everything keyless via Sigstore, attaches the precision report, and
+   updates `2` / `2.Y` rolling tags while **never moving `latest`**.
 
 ---
 
 ## 4. Operational Runbooks & Maintenance Commands
 
-### 4.1 Local Backend Execution Command
-```bash
-export VECTISPIRE_DB_URL="jdbc:mysql://localhost:3306/vectispire"
-export VECTISPIRE_DB_USER="vectispire"
-export VECTISPIRE_DB_PASSWORD="vectispire"
-# Generated, not copied: a runbook that hands out a fixed key teaches the habit of using one,
-# and `docker-compose.yml` already refuses to start without one of your own.
-export ENCRYPTION_KEY="$(openssl rand -base64 32)"
-export VECTISPIRE_BOOTSTRAP_USERNAME="admin"
-export VECTISPIRE_BOOTSTRAP_PASSWORD="AdminVectispire2026!"
-cd vectispire-java && ./gradlew :vectispire-core:bootRun
-```
+### 4.1 Operational Guides
+* **Operations Runbook**: [`RUNBOOK_RUST.md`](../../../en/RUNBOOK_RUST.md)
+* **Key & Vault Token Rotation**: [`KEY_ROTATION_RUST.md`](../../../en/KEY_ROTATION_RUST.md)
+* **Backup & Restore**: [`BACKUP_AND_RESTORE_RUST.md`](../../../en/BACKUP_AND_RESTORE_RUST.md)
+* **Offline Java 1.0 Switch**: [`SWITCH_TO_RUST.md`](../../../en/SWITCH_TO_RUST.md)
 
-### 4.2 Angular Frontend Dev Server
+### 4.2 Local Build, Test & CLI Subcommands
 ```bash
-npm run start --workspace @vectispire/frontend
-```
+# Pure workspace tests & architecture gates (no database required)
+cd vectispire-rust && cargo test --workspace --locked
 
-### 4.3 Multi-Engine Integration Campaign
-```bash
-cd vectispire-java && ./gradlew integrationTestAll
+# Database integration suite (MySQL 9.4, MySQL 8.4 LTS, PostgreSQL 17, PostgreSQL 19, cross)
+cd vectispire-rust && ./scripts/test-databases.sh mysql
+
+# Build the Dioxus 0.7 WebAssembly UI bundle
+cd vectispire-rust/crates/vectispire-ui && dx build --release --features web --locked --debug-symbols false
+
+# Control-plane operational subcommands
+vectispire migrate --from <java_v106_db_url> --to <empty_rust_db_url>
+vectispire upgrade-schema
+vectispire reseal-secrets [--check]
+vectispire reset-second-factor <username> --confirm <username> [--force]
+vectispire verify <bundle_or_archive> --key <public_key.pub> [--json]
 ```
-*(Validates control plane behavior across PostgreSQL and MySQL; the unit and HTTP suites of `./gradlew build` run on MySQL too — ADR 0034).*

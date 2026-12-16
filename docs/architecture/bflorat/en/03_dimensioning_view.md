@@ -1,98 +1,126 @@
 # Architecture Document — 03. Dimensioning & Performance View
 
-* **Project:** Vectispire — ASPM & Security Control Plane
+* **Project:** Vectispire — ASPM & Security Control Plane (2.0.0 — Rust + Dioxus 0.7)
 * **Template:** `bflorat/modele-da` — Architecture Document Template (Bertrand Florat)
-* **Status:** Approved · **Version:** 1.3 (2026-08-25 — the CPU quota now exists)
+* **Status:** Approved · **Version:** 2.0
 
 ---
 
-## 1. Non-Functional Performance Requirements (NFR)
+## 1. Non-Functional Performance Requirements & Request Pipeline
 
-1. **Quality Gate Response Time (`POST /api/v1/gate`)**: $< 300\text{ ms}$. The rule itself —
-   `PolicyGate.evaluate` — is a pure in-memory function of the issues handed to it, and **getting
-   those issues now costs one indexed read of that target's open backlog**. Until 2026-08-25 it
-   read *every* open issue in the deployment and discarded all but one target's, on the endpoint
-   every pipeline calls on every build; the cost tracked the estate rather than the target. Both
-   halves were repaired together, because a per-target query against an unindexed `state` column
-   would only have moved the scan.
-2. **Scan Ingestion Throughput**: Asynchronous background scan processing without blocking HTTP
-   thread pools.
-3. **Horizontal Scaling**: Conflict-free across multiple instances, by two different mechanisms —
-   the scan **scheduler** holds a lease in `t_leader_lease` because it *creates* work, and the scan
-   **worker** needs none because claiming a queued row is itself the concurrency control. See §3.
-4. **Docker Resource Stability**: Enforced memory, process-count **and CPU** caps on scanner
-   containers. The CPU share was listed here for weeks and applied by no code; it exists as of
-   2026-08-25 and `ContainerHardeningTest` asserts every one of these flags on the request handed
-   to the daemon.
+1. **Quality Gate & Backlog Latency (`LOAD_TEST_RUST.md`)**: `POST /api/v1/gate` evaluates a
+   target's indexed open backlog in $< 300\text{ ms}$. Under load testing on 100,000 issues
+   (300 targets), V7's generated `t_issue.severity_rank` index (`idx_issue_state_rank_seen`)
+   reduced first-page backlog sorting from `101 ms` to `0.09 ms` (`36 ms` p50 / `252 ms` p95
+   end-to-end), and batched EPSS re-scoring (`500` rows per statement) reduced 20,030 updates from
+   `~50 s` to `0.8 s`.
+2. **Class-Isolated Load Shedding (`crates/vectispire-server/src/pipeline.rs`)**:
+   - **Pool-Scaled General Bound**: Defaults to `REQUESTS_PER_CONNECTION * pool_size` (`4 × 16 = 64`
+     in-flight requests via `VECTISPIRE_MAX_CONCURRENT_REQUESTS`), returning `503 Retry-After: 1`
+     instead of piling up behind the 10-second `sqlx` acquire timeout.
+   - **Class Isolation (`admission_of`)**: Health probes (`/actuator/health*`) and Prometheus
+     metrics (`/actuator/prometheus`) are **never shed**. Sign-in routes (`SIGN_IN_ROUTES`) hold a
+     dedicated reserved bound (`1/8` of general bound, minimum 4) so backlog traffic cannot lock out
+     authentication. Agent long-polls (`WAITING_ROUTES`) use `Hold::release` and `Hold::retake`
+     so an idle poll holds **zero** permits while waiting in memory (capped at `waiting_cap =
+     1,024` concurrent polls), taking an agent permit only during the brief queue check.
+3. **Non-Idle Deadlines, `ReadBy` & Detached Mutations**:
+   - **Deadlines**: Standard routes enforce a `60 s` total deadline (`VECTISPIRE_REQUEST_TIMEOUT`);
+     document exports, PDF renders, AI explanations, and large uploads listed in `LONG_ROUTES`
+     enforce a `600 s` deadline (`VECTISPIRE_LONG_REQUEST_TIMEOUT`).
+   - **`ReadBy`**: Wraps the HTTP request body so the full payload must arrive within the route
+     deadline — preventing slow-loris stalls beyond `tower-http` idle timeouts.
+   - **`detach` & `detach_future`**: All mutating HTTP methods (and explicitly `detach_future` on
+     the OIDC `GET /login/oauth2/code/oidc` callback) execute inside a `tokio_util::task::TaskTracker`
+     task holding the load permit until completion, bounded at `DETACHED_FACTOR = 2`× deadline
+     (emitting `REQUEST_CUT` if exceeded). A client disconnect never aborts a committed write
+     before its audit entry is recorded.
+4. **Blocking & Bounded Concurrency Helpers**:
+   - CPU-bound and synchronous OS work (Argon2id derivations, `pdf-writer` rendering, ZIP
+     deflate/verification, and `SystemResolver` DNS lookups) is offloaded via
+     `tokio::task::spawn_blocking`.
+   - Fan-out operations (credential status checks, forge statuses, checklist template enrichment)
+     use `join_bounded` (`limit = 8`) over `JoinSet`, preserving input order without unbounded task
+     spawning.
+5. **WebAssembly Bundle & Server Binary Profiles (`Cargo.toml`)**:
+   - **`[profile.release]`** (control plane & agent): `opt-level = 3`, `lto = "fat"`,
+     `codegen-units = 1`, `overflow-checks = true` for CPU-intensive server/crypto paths.
+   - **`[profile.wasm-release]`** (`vectispire-ui` browser bundle): `opt-level = "z"`,
+     `strip = "none"` (post-processed by `wasm-opt -Oz` and `scripts/precompress-ui.sh` into `.br`
+     and `.gz`), and `overflow-checks = false` — yielding `~6.96 MB` raw (`6,960,245 B` vs
+     `WASM_BUDGET_BYTES = 8,005,000`) and `~1.66 MB` Brotli (`1,655,505 B` vs
+     `WASM_BROTLI_BUDGET_BYTES = 1,904,000`).
 
 ---
 
-## 2. Volumetrics & Database Sizing
+## 2. Volumetrics, Database Sizing, Retention & GDPR Erasure
 
-| Entity / Table | Volumetric Estimate (100 Targets, 10,000 Scans) | Management & Optimization Strategy |
+| Entity / Table | Volumetric Estimate (100 Targets, 10,000 Scans) | Management, Indexing & Retention Strategy |
 |---|---|---|
-| **`t_scan` (Scan history)** | ~ 100,000 rows / year | Pruning old scan execution metadata via `RetentionService`. Added 2026-09-02: `(repo_id, id)` and `(container_id, id)`, because "the latest scan per target" is a correlated subquery — with no index on `repo_id`, the repository list was quadratic in the number of scans. |
-| **`t_finding` (Raw findings)** | ~ 500,000 rows | Transient data, purged periodically by retention task. Added 2026-09-02: `(scan_id)`, `(package_name)` and `(issue_id)`. **The largest table in the schema carried nothing but its primary key** — `scan_id` was declared by an inline `references`, a form that created no index on any engine the campaign then ran. |
-| **`t_issue` (Reconciled backlog)** | ~ 10,000 to 50,000 unique issues | `(state, repo_id)` and `(state, container_id)` for the gate and the compliance summary, `(fingerprint)` for the per-finding identity lookup at ingestion, and `(identifier)` since 2026-09-02 because the CycloneDX generator and the VEX ingestor look up by CVE inside a loop. Added 2026-08-25: this table had carried **no index at all** while this document claimed three, and `SchemaParityIntegrationTest` now asserts they exist on every engine, so a refactor cannot drop them quietly. |
-| **`t_audit_log` (hash-chained log)** | ~ 50,000 audit entries / year | Hash-chained (one SHA-256 per entry): tamper-evident, not immutable. |
+| **`t_scan` (Scan history)** | ~ 100,000 rows / year | `(repo_id, id)` and `(container_id, id)` indexes; old raw scan payloads purged hourly past `retention_keep_per_target` and `retention_max_age_days`. |
+| **`t_finding` (Raw findings)** | ~ 500,000 rows | Indexed on `(scan_id)`, `(package_name)`, and `(issue_id)`; swept in children-first batches when deleted targets are purged. |
+| **`t_issue` (Reconciled backlog)** | ~ 10,000 to 50,000 unique issues | Generated `severity_rank` (V7) with `(state, severity_rank, last_seen_at desc, id desc)`, `(state, repo_id)`, `(state, container_id)`, `(fingerprint)`, and `(identifier)`. |
+| **`t_scan_evidence` (Raw tool output)** | Bounded per scan | Compressed gzip blobs capped by `VECTISPIRE_EVIDENCE_RAW_MAX_BYTES` (`16 MiB` default, configurable `1 B` to `48 MiB`), re-enforced by the control plane. |
+| **`t_audit_log` & `t_audit_anchor`** | ~ 50,000 audit entries / year | Hash-chained (`t_audit_chain_head`) and externally anchored; **never expired by retention**, only pseudonymized on account deletion via GDPR `erasure` (`erased_by`). |
+| **`t_rate_window` & Auth Tables** | Ephemeral windows | Hourly `housekeeping` purges expired `t_session`, `t_mfa_challenge`, `t_login_attempt`, `t_rate_window`, `t_sign_in_client`, decided `t_account_request`s, and old gate verdicts / build SBOMs / report runs / suggestion exchanges (`evidence_retention_days`) in bounded batches. |
+
+### 2.1 GDPR Account Erasure (`storage::erasure`)
+Deleting an account (`DELETE /api/v1/users/{id}` or SCIM `DELETE`) executes in one transaction:
+every attribution column across ~50 references is cleared or pseudonymized to `erased:<id>`, known
+clients and checklist contacts are removed, and audit rows are stripped of personal identifiers
+while keeping `erased_by` linked to the chained `USER_DELETED` entry so the hash chain remains
+verifiable.
 
 ---
 
-## 3. Scale Coordination & Leader Leases (`t_leader_lease`)
+## 3. Scale Coordination (`t_leader_lease` & `t_rate_window`)
 
-**One job takes a lease, not all of them.** Four periodic jobs run in every instance: the scan
-worker (15 s), the scan scheduler (60 s), the notification relay (60 s) and hourly maintenance.
-Only the **scheduler** is elected, because it is the only one that creates work — two instances
-independently deciding a nightly scan is due would queue it twice. The relay and the maintenance
-pass are idempotent, and the worker claims rows.
-
-**The mechanism is a compare-and-swap, not a row lock.** No `SELECT … FOR UPDATE` is ever issued;
-acquisition is a conditional `UPDATE` that succeeds for exactly one instance:
+### 3.1 Leader Leases (`t_leader_lease`) & Conditional Claims
+The control plane runs **21 supervised background jobs** (`maintenance::JOBS`) on every instance.
+Only **`scan-scheduler`** uses `t_leader_lease` via optimistic compare-and-swap (never `SELECT … FOR
+UPDATE`) plus per-target row locks; all other periodic jobs (`outbox-relay`, `lease-reclaim`,
+`triage-expiry`, `housekeeping`, `ticket-sweep`, `forge-discovery`, `forge-token-watch`,
+`change-reviews`, `compliance-history`, `owasp-weekly`, `threat-feeds`, `posture-digest`,
+`checklist-reminders`, `built-in-worker`, `credentialed-backlog`, `report-worker`,
+`report-run-sweep`, `report-evidence-retention`, `vault-token`, `audit-anchoring`) rely on
+conditional SQL updates or unique keys so horizontal replicas coordinate conflict-free.
 
 ```sql
 update t_leader_lease
-   set holder = :holder, expires_at = :expiresAt, acquired_at = :at, updated_at = :at
- where name = 'scheduler' and holder = :previousHolder and expires_at = :previousExpiry;
+   set holder = ?, expires_at = ?, acquired_at = ?, updated_at = ?
+ where name = ? and holder = ? and expires_at = ?;
 ```
 
-- **Guarantee**: the update matches zero rows for every instance but one, so exactly one becomes
-  leader — without holding a lock across the pass, which is what a `FOR UPDATE` would do and what
-  would turn a slow scheduling round into a blocked one everywhere else.
-- **Failover**: a leader that stops renewing lets its lease expire, and the next instance to try
-  the swap matches the expired row and takes over.
+### 3.2 Shared Rate Windows (`t_rate_window`)
+For multi-instance tracker webhook throttling (`VECTISPIRE_WEBHOOK_REQUESTS_PER_WINDOW`, default 300
+per minute per IP / `/64`), `storage::rate_windows::hit` executes an atomic upsert and reads the
+row's hit count inside **one transaction** under the row lock, preventing concurrent replicas from
+overshooting the configured ceiling.
 
 ---
 
-## 4. Resource Caps & Memory Constraints (JVM / Docker)
+## 4. Resource Caps & Memory Budgets (`MemoryBudget`, `BoundedOutput`, Containers)
 
-### 4.1 JVM Sizing (Spring Boot Control Plane)
-- **Recommended Heap RAM**: `2 GB` to `4 GB` (`-Xms1024m -Xmx4096m`).
-- **Garbage Collector**: G1GC optimized for JDK 25 low-latency pauses.
+### 4.1 Control Plane Native Sizing
+Compiled as a native Rust binary (`vectispire`) with no JVM heap, the control plane requires no
+`-Xmx` tuning; Helm defaults to `500m` CPU / `1 GiB` memory request and `2 GiB` memory limit.
 
-### 4.2 Per-Container Resource Caps (`ContainerRunner`)
-Every container execution is constrained to prevent host memory exhaustion:
-- **Maximum Container Memory**: `2 GB` (`ScannerLimits.DEFAULT`). A container that exceeds it
-  dies; the host does not.
-- **Maximum Process Count**: `512` PIDs. This is what turns a fork bomb into a dead container, and
-  it is the cap this document previously omitted.
-- **Maximum Execution Timeout**: `15 minutes` per scanner step. Exceeding it triggers forced
-  container termination.
-- **CPU Quota**: **every core but one**, floored at one. Not a fixed number, because a fixed one
-  is wrong on both a two-core VM and a sixty-four-core builder, and because the harm is not that a
-  scanner works hard — semgrep and grype are CPU-bound, and starving them turns a five-minute scan
-  into a timeout, which is a denial of service delivered by the defence. The harm is that a
-  repository nobody controls takes the *last* core and leaves the control plane unable to answer a
-  gate call for fifteen minutes. Leaving one core is what separates those two.
+### 4.2 Agent Memory Budget (`MemoryBudget`, `vectispire-scanning/src/budget.rs`)
+Because an agent runs up to 16 concurrent scans and each buffer can reach 256 MiB, `MemoryBudget`
+enforces a shared process-wide byte ceiling (`VECTISPIRE_AGENT_MEMORY_BUDGET_MIB`, default `1024 MiB`,
+minimum `256 MiB`, maximum `1 TiB`) backed by a KiB-granularity `tokio::sync::Semaphore`:
+- A reader (scanner stdout/stderr, plugin output, or result upload) reserves its full ceiling up
+  front (`MemoryBudget::reserve`), blocking if the fleet of active slots would exceed the budget.
+- Once reading completes, `Reservation::keep(actual_bytes)` returns unused permits immediately,
+  preventing OOM kills on the agent host.
 
-  This entry claimed `2.0 vCPUs` for weeks while no CPU limit of any kind was applied. It is now
-  applied, and asserted: nothing had ever checked any of these flags, which is how a control stays
-  documented and absent at the same time.
-
-  **The core count is the daemon's, not the JVM's** (2026-09-02). The limit was derived from
-  `availableProcessors()`, which counts the cores of the machine running the control plane — while
-  the container runs on the machine running the daemon. The two differ whenever Docker Desktop is
-  in the way, whenever `DOCKER_HOST` points elsewhere, and whenever the control plane is itself
-  containerised with a quota of its own. Asking the wrong machine is not a conservative error:
-  Docker does not round down, it refuses the create with *"Range of CPUs is from 0.01 to N"* and no
-  scan starts at all. `ContainerRunner` now asks `docker info` and clamps to all but one of the
-  daemon's cores. Size the **daemon's VM**, not the host.
+### 4.3 Bounded Output Directories (`BoundedOutput`) & Container Limits
+Every container executed by `vectispire-scanning` (Docker or Kubernetes) enforces strict ceilings:
+- **Container Memory**: `2 GiB` (`Limits::default_for_host`), `512` PIDs, `15 minutes` timeout, and
+  **`all_but_one` CPU cores** (floored at 1 CPU, clamped against `docker info` on Docker).
+- **Scanner Stdout / Scratch**: `256 MiB` stdout cap (`Limits::DEFAULT_OUTPUT_BYTES`), `1 MiB`
+  stderr cap (`STDERR_BYTES`), and `512 MiB` `noexec` `/tmp` scratch `tmpfs`.
+- **`BoundedOutput`**: Size-limited `tmpfs` volume with an explicit inode ceiling (`OUTPUT_INODES`:
+  `4,096` files for scanner plugins up to `256 MiB`, `16` files for report plugins up to
+  `MAX_OUTPUT_BYTES = 50 MiB`), plus a `64 MiB` `tools` `emptyDir` margin on Kubernetes and `64 MiB`
+  file inspection ceilings in `clone` / `secrets`.
