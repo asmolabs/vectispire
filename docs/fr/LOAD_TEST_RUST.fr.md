@@ -26,8 +26,8 @@ mesuré à son plafond. 50 agents déclarés, un lecteur `USER` dont l'équipe v
 | `readers` | 4 lecteurs restreints | le backlog et un backlog filtré à travers la `Visibility` de leur équipe ; le tableau de bord |
 | `exports` | 2 utilisateurs | le monorepo en CSV, CSV complet et SARIF — 50 000 issues chacun, l'un après l'autre |
 
-Le serveur est la construction release, avec ses défauts : un pool de 16 connexions, au plus 1 024 requêtes
-en vol.
+Le serveur est la construction release, avec ses défauts de la base initiale 2.0.0 : un pool de 16 connexions,
+au plus 1 024 requêtes en vol (abaissé à `4 × pool` = 64 par défaut depuis le §3.4).
 
 ## 2. Cibles et chiffres
 

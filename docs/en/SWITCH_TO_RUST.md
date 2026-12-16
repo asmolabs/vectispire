@@ -15,7 +15,10 @@ the Java database stays exactly as Java left it.
   would have played them. A *newer* one is refused: convert it with a Vectispire 2 build that knows that
   version. Bringing the Java installation to its last release first is the simplest path.
 - **The keys.** Have the Java control plane's `ENCRYPTION_KEY` (and `VECTISPIRE_PREVIOUS_ENCRYPTION_KEYS`,
-  if a rotation was under way). The conversion copies every sealed value as it is; Vectispire 2 opens them
+  if a rotation was under way), or the Vault Transit configuration (`VECTISPIRE_ENCRYPTION_KMS_TYPE=vault`).
+  `vectispire migrate` supports DNS-hostname Vault Transit custody via `SystemResolver` and `outbound_settings_for`,
+  while refusing `--from`, `--to`, and `VECTISPIRE_DB_URL` endpoints (as well as Docker host and Kubernetes
+  service endpoints). The conversion copies every sealed value as it is; Vectispire 2 opens them
   with the same key, and the conversion counts, on both sides, how many open under it.
 - **An empty database for Vectispire 2**, MySQL (8.4 LTS or 9.x) or PostgreSQL (17 or later). It may be on
   the other engine than the Java one: MySQL → PostgreSQL and back are both converted. Create it with the two

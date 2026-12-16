@@ -15,9 +15,9 @@ it, in the workflow.
 |---|---|
 | `secrets` | gitleaks over the pushed history, with the repository's `.gitleaks.toml` |
 | `api-compat` | the committed `contracts/openapi.json` against the newest `v2.*` tag, refusing a change that breaks a client unless `contracts/accepted-breaks.txt` gives its reason |
-| `checks` | formatting, clippy with every warning an error, the build of every target, the tests that need no database, `cargo deny`, and the three CycloneDX SBOMs |
+| `checks` | formatting, clippy with every warning an error, the build of every target, the tests that need no database, `cargo deny`, ASVS register verification (`python3 vectispire-rust/security/asvs/register.py --check` and `python3 scripts/check-asvs-published.py`), and the three CycloneDX SBOMs |
 | `vulnerabilities` | Grype over those SBOMs, the same Grype the agent audits targets with |
-| `browser` | the interface built for the browser with dx and precompressed (`.br`, `.gz` beside each file, which the control plane serves to a browser that accepts them), the module held to two size budgets — raw and brotli, what a visitor downloads —, then the browser suite (axe-core included) |
+| `browser` | wasm32 browser clippy (`cargo clippy -p vectispire-ui --target wasm32-unknown-unknown --features web --locked -- -D warnings`), the interface built for the browser with dx and precompressed (`.br`, `.gz` beside each file, which the control plane serves to a browser that accepts them), the module held to two size budgets — raw and brotli, what a visitor downloads —, then the browser suite (axe-core included) |
 | `databases` | the storage and HTTP suites on MySQL 9.4 and 8.4, PostgreSQL 17 and 19, and a Java database converted from one engine to the other (`scripts/test-databases.sh`) |
 | `coverage` | the coverage of the tests without a database and of the suites on MySQL 9.4, per crate — below |
 | `kubernetes`, `docker` | the agent's executors against k3s and against a real Docker daemon |

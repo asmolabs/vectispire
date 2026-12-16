@@ -109,7 +109,7 @@ On `SIGTERM` or Ctrl-C (`main.rs`) the process, in order:
 1. stops accepting connections and gives the requests in flight **35 s** (`SHUTDOWN_GRACE`; an agent's long poll is up to 30 s);
 2. stops the background jobs, waiting **10 s** (`JOBS_GRACE`);
 3. waits **15 s** for the changes whose client went away and the audit entries still being written (`TASKS_GRACE`);
-4. waits **15 s** for the built-in worker to remove the scanner containers a stopped scan left (`REMOVALS_GRACE`);
+4. waits **15 s** (`REMOVALS_GRACE`) in parallel (`tokio::join!(state.work.worker.settle(REMOVALS_GRACE), state.work.reports.settle(REMOVALS_GRACE))`) for both the built-in worker's scanner containers and the report plugin containers a stopped run left to settle;
 5. logs `stopped`.
 
 That is up to **75 s**. A supervisor that kills earlier — Docker's default stop timeout is 10 s, Kubernetes' is
@@ -179,7 +179,7 @@ A `503` from the control plane is one of five things. The body is `application/p
 | `The service is at capacity. Try again in a moment.` | **Load shedding**: `VECTISPIRE_MAX_CONCURRENT_REQUESTS` requests (default **four per pool connection**, 64 for the default pool of 16) are already in flight — or, on a sign-in route, the sign-in's own bound (an eighth of that, at least 4) is full | 1 s | `pipeline.rs` (`shed`) |
 | `The service is busy. Try again in a few seconds.` | the database pool (`VECTISPIRE_DB_POOL_SIZE`, 16 by default) had no free connection | 5 s | `error.rs` (`Busy::PoolExhausted`) |
 | `The request needed longer than the database allows one statement, and was stopped.` | a statement ran past `VECTISPIRE_DB_STATEMENT_TIMEOUT` (default: the request deadline; `0` none) | none | `error.rs`, `config.rs` |
-| `The request took longer than 60 seconds and was stopped.` (or `… its answer was abandoned; the change it asked for may still complete. Check before repeating it.`) | the **deadline**: `VECTISPIRE_REQUEST_TIMEOUT` (default 60 s), or `VECTISPIRE_LONG_REQUEST_TIMEOUT` (default 600 s) on the long routes — documents, exports, uploads | none | `pipeline.rs` (`deadline`, `LONG_ROUTES`) |
+| `The request took longer than 60 seconds and was stopped.` (or `… its answer was abandoned; the change it asked for may still complete. Check before repeating it.`) | the **deadline**: `VECTISPIRE_REQUEST_TIMEOUT` (default 60 s), or `VECTISPIRE_LONG_REQUEST_TIMEOUT` (default 600 s) on `LONG_ROUTES` — rendered documents/exports (including `GET /api/v1/audit-log/dossier.zip`), imports/uploads (including checklist template uploads), forge imports (`POST .../forge-connections/{id}/imports`), rule-set catalogue import (`POST .../rule-sets/catalogue`), AI advisor & OWASP review (`POST .../ai-advisor/explain/{issue,cve}`, `POST .../owasp-review`), and threat-intel/EPSS sync (`POST .../threat-intel/sync`, `POST .../epss/sync`) | none | `pipeline.rs` (`deadline`, `LONG_ROUTES`) |
 | `The request ran past … and was stopped; the change it asked for may be partly applied.` | a detached change ran past **twice** its deadline and was cut (error log `a detached change ran past its bound and was stopped`) | none | `pipeline.rs` (`DETACHED_FACTOR`) |
 
 Also a 503, from other causes: `antivirus-unavailable` ([ClamAV](#42-clamav-absent-or-its-signatures-stale)) and an
@@ -209,7 +209,10 @@ saturation the load test held 356 requests in flight, every list took 10 to 17 s
 A request that
 may change something (any method but `GET`, `HEAD`, `OPTIONS`, `TRACE`) runs in a task of its own and **keeps its
 permit until the work ends**, not until its answer is sent — so a client that posts and disconnects over and over
-fills the bound with abandoned changes and is shed like any other. A shed request writes
+fills the bound with abandoned changes and is shed like any other. In addition, the OIDC callback
+`GET /login/oauth2/code/oidc` detaches its sign-in and audit commit onto `state.work.tasks` via
+`pipeline::detach_future` with `Cut` deadline enforcement (`single_sign_on.rs`), so database commits and audit entries
+stay atomic across client disconnects. A shed request writes
 `a request was shed: the instance is at its limit` (warn, with `limit` and `class`) and counts in
 `vectispire_http_requests_shed_total{class=…}`.
 
@@ -505,7 +508,8 @@ themselves.
 
 - **Rotating `ENCRYPTION_KEY`**: put the new key in `ENCRYPTION_KEY`, the old one in `VECTISPIRE_PREVIOUS_ENCRYPTION_KEYS`, count what is left, run
   `vectispire reseal-secrets` (`--check` counts without writing; it seals every value a previous key still opens under the current one, and under
-  Vault's custody moves local values into Vault), then remove the old key. A value no key opens is said and never touched. The whole
+  Vault's custody moves local values into Vault, resolving DNS-hostname Vault Transit endpoints via `SystemResolver` + `outbound_settings` while
+  still refusing reserved database endpoints), then remove the old key. A value no key opens is said and never touched. The whole
   procedure is [`KEY_ROTATION_RUST.md`](KEY_ROTATION_RUST.md); `GET /actuator/encryption` (administrator session) tells whether it is finished.
 - **The Vault token**: [sheet 4.1](#41-vault-unreachable-or-its-token-refused) and [`KEY_ROTATION_RUST.md`](KEY_ROTATION_RUST.md#the-vault-token).
 - **Personal data** — what is kept about people, for how long, and how an account's data is erased when it is deleted without breaking the audit chain:
