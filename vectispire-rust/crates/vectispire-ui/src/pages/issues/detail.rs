@@ -218,7 +218,7 @@ pub fn IssueSheet(
                     if detail.decisions.is_empty() {
                         p { class: "muted", {Text::HistoryNoDecisionRecorded.get(l)} }
                     } else {
-                        ol { class: "history events",
+                        ol { class: "history",
                             for decision in detail.decisions.iter() {
                                 li {
                                     small { class: "muted", {decision.occurred_at.map(minute).unwrap_or_default()} }
