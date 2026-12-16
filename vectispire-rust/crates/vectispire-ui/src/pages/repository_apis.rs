@@ -26,7 +26,7 @@ fn status(lang: Lang, status: ShadowStatus) -> &'static str {
 }
 
 /// A method's tint: what reads green, what writes amber, what deletes red.
-fn method_tint(method: &str) -> &'static str {
+pub(crate) fn method_tint(method: &str) -> &'static str {
     match method.to_ascii_uppercase().as_str() {
         "GET" | "HEAD" | "OPTIONS" => "method-read",
         "DELETE" => "method-delete",
