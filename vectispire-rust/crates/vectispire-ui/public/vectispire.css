@@ -1977,6 +1977,173 @@ ol.events .who {
   white-space: nowrap;
 }
 
+/* Threat intelligence: the two feeds and the lookup side by side, the fleet's four figures, then the ranking one
+   line an issue — the tier tinted, the EPSS as a bar beside its number, an unlikely issue dimmed. */
+.intel-top {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) minmax(0, 1.25fr);
+  gap: var(--space-3);
+  margin: 0 0 var(--space-3);
+}
+
+.intel-top.lookup-only {
+  grid-template-columns: minmax(0, 32rem);
+}
+
+.intel-top > .card {
+  margin: 0;
+}
+
+.intel-top > .card > h2 {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-base);
+  margin: 0 0 var(--space-2);
+}
+
+.intel-top > .card > p {
+  margin: 0;
+  font-size: var(--text-sm);
+}
+
+.intel-top > .lookup > form {
+  display: flex;
+  gap: var(--space-2);
+  margin: 0;
+}
+
+.intel-top > .lookup input {
+  flex: 1;
+  min-width: 0;
+  max-width: none;
+  font-family: var(--font-mono);
+}
+
+.lookup-answer {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin: 0 0 var(--space-3);
+}
+
+.lookup-answer > span:not(.tag) {
+  flex: 1;
+  min-width: 0;
+}
+
+.lookup-answer > button {
+  margin: 0;
+}
+
+.kpi-value.danger-ink {
+  color: var(--danger-ink);
+}
+
+table.ranking {
+  table-layout: fixed;
+  width: 100%;
+  min-width: 60rem;
+}
+
+table.ranking .tier {
+  width: 7.5rem;
+}
+
+table.ranking .target {
+  width: 10rem;
+}
+
+table.ranking .num {
+  width: 5rem;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+table.ranking .epss {
+  width: 9.5rem;
+}
+
+table.ranking .kev {
+  width: 4rem;
+}
+
+table.ranking .action {
+  width: 9rem;
+}
+
+table.ranking td {
+  vertical-align: middle;
+}
+
+table.ranking td.what > a,
+table.ranking td.what > small,
+table.ranking td.target {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+table.ranking td.target {
+  display: table-cell;
+}
+
+table.ranking .epss-cell {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+table.ranking .epss-cell > svg.bar {
+  flex: 1;
+  margin: 0;
+}
+
+table.ranking .epss-cell > .num {
+  width: auto;
+}
+
+table.ranking tr.quiet > td {
+  color: var(--text-muted);
+}
+
+.tag.tier-0 {
+  background: var(--danger-soft);
+  color: var(--danger-ink);
+}
+
+.tag.tier-1 {
+  background: var(--warning-soft);
+  color: var(--warning-ink);
+}
+
+.tag.tier-2 {
+  background: var(--info-soft);
+  color: var(--info-ink);
+}
+
+.tag.tier-3 {
+  background: var(--surface-2);
+  color: var(--text-muted);
+}
+
+details.folded-form > summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+details.folded-form[open] > summary {
+  margin-bottom: var(--space-3);
+}
+
+@media (max-width: 60rem) {
+  .intel-top {
+    grid-template-columns: 1fr;
+  }
+}
+
 /* A header that sorts its column: the whole label is the button, the mark says the order — a faint double arrow
    until it is the one sorted. */
 th > button.sort {

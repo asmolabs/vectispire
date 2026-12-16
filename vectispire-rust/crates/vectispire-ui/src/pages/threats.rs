@@ -21,7 +21,9 @@ use vectispire_contracts::agent_activity::{Activity, UnroutableLabel, UnservedCr
 use vectispire_contracts::exceptions::{ExceptionEntry, Register, ReviewRequest};
 use vectispire_contracts::notification_center::{ChannelStatus, NOT_DELIVERED};
 use vectispire_contracts::role::Role;
-use vectispire_contracts::threat_intel::{FleetSummary, ThreatIntelRecord, ThreatIntelStatus};
+use vectispire_contracts::threat_intel::{
+    FeedState, FleetSummary, PrioritizedIssue, PriorityTier, ThreatIntelRecord, ThreatIntelStatus,
+};
 use vectispire_kernel::instant::Instant;
 
 fn when(at: Option<Instant>) -> String {
@@ -30,95 +32,204 @@ fn when(at: Option<Instant>) -> String {
 
 // -------------------------------------------------------------------------------------- threat feeds
 
-/// Both feeds' state — a pure component.
+/// A feed's state as a tag, tinted as a scan's would be.
+fn feed_tag(l: Lang, state: FeedState) -> Element {
+    let class = match state {
+        FeedState::Synced => "completed",
+        FeedState::Failed => "failed",
+        FeedState::NeverSynced => "pending",
+    };
+    rsx! { span { class: "tag scan-{class}", {words::feed_state(state).get(l)} } }
+}
+
+/// When a feed was last read, as how long ago.
+fn read_line(l: Lang, at: Option<Instant>, now: Option<Instant>) -> String {
+    match at {
+        Some(_) => fill(
+            Words::FeedRead.get(l),
+            &[("ago", &super::approvals::ago(l, at, now))],
+        ),
+        None => Words::FeedNeverRead.get(l).to_owned(),
+    }
+}
+
+/// Both feeds' state, a card each — a pure component.
 #[component]
-pub fn FeedStatusPanel(lang: Lang, status: ThreatIntelStatus) -> Element {
+pub fn FeedStatusPanel(
+    lang: Lang,
+    status: ThreatIntelStatus,
+    /// Now, for "3 h ago"; the tests give a fixed one.
+    #[props(default)]
+    now: Option<Instant>,
+) -> Element {
     let l = lang;
+    let now = now.or_else(crate::page::now);
     let epss = status.epss.clone();
     rsx! {
-        h2 { {Words::KevTitle.get(l)} " — " {words::feed_state(status.status).get(l)} }
-        p { {fill(Words::KevFigures.get(l), &[
-            ("version", status.kev_catalog_version.as_deref().unwrap_or("—")),
-            ("released", &when(status.kev_released_at)),
-            ("kev", &status.total_kev.to_string()),
-            ("total", &status.total_cves.to_string()),
-            ("at", &when(status.last_synced_at)),
-        ])} }
-        if let Some(error) = &status.last_error {
-            p { class: "error", {fill(Words::FeedError.get(l), &[("at", &when(status.last_attempt_at)), ("error", error)])} }
+        article { class: "card feed",
+            h2 { {Words::KevTitle.get(l)} " " {feed_tag(l, status.status)} }
+            p { {fill(Words::FeedKevLine.get(l), &[
+                ("version", status.kev_catalog_version.as_deref().unwrap_or("—")),
+                ("kev", &status.total_kev.to_string()),
+                ("total", &status.total_cves.to_string()),
+            ])} }
+            p { class: "muted", title: "{when(status.last_synced_at)}", {read_line(l, status.last_synced_at, now)} }
+            if let Some(error) = &status.last_error {
+                p { class: "error", {fill(Words::FeedError.get(l), &[("at", &when(status.last_attempt_at)), ("error", error)])} }
+            }
+            if status.backlog_updated_count > 0 {
+                p { class: "muted", {fill(Words::FeedUpdated.get(l), &[("count", &status.backlog_updated_count.to_string())])} }
+            }
         }
-        if status.backlog_updated_count > 0 {
-            p { {fill(Words::FeedUpdated.get(l), &[("count", &status.backlog_updated_count.to_string())])} }
-        }
-        h2 { {Words::EpssTitle.get(l)} " — " {words::feed_state(epss.status).get(l)} }
-        p { {fill(Words::EpssFigures.get(l), &[
-            ("model", epss.model_version.as_deref().unwrap_or("—")),
-            ("date", &when(epss.score_date)),
-            ("count", &epss.total_scored.to_string()),
-            ("at", &when(epss.last_synced_at)),
-        ])} }
-        if epss.in_progress { p { role: "status", {Words::FeedInProgress.get(l)} } }
-        if let Some(error) = &epss.last_error {
-            p { class: "error", {fill(Words::FeedError.get(l), &[("at", &when(epss.last_attempt_at)), ("error", error)])} }
-        }
-        if epss.backlog_updated_count > 0 {
-            p { {fill(Words::FeedUpdated.get(l), &[("count", &epss.backlog_updated_count.to_string())])} }
+        article { class: "card feed",
+            h2 { {Words::EpssTitle.get(l)} " " {feed_tag(l, epss.status)} }
+            p { {fill(Words::FeedEpssLine.get(l), &[
+                ("model", epss.model_version.as_deref().unwrap_or("—")),
+                ("date", &epss.score_date.map_or_else(|| "—".to_owned(), super::words::day)),
+                ("count", &epss.total_scored.to_string()),
+            ])} }
+            p { class: "muted", title: "{when(epss.last_synced_at)}", {read_line(l, epss.last_synced_at, now)} }
+            if epss.in_progress { p { role: "status", {Words::FeedInProgress.get(l)} } }
+            if let Some(error) = &epss.last_error {
+                p { class: "error", {fill(Words::FeedError.get(l), &[("at", &when(epss.last_attempt_at)), ("error", error)])} }
+            }
+            if epss.backlog_updated_count > 0 {
+                p { class: "muted", {fill(Words::FeedUpdated.get(l), &[("count", &epss.backlog_updated_count.to_string())])} }
+            }
         }
     }
 }
 
-/// The exploitation ranking — a pure component.
+/// A value nobody measured: a dash to the eye, "unknown" to a screen reader — never a zero.
+fn unmeasured(l: Lang) -> Element {
+    rsx! {
+        span { class: "muted", title: Words::Unknown.get(l), "aria-hidden": "true", "\u{2014}" }
+        span { class: "visually-hidden", {Words::Unknown.get(l)} }
+    }
+}
+
+/// The ranking's narrowing: every issue, those the catalogue lists, or one tier.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Narrow {
+    All,
+    Kev,
+    Tier(PriorityTier),
+}
+
+impl Narrow {
+    fn holds(self, issue: &PrioritizedIssue) -> bool {
+        match self {
+            Self::All => true,
+            Self::Kev => issue.kev,
+            Self::Tier(tier) => issue.priority_tier == tier,
+        }
+    }
+}
+
+/// The exploitation ranking — a pure component: the fleet's four figures, then the issues narrowed by tier, one
+/// line each.
 #[component]
 pub fn PrioritiesTable(lang: Lang, summary: FleetSummary) -> Element {
     let l = lang;
+    let mut narrow = use_signal(|| Narrow::All);
     let table = use_table();
-    let total = summary.top_priorities.len();
-    let priorities = table.arrange(&summary.top_priorities, |issue, column| match column {
+    let shown: Vec<PrioritizedIssue> = summary
+        .top_priorities
+        .iter()
+        .filter(|issue| narrow().holds(issue))
+        .cloned()
+        .collect();
+    let total = shown.len();
+    let priorities = table.arrange(&shown, |issue, column| match column {
         "target" => SortKey::text(&issue.target_name),
         "cvss" => SortKey::decimal(issue.cvss_score),
         "epss" => SortKey::decimal(issue.epss_score),
         // Known exploited first when ascending, as the most urgent comes first in every other column.
         "kev" => SortKey::number(Some(i64::from(!issue.kev))),
-        "priority" => SortKey::number(Some(i64::from(issue.priority_score))),
+        "priority" => SortKey::number(Some(-i64::from(issue.priority_score))),
+        "identifier" => SortKey::text(&issue.identifier),
         // Declared most urgent first: the tier's order, not its name's.
-        "tier" => SortKey::number(Some(issue.priority_tier as i64)),
-        _ => SortKey::text(&issue.identifier),
+        _ => SortKey::number(Some(issue.priority_tier as i64)),
     });
+    let mut narrowings = vec![
+        (Narrow::All, Words::NarrowAll.get(l).to_owned()),
+        (Narrow::Kev, "KEV".to_owned()),
+    ];
+    for tier in [
+        PriorityTier::CriticalArmed,
+        PriorityTier::HighProbable,
+        PriorityTier::MediumTheoretical,
+        PriorityTier::LowProbability,
+    ] {
+        narrowings.push((Narrow::Tier(tier), words::tier(tier).get(l).to_owned()));
+    }
+    let mean = format!("{} %", percent(summary.average_fleet_epss));
     rsx! {
-        p { {fill(Words::PrioritiesFigures.get(l), &[
-            ("total", &summary.total_vulnerabilities.to_string()),
-            ("kev", &summary.active_kev_count.to_string()),
-            ("high", &summary.high_epss_count.to_string()),
-            ("mean", &summary.average_fleet_epss.to_string()),
-        ])} }
+        div { class: "kpis",
+            div { class: "card kpi", p { class: "kpi-label", {Words::KpiOpen.get(l)} } p { class: "kpi-value", "{summary.total_vulnerabilities}" } }
+            div { class: "card kpi", p { class: "kpi-label", {Words::KpiKev.get(l)} }
+                p { class: if summary.active_kev_count > 0 { "kpi-value danger-ink" } else { "kpi-value" }, "{summary.active_kev_count}" } }
+            div { class: "card kpi", p { class: "kpi-label", {Words::KpiHighEpss.get(l)} } p { class: "kpi-value", "{summary.high_epss_count}" } }
+            div { class: "card kpi", p { class: "kpi-label", {Words::KpiMeanEpss.get(l)} } p { class: "kpi-value", "{mean}" } }
+        }
+        h2 { {Words::PrioritiesTitle.get(l)} }
         if !summary.top_priorities.is_empty() {
-            table {
+            div { class: "chips", role: "group", aria_label: Words::ColTier.get(l),
+                for (which, label) in narrowings {
+                    button { key: "{label}", r#type: "button", class: "chip",
+                        aria_pressed: if narrow() == which { "true" } else { "false" },
+                        onclick: move |_| narrow.set(which),
+                        "{label} " span { class: "count", {summary.top_priorities.iter().filter(|i| which.holds(i)).count().to_string()} } }
+                }
+            }
+            if shown.is_empty() { p { class: "muted", {Words::NarrowNothing.get(l)} } } else {
+            div { class: "table-scroll",
+            table { class: "ranking",
                 thead { tr {
+                    SortHeader { table, column: "tier", label: Words::ColTier.get(l), class: "tier" }
                     SortHeader { table, column: "identifier", label: Words::ColIdentifier.get(l) }
-                    SortHeader { table, column: "target", label: Words::ColTarget.get(l) }
-                    SortHeader { table, column: "cvss", label: Words::ColCvss.get(l) }
-                    SortHeader { table, column: "epss", label: Words::ColEpss.get(l) }
-                    SortHeader { table, column: "kev", label: "KEV" }
-                    SortHeader { table, column: "priority", label: Words::ColPriority.get(l) }
-                    SortHeader { table, column: "tier", label: Words::ColTier.get(l) }
-                    th { {Words::ColAction.get(l)} }
+                    SortHeader { table, column: "target", label: Words::ColTarget.get(l), class: "target" }
+                    SortHeader { table, column: "cvss", label: Words::ColCvss.get(l), class: "num" }
+                    SortHeader { table, column: "epss", label: Words::ColEpss.get(l), class: "epss" }
+                    SortHeader { table, column: "kev", label: "KEV", class: "kev" }
+                    SortHeader { table, column: "priority", label: Words::ColPriority.get(l), class: "num" }
+                    th { class: "action", {Words::ColAction.get(l)} }
                 } }
                 tbody {
                     for issue in priorities.iter() {
-                        tr { key: "{issue.issue_id}", class: if issue.kev { "danger" } else { "" },
-                            td { "{issue.identifier}" br {} small { "{issue.title}" } }
-                            td { "{issue.target_name}" }
-                            td { {issue.cvss_score.map_or_else(|| Words::Unknown.get(l).to_owned(), |c| c.to_string())} }
-                            td { {issue.epss_score.map_or_else(|| Words::Unknown.get(l).to_owned(), |e| format!("{} %", percent(e)))} }
-                            td { {if issue.kev { Words::Yes.get(l) } else { Words::No.get(l) }} }
-                            td { "{issue.priority_score}" }
-                            td { {words::tier(issue.priority_tier).get(l)} }
-                            td { {words::action(issue.recommended_action).get(l)} }
+                        tr { key: "{issue.issue_id}",
+                            class: if issue.priority_tier == PriorityTier::LowProbability { "quiet" } else { "" },
+                            td { class: "tier", span { class: "tag tier-{issue.priority_tier as i64}", {words::tier(issue.priority_tier).get(l)} } }
+                            td { class: "what",
+                                super::RouteLink { to: Route::IssueDetail { id: issue.issue_id }, code { "{issue.identifier}" } }
+                                small { class: "muted", title: "{issue.title}", "{issue.title}" } }
+                            td { class: "target", title: "{issue.target_name}", "{issue.target_name}" }
+                            td { class: "num",
+                                match issue.cvss_score { Some(c) => rsx! { "{c}" }, None => unmeasured(l) } }
+                            td { class: "epss",
+                                match issue.epss_score {
+                                    Some(e) => rsx! {
+                                        span { class: "epss-cell",
+                                            svg { class: "bar", view_box: "0 0 100 6", preserve_aspect_ratio: "none", "aria-hidden": "true",
+                                                rect { class: "track", x: "0", y: "0", width: "100", height: "6", rx: "3" }
+                                                rect { class: if e >= 0.5 { "grow bar-critical" } else if e >= 0.2 { "grow bar-medium" } else { "grow" }, x: "0", y: "0",
+                                                    width: "{(e * 100.0).clamp(0.0, 100.0)}", height: "6", rx: "3" } }
+                                            span { class: "num", {format!("{} %", percent(e))} } }
+                                    },
+                                    None => unmeasured(l),
+                                } }
+                            td { class: "kev",
+                                if issue.kev { span { class: "tag danger", "KEV" } }
+                                else { span { class: "visually-hidden", {Words::No.get(l)} } } }
+                            td { class: "num", strong { "{issue.priority_score}" } }
+                            td { class: "action", {words::action(issue.recommended_action).get(l)} }
                         }
                     }
                 }
             }
+            }
             TablePager { lang: l, table, total }
+            }
         }
     }
 }
@@ -302,38 +413,60 @@ pub fn ThreatIntel() -> Element {
 
     rsx! {
         section {
-            h1 { {Words::ThreatTitle.get(l)} }
-            p { class: "subtitle", {Words::ThreatSubtitle.get(l)} }
-            {Loaded::asked(l, status).show(|current| rsx! { FeedStatusPanel { lang: l, status: current.clone() } })}
-            if leads {
-                button { r#type: "button", disabled: syncing(), onclick: sync,
-                    {if syncing() { Words::SyncRunning.get(l) } else { Words::SyncButton.get(l) }} }
+            div { class: "page-head with-action",
+                div {
+                    h1 { {Words::ThreatTitle.get(l)} }
+                    p { class: "subtitle", {Words::ThreatSubtitle.get(l)} }
+                }
+                if leads {
+                    button { r#type: "button", class: "secondary", disabled: syncing(), onclick: sync,
+                        {if syncing() { Words::SyncRunning.get(l) } else { Words::SyncButton.get(l) }} }
+                }
             }
-            h2 { {Words::LookupTitle.get(l)} }
-            form { onsubmit: lookup,
-                input { value: "{cve}", required: true, maxlength: 500, placeholder: "CVE-2021-44228", oninput: move |e| cve.set(e.value()) }
-                button { r#type: "submit", {Words::Search.get(l)} }
-                if acts { button { r#type: "button", onclick: explain, {Words::ExplainButton.get(l)} } }
+            div { class: if reads_governance { "intel-top" } else { "intel-top lookup-only" },
+                {Loaded::asked(l, status).show(|current| rsx! { FeedStatusPanel { lang: l, status: current.clone() } })}
+                article { class: "card lookup",
+                    h2 { {Words::LookupTitle.get(l)} }
+                    form { onsubmit: lookup,
+                        input { value: "{cve}", required: true, maxlength: 500, placeholder: "CVE-2021-44228",
+                            aria_label: Words::LookupTitle.get(l), oninput: move |e| cve.set(e.value()) }
+                        button { r#type: "submit", {Words::Search.get(l)} }
+                    }
+                }
             }
             match found() {
                 None => rsx! {},
-                Some(Lookup::Found(record)) => rsx! { p { {lookup_line(l, &record)} } },
+                Some(Lookup::Found(record)) => rsx! {
+                    div { class: "card lookup-answer",
+                        code { "{record.cve_id}" }
+                        if record.kev { span { class: "tag danger", "KEV" } }
+                        span { {lookup_line(l, &record)} }
+                        if acts { button { r#type: "button", class: "secondary", onclick: explain.clone(), {Words::ExplainButton.get(l)} } }
+                    }
+                },
                 // Unknown to the feeds is an answer; a lookup that failed is not, and is not worded as one.
-                Some(Lookup::Unknown) => rsx! { p { role: "status", {Words::LookupNothing.get(l)} } },
+                Some(Lookup::Unknown) => rsx! {
+                    div { class: "card lookup-answer",
+                        span { role: "status", {Words::LookupNothing.get(l)} }
+                        // Unknown to the feeds is not unknown to the explanation, which reads more than they do.
+                        if acts { button { r#type: "button", class: "secondary", onclick: explain.clone(), {Words::ExplainButton.get(l)} } }
+                    }
+                },
                 Some(Lookup::Failed(message)) => rsx! { p { class: "error", role: "alert", "{message}" } },
             }
             {answered(advice().as_ref(), |explained| rsx! { AdviceView { lang: l, advice: explained.clone() } })}
-            h2 { {Words::PrioritiesTitle.get(l)} }
             {Loaded::of(l, priorities).show(|summary| rsx! { PrioritiesTable { lang: l, summary: summary.clone() } })}
             if leads {
-                h2 { {Words::VexTitle.get(l)} }
-                p { class: "hint", {Words::VexHint.get(l)} }
-                form { onsubmit: import,
-                    label { {Words::VexPaste.get(l)}
-                        textarea { rows: 8, value: "{document}", oninput: move |e| document.set(e.value()) } }
-                    button { r#type: "submit", {Words::VexImport.get(l)} }
+                details { class: "card folded-form",
+                    summary { {Words::VexTitle.get(l)} }
+                    p { class: "hint", {Words::VexHint.get(l)} }
+                    form { onsubmit: import,
+                        label { {Words::VexPaste.get(l)}
+                            textarea { rows: 8, value: "{document}", oninput: move |e| document.set(e.value()) } }
+                        button { r#type: "submit", {Words::VexImport.get(l)} }
+                    }
+                    if let Some(message) = imported() { p { role: "status", "{message}" } }
                 }
-                if let Some(message) = imported() { p { role: "status", "{message}" } }
             }
         }
     }

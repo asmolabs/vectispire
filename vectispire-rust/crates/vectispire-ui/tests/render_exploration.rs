@@ -373,8 +373,15 @@ fn the_register_marks_a_lapse_and_offers_the_review_only_when_asked() {
 #[test]
 fn the_feeds_the_ranking_and_the_advice_say_unknown_as_unknown() {
     let feeds = render(Lang::Fr, "feeds");
-    assert!(feeds.contains("Catalogue CISA KEV — En échec"), "{feeds}");
-    assert!(feeds.contains("Fichier EPSS — Synchronisé"));
+    assert!(
+        feeds.contains("Catalogue CISA KEV <span class=\"tag scan-failed\">En échec"),
+        "{feeds}"
+    );
+    assert!(
+        feeds.contains("Fichier EPSS <span class=\"tag scan-completed\">Synchronisé"),
+        "{feeds}"
+    );
+    assert!(feeds.contains("jamais lu"), "{feeds}");
     let ranking = render(Lang::En, "ranking");
     assert!(
         ranking.contains("Armed") && ranking.contains("Within 24 h (KEV)"),
