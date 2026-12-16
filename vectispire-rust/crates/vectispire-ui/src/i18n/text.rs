@@ -434,9 +434,10 @@ words! {
         /// `history.scans`
         HistoryScans => "Scans", "Analyses";
         /// `issues.title`
-        IssuesTitle => "Vulnerability Issues", "Vulnérabilités";
+        IssuesTitle => "Issues", "Vulnérabilités";
         /// `issues.subtitle`
-        IssuesSubtitle => "Continuous backlog triage and remediation tracking.", "Arbitrage continu du backlog et suivi de remédiation.";
+        IssuesSubtitle => "What every tool found, to triage and follow to the fix. A row opens its details beside the list.", "Ce que chaque outil a trouvé, à trier et à suivre jusqu'au correctif. Une ligne ouvre son détail à côté de la liste.";
+        IssuesMoreFilters => "More filters", "Plus de filtres";
         /// `issues.filter_state`
         IssuesFilterState => "State", "État";
         /// `issues.filter_severity`
