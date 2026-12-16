@@ -4256,6 +4256,46 @@ table.owasp-heat td.not-covered {
   background: repeating-linear-gradient(45deg, transparent 0 4px, var(--surface-2) 4px 8px);
 }
 
+/* Scan coverage: the filters one line, six figures, a scanner's cell its state and day, the sentences in its title. */
+.coverage-kpis {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+
+main .search-bar.search-bar > .help-line {
+  flex: 1 1 100%;
+  margin: 0;
+}
+
+table.compact-coverage .scanner-cell {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+
+table.compact-coverage .failed-mark {
+  position: absolute;
+  margin-left: 4.5rem;
+}
+
+table.compact-coverage .scanner-cell {
+  position: relative;
+}
+
+table.compact-coverage small.location {
+  display: block;
+  max-width: 18rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 1100px) {
+  .coverage-kpis {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
 /* A header that sorts its column: the whole label is the button, the mark says the order — a faint double arrow
    until it is the one sorted. */
 th > button.sort {

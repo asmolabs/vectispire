@@ -73,13 +73,15 @@ fn coverage_says_each_scanner_s_last_outcome_per_target() {
         "targets 3 covered 1 never scanned 1 with a scanner never run 1 failing 1 stale 0",
         "Target Last scan Flags Syft Grype Gitleaks Semgrep Checkov",
         // A failure is said as a failure, a scanner that never ran as such.
+        // A cell is its state and its day; the sentences follow for a screen reader.
         "payments-api Repository · https://github.com/example/payments-api.git 2026-12-01 09:30 a scanner never ran failing \
-         current last success 2026-12-01 current last success 2026-12-01 failing no success latest attempt failed 2026-12-01 \
-         current last success 2026-12-01 never ran no success",
+         current 2026-12-01 last success 2026-12-01 current 2026-12-01 last success 2026-12-01 \
+         failing ⚠ — no success · latest attempt failed 2026-12-01 current 2026-12-01 last success 2026-12-01 \
+         never ran — no success",
         // An image is examined by the cataloguer and the matcher alone.
-        "registry.example/web:1.4 Image · registry.example/web:1.4 2026-12-01 10:00 covered current last success 2026-12-01 \
-         current last success 2026-12-01 not applicable not applicable not applicable",
-        "team/ledger Repository · git@example.com:team/ledger.git never never scanned never ran",
+        "registry.example/web:1.4 Image · registry.example/web:1.4 2026-12-01 10:00 covered current 2026-12-01 \
+         last success 2026-12-01 current 2026-12-01 last success 2026-12-01 — not applicable — not applicable — not applicable",
+        "team/ledger Repository · git@example.com:team/ledger.git never never scanned never ran — no success",
         "Targets 1–3 of 3",
         // The forges' repositories no target files.
         "corp complete https://gitlab.example · listed 2026-12-01 11:00 · 12 repositories listed",
@@ -90,9 +92,9 @@ fn coverage_says_each_scanner_s_last_outcome_per_target() {
     assert_eq!(
         screen.buttons(),
         [
-            "Apply",
             "Export the coverage (CSV)",
             "Export the inventory (CSV)",
+            "Apply",
             "Previous page",
             "Next page"
         ]

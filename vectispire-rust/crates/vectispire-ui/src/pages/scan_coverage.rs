@@ -118,36 +118,44 @@ pub fn ScanCoverage() -> Element {
         ));
     }
     rsx! {
-        section {
-            h1 { {Words::Title.get(l)} }
-            p { class: "subtitle", {Words::Subtitle.get(l)} }
-            form { class: "filters", aria_label: Words::Filters.get(l), onsubmit: apply,
-                label { r#for: "coverage-days", {Words::Window.get(l)} }
-                input { id: "coverage-days", r#type: "number", min: "1", max: "{MAX_STALE_AFTER_DAYS}",
-                    inputmode: "numeric", value: "{days_text}", aria_describedby: "coverage-days-help",
-                    aria_invalid: if invalid() { "true" } else { "false" },
-                    oninput: move |event: FormEvent| days_text.set(event.value()) }
-                small { id: "coverage-days-help", class: if invalid() { "error" } else { "hint" },
-                    {Words::WindowHelp.get(l)} }
-                label { r#for: "coverage-state", {Words::StateLabel.get(l)} }
-                select { id: "coverage-state",
-                    onchange: move |event: FormEvent| state_draft.set(StateFilter::from_wire(&event.value())),
-                    option { value: "", selected: state_draft().is_none(), {Words::AllStates.get(l)} }
-                    for filter in StateFilter::ALL.iter().copied() {
-                        option { key: "{filter.wire_name()}", value: "{filter.wire_name()}",
-                            selected: state_draft() == Some(filter), {filter_word(filter).get(l)} }
+        section { class: "scan-coverage",
+            div { class: "page-head with-action",
+                div {
+                    h1 { {Words::Title.get(l)} }
+                    p { class: "subtitle", {Words::Subtitle.get(l)} }
+                }
+                div { class: "head-actions", Downloads { lang: l, offers } }
+            }
+            form { class: "card search-bar", aria_label: Words::Filters.get(l), onsubmit: apply,
+                label { class: "narrow", {Words::Window.get(l)}
+                    input { id: "coverage-days", r#type: "number", min: "1", max: "{MAX_STALE_AFTER_DAYS}",
+                        inputmode: "numeric", value: "{days_text}", aria_describedby: "coverage-days-help",
+                        title: Words::WindowHelp.get(l),
+                        aria_invalid: if invalid() { "true" } else { "false" },
+                        oninput: move |event: FormEvent| days_text.set(event.value()) }
+                }
+                label { {Words::StateLabel.get(l)}
+                    select { id: "coverage-state",
+                        onchange: move |event: FormEvent| state_draft.set(StateFilter::from_wire(&event.value())),
+                        option { value: "", selected: state_draft().is_none(), {Words::AllStates.get(l)} }
+                        for filter in StateFilter::ALL.iter().copied() {
+                            option { key: "{filter.wire_name()}", value: "{filter.wire_name()}",
+                                selected: state_draft() == Some(filter), {filter_word(filter).get(l)} }
+                        }
                     }
                 }
-                label { r#for: "coverage-kind", {Words::KindLabel.get(l)} }
-                select { id: "coverage-kind",
-                    onchange: move |event: FormEvent| kind_draft.set(TargetKind::from_wire(&event.value())),
-                    option { value: "", selected: kind_draft().is_none(), {Words::AllKinds.get(l)} }
-                    option { value: "repository", selected: kind_draft() == Some(TargetKind::Repository), {Words::Repositories.get(l)} }
-                    option { value: "container", selected: kind_draft() == Some(TargetKind::Container), {Words::Images.get(l)} }
+                label { {Words::KindLabel.get(l)}
+                    select { id: "coverage-kind",
+                        onchange: move |event: FormEvent| kind_draft.set(TargetKind::from_wire(&event.value())),
+                        option { value: "", selected: kind_draft().is_none(), {Words::AllKinds.get(l)} }
+                        option { value: "repository", selected: kind_draft() == Some(TargetKind::Repository), {Words::Repositories.get(l)} }
+                        option { value: "container", selected: kind_draft() == Some(TargetKind::Container), {Words::Images.get(l)} }
+                    }
                 }
                 button { r#type: "submit", {Words::Apply.get(l)} }
+                small { id: "coverage-days-help", class: if invalid() { "error help-line" } else { "hint help-line" },
+                    {Words::WindowHelp.get(l)} }
             }
-            Downloads { lang: l, offers }
             {Loaded::of(l, report).lead(Words::LoadFailed.get(l)).show(|page| {
                 let page = page.clone();
                 let from = page.offset;
@@ -194,13 +202,17 @@ pub fn ScanCoverage() -> Element {
 pub fn CoverageFigures(lang: Lang, counts: CoverageCounts) -> Element {
     let l = lang;
     rsx! {
-        dl { class: "scan-figures",
-            div { dt { {Words::Targets.get(l)} } dd { "{counts.targets}" } }
-            div { dt { {Words::Covered.get(l)} } dd { "{counts.covered}" } }
-            div { dt { {Words::NeverScanned.get(l)} } dd { "{counts.never_scanned}" } }
-            div { dt { {Words::ScannerNeverRun.get(l)} } dd { "{counts.scanner_never_run}" } }
-            div { dt { {Words::Failing.get(l)} } dd { "{counts.failing}" } }
-            div { dt { {Words::Stale.get(l)} } dd { "{counts.stale}" } }
+        div { class: "kpis coverage-kpis",
+            div { class: "card kpi", span { class: "kpi-label", {Words::Targets.get(l)} } span { class: "kpi-value", "{counts.targets}" } }
+            div { class: "card kpi", span { class: "kpi-label", {Words::Covered.get(l)} } span { class: "kpi-value ok-ink", "{counts.covered}" } }
+            div { class: "card kpi", span { class: "kpi-label", {Words::NeverScanned.get(l)} }
+                span { class: if counts.never_scanned > 0 { "kpi-value warning-ink" } else { "kpi-value" }, "{counts.never_scanned}" } }
+            div { class: "card kpi", span { class: "kpi-label", {Words::ScannerNeverRun.get(l)} }
+                span { class: if counts.scanner_never_run > 0 { "kpi-value warning-ink" } else { "kpi-value" }, "{counts.scanner_never_run}" } }
+            div { class: "card kpi", span { class: "kpi-label", {Words::Failing.get(l)} }
+                span { class: if counts.failing > 0 { "kpi-value danger-ink" } else { "kpi-value" }, "{counts.failing}" } }
+            div { class: "card kpi", span { class: "kpi-label", {Words::Stale.get(l)} }
+                span { class: if counts.stale > 0 { "kpi-value warning-ink" } else { "kpi-value" }, "{counts.stale}" } }
         }
     }
 }
@@ -209,20 +221,31 @@ pub fn CoverageFigures(lang: Lang, counts: CoverageCounts) -> Element {
 #[component]
 fn ScannerCell(lang: Lang, coverage: ScannerCoverage) -> Element {
     let l = lang;
+    let success = match coverage.last_success_at {
+        Some(at) => fill(Words::LastSuccess.get(l), &[("date", &day(at))]),
+        None => Words::NoSuccess.get(l).to_owned(),
+    };
+    let failed = (coverage.last_outcome == Some(Outcome::Failed)).then(|| {
+        fill(
+            Words::LatestFailed.get(l),
+            &[(
+                "date",
+                &coverage.last_failure_at.map(day).unwrap_or_default(),
+            )],
+        )
+    });
+    // The state and the day in the cell, the sentences in its title and for a screen reader: three lines a
+    // cell made a table of five scanners unreadable.
+    let said = failed
+        .as_ref()
+        .map_or_else(|| success.clone(), |failed| format!("{success} · {failed}"));
     rsx! {
-        span { class: "tag coverage-{coverage.state.wire_name()}", {state_word(coverage.state).get(l)} }
-        br {}
-        small { class: "muted",
-            {match coverage.last_success_at {
-                Some(at) => fill(Words::LastSuccess.get(l), &[("date", &day(at))]),
-                None => Words::NoSuccess.get(l).to_owned(),
-            }}
-        }
-        if coverage.last_outcome == Some(Outcome::Failed) {
-            br {}
-            small { class: "danger",
-                {fill(Words::LatestFailed.get(l), &[("date", &coverage.last_failure_at.map(day).unwrap_or_default())])}
-            }
+        span { class: "scanner-cell", title: "{said}",
+            span { class: "tag coverage-{coverage.state.wire_name()}", {state_word(coverage.state).get(l)} }
+            if failed.is_some() { span { class: "failed-mark danger-ink", aria_hidden: "true", " \u{26a0}" } }
+            small { class: "muted", aria_hidden: "true",
+                {coverage.last_success_at.map_or_else(|| "\u{2014}".to_owned(), day)} }
+            span { class: "visually-hidden", "{said}" }
         }
     }
 }
@@ -238,8 +261,8 @@ pub fn CoverageTable(lang: Lang, items: Vec<TargetCoverage>) -> Element {
         } else {
             // A region the keyboard can reach: the cells hold no link, so without it a table wider than the
             // screen scrolls for the mouse only (axe: scrollable-region-focusable).
-            div { class: "table-scroll", tabindex: "0", role: "region", aria_label: Words::TableRegion.get(l),
-            table { class: "coverage",
+            div { class: "table-scroll card flush", tabindex: "0", role: "region", aria_label: Words::TableRegion.get(l),
+            table { class: "coverage compact-coverage",
                 thead { tr {
                     th { scope: "col", {Words::ColTarget.get(l)} }
                     th { scope: "col", {Words::ColLastScan.get(l)} }
@@ -252,7 +275,7 @@ pub fn CoverageTable(lang: Lang, items: Vec<TargetCoverage>) -> Element {
                             th { scope: "row",
                                 strong { "{target.name}" }
                                 br {}
-                                small { class: "muted",
+                                small { class: "muted location", title: "{target.location}",
                                     {match target.kind { TargetKind::Repository => Words::Repository.get(l), TargetKind::Container => Words::Image.get(l) }}
                                     " · {target.location}"
                                 }
@@ -271,7 +294,9 @@ pub fn CoverageTable(lang: Lang, items: Vec<TargetCoverage>) -> Element {
                                 td { key: "{name}",
                                     match target.scanners.iter().find(|s| s.scanner == scanner) {
                                         Some(coverage) => rsx! { ScannerCell { lang: l, coverage: coverage.clone() } },
-                                        None => rsx! { span { class: "muted", {Words::NotApplicable.get(l)} } },
+                                        None => rsx! { span { class: "muted",
+                                            span { aria_hidden: "true", "\u{2014}" }
+                                            span { class: "visually-hidden", {Words::NotApplicable.get(l)} } } },
                                     }
                                 }
                             }
