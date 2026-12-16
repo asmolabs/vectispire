@@ -2,9 +2,11 @@
 //! the target's backlog: an issue seen three scans ago and still open belongs to the backlog; a scan
 //! reports what it saw that day, what it examined, and what each plugin did.
 
-use super::table::{Direction, ServerSortHeader};
+use super::BacklogLink;
+use super::table::{Direction, ServerSortHeader, SortHeader, SortKey, TablePager, use_table};
 use super::words::{finding_type, minute, scan_status, severity};
 use super::{Downloads, Loaded, Offer, ScanEvidence, use_api};
+use crate::api::BacklogFilter;
 use crate::api::ScanExport;
 use crate::app::{Route, use_lang};
 use crate::i18n::evidence::Words;
@@ -20,24 +22,37 @@ use vectispire_kernel::lenient::Lenient;
 /// The history's page: the CI/CD route's default.
 const PAGE: u32 = 50;
 
-/// What the scan was, in one line: its target, its branch (an image has none), when, how long it ran and what
-/// kind of project it found — Angular's header said the last two, and a slow or misdetected scan is read there.
-fn subtitle(scan: &ScanSummary, project_type: Option<&str>) -> String {
-    let mut parts = vec![scan.target_name.clone()];
-    if !scan.branch.is_empty() {
-        parts.push(scan.branch.clone());
+/// How long a scan ran, in seconds or minutes; a dash where it did not say.
+fn duration(ms: Option<i64>) -> String {
+    match ms.filter(|ms| *ms > 0) {
+        Some(ms) if ms >= 60_000 => format!(
+            "{} min {:02} s",
+            ms / 60_000,
+            (ms % 60_000 + 500) / 1000 % 60
+        ),
+        Some(ms) => format!("{} s", (ms + 500) / 1000),
+        None => "\u{2014}".to_owned(),
     }
-    parts.push(minute(scan.created_at));
-    if let Some(ms) = scan.duration_ms.filter(|ms| *ms > 0) {
-        parts.push(format!("{} s", (ms + 500) / 1000));
-    }
-    if let Some(kind) = project_type.filter(|k| !k.is_empty()) {
-        parts.push(kind.to_owned());
-    }
-    parts.join(" · ")
 }
 
-/// The history's page — a pure component. `on_open` asks the page to show one scan.
+/// The backlog of the scan's target, where it has one still.
+fn target_filter(scan: &ScanSummary) -> Option<BacklogFilter> {
+    let id = scan.target_id?;
+    Some(match scan.target_kind.as_str() {
+        "container" => BacklogFilter {
+            container_id: Some(id),
+            ..BacklogFilter::default()
+        },
+        _ => BacklogFilter {
+            repository_id: Some(id),
+            ..BacklogFilter::default()
+        },
+    })
+}
+
+/// The history's page — a pure component. `on_open` asks the page to show one scan. One line a scan: its
+/// number, its target with the branch under it, when, its state as a tag with why it failed under it, how
+/// long it ran, then what it found, what was new and what it resolved.
 #[component]
 pub fn ScanTable(
     lang: Lang,
@@ -51,42 +66,47 @@ pub fn ScanTable(
     let l = lang;
     rsx! {
         if rows.is_empty() {
-            p { class: "muted", {Text::DashboardNoScansRun.get(l)} }
+            p { class: "empty", {Text::DashboardNoScansRun.get(l)} }
         } else {
-            table {
+            div { class: "table-scroll", tabindex: "0", role: "region", aria_label: Text::HistoryScans.get(l),
+            table { class: "scans",
                 thead { tr {
-                    th { {Text::ScansScanTitle.get(l)} }
+                    th { class: "id", {Text::ScansScanTitle.get(l)} }
                     th { {Text::IssuesColTarget.get(l)} }
-                    th { {Text::HistoryBranch.get(l)} }
-                    ServerSortHeader { label: Text::IssuesColWhen.get(l), column: "created", default: Direction::Descending, current: sort.clone(), on_sort }
-                    ServerSortHeader { label: Text::ScansState.get(l), column: "status", current: sort.clone(), on_sort }
-                    ServerSortHeader { label: Text::ScansIssues.get(l), column: "findings", current: sort.clone(), on_sort }
-                    ServerSortHeader { label: Text::ScansNewIssues.get(l), column: "new_issues", current: sort.clone(), on_sort }
-                    th { {Text::ScansResolvedIssues.get(l)} }
+                    ServerSortHeader { label: Text::IssuesColWhen.get(l), column: "created", default: Direction::Descending, current: sort.clone(), on_sort, class: "when" }
+                    ServerSortHeader { label: Text::ScansState.get(l), column: "status", current: sort.clone(), on_sort, class: "state" }
+                    ServerSortHeader { label: Text::ScansDuration.get(l), column: "duration", current: sort.clone(), on_sort, class: "num" }
+                    ServerSortHeader { label: Text::ScansIssues.get(l), column: "findings", current: sort.clone(), on_sort, class: "num" }
+                    ServerSortHeader { label: Text::ScansNewIssues.get(l), column: "new_issues", current: sort.clone(), on_sort, class: "num" }
+                    th { class: "num", {Text::ScansResolvedIssues.get(l)} }
                 } }
                 tbody {
                     for scan in rows.iter().cloned() {
                         tr { key: "{scan.id}",
-                            td { a { href: "/scans/{scan.id}",
+                            td { class: "id", a { href: "/scans/{scan.id}",
                                 onclick: move |event: MouseEvent| { event.prevent_default(); on_open.call(scan.id); },
                                 "#{scan.id}" } }
-                            td { "{scan.target_name}" }
-                            td { "{scan.branch}" }
-                            td { {minute(scan.created_at)} }
-                            td {
+                            td { class: "what",
+                                strong { "{scan.target_name}" }
+                                if !scan.branch.is_empty() { small { class: "muted", code { "{scan.branch}" } } } }
+                            td { class: "when", {minute(scan.created_at)} }
+                            td { class: "state",
                                 span { class: "tag scan-{scan.status}", {scan_status(l, scan.status.as_str())} }
-                                if let Some(error) = &scan.error { div { class: "muted", "{error}" } }
+                                if let Some(error) = &scan.error { small { class: "muted cell-line", title: "{error}", "{error}" } }
                                 // A queued scan held back after a failed attempt: "Queued" alone read as stuck.
                                 if let (Some(at), true) = (scan.not_before, scan.status.is(ScanStatus::Pending)) {
-                                    div { class: "muted", {fill(Text::ScansRetryAt.get(l), &[("time", &minute(at))])} }
+                                    small { class: "muted cell-line", {fill(Text::ScansRetryAt.get(l), &[("time", &minute(at))])} }
                                 }
                             }
-                            td { "{scan.findings_count}" }
-                            td { "{scan.new_issues_count}" }
-                            td { "{scan.resolved_issues_count}" }
+                            td { class: "num", {duration(scan.duration_ms)} }
+                            td { class: "num", "{scan.findings_count}" }
+                            td { class: if scan.new_issues_count > 0 { "num danger-ink" } else { "num" },
+                                if scan.new_issues_count > 0 { "+" } "{scan.new_issues_count}" }
+                            td { class: if scan.resolved_issues_count > 0 { "num ok-ink" } else { "num" }, "{scan.resolved_issues_count}" }
                         }
                     }
                 }
+            }
             }
         }
     }
@@ -121,13 +141,22 @@ pub fn Scans() -> Element {
         async move { api.scans(&token, PAGE, offset, asked).await }
     });
     rsx! {
-        section {
-            h1 { {Text::HistoryScans.get(l)} }
+        section { class: "scans-page",
+            div { class: "page-head",
+                div {
+                    h1 { {Text::HistoryScans.get(l)} }
+                    p { class: "subtitle", {Text::ScansSubtitle.get(l)} }
+                }
+            }
             {Loaded::of(l, history).show(|rows| rsx! {
                     ScanTable { lang: l, rows: rows.clone(), sort: sort(),
                         on_open: move |id| { navigator.push(Route::ScanDetail { id }); },
                         on_sort: move |next| { offset.set(0); sort.set(next); } }
                     div { class: "pager",
+                        span { class: "muted", {fill(Text::ScansShowing.get(l), &[
+                            ("from", &(offset() + 1).to_string()),
+                            ("to", &(offset() as usize + rows.len()).to_string()),
+                        ])} }
                         button { r#type: "button", disabled: offset() == 0,
                             onclick: move |_| offset.set(offset().saturating_sub(PAGE)), {Text::CommonPrevious.get(l)} }
                         // A short page is the end of the history: the route never answers less than it was asked.
@@ -188,104 +217,183 @@ fn plugin_line(l: Lang, plugin: &PluginOutcome) -> String {
     format!("{name}: {detail}")
 }
 
-/// A scan's findings, most severe first — a pure component.
+/// A finding's severity, the most severe first.
+fn rank(finding: &FindingView) -> i64 {
+    match finding.severity.as_ref().map(Lenient::as_str) {
+        Some("critical") => 0,
+        Some("high") => 1,
+        Some("medium") => 2,
+        Some("low") => 3,
+        Some("negligible") => 4,
+        _ => 5,
+    }
+}
+
+/// A scan's findings, most severe first, sortable and paged — a pure component.
 #[component]
 pub fn FindingTable(lang: Lang, rows: Vec<FindingView>) -> Element {
     let l = lang;
+    let table = use_table();
+    let total = rows.len();
+    let shown = table.arrange(&rows, |finding, column| match column {
+        "type" => SortKey::text(finding.kind.as_str()),
+        "identifier" => SortKey::text(finding.identifier.as_deref().unwrap_or_default()),
+        "component" => SortKey::text(finding.package_name.as_deref().unwrap_or_default()),
+        "location" => SortKey::text(finding.file_path.as_deref().unwrap_or_default()),
+        _ => SortKey::number(Some(rank(finding))),
+    });
     rsx! {
         if rows.is_empty() {
-            p { class: "muted", {Text::QualityNoFinding.get(l)} }
+            p { class: "empty", {Text::QualityNoFinding.get(l)} }
         } else {
-            table {
+            div { class: "table-scroll", tabindex: "0", role: "region", aria_label: Text::ScansFindingsTitle.get(l),
+            table { class: "findings",
                 thead { tr {
-                    th { {Text::IssuesFilterSeverity.get(l)} }
-                    th { {Text::IssuesFilterType.get(l)} }
-                    th { {Text::ScansColIdentifier.get(l)} }
-                    th { {Text::IssuesComponent.get(l)} }
-                    th { {Text::IssuesLocation.get(l)} }
+                    SortHeader { table, column: "severity", label: Text::IssuesFilterSeverity.get(l), class: "severity" }
+                    SortHeader { table, column: "type", label: Text::IssuesFilterType.get(l), class: "kind" }
+                    SortHeader { table, column: "identifier", label: Text::ScansColIdentifier.get(l) }
+                    SortHeader { table, column: "component", label: Text::IssuesComponent.get(l) }
+                    SortHeader { table, column: "location", label: Text::IssuesLocation.get(l) }
                 } }
                 tbody {
-                    for finding in rows.iter() {
+                    for finding in shown.iter() {
                         tr { key: "{finding.id}",
-                            td { {severity(l, finding.severity.as_ref().map(Lenient::as_str))} }
-                            td { {finding_type(l, finding.kind.as_str())} }
-                            td {
-                                {finding.identifier.clone().unwrap_or_else(|| "—".to_owned())}
+                            td { class: "severity",
+                                span { class: "tag severity-{finding.severity.as_ref().map(Lenient::as_str).unwrap_or_default()}",
+                                    {severity(l, finding.severity.as_ref().map(Lenient::as_str))} } }
+                            td { class: "kind", {finding_type(l, finding.kind.as_str())} }
+                            td { class: "what",
+                                strong { {finding.identifier.clone().unwrap_or_else(|| "\u{2014}".to_owned())} }
                                 if let Some(tool) = &finding.tool_name {
-                                    div { class: "muted", {fill(Text::ScansReportedBy.get(l), &[("tool", tool)])} }
+                                    small { class: "muted", {fill(Text::ScansReportedBy.get(l), &[("tool", tool)])} }
                                 }
                             }
-                            td {
-                                {finding.package_name.clone().unwrap_or_else(|| "—".to_owned())}
-                                if let Some(version) = &finding.package_version { " {version}" }
-                                div { class: "muted",
-                                    {match &finding.fix_versions {
-                                        Some(versions) => fill(Text::ScansFixedIn.get(l), &[("versions", versions)]),
-                                        None => Text::IssuesFixNonePublished.get(l).to_owned(),
-                                    }}
+                            td { class: "what",
+                                span { {finding.package_name.clone().unwrap_or_else(|| "\u{2014}".to_owned())}
+                                    if let Some(version) = &finding.package_version { " " code { "{version}" } } }
+                                if finding.package_name.is_some() {
+                                    small { class: "muted",
+                                        {match &finding.fix_versions {
+                                            Some(versions) => fill(Text::ScansFixedIn.get(l), &[("versions", versions)]),
+                                            None => Text::IssuesFixNonePublished.get(l).to_owned(),
+                                        }}
+                                    }
                                 }
                             }
-                            td {
-                                {finding.file_path.clone().unwrap_or_else(|| "—".to_owned())}
-                                if let Some(line) = finding.line { ":{line}" }
+                            td { class: "location",
+                                match &finding.file_path {
+                                    Some(path) => rsx! { code { "{path}" if let Some(line) = finding.line { ":{line}" } } },
+                                    None => rsx! { span { class: "muted", "\u{2014}" } },
+                                }
                             }
                         }
                     }
                 }
             }
+            }
+            TablePager { lang: l, table, total }
         }
     }
 }
 
-/// One scan — a pure component.
+/// A plugin's state as a tag's tint.
+fn plugin_tint(plugin: &PluginOutcome) -> &'static str {
+    match plugin.state.as_deref() {
+        Some("produced") => "verdict-passing",
+        Some("refused") => "verdict-failing",
+        Some("absent") => "scan-pending",
+        _ => "compliance-NO_DATA",
+    }
+}
+
+/// One scan — a pure component. Its number and state, its target, branch and version, when and how long; its
+/// three counts as figures; then what it found beside what it examined and what each plugin did. `side` goes
+/// under those, `after` under the findings.
 #[component]
-pub fn ScanSheet(lang: Lang, detail: ScanDetailView) -> Element {
+pub fn ScanSheet(
+    lang: Lang,
+    detail: ScanDetailView,
+    #[props(default)] side: Option<Element>,
+    #[props(default)] after: Option<Element>,
+) -> Element {
     let l = lang;
     let scan = &detail.scan;
     rsx! {
-        div { class: "page-head",
+        div { class: "page-head scan-head",
             div {
-                h1 { {Text::ScansScanTitle.get(l)} " #{scan.id}" }
-                p { class: "subtitle", {subtitle(scan, detail.project_type.as_deref())} }
-            }
-            p { class: "scan-state",
-                span { class: "visually-hidden", {Text::ScansState.get(l)} " " }
-                span { class: "tag scan-{scan.status.as_str()}", {scan_status(l, scan.status.as_str())} }
-            }
-        }
-        // The scan's three counts as figures, each with its word: what it found, what was new, what it resolved.
-        dl { class: "scan-figures",
-            div { dt { {Text::ScansIssues.get(l)} } dd { "{scan.findings_count}" } }
-            div { dt { {Text::ScansNewIssues.get(l)} } dd { "{scan.new_issues_count}" } }
-            div { dt { {Text::ScansResolvedIssues.get(l)} } dd { "{scan.resolved_issues_count}" } }
-            if let Some(version) = &detail.project_version {
-                div { dt { {Text::HistoryVersion.get(l)} } dd { class: "version", "{version}" } }
+                h1 { {Text::ScansScanTitle.get(l)} " #{scan.id} "
+                    span { class: "visually-hidden", {Text::ScansState.get(l)} " " }
+                    span { class: "tag scan-{scan.status.as_str()}", {scan_status(l, scan.status.as_str())} } }
+                p { class: "subtitle",
+                    match target_filter(scan) {
+                        Some(filter) => rsx! { BacklogLink { filter, "{scan.target_name}" } },
+                        None => rsx! { strong { "{scan.target_name}" } },
+                    }
+                    if !scan.branch.is_empty() { " \u{b7} " code { "{scan.branch}" } }
+                    if let Some(version) = &detail.project_version { " \u{b7} " span { class: "version", "{version}" } }
+                    " \u{b7} " {minute(scan.created_at)}
+                    if let Some(kind) = detail.project_type.as_deref().filter(|k| !k.is_empty()) { " \u{b7} " "{kind}" }
+                }
             }
         }
         if let Some(error) = &scan.error { p { class: "error", "{error}" } }
         if let (Some(at), true) = (scan.not_before, scan.status.is(ScanStatus::Pending)) {
             p { class: "warning", {fill(Text::ScansRetryAt.get(l), &[("time", &minute(at))])} }
         }
-        h2 { {Text::ScansExaminedTitle.get(l)} }
-        match &detail.examined_types {
-            None => rsx! { p { class: "muted", {Text::ScansExaminedUnrecorded.get(l)} } },
-            Some(types) if types.is_empty() => rsx! { p { {Text::ScansExaminedNone.get(l)} } },
-            Some(types) => rsx! {
-                p { class: "muted", {Text::ScansExaminedExplain.get(l)} }
-                p { {Text::ScansExaminedSteps.get(l)} " : "
-                    {types.iter().map(|t| finding_type(l, t)).collect::<Vec<_>>().join(", ")} }
-            },
+        div { class: "kpis",
+            div { class: "card kpi",
+                p { class: "kpi-label", {Text::ScansIssues.get(l)} }
+                p { class: "kpi-value", "{scan.findings_count}" }
+                p { class: "kpi-note", {Text::ScansFindingsSubtitle.get(l)} } }
+            div { class: "card kpi",
+                p { class: "kpi-label", {Text::ScansNewIssues.get(l)} }
+                p { class: if scan.new_issues_count > 0 { "kpi-value danger-ink" } else { "kpi-value" }, "{scan.new_issues_count}" } }
+            div { class: "card kpi",
+                p { class: "kpi-label", {Text::ScansResolvedIssues.get(l)} }
+                p { class: if scan.resolved_issues_count > 0 { "kpi-value ok-ink" } else { "kpi-value" }, "{scan.resolved_issues_count}" } }
+            div { class: "card kpi",
+                p { class: "kpi-label", {Text::ScansDuration.get(l)} }
+                p { class: "kpi-value", {duration(scan.duration_ms)} } }
         }
-        if !detail.plugins.is_empty() {
-            h2 { {Text::ScansPluginsTitle.get(l)} }
-            p { class: "muted", {Text::ScansPluginsExplain.get(l)} }
-            ul { for plugin in detail.plugins.iter() { li { {plugin_line(l, plugin)} } } }
+        div { class: "issue-grid scan-grid",
+            div { class: "issue-main",
+                section { class: "card",
+                    div { class: "card-head", h2 { {Text::ScansFindingsTitle.get(l)} } }
+                    if detail.findings_truncated {
+                        p { class: "notice", {fill(Text::ScansFindingsTruncated.get(l), &[("total", &detail.findings_total.to_string()), ("shown", &detail.findings.len().to_string())])} }
+                    }
+                    FindingTable { lang: l, rows: detail.findings.clone() }
+                }
+                {after}
+            }
+            aside { class: "issue-side",
+                section { class: "card",
+                    h2 { {Text::ScansExaminedTitle.get(l)} }
+                    match &detail.examined_types {
+                        None => rsx! { p { class: "muted", {Text::ScansExaminedUnrecorded.get(l)} } },
+                        Some(types) if types.is_empty() => rsx! { p { {Text::ScansExaminedNone.get(l)} } },
+                        Some(types) => rsx! {
+                            p { class: "kpi-note", {Text::ScansExaminedExplain.get(l)} }
+                            p { class: "examined",
+                                span { class: "visually-hidden", {Text::ScansExaminedSteps.get(l)} " : " }
+                                for t in types.iter() { span { key: "{t}", class: "tag", {finding_type(l, t)} } } }
+                        },
+                    }
+                }
+                if !detail.plugins.is_empty() {
+                    section { class: "card",
+                        h2 { {Text::ScansPluginsTitle.get(l)} }
+                        p { class: "kpi-note", {Text::ScansPluginsExplain.get(l)} }
+                        ul { class: "plugins",
+                            for (i, plugin) in detail.plugins.iter().enumerate() {
+                                li { key: "{i}", class: "{plugin_tint(plugin)}", {plugin_line(l, plugin)} }
+                            }
+                        }
+                    }
+                }
+                {side}
+            }
         }
-        h2 { {Text::ScansFindingsTitle.get(l)} small { class: "muted", " {Text::ScansFindingsSubtitle.get(l)}" } }
-        if detail.findings_truncated {
-            p { class: "muted", {fill(Text::ScansFindingsTruncated.get(l), &[("total", &detail.findings_total.to_string()), ("shown", &detail.findings.len().to_string())])} }
-        }
-        FindingTable { lang: l, rows: detail.findings.clone() }
     }
 }
 
@@ -325,21 +433,21 @@ pub fn ScanDetail(id: i64) -> Element {
     let session = use_session();
     let scan = use_api(move |api, token| async move { api.scan(&token, id).await });
     rsx! {
-        section {
-            Link { to: Route::Scans {}, "← " {Text::HistoryScans.get(l)} }
+        section { class: "scan-detail",
+            p { class: "back", Link { to: Route::Scans {}, "\u{2190} " {Text::HistoryScans.get(l)} } }
             // Absent or hidden — one answer, and asking again will not change it: no retry.
             {Loaded::of(l, scan)
                 .lead(Text::ScansErrorLoad.get(l))
                 .refusal(|failure| (failure.status == 404).then(|| rsx! { p { class: "error", role: "alert", {Text::ScansErrorNotFound.get(l)} } }))
-                .show(|found| rsx! {
-                    ScanSheet { lang: l, detail: found.clone() }
-                    if super::reads_documents(session().map(|s| s.role())) {
+                .show(|found| {
+                    let documents = super::reads_documents(session().map(|s| s.role())).then(|| rsx! {
                         ScanDocuments { key: "{found.scan.id}", lang: l, scan: found.scan.id, has_sbom: found.has_sbom }
-                    }
+                    });
                     // Asked once the scan is known to be visible: a hidden scan's provenance answers the same
                     // 404, and a second refusal under the first would say nothing new. Keyed by the scan, so a zip
                     // prepared for one scan is never offered on the next one's page.
-                    {rsx! { ScanEvidence { key: "{found.scan.id}", lang: l, scan: found.scan.id } }}
+                    let evidence = rsx! { ScanEvidence { key: "{found.scan.id}", lang: l, scan: found.scan.id } };
+                    rsx! { ScanSheet { lang: l, detail: found.clone(), side: documents, after: evidence } }
                 })}
         }
     }
