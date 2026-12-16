@@ -124,6 +124,14 @@
   --mark-medium: #a87a00;
   --mark-low: #1570ef;
   --mark-ok: #079455;
+  --grade-aplus: #05603a;
+  --grade-a: #079455;
+  --grade-b: #4d7c0f;
+  --grade-c: #a87a00;
+  --grade-d: #dc6803;
+  --grade-f: #d92d20;
+  --grade-nodata: #7a8493;
+  --grade-ink: #ffffff;
 
   /* Each accent's own colour, for its swatch in the picker: the same value as its `--accent-light` (or `-dark`
      below), held equal by tests/contrast.rs. */
@@ -178,6 +186,14 @@
     --mark-medium: #fac515;
     --mark-low: #84adff;
     --mark-ok: #32d583;
+    --grade-aplus: #32d583;
+    --grade-a: #73e2a3;
+    --grade-b: #a6ef67;
+    --grade-c: #fac515;
+    --grade-d: #fdb022;
+    --grade-f: #f97066;
+    --grade-nodata: #7a8493;
+    --grade-ink: #0b0e13;
     --swatch-indigo: #8ea2ff;
     --swatch-azur: #5db4e2;
     --swatch-teal: #4fd1c5;
@@ -236,6 +252,14 @@
   --mark-medium: #fac515;
   --mark-low: #84adff;
   --mark-ok: #32d583;
+  --grade-aplus: #32d583;
+  --grade-a: #73e2a3;
+  --grade-b: #a6ef67;
+  --grade-c: #fac515;
+  --grade-d: #fdb022;
+  --grade-f: #f97066;
+  --grade-nodata: #7a8493;
+  --grade-ink: #0b0e13;
   --swatch-indigo: #8ea2ff;
   --swatch-azur: #5db4e2;
   --swatch-teal: #4fd1c5;
@@ -2244,12 +2268,14 @@ svg.ring .track {
   flex: none;
 }
 
-.kpi-ring svg.ring circle {
+.kpi-ring svg.ring circle,
+svg.ring.kpi-mark circle {
   fill: none;
   stroke-width: 8;
 }
 
-.kpi-ring svg.ring .failing {
+.kpi-ring svg.ring .failing,
+svg.ring.kpi-mark .failing {
   stroke: var(--mark-critical);
   stroke-linecap: round;
 }
@@ -2308,6 +2334,351 @@ svg.bar .grow.late {
 @media (max-width: 640px) {
   .kpis {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* The dashboard aligned: every key figure is a label, then its value with its mark on the right (a curve, a
+   tag, a ring, a bar), then its note held at the bottom — so that values and notes sit on the same lines across
+   the row. Every card of a row takes the row's height, and its foot sits at the bottom. */
+.kpis > .card {
+  justify-content: flex-start;
+}
+
+.kpi-row {
+  min-height: 2.75rem;
+  align-items: center;
+}
+
+.kpis .kpi-note {
+  margin-top: auto;
+  padding-top: var(--space-2);
+}
+
+svg.ring.kpi-mark {
+  width: 2.5rem;
+  height: 2.5rem;
+  flex: none;
+}
+
+svg.bar.kpi-mark {
+  width: 6.875rem;
+  flex: none;
+  margin: 0;
+}
+
+.dashboard-grid {
+  align-items: stretch;
+}
+
+.dashboard-grid > .card {
+  display: flex;
+  flex-direction: column;
+}
+
+.dashboard-grid > .card.full {
+  grid-column: 1 / -1;
+}
+
+.card-foot {
+  margin-top: auto;
+  padding-top: var(--space-3);
+}
+
+.card-foot p {
+  margin: 0;
+}
+
+.card-foot p + p {
+  margin-top: var(--space-1);
+}
+
+/* Links in a card's lists and tables: the row is the cue, the underline comes on hover and focus. Links inside
+   running text keep theirs. */
+.more-link,
+ol.activity a,
+table.failing a,
+ul.backlog a,
+.ranking a,
+.kpi-value a {
+  text-decoration: none;
+}
+
+.more-link:hover,
+ol.activity a:hover,
+table.failing a:hover,
+ul.backlog a:hover,
+.ranking a:hover,
+.kpi-value a:hover,
+.more-link:focus-visible,
+ol.activity a:focus-visible,
+table.failing a:focus-visible,
+ul.backlog a:focus-visible,
+.ranking a:focus-visible,
+.kpi-value a:focus-visible {
+  text-decoration: underline;
+}
+
+/* The severity legend: one row a severity — its shape, its word, its share as a bar, its count — no longer a
+   pill each. The shape keeps the severity told apart without its colour. */
+.severity-ring ul.backlog {
+  display: block;
+  flex: 1;
+  min-width: 12rem;
+  margin: 0;
+}
+
+.severity-ring ul.backlog > li {
+  display: grid;
+  grid-template-columns: 1rem minmax(0, 1fr) 4.5rem 2rem;
+  gap: var(--space-2);
+  align-items: center;
+  min-height: 2rem;
+  padding: 0;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  background: none;
+  color: var(--text);
+}
+
+.severity-ring ul.backlog > li:last-child {
+  border-bottom: 0;
+}
+
+.severity-ring ul.backlog > li::before {
+  color: var(--sev-ink);
+}
+
+.severity-ring ul.backlog svg.bar {
+  margin: 0;
+}
+
+.severity-ring ul.backlog strong {
+  margin: 0;
+  font-size: var(--text-md);
+  text-align: right;
+}
+
+ul.backlog > li.severity-critical .grow { fill: var(--mark-critical); }
+ul.backlog > li.severity-high .grow { fill: var(--mark-high); }
+ul.backlog > li.severity-medium .grow { fill: var(--mark-medium); }
+ul.backlog > li.severity-low .grow { fill: var(--mark-low); }
+ul.backlog > li.severity-negligible .grow,
+ul.backlog > li.severity-unknown .grow { fill: var(--border-strong); }
+
+/* The failing targets: fixed columns, a verdict on one line, a violation a line — its reason cut short, whole in
+   its title — so that every row is as tall as its violations, not as its longest sentence. */
+table.failing {
+  table-layout: fixed;
+  width: 100%;
+}
+
+table.failing thead th:nth-child(1) {
+  width: 32%;
+}
+
+table.failing thead th:nth-child(2) {
+  width: 11.5rem;
+}
+
+table.failing th[scope="row"] {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+table.failing th[scope="row"] small {
+  display: inline;
+}
+
+td.verdict {
+  white-space: nowrap;
+}
+
+.tag.quiet {
+  background: var(--surface-2);
+  color: var(--text-muted);
+}
+
+ul.violations > li {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The latest scans: one line a scan — its state, what happened, when — the message cut short, whole in its
+   title and on the scan's page. */
+ol.activity > li {
+  display: grid;
+  grid-template-columns: 0.5rem minmax(0, 1fr) auto;
+  gap: var(--space-3);
+  align-items: center;
+  min-height: 2.25rem;
+  padding: var(--space-1) 0;
+}
+
+ol.activity > li > .dot {
+  margin-top: 0;
+}
+
+.activity-what {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-sm);
+}
+
+ol.activity .activity-what small {
+  display: inline;
+}
+
+ol.activity small.activity-when {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The grades: one colour each, from green to red, in the bar, the legend and a badge; the count or the letter is
+   always written beside it. */
+.grade-aplus { --grade: var(--grade-aplus); }
+.grade-a { --grade: var(--grade-a); }
+.grade-b { --grade: var(--grade-b); }
+.grade-c { --grade: var(--grade-c); }
+.grade-d { --grade: var(--grade-d); }
+.grade-f { --grade: var(--grade-f); }
+.grade-nodata { --grade: var(--grade-nodata); }
+
+.portfolio {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-5);
+}
+
+.portfolio-main {
+  flex: 1;
+  min-width: 16rem;
+}
+
+.portfolio-main > p {
+  margin: 0 0 var(--space-3);
+}
+
+svg.grade-bar {
+  display: block;
+  width: 100%;
+  height: 0.75rem;
+  border-radius: var(--radius-pill);
+  margin: 0 0 var(--space-3);
+}
+
+svg.grade-bar rect,
+.target-score svg.bar rect[class^="grade-"] {
+  fill: var(--grade);
+}
+
+ul.grades {
+  margin: 0;
+}
+
+ul.grades > li {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  background: none;
+  border: 0;
+  padding: 0 var(--space-2) 0 0;
+}
+
+ul.grades > li::before {
+  content: "";
+  width: 0.625rem;
+  height: 0.625rem;
+  border-radius: 3px;
+  background: var(--grade);
+}
+
+ul.grades strong {
+  margin-left: 0;
+  font-size: var(--text-md);
+}
+
+.portfolio-weakest {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding-left: var(--space-5);
+  border-left: 1px solid var(--border);
+}
+
+.portfolio-weakest p {
+  margin: 0;
+  font-weight: 500;
+}
+
+.grade-badge {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: var(--radius);
+  background: var(--grade);
+  color: var(--grade-ink);
+  font-size: 1.25rem;
+  font-weight: 700;
+}
+
+.target-scores {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr));
+  gap: var(--space-4);
+  margin: 0 0 var(--space-5);
+}
+
+.target-scores > .card {
+  margin: 0;
+  min-width: 0;
+}
+
+.target-score-head {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: var(--space-3);
+  align-items: center;
+}
+
+.target-score-name {
+  min-width: 0;
+}
+
+.target-score-name strong,
+.target-score-name small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.target-score-name small {
+  color: var(--text-muted);
+}
+
+.target-score-value {
+  font-size: 1.375rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.target-score-value small {
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  font-weight: 500;
+}
+
+@media (max-width: 800px) {
+  .portfolio-weakest {
+    padding-left: 0;
+    border-left: 0;
   }
 }
 
@@ -2376,6 +2747,13 @@ svg.bar .grow.late {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.ranking-label code {
+  padding: 0;
+  background: none;
+  color: inherit;
+  font-size: var(--text-xs);
 }
 
 .ranking-folder {

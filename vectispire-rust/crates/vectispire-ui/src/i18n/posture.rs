@@ -116,6 +116,10 @@ words! {
         PortfolioFigures => "{{observed}} of {{total}} targets observed — {{points}} risk points open.", "{{observed}} cibles observées sur {{total}} — {{points}} points de risque ouverts.";
         WeakestTarget => "Weakest: {{name}} — {{score}}/100", "La plus faible : {{name}} — {{score}}/100";
         NoWeakest => "No target is observed yet.", "Aucune cible n'est encore observée.";
+        ScorecardsAll => "All scorecards", "Toutes les scorecards";
+        ScoreTargetsTitle => "Targets, weakest first", "Cibles, de la plus faible à la plus forte";
+        ScoreTargetCounts => "{{critical}} critical · {{high}} high open", "{{critical}} critiques · {{high}} hautes ouvertes";
+        ScoreNoScore => "not observed", "non observée";
         CardOf => "Scorecard of {{name}}", "Scorecard de {{name}}";
         CardOpen => "Open: {{critical}} critical, {{high}} high, {{kev}} exploited, {{overdue}} overdue, {{licences}} disallowed licence(s).", "Ouverts : {{critical}} critiques, {{high}} élevés, {{kev}} exploités, {{overdue}} hors délai, {{licences}} licence(s) refusée(s).";
         CardCoverage => "{{observed}}/{{total}} target(s) observed.", "{{observed}}/{{total}} cible(s) observée(s).";

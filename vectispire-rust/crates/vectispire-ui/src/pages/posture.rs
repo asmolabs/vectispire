@@ -4,7 +4,7 @@
 //! Every figure is the server's, narrowed to the reader; the recommendations are said in the reader's
 //! language from the card's figures, in the card's order.
 
-use super::dashboard::{GradeDistribution, kind_word, rule_word};
+use super::dashboard::{GradeDistribution, grade_class, kind_word, rule_word};
 use super::failure_text;
 use super::{BacklogLink, Loaded, answered, use_api, use_api_when};
 use super::{ComplianceMatrix, FrameworkControls};
@@ -439,6 +439,55 @@ pub fn Quality() -> Element {
     }
 }
 
+/// One card a target, weakest first and the unobserved last: its grade as a badge, its score out of 100 and
+/// as a bar, its open critical and high issues — a pure component. The score is written beside its colour.
+#[component]
+pub fn TargetScores(lang: Lang, rows: Vec<TargetMaturityScore>) -> Element {
+    let l = lang;
+    let mut rows = rows;
+    rows.sort_by_key(|r| {
+        (
+            r.security_score.is_none(),
+            r.security_score,
+            r.target_name.clone(),
+        )
+    });
+    rsx! {
+        if !rows.is_empty() {
+            h2 { {Words::ScoreTargetsTitle.get(l)} }
+            div { class: "target-scores",
+                for row in rows {
+                    div { key: "{row.target_kind.wire_name()}-{row.target_id}", class: "card target-score",
+                        div { class: "target-score-head",
+                            span { class: "grade-badge {grade_class(row.maturity_grade)}", "aria-hidden": "true",
+                                {row.maturity_grade.label().replace("no data", "\u{2014}")} }
+                            div { class: "target-score-name",
+                                strong { "{row.target_name}" }
+                                small { {kind_word(l, row.target_kind)} " \u{b7} " {words::grade(l, row.maturity_grade)} }
+                            }
+                            span { class: "target-score-value",
+                                match row.security_score {
+                                    Some(score) => rsx! { "{score}" small { "/100" } },
+                                    None => rsx! { small { {Words::ScoreNoScore.get(l)} } },
+                                }
+                            }
+                        }
+                        svg { class: "bar", view_box: "0 0 100 6", preserve_aspect_ratio: "none", "aria-hidden": "true",
+                            rect { class: "track", x: "0", y: "0", width: "100", height: "6", rx: "3" }
+                            rect { class: "{grade_class(row.maturity_grade)}", x: "0", y: "0", height: "6", rx: "3",
+                                width: "{row.security_score.unwrap_or(0).clamp(0, 100)}" }
+                        }
+                        p { class: "kpi-note", {fill(Words::ScoreTargetCounts.get(l), &[
+                            ("critical", &row.open_critical.to_string()),
+                            ("high", &row.open_high.to_string()),
+                        ])} }
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// The maturity ranking: each target's card grade, what it closed and how fast — a pure component.
 #[component]
 pub fn Scoreboard(lang: Lang, rows: Vec<TargetMaturityScore>) -> Element {
@@ -598,6 +647,8 @@ pub fn Scorecards() -> Element {
         }
     };
     let tree = use_api(move |api, token| async move { api.solution_tree(&token).await });
+    // The maturity ranking carries each target's card grade and score; its window only shapes the curves.
+    let ranking = use_api(move |api, token| async move { api.posture_analytics(&token, 30).await });
     let names = [
         "exploited",
         "critical",
@@ -611,7 +662,10 @@ pub fn Scorecards() -> Element {
         section {
             h1 { {Words::ScorecardsTitle.get(l)} }
             p { class: "subtitle", {Words::ScorecardsSubtitle.get(l)} }
-            {Loaded::of(l, portfolio).show(|portfolio| rsx! { GradeDistribution { lang: l, portfolio: portfolio.clone() } })}
+            div { class: "card",
+                {Loaded::of(l, portfolio).show(|portfolio| rsx! { GradeDistribution { lang: l, portfolio: portfolio.clone() } })}
+            }
+            {Loaded::of(l, ranking).show(|analytics| rsx! { TargetScores { lang: l, rows: analytics.target_scoreboard.clone() } })}
             {Loaded::of(l, tree).show(|tree| rsx! {
                 h2 { {Words::SimulationScopes.get(l)} }
                 ul { class: "scopes",
