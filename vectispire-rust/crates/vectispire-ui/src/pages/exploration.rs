@@ -756,10 +756,32 @@ fn kind_words(kind: NodeType) -> ProjectWords {
     }
 }
 
+/// The order the screen reads a graph in: from where an attacker comes in to what they reach.
+const KIND_ORDER: [NodeType; 5] = [
+    NodeType::InternetIngress,
+    NodeType::ApiEndpoint,
+    NodeType::VulnerableComponent,
+    NodeType::Secret,
+    NodeType::Database,
+];
+
+/// A risk score's tint: what a reader should look at first reads red.
+fn risk_tint(score: impl Into<f64>) -> &'static str {
+    let score = score.into();
+    if score >= 70.0 {
+        "tag severity-critical"
+    } else if score >= 40.0 {
+        "tag severity-medium"
+    } else {
+        "tag verdict-passing"
+    }
+}
+
 /// One repository's attack paths — a pure component. Every word of a node is the screen's, from its note.
 ///
-/// Angular drew the graph; here **a path is focused rather than drawn**: its button marks the nodes it crosses
-/// (`aria-current`, so a screen reader hears it as well as one sees it), and a node opens its detail in place —
+/// Angular drew the graph; here **each path is drawn as the chain of nodes it crosses**, from the ingress to what
+/// it reaches, its sentence under it. Its focus marks those nodes in the list beside (`aria-current`, so a
+/// screen reader hears it as well as one sees it), and a node — in a chain or in the list — opens its detail:
 /// the classification, the severity and the metadata the scan recorded.
 #[component]
 pub fn AttackPathCard(
@@ -780,71 +802,120 @@ pub fn AttackPathCard(
                 .map(|p| p.node_ids.clone())
         })
         .unwrap_or_default();
+    let chip_class = |node: &Node, lit: bool| {
+        let mut class = format!("node sev-{}", node.severity.to_ascii_lowercase());
+        if node.exploitable {
+            class.push_str(" exploitable");
+        }
+        if lit {
+            class.push_str(" on-path");
+        }
+        class
+    };
+    let detail = inspected().and_then(|id| graph.nodes.iter().find(|n| n.id == id).cloned());
     rsx! {
-        article { class: "card",
-            h2 { "{graph.target_name}" }
-            p { {fill(Words::PathsFigures.get(l), &[
+        article { class: "card attack-card",
+            div { class: "attack-head",
+                h2 { "{graph.target_name}" }
+                p {
+                    span { class: risk_tint(graph.risk_score), {fill(Words::PathsRisk.get(l), &[("score", &graph.risk_score.to_string())])} }
+                    " "
+                    span { class: "muted", {fill(Words::PathsCriticalOf.get(l), &[
+                        ("critical", &graph.critical_exploitable_paths.to_string()),
+                        ("total", &graph.total_paths.to_string()),
+                    ])} }
+                }
+            }
+            p { class: "visually-hidden", {fill(Words::PathsFigures.get(l), &[
                 ("score", &graph.risk_score.to_string()),
                 ("critical", &graph.critical_exploitable_paths.to_string()),
                 ("total", &graph.total_paths.to_string()),
             ])} }
-            ul {
-                for path in paths.iter() {
-                    li { key: "{path.id}", class: if path.directly_exploitable { "danger" } else { "" },
-                        {
-                            let pairs: Vec<(&str, &str)> = path.params.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
-                            fill(words::scenario(path.scenario).get(l), &pairs)
-                        }
-                        if !path.node_ids.is_empty() {
-                            " "
-                            button { r#type: "button", class: "link",
-                                aria_pressed: if focused() == Some(path.id.clone()) { "true" } else { "false" },
-                                title: ProjectWords::AriaFocus.get(l),
-                                onclick: {
-                                    let id = path.id.clone();
-                                    move |_| focused.set(if focused() == Some(id.clone()) { None } else { Some(id.clone()) })
-                                },
-                                {if focused() == Some(path.id.clone()) { ProjectWords::Unfocus } else { ProjectWords::Focus }.get(l)}
+            div { class: "attack-grid",
+                div { class: "attack-paths",
+                    if paths.is_empty() { p { class: "empty", {Words::Nothing.get(l)} } }
+                    for path in paths.iter() {
+                        div { key: "{path.id}", class: if path.directly_exploitable { "attack-path critical" } else { "attack-path" },
+                            if !path.node_ids.is_empty() {
+                                ol { class: "chain",
+                                    for id in path.node_ids.iter() {
+                                        if let Some(node) = graph.nodes.iter().find(|n| &n.id == id) {
+                                            li { key: "{id}",
+                                                button { r#type: "button", class: chip_class(node, false),
+                                                    title: words::note(node.note).get(l),
+                                                    onclick: {
+                                                        let id = node.id.clone();
+                                                        move |_| inspected.set(if inspected() == Some(id.clone()) { None } else { Some(id.clone()) })
+                                                    },
+                                                    "{node.label}" }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            p {
+                                {
+                                    let pairs: Vec<(&str, &str)> = path.params.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+                                    fill(words::scenario(path.scenario).get(l), &pairs)
+                                }
+                                if path.directly_exploitable { " " span { class: "tag severity-critical", {ProjectWords::DirectlyExploitable.get(l)} } }
+                                if !path.node_ids.is_empty() {
+                                    " "
+                                    button { r#type: "button", class: "link",
+                                        aria_pressed: if focused() == Some(path.id.clone()) { "true" } else { "false" },
+                                        title: ProjectWords::AriaFocus.get(l),
+                                        onclick: {
+                                            let id = path.id.clone();
+                                            move |_| focused.set(if focused() == Some(id.clone()) { None } else { Some(id.clone()) })
+                                        },
+                                        {if focused() == Some(path.id.clone()) { ProjectWords::Unfocus } else { ProjectWords::Focus }.get(l)}
+                                    }
+                                }
                             }
                         }
                     }
                 }
-            }
-            p { class: "hint", {fill(Words::PathsNodes.get(l), &[("count", &nodes.len().to_string())])} }
-            ul { class: "path-nodes",
-                for node in nodes.iter() {
-                    li { key: "{node.id}",
-                        class: if on_path.contains(&node.id) { "on-path" } else { "" },
-                        aria_current: if on_path.contains(&node.id) { "true" } else { "false" },
-                        "{node.label} — {node.severity} — " {words::note(node.note).get(l)}
-                        if on_path.contains(&node.id) { " " span { class: "tag", {ProjectWords::OnPath.get(l)} } }
-                        " "
-                        button { r#type: "button", class: "link",
-                            aria_expanded: if inspected() == Some(node.id.clone()) { "true" } else { "false" },
-                            aria_label: fill(ProjectWords::AriaInspect.get(l), &[("label", &node.label)]),
-                            onclick: {
-                                let id = node.id.clone();
-                                move |_| inspected.set(if inspected() == Some(id.clone()) { None } else { Some(id.clone()) })
-                            },
-                            {ProjectWords::Inspect.get(l)}
-                        }
-                        if inspected() == Some(node.id.clone()) {
-                            div { class: "node-detail", role: "group", aria_label: ProjectWords::NodeDetails.get(l),
-                                dl { class: "provenance",
-                                    dt { {ProjectWords::NodeKind.get(l)} } dd { {kind_words(node.kind).get(l)} }
-                                    dt { {ProjectWords::NodeSeverity.get(l)} } dd { "{node.severity}" }
-                                    dt { {ProjectWords::Classification.get(l)} } dd { {words::note(node.note).get(l)} }
-                                    dt { {ProjectWords::DirectlyExploitable.get(l)} }
-                                    dd { {if node.exploitable { Words::Yes.get(l) } else { Words::No.get(l) }} }
+                aside { class: "attack-nodes",
+                    p { class: "hint", {fill(Words::PathsNodes.get(l), &[("count", &nodes.len().to_string())])} }
+                    for kind in KIND_ORDER {
+                        if nodes.iter().any(|n| n.kind == kind) {
+                            h3 { key: "{kind:?}", {kind_words(kind).get(l)} }
+                            ul { class: "path-nodes",
+                                for node in nodes.iter().filter(|n| n.kind == kind) {
+                                    li { key: "{node.id}",
+                                        aria_current: if on_path.contains(&node.id) { "true" } else { "false" },
+                                        button { r#type: "button", class: chip_class(node, on_path.contains(&node.id)),
+                                            aria_expanded: if inspected() == Some(node.id.clone()) { "true" } else { "false" },
+                                            aria_label: fill(ProjectWords::AriaInspect.get(l), &[("label", &node.label)]),
+                                            onclick: {
+                                                let id = node.id.clone();
+                                                move |_| inspected.set(if inspected() == Some(id.clone()) { None } else { Some(id.clone()) })
+                                            },
+                                            "{node.label}" }
+                                        small { class: "muted", {words::note(node.note).get(l)} }
+                                        if on_path.contains(&node.id) { span { class: "visually-hidden", {ProjectWords::OnPath.get(l)} } }
+                                    }
                                 }
-                                p { {ProjectWords::Metadata.get(l)} }
-                                if node.metadata.is_empty() {
-                                    p { class: "muted", {ProjectWords::NoMetadata.get(l)} }
-                                } else {
-                                    dl { class: "provenance",
-                                        for (key, value) in node.metadata.iter() {
-                                            dt { key: "{key}", "{key}" } dd { "{value}" }
-                                        }
+                            }
+                        }
+                    }
+                    if let Some(node) = detail {
+                        div { class: "node-detail", role: "group", aria_label: ProjectWords::NodeDetails.get(l),
+                            h3 { "{node.label}" }
+                            dl { class: "provenance",
+                                dt { {ProjectWords::NodeKind.get(l)} } dd { {kind_words(node.kind).get(l)} }
+                                dt { {ProjectWords::NodeSeverity.get(l)} } dd { "{node.severity}" }
+                                dt { {ProjectWords::Classification.get(l)} } dd { {words::note(node.note).get(l)} }
+                                dt { {ProjectWords::DirectlyExploitable.get(l)} }
+                                dd { {if node.exploitable { Words::Yes.get(l) } else { Words::No.get(l) }} }
+                            }
+                            p { {ProjectWords::Metadata.get(l)} }
+                            if node.metadata.is_empty() {
+                                p { class: "muted", {ProjectWords::NoMetadata.get(l)} }
+                            } else {
+                                dl { class: "provenance",
+                                    for (key, value) in node.metadata.iter() {
+                                        dt { key: "{key}", "{key}" } dd { "{value}" }
                                     }
                                 }
                             }
@@ -871,18 +942,22 @@ pub fn AttackPaths() -> Element {
         .and_then(|r| r.as_ref().ok())
         .is_some_and(|g| g.len() as u32 == PAGE);
     rsx! {
-        section {
-            h1 { {Words::PathsTitle.get(l)} }
-            p { class: "subtitle", {Words::PathsSubtitle.get(l)} }
-            label {
-                input { r#type: "checkbox", checked: critical_only(), onchange: move |e| critical_only.set(e.checked()) }
-                " " {ProjectWords::CriticalOnly.get(l)}
+        section { class: "attack-paths-page",
+            div { class: "page-head with-action",
+                div {
+                    h1 { {Words::PathsTitle.get(l)} }
+                    p { class: "subtitle", {Words::PathsSubtitle.get(l)} }
+                }
+                label { class: "switch",
+                    input { r#type: "checkbox", checked: critical_only(), onchange: move |e| critical_only.set(e.checked()) }
+                    " " {ProjectWords::CriticalOnly.get(l)}
+                }
             }
             {Loaded::of(l, graphs).show(|found| rsx! {
                 if found.is_empty() { p { {Words::Nothing.get(l)} } }
                 for graph in found.iter() { AttackPathCard { key: "{graph.target_id}", lang: l, graph: graph.clone(), critical_only: critical_only() } }
             })}
-            nav {
+            nav { class: "pager",
                 button { r#type: "button", disabled: page() == 0, onclick: move |_| page -= 1, {Words::Previous.get(l)} }
                 button { r#type: "button", disabled: !full, onclick: move |_| page += 1, {Words::Next.get(l)} }
             }

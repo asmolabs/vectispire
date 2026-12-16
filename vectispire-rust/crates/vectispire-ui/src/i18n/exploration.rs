@@ -120,6 +120,8 @@ words! {
 
         PathsTitle => "Attack paths", "Chemins d'attaque";
         PathsSubtitle => "Ingress, exposed endpoint, vulnerable component, secret, data store — per repository you see. No hop is drawn on reachability: nothing computes it.", "Entrée, point d'API exposé, composant vulnérable, secret, stockage de données — par dépôt que vous voyez. Aucun saut n'est tracé sur l'atteignabilité : rien ne la calcule.";
+        PathsRisk => "Risk {{score}}", "Risque {{score}}";
+        PathsCriticalOf => "{{critical}} critical path(s) of {{total}}", "{{critical}} chemin(s) critique(s) sur {{total}}";
         PathsFigures => "Risk {{score}}/100 — {{critical}} critical path(s) of {{total}}.", "Risque {{score}}/100 — {{critical}} chemin(s) critique(s) sur {{total}}.";
         PathsNodes => "{{count}} node(s) drawn (at most ten vulnerabilities and ten secrets; the score counts all).", "{{count}} nœud(s) dessiné(s) (au plus dix vulnérabilités et dix secrets ; le score les compte tous).";
         ScenarioUnauthRce => "An unauthenticated endpoint ({{method}} {{path}}) reaches {{identifier}} in {{package}}, then the data store.", "Un point d'API sans authentification ({{method}} {{path}}) atteint {{identifier}} dans {{package}}, puis le stockage de données.";
