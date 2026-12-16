@@ -4160,8 +4160,12 @@ details.exports-menu .menu-downloads > p {
   white-space: normal;
 }
 
-label.compliance-scope {
+/* Doubled: a page's labels are drawn as a column, centred, by a broader rule. */
+label.compliance-scope.compliance-scope {
   display: flex;
+  flex-direction: row;
+  justify-content: flex-start;
+  width: fit-content;
   align-items: center;
   gap: var(--space-2);
   margin: 0 0 var(--space-3);
@@ -4180,8 +4184,9 @@ label.compliance-scope > select {
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
-label.inline-select {
+label.inline-select.inline-select {
   display: flex;
+  flex-direction: row;
   align-items: center;
   gap: var(--space-2);
   margin: 0;
@@ -4257,7 +4262,7 @@ table.owasp-heat td.not-covered {
 }
 
 /* Scan coverage: the filters one line, six figures, a scanner's cell its state and day, the sentences in its title. */
-.coverage-kpis {
+.kpis.coverage-kpis {
   grid-template-columns: repeat(6, minmax(0, 1fr));
 }
 
@@ -4291,7 +4296,7 @@ table.compact-coverage small.location {
 }
 
 @media (max-width: 1100px) {
-  .coverage-kpis {
+  .kpis.coverage-kpis {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
