@@ -808,6 +808,9 @@ function runSql() {
 
     const lines = [];
     const emit = (s) => lines.push(s);
+    // The mysql client reads its input as latin1 unless told otherwise: an em dash in the OWASP review then
+    // reached the screen as "â€”". Every caller pipes this output into that client, so it says so itself.
+    emit('SET NAMES utf8mb4;');
 
     // 1. Unreadable SSH key + expired API key + disabled integration.
     const unreadableId = randomUUID();
