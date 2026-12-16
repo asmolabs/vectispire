@@ -104,7 +104,7 @@ test.describe('issue raw output and JsonCopy', () => {
         await expect(rawCard.locator('pre code')).toContainText('"CVE-2026-0001"');
         await expect(rawCard.getByRole('link', { name: `Save vectispire-scan-${SCAN}-grype.json` })).toHaveAttribute(
             'href',
-            /^data:application\/octet-stream;base64,/,
+            /^blob:https?:\/\//,
         );
         await rawCard.getByRole('button', { name: 'Hide raw output' }).click();
         await expect(rawCard.locator('pre code')).toHaveCount(0);

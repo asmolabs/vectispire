@@ -70,7 +70,7 @@ test('the evidence screens', async ({ page }) => {
         await documents.getByRole('button', { name: 'CSAF advisory' }).click();
         const save = documents.getByRole('link', { name: `Save vectispire-scan-${SCAN}.csaf.json` });
         await expect(save).toBeVisible();
-        await expect(save).toHaveAttribute('href', /^data:application\/octet-stream;base64,/);
+        await expect(save).toHaveAttribute('href', /^blob:https?:\/\//);
 
         await documents.getByRole('button', { name: 'in-toto attestation' }).click();
         await expect(documents.getByRole('alert')).toContainText('The download failed:');

@@ -14,6 +14,28 @@ test.describe('the shell and the grants', () => {
         await expect(name).toHaveText('CloudSecElection');
         // What is drawn, not only what is in the DOM: a `text-transform` would change this and not the text.
         expect(await name.evaluate((element) => (element as HTMLElement).innerText)).toBe('CloudSecElection');
+
+        // Every control on the right of the top bar shares the same height and vertical center line.
+        const boxes = await page.evaluate(() => {
+            const selectors = [
+                'header.topbar .segmented',
+                'header.topbar .accent-toggle',
+                'header.topbar .preferences > button',
+                'header.topbar .user',
+                'header.topbar > button:last-of-type',
+            ];
+            return selectors.map((sel) => {
+                const el = document.querySelector(sel);
+                if (!el) throw new Error(`missing topbar element: ${sel}`);
+                const r = el.getBoundingClientRect();
+                return { sel, height: r.height, mid: r.top + r.height / 2 };
+            });
+        });
+        const base = boxes[0];
+        for (const box of boxes) {
+            expect(Math.abs(box.height - base.height), `${box.sel} height ${box.height} vs ${base.height}`).toBeLessThanOrEqual(1.5);
+            expect(Math.abs(box.mid - base.mid), `${box.sel} mid ${box.mid} vs ${base.mid}`).toBeLessThanOrEqual(1.5);
+        }
     });
 
     /**
