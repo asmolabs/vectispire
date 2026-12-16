@@ -208,6 +208,7 @@ words! {
         /// `auth.error_confirmation_differs`
         AuthErrorConfirmationDiffers => "The new password and its confirmation differ.", "Le nouveau mot de passe et sa confirmation diffèrent.";
         /// `auth.error_server_unreachable`
+        ServerUnavailable => "The server did not answer (HTTP {{status}}) — it may be restarting. Try again in a moment.", "Le serveur n'a pas répondu (HTTP {{status}}) — il redémarre peut-être. Réessayez dans un instant.";
         AuthErrorServerUnreachable => "Server unreachable. Check that Vectispire is running.", "Serveur injoignable. Vérifier que Vectispire est démarré.";
         /// `auth.error_invalid_credentials`
         AuthErrorInvalidCredentials => "Invalid credentials.", "Identifiants invalides.";
