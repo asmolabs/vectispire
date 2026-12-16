@@ -86,22 +86,30 @@ fn select(engine: Engine, condition: &str) -> crate::Sql<'static> {
 /// on PostgreSQL here would match two rows for one name. The caller refuses names no account can
 /// hold before asking, so what the MySQL collation reads past opens no account.
 pub async fn find_by_username(db: &Database, username: &Username) -> Result<Option<Account>> {
-    let row = on!(db, |pool, engine| {
-        sqlx::query_as::<_, AccountRow>(&select(engine, "username = ?"))
-            .bind(username.as_str())
-            .fetch_optional(pool)
-            .await?
-    });
+    let row = rerun_on_eviction(|| async {
+        on!(db, |pool, engine| {
+            Ok(
+                sqlx::query_as::<_, AccountRow>(&select(engine, "username = ?"))
+                    .bind(username.as_str())
+                    .fetch_optional(pool)
+                    .await?,
+            )
+        })
+    })
+    .await?;
     row.map(Account::try_from).transpose()
 }
 
 pub async fn find_by_id(db: &Database, id: i64) -> Result<Option<Account>> {
-    let row = on!(db, |pool, engine| {
-        sqlx::query_as::<_, AccountRow>(&select(engine, "id = ?"))
-            .bind(id)
-            .fetch_optional(pool)
-            .await?
-    });
+    let row = rerun_on_eviction(|| async {
+        on!(db, |pool, engine| {
+            Ok(sqlx::query_as::<_, AccountRow>(&select(engine, "id = ?"))
+                .bind(id)
+                .fetch_optional(pool)
+                .await?)
+        })
+    })
+    .await?;
     row.map(Account::try_from).transpose()
 }
 
@@ -110,14 +118,17 @@ pub async fn find_by_ids(db: &Database, ids: &[i64]) -> Result<Vec<Account>> {
     let mut found = Vec::with_capacity(ids.len());
     for batch in ids.chunks(1_000) {
         let condition = format!("id in ({})", crate::marks(batch.len()));
-        let rows: Vec<AccountRow> = on!(db, |pool, engine| {
-            let sql = select(engine, &condition);
-            let mut query = sqlx::query_as::<_, AccountRow>(&sql);
-            for id in batch {
-                query = query.bind(*id);
-            }
-            query.fetch_all(pool).await?
-        });
+        let rows: Vec<AccountRow> = rerun_on_eviction(|| async {
+            on!(db, |pool, engine| {
+                let sql = select(engine, &condition);
+                let mut query = sqlx::query_as::<_, AccountRow>(&sql);
+                for id in batch {
+                    query = query.bind(*id);
+                }
+                Ok(query.fetch_all(pool).await?)
+            })
+        })
+        .await?;
         for row in rows {
             found.push(Account::try_from(row)?);
         }
@@ -126,11 +137,14 @@ pub async fn find_by_ids(db: &Database, ids: &[i64]) -> Result<Vec<Account>> {
 }
 
 pub async fn count(db: &Database) -> Result<i64> {
-    on!(db, |pool, _engine| Ok(sqlx::query_scalar(
-        "select count(*) from t_user"
-    )
-    .fetch_one(pool)
-    .await?))
+    rerun_on_eviction(|| async {
+        on!(db, |pool, _engine| Ok(sqlx::query_scalar(
+            "select count(*) from t_user"
+        )
+        .fetch_one(pool)
+        .await?))
+    })
+    .await
 }
 
 /// Replaces the password hash and the must-change flag together — a rehash on sign-in.
