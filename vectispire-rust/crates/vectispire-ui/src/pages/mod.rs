@@ -153,8 +153,8 @@ pub use plugins::{
 };
 pub use posture::{
     PostureAnalytics, ProjectCompliance, Quality, QualityLists, ScopeCompliancePanel, Scoreboard,
-    ScorecardPanel, Scorecards, Security, SecurityTable, SimulationTable, SolutionCompliance,
-    ViolationGroup, recommendations, violation_groups_in,
+    ScorecardPanel, Scorecards, Security, SecurityFigures, SecurityTable, SimulationTable,
+    SolutionCompliance, ViolationGroup, recommendation_links, recommendations, violation_groups_in,
 };
 pub use project::{
     ComponentTable, ProjectHeader, ProjectPage, TargetInventoryList, filtered, inventory_words,

@@ -6,7 +6,8 @@
 
 use super::dashboard::{GradeDistribution, grade_class, kind_word, rule_word};
 use super::failure_text;
-use super::{BacklogLink, Loaded, LoadedValue, answered, use_api, use_api_when};
+use super::table::{SortHeader, SortKey, TablePager, use_table};
+use super::{BacklogLink, Loaded, LoadedValue, RouteLink, answered, use_api, use_api_when};
 use super::{ComplianceMatrix, FrameworkControls};
 use crate::api::Api;
 use crate::api::BacklogFilter;
@@ -88,59 +89,324 @@ pub fn violation_groups_in(lang: Lang, violations: &[ViolationView]) -> Vec<Viol
     groups
 }
 
-/// Every target the reader sees, judged by the gate — a pure component. `on_card` opens a target's card.
+/// A tag's tint for one rule's violations: an exploited vulnerability reads red, a severity amber, the rest grey.
+fn rule_tint(rule: &str) -> &'static str {
+    match rule {
+        "kev" => "tier-0",
+        "severity" => "tier-1",
+        _ => "tier-3",
+    }
+}
+
+/// An observation as a tag: a failed last scan reads like a failed scan, one in progress like a pending one.
+fn observation_tag(lang: Lang, observation: ObservationView) -> Element {
+    let class = match observation {
+        ObservationView::Ok => "scan-completed",
+        ObservationView::NeverScanned => "tier-3",
+        ObservationView::LastScanFailed => "scan-failed",
+        ObservationView::InProgress => "scan-pending",
+    };
+    rsx! { span { class: "tag {class}", {observation_word(lang, observation)} } }
+}
+
+/// Every target the reader sees, judged by the gate — a pure component, one line a target: its name over its
+/// kind and policy, the verdict and the observation as tags, how long ago its last scan ran, each rule it breaks
+/// as a tag with the first identifiers it names. `on_card` opens a target's card; `chosen` marks its line.
 #[component]
 pub fn SecurityTable(
     lang: Lang,
     targets: Vec<TargetView>,
     on_card: EventHandler<ScanTarget>,
+    #[props(default)] now: Option<vectispire_kernel::instant::Instant>,
+    #[props(default)] chosen: Option<ScanTarget>,
 ) -> Element {
     let l = lang;
-    let violation_groups = |violations: &[ViolationView]| violation_groups_in(l, violations);
+    let table = use_table();
+    let total = targets.len();
+    let rows = table.arrange(&targets, |row, column| match column {
+        "scan" => SortKey::instant(row.last_scan_at),
+        _ => SortKey::text(&row.name),
+    });
     rsx! {
-        table {
+        div { class: "table-scroll",
+        table { class: "verdicts",
             thead { tr {
-                th { {Words::ColTarget.get(l)} }
-                th { {Words::ColKind.get(l)} }
-                th { {Words::ColVerdict.get(l)} }
-                th { {Words::ColPolicy.get(l)} }
-                th { {Words::ColObservation.get(l)} }
-                th { {Words::ColLastScan.get(l)} }
+                SortHeader { table, column: "target", label: Words::ColTarget.get(l) }
+                th { class: "verdict", {Words::ColVerdict.get(l)} }
+                th { class: "observation", {Words::ColObservation.get(l)} }
+                SortHeader { table, column: "scan", label: Words::ColLastScan.get(l), class: "scan" }
                 th { {Words::ColViolations.get(l)} }
-                th {}
+                th { class: "actions", span { class: "visually-hidden", {Words::SheetTitle.get(l)} } }
             } }
             tbody {
-                for row in targets {
+                for row in rows.iter() {
                     tr { key: "{row.kind.wire_name()}-{row.target_id}",
-                        td { "{row.name}" }
-                        td { {kind_word(l, row.kind)} }
-                        td { class: if row.passed { "passed" } else { "failed" },
+                        class: if chosen == Some(ScanTarget::of(row.kind, row.target_id)) { "previewed" } else { "" },
+                        td { class: "what",
+                            strong { "{row.name}" }
+                            small { class: "muted", {kind_word(l, row.kind)} " \u{b7} " {policy_word(l, &row.policy)} } }
+                        td { class: "verdict",
                             span { class: if row.passed { "tag verdict-passing" } else { "tag verdict-failing" },
                                 {if row.passed { Words::Passed.get(l) } else { Words::Failed.get(l) }} } }
-                        td { {policy_word(l, &row.policy)} }
-                        td { {observation_word(l, row.observation)} }
-                        td { {row.last_scan_at.map(|at| at.display_seconds()).unwrap_or_else(|| Words::Dash.get(l).to_owned())} }
+                        td { class: "observation", {observation_tag(l, row.observation)} }
+                        td { class: "scan",
+                            match row.last_scan_id {
+                                Some(id) => rsx! { RouteLink { to: Route::ScanDetail { id }, {super::approvals::ago(l, row.last_scan_at, now)} } },
+                                None => rsx! { span { class: "muted", {super::approvals::ago(l, row.last_scan_at, now)} } },
+                            } }
                         td {
-                            // One line per rule, with how many times it is broken and the first identifiers it
+                            // One tag per rule, with how many times it is broken and the first identifiers it
                             // names: a rule repeated once per issue read as "Severity Severity Severity…".
                             ul { class: "violations",
-                                for group in violation_groups(&row.verdict.violations) {
-                                    li { key: "{group.rule}", class: "rule-{group.rule}",
+                                for group in violation_groups_in(l, &row.verdict.violations) {
+                                    li { key: "{group.rule}", class: "tag {rule_tint(&group.rule)} rule-{group.rule}",
                                         strong { {group.word.clone()} }
-                                        if group.count > 1 { " ×{group.count}" }
+                                        if group.count > 1 { " \u{d7}{group.count}" }
                                         for id in group.identifiers.iter() {
                                             code { key: "{id}", "{id}" }
                                         }
                                         // More of the rule than the identifiers shown — but a rule that names none is no list cut short.
-                                        if !group.identifiers.is_empty() && group.count > group.identifiers.len() { " …" }
+                                        if !group.identifiers.is_empty() && group.count > group.identifiers.len() { " \u{2026}" }
                                     }
                                 }
                             }
                         }
-                        td { button { r#type: "button", onclick: {
-                            let target = ScanTarget::of(row.kind, row.target_id);
-                            move |_| on_card.call(target)
-                        }, {Words::Open.get(l)} } }
+                        td { class: "actions",
+                            button { r#type: "button", class: "secondary", onclick: {
+                                let target = ScanTarget::of(row.kind, row.target_id);
+                                move |_| on_card.call(target)
+                            }, {Words::SheetOpen.get(l)} } }
+                    }
+                }
+            }
+        }
+        }
+        TablePager { lang: l, table, total }
+    }
+}
+
+/// The estate's four figures over the security table: targets failing, exploited and overdue issues — each
+/// opening the backlog it counts — and the last scans that failed.
+#[component]
+pub fn SecurityFigures(
+    lang: Lang,
+    counts: vectispire_contracts::posture::security::OverviewCounts,
+    in_progress: usize,
+    overdue: Option<i64>,
+) -> Element {
+    let l = lang;
+    let kev = BacklogFilter {
+        only_kev: true,
+        ..BacklogFilter::default()
+    };
+    let late = BacklogFilter {
+        overdue: true,
+        ..BacklogFilter::default()
+    };
+    rsx! {
+        div { class: "kpis",
+            div { class: "card kpi",
+                p { class: "kpi-label", {Words::SecurityKpiFailing.get(l)} }
+                p { class: if counts.failing_count > 0 { "kpi-value danger-ink" } else { "kpi-value" },
+                    "{counts.failing_count}" span { class: "kpi-of", " / {counts.total_count}" } }
+                p { class: "kpi-note", {fill(Words::SecurityKpiNever.get(l), &[("count", &counts.never_scanned_count.to_string())])} } }
+            div { class: "card kpi",
+                p { class: "kpi-label", {Words::PostureKev.get(l)} }
+                p { class: if counts.kev_count > 0 { "kpi-value danger-ink" } else { "kpi-value" },
+                    BacklogLink { filter: kev, label: Words::SecurityKpiIssues.get(l).to_owned(), "{counts.kev_count}" } }
+                p { class: "kpi-note", {Words::SecurityKpiIssues.get(l)} } }
+            div { class: "card kpi",
+                p { class: "kpi-label", {Words::PostureLastScanFailed.get(l)} }
+                p { class: "kpi-value", "{counts.last_scan_failed_count}" }
+                p { class: "kpi-note", {fill(Words::SecurityKpiInProgress.get(l), &[("count", &in_progress.to_string())])} } }
+            div { class: "card kpi",
+                p { class: "kpi-label", {Words::PostureOverdue.get(l)} }
+                match overdue {
+                    Some(count) => rsx! {
+                        p { class: if count > 0 { "kpi-value danger-ink" } else { "kpi-value" },
+                            BacklogLink { filter: late, label: Words::SecurityKpiIssues.get(l).to_owned(), "{count}" } }
+                    },
+                    // Not read yet, or refused: a dash, never the zero that would say nothing is late.
+                    None => rsx! { p { class: "kpi-value muted", "\u{2014}" } },
+                }
+                p { class: "kpi-note", {Words::SecurityKpiIssues.get(l)} } }
+        }
+    }
+}
+
+/// The backlog a card speaks of: its target's, its project's or its solution's — none for a card of no scope,
+/// whose figures no single filter reproduces.
+fn card_scope(card: &SecurityScorecard) -> Option<BacklogFilter> {
+    let id = card.target_id?;
+    let filter = match card.target_kind.as_deref()? {
+        "repository" => BacklogFilter {
+            repository_id: Some(id),
+            ..BacklogFilter::default()
+        },
+        "container" => BacklogFilter {
+            container_id: Some(id),
+            ..BacklogFilter::default()
+        },
+        "project" => BacklogFilter {
+            project_id: Some(id),
+            ..BacklogFilter::default()
+        },
+        "solution" => BacklogFilter {
+            solution_id: Some(id),
+            ..BacklogFilter::default()
+        },
+        _ => return None,
+    };
+    Some(filter)
+}
+
+/// A card's recommendations in the reader's language, in the card's own order, each with the backlog it counts
+/// when one filter reproduces it — a scan to run or a posture to keep opens nothing.
+#[must_use]
+pub fn recommendation_links(
+    lang: Lang,
+    card: &SecurityScorecard,
+) -> Vec<(String, Option<BacklogFilter>)> {
+    let count = |n: u64| n.to_string();
+    let scope = card_scope(card);
+    let narrowed = |change: fn(&mut BacklogFilter)| {
+        scope.clone().map(|mut filter| {
+            change(&mut filter);
+            filter
+        })
+    };
+    let mut said = Vec::new();
+    if card.license_violation_count > 0 {
+        said.push((
+            fill(
+                Words::RecommendLicences.get(lang),
+                &[("count", &count(card.license_violation_count))],
+            ),
+            narrowed(|f| f.kind = Some("license".to_owned())),
+        ));
+    }
+    if !card.has_attestation {
+        said.push((Words::RecommendScan.get(lang).to_owned(), None));
+    }
+    if card.open_kev_count > 0 {
+        said.push((
+            fill(
+                Words::RecommendKev.get(lang),
+                &[("count", &count(card.open_kev_count))],
+            ),
+            narrowed(|f| f.only_kev = true),
+        ));
+    }
+    if card.open_critical_count > 0 {
+        said.push((
+            fill(
+                Words::RecommendCritical.get(lang),
+                &[("count", &count(card.open_critical_count))],
+            ),
+            narrowed(|f| f.severity = Some("critical".to_owned())),
+        ));
+    }
+    if card.open_high_count > 0 {
+        said.push((
+            fill(
+                Words::RecommendHigh.get(lang),
+                &[("count", &count(card.open_high_count))],
+            ),
+            narrowed(|f| f.severity = Some("high".to_owned())),
+        ));
+    }
+    if card.overdue_count > 0 {
+        said.push((
+            fill(
+                Words::RecommendOverdue.get(lang),
+                &[("count", &card.overdue_count.to_string())],
+            ),
+            narrowed(|f| f.overdue = true),
+        ));
+    }
+    let never = card.total_targets.saturating_sub(card.observed_targets);
+    if card.observed_targets > 0 && never > 0 {
+        said.insert(
+            0,
+            (
+                fill(
+                    Words::RecommendCoverage.get(lang),
+                    &[
+                        ("never", &never.to_string()),
+                        ("observed", &card.observed_targets.to_string()),
+                        ("total", &card.total_targets.to_string()),
+                    ],
+                ),
+                None,
+            ),
+        );
+    }
+    if said.is_empty() {
+        said.push((Words::RecommendMaintain.get(lang).to_owned(), None));
+    }
+    said
+}
+
+/// A card's recommendations in the reader's language, in the card's own order.
+#[must_use]
+pub fn recommendations(lang: Lang, card: &SecurityScorecard) -> Vec<String> {
+    recommendation_links(lang, card)
+        .into_iter()
+        .map(|(line, _)| line)
+        .collect()
+}
+
+/// One card: the grade as a badge and the score as a bar — or no data, never a hundred —, the six figures that
+/// make it, the weakest link of a scope, and what to do, each line opening the issues it counts.
+#[component]
+pub fn ScorecardPanel(lang: Lang, card: SecurityScorecard) -> Element {
+    let l = lang;
+    let name = card.target_name.clone().unwrap_or_default();
+    let grade = grade_class(card.grade);
+    let figure = |label: Words, value: String, alarm: bool| {
+        rsx! {
+            div { class: "sheet-figure",
+                span { class: "kpi-label", {label.get(l)} }
+                strong { class: if alarm { "danger-ink" } else { "" }, "{value}" }
+            }
+        }
+    };
+    rsx! {
+        article { class: "scorecard-sheet",
+            div { class: "sheet-head",
+                span { class: "grade-badge {grade}", "aria-hidden": "true",
+                    {if card.score.is_some() { card.grade.label() } else { "\u{2014}" }} }
+                div { class: "sheet-name",
+                    h3 { {fill(Words::CardOf.get(l), &[("name", &name)])} }
+                    p { class: "muted",
+                        strong { {words::grade(l, card.grade)} }
+                        if let Some(score) = card.score { " \u{2014} {score}/100" }
+                        if let Some(points) = card.risk_points { " \u{b7} " {Words::ColRiskPoints.get(l)} " {points:.1}" }
+                    }
+                    svg { class: "bar", view_box: "0 0 100 6", preserve_aspect_ratio: "none", "aria-hidden": "true",
+                        rect { class: "track", x: "0", y: "0", width: "100", height: "6", rx: "3" }
+                        rect { class: "{grade}", x: "0", y: "0", height: "6", rx: "3", width: "{card.score.unwrap_or(0).clamp(0, 100)}" } }
+                }
+            }
+            div { class: "sheet-figures",
+                {figure(Words::SheetCritical, card.open_critical_count.to_string(), card.open_critical_count > 0)}
+                {figure(Words::SheetHigh, card.open_high_count.to_string(), false)}
+                {figure(Words::SheetKev, card.open_kev_count.to_string(), card.open_kev_count > 0)}
+                {figure(Words::SheetOverdue, card.overdue_count.to_string(), card.overdue_count > 0)}
+                {figure(Words::SheetLicences, card.license_violation_count.to_string(), false)}
+                {figure(Words::SheetCoverage, format!("{}/{}", card.observed_targets, card.total_targets), card.observed_targets < card.total_targets)}
+            }
+            if let Some(weakest) = &card.weakest_target {
+                p { class: "muted", {fill(Words::WeakestTarget.get(l), &[("name", &weakest.target_name), ("score", &weakest.score.to_string())])} }
+            }
+            h4 { {Words::Recommendations.get(l)} }
+            ol { class: "recommendations",
+                for (i, (line, filter)) in recommendation_links(l, &card).into_iter().enumerate() {
+                    li { key: "{i}",
+                        match filter {
+                            Some(filter) => rsx! { BacklogLink { filter, "{line}" } },
+                            None => rsx! { "{line}" },
+                        }
                     }
                 }
             }
@@ -148,115 +414,90 @@ pub fn SecurityTable(
     }
 }
 
-/// A card's recommendations in the reader's language, in the card's own order.
-#[must_use]
-pub fn recommendations(lang: Lang, card: &SecurityScorecard) -> Vec<String> {
-    let count = |n: u64| n.to_string();
-    let mut said = Vec::new();
-    if card.license_violation_count > 0 {
-        said.push(fill(
-            Words::RecommendLicences.get(lang),
-            &[("count", &count(card.license_violation_count))],
-        ));
-    }
-    if !card.has_attestation {
-        said.push(Words::RecommendScan.get(lang).to_owned());
-    }
-    if card.open_kev_count > 0 {
-        said.push(fill(
-            Words::RecommendKev.get(lang),
-            &[("count", &count(card.open_kev_count))],
-        ));
-    }
-    if card.open_critical_count > 0 {
-        said.push(fill(
-            Words::RecommendCritical.get(lang),
-            &[("count", &count(card.open_critical_count))],
-        ));
-    }
-    if card.open_high_count > 0 {
-        said.push(fill(
-            Words::RecommendHigh.get(lang),
-            &[("count", &count(card.open_high_count))],
-        ));
-    }
-    if card.overdue_count > 0 {
-        said.push(fill(
-            Words::RecommendOverdue.get(lang),
-            &[("count", &card.overdue_count.to_string())],
-        ));
-    }
-    let never = card.total_targets.saturating_sub(card.observed_targets);
-    if card.observed_targets > 0 && never > 0 {
-        said.insert(
-            0,
-            fill(
-                Words::RecommendCoverage.get(lang),
-                &[
-                    ("never", &never.to_string()),
-                    ("observed", &card.observed_targets.to_string()),
-                    ("total", &card.total_targets.to_string()),
-                ],
-            ),
-        );
-    }
-    if said.is_empty() {
-        said.push(Words::RecommendMaintain.get(lang).to_owned());
-    }
-    said
-}
-
-/// One card: the score and grade — or no data, never a hundred — the open figures, the coverage, the
-/// weakest link of a scope, and what to do.
+/// A card in a panel over the right of the screen, as the backlog previews an issue: the list stays where it
+/// was read.
 #[component]
-pub fn ScorecardPanel(lang: Lang, card: SecurityScorecard) -> Element {
+fn ScorecardDrawer(lang: Lang, card: SecurityScorecard, on_close: EventHandler<()>) -> Element {
     let l = lang;
-    let name = card.target_name.clone().unwrap_or_default();
     rsx! {
-        article { class: "scorecard grade-{card.grade}",
-            h3 { {fill(Words::CardOf.get(l), &[("name", &name)])} }
-            p { class: "grade",
-                strong { {words::grade(l, card.grade)} }
-                if let Some(score) = card.score { " — {score}/100" }
-                if let Some(points) = card.risk_points { " · " {Words::ColRiskPoints.get(l)} " {points:.1}" }
+        aside { class: "preview sheet-drawer", aria_label: Words::SheetTitle.get(l),
+            div { class: "sheet-drawer-head",
+                span { class: "kpi-label", {Words::SheetTitle.get(l)} }
+                button { r#type: "button", class: "secondary icon", aria_label: Words::SheetClose.get(l),
+                    onclick: move |_| on_close.call(()), "\u{d7}" }
             }
-            p { {fill(Words::CardOpen.get(l), &[
-                ("critical", &card.open_critical_count.to_string()),
-                ("high", &card.open_high_count.to_string()),
-                ("kev", &card.open_kev_count.to_string()),
-                ("overdue", &card.overdue_count.to_string()),
-                ("licences", &card.license_violation_count.to_string()),
-            ])} }
-            p { {fill(Words::CardCoverage.get(l), &[
-                ("observed", &card.observed_targets.to_string()),
-                ("total", &card.total_targets.to_string()),
-            ])} }
-            if let Some(weakest) = &card.weakest_target {
-                p { {fill(Words::WeakestTarget.get(l), &[("name", &weakest.target_name), ("score", &weakest.score.to_string())])} }
-            }
-            h4 { {Words::Recommendations.get(l)} }
-            ul { for (i, line) in recommendations(l, &card).into_iter().enumerate() { li { key: "{i}", "{line}" } } }
+            ScorecardPanel { lang: l, card }
         }
     }
+}
+
+/// The tabs over the security table.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Verdicts {
+    Failing,
+    Passing,
+    All,
 }
 
 #[component]
 pub fn Security() -> Element {
     let l = use_lang()();
     let overview = use_api(move |api, token| async move { api.security_overview(&token).await });
+    // The overdue count is the dashboard's: the security overview carries none, and a zero written here said
+    // "nothing is late" while the dashboard counted two.
+    let dashboard = use_api(move |api, token| async move { api.dashboard(&token).await });
     let mut chosen = use_signal(|| None::<ScanTarget>);
+    let mut tab = use_signal(|| None::<Verdicts>);
     let card = use_api_when(move |api, token| {
         chosen().map(|target| async move { api.scorecard(&token, target).await })
     });
+    let now = crate::page::now();
+    let overdue = dashboard.loaded().map(|d| d.posture.overdue_count);
     rsx! {
-        section {
-            h1 { {Words::SecurityTitle.get(l)} }
-            p { class: "subtitle", {Words::SecuritySubtitle.get(l)} }
-            {Loaded::of(l, overview).lead(Words::LoadFailed.get(l)).show(|overview| rsx! {
-                    super::dashboard::PostureBanner { lang: l, posture: vectispire_contracts::posture::dashboard::Posture { counts: overview.counts, overdue_count: 0 } }
-                    SecurityTable { lang: l, targets: overview.targets.clone(), on_card: move |target| chosen.set(Some(target)) }
-                })}
-            {Loaded::asked(l, card).show(|card| rsx! { ScorecardPanel { lang: l, card: card.clone() } })}
+        section { class: "security",
+            div { class: "page-head",
+                div {
+                    h1 { {Words::SecurityTitle.get(l)} }
+                    p { class: "subtitle", {Words::SecuritySubtitle.get(l)} }
+                }
+            }
+            {Loaded::of(l, overview).lead(Words::LoadFailed.get(l)).show(|overview| {
+                let failing = overview.targets.iter().filter(|t| !t.passed).count();
+                let passing = overview.targets.len() - failing;
+                let in_progress = overview.targets.iter().filter(|t| t.observation == ObservationView::InProgress).count();
+                let current = tab().unwrap_or(if failing > 0 { Verdicts::Failing } else { Verdicts::All });
+                let shown: Vec<TargetView> = overview.targets.iter()
+                    .filter(|t| match current { Verdicts::Failing => !t.passed, Verdicts::Passing => t.passed, Verdicts::All => true })
+                    .cloned().collect();
+                let tabs = [
+                    (Verdicts::Failing, Words::SecurityTabFailing, failing),
+                    (Verdicts::Passing, Words::SecurityTabPassing, passing),
+                    (Verdicts::All, Words::SecurityTabAll, overview.targets.len()),
+                ];
+                rsx! {
+                    SecurityFigures { lang: l, counts: overview.counts, in_progress, overdue }
+                    div { class: "views", role: "group", aria_label: Words::ColVerdict.get(l),
+                        for (which, word, count) in tabs {
+                            button { key: "{count}-{word:?}", r#type: "button", aria_pressed: if current == which { "true" } else { "false" },
+                                onclick: move |_| tab.set(Some(which)),
+                                {word.get(l)} span { class: "count", "{count}" } }
+                        }
+                    }
+                    div {
+                        div {
+                            if shown.is_empty() { p { class: "muted", {Words::Nothing.get(l)} } } else {
+                                SecurityTable { key: "{current as u8}", lang: l, targets: shown, now, chosen: chosen(),
+                                    on_card: move |target| chosen.set(Some(target)) }
+                            }
+                        }
+                        if chosen().is_some() {
+                            {Loaded::asked(l, card).show(|card| rsx! {
+                                ScorecardDrawer { lang: l, card: card.clone(), on_close: move |()| chosen.set(None) }
+                            })}
+                        }
+                    }
+                }
+            })}
         }
     }
 }
@@ -862,7 +1103,11 @@ pub fn Scorecards() -> Element {
                     GradeDistribution { lang: l, portfolio: portfolio.clone() }
                 }
             })}
-            {Loaded::asked(l, card).show(|card| rsx! { div { class: "card wide-card", ScorecardPanel { lang: l, card: card.clone() } } })}
+            if chosen().is_some() {
+                {Loaded::asked(l, card).show(|card| rsx! {
+                    ScorecardDrawer { lang: l, card: card.clone(), on_close: move |()| chosen.set(None) }
+                })}
+            }
             {Loaded::of(l, ranking).show(|analytics| rsx! {
                 TargetScores { lang: l, rows: analytics.target_scoreboard.clone(), on_open: move |target| chosen.set(Some(target)) }
             })}
@@ -900,7 +1145,7 @@ pub fn ScopeCompliancePanel(lang: Lang, scope: ScopeCompliance) -> Element {
             if scope.partial { Words::ScopePartial.get(l) } else { Words::ScopeWhole.get(l) },
             &[("count", &scope.target_count.to_string())],
         )} }
-        ScorecardPanel { lang: l, card: scope.scorecard.clone() }
+        div { class: "card", ScorecardPanel { lang: l, card: scope.scorecard.clone() } }
         for evaluation in scope.compliance.evaluations.iter() {
             FrameworkControls { key: "{evaluation.framework}", lang: l, evaluation: evaluation.clone() }
         }
