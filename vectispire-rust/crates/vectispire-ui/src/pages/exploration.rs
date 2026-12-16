@@ -4,7 +4,7 @@
 
 use super::failure_text;
 use super::table::{SortHeader, SortKey, TablePager, use_table};
-use super::{BacklogLink, Loaded, answered, use_api};
+use super::{BacklogLink, Loaded, LoadedValue, answered, use_api};
 use crate::api::{Api, ApiFailure, BacklogFilter, ScanExport, history_pdf};
 use crate::app::{Route, use_lang};
 use crate::i18n::evidence::Words as EvidenceWords;
@@ -541,38 +541,58 @@ pub fn BlastRadius() -> Element {
 // ------------------------------------------------------------------------------------- attack surface
 
 /// The endpoints' table. A component, not a function, so that each of the screen's two tables keeps its own
-/// order and page.
+/// order and page. A repository reads by its name where the list could be read, and opens its API surface.
 #[component]
-fn EndpointTable(lang: Lang, rows: Vec<EndpointView>) -> Element {
+fn EndpointTable(lang: Lang, rows: Vec<EndpointView>, names: Vec<(i64, String)>) -> Element {
     let l = lang;
     let table = use_table();
     let total = rows.len();
+    let name = |id: Option<i64>| {
+        id.map(|id| {
+            names
+                .iter()
+                .find(|(known, _)| *known == id)
+                .map_or_else(|| format!("#{id}"), |(_, name)| name.clone())
+        })
+        .unwrap_or_default()
+    };
     let rows = table.arrange(&rows, |row, column| match column {
         "method" => SortKey::text(&row.method),
         "path" => SortKey::text(&row.path),
         "auth" => yes_first(Some(row.auth_required)),
         "visibility" => SortKey::text(&row.visibility.to_string()),
-        _ => SortKey::number(row.repository_id),
+        _ => SortKey::text(&name(row.repository_id)),
     });
     rsx! {
-        table {
+        div { class: "table-scroll",
+        table { class: "endpoints surface",
             thead { tr {
-                SortHeader { table, column: "repository", label: Words::ColRepository.get(l) }
-                SortHeader { table, column: "method", label: Words::ColMethod.get(l) }
+                SortHeader { table, column: "repository", label: Words::ColRepository.get(l), class: "repository" }
+                SortHeader { table, column: "method", label: Words::ColMethod.get(l), class: "method" }
                 SortHeader { table, column: "path", label: Words::ColPath.get(l) }
-                SortHeader { table, column: "auth", label: Words::ColAuth.get(l) }
-                SortHeader { table, column: "visibility", label: Words::ColVisibility.get(l) }
+                SortHeader { table, column: "auth", label: Words::ColAuth.get(l), class: "auth" }
+                SortHeader { table, column: "visibility", label: Words::ColVisibility.get(l), class: "visibility" }
             } }
             tbody {
                 for (index, endpoint) in rows.iter().enumerate() {
                     tr { key: "{index}",
-                        td { {endpoint.repository_id.map(|id| id.to_string()).unwrap_or_default()} }
-                        td { "{endpoint.method}" } td { "{endpoint.path}" }
-                        td { {if endpoint.auth_required { Words::Yes.get(l) } else { Words::No.get(l) }} }
-                        td { "{endpoint.visibility}" }
+                        td { class: "repository",
+                            if let Some(id) = endpoint.repository_id {
+                                super::RouteLink { to: Route::RepositoryApisPage { id }, {name(Some(id))} }
+                            }
+                        }
+                        td { class: "method", span { class: "tag {super::repository_apis::method_tint(&endpoint.method)}", "{endpoint.method}" } }
+                        td { class: "what", code { "{endpoint.path}" }
+                            if let Some(file) = &endpoint.file_path {
+                                small { class: "muted", "{file}" {endpoint.line_number.map(|n| format!(":{n}")).unwrap_or_default()} } } }
+                        td { class: "auth",
+                            if endpoint.auth_required { span { class: "tag verdict-passing", {Words::Yes.get(l)} } }
+                            else { span { class: "tag verdict-failing", {Words::No.get(l)} } } }
+                        td { class: "visibility", span { class: "tag", "{endpoint.visibility}" } }
                     }
                 }
             }
+        }
         }
         TablePager { lang: l, table, total }
     }
@@ -580,28 +600,55 @@ fn EndpointTable(lang: Lang, rows: Vec<EndpointView>) -> Element {
 
 /// The estate's API surface — a pure component.
 #[component]
-pub fn SurfaceView(lang: Lang, surface: GlobalAttackSurface) -> Element {
+pub fn SurfaceView(
+    lang: Lang,
+    surface: GlobalAttackSurface,
+    /// The repositories' names, where the list could be read: a number otherwise.
+    #[props(default)]
+    names: Vec<(i64, String)>,
+) -> Element {
     let l = lang;
     let mut filter = use_signal(super::EndpointFilter::default);
     let shown = super::filter_endpoints(&surface.all_endpoints, &filter.read());
     let s = surface.summary;
+    let figure = |label: &'static str, value: usize, tint: &'static str| {
+        rsx! {
+            div { class: "card kpi",
+                p { class: "kpi-label", "{label}" }
+                p { class: if value > 0 && !tint.is_empty() { "kpi-value {tint}" } else { "kpi-value" }, "{value}" }
+            }
+        }
+    };
     rsx! {
-        p { {fill(Words::SurfaceFigures.get(l), &[
+        p { class: "visually-hidden", {fill(Words::SurfaceFigures.get(l), &[
             ("total", &s.total_endpoints.to_string()), ("public", &s.public_endpoints.to_string()),
             ("internal", &s.internal_endpoints.to_string()), ("unauthenticated", &s.unauthenticated_endpoints.to_string()),
             ("sensitive", &s.sensitive_unprotected_endpoints.to_string()),
         ])} }
-        if !surface.frameworks.is_empty() {
-            p { {fill(Words::SurfaceFrameworks.get(l), &[("list", &surface.frameworks.join(", "))])} }
+        div { class: "kpis", "aria-hidden": "true",
+            {figure(Words::SurfaceKpiTotal.get(l), s.total_endpoints, "")}
+            {figure(Words::SurfaceKpiPublic.get(l), s.public_endpoints, "")}
+            {figure(Words::SurfaceKpiInternal.get(l), s.internal_endpoints, "")}
+            {figure(Words::SurfaceKpiUnauthenticated.get(l), s.unauthenticated_endpoints, "warning-ink")}
+            {figure(Words::SurfaceKpiSensitive.get(l), s.sensitive_unprotected_endpoints, "danger-ink")}
         }
-        h2 { {Words::SurfaceHighRisk.get(l)} }
-        if surface.high_risk_endpoints.is_empty() { p { {Words::Nothing.get(l)} } } else { EndpointTable { lang: l, rows: surface.high_risk_endpoints.clone() } }
+        if !surface.frameworks.is_empty() {
+            p { class: "frameworks muted", {Words::SurfaceFrameworksLabel.get(l)} " "
+                for framework in surface.frameworks.iter() { span { key: "{framework}", class: "tag", "{framework}" } " " } }
+        }
+        section { class: "card",
+            h2 { {Words::SurfaceHighRisk.get(l)} }
+            if surface.high_risk_endpoints.is_empty() { p { class: "empty", {Words::Nothing.get(l)} } }
+            else { EndpointTable { lang: l, rows: surface.high_risk_endpoints.clone(), names: names.clone() } }
+        }
         // Every route, narrowed by the reader: the high-risk table above answers "what first", this one "where is
         // that route" — a search and three filters over what the server already sent, never a second request.
-        h2 { {ProjectWords::SurfaceAllTitle.get(l)} }
-        super::EndpointFilterBar { lang: l, filter: filter(), shown: shown.len(), total: surface.all_endpoints.len(),
-            on_change: move |f| filter.set(f) }
-        if !shown.is_empty() { EndpointTable { lang: l, rows: shown } }
+        section { class: "card",
+            h2 { {ProjectWords::SurfaceAllTitle.get(l)} }
+            super::EndpointFilterBar { lang: l, filter: filter(), shown: shown.len(), total: surface.all_endpoints.len(),
+                on_change: move |f| filter.set(f) }
+            if !shown.is_empty() { EndpointTable { lang: l, rows: shown, names: names.clone() } }
+        }
     }
 }
 
@@ -631,21 +678,36 @@ pub fn AttackSurface() -> Element {
             });
         }
     };
+    // The repositories' names, as the reader sees them: a list that fails leaves the numbers.
+    let repositories = use_api(|api, token| async move { api.repositories(&token).await });
+    let names: Vec<(i64, String)> = repositories
+        .loaded()
+        .map(|found| found.into_iter().map(|r| (r.id, r.display_name)).collect())
+        .unwrap_or_default();
     rsx! {
-        section {
-            h1 { {Words::SurfaceTitle.get(l)} }
-            p { class: "subtitle", {Words::SurfaceSubtitle.get(l)} }
-            if let Some(message) = notice() { p { role: "status", "{message}" } }
-            {Loaded::of(l, surface).show(|found| rsx! { SurfaceView { lang: l, surface: found.clone() } })}
-            if leads {
-                if confirming() {
-                    p { role: "alert", {Words::SurfacePurgeConfirm.get(l)} }
-                    button { r#type: "button", class: "danger", onclick: purge, {Words::SurfacePurge.get(l)} }
-                    button { r#type: "button", onclick: move |_| confirming.set(false), {Words::No.get(l)} }
-                } else {
-                    button { r#type: "button", class: "danger", onclick: move |_| confirming.set(true), {Words::SurfacePurge.get(l)} }
+        section { class: "attack-surface",
+            div { class: "page-head with-action",
+                div {
+                    h1 { {Words::SurfaceTitle.get(l)} }
+                    p { class: "subtitle", {Words::SurfaceSubtitle.get(l)} }
+                }
+                if leads && !confirming() {
+                    div { class: "head-actions",
+                        button { r#type: "button", class: "danger", onclick: move |_| confirming.set(true), {Words::SurfacePurge.get(l)} }
+                    }
                 }
             }
+            if leads && confirming() {
+                div { class: "notice", role: "alert",
+                    p { {Words::SurfacePurgeConfirm.get(l)} }
+                    div { class: "actions",
+                        button { r#type: "button", class: "secondary", onclick: move |_| confirming.set(false), {Words::No.get(l)} }
+                        button { r#type: "button", class: "danger", onclick: purge, {Words::SurfacePurge.get(l)} }
+                    }
+                }
+            }
+            if let Some(message) = notice() { p { role: "status", "{message}" } }
+            {Loaded::of(l, surface).show(|found| rsx! { SurfaceView { lang: l, surface: found.clone(), names: names.clone() } })}
         }
     }
 }

@@ -101,8 +101,13 @@ words! {
 
         SurfaceTitle => "Attack surface", "Surface d'attaque";
         SurfaceSubtitle => "The API endpoints discovered in the repositories you see, and those exposed without authentication.", "Les points d'API découverts dans les dépôts que vous voyez, et ceux exposés sans authentification.";
+        SurfaceKpiTotal => "Endpoints", "Points d'entrée";
+        SurfaceKpiPublic => "Public", "Publics";
+        SurfaceKpiInternal => "Internal", "Internes";
+        SurfaceKpiUnauthenticated => "Without authentication", "Sans authentification";
+        SurfaceKpiSensitive => "Sensitive, unprotected", "Sensibles non protégés";
+        SurfaceFrameworksLabel => "Frameworks:", "Frameworks :";
         SurfaceFigures => "{{total}} endpoint(s): {{public}} public, {{internal}} internal, {{unauthenticated}} without authentication, {{sensitive}} sensitive and unprotected.", "{{total}} point(s) d'API : {{public}} publics, {{internal}} internes, {{unauthenticated}} sans authentification, {{sensitive}} sensibles et non protégés.";
-        SurfaceFrameworks => "Frameworks: {{list}}", "Frameworks : {{list}}";
         SurfaceHighRisk => "Exposed without authentication on a sensitive or public path", "Exposés sans authentification sur un chemin sensible ou public";
         SurfacePurge => "Purge the platform's attack surface", "Purger la surface d'attaque de la plateforme";
         SurfacePurgeConfirm => "Every discovered endpoint and contract of every repository is deleted. The next scan whose discovery runs writes them again. Continue?", "Tous les points d'API et contrats découverts de tous les dépôts sont supprimés. La prochaine analyse dont la découverte s'exécute les réécrit. Continuer ?";

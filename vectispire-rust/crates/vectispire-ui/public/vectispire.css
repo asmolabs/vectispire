@@ -3361,6 +3361,14 @@ table.endpoints .visibility {
   width: 9rem;
 }
 
+table.endpoints.surface .repository {
+  width: 11rem;
+}
+
+.attack-surface .frameworks {
+  margin: 0 0 var(--space-3);
+}
+
 table.endpoints .status {
   width: 15rem;
 }
