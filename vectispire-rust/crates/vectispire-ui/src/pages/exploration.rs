@@ -21,7 +21,7 @@ use vectispire_contracts::blast_radius::{BlastRadiusReport, TopImpactPackage};
 use vectispire_contracts::component_search::{ListedBy, Occurrence, SearchResults};
 use vectispire_contracts::role::Role;
 use vectispire_contracts::sbom_diff::SbomDiff;
-use vectispire_contracts::triage_history::{Dossier, RepositoryHistory};
+use vectispire_contracts::triage_history::{Dossier, ObservedIssue, RepositoryHistory};
 
 /// Rows per page of a paged list.
 const PAGE: u32 = 50;
@@ -749,26 +749,131 @@ pub fn AttackPaths() -> Element {
 
 // ------------------------------------------------------------------------------------------- history
 
-/// The repositories' trail — a pure component.
+/// A repository's address without its scheme, host or `.git`: `payments/checkout-api`. The full address stays
+/// in the title, for whoever needs it.
+fn short_path(url: &str) -> String {
+    let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
+    let path = rest.split_once('/').map_or(rest, |(_, path)| path);
+    let path = path.trim_end_matches('/');
+    path.strip_suffix(".git").unwrap_or(path).to_owned()
+}
+
+/// Who or what moved a decision, in the reader's words; one this interface does not know, as sent.
+fn origin_word(l: Lang, origin: Option<&str>) -> String {
+    match origin {
+        Some("manual") => Words::OriginManual.get(l).to_owned(),
+        Some("expiry") => Words::OriginExpiry.get(l).to_owned(),
+        Some("rule") => Words::OriginRule.get(l).to_owned(),
+        Some("bulk") => Words::OriginBulk.get(l).to_owned(),
+        Some("approval") => Words::OriginApproval.get(l).to_owned(),
+        Some(other) => other.to_owned(),
+        None => "—".to_owned(),
+    }
+}
+
+/// The repositories' trail — a pure component: one line a repository, its counts right-aligned.
 #[component]
-pub fn HistoryTable(lang: Lang, rows: Vec<RepositoryHistory>) -> Element {
+pub fn HistoryTable(
+    lang: Lang,
+    rows: Vec<RepositoryHistory>,
+    /// Now, for "4 h ago"; the tests give a fixed one.
+    #[props(default)]
+    now: Option<vectispire_kernel::instant::Instant>,
+) -> Element {
     let l = lang;
+    let now = now.or_else(crate::page::now);
     rsx! {
         if rows.is_empty() { p { {Words::Nothing.get(l)} } } else {
-            table {
+            div { class: "table-scroll",
+            table { class: "trail-list",
                 thead { tr {
-                    th { {Words::ColRepository.get(l)} } th { {Words::ColVersion.get(l)} } th { {Words::ColScans.get(l)} }
-                    th { {Words::ColLastScan.get(l)} } th { {Words::ColOpen.get(l)} } th { {Words::ColDecisions.get(l)} }
+                    th { {Words::ColRepository.get(l)} }
+                    th { class: "version", {Words::ColVersion.get(l)} }
+                    th { class: "num", {Words::ColScans.get(l)} }
+                    th { class: "last", {Words::ColLastScan.get(l)} }
+                    th { class: "num", {Words::ColOpen.get(l)} }
+                    th { class: "num", {Words::ColDecisions.get(l)} }
                 } }
                 tbody {
                     for row in rows.iter() {
                         tr { key: "{row.id}",
-                            td { Link { to: Route::HistoryDossier { id: row.id }, "{row.name}" } br {} small { "{row.url}" } }
-                            td { {optional(row.version.as_ref())} }
-                            td { "{row.scan_count}" }
-                            td { {row.last_scan_at.map_or_else(|| "—".to_owned(), |at| at.display_seconds())} }
-                            td { "{row.open_issues}" } td { "{row.decisions}" }
+                            td { class: "what",
+                                Link { to: Route::HistoryDossier { id: row.id }, "{row.name}" }
+                                small { class: "muted", title: "{row.url}",
+                                    {short_path(&row.url)}
+                                    if let Some(branch) = &row.branch { " \u{b7} {branch}" } } }
+                            td { class: "version", code { {optional(row.version.as_ref())} } }
+                            td { class: "num", "{row.scan_count}" }
+                            td { class: "last",
+                                {super::approvals::ago(l, row.last_scan_at, now)}
+                                if let Some(at) = row.last_scan_at { small { class: "muted", {super::words::minute(at)} } } }
+                            td { class: "num", "{row.open_issues}" }
+                            td { class: if row.decisions == 0 { "num muted" } else { "num" }, "{row.decisions}" }
                         }
+                    }
+                }
+            }
+            }
+        }
+    }
+}
+
+/// One issue's line in the trail: its severity, what it is, where it stands, and its decisions folded beneath —
+/// a line with none says so in its own column rather than in a sentence under every issue.
+fn trail_issue(l: Lang, issue: &ObservedIssue, seen: Option<usize>) -> Element {
+    let mut beneath = vec![super::words::finding_type(l, &issue.kind)];
+    match (&issue.package_name, &issue.file_path) {
+        (Some(package), _) => beneath.push(match &issue.package_version {
+            Some(version) => format!("{package} {version}"),
+            None => package.clone(),
+        }),
+        (None, Some(path)) => beneath.push(path.clone()),
+        (None, None) => {}
+    }
+    if let Some(times) = seen.filter(|n| *n > 1) {
+        beneath.push(fill(Words::SeenIn.get(l), &[("n", &times.to_string())]));
+    }
+    let severity = issue.severity.clone().unwrap_or_default();
+    let triage = issue.triage_status.clone().unwrap_or_default();
+    let line = rsx! {
+        span { class: "severity", span { class: "tag severity-{severity}", {super::words::severity(l, issue.severity.as_deref())} } }
+        span { class: "what",
+            super::RouteLink { to: Route::IssueDetail { id: issue.id },
+                code { {issue.identifier.clone().unwrap_or_else(|| format!("#{}", issue.id))} } }
+            small { class: "muted", {beneath.join(" \u{b7} ")} } }
+        span { class: "state", span { class: "tag state-{issue.state}", {super::words::issue_state(l, &issue.state)} } }
+        span { class: "triage",
+            if triage.is_empty() { span { class: "muted", "—" } } else {
+                span { class: "tag triage-{triage}", {super::words::triage_status(l, &triage)} } } }
+    };
+    let count = issue.decisions.len();
+    if count == 0 {
+        return rsx! {
+            div { class: "trail-row", {line} span { class: "decisions muted", {Words::NoDecision.get(l)} } }
+        };
+    }
+    rsx! {
+        details { class: "trail-row",
+            summary {
+                {line}
+                span { class: "decisions",
+                    {if count == 1 { Words::OneDecision.get(l).to_owned() } else { fill(Words::Decisions.get(l), &[("n", &count.to_string())]) }} }
+            }
+            ol { class: "events",
+                for (index, decision) in issue.decisions.iter().enumerate() {
+                    li { key: "{index}",
+                        span { class: "when", {super::words::minute(decision.occurred_at)} }
+                        span { class: "move",
+                            match decision.from_status.as_deref() {
+                                Some(from) => rsx! { span { class: "tag triage-{from}", {super::words::triage_status(l, from)} } " \u{2192} " },
+                                None => rsx! {},
+                            }
+                            span { class: "tag triage-{decision.to_status}", {super::words::triage_status(l, &decision.to_status)} } }
+                        span { class: "who muted",
+                            {decision.actor.clone().unwrap_or_else(|| Words::DossierNobody.get(l).to_owned())}
+                            " \u{b7} " {origin_word(l, decision.origin.as_deref())}
+                            if let Some(comment) = decision.comment.as_deref().filter(|c| !c.trim().is_empty()) {
+                                " \u{b7} " q { "{comment}" } } }
                     }
                 }
             }
@@ -776,43 +881,102 @@ pub fn HistoryTable(lang: Lang, rows: Vec<RepositoryHistory>) -> Element {
     }
 }
 
-/// One repository's dossier — a pure component. `documents`: each completed scan offers its OpenVEX (Angular's
-/// button), for a reader the route serves; a pending or failed scan has no findings to state anything of.
+/// The trail's column heads, over the lines of issues.
+fn trail_head(l: Lang) -> Element {
+    rsx! {
+        div { class: "trail-row head", "aria-hidden": "true",
+            span { class: "severity", {Words::ColSeverity.get(l)} }
+            span { class: "what", {Words::ColIssue.get(l)} }
+            span { class: "state", {Words::ColState.get(l)} }
+            span { class: "triage", {Words::ColTriage.get(l)} }
+            span { class: "decisions", {Words::ColDecisions.get(l)} }
+        }
+    }
+}
+
+/// One repository's dossier — a pure component: by scan, the newest open and the others folded, or by issue,
+/// each issue once with every decision made on it. `documents`: each completed scan offers its OpenVEX, for a
+/// reader the route serves; a pending or failed scan has no findings to state anything of.
 #[component]
 pub fn DossierView(lang: Lang, dossier: Dossier, #[props(default)] documents: bool) -> Element {
     let l = lang;
+    let mut by_issue = use_signal(|| false);
+    // Each issue once, as last observed — the scans come newest first — and how many scans saw it.
+    let mut issues: Vec<(ObservedIssue, usize)> = Vec::new();
+    for scan in &dossier.scans {
+        for issue in &scan.issues {
+            match issues.iter_mut().find(|(known, _)| known.id == issue.id) {
+                Some((_, seen)) => *seen += 1,
+                None => issues.push((issue.clone(), 1)),
+            }
+        }
+    }
+    let rank = |issue: &ObservedIssue| {
+        issue
+            .severity
+            .as_deref()
+            .and_then(vectispire_contracts::issue::Severity::from_wire)
+            .and_then(|s| {
+                vectispire_contracts::issue::Severity::ALL
+                    .iter()
+                    .position(|k| *k == s)
+            })
+            .unwrap_or(usize::MAX)
+    };
+    issues.sort_by_key(|(issue, _)| rank(issue));
+    let tabs = [
+        (false, Words::TabByScan.get(l), dossier.scans.len()),
+        (true, Words::TabByIssue.get(l), issues.len()),
+    ];
     rsx! {
-        p { class: "hint", {fill(Words::DossierGenerated.get(l), &[("at", &dossier.generated_at.display_seconds())])} }
-        for scan in dossier.scans.iter() {
-            article { key: "{scan.id}", class: "card",
-                h3 { {fill(Words::DossierScan.get(l), &[
-                    ("id", &scan.id.to_string()), ("status", &scan.status), ("at", &scan.created_at.display_seconds()),
-                ])} }
-                if documents && scan.status == "completed" {
-                    super::Downloads { lang: l, offers: vec![
-                        super::Offer::new(EvidenceWords::HistoryOpenVex.get(l), ScanExport::OpenVex.document(scan.id))
-                            .named(fill(EvidenceWords::HistoryOpenVexAria.get(l), &[("id", &scan.id.to_string())])),
-                    ] }
+        div { class: "views", role: "group", aria_label: Words::HistoryTitle.get(l),
+            for (which, word, count) in tabs {
+                button { key: "{word}", r#type: "button", aria_pressed: if by_issue() == which { "true" } else { "false" },
+                    onclick: move |_| by_issue.set(which),
+                    "{word} " span { class: "count", "{count}" } }
+            }
+        }
+        if by_issue() {
+            if issues.is_empty() { p { class: "muted", {Words::DossierNoIssue.get(l)} } } else {
+                div { class: "trail",
+                    {trail_head(l)}
+                    for (issue, seen) in issues.iter() {
+                        Fragment { key: "{issue.id}", {trail_issue(l, issue, Some(*seen))} }
+                    }
                 }
-                if scan.issues.is_empty() { p { {Words::DossierNoIssue.get(l)} } }
-                ul {
-                    for issue in scan.issues.iter() {
-                        li { key: "{issue.id}",
-                            strong { {issue.identifier.clone().unwrap_or_else(|| format!("#{}", issue.id))} }
-                            " — {issue.state} — " {optional(issue.triage_status.as_ref())}
-                            if issue.decisions.is_empty() {
-                                p { class: "hint", {Words::DossierNoDecision.get(l)} }
-                            }
-                            ul {
-                                for (index, decision) in issue.decisions.iter().enumerate() {
-                                    li { key: "{index}", {fill(Words::DossierDecision.get(l), &[
-                                        ("at", &decision.occurred_at.display_seconds()),
-                                        ("from", decision.from_status.as_deref().unwrap_or("—")),
-                                        ("to", &decision.to_status),
-                                        ("actor", decision.actor.as_deref().unwrap_or(Words::DossierNobody.get(l))),
-                                        ("origin", decision.origin.as_deref().unwrap_or("—")),
-                                    ])} }
-                                }
+            }
+        } else {
+            for (index, scan) in dossier.scans.iter().enumerate() {
+                details { key: "{scan.id}", class: "scan-trail", open: index == 0,
+                    summary {
+                        span { class: "tag scan-{scan.status}", {super::words::scan_status(l, &scan.status)} }
+                        span { class: "when", {super::words::minute(scan.created_at)}
+                            if let Some(branch) = &scan.branch { span { class: "muted", " \u{b7} {branch}" } } }
+                        span { class: "counts muted",
+                            match scan.error.as_deref().filter(|e| !e.trim().is_empty()) {
+                                Some(error) => rsx! { q { class: "error-text", "{error}" } },
+                                None => rsx! { {fill(Words::ScanCounts.get(l), &[
+                                    ("found", &scan.findings_count.to_string()),
+                                    ("new", &scan.new_issues_count.to_string()),
+                                    ("resolved", &scan.resolved_issues_count.to_string()),
+                                ])} },
+                            } }
+                        span { class: "visually-hidden", {fill(Words::DossierScan.get(l), &[
+                            ("id", &scan.id.to_string()), ("status", &scan.status), ("at", &scan.created_at.display_seconds()),
+                        ])} }
+                    }
+                    if documents && scan.status == "completed" {
+                        div { class: "scan-documents",
+                            super::Downloads { lang: l, offers: vec![
+                                super::Offer::new(EvidenceWords::HistoryOpenVex.get(l), ScanExport::OpenVex.document(scan.id))
+                                    .named(fill(EvidenceWords::HistoryOpenVexAria.get(l), &[("id", &scan.id.to_string())])),
+                            ] } }
+                    }
+                    if scan.issues.is_empty() { p { class: "muted empty-scan", {Words::DossierNoIssue.get(l)} } } else {
+                        div { class: "trail",
+                            {trail_head(l)}
+                            for issue in scan.issues.iter() {
+                                Fragment { key: "{issue.id}", {trail_issue(l, issue, None)} }
                             }
                         }
                     }
@@ -859,19 +1023,36 @@ pub fn HistoryDossier(id: i64) -> Element {
     rsx! {
         section {
             Link { to: Route::TriageHistory {}, {Words::DossierBack.get(l)} }
-            {Loaded::of(l, dossier).show(|found| rsx! {
-                    h1 { {fill(Words::DossierTitle.get(l), &[("name", &found.repository.name)])} }
-                    {Loaded::of(l, csv).pending(rsx! {}).show(|text| rsx! {
-                        a { href: "data:text/csv;charset=utf-8,{crate::api::encoded(text)}",
-                            download: "vectispire-history-{id}.csv", {Words::DossierCsv.get(l)} }
-                    })}
-                    // The PDF is drawn on the server, and only when asked: a link prepared as the page opens would
-                    // render a document of two hundred scans for every reader who only came to look.
-                    if documents {
-                        super::Downloads { lang: l, offers: vec![super::Offer::new(EvidenceWords::HistoryPdf.get(l), history_pdf(id))] }
+            {Loaded::of(l, dossier).show(|found| {
+                let repository = &found.repository;
+                let mut facts = vec![short_path(&repository.url)];
+                if let Some(version) = &repository.version {
+                    facts.push(fill(Words::VersionOf.get(l), &[("version", version)]));
+                }
+                facts.push(fill(Words::ScansCount.get(l), &[("n", &repository.scan_count.to_string())]));
+                facts.push(fill(Words::Decisions.get(l), &[("n", &repository.decisions.to_string())]));
+                facts.push(fill(Words::DossierGenerated.get(l), &[("at", &super::words::minute(found.generated_at))]));
+                rsx! {
+                    div { class: "page-head with-action",
+                        div {
+                            h1 { title: "{repository.url}", "{repository.name}" }
+                            p { class: "subtitle", {facts.join(" \u{b7} ")} }
+                        }
+                        div { class: "head-actions",
+                            {Loaded::of(l, csv).pending(rsx! {}).show(|text| rsx! {
+                                a { class: "button secondary", href: "data:text/csv;charset=utf-8,{crate::api::encoded(text)}",
+                                    download: "vectispire-history-{id}.csv", {Words::DossierCsv.get(l)} }
+                            })}
+                            // The PDF is drawn on the server, and only when asked: a link prepared as the page opens
+                            // would render a document of two hundred scans for every reader who only came to look.
+                            if documents {
+                                super::Downloads { lang: l, offers: vec![super::Offer::new(EvidenceWords::HistoryPdf.get(l), history_pdf(id))] }
+                            }
+                        }
                     }
                     DossierView { lang: l, dossier: found.clone(), documents }
-                })}
+                }
+            })}
         }
     }
 }

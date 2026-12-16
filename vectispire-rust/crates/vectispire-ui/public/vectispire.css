@@ -1805,6 +1805,178 @@ form.rule-form > .actions {
   }
 }
 
+/* The triage history: the repositories one line each, their counts right-aligned. */
+table.trail-list {
+  table-layout: fixed;
+  width: 100%;
+  min-width: 48rem;
+}
+
+table.trail-list .version {
+  width: 7rem;
+}
+
+table.trail-list .num {
+  width: 6rem;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+table.trail-list .last {
+  width: 10rem;
+}
+
+table.trail-list td {
+  vertical-align: middle;
+}
+
+table.trail-list td > small,
+table.trail-list td.what > a {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A repository's dossier: its scans folded but the newest, each issue on one line of fixed columns, and the
+   decisions on an issue folded beneath it as a short timeline. */
+.page-head.with-action > .head-actions {
+  flex: none;
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  align-self: flex-start;
+}
+
+.page-head.with-action > .head-actions > * {
+  margin: 0;
+}
+
+details.scan-trail {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg, 10px);
+  background: var(--surface);
+  margin: 0 0 var(--space-3);
+  overflow: hidden;
+}
+
+details.scan-trail > summary {
+  display: grid;
+  grid-template-columns: 7rem 12rem minmax(0, 1fr);
+  gap: var(--space-3);
+  align-items: center;
+  padding: var(--space-3) var(--space-4);
+  cursor: pointer;
+}
+
+details.scan-trail[open] > summary {
+  border-bottom: 1px solid var(--border);
+}
+
+details.scan-trail .counts {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+details.scan-trail .scan-documents {
+  display: flex;
+  justify-content: flex-end;
+  padding: var(--space-2) var(--space-4) 0;
+}
+
+details.scan-trail .empty-scan {
+  padding: var(--space-3) var(--space-4);
+  margin: 0;
+}
+
+.trail {
+  min-width: 44rem;
+}
+
+.trail-row > summary,
+div.trail-row {
+  display: grid;
+  grid-template-columns: 6.5rem minmax(0, 1fr) 7rem 10rem 8rem;
+  gap: var(--space-3);
+  align-items: center;
+  padding: var(--space-2) var(--space-4);
+  border-bottom: 1px solid var(--border);
+}
+
+.trail-row > summary {
+  cursor: pointer;
+  list-style: none;
+}
+
+.trail-row > summary::-webkit-details-marker {
+  display: none;
+}
+
+.trail-row > summary .decisions::before {
+  content: "\25B8\00A0";
+  color: var(--text-muted);
+}
+
+.trail-row[open] > summary .decisions::before {
+  content: "\25BE\00A0";
+}
+
+div.trail-row.head {
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+  padding-block: var(--space-1);
+}
+
+.trail > :last-child,
+.trail > :last-child > summary {
+  border-bottom: 0;
+}
+
+.trail-row .what {
+  min-width: 0;
+}
+
+.trail-row .what > a,
+.trail-row .what > small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.trail-row .tag {
+  white-space: normal;
+  line-height: 1.3;
+}
+
+.trail-row > ol.events {
+  list-style: none;
+  margin: 0;
+  padding: var(--space-2) var(--space-4) var(--space-3) calc(6.5rem + var(--space-4) + var(--space-3));
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--border);
+}
+
+ol.events > li {
+  display: grid;
+  grid-template-columns: 9rem auto minmax(0, 1fr);
+  gap: var(--space-3);
+  align-items: center;
+  padding: var(--space-1) 0;
+}
+
+ol.events .when {
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+}
+
+ol.events .who {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* A header that sorts its column: the whole label is the button, the mark says the order — a faint double arrow
    until it is the one sorted. */
 th > button.sort {
