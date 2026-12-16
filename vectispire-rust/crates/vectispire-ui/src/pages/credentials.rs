@@ -7,7 +7,7 @@
 //! encryption state. There is no "show" and no "edit" — a credential is replaced by adding the new one,
 //! moving the repositories to it, and deleting the old, as on the server.
 
-use super::admin::Confirm;
+use super::admin::{Confirm, Dialog};
 use super::failure_text;
 use super::table::{SortHeader, SortKey, TablePager, use_table};
 use super::words::day;
@@ -68,12 +68,12 @@ fn DeleteCell(lang: Lang, name: String, used_by: i64, on_delete: EventHandler<()
     rsx! {
         td { class: "actions",
             if used_by == 0 {
-                button { r#type: "button", class: "danger",
+                button { r#type: "button", class: "secondary danger-ink",
                     aria_label: fill(Text::SshKeysAriaDelete.get(l), &[("name", &name)]),
-                    onclick: move |_| on_delete.call(()), "✕"
+                    onclick: move |_| on_delete.call(()), {Text::CommonDelete.get(l)}
                 }
             } else {
-                small { {fill(Text::CredentialsInUse.get(l), &[("count", &used_by.to_string())])} }
+                small { class: "muted", {fill(Text::CredentialsInUse.get(l), &[("count", &used_by.to_string())])} }
             }
         }
     }
@@ -108,6 +108,7 @@ pub fn SshKeyTable(lang: Lang, rows: Vec<SshKeySummary>, on_delete: EventHandler
         if rows.is_empty() {
             p { {Text::SshKeysNoKeys.get(l)} }
         } else {
+            div { class: "table-scroll card flush",
             table {
                 thead { tr {
                     SortHeader { table, column: "name", label: Text::CommonName.get(l) }
@@ -133,6 +134,7 @@ pub fn SshKeyTable(lang: Lang, rows: Vec<SshKeySummary>, on_delete: EventHandler
                         }
                     }
                 }
+            }
             }
             TablePager { lang: l, table, total }
         }
@@ -161,6 +163,7 @@ pub fn GitTokenTable(
         if rows.is_empty() {
             p { {Text::GitTokensNone.get(l)} }
         } else {
+            div { class: "table-scroll card flush",
             table {
                 thead { tr {
                     SortHeader { table, column: "name", label: Text::CommonName.get(l) }
@@ -188,6 +191,7 @@ pub fn GitTokenTable(
                         }
                     }
                 }
+            }
             }
             TablePager { lang: l, table, total }
         }
@@ -291,6 +295,7 @@ pub fn Credentials() -> Element {
     let mut error = use_signal(|| None::<String>);
     let mut notice = use_signal(|| None::<String>);
     let mut deleting = use_signal(|| None::<Deleting>);
+    let mut adding = use_signal(|| None::<Credential>);
     let mut refused = move |what: Text, failure: &ApiFailure| {
         notice.set(None);
         error.set(Some(format!(
@@ -311,6 +316,7 @@ pub fn Credentials() -> Element {
             spawn(async move {
                 match api.add_ssh_key(&token(), &request).await {
                     Ok(key) => {
+                        adding.set(None);
                         added(&key.name);
                         keys.restart();
                     }
@@ -326,6 +332,7 @@ pub fn Credentials() -> Element {
             spawn(async move {
                 match api.add_git_token(&token(), &request).await {
                     Ok(added_token) => {
+                        adding.set(None);
                         added(&added_token.name);
                         tokens.restart();
                     }
@@ -392,24 +399,50 @@ pub fn Credentials() -> Element {
                     }
                 }
             }
-            h2 { {Text::SshKeysTitle.get(l)} }
-            p { {Text::SshKeysSubtitle.get(l)} }
-            {Loaded::of(l, keys).lead(Text::SshKeysErrorLoad.get(l)).show(|rows| rsx! {
-                    SshKeyTable { lang: l, rows: rows.clone(), on_delete: {
-                        let rows = key_rows.clone();
-                        move |id: Uuid| deleting.set(rows.iter().find(|k| k.id == id).map(|k| Deleting { kind: Credential::SshKey, id, name: k.name.clone() }))
-                    } }
-                })}
-            AddSshKeyForm { lang: l, on_add: add_key }
-            h2 { {Text::GitTokensTitle.get(l)} }
-            p { {Text::GitTokensSubtitle.get(l)} }
-            {Loaded::of(l, tokens).lead(Text::GitTokensErrorLoad.get(l)).show(|rows| rsx! {
-                    GitTokenTable { lang: l, rows: rows.clone(), on_delete: {
-                        let rows = token_rows.clone();
-                        move |id: Uuid| deleting.set(rows.iter().find(|t| t.id == id).map(|t| Deleting { kind: Credential::HttpsToken, id, name: t.name.clone() }))
-                    } }
-                })}
-            AddGitTokenForm { lang: l, on_add: add_token }
+            // Each kind under its own head with its own "add": the two forms always open under the tables made
+            // the page a long scroll of empty fields.
+            section { class: "credential-kind",
+                div { class: "section-head",
+                    div { h2 { {Text::SshKeysTitle.get(l)} } p { class: "muted", {Text::SshKeysSubtitle.get(l)} } }
+                    button { r#type: "button", onclick: move |_| adding.set(Some(Credential::SshKey)), {Text::SshKeysModalTitle.get(l)} }
+                }
+                {Loaded::of(l, keys).lead(Text::SshKeysErrorLoad.get(l)).show(|rows| rsx! {
+                        SshKeyTable { lang: l, rows: rows.clone(), on_delete: {
+                            let rows = key_rows.clone();
+                            move |id: Uuid| deleting.set(rows.iter().find(|k| k.id == id).map(|k| Deleting { kind: Credential::SshKey, id, name: k.name.clone() }))
+                        } }
+                    })}
+            }
+            section { class: "credential-kind",
+                div { class: "section-head",
+                    div { h2 { {Text::GitTokensTitle.get(l)} } p { class: "muted", {Text::GitTokensSubtitle.get(l)} } }
+                    button { r#type: "button", onclick: move |_| adding.set(Some(Credential::HttpsToken)), {Text::GitTokensModalTitle.get(l)} }
+                }
+                {Loaded::of(l, tokens).lead(Text::GitTokensErrorLoad.get(l)).show(|rows| rsx! {
+                        GitTokenTable { lang: l, rows: rows.clone(), on_delete: {
+                            let rows = token_rows.clone();
+                            move |id: Uuid| deleting.set(rows.iter().find(|t| t.id == id).map(|t| Deleting { kind: Credential::HttpsToken, id, name: t.name.clone() }))
+                        } }
+                    })}
+            }
+            match adding() {
+                Some(Credential::SshKey) => rsx! {
+                    Dialog { label: Text::SshKeysModalTitle.get(l).to_owned(), class: "form-dialog", on_cancel: move |()| adding.set(None),
+                        // Shown here too: the page's own line sits behind the dialog.
+                        if let Some(message) = error() { p { class: "error", role: "alert", "{message}" } }
+                        AddSshKeyForm { lang: l, on_add: add_key }
+                        button { r#type: "button", class: "secondary", onclick: move |_| adding.set(None), {Text::CommonCancel.get(l)} }
+                    }
+                },
+                Some(Credential::HttpsToken) => rsx! {
+                    Dialog { label: Text::GitTokensModalTitle.get(l).to_owned(), class: "form-dialog", on_cancel: move |()| adding.set(None),
+                        if let Some(message) = error() { p { class: "error", role: "alert", "{message}" } }
+                        AddGitTokenForm { lang: l, on_add: add_token }
+                        button { r#type: "button", class: "secondary", onclick: move |_| adding.set(None), {Text::CommonCancel.get(l)} }
+                    }
+                },
+                None => rsx! {},
+            }
         }
     }
 }
