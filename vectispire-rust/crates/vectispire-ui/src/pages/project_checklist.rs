@@ -495,6 +495,17 @@ fn ChecklistRevision(checklist: ChecklistView) -> Element {
                 if progress_shown() {
                     {Loaded::asked(l, progress).show(|found| rsx! { ProgressPanel { lang: l, progress: found.clone() } })}
                 }
+                // Every revision as a table: six columns, which the side column cannot hold.
+                {Loaded::of(l, desk.revisions).show(|revisions| rsx! {
+                    section { class: "card revisions-card",
+                        RevisionsTable { lang: l, revisions: revisions.clone(), shown: revision,
+                            on_show: move |n| { chosen.set(Some(n)); open.set(None); },
+                            on_document: {
+                                let api = api.clone();
+                                move |n: i64| desk.download(&api, None, n, format!("checklist-{id}-revision-{n}.zip"))
+                            } }
+                    }
+                })}
             }
             aside { class: "checklist-side",
                 section { class: "card revision-card",
@@ -520,16 +531,6 @@ fn ChecklistRevision(checklist: ChecklistView) -> Element {
                 if writes {
                     AnotherTemplate { open_templates: templates.iter().map(|t| t.template_slug.clone()).collect::<Vec<_>>() }
                 }
-                {Loaded::of(l, desk.revisions).show(|revisions| rsx! {
-                    section { class: "card revisions-card",
-                        RevisionsTable { lang: l, revisions: revisions.clone(), shown: revision,
-                            on_show: move |n| { chosen.set(Some(n)); open.set(None); },
-                            on_document: {
-                                let api = api.clone();
-                                move |n: i64| desk.download(&api, None, n, format!("checklist-{id}-revision-{n}.zip"))
-                            } }
-                    }
-                })}
             }
         }
     }

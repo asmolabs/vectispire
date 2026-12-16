@@ -3370,7 +3370,7 @@ table.endpoints.surface .repository {
 }
 
 table.endpoints .status {
-  width: 15rem;
+  width: 9rem;
 }
 
 table.endpoints td {
@@ -3380,11 +3380,22 @@ table.endpoints td {
 table.endpoints td.what > code,
 table.endpoints td.what > small {
   display: block;
+  width: fit-content;
+  max-width: 100%;
   overflow-wrap: anywhere;
 }
 
-table.endpoints td.status .tag {
-  white-space: normal;
+/* Five figures read as one row while the page is wide enough for them. */
+.api-surface .kpis,
+.attack-surface .kpis {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+@media (max-width: 1100px) {
+  .api-surface .kpis,
+  .attack-surface .kpis {
+    grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr));
+  }
 }
 
 .tag.method-read {
@@ -3774,6 +3785,54 @@ button.node.on-path {
   letter-spacing: 0;
   color: var(--text);
   font-size: var(--text-sm);
+}
+
+/* A standing rule's page: both sheets' labels in one column, the comment flush, its life a timeline. */
+.rule-grid dl.facts {
+  display: grid;
+  grid-template-columns: 12rem minmax(0, 1fr);
+  gap: var(--space-2) var(--space-3);
+  margin: 0;
+}
+
+.rule-grid dl.facts dt {
+  color: var(--text-muted);
+}
+
+.rule-grid dl.facts dd {
+  margin: 0;
+}
+
+.rule-grid dl.facts blockquote {
+  margin: 0;
+  padding-left: var(--space-3);
+  border-left: 3px solid var(--border-strong);
+  font-style: italic;
+}
+
+.rule-grid ol.history {
+  margin: 0;
+  padding: 0 0 0 var(--space-3);
+  list-style: none;
+  border-left: 2px solid var(--border-strong);
+}
+
+.rule-grid ol.history > li {
+  margin: 0 0 var(--space-3);
+}
+
+.rule-grid ol.history > li p {
+  margin: 0;
+}
+
+.rule-grid ol.history > li blockquote {
+  margin: var(--space-1) 0 0;
+}
+
+@media (max-width: 700px) {
+  .rule-grid dl.facts {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 /* A header that sorts its column: the whole label is the button, the mark says the order — a faint double arrow
