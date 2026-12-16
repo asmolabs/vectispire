@@ -268,6 +268,11 @@ in the cluster as opt-in pods.
     version can reach a remote daemon. Built-in reports and exports are not affected: they are
     rendered by the application itself.
 
+!!! tip "Trying it first on your machine"
+    [`deploy/demo/k8s-local/`](https://github.com/asmolabs/vectispire/tree/main/deploy/demo/k8s-local)
+    installs this chart on k3s in Docker (k3d), with data to look at and an agent whose scanners run
+    as pods. A demonstration, not an installation: its database lives in the cluster.
+
 ### The MySQL server
 
 Installed and backed up separately. The chart points at it:

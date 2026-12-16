@@ -1,0 +1,100 @@
+# The demonstration's database: one MySQL pod in the release's namespace. The chart deploys no database
+# (decision 0038 §4); an installation points database.url at a MySQL it runs elsewhere, backed up.
+# The password comes from the Secret vectispire-database, which k8s-local.sh creates before applying this.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: mysql
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 2Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mysql
+  labels:
+    app.kubernetes.io/name: mysql
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: mysql
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: mysql
+    spec:
+      containers:
+        - name: mysql
+          # The engine and digest the Rust campaign's screenshots run (vectispire-rust/scripts/screenshots.sh).
+          image: mysql:9.4.0@sha256:135bc87cce147c3d28cecb9ad270b814cb52805af7ddeea83bfcaf157d05a6b2
+          env:
+            - name: MYSQL_DATABASE
+              value: vectispire
+            - name: MYSQL_USER
+              value: vectispire
+            - name: MYSQL_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: vectispire-database
+                  key: password
+            - name: MYSQL_ROOT_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: vectispire-database
+                  key: root-password
+          ports:
+            - containerPort: 3306
+          readinessProbe:
+            exec:
+              command: [sh, -c, 'MYSQL_PWD="$MYSQL_PASSWORD" mysql -uvectispire -h127.0.0.1 -e "select 1" vectispire']
+            periodSeconds: 5
+            failureThreshold: 60
+          resources:
+            requests:
+              cpu: 250m
+              memory: 512Mi
+            limits:
+              memory: 1Gi
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/mysql
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: mysql
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mysql
+spec:
+  selector:
+    app.kubernetes.io/name: mysql
+  ports:
+    - port: 3306
+---
+# MySQL answers the control plane alone. By its component: the agents carry the same name and instance labels,
+# and a scanner escaping its pod must not find the database that holds the encrypted keys.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: mysql
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: mysql
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: vectispire
+              app.kubernetes.io/component: control-plane
+      ports:
+        - port: 3306

@@ -279,6 +279,11 @@ cluster (recommandé), ou dans le cluster, en pods, sur option.
     distant. Les rapports et exports intégrés ne sont pas concernés : l'application les produit
     elle-même.
 
+!!! tip "L'essayer d'abord sur votre machine"
+    [`deploy/demo/k8s-local/`](https://github.com/asmolabs/vectispire/tree/main/deploy/demo/k8s-local)
+    installe cette chart sur k3s dans Docker (k3d), avec des données à regarder et un agent dont les
+    scanners tournent en pods. Une démonstration, pas une installation : sa base vit dans le cluster.
+
 ### Le serveur MySQL
 
 Installé et sauvegardé à part. La chart pointe vers lui :

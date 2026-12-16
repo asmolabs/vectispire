@@ -1,0 +1,97 @@
+# The chart's values for the local demonstration (deploy/demo/k8s-local/k8s-local.sh), on top of the chart's own.
+# What the script knows only at run time — the images' digests, the API server's and the Docker network's
+# addresses — it passes with --set; everything here is fixed.
+#
+# A demonstration, not an installation: the database runs in the cluster (mysql.yaml), the certificate comes from
+# a CA the script makes and nobody else trusts, and one node stands in for the agents' pool.
+
+database:
+  # mysql.yaml's Service, in the release's namespace.
+  url: jdbc:mysql://mysql:3306/vectispire
+  password:
+    secretName: vectispire-database
+
+secrets:
+  encryptionKey:
+    secretName: vectispire-keys
+  bootstrapPassword:
+    secretName: vectispire-keys
+
+# vectispire.localhost resolves to the loopback in Chrome and Firefox without touching /etc/hosts; inside the
+# cluster CoreDNS answers it with the ingress controller (k8s-local.sh writes coredns-custom).
+ingress:
+  className: nginx
+  host: vectispire.localhost
+  tls:
+    secretName: vectispire-tls
+
+# The pod range: the ingress controller's pods have no fixed address. Believed only because the policy keeps
+# port 3180 to the controller's namespace.
+trustedProxies: 10.42.0.0/16
+networkPolicy:
+  enabled: true
+
+extraEnv:
+  # The name the interface shows. Neutral: a demonstration names no organisation.
+  - name: VECTISPIRE_INSTANCE_NAME
+    value: Démo
+
+# Smaller than a production pod: one person clicking.
+resources:
+  requests:
+    cpu: 250m
+    memory: 256Mi
+  limits:
+    memory: 1Gi
+
+auditMirror:
+  size: 256Mi
+
+agents:
+  # Switched on by the script once the control plane has declared the agent and its Secret exists.
+  enabled: false
+  # In the release's namespace, so that the script creates the agent's Secrets before the chart starts it.
+  namespace: ""
+  createNamespace: false
+  executor: kubernetes
+  kubernetes:
+    # The vulnerability matcher's database is some 3 GB; one copy kept on the agents' node.
+    matcherCache:
+      enabled: true
+      size: 6Gi
+    # One scanner at a time, sized for a laptop.
+    scanCpuMillis: 1000
+    scanMemoryMiB: 2048
+  # The control plane as the agent reaches it: through the ingress controller, the name answered by CoreDNS.
+  controlPlaneUrl: https://vectispire.localhost
+  token:
+    secretName: vectispire-agent
+    key: token
+  signingKey:
+    secretName: vectispire-agent
+    key: signing-key
+  # The demo CA, trusted for the agent's link to the control plane only.
+  caBundle:
+    secretName: vectispire-agent-ca
+    key: ca.pem
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      memory: 1Gi
+  # k3d-vectispire-demo-agent-1, labelled and tainted by the script: nothing else lands there.
+  nodeSelector:
+    vectispire.dev/agents: "true"
+  tolerations:
+    - key: vectispire.dev/agents
+      operator: Exists
+      effect: NoSchedule
+  networkPolicy:
+    allowTo:
+      # The control plane, through the ingress controller.
+      - namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: ingress-nginx
+        ports:
+          - port: 443
