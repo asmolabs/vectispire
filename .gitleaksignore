@@ -235,3 +235,15 @@ c1691cd891d7d1b68653da4b651785cc3069daf2:vectispire-rust/scripts/upgrade-drill.s
 0c59de5be8da0ca051ed8647e2c9578deb9949b6:vectispire-rust/crates/vectispire-contracts/src/plugins.rs:generic-api-key:87
 0c59de5be8da0ca051ed8647e2c9578deb9949b6:vectispire-rust/crates/vectispire-contracts/src/plugins.rs:generic-api-key:88
 7453acf47acabc2ec03ab120eb54b806720f77ea:.gitleaksignore:generic-api-key:232
+
+# Test and demonstration values from the 16/12/2026 merges, none of them a credential: the redaction test of a token
+# response (single_sign_on.rs — the access and ID tokens it checks are never shown), a stored password hash's stand-in
+# (database.rs), and the screenshots' seed (seed.mjs): GitLab tokens of a demo tracker and an OpenSSH key block whose
+# body spells "ExampleLegacyDeployKeyMaterial" — the deploy key the seed rotates under the previous encryption key.
+adbf3f7abbe470e5941b5177e178fda1cdf93c43:vectispire-rust/crates/vectispire-server/src/single_sign_on.rs:generic-api-key:1130
+adbf3f7abbe470e5941b5177e178fda1cdf93c43:vectispire-rust/crates/vectispire-server/src/single_sign_on.rs:generic-api-key:1134
+7b4e42e85115e5c20f16c421a84d2947ca8c1d23:vectispire-rust/crates/vectispire-storage/tests/database.rs:generic-api-key:3037
+51e83920711a13600f8abf1e2497a0e9906128f1:vectispire-rust/e2e/screenshots/seed.mjs:gitlab-pat:198
+51e83920711a13600f8abf1e2497a0e9906128f1:vectispire-rust/e2e/screenshots/seed.mjs:gitlab-pat:449
+51e83920711a13600f8abf1e2497a0e9906128f1:vectispire-rust/e2e/screenshots/seed.mjs:private-key:141
+51e83920711a13600f8abf1e2497a0e9906128f1:vectispire-rust/e2e/screenshots/seed.mjs:private-key:186
