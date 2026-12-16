@@ -50,6 +50,12 @@ words! {
         SourceBoth => "both", "les deux";
         ScannerSaid => "scanner said {{version}}", "le scanner indiquait {{version}}";
 
+        QueueKpiAgents => "Agents online", "Agents en ligne";
+        QueueKpiBusy => "{{busy}} busy", "{{busy}} occupé(s)";
+        QueueKpiRunning => "Running", "En cours";
+        QueueKpiWaiting => "Waiting", "En attente";
+        QueueKpiDone => "Completed in 24 h", "Terminés en 24 h";
+        QueueKpiAverage => "{{average}} on average", "{{average}} en moyenne";
         DiffOr => "or", "ou";
         DiffTitle => "Compare two scans", "Comparer deux analyses";
         DiffHint => "A repository's two newest scans, or two scans by number. One scan compared with itself says nothing changed.", "Les deux analyses les plus récentes d'un dépôt, ou deux analyses par numéro. Une analyse comparée à elle-même dit que rien n'a changé.";

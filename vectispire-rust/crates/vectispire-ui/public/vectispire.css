@@ -4376,6 +4376,43 @@ table.licences td.target {
   white-space: nowrap;
 }
 
+/* The scan queue: four figures, what runs and what waits as cards, what blocks nothing side by side. */
+.kpis.queue-kpis {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+section.card.queue-block {
+  margin-bottom: var(--space-4);
+}
+
+section.card.queue-block h2,
+section.card.queue-block h3 {
+  margin-top: 0;
+}
+
+.queue-blocks,
+.queue-quiet {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-4);
+}
+
+.queue-quiet section.card.queue-block {
+  padding: var(--space-3) var(--space-4);
+}
+
+.queue-quiet section.card.queue-block h3 {
+  font-size: var(--text-sm);
+  margin-bottom: var(--space-1);
+}
+
+.scan-queue td.target {
+  max-width: 26rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* A header that sorts its column: the whole label is the button, the mark says the order — a faint double arrow
    until it is the one sorted. */
 th > button.sort {
