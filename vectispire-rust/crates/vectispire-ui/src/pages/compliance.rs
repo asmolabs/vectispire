@@ -274,16 +274,33 @@ fn Figures(lang: Lang, summary: ComplianceSummary) -> Element {
             )
         },
     );
+    let gate_tint = if summary.total_monitored_targets == 0 {
+        ""
+    } else if summary.passing_gate_targets == summary.total_monitored_targets {
+        "ok-ink"
+    } else {
+        "warning-ink"
+    };
     rsx! {
-        dl { class: "figures",
-            dt { {Text::ComplianceMttrOverall.get(l)} }
-            dd { "{mttr} · " {fill(Text::ComplianceMttrResolved.get(l), &[("count", &summary.mttr.resolved_count.to_string())])} }
-            dt { {Text::ComplianceOverdueFindings.get(l)} }
-            dd { "{summary.overdue_count}" }
-            dt { {Text::ComplianceGatePassRate.get(l)} }
-            dd { {fill(Text::ComplianceGatePassTargets.get(l), &[("passing", &summary.passing_gate_targets.to_string()), ("total", &summary.total_monitored_targets.to_string())])} }
-            dt { {Text::ComplianceCoverageFreshness.get(l)} }
-            dd { "{summary.fresh_targets}/{summary.total_monitored_targets} " {Text::ComplianceCoverageFreshnessHelp.get(l)} }
+        div { class: "kpis compliance-kpis",
+            div { class: "card kpi",
+                span { class: "kpi-label", {Text::ComplianceMttrOverall.get(l)} }
+                span { class: "kpi-value", "{mttr}" }
+                span { class: "kpi-note", {fill(Text::ComplianceMttrResolved.get(l), &[("count", &summary.mttr.resolved_count.to_string())])} }
+            }
+            div { class: "card kpi",
+                span { class: "kpi-label", {Text::ComplianceOverdueFindings.get(l)} }
+                span { class: if summary.overdue_count > 0 { "kpi-value danger-ink" } else { "kpi-value" }, "{summary.overdue_count}" }
+            }
+            div { class: "card kpi",
+                span { class: "kpi-label", {Text::ComplianceGatePassRate.get(l)} }
+                span { class: "kpi-value {gate_tint}", {fill(Text::ComplianceGatePassTargets.get(l), &[("passing", &summary.passing_gate_targets.to_string()), ("total", &summary.total_monitored_targets.to_string())])} }
+            }
+            div { class: "card kpi",
+                span { class: "kpi-label", {Text::ComplianceCoverageFreshness.get(l)} }
+                span { class: "kpi-value", "{summary.fresh_targets}/{summary.total_monitored_targets}" }
+                span { class: "kpi-note", {Text::ComplianceCoverageFreshnessHelp.get(l)} }
+            }
         }
     }
 }
@@ -318,20 +335,22 @@ pub fn ComplianceExports(lang: Lang, target: Option<String>) -> Element {
         ));
     }
     rsx! {
-        section { class: "card", aria_labelledby: "compliance-exports",
-            h2 { id: "compliance-exports", {EvidenceWords::ExportsTitle.get(l)} }
-            p { class: "muted", {EvidenceWords::ExportsHint.get(l)} }
-            if bundle { p { class: "muted", {EvidenceWords::BundleHint.get(l)} } }
-            Downloads { lang: l, offers }
-            div { class: "actions",
+        // A menu in the page's head: the documents are a gesture now and then, not the page's first content.
+        details { class: "row-menu head-menu exports-menu",
+            summary { {EvidenceWords::ExportsTitle.get(l)} " \u{25be}" }
+            div { class: "menu-list",
+                p { class: "menu-hint", {EvidenceWords::ExportsHint.get(l)} }
+                if bundle { p { class: "menu-hint", {EvidenceWords::BundleHint.get(l)} } }
+                Downloads { lang: l, offers, class: "menu-downloads" }
+                hr {}
                 // Served to anybody, signed in or not: a plain link carries no session because it needs none.
-                a { class: "button", href: PUBLIC_KEY, download: "vectispire-signing-key.pub",
+                a { class: "menu-item", href: PUBLIC_KEY, download: "vectispire-signing-key.pub",
                     {EvidenceWords::PublicKey.get(l)} }
-                button { r#type: "button", onclick: move |_| verifying.set(true), {EvidenceWords::VerifyOpen.get(l)} }
+                button { r#type: "button", class: "menu-item", onclick: move |_| verifying.set(true), {EvidenceWords::VerifyOpen.get(l)} }
             }
         }
-        // Beside the card, never inside it: the card's hover lift is a `transform`, which makes it the containing
-        // block of the dialog's fixed backdrop — the dialog was clipped to the card.
+        // Beside the menu, never inside it: closed, the menu would hide the dialog; and a card's hover lift is a
+        // `transform`, which makes it the containing block of the dialog's fixed backdrop.
         if verifying() {
             SignatureCheck { lang: l, on_close: move |()| verifying.set(false) }
         }
@@ -350,16 +369,22 @@ pub fn Compliance() -> Element {
     });
 
     rsx! {
-        section {
-            h1 { {Text::ComplianceTitle.get(l)} }
-            p { {Text::ComplianceSubtitle.get(l)} }
-            if documents {
-                ComplianceExports { key: "{target().unwrap_or_default()}", lang: l, target: target() }
+        section { class: "compliance",
+            div { class: "page-head with-action",
+                div {
+                    h1 { {Text::ComplianceTitle.get(l)} }
+                    p { class: "subtitle", {Text::ComplianceSubtitle.get(l)} }
+                }
+                if documents {
+                    div { class: "head-actions",
+                        ComplianceExports { key: "{target().unwrap_or_default()}", lang: l, target: target() }
+                    }
+                }
             }
             {Loaded::of(l, summary).lead(Text::ComplianceErrorLoad.get(l)).show(|summary| {
                     let selected = summary.evaluations.iter().find(|e| e.framework == chosen()).cloned();
                     rsx! {
-                        label { {Text::ComplianceScope.get(l)} " "
+                        label { class: "compliance-scope", {Text::ComplianceScope.get(l)} " "
                             select {
                                 value: target().unwrap_or_default(),
                                 onchange: move |event| {
