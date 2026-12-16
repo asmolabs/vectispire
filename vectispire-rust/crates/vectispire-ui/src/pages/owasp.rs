@@ -21,7 +21,7 @@ use vectispire_contracts::advisor::AdviceLanguage;
 use vectispire_contracts::compliance::soa::{
     Applicability, DeclarationRequest, EvidenceSource, Implementation,
 };
-use vectispire_contracts::owasp::coverage::{CATEGORIES, DeclaredGrid};
+use vectispire_contracts::owasp::coverage::{CATEGORIES, DeclaredGrid, State};
 use vectispire_contracts::owasp::markdown::Kind;
 use vectispire_contracts::owasp::review::Report;
 use vectispire_contracts::owasp::weekly::WeeklyCoverage;
@@ -69,8 +69,34 @@ pub fn OwaspGridTable(
 ) -> Element {
     let l = lang;
     let within = scope_filter(scope);
+    let count = |state: State| grid.lines.iter().filter(|line| line.state == state).count();
+    let (findings, clean, unmeasured, uncovered) = (
+        count(State::Findings),
+        count(State::NoFinding),
+        count(State::NotMeasured),
+        count(State::NotCovered),
+    );
     rsx! {
-        p { {fill(Words::Figures.get(l), &[
+        div { class: "kpis owasp-kpis",
+            div { class: "card kpi",
+                span { class: "kpi-label", {Words::KpiFindings.get(l)} }
+                span { class: if findings > 0 { "kpi-value danger-ink" } else { "kpi-value" }, "{findings}" }
+            }
+            div { class: "card kpi",
+                span { class: "kpi-label", {Words::KpiClean.get(l)} }
+                span { class: "kpi-value ok-ink", "{clean}" }
+            }
+            div { class: "card kpi",
+                span { class: "kpi-label", {Words::KpiUnmeasured.get(l)} }
+                span { class: if unmeasured > 0 { "kpi-value warning-ink" } else { "kpi-value" }, "{unmeasured}" }
+                span { class: "kpi-note", {Words::KpiUnmeasuredNote.get(l)} }
+            }
+            div { class: "card kpi",
+                span { class: "kpi-label", {Words::KpiUncovered.get(l)} }
+                span { class: "kpi-value", "{uncovered}" }
+            }
+        }
+        p { class: "visually-hidden", {fill(Words::Figures.get(l), &[
             ("covered", &grid.covered.to_string()),
             ("findings", &grid.with_findings.to_string()),
             ("unmeasured", &grid.unmeasured.to_string()),
@@ -83,7 +109,8 @@ pub fn OwaspGridTable(
         if grid.unplaced_code > 0 {
             p { class: "hint", {fill(Words::Unplaced.get(l), &[("count", &grid.unplaced_code.to_string())])} }
         }
-        table {
+        div { class: "table-scroll card flush",
+        table { class: "owasp-grid",
             thead { tr {
                 th { {Words::ColCategory.get(l)} }
                 th { {Words::ColState.get(l)} }
@@ -93,17 +120,20 @@ pub fn OwaspGridTable(
             tbody {
                 for line in grid.lines.iter() {
                     tr { key: "{line.id}",
-                        td { strong { "{line.id}" } " " "{line.title}" }
-                        td { class: words::state_class(Some(line.state)), {words::state(l, Some(line.state), line.findings)}
+                        td { span { class: "tag owasp-code", "{line.id}" } " " "{line.title}" }
+                        td {
                             // The figure opens its list: the category as the grid places it, unsettled, as it counts.
                             if line.findings > 0 {
-                                br {}
                                 BacklogLink { filter: category_filter(&line.id, true).with_scope(&within),
-                                    {fill(FilterWords::CategoryFindings.get(l), &[("category", &line.id), ("count", &line.findings.to_string())])} }
+                                    class: "tag {words::state_class(Some(line.state))}",
+                                    label: fill(FilterWords::CategoryFindings.get(l), &[("category", &line.id), ("count", &line.findings.to_string())]),
+                                    {words::state(l, Some(line.state), line.findings)} }
+                            } else {
+                                span { class: "tag {words::state_class(Some(line.state))}", {words::state(l, Some(line.state), line.findings)} }
                             }
                         }
-                        td { {vectispire_contracts::owasp::reason(&line.because, &line.reason, language(l))} }
-                        td { {match &line.declaration {
+                        td { class: "why", {vectispire_contracts::owasp::reason(&line.because, &line.reason, language(l))} }
+                        td { class: "muted", {match &line.declaration {
                             None => Words::NotDeclared.get(l).to_owned(),
                             Some(d) => fill(Words::DeclaredBy.get(l), &[
                                 ("applicability", d.applicability.wire_name()),
@@ -115,6 +145,17 @@ pub fn OwaspGridTable(
                 }
             }
         }
+        }
+    }
+}
+
+/// How warm a week's cell is drawn: none open, a few, several, many.
+const fn heat(open: i64) -> &'static str {
+    match open {
+        ..=0 => "heat-0",
+        1..=2 => "heat-1",
+        3..=5 => "heat-2",
+        _ => "heat-3",
     }
 }
 
@@ -132,20 +173,35 @@ pub fn WeeklyHeatmap(
     let within = scope_filter(scope);
     rsx! {
         p { class: "hint", {Words::WeeklyHint.get(l)} }
-        table { class: "heatmap",
+        div { class: "table-scroll card flush",
+        table { class: "heatmap owasp-heat",
             thead { tr {
                 th { {Words::ColCategory.get(l)} }
                 for week in weekly.weeks.iter() {
-                    th { key: "{week.week_start}",
-                        "{week.week_start}"
-                        if week.reconstructed { br {} small { {Words::WeekReconstructed.get(l)} } }
+                    {
+                        // `2026-09-28` read as `28/09`: twelve columns of full dates crowded the grid.
+                        let short = week.week_start.get(5..).map_or_else(
+                            || week.week_start.clone(),
+                            |md| md.split('-').rev().collect::<Vec<_>>().join("/"),
+                        );
+                        let said = if week.reconstructed {
+                            format!("{} — {}", week.week_start, Words::WeekReconstructed.get(l))
+                        } else {
+                            week.week_start.clone()
+                        };
+                        rsx! {
+                            th { key: "{week.week_start}", class: if week.reconstructed { "reconstructed" } else { "" }, title: "{said}",
+                                "{short}"
+                                if week.reconstructed { span { class: "visually-hidden", " {Words::WeekReconstructed.get(l)}" } }
+                            }
+                        }
                     }
                 }
             } }
             tbody {
                 for (index, (id, _)) in CATEGORIES.iter().enumerate() {
                     tr { key: "{id}",
-                        th { "{id}" }
+                        th { span { class: "tag owasp-code", "{id}" } }
                         for week in weekly.weeks.iter() {
                             {
                                 let cell = &week.categories[index];
@@ -157,20 +213,20 @@ pub fn WeeklyHeatmap(
                                     ..category_filter(id, !week.reconstructed)
                                 }.with_scope(&within));
                                 let open_words = fill(Words::WeekOpen.get(l), &[("open", &cell.open.to_string())]);
+                                let flows = fill(Words::WeekFlows.get(l), &[
+                                    ("opened", &cell.opened.to_string()),
+                                    ("resolved", &cell.resolved.to_string()),
+                                ]);
+                                // The figure alone in the cell; the state, the words and the week's flows in its title.
+                                let title = format!("{} · {open_words} · {flows}", words::state(l, cell.state, cell.open));
                                 rsx! {
-                                    td { key: "{week.week_start}", class: words::state_class(cell.state),
-                                        title: words::state(l, cell.state, cell.open),
+                                    td { key: "{week.week_start}", class: "{words::state_class(cell.state)} {heat(cell.open)}", title: "{title}",
                                         match open_link {
                                             Some(filter) => rsx! { BacklogLink {
                                                 label: fill(FilterWords::WeekOpenLink.get(l), &[("category", id), ("date", filter.open_at.as_deref().unwrap_or_default())]),
-                                                filter, "{open_words}" } },
-                                            None => rsx! { "{open_words}" },
+                                                filter, "{cell.open}" } },
+                                            None => rsx! { "{cell.open}" },
                                         }
-                                        br {}
-                                        small { {fill(Words::WeekFlows.get(l), &[
-                                            ("opened", &cell.opened.to_string()),
-                                            ("resolved", &cell.resolved.to_string()),
-                                        ])} }
                                     }
                                 }
                             }
@@ -178,6 +234,7 @@ pub fn WeeklyHeatmap(
                     }
                 }
             }
+        }
         }
     }
 }
@@ -276,21 +333,26 @@ pub fn OwaspCoverage() -> Element {
         OwaspScope::Solution(id) => format!("vectispire-owasp-coverage-solution-{id}.csv"),
     };
     rsx! {
-        section {
-            h1 { {Words::Title.get(l)} }
-            p { class: "subtitle", {Words::Subtitle.get(l)} }
-            // Without the tree only the estate could be chosen — said, rather than a picker gone missing.
-            {Loaded::of(l, tree).pending(rsx! {}).show(|tree| rsx! {
-                label { {Words::ScopeLabel.get(l)} " "
-                    select { onchange: move |e| scope.set(scope_of(&e.value())),
-                        for (value, label) in scopes(l, tree) { option { key: "{value}", value: "{value}", "{label}" } }
-                    }
+        section { class: "owasp-coverage",
+            div { class: "page-head with-action",
+                div {
+                    h1 { {Words::Title.get(l)} }
+                    p { class: "subtitle", {Words::Subtitle.get(l)} }
                 }
-            })}
-            {Loaded::of(l, csv).pending(rsx! {}).show(|text| rsx! {
-                " "
-                a { href: "data:text/csv;charset=utf-8,{crate::api::encoded(text)}", download: "{file_name}", {Words::Csv.get(l)} }
-            })}
+                div { class: "head-actions",
+                    // Without the tree only the estate could be chosen — said, rather than a picker gone missing.
+                    {Loaded::of(l, tree).pending(rsx! {}).show(|tree| rsx! {
+                        label { class: "inline-select", {Words::ScopeLabel.get(l)} " "
+                            select { onchange: move |e| scope.set(scope_of(&e.value())),
+                                for (value, label) in scopes(l, tree) { option { key: "{value}", value: "{value}", "{label}" } }
+                            }
+                        }
+                    })}
+                    {Loaded::of(l, csv).pending(rsx! {}).show(|text| rsx! {
+                        a { class: "button secondary", href: "data:text/csv;charset=utf-8,{crate::api::encoded(text)}", download: "{file_name}", {Words::Csv.get(l)} }
+                    })}
+                }
+            }
             if let Some(message) = notice() { p { role: "status", "{message}" } }
             {Loaded::of(l, grid).show(|found| rsx! { OwaspGridTable { lang: l, grid: found.clone(), scope: scope() } })}
             h2 { {Words::WeeklyTitle.get(l)} }
