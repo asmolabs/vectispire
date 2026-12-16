@@ -50,7 +50,7 @@ pub fn IntegrationTable(
                         td { code { "{row.key}" } }
                         td { {family(l, row.family)} }
                         td {
-                            span { class: if row.enabled { "badge" } else { "badge warning" },
+                            span { class: if row.enabled { "tag verdict-passing" } else { "tag severity-medium" },
                                 if row.enabled { {Words::IntegrationsEnabled.get(l)} } else { {Words::IntegrationsDisabled.get(l)} }
                             }
                         }
