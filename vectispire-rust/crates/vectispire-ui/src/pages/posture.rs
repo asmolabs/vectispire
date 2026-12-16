@@ -6,7 +6,7 @@
 
 use super::dashboard::{GradeDistribution, grade_class, kind_word, rule_word};
 use super::failure_text;
-use super::{BacklogLink, Loaded, answered, use_api, use_api_when};
+use super::{BacklogLink, Loaded, LoadedValue, answered, use_api, use_api_when};
 use super::{ComplianceMatrix, FrameworkControls};
 use crate::api::Api;
 use crate::api::BacklogFilter;
@@ -22,8 +22,8 @@ use vectispire_contracts::posture::quality::{Bucket, QualityOverview};
 use vectispire_contracts::posture::security::{ObservationView, PolicyView, TargetView};
 use vectispire_contracts::scope::ScopeKind;
 use vectispire_contracts::scope_compliance::ScopeCompliance;
-use vectispire_contracts::scorecard::SecurityScorecard;
 use vectispire_contracts::scorecard::simulation::{ScoreSimulation, SimulationQuery};
+use vectispire_contracts::scorecard::{PortfolioScorecard, SecurityGrade, SecurityScorecard};
 use vectispire_contracts::target::ScanTarget;
 
 const fn observation_word(lang: Lang, observation: ObservationView) -> &'static str {
@@ -439,11 +439,72 @@ pub fn Quality() -> Element {
     }
 }
 
-/// One card a target, weakest first and the unobserved last: its grade as a badge, its score out of 100 and
-/// as a bar, its open critical and high issues — a pure component. The score is written beside its colour.
+/// The target a ranking row names, as the scorecard route takes it.
+fn scan_target(row: &TargetMaturityScore) -> ScanTarget {
+    match row.target_kind {
+        vectispire_contracts::target::TargetKind::Container => {
+            ScanTarget::Container(vectispire_kernel::ids::ContainerId(row.target_id))
+        }
+        vectispire_contracts::target::TargetKind::Repository => {
+            ScanTarget::Repository(vectispire_kernel::ids::RepositoryId(row.target_id))
+        }
+    }
+}
+
+/// The portfolio's key figures, aligned as the dashboard's — a pure component.
 #[component]
-pub fn TargetScores(lang: Lang, rows: Vec<TargetMaturityScore>) -> Element {
+pub fn PortfolioFigures(lang: Lang, portfolio: PortfolioScorecard) -> Element {
     let l = lang;
+    let observed = portfolio.observed_targets;
+    let total = portfolio.total_targets.max(1);
+    rsx! {
+        div { class: "kpis",
+            div { class: "card kpi",
+                p { class: "kpi-label", {Words::KpiObserved.get(l)} }
+                div { class: "kpi-row",
+                    p { class: "kpi-value", "{observed}" span { class: "kpi-of", {format!(" / {}", portfolio.total_targets)} } }
+                    svg { class: "bar kpi-mark", view_box: "0 0 100 6", preserve_aspect_ratio: "none", "aria-hidden": "true",
+                        rect { class: "track", x: "0", y: "0", width: "100", height: "6", rx: "3" }
+                        rect { class: "grow", x: "0", y: "0", width: "{observed * 100 / total}", height: "6", rx: "3" }
+                    }
+                }
+                p { class: "kpi-note", {fill(Words::KpiObservedNote.get(l), &[("missing", &portfolio.total_targets.saturating_sub(observed).to_string())])} }
+            }
+            div { class: "card kpi",
+                p { class: "kpi-label", {Words::KpiRiskPoints.get(l)} }
+                div { class: "kpi-row", p { class: "kpi-value", {format!("{:.1}", portfolio.risk_points)} } }
+                p { class: "kpi-note", {Words::KpiRiskNote.get(l)} }
+            }
+            div { class: "card kpi",
+                p { class: "kpi-label", {Words::KpiCritical.get(l)} }
+                div { class: "kpi-row",
+                    p { class: if portfolio.open_critical_count > 0 { "kpi-value late" } else { "kpi-value" }, "{portfolio.open_critical_count}" }
+                    if portfolio.open_kev_count > 0 {
+                        span { class: "tag severity-critical", {fill(Words::KpiKev.get(l), &[("count", &portfolio.open_kev_count.to_string())])} }
+                    }
+                }
+                p { class: "kpi-note", {fill(Words::KpiHighNote.get(l), &[("high", &portfolio.open_high_count.to_string())])} }
+            }
+            div { class: "card kpi",
+                p { class: "kpi-label", {Words::PostureOverdue.get(l)} }
+                div { class: "kpi-row", p { class: "kpi-value", "{portfolio.overdue_count}" } }
+                p { class: "kpi-note", {fill(Words::KpiLicenceNote.get(l), &[("count", &portfolio.license_violation_count.to_string())])} }
+            }
+        }
+    }
+}
+
+/// One card a target, weakest first and the unobserved last: its grade as a badge, its score out of 100 and
+/// as a bar, its open critical and high issues — the score written beside its colour. Chips narrow the cards to
+/// one grade; a target's name opens its scorecard.
+#[component]
+pub fn TargetScores(
+    lang: Lang,
+    rows: Vec<TargetMaturityScore>,
+    on_open: EventHandler<ScanTarget>,
+) -> Element {
+    let l = lang;
+    let mut only = use_signal(|| None::<SecurityGrade>);
     let mut rows = rows;
     rows.sort_by_key(|r| {
         (
@@ -452,17 +513,42 @@ pub fn TargetScores(lang: Lang, rows: Vec<TargetMaturityScore>) -> Element {
             r.target_name.clone(),
         )
     });
+    let mut grades: Vec<(SecurityGrade, usize)> = Vec::new();
+    for row in &rows {
+        match grades.iter_mut().find(|(g, _)| *g == row.maturity_grade) {
+            Some((_, n)) => *n += 1,
+            None => grades.push((row.maturity_grade, 1)),
+        }
+    }
+    let total = rows.len();
     rsx! {
         if !rows.is_empty() {
-            h2 { {Words::ScoreTargetsTitle.get(l)} }
+            div { class: "card-head",
+                h2 { {Words::ScoreTargetsTitle.get(l)} }
+                span { class: "hint", {Words::ScoreOpenHint.get(l)} }
+            }
+            div { class: "chips", role: "group", "aria-label": Words::ScoreTargetsTitle.get(l),
+                button { r#type: "button", class: "chip", "aria-pressed": if only().is_none() { "true" } else { "false" },
+                    onclick: move |_| only.set(None),
+                    {fill(Words::FilterAll.get(l), &[("count", &total.to_string())])} }
+                for (grade, count) in grades {
+                    button { key: "{grade}", r#type: "button", class: "chip {grade_class(grade)}",
+                        "aria-pressed": if only() == Some(grade) { "true" } else { "false" },
+                        onclick: move |_| only.set(Some(grade)),
+                        {words::grade(l, grade)} " " strong { "{count}" } }
+                }
+            }
             div { class: "target-scores",
-                for row in rows {
-                    div { key: "{row.target_kind.wire_name()}-{row.target_id}", class: "card target-score",
+                for row in rows.into_iter().filter(|r| only().is_none_or(|g| g == r.maturity_grade)) {
+                    div { key: "{row.target_kind.wire_name()}-{row.target_id}",
+                        class: if row.security_score.is_some() { "card target-score" } else { "card target-score unobserved" },
                         div { class: "target-score-head",
                             span { class: "grade-badge {grade_class(row.maturity_grade)}", "aria-hidden": "true",
-                                {row.maturity_grade.label().replace("no data", "\u{2014}")} }
+                                {if row.security_score.is_some() { row.maturity_grade.label() } else { "\u{2014}" }} }
                             div { class: "target-score-name",
-                                strong { "{row.target_name}" }
+                                button { r#type: "button", class: "link",
+                                    onclick: { let target = scan_target(&row); move |_| on_open.call(target) },
+                                    "{row.target_name}" }
                                 small { {kind_word(l, row.target_kind)} " \u{b7} " {words::grade(l, row.maturity_grade)} }
                             }
                             span { class: "target-score-value",
@@ -477,10 +563,105 @@ pub fn TargetScores(lang: Lang, rows: Vec<TargetMaturityScore>) -> Element {
                             rect { class: "{grade_class(row.maturity_grade)}", x: "0", y: "0", height: "6", rx: "3",
                                 width: "{row.security_score.unwrap_or(0).clamp(0, 100)}" }
                         }
-                        p { class: "kpi-note", {fill(Words::ScoreTargetCounts.get(l), &[
-                            ("critical", &row.open_critical.to_string()),
-                            ("high", &row.open_high.to_string()),
-                        ])} }
+                        p { class: "kpi-note",
+                            if row.security_score.is_some() {
+                                {fill(Words::ScoreTargetCounts.get(l), &[
+                                    ("critical", &row.open_critical.to_string()),
+                                    ("high", &row.open_high.to_string()),
+                                ])}
+                            } else {
+                                {Words::ScoreUnobservedNote.get(l)}
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The weakest card among `targets`, by the ranking: the scope reads as its weakest target, as the estate has no
+/// grade of its own.
+fn weakest(
+    ranking: &[TargetMaturityScore],
+    targets: impl Iterator<Item = (vectispire_contracts::target::TargetKind, i64)>,
+) -> Option<&TargetMaturityScore> {
+    let wanted: Vec<_> = targets.collect();
+    ranking
+        .iter()
+        .filter(|r| r.security_score.is_some() && wanted.contains(&(r.target_kind, r.target_id)))
+        .min_by_key(|r| r.security_score)
+}
+
+fn project_targets(
+    project: &vectispire_contracts::solution_tree::ProjectNode,
+) -> Vec<(vectispire_contracts::target::TargetKind, i64)> {
+    use vectispire_contracts::target::TargetKind;
+    project
+        .repositories
+        .iter()
+        .map(|r| (TargetKind::Repository, r.id))
+        .chain(
+            project
+                .containers
+                .iter()
+                .map(|c| (TargetKind::Container, c.id)),
+        )
+        .collect()
+}
+
+/// One row of the scope tree: a name leading to its compliance, its weakest target's grade and score.
+fn scope_row(
+    lang: Lang,
+    to: Route,
+    name: &str,
+    nested: bool,
+    weakest: Option<&TargetMaturityScore>,
+    critical: i64,
+) -> Element {
+    let l = lang;
+    rsx! {
+        li { class: if nested { "scope-row nested" } else { "scope-row" },
+            span { class: "ranking-label", Link { to, "{name}" } }
+            match weakest {
+                Some(w) => rsx! {
+                    span { class: "grade-badge small {grade_class(w.maturity_grade)}", "aria-hidden": "true", {w.maturity_grade.label()} }
+                    span { class: "num", {format!("{}/100", w.security_score.unwrap_or(0))} }
+                },
+                None => rsx! { span {} span { class: "num muted", {Words::Dash.get(l)} } },
+            }
+            span { class: if critical > 0 { "num late" } else { "num muted" }, {fill(Words::ScopeCritical.get(l), &[("count", &critical.to_string())])} }
+        }
+    }
+}
+
+/// The solutions and their projects, each with its weakest target's grade — a pure component.
+#[component]
+pub fn ScopeTree(
+    lang: Lang,
+    tree: vectispire_contracts::solution_tree::SolutionTree,
+    ranking: Vec<TargetMaturityScore>,
+) -> Element {
+    let l = lang;
+    rsx! {
+        div { class: "card scope-tree",
+            div { class: "card-head",
+                h2 { {Words::SimulationScopes.get(l)} }
+                span { class: "hint", {Words::ScopesWeakest.get(l)} }
+            }
+            if tree.solutions.is_empty() { p { class: "empty", {Words::Nothing.get(l)} } }
+            ul {
+                for solution in tree.solutions.iter() {
+                    {
+                        let all: Vec<_> = solution.projects.iter().flat_map(project_targets).collect();
+                        rsx! {
+                            {scope_row(l, Route::SolutionCompliance { id: solution.id }, &solution.name, false,
+                                weakest(&ranking, all.into_iter()), solution.open_issues.critical)}
+                            for project in solution.projects.iter() {
+                                {scope_row(l, Route::ProjectCompliance { id: project.id }, &project.name, true,
+                                    weakest(&ranking, project_targets(project).into_iter()), project.open_issues.critical)}
+                            }
+                        }
                     }
                 }
             }
@@ -658,44 +839,51 @@ pub fn Scorecards() -> Element {
         "licence",
         "k",
     ];
+    let mut chosen = use_signal(|| None::<ScanTarget>);
+    let card = use_api_when(move |api, token| {
+        chosen().map(|target| async move { api.scorecard(&token, target).await })
+    });
+    let scores = ranking
+        .loaded()
+        .map(|a| a.target_scoreboard)
+        .unwrap_or_default();
     rsx! {
         section {
-            h1 { {Words::ScorecardsTitle.get(l)} }
-            p { class: "subtitle", {Words::ScorecardsSubtitle.get(l)} }
-            div { class: "card",
-                {Loaded::of(l, portfolio).show(|portfolio| rsx! { GradeDistribution { lang: l, portfolio: portfolio.clone() } })}
+            div { class: "page-head",
+                div {
+                    h1 { {Words::ScorecardsTitle.get(l)} }
+                    p { class: "subtitle", {Words::ScorecardsSubtitle.get(l)} }
+                }
             }
-            {Loaded::of(l, ranking).show(|analytics| rsx! { TargetScores { lang: l, rows: analytics.target_scoreboard.clone() } })}
-            {Loaded::of(l, tree).show(|tree| rsx! {
-                h2 { {Words::SimulationScopes.get(l)} }
-                ul { class: "scopes",
-                    for solution in tree.solutions.iter() {
-                        li { key: "s{solution.id}",
-                            Link { to: Route::SolutionCompliance { id: solution.id }, "{solution.name}" }
-                            ul {
-                                for project in solution.projects.iter() {
-                                    li { key: "p{project.id}",
-                                        Link { to: Route::ProjectCompliance { id: project.id }, "{project.name}" }
-                                    }
-                                }
-                            }
-                        }
-                    }
+            {Loaded::of(l, portfolio).show(|portfolio| rsx! {
+                PortfolioFigures { lang: l, portfolio: portfolio.clone() }
+                div { class: "card wide-card",
+                    div { class: "card-head", h2 { {Words::GradesTitle.get(l)} } }
+                    GradeDistribution { lang: l, portfolio: portfolio.clone() }
                 }
             })}
-            if administers {
-                h2 { {Words::SimulationTitle.get(l)} }
-                p { class: "hint", {Words::SimulationHint.get(l)} }
-                form { onsubmit: run,
-                    for (i, name) in names.iter().enumerate() {
-                        label { key: "{name}", "{name} "
-                            input { r#type: "text", inputmode: "decimal", value: "{fields()[i]}",
-                                oninput: move |e| fields.with_mut(|f| f[i] = e.value()) }
+            {Loaded::asked(l, card).show(|card| rsx! { div { class: "card wide-card", ScorecardPanel { lang: l, card: card.clone() } } })}
+            {Loaded::of(l, ranking).show(|analytics| rsx! {
+                TargetScores { lang: l, rows: analytics.target_scoreboard.clone(), on_open: move |target| chosen.set(Some(target)) }
+            })}
+            div { class: "scorecards-foot",
+                {Loaded::of(l, tree).show(|tree| rsx! { ScopeTree { lang: l, tree: tree.clone(), ranking: scores.clone() } })}
+                if administers {
+                    details { class: "card simulation",
+                        summary { h2 { {Words::SimulationTitle.get(l)} } }
+                        p { class: "hint", {Words::SimulationHint.get(l)} }
+                        form { class: "weights", onsubmit: run,
+                            for (i, name) in names.iter().enumerate() {
+                                label { key: "{name}", "{name}"
+                                    input { r#type: "text", inputmode: "decimal", value: "{fields()[i]}",
+                                        oninput: move |e| fields.with_mut(|f| f[i] = e.value()) }
+                                }
+                            }
+                            button { r#type: "submit", {Words::SimulationRun.get(l)} }
                         }
+                        {answered(simulated().as_ref(), |simulation| rsx! { SimulationTable { lang: l, simulation: simulation.clone() } })}
                     }
-                    button { r#type: "submit", {Words::SimulationRun.get(l)} }
                 }
-                {answered(simulated().as_ref(), |simulation| rsx! { SimulationTable { lang: l, simulation: simulation.clone() } })}
             }
         }
     }
