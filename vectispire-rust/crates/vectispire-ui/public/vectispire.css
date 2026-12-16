@@ -2539,11 +2539,11 @@ table.verdicts ul.violations > li code {
 
 aside.preview.sheet-drawer {
   position: fixed;
-  top: calc(var(--topbar) + var(--space-4));
+  top: calc(var(--topbar-height) + var(--space-4));
   right: var(--space-4);
   z-index: 30;
   width: min(24rem, calc(100vw - 2 * var(--space-4)));
-  max-height: calc(100vh - var(--topbar) - var(--space-6));
+  max-height: calc(100vh - var(--topbar-height) - var(--space-6));
 }
 
 .sheet-drawer-head {
@@ -4601,8 +4601,8 @@ tr.previewed > td:first-child {
 
 aside.preview {
   position: sticky;
-  top: calc(var(--topbar) + var(--space-4));
-  max-height: calc(100vh - var(--topbar) - var(--space-6));
+  top: calc(var(--topbar-height) + var(--space-4));
+  max-height: calc(100vh - var(--topbar-height) - var(--space-6));
   overflow: auto;
   padding: var(--space-4) var(--space-5);
   background: var(--surface);
@@ -5675,10 +5675,10 @@ table.backlog {
 
   aside.preview {
     position: fixed;
-    top: calc(var(--topbar) + var(--space-4));
+    top: calc(var(--topbar-height) + var(--space-4));
     right: var(--space-4);
     z-index: 30;
     width: min(24rem, calc(100vw - 2 * var(--space-4)));
-    max-height: calc(100vh - var(--topbar) - var(--space-6));
+    max-height: calc(100vh - var(--topbar-height) - var(--space-6));
   }
 }
