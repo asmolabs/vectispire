@@ -5,6 +5,7 @@
 //! name, from `GET /repositories/credentials`, which carries no secret; and a token is offered only for
 //! the host of the URL typed, so the server's refusal of a token sent elsewhere is never the first word.
 
+use super::table::{SortHeader, SortKey, TablePager, use_table};
 use crate::i18n::issue_filters::FilterWords;
 use crate::i18n::projects::ProjectWords;
 use crate::i18n::{Lang, Text, fill};
@@ -198,6 +199,16 @@ pub fn RepositoryTable(
     on_action: EventHandler<TargetAction>,
 ) -> Element {
     let l = lang;
+    let table = use_table();
+    let total = rows.len();
+    let rows = table.arrange(&rows, |row, column| match column {
+        "url" => SortKey::text(&row.url),
+        "branch" => SortKey::text(&row.branch),
+        "tier" => SortKey::text(&row.tier),
+        "scan" => SortKey::instant(row.last_scan.as_ref().map(|s| s.created_at)),
+        "issues" => SortKey::number(Some(row.open_issues)),
+        _ => SortKey::text(&row.display_name),
+    });
     let credential = move |row: &RepositorySummary| -> String {
         // The credential's name where the choices are known; its kind alone otherwise — a reader is not handed
         // the choices, and an identifier in their place told it nothing.
@@ -237,13 +248,13 @@ pub fn RepositoryTable(
             div { class: "table-scroll", tabindex: "0", role: "region", aria_label: Text::RepositoriesTitle.get(l),
             table {
                 thead { tr {
-                    th { {Text::CommonName.get(l)} }
-                    th { {Text::RepositoriesUrlLabel.get(l)} }
-                    th { {Text::RepositoriesBranch.get(l)} }
-                    th { {Text::RepositoriesTargetTier.get(l)} }
+                    SortHeader { table, column: "name", label: Text::CommonName.get(l) }
+                    SortHeader { table, column: "url", label: Text::RepositoriesUrlLabel.get(l) }
+                    SortHeader { table, column: "branch", label: Text::RepositoriesBranch.get(l) }
+                    SortHeader { table, column: "tier", label: Text::RepositoriesTargetTier.get(l) }
                     th { {Text::ScheduleCronLabel.get(l)} }
                     th { {Text::RepositoriesCredentialLabel.get(l)} }
-                    th { {Text::CommonStatus.get(l)} }
+                    SortHeader { table, column: "scan", label: Text::CommonStatus.get(l) }
                     if administers { th { {Text::CommonActions.get(l)} } }
                 } }
                 tbody {
@@ -327,6 +338,7 @@ pub fn RepositoryTable(
                 }
             }
             }
+            TablePager { lang: l, table, total }
         }
     }
 }

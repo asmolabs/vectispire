@@ -1,0 +1,232 @@
+//! Sorting and paging a list the page already holds whole: the header a reader clicks, the pager under the
+//! table, and the state both share. A list the server pages sorts on the server instead (`BacklogFilter::sort`):
+//! sorting one page of it would put the wrong rows in order.
+
+use crate::i18n::{Lang, Text, fill};
+use dioxus::prelude::*;
+use std::cmp::Ordering;
+
+/// Rows a page shows, unless the reader picks another size.
+pub const PAGE_SIZES: [usize; 3] = [25, 50, 100];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Direction {
+    Ascending,
+    Descending,
+}
+
+/// What a column sorts by. A missing value goes last whichever the direction: an empty cell first in a
+/// descending list reads as the top of the list, which it is not.
+#[derive(Debug, Clone, PartialEq, PartialOrd)]
+pub enum SortKey {
+    Text(String),
+    Number(i64),
+    Decimal(f64),
+    Missing,
+}
+
+impl SortKey {
+    /// Text compared as a reader does, case aside.
+    #[must_use]
+    pub fn text(value: &str) -> Self {
+        if value.trim().is_empty() {
+            Self::Missing
+        } else {
+            Self::Text(value.to_lowercase())
+        }
+    }
+
+    #[must_use]
+    pub fn number(value: Option<i64>) -> Self {
+        value.map_or(Self::Missing, Self::Number)
+    }
+
+    #[must_use]
+    pub fn decimal(value: Option<f64>) -> Self {
+        value.map_or(Self::Missing, Self::Decimal)
+    }
+
+    /// A moment, the earliest first when ascending.
+    #[must_use]
+    pub fn instant(value: Option<vectispire_kernel::instant::Instant>) -> Self {
+        Self::number(value.map(vectispire_kernel::instant::Instant::unix_millis))
+    }
+
+    fn compare(&self, other: &Self, direction: Direction) -> Ordering {
+        let ordered = |o: Ordering| match direction {
+            Direction::Ascending => o,
+            Direction::Descending => o.reverse(),
+        };
+        match (self, other) {
+            (Self::Missing, Self::Missing) => Ordering::Equal,
+            (Self::Missing, _) => Ordering::Greater,
+            (_, Self::Missing) => Ordering::Less,
+            (Self::Text(a), Self::Text(b)) => ordered(a.cmp(b)),
+            (Self::Number(a), Self::Number(b)) => ordered(a.cmp(b)),
+            (Self::Decimal(a), Self::Decimal(b)) => ordered(a.total_cmp(b)),
+            // A column holds one kind; were it to mix them, the numbers come before the words.
+            (Self::Text(_), _) => Ordering::Greater,
+            (_, Self::Text(_)) => Ordering::Less,
+            (Self::Number(_), Self::Decimal(_)) | (Self::Decimal(_), Self::Number(_)) => {
+                Ordering::Equal
+            }
+        }
+    }
+}
+
+/// The column a table is sorted by, if any — none keeps the server's order — the page shown and its size.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Table {
+    sorted: Signal<Option<(&'static str, Direction)>>,
+    page: Signal<usize>,
+    size: Signal<usize>,
+}
+
+/// A table's state, kept while the page is open.
+pub fn use_table() -> Table {
+    Table {
+        sorted: use_signal(|| None),
+        page: use_signal(|| 0),
+        size: use_signal(|| PAGE_SIZES[0]),
+    }
+}
+
+impl Table {
+    /// The direction `column` is sorted in, if it is the one.
+    #[must_use]
+    pub fn direction(&self, column: &str) -> Option<Direction> {
+        (self.sorted)()
+            .filter(|(c, _)| *c == column)
+            .map(|(_, d)| d)
+    }
+
+    /// A click on a header: ascending first, then descending, then the server's order again.
+    pub fn toggle(&mut self, column: &'static str) {
+        let next = match self.direction(column) {
+            None => Some((column, Direction::Ascending)),
+            Some(Direction::Ascending) => Some((column, Direction::Descending)),
+            Some(Direction::Descending) => None,
+        };
+        self.sorted.set(next);
+        self.page.set(0);
+    }
+
+    /// The rows in the order asked, cut to the page shown. A page past the end — rows gone since — shows the
+    /// last one.
+    pub fn arrange<T: Clone>(&self, rows: &[T], key: impl Fn(&T, &str) -> SortKey) -> Vec<T> {
+        let mut ordered: Vec<T> = rows.to_vec();
+        if let Some((column, direction)) = (self.sorted)() {
+            // Stable: rows equal on the column keep the server's order between them.
+            ordered.sort_by(|a, b| key(a, column).compare(&key(b, column), direction));
+        }
+        let size = (self.size)().max(1);
+        let last = ordered.len().saturating_sub(1) / size;
+        let page = (self.page)().min(last);
+        ordered.into_iter().skip(page * size).take(size).collect()
+    }
+}
+
+/// A header that sorts its column: a button inside the `th`, which says its order to a screen reader.
+#[component]
+pub fn SortHeader(
+    table: Table,
+    column: &'static str,
+    label: String,
+    #[props(default)] class: Option<&'static str>,
+) -> Element {
+    let mut table = table;
+    let direction = table.direction(column);
+    let sort = match direction {
+        Some(Direction::Ascending) => "ascending",
+        Some(Direction::Descending) => "descending",
+        None => "none",
+    };
+    rsx! {
+        th { class, aria_sort: sort,
+            button { r#type: "button", class: "sort", onclick: move |_| table.toggle(column),
+                "{label}" span { class: "sort-mark", "aria-hidden": "true" } }
+        }
+    }
+}
+
+/// The pager under a whole list: the rows shown against the total, the size, the way back and on. Nothing for a
+/// list that fits on the smallest page.
+#[component]
+pub fn TablePager(lang: Lang, table: Table, total: usize) -> Element {
+    let l = lang;
+    let Table {
+        mut page, mut size, ..
+    } = table;
+    if total <= PAGE_SIZES[0] {
+        return rsx! {};
+    }
+    let per = size().max(1);
+    let last = total.saturating_sub(1) / per;
+    let current = page().min(last);
+    let from = current * per + 1;
+    let to = ((current + 1) * per).min(total);
+    rsx! {
+        div { class: "pager",
+            span { {fill(Text::CommonPageRange.get(l), &[("from", &from.to_string()), ("to", &to.to_string()), ("total", &total.to_string())])} }
+            select { aria_label: Text::CommonPageSize.get(l),
+                onchange: move |e| {
+                    if let Ok(n) = e.value().parse::<usize>() {
+                        size.set(n);
+                        page.set(0);
+                    }
+                },
+                for n in PAGE_SIZES {
+                    option { key: "{n}", value: "{n}", selected: n == per, {fill(Text::CommonPerPage.get(l), &[("count", &n.to_string())])} }
+                }
+            }
+            button { r#type: "button", disabled: current == 0, onclick: move |_| page.set(current.saturating_sub(1)),
+                {Text::CommonPrevious.get(l)} }
+            button { r#type: "button", disabled: current >= last, onclick: move |_| page.set(current + 1),
+                {Text::CommonNext.get(l)} }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Direction, SortKey};
+
+    fn sorted(mut keys: Vec<SortKey>, direction: Direction) -> Vec<SortKey> {
+        keys.sort_by(|a, b| a.compare(b, direction));
+        keys
+    }
+
+    #[test]
+    fn an_empty_cell_goes_last_whichever_the_direction() {
+        let keys = vec![
+            SortKey::number(None),
+            SortKey::number(Some(2)),
+            SortKey::number(Some(9)),
+        ];
+        assert_eq!(
+            sorted(keys.clone(), Direction::Ascending),
+            [SortKey::Number(2), SortKey::Number(9), SortKey::Missing]
+        );
+        assert_eq!(
+            sorted(keys, Direction::Descending),
+            [SortKey::Number(9), SortKey::Number(2), SortKey::Missing]
+        );
+    }
+
+    #[test]
+    fn text_sorts_as_a_reader_does_case_aside() {
+        let keys = vec![
+            SortKey::text("beta"),
+            SortKey::text("Alpha"),
+            SortKey::text("  "),
+        ];
+        assert_eq!(
+            sorted(keys, Direction::Ascending),
+            [
+                SortKey::text("alpha"),
+                SortKey::text("beta"),
+                SortKey::Missing
+            ]
+        );
+    }
+}
