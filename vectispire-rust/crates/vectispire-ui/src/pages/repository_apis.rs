@@ -5,7 +5,7 @@
 
 use super::admin::Confirm;
 use super::failure_text;
-use super::{Loaded, use_api};
+use super::{Loaded, LoadedValue, use_api};
 use crate::api::Api;
 use crate::app::use_lang;
 use crate::i18n::integrations::Words;
@@ -25,35 +25,56 @@ fn status(lang: Lang, status: ShadowStatus) -> &'static str {
     .get(lang)
 }
 
-/// The endpoints, as the overview deduplicated them.
+/// A method's tint: what reads green, what writes amber, what deletes red.
+fn method_tint(method: &str) -> &'static str {
+    match method.to_ascii_uppercase().as_str() {
+        "GET" | "HEAD" | "OPTIONS" => "method-read",
+        "DELETE" => "method-delete",
+        _ => "method-write",
+    }
+}
+
+/// The endpoints, as the overview deduplicated them: the method, the auth, the visibility and the contract as
+/// tags, where in the code under the path.
 #[component]
 pub fn EndpointTable(lang: Lang, rows: Vec<EndpointView>) -> Element {
     let l = lang;
     rsx! {
         if rows.is_empty() {
-            p { {Words::ApisNone.get(l)} }
+            p { class: "empty", {Words::ApisNone.get(l)} }
         } else {
-            table {
+            div { class: "table-scroll", tabindex: "0", role: "region", aria_label: Words::ApisTitle.get(l),
+            table { class: "endpoints",
                 thead { tr {
-                    th { {Words::ApisMethod.get(l)} }
+                    th { class: "method", {Words::ApisMethod.get(l)} }
                     th { {Words::ApisPath.get(l)} }
-                    th { {Words::ApisAuth.get(l)} }
-                    th { {Words::ApisVisibility.get(l)} }
-                    th { {Words::ApisLocation.get(l)} }
-                    th { {Words::ApisStatus.get(l)} }
+                    th { class: "auth", {Words::ApisAuth.get(l)} }
+                    th { class: "visibility", {Words::ApisVisibility.get(l)} }
+                    th { class: "status", {Words::ApisStatus.get(l)} }
                 } }
                 tbody {
                     for row in rows.iter() {
                         tr { key: "{row.id}",
-                            td { code { "{row.method}" } }
-                            td { code { "{row.path}" } }
-                            td { if row.auth_required { {Words::ApisAuthRequired.get(l)} } else { span { class: "badge warning", {Words::ApisAuthNone.get(l)} } } }
-                            td { "{row.visibility}" }
-                            td { small { {row.file_path.clone().unwrap_or_default()} {row.line_number.map(|n| format!(":{n}")).unwrap_or_default()} } }
-                            td { span { class: if row.shadow_status == ShadowStatus::Documented { "badge" } else { "badge warning" }, {status(l, row.shadow_status)} } }
+                            td { class: "method", span { class: "tag {method_tint(&row.method)}", "{row.method}" } }
+                            td { class: "what",
+                                code { "{row.path}" }
+                                if let Some(file) = &row.file_path {
+                                    small { class: "muted",
+                                        span { class: "visually-hidden", {Words::ApisLocation.get(l)} " " }
+                                        "{file}" {row.line_number.map(|n| format!(":{n}")).unwrap_or_default()} }
+                                }
+                            }
+                            td { class: "auth",
+                                if row.auth_required { span { class: "tag verdict-passing", {Words::ApisAuthRequired.get(l)} } }
+                                else { span { class: "tag verdict-failing", {Words::ApisAuthNone.get(l)} } } }
+                            td { class: "visibility", span { class: "tag", "{row.visibility}" } }
+                            td { class: "status",
+                                span { class: if row.shadow_status == ShadowStatus::Documented { "tag verdict-passing" } else { "tag scan-pending" },
+                                    {status(l, row.shadow_status)} } }
                         }
                     }
                 }
+            }
             }
         }
     }
@@ -83,6 +104,16 @@ pub fn RepositoryApisPage(id: i64) -> Element {
     let mut overview =
         use_api(move |api, token| async move { api.repository_apis(&token, id).await });
     let mut document = use_signal(|| None::<String>);
+    // The repository's name, from the list the reader sees: a list that fails leaves the title without it.
+    let repositories = use_api(|api, token| async move { api.repositories(&token).await });
+    let name = move || {
+        repositories.loaded().and_then(|found| {
+            found
+                .into_iter()
+                .find(|r| r.id == id)
+                .map(|r| r.display_name)
+        })
+    };
     let mut purging = use_signal(|| false);
     let mut error = use_signal(|| None::<String>);
     let show = {
@@ -111,9 +142,19 @@ pub fn RepositoryApisPage(id: i64) -> Element {
         }
     };
     rsx! {
-        section {
-            h1 { {Words::ApisTitle.get(l)} }
-            p { {Words::ApisSubtitle.get(l)} }
+        section { class: "api-surface",
+            p { class: "back", super::RouteLink { to: crate::app::Route::Repositories {}, "\u{2190} " {crate::i18n::Text::MenuRepositories.get(l)} } }
+            div { class: "page-head with-action",
+                div {
+                    h1 { {Words::ApisTitle.get(l)}
+                        if let Some(name) = name() { " " span { class: "muted", "\u{2014} {name}" } } }
+                    p { class: "subtitle", {Words::ApisSubtitle.get(l)} }
+                }
+                div { class: "head-actions",
+                    button { r#type: "button", class: "secondary", onclick: show, {Words::ApisShowDocument.get(l)} }
+                    if may_purge { button { r#type: "button", class: "danger", onclick: move |_| purging.set(true), {Words::ApisPurge.get(l)} } }
+                }
+            }
             if let Some(message) = error() { p { class: "error", role: "alert", "{message}" } }
             if purging() {
                 Confirm { lang: l,
@@ -124,26 +165,51 @@ pub fn RepositoryApisPage(id: i64) -> Element {
                     on_cancel: move |()| purging.set(false),
                 }
             }
-            {Loaded::of(l, overview).lead(Words::ApisErrorLoad.get(l)).show(|overview| rsx! {
-                    p { {fill(Words::ApisSummary.get(l), &[
-                        ("total", &overview.summary.total_endpoints.to_string()),
-                        ("public", &overview.summary.public_endpoints.to_string()),
-                        ("unauthenticated", &overview.summary.unauthenticated_endpoints.to_string()),
-                        ("sensitive", &overview.summary.sensitive_unprotected_endpoints.to_string()),
+            {Loaded::of(l, overview).lead(Words::ApisErrorLoad.get(l)).show(|overview| {
+                let summary = &overview.summary;
+                rsx! {
+                    p { class: "visually-hidden", {fill(Words::ApisSummary.get(l), &[
+                        ("total", &summary.total_endpoints.to_string()),
+                        ("public", &summary.public_endpoints.to_string()),
+                        ("unauthenticated", &summary.unauthenticated_endpoints.to_string()),
+                        ("sensitive", &summary.sensitive_unprotected_endpoints.to_string()),
                     ])} }
-                    FilteredEndpoints { lang: l, rows: overview.endpoints.clone() }
-                    h2 { {Words::ApisContracts.get(l)} }
-                    if overview.contracts.is_empty() {
-                        p { small { {Words::ApisNoContracts.get(l)} } }
-                    } else {
-                        ul { for contract in overview.contracts.iter() {
-                            li { key: "{contract.id}", code { "{contract.contract_path}" } " " {contract.title.clone().unwrap_or_default()} " " {contract.version.clone().unwrap_or_default()} }
-                        } }
+                    div { class: "kpis", "aria-hidden": "true",
+                        div { class: "card kpi",
+                            p { class: "kpi-label", {Words::ApisKpiTotal.get(l)} }
+                            p { class: "kpi-value", "{summary.total_endpoints}" } }
+                        div { class: "card kpi",
+                            p { class: "kpi-label", {Words::ApisKpiPublic.get(l)} }
+                            p { class: "kpi-value", "{summary.public_endpoints}" } }
+                        div { class: "card kpi",
+                            p { class: "kpi-label", {Words::ApisKpiUnauthenticated.get(l)} }
+                            p { class: if summary.unauthenticated_endpoints > 0 { "kpi-value warning-ink" } else { "kpi-value" }, "{summary.unauthenticated_endpoints}" } }
+                        div { class: "card kpi",
+                            p { class: "kpi-label", {Words::ApisKpiSensitive.get(l)} }
+                            p { class: if summary.sensitive_unprotected_endpoints > 0 { "kpi-value danger-ink" } else { "kpi-value" }, "{summary.sensitive_unprotected_endpoints}" } }
+                        div { class: "card kpi",
+                            p { class: "kpi-label", {Words::ApisKpiShadow.get(l)} }
+                            p { class: if summary.shadow_endpoints > 0 { "kpi-value warning-ink" } else { "kpi-value" }, "{summary.shadow_endpoints}" }
+                            p { class: "kpi-note", {Words::ApisKpiShadowNote.get(l)} } }
                     }
-                })}
-            button { r#type: "button", onclick: show, {Words::ApisShowDocument.get(l)} }
-            if may_purge { button { r#type: "button", class: "danger", onclick: move |_| purging.set(true), {Words::ApisPurge.get(l)} } }
-            if let Some(text) = document() { pre { code { "{text}" } } }
+                    section { class: "card",
+                        FilteredEndpoints { lang: l, rows: overview.endpoints.clone() }
+                    }
+                    section { class: "card contracts",
+                        h2 { {Words::ApisContracts.get(l)} }
+                        if overview.contracts.is_empty() {
+                            p { class: "muted", {Words::ApisNoContracts.get(l)} }
+                        } else {
+                            ul { for contract in overview.contracts.iter() {
+                                li { key: "{contract.id}", code { "{contract.contract_path}" } " "
+                                    strong { {contract.title.clone().unwrap_or_default()} } " "
+                                    if let Some(version) = &contract.version { span { class: "tag", "{version}" } } }
+                            } }
+                        }
+                    }
+                }
+            })}
+            if let Some(text) = document() { section { class: "card", pre { code { "{text}" } } } }
         }
     }
 }

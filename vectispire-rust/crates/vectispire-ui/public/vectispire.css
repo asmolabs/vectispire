@@ -1504,7 +1504,8 @@ div.credential > button {
 /* A field inside a label sits in the label's column: the row's flex-basis above would become its height — the
    remediation screen's scope read 10.5rem tall. Within a label, a field keeps its own height. */
 .filters label > select,
-.filters label > input {
+.filters label > input,
+.filters label > input[type="search"] {
   flex: 0 0 auto;
 }
 
@@ -3168,6 +3169,7 @@ table.components td.carriers .tag {
   color: var(--success-ink);
 }
 
+.rule-head h1 .tag,
 .project-checklist h1 .tag {
   margin-left: var(--space-2);
   vertical-align: middle;
@@ -3340,6 +3342,66 @@ section.lines article.line .line-acts {
   display: inline-flex;
   gap: var(--space-2);
   margin: var(--space-2) var(--space-2) 0 0;
+}
+
+/* A repository's API surface: its figures, its endpoints with the method, auth, visibility and contract as
+   tags, its contracts in a card. */
+table.endpoints {
+  table-layout: fixed;
+  width: 100%;
+  min-width: 46rem;
+}
+
+table.endpoints .method {
+  width: 6rem;
+}
+
+table.endpoints .auth,
+table.endpoints .visibility {
+  width: 9rem;
+}
+
+table.endpoints .status {
+  width: 15rem;
+}
+
+table.endpoints td {
+  vertical-align: top;
+}
+
+table.endpoints td.what > code,
+table.endpoints td.what > small {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+table.endpoints td.status .tag {
+  white-space: normal;
+}
+
+.tag.method-read {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.tag.method-write {
+  background: var(--warning-soft);
+  color: var(--warning-ink);
+}
+
+.tag.method-delete {
+  background: var(--danger-soft);
+  color: var(--danger-ink);
+}
+
+.api-surface .head-actions {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.api-surface section.contracts ul {
+  margin: 0;
+  padding-left: var(--space-4);
 }
 
 /* A header that sorts its column: the whole label is the button, the mark says the order — a faint double arrow
