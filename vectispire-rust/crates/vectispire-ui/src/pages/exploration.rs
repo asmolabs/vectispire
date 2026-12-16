@@ -86,7 +86,8 @@ pub fn OccurrenceTable(lang: Lang, results: SearchResults) -> Element {
             p { {fill(Words::InventoryCount.get(l), &[("count", &results.total.to_string())])} }
         }
         if !results.occurrences.is_empty() {
-            table {
+            div { class: "table-scroll",
+            table { class: "occurrences",
                 thead { tr {
                     SortHeader { table, column: "component", label: Words::ColComponent.get(l) }
                     SortHeader { table, column: "version", label: Words::ColComponentVersion.get(l) }
@@ -95,22 +96,31 @@ pub fn OccurrenceTable(lang: Lang, results: SearchResults) -> Element {
                     SortHeader { table, column: "project", label: Words::ColProjectVersion.get(l) }
                     SortHeader { table, column: "source", label: Words::ColSource.get(l) }
                     SortHeader { table, column: "direct", label: Words::ColDirect.get(l) }
-                    SortHeader { table, column: "scan", label: Words::ColScan.get(l) }
+                    SortHeader { table, column: "scan", label: Words::ColScan.get(l), class: "num" }
                 } }
                 tbody {
                     for (index, occurrence) in occurrences.iter().enumerate() {
                         tr { key: "{index}",
-                            td { "{occurrence.component}" }
-                            td { {optional(occurrence.component_version.as_ref())} }
-                            td { "{occurrence.target.name}" }
-                            td { {optional(occurrence.branch.as_ref())} }
+                            td { strong { "{occurrence.component}" } }
+                            td { if let Some(v) = &occurrence.component_version { code { "{v}" } } else { span { class: "muted", "—" } } }
+                            td { "{occurrence.target.name}" " "
+                                span { class: "tag", {match occurrence.target.kind {
+                                    vectispire_contracts::target::TargetKind::Repository => crate::i18n::Text::ComplianceKindRepository,
+                                    vectispire_contracts::target::TargetKind::Container => crate::i18n::Text::ComplianceKindImage,
+                                }.get(l)} } }
+                            td { if let Some(b) = &occurrence.branch { code { "{b}" } } else { span { class: "muted", "—" } } }
                             td { {optional(occurrence.project_version.as_ref())} }
-                            td { {source(occurrence)} }
-                            td { {match occurrence.direct { Some(true) => Words::Yes.get(l), Some(false) => Words::No.get(l), None => Words::Unknown.get(l) }} }
-                            td { Link { to: Route::ScanDetail { id: occurrence.scan_id }, "#{occurrence.scan_id}" } }
+                            td { span { class: "tag", {source(occurrence)} } }
+                            td { {match occurrence.direct {
+                                Some(true) => rsx! { span { class: "tag verdict-passing", {Words::Yes.get(l)} } },
+                                Some(false) => rsx! { span { class: "tag", {Words::No.get(l)} } },
+                                None => rsx! { span { class: "muted", {Words::Unknown.get(l)} } },
+                            }} }
+                            td { class: "num", Link { to: Route::ScanDetail { id: occurrence.scan_id }, "#{occurrence.scan_id}" } }
                         }
                     }
                 }
+            }
             }
             TablePager { lang: l, table, total }
         }
@@ -268,35 +278,58 @@ pub fn ComponentInventory() -> Element {
         }
     };
 
+    // The repositories by name, for the comparison: a list that fails leaves the number to type.
+    let repositories = use_api(|api, token| async move { api.repositories(&token).await });
+    let named: Vec<(i64, String)> = repositories
+        .loaded()
+        .map(|found| found.into_iter().map(|r| (r.id, r.display_name)).collect())
+        .unwrap_or_default();
     rsx! {
-        section {
-            h1 { {Words::InventoryTitle.get(l)} }
-            p { class: "subtitle", {Words::InventorySubtitle.get(l)} }
-            form { onsubmit: search,
-                label { {Words::InventoryName.get(l)}
-                    input { value: "{name}", required: true, maxlength: 500, oninput: move |e| name.set(e.value()) } }
-                label { {Words::InventoryVersion.get(l)}
-                    input { value: "{version}", list: "component-versions", maxlength: 500, oninput: move |e| version.set(e.value()) }
-                    datalist { id: "component-versions",
-                        for v in versions() { option { key: "{v}", value: "{v}" } }
-                    }
+        section { class: "inventory",
+            div { class: "page-head",
+                div {
+                    h1 { {Words::InventoryTitle.get(l)} }
+                    p { class: "subtitle", {Words::InventorySubtitle.get(l)} }
                 }
-                button { r#type: "submit", {Words::Search.get(l)} }
             }
-            {answered(results().as_ref(), |found| rsx! { OccurrenceTable { lang: l, results: found.clone() } })}
-            h2 { {Words::DiffTitle.get(l)} }
-            p { class: "hint", {Words::DiffHint.get(l)} }
-            div { class: "row",
-                label { {Words::DiffRepository.get(l)}
-                    input { inputmode: "numeric", value: "{repository}", oninput: move |e| repository.set(e.value()) } }
-                button { r#type: "button", onclick: latest, {Words::DiffLatest.get(l)} }
+            section { class: "card",
+                form { class: "search-bar", role: "search", onsubmit: search,
+                    label { class: "grow", {Words::InventoryName.get(l)}
+                        input { r#type: "search", value: "{name}", required: true, maxlength: 500, oninput: move |e| name.set(e.value()) } }
+                    label { {Words::InventoryVersion.get(l)}
+                        input { value: "{version}", list: "component-versions", maxlength: 500, oninput: move |e| version.set(e.value()) }
+                        datalist { id: "component-versions",
+                            for v in versions() { option { key: "{v}", value: "{v}" } }
+                        }
+                    }
+                    button { r#type: "submit", {Words::Search.get(l)} }
+                }
+                {answered(results().as_ref(), |found| rsx! { OccurrenceTable { lang: l, results: found.clone() } })}
             }
-            div { class: "row",
-                label { {Words::DiffFrom.get(l)} input { inputmode: "numeric", value: "{from}", oninput: move |e| from.set(e.value()) } }
-                label { {Words::DiffTo.get(l)} input { inputmode: "numeric", value: "{to}", oninput: move |e| to.set(e.value()) } }
-                button { r#type: "button", onclick: compare, {Words::DiffCompare.get(l)} }
+            section { class: "card",
+                h2 { {Words::DiffTitle.get(l)} }
+                p { class: "hint", {Words::DiffHint.get(l)} }
+                div { class: "search-bar",
+                    label { {Words::DiffRepository.get(l)}
+                        if named.is_empty() {
+                            input { inputmode: "numeric", value: "{repository}", oninput: move |e| repository.set(e.value()) }
+                        } else {
+                            select { onchange: move |e| repository.set(e.value()),
+                                option { value: "", selected: repository().is_empty(), "—" }
+                                for (id, label) in named.iter() {
+                                    option { key: "{id}", value: "{id}", selected: repository() == id.to_string(), "{label}" }
+                                }
+                            }
+                        }
+                    }
+                    button { r#type: "button", class: "secondary", onclick: latest, {Words::DiffLatest.get(l)} }
+                    span { class: "muted or", {Words::DiffOr.get(l)} }
+                    label { class: "narrow", {Words::DiffFrom.get(l)} input { inputmode: "numeric", value: "{from}", oninput: move |e| from.set(e.value()) } }
+                    label { class: "narrow", {Words::DiffTo.get(l)} input { inputmode: "numeric", value: "{to}", oninput: move |e| to.set(e.value()) } }
+                    button { r#type: "button", class: "secondary", onclick: compare, {Words::DiffCompare.get(l)} }
+                }
+                {answered(diff().as_ref(), |found| rsx! { SbomDiffView { lang: l, diff: found.clone() } })}
             }
-            {answered(diff().as_ref(), |found| rsx! { SbomDiffView { lang: l, diff: found.clone() } })}
         }
     }
 }
