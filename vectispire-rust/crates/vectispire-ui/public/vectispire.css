@@ -4316,6 +4316,15 @@ table.soa td .tag {
   white-space: normal;
 }
 
+/* The audit log: an operation a tag on one line. */
+main td.operation {
+  white-space: nowrap;
+}
+
+main .search-bar.search-bar > label.narrow > input[type="date"] {
+  min-width: 10rem;
+}
+
 /* A header that sorts its column: the whole label is the button, the mark says the order — a faint double arrow
    until it is the one sorted. */
 th > button.sort {
