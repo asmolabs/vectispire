@@ -114,6 +114,19 @@ fn state(lang: Lang, agent: &AgentSummary) -> String {
     )
 }
 
+/// How an agent's state is drawn: switched off grey, silent amber, at work blue, free green.
+const fn state_tint(agent: &AgentSummary) -> &'static str {
+    if !agent.enabled {
+        ""
+    } else if !agent.online {
+        "severity-medium"
+    } else if agent.running_scans > 0 {
+        "severity-low"
+    } else {
+        "verdict-passing"
+    }
+}
+
 /// The fleet's table — a pure component, rendered in the tests without a server.
 #[component]
 pub fn AgentTable(
@@ -134,14 +147,15 @@ pub fn AgentTable(
         if rows.is_empty() {
             p { {Text::AgentsNoAgents.get(l)} }
         } else {
-            table {
+            div { class: "table-scroll card flush with-menus",
+            table { class: "agents",
                 thead { tr {
                     SortHeader { table, column: "name", label: Text::AgentsNameLabel.get(l) }
                     SortHeader { table, column: "machine", label: Text::AgentsMachine.get(l) }
                     SortHeader { table, column: "state", label: Text::AgentsState.get(l) }
                     SortHeader { table, column: "labels", label: Text::AgentsLabels.get(l) }
                     th { {Text::AgentsCredentials.get(l)} }
-                    th {}
+                    th { class: "row-actions", span { class: "visually-hidden", {Text::CommonActions.get(l)} } }
                 } }
                 tbody {
                     for agent in rows.iter().cloned() {
@@ -154,8 +168,17 @@ pub fn AgentTable(
                                     _ => Text::AgentsNeverAnnounced.get(l).to_owned(),
                                 }}
                             }
-                            td { {state(l, &agent)} }
-                            td { {agent.labels.clone().unwrap_or_else(|| "—".to_owned())} }
+                            td { span { class: "tag {state_tint(&agent)}", {state(l, &agent)} } }
+                            td { class: "labels",
+                                match agent.labels.as_deref().filter(|labels| !labels.trim().is_empty()) {
+                                    Some(labels) => rsx! {
+                                        for label in labels.split(',').map(str::trim).filter(|label| !label.is_empty()) {
+                                            span { key: "{label}", class: "tag", "{label}" } " "
+                                        }
+                                    },
+                                    None => rsx! { span { class: "muted", "—" } },
+                                }
+                            }
                             td {
                                 {if agent.credentials_mode.is(CredentialsMode::Delegated) { Text::AgentsCredentialsModesDelegated.get(l) } else { Text::AgentsCredentialsModesLocal.get(l) }}
                                 if agent.credentials_mode.is(CredentialsMode::Delegated) {
@@ -165,43 +188,51 @@ pub fn AgentTable(
                                 br {}
                                 small { {if agent.signs_results { Text::AgentsSigningAttested.get(l) } else { Text::AgentsSigningUnsigned.get(l) }} }
                             }
-                            td { class: "actions",
+                            td { class: "row-actions",
                                 {
                                     let id = AgentId(agent.id);
                                     let name = agent.name.clone();
                                     let enabled = agent.enabled;
                                     let signs = agent.signs_results;
+                                    // The gestures behind one menu: five unlabelled glyphs in a row said nothing
+                                    // to whoever had not learnt them. Each keeps its name for a screen reader.
                                     rsx! {
-                                        button { r#type: "button",
-                                            aria_label: fill(if enabled { Text::AgentsAriaDisable.get(l) } else { Text::AgentsAriaReenable.get(l) }, &[("name", &name)]),
-                                            onclick: move |_| on_action.call(AgentAction::Enable(id, !enabled)),
-                                            {if enabled { "⏸" } else { "▶" }}
-                                        }
-                                        button { r#type: "button",
-                                            aria_label: fill(Gov::AgentsAriaConcurrency.get(l), &[("name", &name)]),
-                                            onclick: {
-                                                let name = name.clone();
-                                                let max = agent.max_concurrent;
-                                                move |_| on_action.call(AgentAction::Concurrency(id, name.clone(), max))
-                                            },
-                                            "⇉"
-                                        }
-                                        button { r#type: "button",
-                                            aria_label: fill(if signs { Text::AgentsAriaStopRequiringSignatures.get(l) } else { Text::AgentsAriaRequireSignatures.get(l) }, &[("name", &name)]),
-                                            onclick: move |_| on_action.call(AgentAction::RequireSignatures(id, !signs)),
-                                            "✎"
-                                        }
-                                        if agent.seals_credentials {
-                                            button { r#type: "button",
-                                                aria_label: fill(Text::AgentsAriaResetSealing.get(l), &[("name", &name)]),
-                                                onclick: move |_| on_action.call(AgentAction::ForgetSealingKey(id)),
-                                                "⟲"
+                                        details { class: "row-menu",
+                                            summary { aria_label: fill(Gov::AgentsMenuAria.get(l), &[("name", &name)]), "\u{22ef}" }
+                                            div { class: "menu-list",
+                                                button { r#type: "button", class: "menu-item",
+                                                    aria_label: fill(if enabled { Text::AgentsAriaDisable.get(l) } else { Text::AgentsAriaReenable.get(l) }, &[("name", &name)]),
+                                                    onclick: move |_| on_action.call(AgentAction::Enable(id, !enabled)),
+                                                    {if enabled { Gov::AgentsMenuDisable.get(l) } else { Gov::AgentsMenuEnable.get(l) }}
+                                                }
+                                                button { r#type: "button", class: "menu-item",
+                                                    aria_label: fill(Gov::AgentsAriaConcurrency.get(l), &[("name", &name)]),
+                                                    onclick: {
+                                                        let name = name.clone();
+                                                        let max = agent.max_concurrent;
+                                                        move |_| on_action.call(AgentAction::Concurrency(id, name.clone(), max))
+                                                    },
+                                                    {Gov::AgentsMenuConcurrency.get(l)}
+                                                }
+                                                button { r#type: "button", class: "menu-item",
+                                                    aria_label: fill(if signs { Text::AgentsAriaStopRequiringSignatures.get(l) } else { Text::AgentsAriaRequireSignatures.get(l) }, &[("name", &name)]),
+                                                    onclick: move |_| on_action.call(AgentAction::RequireSignatures(id, !signs)),
+                                                    {if signs { Gov::AgentsMenuStopSigning.get(l) } else { Gov::AgentsMenuRequireSigning.get(l) }}
+                                                }
+                                                if agent.seals_credentials {
+                                                    button { r#type: "button", class: "menu-item",
+                                                        aria_label: fill(Text::AgentsAriaResetSealing.get(l), &[("name", &name)]),
+                                                        onclick: move |_| on_action.call(AgentAction::ForgetSealingKey(id)),
+                                                        {Gov::AgentsMenuResetSealing.get(l)}
+                                                    }
+                                                }
+                                                hr {}
+                                                button { r#type: "button", class: "menu-item danger",
+                                                    aria_label: fill(Text::AgentsAriaDelete.get(l), &[("name", &name)]),
+                                                    onclick: move |_| on_action.call(AgentAction::Delete(id)),
+                                                    {Gov::AgentsMenuDelete.get(l)}
+                                                }
                                             }
-                                        }
-                                        button { r#type: "button", class: "danger",
-                                            aria_label: fill(Text::AgentsAriaDelete.get(l), &[("name", &name)]),
-                                            onclick: move |_| on_action.call(AgentAction::Delete(id)),
-                                            "✕"
                                         }
                                     }
                                 }
@@ -209,6 +240,7 @@ pub fn AgentTable(
                         }
                     }
                 }
+            }
             }
             TablePager { lang: l, table, total }
         }
@@ -240,6 +272,7 @@ pub fn Agents() -> Element {
     let mut labels = use_signal(String::new);
     let mut mode = use_signal(|| "local".to_owned());
     let mut concurrent = use_signal(|| "1".to_owned());
+    let mut declaring = use_signal(|| false);
 
     let declare = {
         let api = api.clone();
@@ -261,6 +294,7 @@ pub fn Agents() -> Element {
                 match api.declare_agent(&token(), &request).await {
                     Ok(declared) => {
                         error.set(None);
+                        declaring.set(false);
                         shown.set(Some(Shown::AgentKey(declared.secret)));
                         name.set(String::new());
                         description.set(String::new());
@@ -373,8 +407,13 @@ pub fn Agents() -> Element {
     };
 
     rsx! {
-        section {
-            h1 { {Text::AgentsAgentsTitle.get(l)} }
+        section { class: "agents-page",
+            div { class: "page-head with-action",
+                div { h1 { {Text::AgentsAgentsTitle.get(l)} } }
+                div { class: "head-actions",
+                    button { r#type: "button", onclick: move |_| declaring.set(true), {Text::AgentsModalTitle.get(l)} }
+                }
+            }
             if let Some(message) = error() {
                 p { class: "error", role: "alert", "{message}" }
             }
@@ -410,8 +449,10 @@ pub fn Agents() -> Element {
                 p { class: "warning", role: "alert", {Text::AgentsDeleteConfirm.get(l)} }
             }
             {Loaded::of(l, fleet).lead(Text::AgentsErrorLoad.get(l)).show(|rows| rsx! { AgentTable { lang: l, rows: rows.clone(), on_action: act.clone() } })}
+            if declaring() {
+            Dialog { label: Text::AgentsModalTitle.get(l).to_owned(), class: "form-dialog", on_cancel: move |()| declaring.set(false),
             h2 { {Text::AgentsModalTitle.get(l)} }
-            form { onsubmit: declare,
+            form { class: "stacked", onsubmit: declare,
                 label { {Text::AgentsNameLabel.get(l)}
                     input { value: "{name}", placeholder: Text::AgentsNamePlaceholder.get(l), oninput: move |e| name.set(e.value()) } }
                 label { {Text::AgentsDescLabel.get(l)}
@@ -426,7 +467,14 @@ pub fn Agents() -> Element {
                     } }
                 label { {Text::AgentsConcurrentLabel.get(l)}
                     input { r#type: "number", min: "1", max: "16", value: "{concurrent}", oninput: move |e| concurrent.set(e.value()) } }
-                button { r#type: "submit", {Text::AgentsDeclareBtn.get(l)} }
+                // Shown here too: the page's own line sits behind the dialog.
+                if let Some(message) = error() { p { class: "error", role: "alert", "{message}" } }
+                div { class: "actions",
+                    button { r#type: "button", class: "secondary", onclick: move |_| declaring.set(false), {Text::CommonCancel.get(l)} }
+                    button { r#type: "submit", {Text::AgentsDeclareBtn.get(l)} }
+                }
+            }
+            }
             }
         }
     }
