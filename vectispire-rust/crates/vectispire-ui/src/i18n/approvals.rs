@@ -64,8 +64,8 @@ words! {
         DossierTitle => "Audit dossier", "Dossier d’audit";
         DossierHint => "One signed archive for a period: the exceptions with their author and approver, the standing rules, every triage decision, the audit trail of the period and the verification of the whole chain, the targets’ coverage and the scanner versions. VERIFY.txt inside says how to check it offline.",
             "Une archive signée pour une période : les exceptions avec leur auteur et leur approbateur, les règles permanentes, chaque décision de triage, le journal d’audit de la période et la vérification de toute la chaîne, la couverture des cibles et les versions des scanners. VERIFY.txt, à l’intérieur, explique comment la vérifier hors ligne.";
-        DossierFrom => "From (YYYY-MM-DD)", "Du (AAAA-MM-JJ)";
-        DossierTo => "To, included (YYYY-MM-DD)", "Au, inclus (AAAA-MM-JJ)";
+        DossierFrom => "From", "Du";
+        DossierTo => "To, included", "Au, inclus";
         DossierTake => "Download the dossier", "Télécharger le dossier";
         DossierBadDates => "Give both dates as YYYY-MM-DD, the first not after the second.", "Indiquez les deux dates au format AAAA-MM-JJ, la première au plus tard égale à la seconde.";
         DossierFailed => "The dossier could not be produced:", "Le dossier n’a pas pu être produit :";

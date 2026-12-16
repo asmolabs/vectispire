@@ -168,7 +168,7 @@ fn the_dossier_form_offers_the_period_and_then_the_file() {
     idle.rebuild_in_place();
     let html = dioxus_ssr::render(&idle);
     assert!(html.contains("Audit dossier"), "{html}");
-    assert!(html.contains("From (YYYY-MM-DD)"), "{html}");
+    assert!(html.contains(r#"type="date""#) && html.contains("To, included"), "{html}");
     let mut ready = VirtualDom::new(|| {
         rsx! { DossierDownload { lang: Lang::Fr, on_take: |_| {}, save: EvidenceSave::Ready {
         file: "vectispire-audit-dossier-2026-01-01-2026-03-31.zip".into(), href: "blob:x".into() } } }
