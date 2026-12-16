@@ -22,7 +22,7 @@ use vectispire_storage::integrations as store;
 
 /// `GET /api/v1/integrations`: every integration this version knows, with whether it is on. Who switched
 /// it is governance's trail, shown to the roles that read governance only.
-pub async fn list(
+pub(super) async fn list(
     State(state): State<AppState>,
     caller: Caller<AnyAccount>,
 ) -> ApiResult<Json<Vec<IntegrationView>>> {
@@ -34,7 +34,7 @@ pub async fn list(
 }
 
 /// `PUT /api/v1/integrations/{key}/enabled`: switched on or off; 404 for a key no integration has.
-pub async fn set_enabled(
+pub(super) async fn set_enabled(
     State(state): State<AppState>,
     caller: Caller<PlatformGovernor>,
     Path(key): Path<String>,

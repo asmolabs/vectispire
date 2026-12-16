@@ -37,7 +37,7 @@ use vectispire_contracts::role::Role;
 
 /// Where the commands that verify a package are written, in the reader's language of the user guide.
 #[must_use]
-pub const fn verify_doc(lang: Lang) -> &'static str {
+pub(super) const fn verify_doc(lang: Lang) -> &'static str {
     match lang {
         Lang::En => {
             "https://asmolabs.github.io/vectispire/administration/report-plugins/#the-document-and-how-to-verify-it"
@@ -63,7 +63,7 @@ pub fn state_words(lang: Lang, state: &str) -> String {
 
 /// The tag a state wears: the colour repeats the word, never replaces it.
 #[must_use]
-pub fn state_class(state: &str) -> &'static str {
+pub(super) fn state_class(state: &str) -> &'static str {
     match RunState::from_wire(state) {
         Some(RunState::Produced) => "tag scan-completed",
         Some(RunState::Pending | RunState::Running) => "tag scan-pending",
@@ -112,7 +112,7 @@ pub fn reason_words(lang: Lang, run: &RunView) -> Option<String> {
 
 /// The document's kind as its extension, from the media type the manifest declares.
 #[must_use]
-pub fn extension(media_type: Option<&str>) -> String {
+pub(super) fn extension(media_type: Option<&str>) -> String {
     match media_type {
         Some("application/pdf") => "PDF".to_owned(),
         Some("text/csv") => "CSV".to_owned(),
@@ -233,7 +233,7 @@ pub fn activatable(
 
 /// A refusal of the report routes in the reader's words: a conflict by its code, a 404 as the absence it is.
 #[must_use]
-pub fn refusal_words(lang: Lang, failure: &ApiFailure, fallback: ProjectWords) -> String {
+pub(super) fn refusal_words(lang: Lang, failure: &ApiFailure, fallback: ProjectWords) -> String {
     let conflict = match failure.code.as_deref() {
         Some("report-plugin-disabled") => Some(ProjectWords::ConflictDisabled),
         Some("report-plugin-not-approved") => Some(ProjectWords::ConflictNotApproved),

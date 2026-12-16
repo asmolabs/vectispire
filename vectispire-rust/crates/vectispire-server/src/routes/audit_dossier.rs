@@ -44,7 +44,7 @@ impl From<InvalidPeriod> for ApiError {
 
 #[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct DossierQuery {
+pub(super) struct DossierQuery {
     /// The first day of the period, `YYYY-MM-DD`, UTC.
     from: Option<String>,
     /// The last day of the period, included whole, `YYYY-MM-DD`, UTC.
@@ -87,7 +87,7 @@ fn alive_in(rule: &TriageRuleView, period: &Period) -> bool {
 }
 
 /// `GET /api/v1/audit-log/dossier.zip`: the signed audit dossier of `from`..`to`, both days included.
-pub async fn export(
+pub(super) async fn export(
     State(state): State<AppState>,
     caller: Caller<AuditLogReader>,
     Params(query): Params<DossierQuery>,

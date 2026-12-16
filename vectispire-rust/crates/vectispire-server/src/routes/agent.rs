@@ -71,7 +71,7 @@ async fn heard_from(state: &AppState, caller: &AgentCaller) -> ApiResult<()> {
 }
 
 /// `POST /api/v1/agent/hello`: the contract checked, the agent's description recorded.
-pub async fn hello(
+pub(super) async fn hello(
     State(state): State<AppState>,
     caller: AgentCaller,
     Body(body): Body<HelloRequest>,
@@ -110,7 +110,7 @@ pub async fn hello(
 /// configuration; 409 — older than the key held, a clock put back. The last two are audited, since
 /// they may be somebody trying. An older control plane answers 404 here, which the agent reads as
 /// "not supported".
-pub async fn announce_sealing_key(
+pub(super) async fn announce_sealing_key(
     State(state): State<AppState>,
     caller: AgentCaller,
     Body(body): Body<SealingKeyRequest>,
@@ -205,7 +205,7 @@ pub async fn announce_sealing_key(
 /// may have changed since the task was built. 404 rather than an empty set: the agent must fail its
 /// SAST step, not scan with the bundled rules alone and hand back a shorter list that reads as
 /// "analyzed, these issues are gone".
-pub async fn rule_set(
+pub(super) async fn rule_set(
     State(state): State<AppState>,
     _caller: AgentCaller,
     Path(hash): Path<String>,
@@ -228,7 +228,7 @@ pub async fn rule_set(
 }
 
 /// `PUT /api/v1/agent/executors`: what the agent can run now — the next claim follows it.
-pub async fn report_executors(
+pub(super) async fn report_executors(
     State(state): State<AppState>,
     caller: AgentCaller,
     Body(body): Body<ExecutorsReport>,
@@ -247,7 +247,7 @@ pub async fn report_executors(
 
 /// `POST /api/v1/agent/jobs/{scanId}/heartbeat`: the lease renewed, or 409 — the agent must give up
 /// rather than hand back a result that would overwrite its successor's.
-pub async fn heartbeat(
+pub(super) async fn heartbeat(
     State(state): State<AppState>,
     caller: AgentCaller,
     Path(raw): Path<String>,
@@ -265,13 +265,13 @@ pub async fn heartbeat(
 
 /// An agent's result carries the SBOM, and a large image's runs to tens of megabytes: Java's ceiling,
 /// in the domain because the agent holds itself to it before sending.
-pub const AGENT_RESULT_LIMIT: usize = vectispire_domain::scan_artifacts::MAX_RESULT_BYTES;
+pub(super) const AGENT_RESULT_LIMIT: usize = vectispire_domain::scan_artifacts::MAX_RESULT_BYTES;
 
 /// `POST /api/v1/agent/jobs/{scanId}/result`: what the scan found, folded into the target's backlog.
 /// **The body arrives as bytes, and that is what the signature covers**: parsing first and verifying
 /// a re-serialization would verify what this side chose to write. An agent whose key is pinned must
 /// sign it — present-and-empty artifacts resolve a target's whole backlog of that type.
-pub async fn submit_result(
+pub(super) async fn submit_result(
     State(state): State<AppState>,
     caller: AgentCaller,
     Path(raw): Path<String>,
@@ -355,7 +355,7 @@ pub async fn submit_result(
 
 /// `POST /api/v1/agent/jobs/{scanId}/failure`: the agent could not run the attempt. Signed when the
 /// agent's key is pinned; the scan goes back in the queue or fails, and the report is audited.
-pub async fn report_failure(
+pub(super) async fn report_failure(
     State(state): State<AppState>,
     caller: AgentCaller,
     Path(raw): Path<String>,
@@ -490,7 +490,7 @@ pub(crate) const MAX_WAIT_SECONDS: i32 = 30;
 const POLL_INTERVAL: std::time::Duration = std::time::Duration::from_secs(1);
 
 #[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
-pub struct PollQuery {
+pub(super) struct PollQuery {
     #[serde(default)]
     wait: i32,
 }
@@ -500,7 +500,7 @@ pub struct PollQuery {
 /// ([`crate::pipeline::Hold`]): the poll holds one of the agents' own bound while it looks at the queue, not while it
 /// sleeps — fifty idle agents held fifty general permits for their thirty seconds and were shed with the people
 /// once the bound fit the pool.
-pub async fn claim_job(
+pub(super) async fn claim_job(
     State(state): State<AppState>,
     caller: AgentCaller,
     hold: Option<Extension<crate::pipeline::Hold>>,

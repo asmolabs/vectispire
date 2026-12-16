@@ -34,7 +34,7 @@ const DELETED: &str = "deleted target";
 /// `POST /api/v1/gate`. A write account: the auditor, who changes nothing, and the governor, who
 /// acts under no rule, write no verdict — nor does a pipeline's key acting for either. A key with the
 /// `scan` scope is how a pipeline asks.
-pub async fn evaluate(
+pub(super) async fn evaluate(
     State(state): State<AppState>,
     caller: Caller<Writer, ScanScope>,
     Body(body): Body<GateRequest>,
@@ -137,7 +137,7 @@ fn name_of(
 }
 
 /// `GET /api/v1/gate/policies`: the active versions by kind then target name, and the built-in one.
-pub async fn policies(
+pub(super) async fn policies(
     State(state): State<AppState>,
     _caller: Caller<GovernanceReader>,
 ) -> ApiResult<Json<PoliciesResponse>> {
@@ -227,7 +227,7 @@ async fn store_policy(
 }
 
 /// `PUT /api/v1/gate/policies/global`.
-pub async fn store_global(
+pub(super) async fn store_global(
     State(state): State<AppState>,
     caller: Caller<SecurityLead>,
     Body(body): Body<PolicyRequest>,
@@ -236,7 +236,7 @@ pub async fn store_global(
 }
 
 /// `PUT /api/v1/gate/policies/{kind}/{id}`.
-pub async fn store_for_target(
+pub(super) async fn store_for_target(
     State(state): State<AppState>,
     caller: Caller<SecurityLead>,
     Path((kind, id)): Path<(String, String)>,
@@ -246,7 +246,7 @@ pub async fn store_for_target(
 }
 
 /// `DELETE /api/v1/gate/policies/{kind}/{id}`: the target inherits again.
-pub async fn clear(
+pub(super) async fn clear(
     State(state): State<AppState>,
     caller: Caller<SecurityLead>,
     Path((kind, id)): Path<(String, String)>,

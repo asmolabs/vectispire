@@ -13,11 +13,11 @@ use vectispire_domain::api::BuildIdentity;
 
 /// The commit `build.rs` froze into the binary, or `None` when the build could not tell.
 #[must_use]
-pub fn commit() -> Option<&'static str> {
+pub(super) fn commit() -> Option<&'static str> {
     Some(env!("VECTISPIRE_BUILD_COMMIT")).filter(|commit| *commit != "unknown")
 }
 
-pub async fn identity(_caller: Caller<AnyAccount>) -> Json<BuildIdentity> {
+pub(super) async fn identity(_caller: Caller<AnyAccount>) -> Json<BuildIdentity> {
     Json(BuildIdentity {
         version: env!("CARGO_PKG_VERSION").to_owned(),
         commit: commit().map(str::to_owned),

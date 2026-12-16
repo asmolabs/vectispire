@@ -42,7 +42,7 @@ async fn visible_repository<R: crate::auth::Requirement>(
 }
 
 /// `GET /api/v1/repositories/{id}/apis`: the endpoints, the contracts and the counts.
-pub async fn overview(
+pub(super) async fn overview(
     State(state): State<AppState>,
     caller: Caller<AnyAccount>,
     Path(id): Path<String>,
@@ -59,7 +59,7 @@ pub async fn overview(
 
 /// `DELETE /api/v1/repositories/{id}/apis`: the endpoints and contracts purged; the next scan whose
 /// discovery runs writes them again.
-pub async fn clear(
+pub(super) async fn clear(
     State(state): State<AppState>,
     caller: Caller<SecurityLead>,
     Path(id): Path<String>,
@@ -71,7 +71,7 @@ pub async fn clear(
 
 /// `GET /api/v1/repositories/{id}/apis/export/openapi`: the synthesized OpenAPI 3.0.3 document, as an
 /// attachment named after the repository.
-pub async fn export_openapi(
+pub(super) async fn export_openapi(
     State(state): State<AppState>,
     caller: Caller<AnyAccount>,
     Path(id): Path<String>,

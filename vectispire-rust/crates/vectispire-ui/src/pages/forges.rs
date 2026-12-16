@@ -41,7 +41,7 @@ pub enum ForgeAction {
 }
 
 #[must_use]
-pub fn discovery_state(lang: Lang, state: DiscoveryState) -> &'static str {
+pub(super) fn discovery_state(lang: Lang, state: DiscoveryState) -> &'static str {
     match state {
         DiscoveryState::Pending => Words::DiscoveryPending,
         DiscoveryState::Running => Words::DiscoveryRunning,
@@ -53,7 +53,7 @@ pub fn discovery_state(lang: Lang, state: DiscoveryState) -> &'static str {
 }
 
 #[must_use]
-pub fn skip_words(lang: Lang, skip: ImportSkip) -> &'static str {
+pub(super) fn skip_words(lang: Lang, skip: ImportSkip) -> &'static str {
     match skip {
         ImportSkip::AlreadyImported => Words::SkipAlreadyImported,
         ImportSkip::AlreadyPresent => Words::SkipAlreadyPresent,
@@ -264,7 +264,7 @@ pub fn NewConnectionForm(lang: Lang, on_create: EventHandler<ForgeConnectionRequ
 /// The branches a row shows: the default branch first, then the tracked ones the discovery found — "unknown"
 /// apart from "none", since the forge not saying is not the branch being absent.
 #[must_use]
-pub fn branch_cell(lang: Lang, candidate: &ForgeCandidate) -> String {
+pub(super) fn branch_cell(lang: Lang, candidate: &ForgeCandidate) -> String {
     let r = &candidate.repository;
     let mut shown: Vec<String> = r.default_branch.iter().map(|b| format!("{b} ★")).collect();
     match &r.tracked_branches {
@@ -496,7 +496,7 @@ impl Importing {
 /// each repository's branch on its own, and change the preview's skips — or nothing at all, which the import
 /// reads as the default branch too.
 #[must_use]
-pub fn import_branches(chosen: &[String]) -> Option<Vec<String>> {
+pub(super) fn import_branches(chosen: &[String]) -> Option<Vec<String>> {
     (!chosen.is_empty() && chosen != [DEFAULT_WORD]).then(|| chosen.to_vec())
 }
 

@@ -50,7 +50,7 @@ impl From<TreeRefusal> for ApiError {
 /// `GET /api/v1/solutions`: the tree as far as the caller may see it. A read key sees its account's
 /// tree; one narrowed to a target sees the projects holding it, partial, and none through the account's
 /// project grants.
-pub async fn tree(
+pub(super) async fn tree(
     State(state): State<AppState>,
     caller: Caller<AnyAccount, ReadScope>,
 ) -> ApiResult<Json<SolutionTree>> {
@@ -75,7 +75,7 @@ pub async fn tree(
 }
 
 /// `POST /api/v1/solutions`.
-pub async fn create(
+pub(super) async fn create(
     State(state): State<AppState>,
     caller: Caller<Administrator>,
     Body(body): Body<NodeRequest>,
@@ -93,7 +93,7 @@ pub async fn create(
 }
 
 /// `PATCH /api/v1/solutions/{id}`: an absent field is left as it is; an empty description clears it.
-pub async fn update(
+pub(super) async fn update(
     State(state): State<AppState>,
     caller: Caller<Administrator>,
     Path(raw): Path<String>,
@@ -114,7 +114,7 @@ pub async fn update(
 
 /// `DELETE /api/v1/solutions/{id}`: refused (409) while it holds a project — its projects are moved or
 /// deleted first, one audited gesture each.
-pub async fn remove(
+pub(super) async fn remove(
     State(state): State<AppState>,
     caller: Caller<Administrator>,
     Path(raw): Path<String>,
@@ -132,7 +132,7 @@ pub async fn remove(
 }
 
 /// `POST /api/v1/solutions/{id}/projects`: 404 when the solution does not exist.
-pub async fn create_project(
+pub(super) async fn create_project(
     State(state): State<AppState>,
     caller: Caller<Administrator>,
     Path(raw): Path<String>,

@@ -51,7 +51,7 @@ impl From<WebhookRefusal> for ApiError {
     }
 }
 
-pub async fn webhook(
+pub(super) async fn webhook(
     State(state): State<AppState>,
     Path(provider): Path<String>,
     client: Client,

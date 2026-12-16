@@ -35,7 +35,7 @@ fn pem_file(pem: String, file_name: &str) -> Response {
 }
 
 /// `GET /api/v1/crypto/public-key.pub`: the key the published list calls active.
-pub async fn public_key(State(state): State<AppState>) -> ApiResult<Response> {
+pub(super) async fn public_key(State(state): State<AppState>) -> ApiResult<Response> {
     let pem = state
         .documents
         .signing
@@ -45,7 +45,9 @@ pub async fn public_key(State(state): State<AppState>) -> ApiResult<Response> {
 }
 
 /// `GET /api/v1/crypto/public-keys`: every key this deployment has signed with, the active one first.
-pub async fn public_keys(State(state): State<AppState>) -> ApiResult<Json<Vec<PublishedKey>>> {
+pub(super) async fn public_keys(
+    State(state): State<AppState>,
+) -> ApiResult<Json<Vec<PublishedKey>>> {
     Ok(Json(
         state
             .documents
@@ -56,7 +58,7 @@ pub async fn public_keys(State(state): State<AppState>) -> ApiResult<Json<Vec<Pu
 }
 
 /// `GET /api/v1/crypto/public-keys/{keyId}.pub`: one of them, as the PEM `cosign verify-blob --key` reads.
-pub async fn public_key_by_id(
+pub(super) async fn public_key_by_id(
     State(state): State<AppState>,
     Path(file): Path<String>,
 ) -> ApiResult<Response> {
@@ -83,7 +85,7 @@ pub async fn public_key_by_id(
 
 /// `POST /api/v1/crypto/verify`: against Vectispire's keys, or a key the caller supplies — the answer
 /// names the key it was checked against. A missing payload or signature is a 200 saying so, as in Java.
-pub async fn verify(
+pub(super) async fn verify(
     State(state): State<AppState>,
     _caller: Caller<AnyAccount>,
     Body(request): Body<VerifyRequest>,
@@ -106,7 +108,7 @@ pub async fn verify(
 }
 
 /// `GET /api/v1/crypto/cosign-cli-helper`.
-pub async fn cosign_cli_helper(
+pub(super) async fn cosign_cli_helper(
     State(state): State<AppState>,
     _caller: Caller<AnyAccount>,
 ) -> ApiResult<Json<CosignCliHelper>> {

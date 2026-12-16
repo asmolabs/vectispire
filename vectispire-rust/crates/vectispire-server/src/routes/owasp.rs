@@ -51,14 +51,14 @@ impl From<WindowError> for ApiError {
 /// The project or solution a figure is narrowed to.
 #[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct ScopeParams {
+pub(super) struct ScopeParams {
     project_id: Option<String>,
     solution_id: Option<String>,
 }
 
 #[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct CsvParams {
+pub(super) struct CsvParams {
     project_id: Option<String>,
     solution_id: Option<String>,
     language: Option<String>,
@@ -66,7 +66,7 @@ pub struct CsvParams {
 
 #[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct WeeklyParams {
+pub(super) struct WeeklyParams {
     from: Option<String>,
     to: Option<String>,
     project_id: Option<String>,
@@ -147,7 +147,7 @@ async fn declarations(state: &AppState) -> ApiResult<Vec<Declaration>> {
 
 /// `GET /api/v1/owasp/coverage`: the grid over the caller's estate or one project or solution of it, each
 /// category beside what was declared about it, and the open code findings no category holds.
-pub async fn coverage(
+pub(super) async fn coverage(
     State(state): State<AppState>,
     caller: Caller<AnyAccount>,
     Params(params): Params<ScopeParams>,
@@ -165,7 +165,7 @@ pub async fn coverage(
 
 /// `GET /api/v1/owasp/coverage/export.csv`: the same read written down — the same scope, refusals and
 /// reader; the reason in `language` (`en`, the default, or `fr`), read before anything is looked up.
-pub async fn coverage_csv(
+pub(super) async fn coverage_csv(
     State(state): State<AppState>,
     caller: Caller<AnyAccount>,
     Params(params): Params<CsvParams>,
@@ -201,7 +201,7 @@ pub async fn coverage_csv(
 
 /// `GET /api/v1/owasp/coverage/weekly`: one entry per ISO week, oldest first — the record's state where it
 /// captured the week, the issues' dates otherwise, said apart.
-pub async fn weekly_coverage(
+pub(super) async fn weekly_coverage(
     State(state): State<AppState>,
     caller: Caller<AnyAccount>,
     Params(params): Params<WeeklyParams>,
@@ -263,7 +263,7 @@ pub async fn weekly_coverage(
 
 /// `PUT /api/v1/owasp/coverage/{category}/declaration`: what the organisation states about a category —
 /// the statement of applicability's rules, filed under `OWASP_2021`, audited `CONTROL_DECLARED`.
-pub async fn declare(
+pub(super) async fn declare(
     State(state): State<AppState>,
     caller: Caller<SecurityLead>,
     Path(category): Path<String>,
@@ -378,7 +378,7 @@ async fn linked(
 
 /// `GET /api/v1/repositories/{id}/owasp-review`: the newest report — a failed run returned, not hidden; a
 /// running one past its deadline read as failed, with the reason.
-pub async fn latest_review(
+pub(super) async fn latest_review(
     State(state): State<AppState>,
     caller: Caller<AnyAccount>,
     Path(raw): Path<String>,
@@ -395,7 +395,7 @@ pub async fn latest_review(
 /// `POST /api/v1/repositories/{id}/owasp-review`: the report of the repository's newest scan, written now —
 /// refused before anything is stored when review or its provider is off, or nothing was ever scanned;
 /// **audited like any outbound send**: the findings went to a host an operator configured.
-pub async fn request_review(
+pub(super) async fn request_review(
     State(state): State<AppState>,
     caller: Caller<Writer>,
     Path(raw): Path<String>,
@@ -423,7 +423,7 @@ pub async fn request_review(
 
 #[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct LanguageParams {
+pub(super) struct LanguageParams {
     language: Option<String>,
 }
 
@@ -432,7 +432,7 @@ pub struct LanguageParams {
 /// repository), then the model's text as written. The document's own words in `language` (`en`, the
 /// default, or `fr`), read before anything is looked up; 404 for a repository absent, hidden or never
 /// reviewed; 409 while the report is being written or when the last run produced none.
-pub async fn review_pdf(
+pub(super) async fn review_pdf(
     State(state): State<AppState>,
     caller: Caller<AnyAccount>,
     Path(raw): Path<String>,

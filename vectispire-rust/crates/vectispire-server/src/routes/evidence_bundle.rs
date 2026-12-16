@@ -74,7 +74,7 @@ async fn retention_days(state: &AppState) -> ApiResult<i64> {
 }
 
 /// `GET /api/v1/compliance/evidence-bundle.zip`.
-pub async fn export(
+pub(super) async fn export(
     State(state): State<AppState>,
     caller: Caller<GovernanceReader, ExportScope>,
 ) -> ApiResult<Response> {

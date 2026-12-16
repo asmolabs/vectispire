@@ -70,12 +70,12 @@ fn credential_id(raw: &str, kind: CredentialKind) -> ApiResult<Uuid> {
 }
 
 /// Which configured key opens a stored secret — the page's rows only, as Java decrypts them.
-async fn state_of(keys: &Kms, sealed: &str, context: &Context) -> EncryptionState {
-    keys.open(sealed, context).await.state().into()
+async fn state_of(keys: Kms, sealed: String, context: Context) -> EncryptionState {
+    keys.open(&sealed, &context).await.state().into()
 }
 
 /// `GET /api/v1/ssh-keys`: newest first, all of them or one page — never a private key.
-pub async fn list_ssh_keys(
+pub(super) async fn list_ssh_keys(
     State(state): State<AppState>,
     _caller: Caller<Administrator>,
     Params(query): Params<ListQuery>,
@@ -86,27 +86,32 @@ pub async fn list_ssh_keys(
         Some(window) => window.cut(&every),
         None => every,
     };
-    let mut summaries = Vec::with_capacity(page.len());
-    for key in page {
-        summaries.push(SshKeySummary {
-            encryption_state: state_of(
-                &state.keys,
-                &key.sealed,
-                &Context::ssh_private_key(&key.id.to_string()),
-            )
-            .await,
+    let states = crate::join_bounded(page.iter(), 8, |key| {
+        state_of(
+            state.keys.clone(),
+            key.sealed.clone(),
+            Context::ssh_private_key(&key.id.to_string()),
+        )
+    })
+    .await
+    .map_err(|e| ApiError::internal(&e))?;
+    let summaries = page
+        .into_iter()
+        .zip(states)
+        .map(|(key, encryption_state)| SshKeySummary {
+            encryption_state,
             id: key.id,
             name: key.name,
             public_key: key.public_key,
             created_at: key.created_at,
             used_by_repositories: key.used_by,
-        });
-    }
+        })
+        .collect();
     Ok(Json(summaries))
 }
 
 /// `POST /api/v1/ssh-keys`: the private key sealed under the new row's id, then filed.
-pub async fn add_ssh_key(
+pub(super) async fn add_ssh_key(
     State(state): State<AppState>,
     caller: Caller<Administrator>,
     Body(body): Body<SshKeyRequest>,
@@ -143,7 +148,7 @@ pub async fn add_ssh_key(
 }
 
 /// `GET /api/v1/git-tokens`: newest first, all of them or one page — never a token.
-pub async fn list_git_tokens(
+pub(super) async fn list_git_tokens(
     State(state): State<AppState>,
     _caller: Caller<Administrator>,
     Params(query): Params<ListQuery>,
@@ -154,28 +159,33 @@ pub async fn list_git_tokens(
         Some(window) => window.cut(&every),
         None => every,
     };
-    let mut summaries = Vec::with_capacity(page.len());
-    for token in page {
-        summaries.push(GitTokenSummary {
-            encryption_state: state_of(
-                &state.keys,
-                &token.sealed,
-                &Context::git_token(&token.id.to_string()),
-            )
-            .await,
+    let states = crate::join_bounded(page.iter(), 8, |token| {
+        state_of(
+            state.keys.clone(),
+            token.sealed.clone(),
+            Context::git_token(&token.id.to_string()),
+        )
+    })
+    .await
+    .map_err(|e| ApiError::internal(&e))?;
+    let summaries = page
+        .into_iter()
+        .zip(states)
+        .map(|(token, encryption_state)| GitTokenSummary {
+            encryption_state,
             id: token.id,
             name: token.name,
             host: token.host,
             username: token.username,
             created_at: token.created_at,
             used_by_repositories: token.used_by,
-        });
-    }
+        })
+        .collect();
     Ok(Json(summaries))
 }
 
 /// `POST /api/v1/git-tokens`: bound to the one host it will be presented to (decision 0022).
-pub async fn add_git_token(
+pub(super) async fn add_git_token(
     State(state): State<AppState>,
     caller: Caller<Administrator>,
     Body(body): Body<GitTokenRequest>,
@@ -235,7 +245,7 @@ async fn remove(
 }
 
 /// `DELETE /api/v1/ssh-keys/{id}`: refused while a repository uses it.
-pub async fn remove_ssh_key(
+pub(super) async fn remove_ssh_key(
     State(state): State<AppState>,
     caller: Caller<Administrator>,
     Path(raw): Path<String>,
@@ -244,7 +254,7 @@ pub async fn remove_ssh_key(
 }
 
 /// `DELETE /api/v1/git-tokens/{id}`: refused while a repository uses it.
-pub async fn remove_git_token(
+pub(super) async fn remove_git_token(
     State(state): State<AppState>,
     caller: Caller<Administrator>,
     Path(raw): Path<String>,

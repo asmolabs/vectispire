@@ -60,7 +60,7 @@ async fn visible_issue<R: crate::auth::Requirement>(
 }
 
 /// `GET /api/v1/issues/{id}/tickets`: the links, newest first, all of them or one page.
-pub async fn list(
+pub(super) async fn list(
     State(state): State<AppState>,
     caller: Caller<AnyAccount>,
     Path(id): Path<String>,
@@ -76,7 +76,7 @@ pub async fn list(
 }
 
 /// `POST /api/v1/issues/{id}/tickets`: a link recorded, `TICKET_LINKED` audited.
-pub async fn link(
+pub(super) async fn link(
     State(state): State<AppState>,
     caller: Caller<Writer>,
     Path(id): Path<String>,
@@ -102,7 +102,7 @@ pub async fn link(
 /// `PUT /api/v1/issues/{id}/ticket`: the reference the issue carries, attached or replaced — a person may
 /// correct a typo, and the replacement is recorded. Recorded with its author: Vectispire will not close a
 /// ticket a person attached, and attaching one stops the sweep from opening a second.
-pub async fn attach(
+pub(super) async fn attach(
     State(state): State<AppState>,
     caller: Caller<Writer>,
     Path(id): Path<String>,

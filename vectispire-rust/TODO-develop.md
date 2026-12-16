@@ -93,7 +93,7 @@ placer : le lot I (adoption par les auditeurs) et le lot qualité.
       échec ou illisible = chapitre en échec, aucune suggestion (0007) ; écartement, progression par chapitre,
       paquet de preuves signé en flux. Écran (fr/en), guide fr/en, ARCHITECTURE.md (« Differences with Java »,
       choix laissés ouverts par l'ADR). Tests : `vectispire-server/tests/checklist_suggestions.rs` (faux Ollama
-      local), `vectispire-ui/tests/render_suggestions.rs`. Reste : contacts et rappels par modèle.
+      local), `vectispire-ui/tests/render_suggestions.rs`. Contacts et rappels par modèle : fait (schéma V14, `(project_id, template_id)`).
 
 ## Lot E — le SBOM le plus récent depuis la carte d'un dépôt
 
@@ -260,10 +260,10 @@ Décision : « semgrep doit toujours être actif, pas de bouton pour l'empêcher
         Enregistrer du catalogue offert à qui ne peut pas écrire, les boutons Enregistrer des identifiants sans nom
         accessible distinct, la dernière analyse d'une cible sans lien vers elle, le bouton OWASP sans nom
         accessible, l'UUID d'un identifiant inconnu affiché à la place de son type.
-  - [ ] Une image Rust (Dockerfile) démarrée contre une vraie MySQL en CI ; `vectispire-server` rangé en `http/`,
-        `services/`, `infra/` (reporté après la 2.0.0). `vectispire-domain` est découpé (15/12/2026) : les types
-        échangés avec l'interface dans `vectispire-contracts`, le domaine en quatre crates par couche
-        (ARCHITECTURE.md, « The split of the domain and its wire types »).
+  - [ ] Une image Rust (Dockerfile) démarrée contre une vraie MySQL en CI. `vectispire-domain` est découpé
+        (15/12/2026) : les types échangés avec l'interface dans `vectispire-contracts`, le domaine en quatre
+        crates par couche (ARCHITECTURE.md, « The split of the domain and its wire types »). `vectispire-server` :
+        services extraits des routes (`forges`, `mfa`, `accounts`, `scim`, `imports`, `checklists`).
 
 ## Lot I — faciliter l'adoption par les auditeurs (suite de l'audit PwC du 11/12/2026, proposé)
 
@@ -291,7 +291,7 @@ exacts de PwC**, qui disent par où commencer.
       Benchmark +26,8 (catalogue filtré, précision 65,5 %, rappel 68,6 %) et +44,0 (complet) ; Juice Shop SAST
       4/13, secrets 3/4, dépendances 3/3 ; WebGoat SAST 7/15 (8/15), secrets 1/1, dépendances 1/1 ; règles
       fournies seules : SAST non exécutée (aucun fichier examiné). `docs-site/guide/measured-precision{,.fr}.md`.
-- [ ] L'outil de chaque issue visible et filtrable (lot H) : un auditeur ne juge pas Trivy comme Semgrep.
+- [x] L'outil de chaque issue visible et filtrable (lot H) : un auditeur ne juge pas Trivy comme Semgrep.
 
 **2. Le périmètre est-il complet ?** (un « vert » qui cache un scan non fait est le risque majeur)
 - [x] Rapport de couverture : pour chaque dépôt et chaque image, le dernier scan réussi **par scanner** ; ce qui
@@ -307,7 +307,7 @@ exacts de PwC**, qui disent par où commencer.
       jamais listée est `unknown`, sans liste — jamais « rien ne manque » ; testé sur une fausse forge GitLab.
 
 **3. Les preuves sont-elles intègres et rejouables ?**
-- [ ] Le paquet de preuves signé de chaque scan (lot F) : commit et digest d'image scannés, version de chaque
+- [x] Le paquet de preuves signé de chaque scan (lot F) : commit et digest d'image scannés, version de chaque
       scanner, sa sortie brute.
 - [x] Un **vérificateur hors ligne** remis à l'auditeur (binaire `vectispire-verify` ou commande du CLI) : il
       vérifie la signature d'un paquet de preuves, d'un export, et la chaîne du journal d'audit, sans accès au
@@ -463,7 +463,7 @@ exacts de PwC**, qui disent par où commencer.
 - [x] Rotation de la clé de chiffrement et du jeton Vault : procédure écrite et testée —
       `vectispire reseal-secrets [--check]` (idempotent, reprenable, audité, codes de sortie), la tâche
       `vault-token` (fichier relu, `renew-self` à mi-vie, jeton refusé ⇒ santé `DOWN`),
-      `docs/{en,fr}/KEY_ROTATION_RUST*`. Reste à passer sur base : `tests/key_rotation.rs`.
+      `docs/{en,fr}/KEY_ROTATION_RUST*`. Testé sur base : `tests/key_rotation.rs` couvre les 14 dépôts du recensement.
 - [x] Un runbook d'exploitation (fr, en) : démarrage, pannes connues (Vault, ClamAV, base), 503 et délestage.
       `docs/en/RUNBOOK_RUST.md`, `docs/fr/RUNBOOK_RUST.fr.md` — et les écarts doc/code qu'il relève (sondes du chart,
       pas de compose Rust).
@@ -496,7 +496,7 @@ exacts de PwC**, qui disent par où commencer.
       vérifiable par `erased_by`, V6) ; demandes de compte décidées purgées ; ARCHITECTURE « Personal data ».
 
 **Restes connus** (tableau de bord) : AppRole et espaces de noms Vault ; le profil `with-agent` du compose en
-`http://` ; ~170 champs `String` à typer ; `unreachable_pub` au-delà du kernel et de la crypto.
+`http://` ; ~170 champs `String` à typer ; `unreachable_pub` activé sur `kernel`, `crypto`, `server` et `ui` (reste sur les autres crates).
 
 ## Sans objet pour Rust
 

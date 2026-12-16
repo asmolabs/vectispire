@@ -65,7 +65,7 @@ pub fn schedule_label(lang: Lang, schedule: &ScheduleInForce, cron: Option<&str>
 
 /// A stored tier, in words; an unknown one as stored.
 #[must_use]
-pub fn tier_label(lang: Lang, tier: &str) -> String {
+pub(super) fn tier_label(lang: Lang, tier: &str) -> String {
     match tier {
         "TIER_1_MISSION_CRITICAL" => Text::RepositoriesTier1Badge.get(lang).to_owned(),
         "TIER_2_BUSINESS_OPERATIONAL" => Text::RepositoriesTier2Badge.get(lang).to_owned(),

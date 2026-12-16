@@ -38,7 +38,7 @@ impl From<UnstorablePolicy> for ApiError {
 /// The target a request names, and its page.
 #[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct InventoryQuery {
+pub(super) struct InventoryQuery {
     repository_id: Option<i64>,
     container_id: Option<i64>,
     limit: Option<i64>,
@@ -103,7 +103,7 @@ fn require_estate_or_target(visibility: &Visibility, query: &InventoryQuery) -> 
 }
 
 /// `GET /api/v1/licenses/inventory`.
-pub async fn inventory(
+pub(super) async fn inventory(
     State(state): State<AppState>,
     caller: Caller<AnyAccount>,
     Params(query): Params<InventoryQuery>,
@@ -118,7 +118,7 @@ pub async fn inventory(
 }
 
 /// `GET /api/v1/licenses/summary`.
-pub async fn summary(
+pub(super) async fn summary(
     State(state): State<AppState>,
     caller: Caller<AnyAccount>,
     Params(query): Params<InventoryQuery>,
@@ -130,7 +130,7 @@ pub async fn summary(
 }
 
 /// `GET /api/v1/licenses/conflicts`: on the summary's terms; a page is cut from the inventory's order.
-pub async fn conflicts(
+pub(super) async fn conflicts(
     State(state): State<AppState>,
     caller: Caller<AnyAccount>,
     Params(query): Params<InventoryQuery>,
@@ -151,12 +151,12 @@ pub async fn conflicts(
 }
 
 /// `GET /api/v1/licenses/matrix`.
-pub async fn matrix(_caller: Caller<AnyAccount>) -> Json<Vec<CompatibilityCell>> {
+pub(super) async fn matrix(_caller: Caller<AnyAccount>) -> Json<Vec<CompatibilityCell>> {
     Json(inventory::matrix())
 }
 
 /// `GET /api/v1/licenses/policy`: the row, or the default when there is none.
-pub async fn policy(
+pub(super) async fn policy(
     State(state): State<AppState>,
     _caller: Caller<AnyAccount>,
 ) -> ApiResult<Json<LicensePolicyView>> {
@@ -165,7 +165,7 @@ pub async fn policy(
 }
 
 /// `PUT /api/v1/licenses/policy`: stored, then audited.
-pub async fn update_policy(
+pub(super) async fn update_policy(
     State(state): State<AppState>,
     caller: Caller<SecurityLead>,
     Body(request): Body<LicensePolicyRequest>,

@@ -4,6 +4,9 @@
 //! its requirement as a [`auth::Caller`] type parameter, or is listed in
 //! [`routes::ANONYMOUS`]; a test compares the router with that list.
 
+#![warn(unreachable_pub)]
+
+pub(crate) mod accounts_service;
 pub mod agent_auth;
 pub mod ai;
 pub mod antivirus;
@@ -29,12 +32,14 @@ pub mod extract;
 pub mod forges;
 pub mod headers;
 pub mod housekeeping;
+pub(crate) mod imports_service;
 pub mod inbound;
 pub mod key_cache;
 pub mod kms;
 pub mod mail;
 pub mod maintenance;
 pub mod metrics;
+pub(crate) mod mfa_service;
 pub mod migration;
 pub mod notify;
 pub mod openapi;
@@ -56,6 +61,7 @@ pub mod routes;
 pub mod rule_catalogue;
 pub mod scheduler;
 pub mod scim_auth;
+pub(crate) mod scim_service;
 pub mod second_factor_reset;
 pub mod send;
 pub mod siem;
@@ -71,3 +77,38 @@ pub mod worker;
 
 pub use routes::router;
 pub use state::AppState;
+
+/// Runs `make` over `items` with at most `limit` tasks in flight, preserving input order.
+pub(crate) async fn join_bounded<I, Fut, T>(
+    items: I,
+    limit: usize,
+    mut make: impl FnMut(I::Item) -> Fut,
+) -> Result<Vec<T>, tokio::task::JoinError>
+where
+    I: IntoIterator,
+    Fut: std::future::Future<Output = T> + Send + 'static,
+    T: Send + 'static,
+{
+    let mut pending = items.into_iter().enumerate();
+    let mut set = tokio::task::JoinSet::new();
+    let mut total = 0usize;
+    let bound = limit.max(1);
+    for (idx, item) in pending.by_ref().take(bound) {
+        total += 1;
+        let fut = make(item);
+        set.spawn(async move { (idx, fut.await) });
+    }
+    let mut slots: Vec<Option<T>> = Vec::new();
+    slots.resize_with(total, || None);
+    while let Some(joined) = set.join_next().await {
+        let (idx, value) = joined?;
+        slots[idx] = Some(value);
+        if let Some((next_idx, next_item)) = pending.next() {
+            total += 1;
+            slots.resize_with(total, || None);
+            let fut = make(next_item);
+            set.spawn(async move { (next_idx, fut.await) });
+        }
+    }
+    Ok(slots.into_iter().flatten().collect())
+}

@@ -64,7 +64,7 @@ impl From<TriageFailure> for ApiError {
 }
 
 /// `POST /api/v1/issues/{id}/triage`: the issue as the decision left it.
-pub async fn decide(
+pub(super) async fn decide(
     State(state): State<AppState>,
     caller: Caller<Writer>,
     Path(id): Path<String>,
@@ -94,7 +94,7 @@ pub async fn decide(
 
 /// `POST /api/v1/issues/triage`: the same decision on every issue named, or on none — each checked before
 /// the first is written. One audit entry for the action; each issue's history holds its transition.
-pub async fn decide_many(
+pub(super) async fn decide_many(
     State(state): State<AppState>,
     caller: Caller<Writer>,
     Body(request): Body<BulkTriageRequest>,

@@ -20,7 +20,7 @@ use time::macros::format_description;
 use vectispire_contracts::owasp::weekly::{Week, WeeklyCoverage};
 
 /// The windows Angular offered, in weeks.
-pub const WINDOW_SIZES: [u32; 3] = [12, 26, 52];
+pub(super) const WINDOW_SIZES: [u32; 3] = [12, 26, 52];
 
 fn date(day: &str) -> Option<time::Date> {
     time::Date::parse(day.trim(), format_description!("[year]-[month]-[day]")).ok()
@@ -46,13 +46,13 @@ pub fn last_weeks(current: Option<&str>, weeks: u32) -> WeeklyWindow {
 
 /// A week's Sunday, the day its window closes.
 #[must_use]
-pub fn sunday(week_start: &str) -> String {
+pub(super) fn sunday(week_start: &str) -> String {
     shifted(week_start, 6).unwrap_or_else(|| week_start.to_owned())
 }
 
 /// The change from the week before, signed; nothing when there is no week before or either figure is unknown.
 #[must_use]
-pub fn delta(now: Option<i64>, before: Option<i64>) -> String {
+pub(super) fn delta(now: Option<i64>, before: Option<i64>) -> String {
     match (now, before) {
         (Some(now), Some(before)) => match now - before {
             0 => "±0".to_owned(),
@@ -65,7 +65,7 @@ pub fn delta(now: Option<i64>, before: Option<i64>) -> String {
 
 /// The open findings of every week, in total or for one category.
 #[must_use]
-pub fn open_series(weeks: &[Week], category: Option<&str>) -> Vec<u64> {
+pub(super) fn open_series(weeks: &[Week], category: Option<&str>) -> Vec<u64> {
     weeks
         .iter()
         .map(|week| {
@@ -84,7 +84,7 @@ pub fn open_series(weeks: &[Week], category: Option<&str>) -> Vec<u64> {
 
 /// Every week's `(opened, reopened, resolved)`, in total or for one category; an unknown reopening is no bar.
 #[must_use]
-pub fn flow_series(weeks: &[Week], category: Option<&str>) -> Vec<(u64, u64, u64)> {
+pub(super) fn flow_series(weeks: &[Week], category: Option<&str>) -> Vec<(u64, u64, u64)> {
     let n = |v: i64| u64::try_from(v).unwrap_or(0);
     weeks
         .iter()

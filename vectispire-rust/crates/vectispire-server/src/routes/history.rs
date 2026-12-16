@@ -33,7 +33,7 @@ impl From<InvalidScanLimit> for ApiError {
 
 #[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct ListParams {
+pub(super) struct ListParams {
     limit: Option<String>,
     offset: Option<String>,
 }
@@ -41,7 +41,7 @@ pub struct ListParams {
 /// `GET /api/v1/history/repositories`: the repositories the caller may see, most recently scanned first,
 /// never-scanned last, ties by id — the visibility, the order and the page in one statement, then the page's
 /// rows read together (`triage_history::repositories`), not four statements a repository.
-pub async fn repositories(
+pub(super) async fn repositories(
     State(state): State<AppState>,
     caller: Caller<AnyAccount>,
     Params(params): Params<ListParams>,
@@ -85,13 +85,13 @@ async fn scan_rows(state: &AppState, repository: i64, limit: u32) -> ApiResult<V
 
 #[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct DossierParams {
+pub(super) struct DossierParams {
     limit: Option<String>,
 }
 
 /// `GET /api/v1/history/repositories/{id}?limit=`: one repository, its scans (50 unless asked, 1 to 200) and
 /// every decision on the issues they observed.
-pub async fn dossier(
+pub(super) async fn dossier(
     State(state): State<AppState>,
     caller: Caller<AnyAccount>,
     Path(id): Path<String>,
@@ -108,7 +108,7 @@ pub async fn dossier(
 }
 
 /// `GET /api/v1/history/repositories/{id}/export.csv`: the trail as rows, over its last 200 scans.
-pub async fn csv(
+pub(super) async fn csv(
     State(state): State<AppState>,
     caller: Caller<AnyAccount>,
     Path(id): Path<String>,
@@ -132,7 +132,7 @@ pub async fn csv(
 
 /// `GET /api/v1/history/repositories/{id}/export.pdf`: the trail as a document for somebody who has to be
 /// convinced and does not have Vectispire — what was decided first, over the last 200 scans.
-pub async fn pdf(
+pub(super) async fn pdf(
     State(state): State<AppState>,
     caller: Caller<AnyAccount>,
     Path(id): Path<String>,

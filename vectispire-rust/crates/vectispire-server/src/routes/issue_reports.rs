@@ -25,7 +25,7 @@ use vectispire_storage::issues;
 
 #[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct CompleteQuery {
+pub(super) struct CompleteQuery {
     /// `open`, `resolved`, or `all` (the default): which issues.
     state: Option<String>,
     /// `en` (the default) or `fr`: the language of the sentences — the remediation, the decisions, the
@@ -55,7 +55,7 @@ async fn complete_issues(
 
 /// `GET /api/v1/targets/{kind}/{id}/issues-complete.csv`: one row per issue, every column, formulas
 /// neutralised.
-pub async fn csv(
+pub(super) async fn csv(
     State(state): State<AppState>,
     caller: Caller<AnyAccount, ExportScope>,
     Path((kind, id)): Path<(String, String)>,
@@ -73,7 +73,7 @@ pub async fn csv(
 
 /// `GET /api/v1/targets/{kind}/{id}/issues-report.pdf`: a summary, then a block per issue, most severe
 /// first.
-pub async fn pdf(
+pub(super) async fn pdf(
     State(state): State<AppState>,
     caller: Caller<AnyAccount, ExportScope>,
     Path((kind, id)): Path<(String, String)>,

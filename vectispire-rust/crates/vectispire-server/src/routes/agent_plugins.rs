@@ -24,7 +24,7 @@ impl From<UnreadableManifest> for ApiError {
 }
 
 /// The manifest `{id}` and `{digest}` name together, as Jackson writes it.
-pub async fn manifest(
+pub(super) async fn manifest(
     State(state): State<AppState>,
     _caller: AgentCaller,
     Path((id, digest)): Path<(String, String)>,

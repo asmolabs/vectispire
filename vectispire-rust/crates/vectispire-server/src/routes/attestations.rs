@@ -29,7 +29,7 @@ impl From<NotAttestable> for ApiError {
     }
 }
 
-pub async fn scan(
+pub(super) async fn scan(
     State(state): State<AppState>,
     caller: Caller<AnyAccount>,
     Path(raw): Path<String>,

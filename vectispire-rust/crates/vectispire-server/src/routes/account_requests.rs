@@ -102,7 +102,7 @@ impl From<FilingRefusal> for ApiError {
 
 /// `GET /api/v1/account-requests`: the requests waiting, oldest first — all of them or one page — and
 /// how many wait. A decided request is in the audit log, not here.
-pub async fn list(
+pub(super) async fn list(
     State(state): State<AppState>,
     _caller: Caller<Administrator>,
     Params(query): Params<ListQuery>,
@@ -121,7 +121,7 @@ pub async fn list(
 
 /// `POST /api/v1/account-requests/{id}/approve`: applies the request as the caller and answers the
 /// account as it now stands.
-pub async fn approve(
+pub(super) async fn approve(
     State(state): State<AppState>,
     caller: Caller<Administrator>,
     Path(raw): Path<String>,
@@ -167,7 +167,7 @@ pub async fn approve(
 
 /// `POST /api/v1/account-requests/{id}/reject`: drops the request, applying nothing; its requester may,
 /// which withdraws it.
-pub async fn reject(
+pub(super) async fn reject(
     State(state): State<AppState>,
     caller: Caller<Administrator>,
     Path(raw): Path<String>,

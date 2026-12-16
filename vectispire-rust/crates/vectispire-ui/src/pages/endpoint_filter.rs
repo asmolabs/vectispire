@@ -9,7 +9,7 @@ use dioxus::prelude::*;
 use vectispire_contracts::api_inventory::EndpointView;
 
 /// The methods offered, as Angular offered them.
-pub const METHODS: [&str; 5] = ["GET", "POST", "PUT", "DELETE", "PATCH"];
+pub(super) const METHODS: [&str; 5] = ["GET", "POST", "PUT", "DELETE", "PATCH"];
 
 /// What the reader narrows the endpoints to; an empty field is no filter.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

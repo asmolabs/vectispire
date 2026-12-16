@@ -30,7 +30,7 @@ fn integration_of(kind: ChannelKind) -> Integration {
 
 /// `GET /api/v1/notifications/channels`: the channels the governor has switched on, their destinations
 /// masked.
-pub async fn channels(
+pub(super) async fn channels(
     State(state): State<AppState>,
     _caller: Caller<AnyAccount>,
 ) -> ApiResult<Json<Vec<ChannelStatus>>> {
@@ -49,7 +49,7 @@ pub async fn channels(
 }
 
 /// `POST /api/v1/notifications/test/{channel}`: one test message, delivered or not.
-pub async fn test(
+pub(super) async fn test(
     State(state): State<AppState>,
     _caller: Caller<SecurityLead>,
     Path(channel): Path<String>,

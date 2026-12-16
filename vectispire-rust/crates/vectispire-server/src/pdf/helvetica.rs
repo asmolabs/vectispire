@@ -3,11 +3,11 @@
 // Helvetica and in Helvetica-Bold, in thousandths of the font size. Do not edit by hand.
 
 /// A4's sides as PDFBox computes them in `float` (`PDRectangle.A4`).
-pub const A4_WIDTH: f32 = 595.27563;
-pub const A4_HEIGHT: f32 = 841.8898;
+pub(super) const A4_WIDTH: f32 = 595.27563;
+pub(super) const A4_HEIGHT: f32 = 841.8898;
 
 /// `(unit, regular width, bold width)`, sorted by unit.
-pub const WIDTHS: &[(u16, f32, f32)] = &[
+pub(super) const WIDTHS: &[(u16, f32, f32)] = &[
     (0x0020, 278.0, 278.0),
     (0x0021, 278.0, 333.0),
     (0x0022, 355.0, 474.0),

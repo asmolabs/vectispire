@@ -18,7 +18,7 @@ use vectispire_domain::query_param;
 use vectispire_storage::{issues, targets};
 
 /// `GET /api/v1/issues`.
-pub async fn list(
+pub(super) async fn list(
     State(state): State<AppState>,
     caller: Caller<AnyAccount, ReadScope>,
     Params(params): Params<BacklogParams>,
@@ -43,7 +43,7 @@ pub async fn list(
 
 /// `GET /api/v1/issues/tools`: the tools that reported an issue the caller may see — the `tool` filter's
 /// choices. Rust's own (2.0.0).
-pub async fn tools(
+pub(super) async fn tools(
     State(state): State<AppState>,
     caller: Caller<AnyAccount, ReadScope>,
 ) -> ApiResult<Json<Vec<String>>> {
@@ -53,7 +53,7 @@ pub async fn tools(
 
 /// `GET /api/v1/issues/{id}`: the issue, where it was seen and what was decided — or "Issue not found."
 /// whether it is absent or hidden.
-pub async fn detail(
+pub(super) async fn detail(
     State(state): State<AppState>,
     caller: Caller<AnyAccount, ReadScope>,
     Path(id): Path<String>,

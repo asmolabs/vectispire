@@ -23,7 +23,7 @@ fn absent() -> Response {
 }
 
 /// The browser handed to the provider; `returnUrl`, the page to come back to, remembered here.
-pub async fn start(
+pub(super) async fn start(
     State(state): State<AppState>,
     client: Client,
     RawQuery(query): RawQuery,
@@ -41,7 +41,7 @@ pub async fn start(
 }
 
 /// The provider's answer: the sign-in made, or refused, and the browser back on the sign-in screen.
-pub async fn callback(
+pub(super) async fn callback(
     State(state): State<AppState>,
     client: Client,
     headers: HeaderMap,

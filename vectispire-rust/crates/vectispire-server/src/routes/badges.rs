@@ -31,7 +31,7 @@ use vectispire_kernel::ids::RepositoryId;
 use vectispire_storage::scorecard as store;
 
 /// `GET /api/v1/scorecards/badges/{token}.svg`.
-pub async fn published(
+pub(super) async fn published(
     State(state): State<AppState>,
     Path(file): Path<String>,
 ) -> ApiResult<Response> {
@@ -92,7 +92,7 @@ async fn grade(state: &AppState, repository: i64) -> ApiResult<Option<SecurityGr
 }
 
 /// `GET /api/v1/scorecards/repositories/{id}/badge`.
-pub async fn state_of(
+pub(super) async fn state_of(
     State(state): State<AppState>,
     caller: Caller<AnyAccount>,
     Path(id): Path<String>,
@@ -104,7 +104,7 @@ pub async fn state_of(
 /// `POST /api/v1/scorecards/repositories/{id}/badge`: publishes, or answers the badge already
 /// published — the same token, so a README already carrying it keeps working. Rotation is a revoke
 /// and a publish, two deliberate acts.
-pub async fn publish(
+pub(super) async fn publish(
     State(state): State<AppState>,
     caller: Caller<Writer>,
     Path(id): Path<String>,
@@ -132,7 +132,7 @@ pub async fn publish(
 }
 
 /// `DELETE /api/v1/scorecards/repositories/{id}/badge`: every README carrying the old URL answers 404.
-pub async fn revoke(
+pub(super) async fn revoke(
     State(state): State<AppState>,
     caller: Caller<Writer>,
     Path(id): Path<String>,

@@ -22,7 +22,7 @@ use vectispire_contracts::role::Role;
 
 /// Who must have signed a plugin's image, in the reader's language.
 #[must_use]
-pub fn signer(lang: Lang, plugin: &PluginView) -> String {
+pub(super) fn signer(lang: Lang, plugin: &PluginView) -> String {
     match plugin.manifest.as_ref().and_then(|m| m.signature()) {
         None => Words::PluginsUnsigned.get(lang).to_owned(),
         Some(signature) => match signature.form() {

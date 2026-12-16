@@ -31,7 +31,7 @@ pub async fn workbook_of(ctx: &Context<'_>, version: &VersionRow) -> Outcome<(Ve
 ///
 /// # Errors
 /// A defect when the layout or the workbook no longer reads; the storage's failure.
-pub async fn unrenderable(
+pub(super) async fn unrenderable(
     ctx: &Context<'_>,
     template: &TemplateRow,
     version: &VersionRow,

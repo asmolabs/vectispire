@@ -34,13 +34,13 @@ use vectispire_storage::report_runs as store;
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
-pub struct ReportRequest {
+pub(super) struct ReportRequest {
     plugin_id: Option<String>,
 }
 
 /// `POST /api/v1/projects/{id}/reports`: the project, the role, the plugin's name, the executor — then queued,
 /// 202 with the run, pending. Audited `REPORT_REQUESTED`.
-pub async fn request(
+pub(super) async fn request(
     State(state): State<AppState>,
     caller: Caller<AnyAccount>,
     Path(raw): Path<String>,
@@ -120,7 +120,7 @@ impl From<RequestRefused> for ApiError {
 }
 
 /// `GET /api/v1/projects/{id}/reports`: newest first, the latest 200 — or one window of them.
-pub async fn list(
+pub(super) async fn list(
     State(state): State<AppState>,
     caller: Caller<AnyAccount>,
     Path(raw): Path<String>,
@@ -153,7 +153,7 @@ fn run_id(raw: &str) -> ApiResult<i64> {
 }
 
 /// `GET /api/v1/projects/{id}/reports/{run}`.
-pub async fn read(
+pub(super) async fn read(
     State(state): State<AppState>,
     caller: Caller<AnyAccount>,
     Path((raw, raw_run)): Path<(String, String)>,
@@ -175,7 +175,7 @@ pub async fn read(
 /// `GET /api/v1/projects/{id}/reports/{run}/document`: a produced run's package as stored — to save, never
 /// to render. Audited `REPORT_DOWNLOADED`; the governor's download, whom the export is refused to, signals
 /// `VECTI-SEC-032` as well.
-pub async fn document(
+pub(super) async fn document(
     State(state): State<AppState>,
     caller: Caller<AnyAccount>,
     Path((raw, raw_run)): Path<(String, String)>,
@@ -270,7 +270,7 @@ pub async fn document(
 /// `GET /api/v1/report-documents/{sha256}`: whether this installation still stands by a document — only
 /// productions of projects the caller sees whole, and whose runs carried nothing it does not see, are shown;
 /// anything else answers `unknown`, alike.
-pub async fn status(
+pub(super) async fn status(
     State(state): State<AppState>,
     caller: Caller<AnyAccount>,
     Path(raw): Path<String>,

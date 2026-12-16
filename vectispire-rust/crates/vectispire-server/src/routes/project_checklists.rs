@@ -51,7 +51,7 @@ use vectispire_domain::checklists::views::{
 use vectispire_domain::paging::ListWindow;
 
 /// The ceiling on a proof's file: `vectispire.http.max-body.checklist-evidence`, 25 MB.
-pub const EVIDENCE_LIMIT: usize = 25 * 1024 * 1024;
+pub(crate) const EVIDENCE_LIMIT: usize = 25 * 1024 * 1024;
 
 /// The context, the actor, and the project the whole-project guard let through — what every route starts with.
 async fn guarded<'a, R: Requirement>(
@@ -69,7 +69,7 @@ async fn guarded<'a, R: Requirement>(
 // ------------------------------------------------------------------ reads
 
 /// `GET /api/v1/projects/{id}/checklists`: the project's revisions, newest first.
-pub async fn list(
+pub(super) async fn list(
     State(state): State<AppState>,
     caller: Caller<AnyAccount>,
     Path(raw): Path<String>,
@@ -82,7 +82,7 @@ pub async fn list(
 
 /// `GET …/checklists/context`: the project's name and its newest revision — what the page shows before a
 /// checklist exists, behind the same guard.
-pub async fn context(
+pub(super) async fn context(
     State(state): State<AppState>,
     caller: Caller<AnyAccount>,
     Path(raw): Path<String>,
@@ -96,7 +96,7 @@ pub async fn context(
 
 /// `GET …/checklists/offered`: the published versions a checklist may be opened on, by slug then number,
 /// each one no sign-off could fill in flagged with the trial's reason.
-pub async fn offered(
+pub(super) async fn offered(
     State(state): State<AppState>,
     caller: Caller<AnyAccount>,
     Path(raw): Path<String>,
@@ -111,12 +111,12 @@ pub async fn offered(
 /// `?template=`: the template a route about "the" open checklist is asked about (decision 0051 §2) — optional
 /// while a project has one.
 #[derive(Debug, Default, serde::Deserialize, schemars::JsonSchema)]
-pub struct TemplateQuery {
-    pub template: Option<String>,
+pub(super) struct TemplateQuery {
+    pub(super) template: Option<String>,
 }
 
 /// `GET …/checklists/{revision}`: a revision whole.
-pub async fn read(
+pub(super) async fn read(
     State(state): State<AppState>,
     caller: Caller<AnyAccount>,
     Path((raw, number)): Path<(String, String)>,
@@ -126,7 +126,7 @@ pub async fn read(
 }
 
 /// `GET …/checklists/{revision}/items/{item_id}/history`: every answer and proof of one line, oldest first.
-pub async fn history(
+pub(super) async fn history(
     State(state): State<AppState>,
     caller: Caller<AnyAccount>,
     Path((raw, number, item)): Path<(String, String, String)>,
@@ -140,7 +140,7 @@ pub async fn history(
 /// `GET …/checklists/{revision}/evidence/{evidence_id}/file`: an uploaded proof, withdrawn or not — only
 /// ever as a download: an opaque type, an attachment, no sniffing, whatever the uploader declared (an
 /// HTML or SVG file served inline would be a script on this origin).
-pub async fn download(
+pub(super) async fn download(
     State(state): State<AppState>,
     caller: Caller<AnyAccount>,
     Path((raw, number, evidence_id)): Path<(String, String, String)>,
@@ -191,7 +191,7 @@ fn attachment(name: &str) -> String {
 
 /// `GET …/checklists/{revision}/measurements`: the measured lines beside their answers — what a signed-off
 /// or superseded revision stored; for a draft or a submitted one what the rules find now.
-pub async fn measurements(
+pub(super) async fn measurements(
     State(state): State<AppState>,
     caller: Caller<AnyAccount>,
     Path((raw, number)): Path<(String, String)>,
@@ -206,7 +206,7 @@ pub async fn measurements(
 
 /// `POST /api/v1/projects/{id}/checklists` `{template, version, edition}`: opens the project's checklist on
 /// a published version — its first, or the next revision with its answers carried.
-pub async fn open(
+pub(super) async fn open(
     State(state): State<AppState>,
     caller: Caller<Writer>,
     Path(raw): Path<String>,
@@ -219,7 +219,7 @@ pub async fn open(
 
 /// `POST …/checklists/{revision}/reopen` `{edition}`: the next revision of a signed-off one, on the same
 /// version, every answer and proof carried as current. The signed revision is never modified.
-pub async fn reopen(
+pub(super) async fn reopen(
     State(state): State<AppState>,
     caller: Caller<Writer>,
     Path((raw, number)): Path<(String, String)>,
@@ -234,7 +234,7 @@ pub async fn reopen(
 
 /// `POST …/checklists/{revision}/items/{item_id}/answers`: a new row of the line's history, the principal
 /// its author — resting on the line's measurement when the person names the one they read.
-pub async fn answer(
+pub(super) async fn answer(
     State(state): State<AppState>,
     caller: Caller<Writer>,
     Path((raw, number, item)): Path<(String, String, String)>,
@@ -247,7 +247,7 @@ pub async fn answer(
 
 /// `POST …/checklists/{revision}/answers/as-measured` `{edition, lines}`: every measured line the person
 /// was shown answered "yes" as measured, in one act.
-pub async fn answer_as_measured(
+pub(super) async fn answer_as_measured(
     State(state): State<AppState>,
     caller: Caller<Writer>,
     Path((raw, number)): Path<(String, String)>,
@@ -261,7 +261,7 @@ pub async fn answer_as_measured(
 
 /// `POST …/checklists/{revision}/items/{item_id}/confirmation` `{edition}`: an answer carried onto a line
 /// that changed, stated to still hold.
-pub async fn confirm(
+pub(super) async fn confirm(
     State(state): State<AppState>,
     caller: Caller<Writer>,
     Path((raw, number, item)): Path<(String, String, String)>,
@@ -273,7 +273,7 @@ pub async fn confirm(
 }
 
 /// `POST …/checklists/{revision}/items/{item_id}/evidence/links` `{link, performedOn, edition}`.
-pub async fn attach_link(
+pub(super) async fn attach_link(
     State(state): State<AppState>,
     caller: Caller<Writer>,
     Path((raw, number, item)): Path<(String, String, String)>,
@@ -288,7 +288,7 @@ pub async fn attach_link(
 /// the raw body, at most 25 MB, stored apart and served back only as a download. Its declared media type
 /// is stored and shown, never used to serve it. Every check on the request is made before the antivirus
 /// reads the bytes, and the file is attached only once it has screened them (ASVS V5.4.3).
-pub async fn attach_file(
+pub(super) async fn attach_file(
     State(state): State<AppState>,
     caller: Caller<Writer>,
     Path((raw, number, item)): Path<(String, String, String)>,
@@ -327,7 +327,7 @@ pub async fn attach_file(
 
 /// `POST …/checklists/{revision}/evidence/{evidence_id}/withdrawal` `{edition}`: a proof withdrawn from a
 /// draft's line — the row stays, dated and attributed.
-pub async fn withdraw(
+pub(super) async fn withdraw(
     State(state): State<AppState>,
     caller: Caller<Writer>,
     Path((raw, number, evidence_id)): Path<(String, String, String)>,
@@ -343,7 +343,7 @@ pub async fn withdraw(
 
 /// `POST …/checklists/{revision}/submission` `{edition}`: for sign-off — refused while the revision is
 /// incomplete or a "yes" is contradicted by its measurement; the measurements stored with it.
-pub async fn submit(
+pub(super) async fn submit(
     State(state): State<AppState>,
     caller: Caller<Writer>,
     Path((raw, number)): Path<(String, String)>,
@@ -357,7 +357,7 @@ pub async fn submit(
 
 /// `POST …/checklists/{revision}/return` `{reason, edition}`: a submitted revision back to its authors,
 /// with the reason — a draft again.
-pub async fn return_to_authors(
+pub(super) async fn return_to_authors(
     State(state): State<AppState>,
     caller: Caller<Writer>,
     Path((raw, number)): Path<(String, String)>,
@@ -371,7 +371,7 @@ pub async fn return_to_authors(
 
 /// `POST …/checklists/{revision}/sign-off` `{edition}`: the release attestation — an approver's, refused on
 /// the role before the project is read, so the answer depends on nothing but the role.
-pub async fn sign_off(
+pub(super) async fn sign_off(
     State(state): State<AppState>,
     caller: Caller<Writer>,
     Path((raw, number)): Path<(String, String)>,
@@ -388,7 +388,7 @@ pub async fn sign_off(
 
 /// `GET …/checklists/progress?template=`: each signed-off revision of one template and its open one, per
 /// domain the lines met by who answered them, and the lines that changed from one revision to the next.
-pub async fn progress(
+pub(super) async fn progress(
     State(state): State<AppState>,
     caller: Caller<AnyAccount>,
     Path(raw): Path<String>,
@@ -401,7 +401,7 @@ pub async fn progress(
 }
 
 /// `GET …/checklists/excerpts`: whether the project's scans read source excerpts for a model.
-pub async fn excerpts(
+pub(super) async fn excerpts(
     State(state): State<AppState>,
     caller: Caller<AnyAccount>,
     Path(raw): Path<String>,
@@ -411,7 +411,7 @@ pub async fn excerpts(
 }
 
 /// `PUT …/checklists/excerpts` `{enabled}`: the project's next scans read source excerpts for a model, or stop.
-pub async fn set_excerpts(
+pub(super) async fn set_excerpts(
     State(state): State<AppState>,
     caller: Caller<Writer>,
     Path(raw): Path<String>,
@@ -425,7 +425,7 @@ pub async fn set_excerpts(
 
 /// `GET …/checklists/{revision}/suggestions`: what a model may be asked about, the requests made, and each
 /// line's newest suggestion — a model's, never an answer.
-pub async fn suggestions_of(
+pub(super) async fn suggestions_of(
     State(state): State<AppState>,
     caller: Caller<AnyAccount>,
     Path((raw, number)): Path<(String, String)>,
@@ -436,7 +436,7 @@ pub async fn suggestions_of(
 
 /// `POST …/checklists/{revision}/suggestion-requests` `{chapters}`: a model asked to suggest answers to these
 /// chapters of a draft — 202, the run continuing in the background.
-pub async fn request_suggestions(
+pub(super) async fn request_suggestions(
     State(state): State<AppState>,
     caller: Caller<Writer>,
     Path((raw, number)): Path<(String, String)>,
@@ -449,7 +449,7 @@ pub async fn request_suggestions(
 
 /// `POST …/checklists/{revision}/suggestions/{suggestion_id}/dismissal`: a suggestion set aside, kept and
 /// attributed.
-pub async fn dismiss_suggestion(
+pub(super) async fn dismiss_suggestion(
     State(state): State<AppState>,
     caller: Caller<Writer>,
     Path((raw, number, suggestion)): Path<(String, String, String)>,
@@ -462,7 +462,7 @@ pub async fn dismiss_suggestion(
 
 /// `GET …/checklists/{revision}/suggestion-requests/{request_id}/exchange`: what the model was sent and what
 /// it answered, signed — source code, audited with its reader.
-pub async fn suggestion_exchange(
+pub(super) async fn suggestion_exchange(
     State(state): State<AppState>,
     caller: Caller<AnyAccount>,
     Path((raw, number, request)): Path<(String, String, String)>,
@@ -475,7 +475,7 @@ pub async fn suggestion_exchange(
 
 /// `GET …/checklists/{revision}/bundle?exchanges=`: the revision's document, evidence, measurements and
 /// signed manifest — with its model exchanges only when asked — streamed, its length stated first.
-pub async fn bundle(
+pub(super) async fn bundle(
     State(state): State<AppState>,
     caller: Caller<AnyAccount>,
     Path((raw, number)): Path<(String, String)>,
@@ -521,7 +521,7 @@ fn zip_response(body: axum::body::Body, length: Option<u64>, name: &str) -> Resp
 
 /// `GET …/checklists/contacts`: the profiles the newest revision's lines name, each with the account
 /// linked to it and what would keep it from being reminded — in detail to a caller who may relink it.
-pub async fn contacts(
+pub(super) async fn contacts(
     State(state): State<AppState>,
     caller: Caller<AnyAccount>,
     Path(raw): Path<String>,
@@ -531,7 +531,7 @@ pub async fn contacts(
 }
 
 /// `GET …/checklists/contacts/candidates`: the active accounts that may fill the checklist in.
-pub async fn contact_candidates(
+pub(super) async fn contact_candidates(
     State(state): State<AppState>,
     caller: Caller<Writer>,
     Path(raw): Path<String>,
@@ -543,7 +543,7 @@ pub async fn contact_candidates(
 }
 
 /// `PUT …/checklists/contacts/{profile}` `{accountId}`: a profile linked to a candidate account.
-pub async fn link_contact(
+pub(super) async fn link_contact(
     State(state): State<AppState>,
     caller: Caller<Writer>,
     Path((raw, profile)): Path<(String, String)>,
@@ -556,7 +556,7 @@ pub async fn link_contact(
 }
 
 /// `DELETE …/checklists/contacts/{profile}`: the link removed.
-pub async fn unlink_contact(
+pub(super) async fn unlink_contact(
     State(state): State<AppState>,
     caller: Caller<Writer>,
     Path((raw, profile)): Path<(String, String)>,

@@ -16,7 +16,7 @@ use vectispire_domain::siem::{
 use vectispire_storage::siem as store;
 
 /// `GET /api/v1/siem/config`: the stored configuration, or the defaults before the first save.
-pub async fn config(
+pub(super) async fn config(
     State(state): State<AppState>,
     _caller: Caller<GovernanceReader>,
 ) -> ApiResult<Json<SiemConfigView>> {
@@ -32,7 +32,7 @@ pub async fn config(
 /// `PUT /api/v1/siem/config`. Audited — never the header — and signalled `VECTI-SEC-019`, which reaches
 /// the collector this very save configured when it is on: a SOC should hear about the export being
 /// repointed, at the new collector as at the old one.
-pub async fn save(
+pub(super) async fn save(
     State(state): State<AppState>,
     caller: Caller<SecurityLead>,
     Body(request): Body<SiemConfigRequest>,
@@ -58,7 +58,7 @@ pub async fn save(
 }
 
 /// `POST /api/v1/siem/test`: sends the health check at once, and answers an outcome.
-pub async fn test(
+pub(super) async fn test(
     State(state): State<AppState>,
     _caller: Caller<SecurityLead>,
     Body(request): Body<SiemTestRequest>,

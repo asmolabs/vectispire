@@ -40,7 +40,7 @@ impl From<UnknownLanguage> for ApiError {
 /// `GET /api/v1/ai-advisor/status`: whether model review is on, the provider's switch, the model chosen, and
 /// the models the host holds — the suggestions when it cannot be reached or is switched off, never
 /// presented as installed.
-pub async fn status(
+pub(super) async fn status(
     State(state): State<AppState>,
     _caller: Caller<AnyAccount>,
 ) -> ApiResult<Json<AdvisorStatus>> {
@@ -55,7 +55,7 @@ pub async fn status(
 
 #[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct AdviceParams {
+pub(super) struct AdviceParams {
     language: Option<String>,
 }
 
@@ -128,7 +128,7 @@ fn subject_of(issue: &IssueView) -> Subject {
 }
 
 /// `POST /api/v1/ai-advisor/explain/issue/{id}?language=`: one issue the caller may see, explained.
-pub async fn explain_issue(
+pub(super) async fn explain_issue(
     State(state): State<AppState>,
     caller: Caller<Writer>,
     Path(id): Path<String>,
@@ -152,7 +152,7 @@ pub async fn explain_issue(
 
 /// `POST /api/v1/ai-advisor/explain/cve/{cve}?language=`: a CVE explained from the first visible issue that
 /// carries it, or from the stored feeds alone — narrowed before anything is read.
-pub async fn explain_cve(
+pub(super) async fn explain_cve(
     State(state): State<AppState>,
     caller: Caller<Writer>,
     Path(cve): Path<String>,

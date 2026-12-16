@@ -68,13 +68,13 @@ fn summary(agent: Listed, state: &AppState) -> AgentSummary {
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
-pub struct ListQuery {
+pub(super) struct ListQuery {
     limit: Option<i64>,
     offset: Option<i64>,
 }
 
 /// `GET /api/v1/admin/agents`: the fleet, by name.
-pub async fn list(
+pub(super) async fn list(
     State(state): State<AppState>,
     _caller: Caller<Administrator>,
     Params(query): Params<ListQuery>,
@@ -90,7 +90,7 @@ pub async fn list(
 }
 
 /// `POST /api/v1/admin/agents`: an agent and its key — the key's only appearance in the clear.
-pub async fn declare(
+pub(super) async fn declare(
     State(state): State<AppState>,
     caller: Caller<Administrator>,
     Body(body): Body<DeclareRequest>,
@@ -125,7 +125,7 @@ pub async fn declare(
 }
 
 /// `PATCH /api/v1/admin/agents/{id}`: enabled, labels, concurrency — each audited when it moves.
-pub async fn change(
+pub(super) async fn change(
     State(state): State<AppState>,
     caller: Caller<Administrator>,
     Path(raw): Path<String>,
@@ -152,7 +152,7 @@ pub async fn change(
 /// `PUT /api/v1/admin/agents/{id}/signing-key`: a key pinned, one made here (`"generate"` — its seed
 /// shown once), or none. Generated only when asked by name: a malformed key silently replaced by a
 /// working one nobody's agent holds would refuse every result with a message pointing at the agent.
-pub async fn pin_signing_key(
+pub(super) async fn pin_signing_key(
     State(state): State<AppState>,
     caller: Caller<Administrator>,
     Path(raw): Path<String>,
@@ -204,7 +204,7 @@ pub async fn pin_signing_key(
 
 /// `DELETE /api/v1/admin/agents/{id}/sealing-key`: no credential is handed to it until it announces a
 /// new key signed with its pinned one.
-pub async fn reset_sealing_key(
+pub(super) async fn reset_sealing_key(
     State(state): State<AppState>,
     caller: Caller<Administrator>,
     Path(raw): Path<String>,
@@ -228,7 +228,7 @@ pub async fn reset_sealing_key(
 
 /// `DELETE /api/v1/admin/agents/{id}`: refused while it runs scans — deleted now, they would be
 /// ownerless until their lease lapsed, "running" with nobody running them.
-pub async fn remove(
+pub(super) async fn remove(
     State(state): State<AppState>,
     caller: Caller<Administrator>,
     Path(raw): Path<String>,

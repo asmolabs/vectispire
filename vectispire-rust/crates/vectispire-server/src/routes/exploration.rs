@@ -73,7 +73,7 @@ async fn visibility<R: crate::auth::Requirement>(
 // ------------------------------------------------------------------------------------------- inventory
 
 /// `GET /api/v1/inventory/search?name=&version=`: where a component is shipped, within the caller's estate.
-pub async fn search(
+pub(super) async fn search(
     State(state): State<AppState>,
     caller: Caller<AnyAccount>,
     Params(params): Params<SearchParams>,
@@ -89,13 +89,13 @@ pub async fn search(
 
 #[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct VersionsParams {
+pub(super) struct VersionsParams {
     name: Option<String>,
 }
 
 /// `GET /api/v1/inventory/versions?name=`: the versions of a component the caller may see; none for a blank
 /// name — the screen's second field asks before anything is typed.
-pub async fn versions(
+pub(super) async fn versions(
     State(state): State<AppState>,
     caller: Caller<AnyAccount>,
     Params(params): Params<VersionsParams>,
@@ -113,7 +113,7 @@ pub async fn versions(
 
 #[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct DiffParams {
+pub(super) struct DiffParams {
     from_scan_id: Option<String>,
     to_scan_id: Option<String>,
 }
@@ -138,7 +138,7 @@ async fn compared(state: &AppState, from: i64, to: i64) -> ApiResult<SbomDiff> {
 
 /// `GET /api/v1/sbom/diff?fromScanId=&toScanId=`: **both ends refused** when hidden — checking one would let
 /// a caller pair a scan they see with one they do not, and read the second through the difference.
-pub async fn diff(
+pub(super) async fn diff(
     State(state): State<AppState>,
     caller: Caller<AnyAccount>,
     Params(params): Params<DiffParams>,
@@ -157,7 +157,7 @@ pub async fn diff(
 
 #[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct LatestParams {
+pub(super) struct LatestParams {
     repository_id: Option<String>,
     container_id: Option<String>,
 }
@@ -165,7 +165,7 @@ pub struct LatestParams {
 /// `GET /api/v1/sbom/diff/latest?repositoryId=|containerId=`: a target's two newest scans compared — one scan
 /// with itself, which answers "nothing changed" rather than "no data". Both named are both checked, and the
 /// repository compared; naming neither, or a target never scanned, is a 404.
-pub async fn diff_latest(
+pub(super) async fn diff_latest(
     State(state): State<AppState>,
     caller: Caller<AnyAccount>,
     Params(params): Params<LatestParams>,
@@ -194,12 +194,12 @@ pub async fn diff_latest(
 
 #[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct ExploreParams {
+pub(super) struct ExploreParams {
     q: Option<String>,
 }
 
 /// `GET /api/v1/blast-radius/explore?q=`: what a CVE or a package reaches, within the caller's estate.
-pub async fn explore(
+pub(super) async fn explore(
     State(state): State<AppState>,
     caller: Caller<AnyAccount>,
     Params(params): Params<ExploreParams>,
@@ -213,12 +213,12 @@ pub async fn explore(
 
 #[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct TopParams {
+pub(super) struct TopParams {
     limit: Option<String>,
 }
 
 /// `GET /api/v1/blast-radius/top-impact?limit=`: the packages reaching the most, 10 unless asked, 1 to 500.
-pub async fn top(
+pub(super) async fn top(
     State(state): State<AppState>,
     caller: Caller<AnyAccount>,
     Params(params): Params<TopParams>,
@@ -233,7 +233,7 @@ pub async fn top(
 // -------------------------------------------------------------------------------------- attack surface
 
 /// `GET /api/v1/attack-surface`: the API surface of every repository the caller may see.
-pub async fn attack_surface(
+pub(super) async fn attack_surface(
     State(state): State<AppState>,
     caller: Caller<AnyAccount>,
 ) -> ApiResult<Json<GlobalAttackSurface>> {
@@ -256,7 +256,7 @@ pub async fn attack_surface(
 
 /// `DELETE /api/v1/attack-surface`: every endpoint and contract of the platform purged — the security
 /// lead's, the next scan whose discovery runs writing them again.
-pub async fn clear_attack_surface(
+pub(super) async fn clear_attack_surface(
     State(state): State<AppState>,
     _caller: Caller<SecurityLead>,
 ) -> ApiResult<StatusCode> {
@@ -268,7 +268,7 @@ pub async fn clear_attack_surface(
 
 #[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct OverviewParams {
+pub(super) struct OverviewParams {
     limit: Option<String>,
     offset: Option<String>,
 }
@@ -304,7 +304,7 @@ async fn graphs(
 
 /// `GET /api/v1/attack-paths/overview?limit=&offset=`: every visible repository's graph, by id; the page is
 /// cut by the statement from what the caller sees, before a graph is built.
-pub async fn attack_paths_overview(
+pub(super) async fn attack_paths_overview(
     State(state): State<AppState>,
     caller: Caller<AnyAccount>,
     Params(params): Params<OverviewParams>,
@@ -320,7 +320,7 @@ pub async fn attack_paths_overview(
 
 /// `GET /api/v1/attack-paths/repositories/{id}`: one repository's graph — a route map for compromising it,
 /// so a hidden repository reads as an absent one.
-pub async fn attack_path(
+pub(super) async fn attack_path(
     State(state): State<AppState>,
     caller: Caller<AnyAccount>,
     Path(id): Path<String>,

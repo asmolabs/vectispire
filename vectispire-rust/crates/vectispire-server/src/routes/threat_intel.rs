@@ -23,7 +23,7 @@ use vectispire_domain::threat_intel::{FleetSummary, Origin, ThreatIntelRecord, T
 use vectispire_storage::threat_feeds as store;
 
 /// `GET /api/v1/threat-intel/status`: both feeds' state.
-pub async fn status(
+pub(super) async fn status(
     State(state): State<AppState>,
     _caller: Caller<GovernanceReader>,
 ) -> ApiResult<Json<ThreatIntelStatus>> {
@@ -50,7 +50,7 @@ async fn synchronised(
 }
 
 /// `POST /api/v1/threat-intel/sync`: the catalogue, then the file, from the threat intelligence screen.
-pub async fn sync(
+pub(super) async fn sync(
     State(state): State<AppState>,
     caller: Caller<SecurityLead>,
 ) -> Json<ThreatIntelStatus> {
@@ -58,7 +58,7 @@ pub async fn sync(
 }
 
 /// `POST /api/v1/epss/sync`: the same synchronisation, from the EPSS screen.
-pub async fn sync_from_epss(
+pub(super) async fn sync_from_epss(
     State(state): State<AppState>,
     caller: Caller<SecurityLead>,
 ) -> Json<ThreatIntelStatus> {
@@ -67,7 +67,7 @@ pub async fn sync_from_epss(
 
 /// `GET /api/v1/epss/cve/{cve}`: what the two feeds recorded about one CVE — 404 when neither recorded
 /// anything, which is not "not exploited" before a synchronisation, nor a probability of zero.
-pub async fn lookup(
+pub(super) async fn lookup(
     State(state): State<AppState>,
     _caller: Caller<AnyAccount>,
     Path(cve): Path<String>,
@@ -88,7 +88,7 @@ pub async fn lookup(
 }
 
 /// `GET /api/v1/epss/priorities`: the open, unsettled issues the caller may see, ranked by exploitation.
-pub async fn priorities(
+pub(super) async fn priorities(
     State(state): State<AppState>,
     caller: Caller<AnyAccount>,
 ) -> ApiResult<Json<FleetSummary>> {

@@ -97,7 +97,7 @@ async fn view(state: &AppState, row: PluginRow) -> ApiResult<PluginView> {
 }
 
 /// `GET /api/v1/plugins`: by id, all of them or one page.
-pub async fn list(
+pub(super) async fn list(
     State(state): State<AppState>,
     _caller: Caller<AnyAccount>,
     Params(query): Params<ListQuery>,
@@ -112,7 +112,7 @@ pub async fn list(
 }
 
 /// `GET /api/v1/plugins/{id}`.
-pub async fn get(
+pub(super) async fn get(
     State(state): State<AppState>,
     _caller: Caller<AnyAccount>,
     Path(id): Path<String>,
@@ -130,7 +130,7 @@ fn stored(manifest: &PluginManifest) -> ApiResult<(String, String)> {
 }
 
 /// `POST /api/v1/plugins`: a new id, enabled; an id is never reused.
-pub async fn register(
+pub(super) async fn register(
     State(state): State<AppState>,
     caller: Caller<PlatformGovernor>,
     Body(manifest): Body<PluginManifest>,
@@ -163,7 +163,7 @@ pub async fn register(
 
 /// `PUT /api/v1/plugins/{id}`: a new manifest under the same id — a new image keeps the id, and with it
 /// every issue's triage. The same manifest again records nothing.
-pub async fn update(
+pub(super) async fn update(
     State(state): State<AppState>,
     caller: Caller<PlatformGovernor>,
     Path(id): Path<String>,
@@ -210,7 +210,7 @@ pub async fn update(
 
 /// `PUT /api/v1/plugins/{id}/enabled`: disabling stops every activation from the next scan without
 /// forgetting them. Repeating it records nothing.
-pub async fn set_enabled(
+pub(super) async fn set_enabled(
     State(state): State<AppState>,
     caller: Caller<PlatformGovernor>,
     Path(id): Path<String>,
@@ -246,7 +246,7 @@ pub async fn set_enabled(
 
 /// `PUT /api/v1/plugins/{id}/unsigned-waiver`: the plugin runs unsigned from the next scan on every
 /// executor requiring a signer; a declared signer is verified all the same. Signalled to the SIEM.
-pub async fn waive_signature(
+pub(super) async fn waive_signature(
     State(state): State<AppState>,
     caller: Caller<PlatformGovernor>,
     Path(id): Path<String>,
@@ -288,7 +288,7 @@ pub async fn waive_signature(
 }
 
 /// `DELETE /api/v1/plugins/{id}/unsigned-waiver`: 404 when there is none to withdraw.
-pub async fn revoke_signature_waiver(
+pub(super) async fn revoke_signature_waiver(
     State(state): State<AppState>,
     caller: Caller<PlatformGovernor>,
     Path(id): Path<String>,
@@ -319,7 +319,7 @@ pub async fn revoke_signature_waiver(
 
 /// `GET /api/v1/plugins/{id}/projects`: governance — 404 for a plugin that does not exist, before the
 /// window is read.
-pub async fn projects(
+pub(super) async fn projects(
     State(state): State<AppState>,
     _caller: Caller<GovernanceReader>,
     Path(id): Path<String>,
@@ -346,7 +346,7 @@ async fn require_project(state: &AppState, id: i64) -> ApiResult<String> {
 }
 
 /// `GET /api/v1/projects/{id}/plugins`: governance — the plugins switched on for the project, by id.
-pub async fn project_plugins(
+pub(super) async fn project_plugins(
     State(state): State<AppState>,
     _caller: Caller<GovernanceReader>,
     Path(raw): Path<String>,
@@ -364,7 +364,7 @@ pub async fn project_plugins(
 
 /// `PUT /api/v1/projects/{id}/plugins/{pluginId}`: the security lead's — the same decision as activating
 /// a rule set, scoped to one project. A disabled plugin may be switched on: it runs once enabled.
-pub async fn activate_for_project(
+pub(super) async fn activate_for_project(
     State(state): State<AppState>,
     caller: Caller<crate::auth::SecurityLead>,
     Path((raw, plugin)): Path<(String, String)>,
@@ -395,7 +395,7 @@ pub async fn activate_for_project(
 }
 
 /// `DELETE /api/v1/projects/{id}/plugins/{pluginId}`: 404 when it was not on; its issues stay.
-pub async fn deactivate_for_project(
+pub(super) async fn deactivate_for_project(
     State(state): State<AppState>,
     caller: Caller<crate::auth::SecurityLead>,
     Path((raw, plugin)): Path<(String, String)>,

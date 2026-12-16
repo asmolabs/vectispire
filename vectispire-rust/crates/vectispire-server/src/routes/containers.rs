@@ -16,7 +16,7 @@ use vectispire_domain::target_view::ContainerSummary;
 use vectispire_kernel::ids::ContainerId;
 use vectispire_storage::targets;
 
-pub async fn list(
+pub(super) async fn list(
     State(state): State<AppState>,
     caller: Caller<AnyAccount, ReadScope>,
     Params(query): Params<ListQuery>,
@@ -29,7 +29,7 @@ pub async fn list(
 }
 
 /// `POST /api/v1/containers/{id}/scan`, under the repository trigger's rules.
-pub async fn trigger_scan(
+pub(super) async fn trigger_scan(
     State(state): State<AppState>,
     caller: Caller<Administrator, ScanScope>,
     Path(id): Path<String>,
