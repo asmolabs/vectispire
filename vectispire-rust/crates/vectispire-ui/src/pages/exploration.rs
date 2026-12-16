@@ -318,101 +318,168 @@ fn blast_filter(
     }
 }
 
-/// A blast radius — a pure component.
+/// A CVSS as a tag, tinted by its band; none when the package carries no CVE — a zero there is no score.
+fn cvss_tag(cvss: f64, cves: usize) -> Element {
+    if cves == 0 {
+        return rsx! { span { class: "muted", "\u{2014}" } };
+    }
+    let band = if cvss >= 9.0 {
+        0
+    } else if cvss >= 7.0 {
+        1
+    } else if cvss >= 4.0 {
+        2
+    } else {
+        3
+    };
+    rsx! { span { class: "tag tier-{band}", "{cvss:.1}" } }
+}
+
+/// A score out of a hundred, as a bar beside its number.
+fn score_bar(score: i32) -> Element {
+    let width = score.clamp(0, 100);
+    rsx! {
+        span { class: "score-cell",
+            svg { class: "bar", view_box: "0 0 100 6", preserve_aspect_ratio: "none", "aria-hidden": "true",
+                rect { class: "track", x: "0", y: "0", width: "100", height: "6", rx: "3" }
+                rect { class: "grow", x: "0", y: "0", width: "{width}", height: "6", rx: "3" } }
+            span { class: "num", "{score}" } }
+    }
+}
+
+/// A blast radius — a pure component: the query and its four figures, then one line a target reached.
 #[component]
-pub fn BlastReportView(lang: Lang, report: BlastRadiusReport) -> Element {
+pub fn BlastReportView(
+    lang: Lang,
+    report: BlastRadiusReport,
+    #[props(default)] on_clear: Option<EventHandler<()>>,
+) -> Element {
+    use vectispire_contracts::blast_radius::{QueryType, TargetType};
     let l = lang;
     let table = use_table();
     let total = report.targets.len();
     let targets = table.arrange(&report.targets, |row, column| match column {
-        "context" => SortKey::text(&row.target_context),
-        "package" => SortKey::text(&row.package_name),
-        "version" => SortKey::text(&row.package_version),
+        "package" => SortKey::text(&format!("{} {}", row.package_name, row.package_version)),
         "direct" => yes_first(Some(row.direct)),
         "cves" => count(row.cves.len()),
         "source" => SortKey::text(&row.source_file),
         _ => SortKey::text(&row.target_name),
     });
+    let kind = match report.query_type {
+        QueryType::Cve => Words::BlastKindCve,
+        QueryType::Package => Words::BlastKindPackage,
+    };
     rsx! {
-        p { {fill(Words::BlastFigures.get(l), &[
-            ("score", &report.blast_radius_score.to_string()),
-            ("targets", &report.total_targets_affected.to_string()),
-            ("direct", &report.direct_usages.to_string()),
-            ("transitive", &report.transitive_usages.to_string()),
-            ("cves", &report.total_associated_cves.to_string()),
-        ])} }
+        div { class: "card blast-query",
+            code { "{report.query}" }
+            span { class: "tag tier-2", {kind.get(l)} }
+            span { class: "muted", {fill(Words::BlastScoreOf.get(l), &[("score", &report.blast_radius_score.to_string())])} }
+            if let Some(clear) = on_clear {
+                button { r#type: "button", class: "secondary", onclick: move |_| clear.call(()), {Words::BlastClear.get(l)} }
+            }
+        }
+        div { class: "kpis",
+            div { class: "card kpi", p { class: "kpi-label", {Words::BlastKpiTargets.get(l)} } p { class: "kpi-value", "{report.total_targets_affected}" } }
+            div { class: "card kpi", p { class: "kpi-label", {Words::BlastKpiUses.get(l)} }
+                p { class: "kpi-value", "{report.direct_usages}" span { class: "kpi-of", " \u{b7} {report.transitive_usages}" } } }
+            div { class: "card kpi", p { class: "kpi-label", {Words::BlastKpiCves.get(l)} }
+                p { class: if report.total_associated_cves > 0 { "kpi-value danger-ink" } else { "kpi-value" }, "{report.total_associated_cves}" } }
+            div { class: "card kpi", p { class: "kpi-label", {Words::BlastKpiScore.get(l)} } p { class: "kpi-value", "{report.blast_radius_score}" } }
+        }
         if report.truncated {
             p { class: "hint", role: "status", {fill(Words::BlastTruncated.get(l), &[("count", &vectispire_contracts::blast_radius::MAX_FINDINGS.to_string())])} }
         }
-        table {
+        if report.targets.is_empty() { p { class: "muted", {Words::Nothing.get(l)} } } else {
+        div { class: "table-scroll",
+        table { class: "reach",
             thead { tr {
                 SortHeader { table, column: "target", label: Words::ColTarget.get(l) }
-                SortHeader { table, column: "context", label: Words::ColContext.get(l) }
-                SortHeader { table, column: "package", label: Words::ColPackage.get(l) }
-                SortHeader { table, column: "version", label: Words::ColVersion.get(l) }
-                SortHeader { table, column: "direct", label: Words::ColDirect.get(l) }
+                SortHeader { table, column: "package", label: Words::ColPackageVersion.get(l), class: "package" }
+                SortHeader { table, column: "direct", label: Words::ColUse.get(l), class: "use" }
                 SortHeader { table, column: "cves", label: Words::ColCves.get(l) }
                 SortHeader { table, column: "source", label: Words::ColSourceFile.get(l) }
             } }
             tbody {
                 for (index, target) in targets.iter().enumerate() {
                     tr { key: "{index}",
-                        td { "{target.target_name}" } td { "{target.target_context}" } td { "{target.package_name}" }
-                        td { "{target.package_version}" }
-                        td { {if target.direct { Words::Yes.get(l) } else { Words::No.get(l) }} }
-                        td {
+                        td { class: "what",
+                            strong { "{target.target_name}" }
+                            small { class: "muted",
+                                {match target.target_kind { TargetType::Repository => Words::BlastRepository, TargetType::Container => Words::BlastImage }.get(l)}
+                                if !target.target_context.is_empty() { " \u{b7} {target.target_context}" } } }
+                        td { class: "package", code { "{target.package_name} {target.package_version}" } }
+                        td { class: "use",
+                            if target.direct { span { class: "tag tier-0", {Words::ColDirect.get(l)} } }
+                            else { span { class: "tag tier-3", {Words::BlastTransitive.get(l)} } } }
+                        td { class: "cves",
+                            if target.cves.is_empty() { span { class: "muted", "\u{2014}" } }
                             // Each identifier opens its issues on this target, matched exactly.
-                            for (at, cve) in target.cves.iter().enumerate() {
-                                span { key: "{cve}",
-                                    if at > 0 { ", " }
-                                    BacklogLink { filter: blast_filter(target, cve),
-                                        label: FilterWords::IssuesOfIdentifier.get(l).to_owned(),
-                                        "{cve}" }
-                                }
-                            }
-                        }
-                        td { "{target.source_file}" }
+                            for cve in target.cves.iter() {
+                                BacklogLink { key: "{cve}", filter: blast_filter(target, cve), class: "cve-chip".to_owned(),
+                                    label: FilterWords::IssuesOfIdentifier.get(l).to_owned(),
+                                    "{cve}" }
+                            } }
+                        td { class: "source", title: "{target.source_file}", small { class: "muted", "{target.source_file}" } }
                     }
                 }
             }
         }
+        }
         TablePager { lang: l, table, total }
+        }
     }
 }
 
-/// The packages reaching the most — a pure component.
+/// The packages reaching the most — a pure component. `on_explore`, when given, makes each package's name the
+/// question asked of the radius.
 #[component]
-pub fn TopImpactTable(lang: Lang, rows: Vec<TopImpactPackage>) -> Element {
+pub fn TopImpactTable(
+    lang: Lang,
+    rows: Vec<TopImpactPackage>,
+    #[props(default)] on_explore: Option<EventHandler<String>>,
+) -> Element {
     let l = lang;
     let table = use_table();
     let total = rows.len();
     let rows = table.arrange(&rows, |row, column| match column {
-        "ecosystem" => SortKey::text(&row.ecosystem),
         "targets" => count(row.affected_targets_count),
         "cves" => count(row.total_cves),
-        "cvss" => SortKey::decimal(Some(row.max_cvss)),
-        "score" => SortKey::number(Some(i64::from(row.blast_radius_score))),
+        "cvss" => SortKey::decimal((row.total_cves > 0).then_some(row.max_cvss)),
+        "score" => SortKey::number(Some(-i64::from(row.blast_radius_score))),
         _ => SortKey::text(&row.package_name),
     });
     rsx! {
         if rows.is_empty() { p { {Words::Nothing.get(l)} } } else {
-            table {
+            div { class: "table-scroll",
+            table { class: "top-impact",
                 thead { tr {
                     SortHeader { table, column: "package", label: Words::ColPackage.get(l) }
-                    SortHeader { table, column: "ecosystem", label: Words::ColEcosystem.get(l) }
-                    SortHeader { table, column: "targets", label: Words::ColTargets.get(l) }
-                    SortHeader { table, column: "cves", label: Words::ColCves.get(l) }
-                    SortHeader { table, column: "cvss", label: Words::ColMaxCvss.get(l) }
-                    SortHeader { table, column: "score", label: Words::ColScore.get(l) }
+                    SortHeader { table, column: "targets", label: Words::ColTargets.get(l), class: "num" }
+                    SortHeader { table, column: "cves", label: Words::ColCves.get(l), class: "num" }
+                    SortHeader { table, column: "cvss", label: Words::ColMaxCvss.get(l), class: "cvss" }
+                    SortHeader { table, column: "score", label: Words::ColScore.get(l), class: "score" }
                 } }
                 tbody {
                     for (index, row) in rows.iter().enumerate() {
                         tr { key: "{index}",
-                            td { "{row.package_name}" } td { "{row.ecosystem}" } td { "{row.affected_targets_count}" }
-                            td { "{row.total_cves}" } td { "{row.max_cvss}" } td { "{row.blast_radius_score}" }
+                            td { class: "what",
+                                match on_explore {
+                                    Some(explore) => {
+                                        let name = row.package_name.clone();
+                                        rsx! { button { r#type: "button", class: "link-button", title: Words::BlastExploreThis.get(l),
+                                            onclick: move |_| explore.call(name.clone()), code { "{row.package_name}" } } }
+                                    }
+                                    None => rsx! { code { "{row.package_name}" } },
+                                }
+                                " " span { class: "eco", "{row.ecosystem}" } }
+                            td { class: "num", "{row.affected_targets_count}" }
+                            td { class: if row.total_cves == 0 { "num muted" } else { "num" }, "{row.total_cves}" }
+                            td { class: "cvss", {cvss_tag(row.max_cvss, row.total_cves)} }
+                            td { class: "score", {score_bar(row.blast_radius_score)} }
                         }
                     }
                 }
+            }
             }
             TablePager { lang: l, table, total }
         }
@@ -428,31 +495,43 @@ pub fn BlastRadius() -> Element {
     let mut query = use_signal(String::new);
     let mut report = use_signal(|| None::<Result<BlastRadiusReport, String>>);
     let top = use_api(move |api, token| async move { api.top_impact(&token).await });
-    let explore = {
+    // One way in for the form, an example and a package of the ranking: the text is put in the field, so that
+    // the reader sees what was asked.
+    let run = move |text: String| {
         let api = api.clone();
-        move |event: FormEvent| {
-            event.prevent_default();
-            let api = api.clone();
-            spawn(async move {
-                report.set(Some(
-                    api.blast_radius(&token(), &query())
-                        .await
-                        .map_err(|f| failure_text(l, &f)),
-                ));
-            });
-        }
+        query.set(text.clone());
+        spawn(async move {
+            report.set(Some(
+                api.blast_radius(&token(), &text)
+                    .await
+                    .map_err(|f| failure_text(l, &f)),
+            ));
+        });
     };
+    let examples = ["CVE-2021-44228", "log4j-core", "pkg:npm/lodash"];
     rsx! {
         section {
             h1 { {Words::BlastTitle.get(l)} }
             p { class: "subtitle", {Words::BlastSubtitle.get(l)} }
-            form { onsubmit: explore,
-                label { {Words::BlastQuery.get(l)} input { value: "{query}", maxlength: 500, oninput: move |e| query.set(e.value()) } }
-                button { r#type: "submit", {Words::Search.get(l)} }
+            form { class: "blast-search",
+                onsubmit: { let mut run = run.clone(); move |event: FormEvent| { event.prevent_default(); run(query()); } },
+                input { value: "{query}", maxlength: 500, required: true, aria_label: Words::BlastQuery.get(l),
+                    placeholder: Words::BlastPlaceholder.get(l), oninput: move |e| query.set(e.value()) }
+                button { r#type: "submit", {Words::BlastExplore.get(l)} }
             }
-            {answered(report().as_ref(), |found| rsx! { BlastReportView { lang: l, report: found.clone() } })}
+            div { class: "examples",
+                span { class: "muted", {Words::BlastExamples.get(l)} }
+                for example in examples {
+                    button { key: "{example}", r#type: "button", class: "chip",
+                        onclick: { let mut run = run.clone(); move |_| run(example.to_owned()) }, code { "{example}" } }
+                }
+            }
+            {answered(report().as_ref(), |found| rsx! {
+                BlastReportView { lang: l, report: found.clone(),
+                    on_clear: move |()| { report.set(None); query.set(String::new()); } }
+            })}
             h2 { {Words::TopImpactTitle.get(l)} }
-            {Loaded::of(l, top).show(|rows| rsx! { TopImpactTable { lang: l, rows: rows.clone() } })}
+            {Loaded::of(l, top).show(|rows| rsx! { TopImpactTable { lang: l, rows: rows.clone(), on_explore: { let mut run = run.clone(); move |name: String| run(name) } } })}
         }
     }
 }
