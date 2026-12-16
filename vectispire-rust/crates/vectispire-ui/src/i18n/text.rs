@@ -1536,6 +1536,7 @@ words! {
         /// `solutions.no_repositories`
         SolutionsNoRepositories => "No repository or image filed in this project.", "Aucun dépôt ni aucune image rangés dans ce projet.";
         /// `solutions.unfiled`
+        SolutionsComplianceLink => "Compliance and score", "Conformité et score";
         SolutionsUnfiled => "No project", "Sans projet";
         /// `solutions.unfiled_hint`
         SolutionsUnfiledHint => "Repositories and images not filed in any project. Nothing is inferred: an administrator files them.", "Les dépôts et images rangés dans aucun projet. Rien n'est déduit : un administrateur les range.";

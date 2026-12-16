@@ -3984,6 +3984,93 @@ details.row-menu hr {
   vertical-align: top;
 }
 
+/* Solutions and projects: a card a solution — its open issues as severity tags, a way to its compliance — its
+   projects a grid of cards inside it, each with its targets. */
+section.card.solution {
+  margin-bottom: var(--space-4);
+}
+
+.solution-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.solution-head h2 {
+  margin: 0;
+}
+
+.solution-head p {
+  margin: var(--space-1) 0 0;
+}
+
+section.solution > p.facts,
+article.project > p.facts {
+  margin: var(--space-2) 0;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.issue-tags {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.issue-tags a.tag {
+  text-decoration: none;
+}
+
+.issue-tags a.tag:hover {
+  text-decoration: underline;
+}
+
+.project-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(20rem, 1fr));
+  gap: var(--space-3);
+  margin-top: var(--space-3);
+}
+
+article.project {
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  min-width: 0;
+}
+
+article.project h3 {
+  margin: 0;
+}
+
+article.project > p {
+  margin: var(--space-1) 0;
+}
+
+section.solution ul.targets {
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+section.solution ul.targets > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 2px 0;
+}
+
+section.solution ul.targets > li > button {
+  margin: 0;
+  padding: 0 var(--space-2);
+  min-height: 1.6rem;
+  font-size: var(--text-xs);
+}
+
 /* A header that sorts its column: the whole label is the button, the mark says the order — a faint double arrow
    until it is the one sorted. */
 th > button.sort {
