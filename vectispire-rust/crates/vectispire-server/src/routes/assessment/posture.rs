@@ -143,6 +143,7 @@ pub(in crate::routes) async fn dashboard(
         &visible,
         None,
         None,
+        &vectispire_domain::scan_history::ScanHistoryFilter::default(),
         window,
         scans::ScanOrder::default(),
     )

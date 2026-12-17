@@ -42,6 +42,7 @@ mod rule_sets;
 mod sarif_sources;
 mod scan_coverage;
 mod scan_evidence;
+mod scan_url;
 mod scans;
 mod sessions;
 mod settings;
@@ -194,7 +195,9 @@ pub use scan_coverage::{
 pub use scan_evidence::{
     EvidenceDownload, EvidenceSave, ProvenanceCard, ScanEvidence, offers_evidence,
 };
-pub use scans::{FindingTable, ScanDetail, ScanDocuments, ScanSheet, ScanTable, Scans};
+pub use scans::{
+    FindingTable, ScanDetail, ScanDocuments, ScanFilters, ScanSheet, ScanTable, Scans,
+};
 pub use sessions::{MySessions, SessionTable};
 pub use settings::{Draft, Settings, SettingsCatalogue, changes, token_health};
 pub use siem::{

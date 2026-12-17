@@ -49,7 +49,10 @@
 
   --menu-width: 15.5rem;
   --topbar-height: 3.75rem;
-  --content-width: 88rem;
+  /* Wide enough for a 1080p screen and more: at 88rem a wide screen kept a third of its width empty on the
+     right, and the long tables (issues, scans, repositories) are what that width is for. Prose keeps its own
+     measure (.subtitle, the forms' --field-width). */
+  --content-width: 132rem;
   --field-width: 34rem;
 
   --shadow: 0 1px 2px rgb(16 24 40 / 0.05), 0 1px 3px rgb(16 24 40 / 0.08);
@@ -7886,4 +7889,50 @@ table.backlog {
     width: min(24rem, calc(100vw - 2 * var(--space-4)));
     max-height: calc(100vh - var(--topbar-height) - var(--space-6));
   }
+}
+
+/* The scan history's filters: the target, the branch and the period on one line, each named above its field,
+   then the switch and the filters in force as pills on the next. */
+.scan-filters .filters {
+  align-items: flex-end;
+}
+
+.scan-filters .field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  flex: 1 1 10rem;
+  min-width: 0;
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+
+.scan-filters .field:first-child {
+  flex: 2 1 14rem;
+}
+
+.scan-filters .field select,
+.scan-filters .field input {
+  width: 100%;
+  min-width: 0;
+}
+
+.scan-filters-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  margin: 0 0 var(--space-4);
+}
+
+.scan-filters-line .check {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+ul.scan-chips {
+  list-style: none;
+  margin: 0 0 0 auto;
+  padding: 0;
 }

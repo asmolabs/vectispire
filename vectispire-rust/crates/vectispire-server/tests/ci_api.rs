@@ -2496,3 +2496,118 @@ async fn the_scan_history_reads_in_the_order_asked() {
     );
     assert!(refused.text.contains("new_issues"), "{}", refused.text);
 }
+
+/// The scan history narrowed by status, branch, period and new issues — on the server, so that a page holds the
+/// matches and not the matches among twenty — and never past what the caller sees: a restricted reader asking
+/// for the failures gets its own, not the deployment's.
+#[tokio::test]
+async fn the_scan_history_is_narrowed_on_the_server_within_what_the_caller_sees() {
+    let app = App::new("scan_filters").await;
+    app.account("admin", Role::Admin).await;
+    let reader = app.account("reader", Role::User).await;
+    let session = app.token("admin").await;
+    let mine = app.repository("https://example.invalid/org/mine.git").await;
+    let theirs = app
+        .repository("https://example.invalid/org/theirs.git")
+        .await;
+    let failed_old = app
+        .scan(HistoryScan {
+            status: "failed",
+            ..scan_of(mine, days_ago(10))
+        })
+        .await;
+    let running = app
+        .scan(HistoryScan {
+            status: "scanning",
+            ..scan_of(mine, days_ago(2))
+        })
+        .await;
+    let found = app.scan(scan_of(mine, days_ago(1))).await;
+    let their_failure = app
+        .scan(HistoryScan {
+            status: "failed",
+            ..scan_of(theirs, days_ago(1))
+        })
+        .await;
+    fixtures::execute(
+        &app.db,
+        &format!("update t_scan set branch = 'release', new_issues_count = 3 where id = {found}"),
+    )
+    .await
+    .expect("branch");
+    let narrowed = |who: &str, query: String| {
+        let app = &app;
+        let who = who.to_owned();
+        async move {
+            let reply = app
+                .get(&format!("/api/v1/scans{query}"), As::Bearer(&who))
+                .await;
+            assert_eq!(reply.status, StatusCode::OK, "{query}: {}", reply.text);
+            ids(&reply.body)
+        }
+    };
+    assert_eq!(
+        narrowed(&session, "?status=failed".to_owned()).await,
+        [their_failure, failed_old]
+    );
+    // What is still in flight: two statuses at once.
+    assert_eq!(
+        narrowed(&session, "?status=pending,scanning".to_owned()).await,
+        [running]
+    );
+    assert_eq!(
+        narrowed(&session, "?branch=release".to_owned()).await,
+        [found]
+    );
+    assert_eq!(
+        narrowed(&session, "?new_issues=true".to_owned()).await,
+        [found]
+    );
+    // The period is whole days in UTC, its last one included.
+    let day = |n: i64| vectispire_domain::day::Day::of(days_ago(n)).to_string();
+    assert_eq!(
+        narrowed(&session, format!("?from={}&to={}", day(2), day(2))).await,
+        [running]
+    );
+    assert_eq!(
+        narrowed(&session, format!("?to={}", day(5))).await,
+        [failed_old]
+    );
+    // The filters add up, and a page is cut from the matches.
+    assert_eq!(
+        narrowed(&session, format!("?repo_id={mine}&status=failed")).await,
+        [failed_old]
+    );
+    assert_eq!(
+        narrowed(&session, "?status=failed&limit=1&offset=1".to_owned()).await,
+        [failed_old]
+    );
+
+    // A restricted reader asking for the failures gets its own only.
+    app.restrict().await;
+    fixtures::grant(&app.db, Some(reader), None, "repository", mine)
+        .await
+        .expect("grant");
+    let token = app.token("reader").await;
+    assert_eq!(
+        narrowed(&token, "?status=failed".to_owned()).await,
+        [failed_old]
+    );
+
+    for refused in [
+        "?status=broken",
+        "?from=17/12/2026",
+        "?from=2026-12-17&to=2026-12-10",
+        "?new_issues=perhaps",
+    ] {
+        let reply = app
+            .get(&format!("/api/v1/scans{refused}"), As::Bearer(&session))
+            .await;
+        assert_eq!(
+            problem(&reply).0,
+            StatusCode::BAD_REQUEST,
+            "{refused}: {}",
+            reply.text
+        );
+    }
+}

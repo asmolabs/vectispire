@@ -80,14 +80,23 @@ pub struct Table {
     sorted: Signal<Option<(&'static str, Direction)>>,
     page: Signal<usize>,
     size: Signal<usize>,
+    /// The sizes the pager offers, smallest first.
+    sizes: &'static [usize],
 }
 
 /// A table's state, kept while the page is open.
 pub fn use_table() -> Table {
+    use_table_sized(&PAGE_SIZES, PAGE_SIZES[0])
+}
+
+/// A table whose pager offers `sizes` (smallest first), showing `default` rows until the reader picks another —
+/// for a list read beside a panel, where a short page keeps the row and its detail on one screen.
+pub fn use_table_sized(sizes: &'static [usize], default: usize) -> Table {
     Table {
         sorted: use_signal(|| None),
         page: use_signal(|| 0),
-        size: use_signal(|| PAGE_SIZES[0]),
+        size: use_signal(|| default),
+        sizes,
     }
 }
 
@@ -200,9 +209,12 @@ pub fn ServerSortHeader(
 pub fn TablePager(lang: Lang, table: Table, total: usize) -> Element {
     let l = lang;
     let Table {
-        mut page, mut size, ..
+        mut page,
+        mut size,
+        sizes,
+        ..
     } = table;
-    if total <= PAGE_SIZES[0] {
+    if total <= sizes.first().copied().unwrap_or(PAGE_SIZES[0]) {
         return rsx! {};
     }
     let per = size().max(1);
@@ -220,7 +232,7 @@ pub fn TablePager(lang: Lang, table: Table, total: usize) -> Element {
                         page.set(0);
                     }
                 },
-                for n in PAGE_SIZES {
+                for n in sizes.iter().copied() {
                     option { key: "{n}", value: "{n}", selected: n == per, {fill(Text::CommonPerPage.get(l), &[("count", &n.to_string())])} }
                 }
             }
