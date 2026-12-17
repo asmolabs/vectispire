@@ -282,8 +282,8 @@ pub mod sentences {
         )
     }
 
-    /// The refusal of an administrator's own removal.
-    pub const ADMINISTRATOR_KEEPS_IT: &str = "An administrator keeps its second factor: another administrator resets it, and it is enrolled again at the next sign-in.";
+    /// The refusal of a privileged account's own removal.
+    pub const PRIVILEGED_KEEPS_IT: &str = "An account with a privileged role keeps its second factor: an administrator resets it, and it is enrolled again at the next sign-in.";
 
     #[must_use]
     pub fn disabled(username: &str) -> String {

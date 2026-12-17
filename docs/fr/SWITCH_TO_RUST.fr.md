@@ -94,9 +94,9 @@ Faites pointer Vectispire 2 vers la base convertie (`VECTISPIRE_DB_URL`, `VECTIS
 ([ci-dessous](#comptes-de-base-de-données-et-leurs-privilèges)), et la **même** `ENCRYPTION_KEY`. Laissez `VECTISPIRE_AUDIT_MIRROR` pointer vers le
 même fichier miroir : les entrées de la chaîne et leurs empreintes ont été copiées inchangées. Chacun se
 connecte avec le même mot de passe ; les clés d'API continuent de fonctionner ; les sessions ouvertes au
-moment de la bascule restent valides jusqu'à leur expiration — sauf celles d'un administrateur :
-Vectispire 2 exige qu'une session d'administrateur ait prouvé un second facteur (ASVS V6.3.3), ce
-qu'aucune session Java n'a consigné ; chaque administrateur se reconnecte donc une fois — avec son code,
+moment de la bascule restent valides jusqu'à leur expiration — sauf celles d'un rôle autre que User :
+Vectispire 2 exige qu'une telle session ait prouvé un second facteur (ASVS V6.3.3), ce
+qu'aucune session Java n'a consigné ; chacun de ces comptes se reconnecte donc une fois — avec son code,
 ou, sans facteur encore, directement vers son enrôlement.
 
 Démarré par erreur sur la base Java, Vectispire 2 la refuse et nomme la commande ci-dessus.

@@ -88,17 +88,18 @@ impl Assurance {
 
 /// Where a session stands with its account, on each request — ASVS V6.3.3.
 ///
-/// **An administrator's session is opened with a second factor, or it administers nothing.** Decided by
+/// **A privileged account's session is opened with a second factor, or it does nothing** — every role but
+/// a plain account's (`Role::owes_second_factor`). Decided by
 /// the session, not by the account: an account promoted, or whose factor was reset, holds sessions its
 /// sign-in never proved a factor for, and "the account has a factor" would let them through.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Standing {
     /// Every route the account's role admits.
     Full,
-    /// An administrator with no second factor, signed in with the password: it may enrol one and sign out,
+    /// A privileged account with no second factor, signed in with the password: it may enrol one and sign out,
     /// nothing else — as an account owing a password change may only change it.
     EnrolmentRequired,
-    /// An administrator with a second factor, on a session that never proved it (opened before the factor
+    /// A privileged account with a second factor, on a session that never proved it (opened before the factor
     /// was enrolled, or before the switch): nothing it may do here, so the session is over.
     Lapsed,
 }
@@ -106,7 +107,7 @@ pub enum Standing {
 impl Standing {
     #[must_use]
     pub const fn of(role: Role, second_factor_enrolled: bool, assurance: Assurance) -> Self {
-        match (role.is_administrative(), assurance, second_factor_enrolled) {
+        match (role.owes_second_factor(), assurance, second_factor_enrolled) {
             (false, _, _) | (true, Assurance::SecondFactor, _) => Self::Full,
             (true, Assurance::Password, false) => Self::EnrolmentRequired,
             (true, Assurance::Password, true) => Self::Lapsed,
@@ -233,28 +234,27 @@ mod tests {
         assert_eq!(bearer_token("Béarer abc"), None);
     }
 
+    /// Every role but a plain account's — it was the two administrative roles, and a CISO's, an auditor's or
+    /// a champion's password alone opened as much.
     #[test]
-    fn an_administrator_session_without_a_second_factor_only_enrols() {
+    fn a_privileged_session_without_a_second_factor_only_enrols() {
         use Assurance::{Password, SecondFactor};
-        assert_eq!(Standing::of(Role::User, false, Password), Standing::Full);
-        assert_eq!(Standing::of(Role::Ciso, false, Password), Standing::Full);
-        assert_eq!(
-            Standing::of(Role::Admin, false, SecondFactor),
-            Standing::Full
-        );
-        assert_eq!(
-            Standing::of(Role::Admin, true, SecondFactor),
-            Standing::Full
-        );
-        assert_eq!(
-            Standing::of(Role::Admin, false, Password),
-            Standing::EnrolmentRequired
-        );
-        assert_eq!(
-            Standing::of(Role::Superuser, false, Password),
-            Standing::EnrolmentRequired
-        );
-        assert_eq!(Standing::of(Role::Admin, true, Password), Standing::Lapsed);
+        for role in Role::ALL.iter().copied() {
+            for enrolled in [false, true] {
+                assert_eq!(
+                    Standing::of(role, enrolled, SecondFactor),
+                    Standing::Full,
+                    "{role}"
+                );
+            }
+            let (unenrolled, enrolled) = if role == Role::User {
+                (Standing::Full, Standing::Full)
+            } else {
+                (Standing::EnrolmentRequired, Standing::Lapsed)
+            };
+            assert_eq!(Standing::of(role, false, Password), unenrolled, "{role}");
+            assert_eq!(Standing::of(role, true, Password), enrolled, "{role}");
+        }
     }
 
     #[test]

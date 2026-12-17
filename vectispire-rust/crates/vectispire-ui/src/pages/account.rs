@@ -209,7 +209,7 @@ fn OwnSecondFactor(lang: Lang) -> Element {
     let mut error = use_signal(|| None::<String>);
     let mut ended = use_signal(|| false);
     let enabled = session().is_some_and(|s| s.user.mfa_enabled);
-    let removable = !session().is_some_and(|s| s.can_administer());
+    let removable = !session().is_some_and(|s| s.owes_second_factor());
 
     // The session's own copy of the account says whether the factor is on; kept in step with each gesture.
     let mut mark = move |on: bool| {

@@ -475,22 +475,22 @@ RULES = {
         f"{DB} (users_sessions_and_settings)"),
     "V6.3.3": rule("partial",
         "A second factor (TOTP, with backup codes) is open to every account and, once enrolled, owed at every sign-in: the password step opens no session. "
-        "**An administrator must have one**: a session its password opened without a second factor (`t_session.second_factor`) may only enrol one and sign out — "
+        "**Every role but a plain account's must have one** (`Role::owes_second_factor`: the administrators, the governor, the CISO, the auditor, the audit reader, the security champion): a session its password opened without a second factor (`t_session.second_factor`) may only enrol one and sign out — "
         "every other route answers 403 `second-factor-required`, decided once by the `Caller<R>` extractor (`session::Standing`) —; the enrolment ends that session, "
-        "and the next sign-in proves the password and the code; a promotion closes the account's sessions; an administrator does not remove its own factor but "
+        "and the next sign-in proves the password and the code; a role change closes the account's sessions; such an account does not remove its own factor but "
         "replaces it (`POST /api/v1/auth/mfa/replace`, any account: from a session that proved the factor, with the password, a code of the new secret and a "
-        "current code or a backup code; the other sessions ended), so it is never without one; an "
-        "administrator's sign-on through the provider is refused unless the token states a second factor (`amr`/`acr`). For any other account it stays its choice: "
+        "current code or a backup code; the other sessions ended), so it is never without one; its "
+        "sign-on through the provider is refused unless the token states a second factor (`amr`/`acr`). For a plain account it stays its choice: "
         "no setting makes it mandatory for a password; behind a provider, `VECTISPIRE_PASSWORD_LOGIN=false` leaves single sign-on as the only door, and "
         "`VECTISPIRE_OIDC_REQUIRE_MFA` refuses a sign-on whose token states no second factor.",
         "Un second facteur (TOTP, avec codes de secours) est ouvert à chaque compte et, une fois enrôlé, exigé à chaque connexion : l'étape du mot de passe n'ouvre "
-        "aucune session. **Un administrateur doit en avoir un** : une session que son mot de passe a ouverte sans second facteur (`t_session.second_factor`) ne peut "
+        "aucune session. **Tout rôle autre que simple compte doit en avoir un** (`Role::owes_second_factor` : les administrateurs, le gouverneur, le CISO, l'auditeur, le lecteur d'audit, le champion sécurité) : une session que son mot de passe a ouverte sans second facteur (`t_session.second_factor`) ne peut "
         "qu'en enrôler un et se déconnecter — toute autre route répond 403 `second-factor-required`, décidé une fois par l'extracteur `Caller<R>` "
-        "(`session::Standing`) — ; l'enrôlement termine cette session, et la connexion suivante prouve le mot de passe et le code ; une promotion ferme les sessions "
-        "du compte ; un administrateur ne retire pas son propre facteur mais le remplace (`POST /api/v1/auth/mfa/replace`, tout compte : depuis une session qui a "
+        "(`session::Standing`) — ; l'enrôlement termine cette session, et la connexion suivante prouve le mot de passe et le code ; un changement de rôle ferme les sessions "
+        "du compte ; un tel compte ne retire pas son propre facteur mais le remplace (`POST /api/v1/auth/mfa/replace`, tout compte : depuis une session qui a "
         "prouvé le facteur, avec le mot de passe, un code du nouveau secret et un code courant ou de secours ; les autres sessions fermées), si bien qu'il n'est "
-        "jamais sans facteur ; la connexion d'un administrateur par le fournisseur est refusée si le jeton n'atteste aucun "
-        "second facteur (`amr`/`acr`). Pour tout autre compte, cela reste son choix : aucun paramètre ne le rend obligatoire pour un mot de passe ; derrière un "
+        "jamais sans facteur ; sa connexion par le fournisseur est refusée si le jeton n'atteste aucun "
+        "second facteur (`amr`/`acr`). Pour un simple compte, cela reste son choix : aucun paramètre ne le rend obligatoire pour un mot de passe ; derrière un "
         "fournisseur, `VECTISPIRE_PASSWORD_LOGIN=false` laisse l'authentification unique seule porte, et `VECTISPIRE_OIDC_REQUIRE_MFA` refuse une connexion dont le "
         "jeton n'atteste aucun second facteur.",
         f"{SRV}/tests/sessions.rs (an_administrator_without_a_second_factor_only_enrols, an_administrators_session_without_the_factor_it_holds_lapses, "
@@ -498,7 +498,7 @@ RULES = {
         f"{SRV}/tests/single_sign_on.rs (an_administrator_signs_on_only_with_the_providers_second_factor), "
         f"{STO}/tests/sign_on.rs (an_administrator_signs_on_with_the_providers_second_factor), "
         f"{SRV}/tests/access.rs (enrolment_then_a_sign_in_in_two_steps, a_lone_administrator_replaces_its_own_factor), "
-        f"{DPL}/src/session.rs (tests::an_administrator_session_without_a_second_factor_only_enrols)"),
+        f"{DPL}/src/session.rs (tests::a_privileged_session_without_a_second_factor_only_enrols)"),
     "V6.3.4": rule("done", "See V6.1.3: the router's anonymous routes are listed and tested.", "Voir V6.1.3 : les routes anonymes du routeur sont listées et testées.", f"{HTTP} (every_route_refuses_the_anonymous_unless_listed)"),
     "V6.4.1": rule("partial",
         "No initial password is generated: the bootstrap account's is the operator's, and one an administrator types when creating or resetting an account is held to the"

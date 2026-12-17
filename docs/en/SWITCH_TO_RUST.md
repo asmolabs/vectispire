@@ -102,8 +102,8 @@ Point Vectispire 2 at the converted database (`VECTISPIRE_DB_URL`, `VECTISPIRE_D
 ([below](#database-accounts-and-their-privileges)), with the **same** `ENCRYPTION_KEY`. Keep `VECTISPIRE_AUDIT_MIRROR` pointing at the
 same mirror file: the chain's entries and hashes were copied unchanged. Everyone signs in with the same
 password; API keys keep working; sessions open at the switch remain valid until they expire — except
-an administrator's: Vectispire 2 requires an administrator's session to have proved a second factor
-(ASVS V6.3.3), which a Java session never recorded, so each administrator signs in once more — with its
+those of any role but User: Vectispire 2 requires such a session to have proved a second factor
+(ASVS V6.3.3), which a Java session never recorded, so each of these accounts signs in once more — with its
 code, or, without a factor yet, straight to its enrolment.
 
 Started on the Java database by mistake, Vectispire 2 refuses it and names the command above.
