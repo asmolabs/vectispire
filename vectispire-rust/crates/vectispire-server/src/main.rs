@@ -491,9 +491,11 @@ async fn reset_second_factor_command(arguments: impl Iterator<Item = String>) ->
 
 const RESEAL_SECRETS: &str = "reseal-secrets";
 
-/// `vectispire reseal-secrets [--check]` ([`vectispire_server::reseal`]): every value a previous key still opens
-/// sealed again under `ENCRYPTION_KEY` — or into Vault, under its custody — then the census read back: how many
-/// values remain under a previous key, and how many no key opens. `--check` writes nothing and only counts.
+/// `vectispire reseal-secrets [--check | --bind-git-token-hosts]` ([`vectispire_server::reseal`]): every value a
+/// previous key still opens sealed again under `ENCRYPTION_KEY` — or into Vault, under its custody — then the
+/// census read back: how many values remain under a previous key, and how many no key opens. `--check` writes
+/// nothing and only counts. `--bind-git-token-hosts` also seals again, for its row and its host, each HTTPS
+/// token still sealed for its row alone ([`reseal::GitTokenHosts`]): once, after a conversion from Vectispire 1.
 ///
 /// Reads the settings a start reads for its keys — the database, `ENCRYPTION_KEY`,
 /// `VECTISPIRE_PREVIOUS_ENCRYPTION_KEYS`, Vault's — and the audit mirror's path; serves nothing. Safe beside a
@@ -523,12 +525,13 @@ async fn reseal_secrets_command(arguments: impl Iterator<Item = String>) -> u8 {
         );
     };
     let arguments: Vec<String> = arguments.collect();
-    let check = match arguments.as_slice() {
-        [] => false,
-        [flag] if flag == "--check" => true,
+    let (check, hosts) = match arguments.as_slice() {
+        [] => (false, reseal::GitTokenHosts::Leave),
+        [flag] if flag == "--check" => (true, reseal::GitTokenHosts::Leave),
+        [flag] if flag == "--bind-git-token-hosts" => (false, reseal::GitTokenHosts::Bind),
         _ => {
             log(&format!(
-                "{arguments:?} is not understood: nothing was done — usage: vectispire {RESEAL_SECRETS} [--check]"
+                "{arguments:?} is not understood: nothing was done — usage: vectispire {RESEAL_SECRETS} [--check | --bind-git-token-hosts]"
             ));
             return 2;
         }
@@ -580,7 +583,7 @@ async fn reseal_secrets_command(arguments: impl Iterator<Item = String>) -> u8 {
     };
     if !check {
         let now = Clock::System.now();
-        let moved = match reseal::reseal(&db, &keys, now, &mut log).await {
+        let moved = match reseal::reseal(&db, &keys, hosts, now, &mut log).await {
             Ok(done) => done.iter().map(|tally| tally.resealed).sum::<u64>(),
             Err(stopped) => {
                 log(&stopped.to_string());

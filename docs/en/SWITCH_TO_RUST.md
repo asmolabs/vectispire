@@ -193,6 +193,11 @@ none is found later in production:
 - **The pool is `VECTISPIRE_DB_POOL_SIZE`** — sixteen connections unless it says otherwise, from 1 to 1,000;
   Hikari's `maximum-pool-size` is not read. Each instance also opens two at its start for the migrations: keep
   instances × (pool + 2) under the server's `max_connections`.
+- **Bind the HTTPS tokens to their host, once**: after the conversion, check each token's host on the tokens
+  screen, then run `vectispire reseal-secrets --bind-git-token-hosts`. Vectispire 2 seals a token for its row
+  and its host; Java sealed it for its row alone, and such a token is not used until it is bound — the start
+  says how many are waiting, and a scan that needs one fails saying the token cannot be decrypted
+  ([decision 0022](../architecture/en/decisions/0022-https-clone-tokens-are-bound-to-a-host.md), amended).
 - **A rotation ends with `vectispire reseal-secrets`**, which seals every value again under the new key; the
   procedure, and how the Vault token is renewed, are in [`KEY_ROTATION_RUST.md`](KEY_ROTATION_RUST.md).
 - **No JVM trust store.** `-Djavax.net.ssl.trustStore` (in `JAVA_TOOL_OPTIONS` or `JDK_JAVA_OPTIONS`), a CA

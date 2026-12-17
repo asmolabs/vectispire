@@ -493,6 +493,25 @@ async fn convert(
             ""
         }
     ));
+    // Java sealed an HTTPS token for its row alone, and the census counts such a token with what no key opens
+    // (decision 0022, amended): told apart here, or a token the conversion damaged would read as one that only
+    // waits to be bound — and said, since binding them is the operator's next step.
+    let waiting = crate::encryption_census::unbound_git_tokens(target, &keys)
+        .await
+        .map_err(failed)?;
+    if let Ok(theirs) = crate::encryption_census::unbound_git_tokens(source, &keys).await
+        && theirs != waiting
+    {
+        return Err(failed(
+            "the HTTPS tokens do not open on the target as they open on the source",
+        ));
+    }
+    if waiting > 0 {
+        log(&format!(
+            "HTTPS tokens: {waiting} of the values counted as not opening are tokens sealed for their row alone, as Java seals them — check each token's host, then run `{}` once",
+            crate::encryption_census::BIND_GIT_TOKEN_HOSTS
+        ));
+    }
     git_transport_refused(target, log).await?;
     migrate::check_current(target).await.map_err(failed)?;
     Ok(Summary {
