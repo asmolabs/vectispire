@@ -79,7 +79,7 @@ fn coverage_says_each_scanner_s_last_outcome_per_target() {
          failing ⚠ — no success · latest attempt failed 2026-12-01 current 2026-12-01 last success 2026-12-01 \
          never ran — no success",
         // An image is examined by the cataloguer and the matcher alone.
-        "registry.example/web:1.4 Image · registry.example/web:1.4 2026-12-01 10:00 covered current 2026-12-01 \
+        "web:1.4 Image · registry.example/web:1.4 2026-12-01 10:00 covered current 2026-12-01 \
          last success 2026-12-01 current 2026-12-01 last success 2026-12-01 — not applicable — not applicable — not applicable",
         "team/ledger Repository · git@example.com:team/ledger.git never never scanned never ran — no success",
         "Targets 1–3 of 3",
