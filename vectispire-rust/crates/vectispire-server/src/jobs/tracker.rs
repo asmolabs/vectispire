@@ -262,18 +262,19 @@ impl Tracker {
     }
 }
 
-/// The token as stored, opened: `None` when none is set or no configured key opens it. A value written before
-/// the setting was encrypted is still the token, as Java's tolerant read keeps it.
+/// The token as stored, opened: `None` when none is set, no configured key opens it, or it is stored in the
+/// clear — Java's tolerant read took that for a token written before encryption, and so sent the tracker
+/// whatever a hand on the database had put there (`tickets::webhook_secret`).
 async fn readable_token(state: &AppState, stored: &str) -> Option<Secret> {
     let stored = stored.trim();
     if stored.is_empty() {
         return None;
     }
     if !is_ciphertext(stored) {
-        tracing::warn!(
-            "The tracker access token is stored in the clear: save it again to encrypt it."
+        tracing::error!(
+            "The tracker access token is stored in the clear, not sealed under ENCRYPTION_KEY: no ticket is opened or closed until it is set again."
         );
-        return Some(Secret::new(stored));
+        return None;
     }
     let opened = state.keys.open(stored, &Context::ticket_token()).await;
     let Some(token) = opened.into_plain() else {
