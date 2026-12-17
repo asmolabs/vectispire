@@ -116,7 +116,8 @@ fn the_images_say_each_target_and_its_failed_scan() {
     let main = text(screen.main());
     assert!(
         main.contains(
-            "registry.example/web:1.4 Export SBOM registry.example Tier 2 · Operational every hour — Failed 4 outstanding"
+            // The registry in its own column, not repeated in the name; the reader's tools in the row's menu.
+            "web:1.4 registry.example Tier 2 · Operational every hour — Failed 4 outstanding"
         ),
         "{main}"
     );
@@ -148,8 +149,8 @@ fn the_images_say_each_target_and_its_failed_scan() {
             "Palier de criticité métier",
             "Agent requis",
             "Statut",
-            "Exporter les issues de registry.example/web:1.4",
             "Dernier SBOM de registry.example/web:1.4",
+            "Exporter les issues de registry.example/web:1.4",
         ]
     );
     let main = text(reader.main());
