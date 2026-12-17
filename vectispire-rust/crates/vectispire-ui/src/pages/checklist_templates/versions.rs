@@ -6,7 +6,9 @@ use super::{change_words, plural, status_words};
 use crate::i18n::checklists::Words;
 use crate::i18n::{Lang, fill};
 use dioxus::prelude::*;
+use vectispire_contracts::checklists::answers::TemplateVersionStatus;
 use vectispire_contracts::checklists::views::{PairingChange, TemplateView, VersionSummary};
+use vectispire_kernel::lenient::Lenient;
 
 /// Every template with its versions — a pure component.
 #[component]
@@ -23,18 +25,31 @@ pub fn TemplateTable(
             p { class: "empty", {Words::TNone.get(l)} }
         }
         for template in templates {
-            article { key: "{template.slug}", class: "template",
-                h3 { "{template.name}" " " small { class: "muted", "({template.slug})" } }
-                p { class: "muted", {fill(Words::TCreatedBy.get(l), &[("who", &template.created_by)])} " · " {minute(template.created_at)} }
-                if writes {
-                    button { r#type: "button", onclick: {
-                        let slug = template.slug.clone();
-                        move |_| on_new_version.call(slug.clone())
-                    }, {Words::TNewVersionBtn.get(l)} }
+            article { key: "{template.slug}", class: "template card",
+                div { class: "section-head",
+                    div {
+                        h3 { "{template.name}" " " code { "{template.slug}" } }
+                        p { class: "muted", {fill(Words::TCreatedBy.get(l), &[("who", &template.created_by)])} " · " {minute(template.created_at)} }
+                    }
+                    if writes {
+                        button { r#type: "button", class: "secondary", onclick: {
+                            let slug = template.slug.clone();
+                            move |_| on_new_version.call(slug.clone())
+                        }, {Words::TNewVersionBtn.get(l)} }
+                    }
                 }
                 VersionTable { lang: l, slug: template.slug.clone(), versions: template.versions.clone(), on_open }
             }
         }
+    }
+}
+
+/// How a version's status is drawn: the one in force green, a draft blue, a retired one grey.
+const fn status_tint(status: &Lenient<TemplateVersionStatus>) -> &'static str {
+    match status.known() {
+        Some(TemplateVersionStatus::Published) => "verdict-passing",
+        Some(TemplateVersionStatus::Draft) => "severity-low",
+        _ => "",
     }
 }
 
@@ -58,7 +73,7 @@ fn VersionTable(
         _ => SortKey::number(Some(version.ordinal)),
     });
     rsx! {
-        table {
+        table { class: "template-versions",
             thead { tr {
                 SortHeader { table, column: "version", label: Words::TColVersion.get(l) }
                 SortHeader { table, column: "status", label: Words::TColStatus.get(l) }
@@ -72,12 +87,12 @@ fn VersionTable(
                 for version in versions {
                     tr { key: "{version.id}",
                         td { "{version.ordinal}" if let Some(label) = &version.label { " — {label}" } }
-                        td { {status_words(l, &version.status)} }
-                        td { "{version.item_count}" }
+                        td { span { class: "tag {status_tint(&version.status)}", {status_words(l, &version.status)} } }
+                        td { class: "num", "{version.item_count}" }
                         td { {minute(version.imported_at)} " · {version.imported_by}" }
                         td { {version.published_at.map(minute).unwrap_or_default()} }
                         td { {version.retired_at.map(minute).unwrap_or_default()} }
-                        td { button { r#type: "button",
+                        td { button { r#type: "button", class: "secondary",
                             aria_label: fill(Words::TAriaOpen.get(l), &[("ordinal", &version.ordinal.to_string()), ("slug", &slug)]),
                             onclick: {
                                 let slug = slug.clone();
