@@ -23,7 +23,7 @@ rien signaler : la conversion `vectispire migrate` d'une base Java 1.0 (V106), l
 | S-2 | moyenne | schéma | 21 colonnes `text` à 64 Kio sur MySQL, illimitées sur PostgreSQL ; cinq sans borne vérifiée |
 | S-3 | moyenne à faible | schéma | Cinq tables Rust héritent du jeu de caractères de la base MySQL |
 | S-4 | moyenne à faible | schéma | Unicité et égalité insensibles à la casse et aux accents sur MySQL seulement |
-| E-2 | moyenne | empreinte | Dix entrées de l'empreinte identiques à Java aujourd'hui mais tenues par aucune valeur produite par Java |
+| E-2 | moyenne, **en partie fait** | empreinte | Dix entrées de l'empreinte identiques à Java aujourd'hui mais tenues par aucune valeur produite par Java |
 | M-5 | moyenne, **corrigé** | migrate | Le contrôle des valeurs scellées peut être sauté sans le dire |
 | M-6 | faible, **corrigé** | migrate | Politique de barrière active choisie en silence ; doublon de version bloquant après la copie |
 | M-7 | faible, **couvert** | migrate | Transformations voulues (V5, V8, V9, V12, V13) jamais jouées sur un jeu Java |
@@ -329,7 +329,7 @@ de checkov) créent des constats que Java ne voyait pas ; ils ne changent aucune
 - **Rectification** : `docs-site/guide/measured-precision.md` cite les condensés de Java parce que
   la mesure du 14/12 a été faite avec eux ; c'est exact, rien à corriger.
 
-### E-2 — Dix entrées égales à Java aujourd'hui, tenues par aucune valeur Java (moyenne)
+### E-2 — Dix entrées égales à Java aujourd'hui, tenues par aucune valeur Java (moyenne → **règles du domaine tenues**)
 
 - **Où** : `crates/vectispire-domain/tests/golden/fingerprints.jsonl` — **deux** cas (une
   vulnérabilité avec purl, un secret à chemin non ASCII), joués par `tests/regression.rs:55-85`.
@@ -345,10 +345,21 @@ de checkov) créent des constats que Java ne voyait pas ; ils ne changent aucune
   régénérées — `golden/mod.rs:1-10` et `scanners_regression.rs:6-9` y renvoient encore.
 - **Donnée perdue** : aucune aujourd'hui. Mais un remaniement qui change l'une de ces règles
   passerait tous les tests et détacherait le triage du type concerné.
-- **Test proposé** : étendre `fingerprints.jsonl` d'un cas par ligne ci-dessus, la valeur attendue
-  calculée **une fois** à partir du code Java lu à `d0d24f642` (formule connue, entrées écrites à la
-  main) et le nombre de cas épinglé ; plus un test de bout en bout par scanner : fixture brute →
-  ingestion → empreinte hexadécimale attendue.
+- **Fait (avec accord, 17/12), pour les règles du domaine** : `tests/golden/fingerprint_rules.jsonl`,
+  **55 cas calculés par les classes Java 1.0 elles-mêmes** (`IssueFingerprint`, `ToolKeys`,
+  `SarifPaths`, extraites de l'historique à `d0d24f642` et compilées avec le JDK 25 — pas une
+  relecture de la formule). Le pilote est versionné, avec sa commande
+  (`tests/golden/drivers/FingerprintRules.java`) : la référence se régénère. Il reproduit au passage
+  la valeur déjà épinglée de `fingerprints.jsonl`. Couvert : repli sur le nom (purl vide, absent,
+  blanc), les dix types, les clés `plugin:` / `import:` (rognage, minuscules, non-ASCII), chaque
+  étape de la normalisation SARIF dont sept refus, le hachage avant toute coupe. Joué par
+  `fingerprint_rules_match_the_jvm` (`tests/regression.rs`), nombre de cas épinglé ; **Rust concorde
+  sur les 55**, et une règle modifiée fait échouer le test.
+- **Ce qui reste** : les règles qui vivent dans les analyseurs de sortie de scanner — préséance des
+  identifiants de règle SARIF, sous-chemin gitleaks, dédoublonnage des secrets, `category` → sast ou
+  quality, casse de l'identifiant de licence, format `EOL-…`. Leurs classes Java dépendent de
+  Jackson et du reste du module ; les compiler hors de leur arbre est un chantier à part. Le test
+  E-1 (scanners réels, images de Java) en tient une partie de bout en bout.
 
 ### E-3 — Deux cas limites non ASCII (faible)
 
@@ -517,7 +528,7 @@ Identiques des deux côtés : 84 tables, colonnes et ordre, `not null`, clés pr
 1. ~~**E-1**~~ fait le 17/12 : la référence est écrite depuis les images de Java et un test la tient.
 2. ~~**M-1**~~ et ~~**M-2**~~ corrigés le 17/12.
 3. ~~**S-1**~~ corrigé le 17/12.
-4. **M-7** puis **E-2** : enrichir le jeu Java et le fichier d'empreintes — des tests, aucun code.
+4. ~~**M-7**~~ fait le 17/12 ; ~~**E-2**~~ fait pour les règles du domaine, reste les analyseurs de scanner.
 5. ~~**M-3**~~, ~~**M-5**~~ et ~~**M-6**~~ (corrigés le 17/12) : durcir la conversion (second condensé de la source, refus au lieu de
    journal).
 6. **S-6**, puis **S-2** à **S-5** et **M-4** à décider colonne par colonne, l'instantané de

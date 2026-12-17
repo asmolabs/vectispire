@@ -6,6 +6,9 @@
 //! `java vectispire-rust/parity/Golden.java` (JDK 25.0.4, JDK only); the plugin manifests, a scan's result and
 //! the SBOM rules by `parity/Plugins.java`, `parity/Artifacts.java` and `parity/SbomRules.java`. Every case runs,
 //! and a divergence names its case and its field (`golden/mod.rs`).
+//!
+//! Those drivers left with the Java tree. `golden/drivers/` keeps the ones written since, each runnable against
+//! Java's own sources as git holds them (d0d24f642) — `FingerprintRules.java` for `fingerprint_rules.jsonl`.
 
 #![allow(clippy::panic)]
 
@@ -82,6 +85,120 @@ fn fingerprints_match_the_jvm() {
         },
     );
     assert_eq!(ran, 2);
+}
+
+/// One rule of an issue's identity, as Java 1.0's own classes computed it (`golden/drivers/FingerprintRules.java`,
+/// run against the Java sources at d0d24f642): the inputs as a scanner, a plugin or a SARIF report gives them, the
+/// tool key and the path Java derived, and the fingerprint.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct FingerprintRule {
+    target: String,
+    #[serde(rename = "type")]
+    kind: String,
+    identifier: Option<String>,
+    purl: Option<String>,
+    package_name: Option<String>,
+    plugin_id: Option<String>,
+    import_source: Option<String>,
+    import_tool: Option<String>,
+    sarif_uri: Option<String>,
+    /// `null` when the path is given as it is, a list — empty for an import — when it is a SARIF location.
+    sarif_roots: Option<Vec<String>>,
+    /// Java refused the location: Rust must refuse it too, and no fingerprint exists.
+    refused: bool,
+    tool_key: Option<String>,
+    path: Option<String>,
+    fingerprint: Option<String>,
+}
+
+/// **Every rule the fingerprint turns on, held to a value Java computed.** The two cases of
+/// `fingerprints.jsonl` hold the formula; nothing held the fallback to the name, the eight other types, the tool
+/// key's trimming and lower-casing, or a SARIF path's normalisation — each equal to Java's only by tests whose
+/// expected value Rust wrote. A refactoring that moved one of them passed everything and detached the triage of
+/// every issue of that kind.
+#[test]
+fn fingerprint_rules_match_the_jvm() {
+    use vectispire_domain::imports::sarif_paths;
+    use vectispire_domain::issue::{ToolKey, tool_fingerprint};
+
+    let ran = golden::run(
+        "fingerprint_rules.jsonl",
+        include_str!("golden/fingerprint_rules.jsonl"),
+        |case: &FingerprintRule, _, diffs| {
+            let target = match case.target.split_once(':') {
+                Some(("repo", id)) => {
+                    ScanTarget::Repository(RepositoryId(id.parse().expect("an id")))
+                }
+                Some(("container", id)) => {
+                    ScanTarget::Container(ContainerId(id.parse().expect("an id")))
+                }
+                _ => panic!("a target key: {}", case.target),
+            };
+            let kind = FindingType::from_wire(&case.kind).expect("a finding type");
+            let key = match (&case.plugin_id, &case.import_source, &case.import_tool) {
+                (Some(plugin), None, None) => Some(ToolKey::plugin(plugin).expect("a plugin key")),
+                (None, Some(source), Some(tool)) => {
+                    Some(ToolKey::imported(source, tool).expect("an import key"))
+                }
+                (None, None, None) => None,
+                _ => panic!("a plugin id, or a source and a tool"),
+            };
+            diffs.eq(
+                "toolKey",
+                key.as_ref().map(ToolKey::as_str),
+                case.tool_key.as_deref(),
+            );
+            let path = match &case.sarif_roots {
+                None => case.path.clone(),
+                Some(roots) => {
+                    let roots: Vec<&str> = roots.iter().map(String::as_str).collect();
+                    match sarif_paths::normalize(case.sarif_uri.as_deref(), &roots) {
+                        Ok(path) if case.refused => {
+                            diffs
+                                .note(format!("the JVM refused the location, rust reads {path:?}"));
+                            return;
+                        }
+                        Ok(path) => path,
+                        Err(_) if case.refused => return,
+                        Err(refusal) => {
+                            diffs.note(format!(
+                                "rust refuses the location ({refusal:?}), the JVM reads {:?}",
+                                case.path
+                            ));
+                            return;
+                        }
+                    }
+                }
+            };
+            diffs.eq("path", path.as_deref(), case.path.as_deref());
+            let fingerprint = match &key {
+                Some(key) => tool_fingerprint(
+                    target,
+                    kind,
+                    key,
+                    case.identifier.as_deref(),
+                    path.as_deref(),
+                )
+                .expect("a tool-scoped type"),
+                None => FindingIdentity {
+                    target,
+                    kind,
+                    identifier: case.identifier.as_deref(),
+                    purl: case.purl.as_deref(),
+                    package_name: case.package_name.as_deref(),
+                    file_path: path.as_deref(),
+                }
+                .fingerprint(),
+            };
+            diffs.eq(
+                "fingerprint",
+                Some(fingerprint.as_str()),
+                case.fingerprint.as_deref(),
+            );
+        },
+    );
+    assert_eq!(ran, 55);
 }
 
 /// `AuditChain`: the timestamp at milliseconds, then SHA-256 of the entry's fields.
