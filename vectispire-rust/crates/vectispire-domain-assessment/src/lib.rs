@@ -14,17 +14,18 @@
 use vectispire_domain_findings::document_zip;
 use vectispire_domain_findings::{
     advisor, api, api_inventory, backlog, component_search, exports, gate, imports, issue,
-    issue_view, license_policy, rule_set, scan, scan_artifacts, scan_view, sla, solution_tree,
-    threat_intel,
+    issue_view, license_policy, owasp_tag, rule_set, scan, scan_artifacts, scan_view, sla,
+    solution_tree, threat_intel,
 };
 #[cfg(test)]
 use vectispire_domain_platform::notification_channel;
 use vectispire_domain_platform::{
-    account_admin, audit, brand, day, json_tree, net, outbound, outbox, pinned_ca, plugins,
-    repository_url, role, rules, settings, target, visibility,
+    account_admin, asvs_excerpts, audit, brand, day, json_tree, net, outbound, outbox, pinned_ca,
+    plugins, repository_url, role, rules, settings, target, visibility,
 };
 
 pub mod ai;
+pub mod asvs;
 pub mod attack_paths;
 pub mod blast_radius;
 pub mod compliance;

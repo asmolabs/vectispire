@@ -65,6 +65,8 @@ pub const ATTRIBUTIONS: &[(&str, &str)] = &[
     ("t_plugin", "updated_by"),
     ("t_plugin", "unsigned_waived_by"),
     ("t_plugin_activation", "activated_by"),
+    ("t_project_asvs_config", "updated_by"),
+    ("t_project_asvs_entry", "decided_by"),
     ("t_report_plugin", "created_by"),
     ("t_report_plugin", "updated_by"),
     ("t_report_plugin_activation", "activated_by"),

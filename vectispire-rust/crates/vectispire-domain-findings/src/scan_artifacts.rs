@@ -226,6 +226,10 @@ pub struct SastFinding {
     pub line: i32,
     pub message: Option<String>,
     pub owasp_category: Option<String>,
+    /// Canonical comma-separated CWE list (`CWE-22,CWE-89`), optional on the wire for agent compatibility.
+    pub cwes: Option<String>,
+    /// Canonical comma-separated ASVS requirement IDs (`V1.2.4`), optional on the wire.
+    pub asvs_refs: Option<String>,
     /// See [`SecretFinding::suppressed_in_source`].
     pub suppressed_in_source: Option<String>,
 }
@@ -241,6 +245,10 @@ pub struct SarifFinding {
     pub message: Option<String>,
     /// OWASP 2021 category (`A01`…`A10`) read from the plugin's SARIF metadata or CWE; never inferred.
     pub owasp_category: Option<String>,
+    /// Canonical comma-separated CWE list (`CWE-22,CWE-89`), optional on the wire.
+    pub cwes: Option<String>,
+    /// Canonical comma-separated ASVS requirement IDs (`V1.2.4`), optional on the wire.
+    pub asvs_refs: Option<String>,
 }
 
 /// What became of one plugin — `PluginStep`, discriminated on the wire by `state`.
@@ -615,6 +623,8 @@ impl SastFinding {
             line: int(object, "line")?,
             message: text(object, "message")?,
             owasp_category: text(object, "owaspCategory")?,
+            cwes: text(object, "cwes")?,
+            asvs_refs: text(object, "asvsRefs")?,
             suppressed_in_source: text(object, SUPPRESSED_IN_SOURCE)?,
         })
     }
@@ -629,6 +639,8 @@ impl SarifFinding {
             line: jackson::integer(field(object, "line")).map_err(|e| e.at("line"))?,
             message: text(object, "message")?,
             owasp_category: text(object, "owaspCategory")?,
+            cwes: text(object, "cwes")?,
+            asvs_refs: text(object, "asvsRefs")?,
         })
     }
 }

@@ -19,8 +19,8 @@
 //! Java's string rules, `Secret`, Jackson's writer, `wire_enum!` — is `vectispire_kernel`'s, below the domain.
 
 pub use vectispire_domain_assessment::{
-    ai, attack_paths, blast_radius, compliance, exceptions, integrations, owasp, posture, report,
-    report_output, report_plugins, scope, scope_compliance, scorecard, siem, triage,
+    ai, asvs, attack_paths, blast_radius, compliance, exceptions, integrations, owasp, posture,
+    report, report_output, report_plugins, scope, scope_compliance, scorecard, siem, triage,
     triage_history, triage_rules, vex_ingest,
 };
 pub use vectispire_domain_delivery::{

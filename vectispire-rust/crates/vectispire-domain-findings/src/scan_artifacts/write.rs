@@ -216,6 +216,10 @@ struct SastRecord<'a> {
     message: Option<&'a str>,
     owasp_category: Option<&'a str>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    cwes: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    asvs_refs: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     suppressed_in_source: Option<&'a str>,
 }
 
@@ -230,6 +234,8 @@ impl<'a> From<&'a SastFinding> for SastRecord<'a> {
             line: f.line,
             message: f.message.as_deref(),
             owasp_category: f.owasp_category.as_deref(),
+            cwes: f.cwes.as_deref(),
+            asvs_refs: f.asvs_refs.as_deref(),
             suppressed_in_source: f.suppressed_in_source.as_deref(),
         }
     }
@@ -246,6 +252,10 @@ struct SarifRecord<'a> {
     message: Option<&'a str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     owasp_category: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cwes: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    asvs_refs: Option<&'a str>,
 }
 
 impl<'a> From<&'a SarifFinding> for SarifRecord<'a> {
@@ -257,6 +267,8 @@ impl<'a> From<&'a SarifFinding> for SarifRecord<'a> {
             line: f.line,
             message: f.message.as_deref(),
             owasp_category: f.owasp_category.as_deref(),
+            cwes: f.cwes.as_deref(),
+            asvs_refs: f.asvs_refs.as_deref(),
         }
     }
 }

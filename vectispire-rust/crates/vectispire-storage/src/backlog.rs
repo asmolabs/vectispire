@@ -404,7 +404,7 @@ pub async fn triage_history(
 fn columns(engine: Engine) -> String {
     format!(
         "id, revision, repo_id, container_id, fingerprint, type, identifier, purl, package_name, package_version,
-         file_path, line, {} as is_direct_dependency, severity, owasp_category, source, epss_score, cvss_score,
+         file_path, line, {} as is_direct_dependency, severity, owasp_category, cwes, asvs_refs, source, epss_score, cvss_score,
          cvss_vector, fix_state, fix_versions, link, {} as is_kev, tool, tool_name, tool_version, description,
          suppressed_in_source, state, first_seen_at, last_seen_at, resolved_at, resolution_seconds, first_seen_scan_id,
          last_seen_scan_id, times_seen, triage_status, triage_justification, triaged_by, triaged_at, triage_rule_id",
@@ -447,6 +447,8 @@ struct IssueRow {
     is_direct_dependency: Option<i64>,
     severity: Option<String>,
     owasp_category: Option<String>,
+    cwes: Option<String>,
+    asvs_refs: Option<String>,
     source: Option<String>,
     epss_score: Option<f64>,
     cvss_score: Option<f64>,
@@ -512,6 +514,8 @@ impl TryFrom<IssueRow> for Read {
                     direct_dependency: row.is_direct_dependency.map(flag),
                     severity: Severity::lenient(row.severity.as_deref()),
                     owasp_category: row.owasp_category,
+                    cwes: row.cwes,
+                    asvs_refs: row.asvs_refs,
                     source: row.source,
                     epss_score: row.epss_score,
                     cvss_score: row.cvss_score,
@@ -581,11 +585,11 @@ async fn read_by_fingerprints(
 }
 
 const INSERT: &str = "insert into t_issue (repo_id, container_id, fingerprint, type, identifier, purl, package_name,
-        package_version, file_path, line, is_direct_dependency, severity, owasp_category, source, epss_score,
+        package_version, file_path, line, is_direct_dependency, severity, owasp_category, cwes, asvs_refs, source, epss_score,
         cvss_score, cvss_vector, fix_state, fix_versions, link, is_kev, tool, tool_name, tool_version, description,
         state, first_seen_at, last_seen_at, first_seen_scan_id, last_seen_scan_id, times_seen, triage_status,
         import_source, suppressed_in_source, reachability, revision)
-    values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'UNKNOWN', 0)";
+    values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'UNKNOWN', 0)";
 
 /// The binds of [`INSERT`], the same on both engines.
 macro_rules! bind_new {
@@ -609,6 +613,8 @@ macro_rules! bind_new {
             .bind(issue.direct_dependency)
             .bind(issue.severity.wire_name())
             .bind(&issue.owasp_category)
+            .bind(&issue.cwes)
+            .bind(&issue.asvs_refs)
             .bind(&issue.source)
             .bind(issue.epss_score)
             .bind(issue.cvss_score)
@@ -680,6 +686,7 @@ async fn update_seen(
     let updated = within!(tx, |conn, engine| {
         sqlx::query(&engine.sql(
         "update t_issue set package_version = ?, line = ?, is_direct_dependency = ?, severity = ?, owasp_category = ?,
+                cwes = ?, asvs_refs = ?,
                 source = ?, epss_score = ?, cvss_score = ?, cvss_vector = ?, fix_state = ?, fix_versions = ?, link = ?,
                 is_kev = ?, tool_name = ?, tool_version = ?, description = ?, suppressed_in_source = ?, state = ?,
                 last_seen_at = ?,
@@ -693,6 +700,8 @@ async fn update_seen(
     .bind(issue.direct_dependency)
     .bind(issue.severity.wire_name())
     .bind(&issue.owasp_category)
+    .bind(&issue.cwes)
+    .bind(&issue.asvs_refs)
     .bind(&issue.source)
     .bind(issue.epss_score)
     .bind(issue.cvss_score)

@@ -30,6 +30,7 @@ pub mod api;
 pub mod api_inventory;
 pub mod api_key;
 pub mod api_key_admin;
+pub mod asvs;
 pub mod attack_paths;
 pub mod audit;
 pub mod audit_dossier;

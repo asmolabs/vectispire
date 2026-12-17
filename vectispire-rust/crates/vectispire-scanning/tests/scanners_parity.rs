@@ -125,7 +125,13 @@ fn rust_outcome(name: &str, content: &str) -> Vec<(String, String)> {
             for (suffix, sub_path) in [("", ""), ("@infra", "infra")] {
                 let read = match tree(content) {
                     Some(payload) if !sast::mostly_failed(&payload) => {
-                        sast::findings(&payload, sub_path).map(|found| {
+                        sast::findings(&payload, sub_path).map(|mut found| {
+                            // Rust 2.0 keeps `cwes` and `asvs_refs` on `SastFinding` to feed deterministic
+                            // ASVS 5.0 assessments; Java 1.0's frozen fixtures carry neither field.
+                            for finding in &mut found {
+                                finding.cwes = None;
+                                finding.asvs_refs = None;
+                            }
                             Some(ScanArtifacts {
                                 asvs_excerpts: None,
                                 sast: Some(found),

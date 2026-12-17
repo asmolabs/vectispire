@@ -23,6 +23,7 @@ pub mod agents;
 pub mod api_inventory;
 pub mod api_key_admin;
 pub mod api_keys;
+pub mod asvs;
 pub mod attack_paths;
 pub mod attestation;
 pub mod audit;

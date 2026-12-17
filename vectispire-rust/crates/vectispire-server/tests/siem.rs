@@ -1522,6 +1522,8 @@ async fn a_new_high_secret_is_announced_once_with_its_rule_and_never_its_descrip
         line: Some(3),
         direct_dependency: None,
         owasp_category: None,
+        cwes: None,
+        asvs_refs: None,
         epss_score: None,
         cvss_score: None,
         cvss_vector: None,

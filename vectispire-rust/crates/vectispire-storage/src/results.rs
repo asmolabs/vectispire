@@ -186,6 +186,8 @@ async fn write(
                     .bind(row.line)
                     .bind(row.is_direct_dependency)
                     .bind(&row.owasp_category)
+                    .bind(&row.cwes)
+                    .bind(&row.asvs_refs)
                     .bind(row.epss_score)
                     .bind(row.cvss_score)
                     .bind(&row.cvss_vector)
@@ -307,9 +309,9 @@ async fn write(
 /// Rows per multi-row `t_finding` insert: 250 × 26 = 6,500 bind parameters, well below the 65,535
 /// ceiling on PostgreSQL and MySQL.
 const FINDINGS_PER_INSERT: usize = 250;
-const FINDING_WIDTH: usize = 26;
+const FINDING_WIDTH: usize = 28;
 const FINDING_COLUMNS: &str = "scan_id, type, source, identifier, severity, package_name, package_version, purl, \
-     file_path, line, is_direct_dependency, owasp_category, epss_score, cvss_score, cvss_vector, \
+     file_path, line, is_direct_dependency, owasp_category, cwes, asvs_refs, epss_score, cvss_score, cvss_vector, \
      fix_state, fix_versions, link, is_kev, description, tool, tool_name, tool_version, issue_id, \
      created_at, suppressed_in_source";
 

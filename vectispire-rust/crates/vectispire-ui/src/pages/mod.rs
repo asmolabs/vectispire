@@ -7,6 +7,7 @@ mod admin;
 mod agents;
 mod api_keys;
 mod approvals;
+mod asvs;
 mod audit_log;
 mod auth;
 mod backlog_url;
@@ -72,6 +73,10 @@ pub use api_keys::{ApiKeyTable, ApiKeys, IssueKeyForm};
 pub use approvals::{
     Approvals, AuditDossier, Awaiting, DossierDownload, PendingTable, acceptance_line, same_person,
     takes_dossier,
+};
+pub use asvs::{
+    AsvsOverviewPage, AsvsOverviewTable, AsvsProjectBoard, DecisionSubmit, ProjectAsvs,
+    RequirementFilter, decision_words, divergence_words, measured_words, suggestion_words,
 };
 pub use audit_log::{AuditFilters, AuditLog, filter_refusal};
 pub use auth::{

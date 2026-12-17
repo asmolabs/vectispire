@@ -12,7 +12,7 @@
 //! line anchors stopping at `\r` as well as `\n`.
 
 use regex::Regex;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::LazyLock;
 
 // The patterns are constants; a failure to compile is a defect of this file, caught by its tests — read
@@ -37,6 +37,9 @@ static CWE_KEY: LazyLock<Option<Regex>> = LazyLock::new(|| {
 /// `\bCWE-(\d+)\b`, case-insensitive in ASCII only, as Java's `CASE_INSENSITIVE` is.
 static CWE: LazyLock<Option<Regex>> =
     LazyLock::new(|| pattern(r"(?-u:\b)(?i-u:cwe)-([0-9]+)(?-u:\b)"));
+/// An OWASP ASVS requirement identifier (`V1.2.4`…`V17.9.9`), case-insensitive on the leading `V`.
+static ASVS_REQ: LazyLock<Option<Regex>> =
+    LazyLock::new(|| pattern(r"(?-u:\b)(?i-u:v)([1-9][0-9]?\.[0-9]+\.[0-9]+)(?-u:\b)"));
 
 fn finds(regex: &LazyLock<Option<Regex>>, text: &str) -> bool {
     regex.as_ref().is_some_and(|r| r.is_match(text))
@@ -314,6 +317,71 @@ fn categories_in(text: &str) -> Vec<String> {
         }
     }
     found
+}
+
+/// All distinct CWE numbers mentioned in `text` (`CWE-89`, `cwe-79`, …), sorted ascending.
+#[must_use]
+pub fn extract_cwes(text: &str) -> BTreeSet<u32> {
+    groups(&CWE, text)
+        .into_iter()
+        .filter_map(number)
+        .filter(|&n| n > 0)
+        .collect()
+}
+
+/// All distinct OWASP ASVS requirement identifiers mentioned in `text` (`V1.2.4`, `asvs-v8.2.1`, …),
+/// normalised to uppercase `V<chapter>.<section>.<req>`.
+#[must_use]
+pub fn extract_asvs_refs(text: &str) -> BTreeSet<String> {
+    groups(&ASVS_REQ, text)
+        .into_iter()
+        .map(|rest| format!("V{rest}"))
+        .collect()
+}
+
+/// Formats sorted CWE numbers as a canonical comma-separated string (`CWE-22,CWE-89`) fitting in `max_len`
+/// bytes without cutting inside a token. Returns `None` when empty.
+#[must_use]
+pub fn format_cwes(cwes: &BTreeSet<u32>, max_len: usize) -> Option<String> {
+    join_bounded(cwes.iter().map(|n| format!("CWE-{n}")), max_len)
+}
+
+/// Formats sorted ASVS requirement identifiers (`V1.2.4,V5.3.2`) fitting in `max_len` bytes without
+/// cutting inside a token. Returns `None` when empty.
+#[must_use]
+pub fn format_asvs_refs(refs: &BTreeSet<String>, max_len: usize) -> Option<String> {
+    join_bounded(refs.iter().cloned(), max_len)
+}
+
+/// Parses a stored `cwes` column (`CWE-22,CWE-89`) back into sorted CWE numbers.
+#[must_use]
+pub fn parse_cwes(stored: Option<&str>) -> BTreeSet<u32> {
+    stored.map_or_else(BTreeSet::new, extract_cwes)
+}
+
+/// Parses a stored `asvs_refs` column (`V1.2.4,V5.3.2`) back into sorted ASVS identifiers.
+#[must_use]
+pub fn parse_asvs_refs(stored: Option<&str>) -> BTreeSet<String> {
+    stored.map_or_else(BTreeSet::new, extract_asvs_refs)
+}
+
+fn join_bounded(tokens: impl IntoIterator<Item = String>, max_len: usize) -> Option<String> {
+    let mut out = String::new();
+    for token in tokens {
+        let extra = if out.is_empty() {
+            token.len()
+        } else {
+            1 + token.len()
+        };
+        if out.len() + extra > max_len {
+            break;
+        }
+        if !out.is_empty() {
+            out.push(',');
+        }
+        out.push_str(&token);
+    }
+    (!out.is_empty()).then_some(out)
 }
 
 #[cfg(test)]

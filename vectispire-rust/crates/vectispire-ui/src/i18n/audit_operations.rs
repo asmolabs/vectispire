@@ -58,6 +58,12 @@ pub const fn words(operation: AuditOperation) -> (&'static str, &'static str) {
             ("Gate policy changed", "Politique de barrière modifiée")
         }
         AuditOperation::ControlDeclared => ("Control declared", "Mesure déclarée"),
+        AuditOperation::AsvsLevelUpdated => {
+            ("ASVS target level updated", "Niveau cible ASVS modifié")
+        }
+        AuditOperation::AsvsRequirementDecided => {
+            ("ASVS requirement decided", "Exigence ASVS évaluée")
+        }
         AuditOperation::CertifiedScopeChanged => {
             ("Certified scope changed", "Périmètre certifié modifié")
         }

@@ -1477,6 +1477,55 @@
         "x-vectispire-requirement": "Administrator"
       }
     },
+    "/api/v1/asvs": {
+      "get": {
+        "operationId": "asvs_overview",
+        "tags": [
+          "asvs"
+        ],
+        "parameters": [
+          {
+            "name": "lang",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AsvsOverview"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "A refusal, as an RFC 9457 problem carrying its code.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-vectispire-requirement": "AnyAccount"
+      }
+    },
     "/api/v1/attack-paths/overview": {
       "get": {
         "operationId": "exploration_attack_paths_overview",
@@ -9110,6 +9159,318 @@
           }
         ],
         "x-vectispire-requirement": "Administrator"
+      }
+    },
+    "/api/v1/projects/{id}/asvs": {
+      "get": {
+        "operationId": "asvs_project_view",
+        "tags": [
+          "asvs"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "lang",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AsvsProjectView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "A refusal, as an RFC 9457 problem carrying its code.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-vectispire-requirement": "AnyAccount"
+      }
+    },
+    "/api/v1/projects/{id}/asvs/export.csv": {
+      "get": {
+        "operationId": "asvs_export_csv",
+        "tags": [
+          "asvs"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "lang",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "A body the handler builds itself.",
+            "content": {
+              "*/*": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "description": "A refusal, as an RFC 9457 problem carrying its code.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-vectispire-requirement": "AnyAccount",
+        "x-vectispire-untyped": true
+      }
+    },
+    "/api/v1/projects/{id}/asvs/export.json": {
+      "get": {
+        "operationId": "asvs_export_json",
+        "tags": [
+          "asvs"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "lang",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AsvsProjectView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "A refusal, as an RFC 9457 problem carrying its code.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-vectispire-requirement": "AnyAccount"
+      }
+    },
+    "/api/v1/projects/{id}/asvs/level": {
+      "put": {
+        "operationId": "asvs_set_level",
+        "tags": [
+          "asvs"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "lang",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AsvsLevelRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AsvsProjectView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "A refusal, as an RFC 9457 problem carrying its code.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-vectispire-requirement": "Writer"
+      }
+    },
+    "/api/v1/projects/{id}/asvs/requirements/{req_id}": {
+      "put": {
+        "operationId": "asvs_save_entry",
+        "tags": [
+          "asvs"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "req_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "lang",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AsvsEntryRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AsvsProjectView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "A refusal, as an RFC 9457 problem carrying its code.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-vectispire-requirement": "Writer"
       }
     },
     "/api/v1/projects/{id}/checklists": {
@@ -21029,6 +21390,692 @@
           "skipped"
         ],
         "description": "What the one-act answer did, and the checklist after it."
+      },
+      "AsvsChapterSummary": {
+        "type": "object",
+        "properties": {
+          "chapterId": {
+            "type": "string"
+          },
+          "chapterName": {
+            "type": "string"
+          },
+          "total": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "compliant": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "partiallyCompliant": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "nonCompliant": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "notApplicable": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "notAssessed": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "withFindings": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "contradicted": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "suggested": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "pointers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AsvsCodePointer"
+            },
+            "description": "Relevant code pointers for this chapter (from deterministic `asvs_excerpts` and API discovery)."
+          }
+        },
+        "required": [
+          "chapterId",
+          "chapterName",
+          "total",
+          "compliant",
+          "partiallyCompliant",
+          "nonCompliant",
+          "notApplicable",
+          "notAssessed",
+          "withFindings",
+          "contradicted",
+          "suggested",
+          "pointers"
+        ],
+        "description": "Chapter-level roll-up (`V1`…`V17`) for one project."
+      },
+      "AsvsCodePointer": {
+        "type": "object",
+        "properties": {
+          "repositoryId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "repository": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "startLine": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0
+          },
+          "endLine": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0
+          },
+          "snippet": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "repositoryId",
+          "repository",
+          "path",
+          "startLine",
+          "endLine",
+          "snippet"
+        ],
+        "description": "One code pointer (excerpt or unauthenticated API endpoint) helping a reviewer inspect a chapter."
+      },
+      "AsvsDecision": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AsvsDecisionStatus"
+              },
+              {
+                "type": "string"
+              }
+            ]
+          },
+          "comment": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "evidenceUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "decidedBy": {
+            "type": "string"
+          },
+          "decidedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "status",
+          "comment",
+          "evidenceUrl",
+          "decidedBy",
+          "decidedAt"
+        ],
+        "description": "The human decision recorded on one requirement."
+      },
+      "AsvsDecisionStatus": {
+        "type": "string",
+        "enum": [
+          "COMPLIANT",
+          "PARTIALLY_COMPLIANT",
+          "NON_COMPLIANT",
+          "NOT_APPLICABLE",
+          "NOT_ASSESSED"
+        ],
+        "description": "Human decision standing on one ASVS 5.0 requirement of a project."
+      },
+      "AsvsDivergence": {
+        "oneOf": [
+          {
+            "type": "string",
+            "const": "CONTRADICTED",
+            "description": "Declared compliant while open findings or failing tests contradict it."
+          },
+          {
+            "type": "string",
+            "const": "UNASSESSED",
+            "description": "Human decision not yet recorded."
+          },
+          {
+            "type": "string",
+            "const": "UNDERSTATED",
+            "description": "Declared non-compliant or partial while ASVS-tagged tests pass."
+          },
+          {
+            "type": "string",
+            "const": "NOT_APPLICABLE",
+            "description": "Declared not applicable (with justification)."
+          },
+          {
+            "type": "string",
+            "const": "NOT_MEASURED_HERE",
+            "description": "Declared compliant/partial/non-compliant where no deterministic tool measured it."
+          },
+          {
+            "type": "string",
+            "const": "CONSISTENT",
+            "description": "Human decision and deterministic measurement agree."
+          }
+        ],
+        "description": "Agreement between the human decision and what deterministic tools observed."
+      },
+      "AsvsEntryRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "status": {
+            "$ref": "#/components/schemas/AsvsDecisionStatus"
+          },
+          "comment": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          },
+          "evidenceUrl": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "description": "`PUT /api/v1/projects/{id}/asvs/requirements/{req_id}`."
+      },
+      "AsvsFindingRef": {
+        "type": "object",
+        "properties": {
+          "issueId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "repositoryId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "repository": {
+            "type": "string"
+          },
+          "severity": {
+            "type": "string"
+          },
+          "identifier": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "filePath": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "line": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "tool": {
+            "type": "string"
+          },
+          "matchedBy": {
+            "type": "string",
+            "description": "Why this finding matched (`ASVS:V1.2.4`, `CWE-89`, or `SECRET`)."
+          }
+        },
+        "required": [
+          "issueId",
+          "repositoryId",
+          "repository",
+          "severity",
+          "identifier",
+          "filePath",
+          "line",
+          "tool",
+          "matchedBy"
+        ],
+        "description": "One open finding linked to an ASVS requirement."
+      },
+      "AsvsLevel": {
+        "type": "string",
+        "enum": [
+          "L1",
+          "L2",
+          "L3"
+        ],
+        "description": "Target ASVS 5.0 verification level (cumulative: L2 includes L1, L3 includes L1 and L2)."
+      },
+      "AsvsLevelRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "level": {
+            "$ref": "#/components/schemas/AsvsLevel"
+          }
+        },
+        "required": [
+          "level"
+        ],
+        "description": "`PUT /api/v1/projects/{id}/asvs/level`."
+      },
+      "AsvsMeasuredStatus": {
+        "oneOf": [
+          {
+            "type": "string",
+            "const": "PASS_BY_TESTS",
+            "description": "One or more ASVS-tagged JUnit suites ran with zero failures and no contradicting open finding."
+          },
+          {
+            "type": "string",
+            "const": "FAIL_BY_FINDINGS",
+            "description": "One or more open, unsettled findings map to this requirement (via ASVS tag or CWE)."
+          },
+          {
+            "type": "string",
+            "const": "FAIL_BY_TESTS",
+            "description": "One or more ASVS-tagged JUnit suites failed or errored."
+          },
+          {
+            "type": "string",
+            "const": "NOT_MEASURED",
+            "description": "No deterministic check produced a pass or fail verdict for this requirement."
+          }
+        ],
+        "description": "Deterministic reading of Vectispire's own tools on one requirement."
+      },
+      "AsvsOverview": {
+        "type": "object",
+        "properties": {
+          "standardVersion": {
+            "type": "string"
+          },
+          "rulesetVersion": {
+            "type": "string"
+          },
+          "computedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "projects": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AsvsProjectOverview"
+            }
+          }
+        },
+        "required": [
+          "standardVersion",
+          "rulesetVersion",
+          "computedAt",
+          "projects"
+        ],
+        "description": "`GET /api/v1/asvs`."
+      },
+      "AsvsProjectOverview": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "projectName": {
+            "type": "string"
+          },
+          "solutionName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "repositoryCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "targetLevel": {
+            "$ref": "#/components/schemas/AsvsLevel"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/AsvsSummaryCounts"
+          }
+        },
+        "required": [
+          "projectId",
+          "projectName",
+          "solutionName",
+          "repositoryCount",
+          "targetLevel",
+          "summary"
+        ],
+        "description": "One row of `GET /api/v1/asvs`."
+      },
+      "AsvsProjectView": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "projectName": {
+            "type": "string"
+          },
+          "standardVersion": {
+            "type": "string"
+          },
+          "language": {
+            "type": "string"
+          },
+          "targetLevel": {
+            "$ref": "#/components/schemas/AsvsLevel"
+          },
+          "rulesetVersion": {
+            "type": "string"
+          },
+          "repositoryCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "inventoriedRepositories": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "computedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/AsvsSummaryCounts"
+          },
+          "chapters": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AsvsChapterSummary"
+            }
+          },
+          "requirements": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AsvsRequirementView"
+            }
+          }
+        },
+        "required": [
+          "projectId",
+          "projectName",
+          "standardVersion",
+          "language",
+          "targetLevel",
+          "rulesetVersion",
+          "repositoryCount",
+          "inventoriedRepositories",
+          "computedAt",
+          "summary",
+          "chapters",
+          "requirements"
+        ],
+        "description": "`GET /api/v1/projects/{id}/asvs`."
+      },
+      "AsvsRequirementView": {
+        "type": "object",
+        "properties": {
+          "reqId": {
+            "type": "string"
+          },
+          "chapterId": {
+            "type": "string"
+          },
+          "chapterName": {
+            "type": "string"
+          },
+          "sectionId": {
+            "type": "string"
+          },
+          "sectionName": {
+            "type": "string"
+          },
+          "level": {
+            "$ref": "#/components/schemas/AsvsLevel"
+          },
+          "description": {
+            "type": "string"
+          },
+          "measured": {
+            "$ref": "#/components/schemas/AsvsMeasuredStatus"
+          },
+          "divergence": {
+            "$ref": "#/components/schemas/AsvsDivergence"
+          },
+          "decision": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AsvsDecision"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "suggestion": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AsvsSuggestion"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AsvsFindingRef"
+            }
+          },
+          "tests": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AsvsTestRef"
+            }
+          }
+        },
+        "required": [
+          "reqId",
+          "chapterId",
+          "chapterName",
+          "sectionId",
+          "sectionName",
+          "level",
+          "description",
+          "measured",
+          "divergence",
+          "decision",
+          "suggestion",
+          "findings",
+          "tests"
+        ],
+        "description": "One ASVS 5.0 requirement evaluated for a project."
+      },
+      "AsvsSuggestion": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/AsvsSuggestionKind"
+          },
+          "supported": {
+            "type": "boolean",
+            "description": "True when the suggestion rests on concrete tool findings or passing/failing tests (one-click\neligible); false for N/A applicability heuristics and code-review hints."
+          },
+          "rationale": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "supported",
+          "rationale"
+        ],
+        "description": "Deterministic suggestion shown alongside a requirement."
+      },
+      "AsvsSuggestionKind": {
+        "oneOf": [
+          {
+            "type": "string",
+            "const": "NO",
+            "description": "Open finding or failing test contradicts the requirement."
+          },
+          {
+            "type": "string",
+            "const": "YES",
+            "description": "Passing ASVS-tagged test suite supports the requirement."
+          },
+          {
+            "type": "string",
+            "const": "NOT_APPLICABLE",
+            "description": "Technology/chapter appears absent from every repository's inventory — confirm before deciding."
+          },
+          {
+            "type": "string",
+            "const": "REVIEW_CODE",
+            "description": "No verdict, but code excerpts or unauthenticated endpoints point a reviewer to the relevant lines."
+          }
+        ],
+        "description": "What deterministic tools suggest for a requirement — never an answer until a person decides."
+      },
+      "AsvsSummaryCounts": {
+        "type": "object",
+        "properties": {
+          "total": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "assessed": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "compliant": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "partiallyCompliant": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "nonCompliant": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "notApplicable": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "notAssessed": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "withFindings": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "passedByTests": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "contradicted": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "suggested": {
+            "type": "integer",
+            "format": "int32"
+          }
+        },
+        "required": [
+          "total",
+          "assessed",
+          "compliant",
+          "partiallyCompliant",
+          "nonCompliant",
+          "notApplicable",
+          "notAssessed",
+          "withFindings",
+          "passedByTests",
+          "contradicted",
+          "suggested"
+        ],
+        "description": "Top-level figures for one project's ASVS evaluation."
+      },
+      "AsvsTestRef": {
+        "type": "object",
+        "properties": {
+          "repositoryId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "repository": {
+            "type": "string"
+          },
+          "suiteName": {
+            "type": "string"
+          },
+          "tests": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "failures": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "errors": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "skipped": {
+            "type": "integer",
+            "format": "int32"
+          }
+        },
+        "required": [
+          "repositoryId",
+          "repository",
+          "suiteName",
+          "tests",
+          "failures",
+          "errors",
+          "skipped"
+        ],
+        "description": "One JUnit test suite linked to an ASVS requirement."
       },
       "AttachTicketRequest": {
         "type": "object",

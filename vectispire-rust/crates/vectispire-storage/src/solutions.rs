@@ -629,6 +629,9 @@ const PURGE: &[&str] = &[
     "delete from t_checklist_document where project_id = ?",
     "delete from t_checklist_contact where project_id = ?",
     "delete from t_checklist where project_id = ?",
+    // dedicated OWASP ASVS project assessments
+    "delete from t_project_asvs_entry where project_id = ?",
+    "delete from t_project_asvs_config where project_id = ?",
     // report plugins (`ReportPluginPurge`)
     "delete from t_report_export where run_id in (select r.id from t_report_run r where r.project_id = ?)",
     "delete from t_report_document where run_id in (select r.id from t_report_run r where r.project_id = ?)",

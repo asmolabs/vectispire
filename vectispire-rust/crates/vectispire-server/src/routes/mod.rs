@@ -9,6 +9,7 @@ mod agent_plugins;
 mod agents_admin;
 mod api_inventory;
 mod api_keys;
+mod asvs;
 mod attestations;
 mod audit;
 mod audit_dossier;
@@ -1101,6 +1102,21 @@ fn api() -> Routes {
         .route(
             "/api/v1/projects/{id}/checklists/contacts/{profile}",
             put(project_checklists::link_contact).delete(project_checklists::unlink_contact),
+        )
+        .route("/api/v1/asvs", get(asvs::overview))
+        .route("/api/v1/projects/{id}/asvs", get(asvs::project_view))
+        .route("/api/v1/projects/{id}/asvs/level", put(asvs::set_level))
+        .route(
+            "/api/v1/projects/{id}/asvs/requirements/{req_id}",
+            put(asvs::save_entry),
+        )
+        .route(
+            "/api/v1/projects/{id}/asvs/export.csv",
+            get(asvs::export_csv),
+        )
+        .route(
+            "/api/v1/projects/{id}/asvs/export.json",
+            get(asvs::export_json),
         )
         .route(
             "/api/v1/projects/{id}/checklists/context",

@@ -217,6 +217,8 @@ fn a_plugins_three_states_cross_the_wire_and_a_lost_list_arrives_absent() {
             line: Some(3),
             message: Some("m".into()),
             owasp_category: None,
+            cwes: None,
+            asvs_refs: None,
         }]
     );
     let PluginStep::Produced(clean) = &read.plugins[1] else {

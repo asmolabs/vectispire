@@ -163,8 +163,12 @@ pub fn ProjectHeader(lang: Lang, project: ProjectDetail) -> Element {
         }
         // The checklist is shown only to those who see the whole project — the server's guard, the same flag.
         if project.checklists_visible {
-            p { {Text::SolutionsChecklistOpen.get(l)} " "
-                Link { to: Route::ProjectChecklist { id: project.id }, {ChecklistWords::ProjectLink.get(l)} } }
+            p {
+                {Text::SolutionsChecklistOpen.get(l)} " "
+                Link { to: Route::ProjectChecklist { id: project.id }, {ChecklistWords::ProjectLink.get(l)} }
+                " · "
+                Link { to: Route::ProjectAsvs { id: project.id }, {crate::i18n::asvs::Words::ProjectLink.get(l)} }
+            }
         }
     }
 }

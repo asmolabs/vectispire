@@ -486,6 +486,8 @@ pub fn findings(report: &SarifReport, label: &str) -> Result<Option<PluginReport
             line: finding.line,
             message: finding.message.clone(),
             owasp_category: finding.owasp_category.clone(),
+            cwes: finding.cwes.clone(),
+            asvs_refs: finding.asvs_refs.clone(),
         }));
     }
     Ok(Some(PluginReport {

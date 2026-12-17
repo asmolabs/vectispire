@@ -11,6 +11,8 @@ rules:
         - A01:2021 - Broken Access Control
       cwe:
         - CWE-284
+      asvs:
+        - V13.4.5
       confidence: HIGH
       impact: HIGH
       likelihood: MEDIUM
@@ -36,6 +38,8 @@ rules:
         - A05:2021 - Security Misconfiguration
       cwe:
         - CWE-215
+      asvs:
+        - V16.5.1
       confidence: HIGH
       impact: HIGH
       likelihood: MEDIUM

@@ -158,6 +158,8 @@ fn observed(
         line: finding.line,
         direct_dependency: None,
         owasp_category: finding.owasp_category.clone(),
+        cwes: finding.cwes.clone(),
+        asvs_refs: finding.asvs_refs.clone(),
         epss_score: None,
         cvss_score: None,
         cvss_vector: None,

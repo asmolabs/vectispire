@@ -41,6 +41,7 @@ macro_rules! words {
 
 pub mod access;
 pub mod approvals;
+pub mod asvs;
 pub mod audit_operations;
 pub mod checklists;
 pub mod configuration;

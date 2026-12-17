@@ -1,0 +1,72 @@
+//! Words for the dedicated OWASP ASVS 5.0 project assessment screens (`/asvs` and `/projects/:id/asvs`).
+
+words! {
+    pub enum Words {
+        Menu => "OWASP ASVS 5.0", "OWASP ASVS 5.0";
+        OverviewTitle => "OWASP ASVS 5.0", "OWASP ASVS 5.0";
+        OverviewLead => "Deterministic OWASP ASVS 5.0 assessment per project — fed by open findings (SAST, SARIF, secrets, SCA), ASVS-tagged JUnit suites, SBOM/API applicability, and code pointers, without AI.", "Évaluation déterministe OWASP ASVS 5.0 par projet — alimentée par les constats ouverts (SAST, SARIF, secrets, SCA), les suites JUnit taguées ASVS, l'applicabilité SBOM/API et les pointeurs de code, sans IA.";
+        OverviewEmpty => "No project is fully visible to your account yet.", "Aucun projet n'est encore entièrement visible par votre compte.";
+        ColProject => "Project", "Projet";
+        ColSolution => "Solution", "Solution";
+        ColLevel => "Level", "Niveau";
+        ColProgress => "Assessed", "Évaluées";
+        ColCompliant => "Compliant", "Conformes";
+        ColFindings => "Open findings", "Constats ouverts";
+        ColContradicted => "Contradicted", "Contredites";
+        OpenProject => "Open ASVS", "Ouvrir l'ASVS";
+        ProjectLink => "OWASP ASVS 5.0", "OWASP ASVS 5.0";
+        BackToOverview => "All projects (ASVS)", "Tous les projets (ASVS)";
+        TargetLevel => "Target level", "Niveau cible";
+        LevelL1 => "L1 (70)", "L1 (70)";
+        LevelL2 => "L2 (253)", "L2 (253)";
+        LevelL3 => "L3 (345)", "L3 (345)";
+        ExportCsv => "Export CSV", "Exporter CSV";
+        ExportJson => "Export JSON", "Exporter JSON";
+        SummaryFigures => "{{assessed}}/{{total}} assessed · {{compliant}} compliant · {{findings}} with open findings · {{contradicted}} contradicted · {{suggested}} tool suggestions", "{{assessed}}/{{total}} évaluées · {{compliant}} conformes · {{findings}} avec constats ouverts · {{contradicted}} contredites · {{suggested}} suggestions outils";
+        InventoryStatus => "{{inventoried}}/{{repos}} repositories with SBOM and language census", "{{inventoried}}/{{repos}} dépôts avec SBOM et recensement des langages";
+        FilterAll => "All", "Toutes";
+        FilterFindings => "With findings", "Avec constats";
+        FilterContradicted => "Contradicted", "Contredites";
+        FilterSuggested => "With tool suggestion", "Avec suggestion outils";
+        FilterUnassessed => "Not assessed", "Non évaluées";
+        FilterChapterAll => "All chapters", "Tous les chapitres";
+        ChapterPointers => "Code pointers ({{count}})", "Pointeurs de code ({{count}})";
+        DecisionCompliant => "Compliant", "Conforme";
+        DecisionPartial => "Partially compliant", "Partiel";
+        DecisionNonCompliant => "Non-compliant", "Non conforme";
+        DecisionNotApplicable => "Not applicable", "Non applicable";
+        DecisionNotAssessed => "Not assessed", "Non évalué";
+        MeasuredPassTests => "Measured: tests passed", "Mesuré : tests réussis";
+        MeasuredFailFindings => "Measured: open findings", "Mesuré : constats ouverts";
+        MeasuredFailTests => "Measured: tests failed", "Mesuré : tests en échec";
+        MeasuredNone => "Not measured by tools", "Non mesuré par les outils";
+        DivergenceContradicted => "Contradicted", "Contredite";
+        DivergenceConsistent => "Consistent", "Cohérente";
+        DivergenceUnderstated => "Understated", "Sous-déclarée";
+        DivergenceUnassessed => "Unassessed", "Non évaluée";
+        DivergenceNotApplicable => "Not applicable", "Non applicable";
+        DivergenceNotMeasured => "Declared (not measured)", "Déclarée (non mesurée)";
+        SuggestionTag => "Tool suggestion — not a decision", "Suggestion des outils — pas une décision";
+        SuggestionNo => "Suggests Non-compliant", "Suggère Non conforme";
+        SuggestionYes => "Suggests Compliant", "Suggère Conforme";
+        SuggestionNa => "Suggests Not applicable (confirm)", "Suggère Non applicable (à confirmer)";
+        SuggestionReview => "Code pointers available", "Pointeurs de code disponibles";
+        ApplySuggestion => "Apply suggestion", "Appliquer la suggestion";
+        PrefillSuggestion => "Review & edit", "Relire et éditer";
+        EditDecision => "Edit decision", "Éditer la décision";
+        SaveDecision => "Save", "Enregistrer";
+        Cancel => "Cancel", "Annuler";
+        FieldStatus => "Decision", "Décision";
+        FieldComment => "Comment / justification", "Commentaire / justification";
+        FieldEvidence => "Evidence URL (optional)", "Lien de preuve (optionnel)";
+        DecidedBy => "Decided by {{who}} on {{at}}", "Décidé par {{who}} le {{at}}";
+        LinkedFindings => "Open findings ({{count}})", "Constats ouverts ({{count}})";
+        LinkedTests => "ASVS test suites ({{count}})", "Suites de tests ASVS ({{count}})";
+        OpenIssue => "Issue #{{id}}", "Constat n° {{id}}";
+        ErrorLoad => "Could not load OWASP ASVS 5.0 assessment.", "Impossible de charger l'évaluation OWASP ASVS 5.0.";
+        ErrorSave => "Could not save ASVS decision.", "Impossible d'enregistrer la décision ASVS.";
+        ErrorExport => "Could not export ASVS report.", "Impossible d'exporter le rapport ASVS.";
+        NotFound => "This project does not exist or is not wholly visible to your account.", "Ce projet n'existe pas ou n'est pas entièrement visible par votre compte.";
+        NoMatchingRequirements => "No requirement matches the selected filters.", "Aucune exigence ne correspond aux filtres choisis.";
+    }
+}

@@ -73,6 +73,10 @@ name = "checklists"
 required-features = ["db-tests"]
 
 [[test]]
+name = "asvs_assessment"
+required-features = ["db-tests"]
+
+[[test]]
 name = "asvs_workbooks"
 required-features = ["db-tests"]
 

@@ -186,6 +186,10 @@ pub fn menu(lang: Lang, role: Option<Role>) -> Vec<MenuGroup> {
                         Route::OwaspCoverage {},
                         crate::i18n::owasp::Words::Menu.get(l),
                     ),
+                    (
+                        Route::AsvsOverviewPage {},
+                        crate::i18n::asvs::Words::Menu.get(l),
+                    ),
                     (Route::ScanCoverage {}, CoverageWords::Menu.get(l)),
                 ],
                 only(

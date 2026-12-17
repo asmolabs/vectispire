@@ -81,6 +81,8 @@ fn vulnerability(identifier: &str) -> ObservedFinding {
         line: None,
         direct_dependency: None,
         owasp_category: None,
+        cwes: None,
+        asvs_refs: None,
         epss_score: None,
         cvss_score: None,
         cvss_vector: None,

@@ -486,6 +486,9 @@ pub const fn signalled_by(operation: AuditOperation) -> Option<SecurityEventType
         | Op::ChecklistSuggestionExchangeExported
         | Op::ChecklistBundleExported
         | Op::ChecklistExcerptsChanged
+        // Dedicated OWASP ASVS project assessments are governance declarations, not SIEM alerts.
+        | Op::AsvsLevelUpdated
+        | Op::AsvsRequirementDecided
         // A proposal settles nothing until it is active; its writer names VECTI-SEC-042 when one person may
         // activate it alone and it did. A refusal or a lapse decides nothing.
         | Op::TriageRuleProposed
