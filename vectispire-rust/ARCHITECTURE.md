@@ -174,6 +174,10 @@ restoring the backup taken before it).
    the one witness of the zone Java wrote its `datetime`s in, which Rust reads as UTC — entries that verify
    once moved by a whole offset are dates written in local time, refused with the offset named and no
    option to lift it; any other break is refused until `--accept-broken-audit-chain` carries it as it is.
+   **The source's sealed values counted** under the configured keys (`migration::source_sealed`, with
+   `encryption_census::java_census` — the stores Java had; counted as a Rust database the source has no V13
+   table, the read failed and the comparison was skipped unsaid): values no key opens are refused until
+   `--accept-unreadable-sealed-values`, and that count is what step 7 holds the target to.
    Then the target's history opens with an **import row marked unfinished**;
    the schema at the source's version (the baseline at V106; **from an older version, Java's own files
    replayed up to it** — `build.rs` still embeds them for this); both catalogues compared (same tables,

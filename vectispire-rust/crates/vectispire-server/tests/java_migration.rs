@@ -9,7 +9,8 @@
 mod switch;
 
 use switch::{
-    App, assert_converted, convert, convert_with, empty_target, java_installation, server_url,
+    App, assert_converted, convert, convert_keyed, convert_with, empty_target, java_installation,
+    server_url,
 };
 use vectispire_server::migration::{MigrationError, Options};
 use vectispire_storage::{fixtures, migrate};
@@ -84,7 +85,10 @@ async fn a_java_installation_becomes_a_rust_one() {
         .collect();
     assert_eq!(summary.rust_migrations, after_baseline);
     assert!(
-        log.iter().any(|l| l.starts_with("verified:")) && log.iter().any(|l| l.starts_with("done")),
+        log.iter().any(|l| l.starts_with("verified:"))
+            && log.iter().any(|l| l.starts_with("done"))
+            // The sealed values were counted on the source and compared: a census that cannot be read is said.
+            && !log.iter().any(|l| l.contains("NOT compared") || l.contains("could not be counted")),
         "{log:#?}"
     );
     assert!(
@@ -258,6 +262,7 @@ async fn dates_written_in_local_time_are_refused_and_nothing_written() {
         Options::default(),
         Options {
             accept_broken_audit_chain: true,
+            ..Options::default()
         },
     ] {
         let (outcome, log) = convert_with(&source.url, &target_url, options).await;
@@ -303,6 +308,7 @@ async fn a_broken_audit_chain_is_refused_until_accepted() {
         &target_url,
         Options {
             accept_broken_audit_chain: true,
+            ..Options::default()
         },
     )
     .await;
@@ -313,6 +319,59 @@ async fn a_broken_audit_chain_is_refused_until_accepted() {
             && log
                 .iter()
                 .any(|l| l.contains("broken on the source already, and carried as it was")),
+        "{log:#?}"
+    );
+}
+
+/// **Sealed values no configured key opens are refused before anything is written** — with no
+/// `ENCRYPTION_KEY`, and with one that is not the Java control plane's. Both sides would count every value
+/// unreadable, equal, and the comparison that proves the tokens and second factors open after the switch
+/// would pass having proven nothing. Carried only when the command line says so, the stores named.
+#[tokio::test]
+async fn sealed_values_no_key_opens_are_refused_until_accepted() {
+    let url = server_url();
+    let source = java_installation(&url, &name("keyless", "java")).await;
+    let (target, target_url) = empty_target(&url, &name("keyless", "rust")).await;
+    let other = vectispire_crypto::EncryptionKey::derive(&base64::Engine::encode(
+        &base64::engine::general_purpose::STANDARD,
+        [9_u8; 32],
+    ))
+    .expect("key");
+    for (keys, why) in [
+        (
+            vectispire_server::kms::Kms::default(),
+            "ENCRYPTION_KEY is not set",
+        ),
+        (
+            vec![other.clone()].into(),
+            "is not the one they were sealed under",
+        ),
+    ] {
+        let (outcome, _) = convert_keyed(&source.url, &target_url, Options::default(), keys).await;
+        let refusal = refused(outcome);
+        assert!(
+            refusal.contains(why)
+                && refusal.contains("SSH deploy keys (1)")
+                && refusal.contains("TOTP secrets (1)")
+                && refusal.contains("--accept-unreadable-sealed-values"),
+            "{refusal}"
+        );
+        assert_eq!(tables(&target).await, 0, "nothing was written");
+    }
+    let (outcome, log) = convert_keyed(
+        &source.url,
+        &target_url,
+        Options {
+            accept_unreadable_sealed_values: true,
+            ..Options::default()
+        },
+        vec![other].into(),
+    )
+    .await;
+    outcome.unwrap_or_else(|e| panic!("{e}\n{}", log.join("\n")));
+    assert!(
+        log.iter()
+            .any(|l| l.contains("accepted as they are (--accept-unreadable-sealed-values)")),
         "{log:#?}"
     );
 }

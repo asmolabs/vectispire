@@ -99,9 +99,16 @@ history (a row rewritten or deleted years ago), run the command again with `--ac
 the log is carried as it is, and Vectispire 2 reports the same break. The option does not lift the refusal
 of dates written in local time.
 
+**A source holding sealed values no configured key opens is refused** before anything is written, the
+stores named with their counts — `ENCRYPTION_KEY` is not set where the command runs, or is not the Java
+control plane's. Without the right key the conversion would count every value unreadable on both sides
+and prove nothing. Give the Java control plane's key (and `VECTISPIRE_PREVIOUS_ENCRYPTION_KEYS`); if a
+key was lost long ago and those values are already dead, `--accept-unreadable-sealed-values` carries them
+as they are.
+
 **Exit status**: `0` converted; `2` refused, nothing written (a source that is not a Java database, a
 newer Java version, a failed Flyway migration, a target that is not empty, an audit chain that does not
-verify, a usage error); `1` failed after
+verify, sealed values no key opens, a usage error); `1` failed after
 it began writing. In the last case the target is **marked unfinished**: Vectispire 2 refuses to start on
 it. Drop it, create it empty again, fix the cause the log names, and run the command again.
 

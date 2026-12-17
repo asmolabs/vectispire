@@ -4,7 +4,8 @@
 //! **The order is the guarantee.** Everything that refuses runs before anything is written: the source must
 //! be a Java database at a version this build carries ([`java_schema::installed`] — a failed, changed,
 //! out-of-order or newer version is refused), the target must be empty, and the source's audit chain must
-//! verify — it is what shows the dates were written in UTC (`source_chain`). The target's history is opened
+//! verify — it is what shows the dates were written in UTC (`source_chain`) — and its sealed values must
+//! open under the configured keys (`source_sealed`). The target's history is opened
 //! first with an import row marked **unfinished**, and that row is completed last, after every check —
 //! so a conversion that stops half-way, for any reason, leaves a database every start refuses, never one
 //! that looks converted.
@@ -188,10 +189,13 @@ pub struct Options {
     /// `--accept-broken-audit-chain`: the source's audit chain does not verify, the person has seen why and
     /// carries the log as it is. Never an answer to dates written in local time, which stay refused.
     pub accept_broken_audit_chain: bool,
+    /// `--accept-unreadable-sealed-values`: the source holds sealed values no configured key opens — a key
+    /// lost long ago, or no key given — and the person carries them unproven.
+    pub accept_unreadable_sealed_values: bool,
 }
 
 pub const USAGE: &str = "usage: vectispire migrate --from <Java database URL> --to <new, empty database URL>\n\
-     \x20                         [--accept-broken-audit-chain]\n\
+     \x20                         [--accept-broken-audit-chain] [--accept-unreadable-sealed-values]\n\
      \n\
      A URL is mysql://host:port/database, postgres://host:port/database, or Java's\n\
      jdbc:mysql://host:port/database — without a user or a password, which a command line shows to every\n\
@@ -204,10 +208,12 @@ pub const USAGE: &str = "usage: vectispire migrate --from <Java database URL> --
      \n\
      A source whose audit chain does not verify is refused before anything is written, the first broken\n\
      entry named: --accept-broken-audit-chain carries it as it is, once you know why it is broken. Dates\n\
-     the Java control plane wrote in local time (its container had TZ set) are refused either way.";
+     the Java control plane wrote in local time (its container had TZ set) are refused either way.\n\
+     A source holding sealed values that no configured key opens is refused too — the key is missing or is\n\
+     not the Java control plane's: --accept-unreadable-sealed-values carries them, unproven.";
 
 impl Arguments {
-    /// `--from X --to Y`, in either order, `--from=X` as well, and `--accept-broken-audit-chain`; anything
+    /// `--from X --to Y`, in either order, `--from=X` as well, and the two `--accept-…` options; anything
     /// else is refused.
     pub fn parse(arguments: impl IntoIterator<Item = String>) -> Result<Self, MigrationError> {
         let mut from = None;
@@ -224,6 +230,10 @@ impl Arguments {
                 "--to" => &mut to,
                 "--accept-broken-audit-chain" if inline.is_none() => {
                     options.accept_broken_audit_chain = true;
+                    continue;
+                }
+                "--accept-unreadable-sealed-values" if inline.is_none() => {
+                    options.accept_unreadable_sealed_values = true;
                     continue;
                 }
                 "--help" | "-h" => return Err(MigrationError::Usage(USAGE.to_owned())),
@@ -302,6 +312,7 @@ pub async fn run(
     }
 
     source_chain(&source, options, log).await?;
+    let sealed = source_sealed(&source, &installed, &keys, options, log).await?;
 
     // ---- from here the target is written, and marked unfinished until the end.
     migrate::begin_import(
@@ -311,7 +322,7 @@ pub async fn run(
     .await
     .map_err(refused)?;
     log("target: history opened, the import marked unfinished");
-    let summary = convert(&source, &target, &installed, keys, log)
+    let summary = convert(&source, &target, &installed, keys, sealed, log)
         .await
         .map_err(|error| match error {
             MigrationError::Refused(reason) => MigrationError::Failed(reason),
@@ -342,6 +353,7 @@ async fn convert(
     target: &Database,
     installed: &java_schema::Installed,
     keys: Kms,
+    source_sealed: Option<Vec<StoreCensus>>,
     log: Log<'_>,
 ) -> Result<Summary, MigrationError> {
     let newest = migrate::BASELINE_JAVA_VERSION;
@@ -517,14 +529,19 @@ async fn convert(
             "audit chain: broken on the source already, and carried as it was — {broken}"
         )),
     }
-    let theirs = census(source, &keys).await;
     let ours = census(target, &keys).await.map_err(failed)?;
-    if let Ok(theirs) = theirs
-        && theirs != ours
-    {
-        return Err(failed(
-            "the sealed values do not open on the target as they open on the source",
-        ));
+    match &source_sealed {
+        Some(theirs) if *theirs != ours => {
+            return Err(failed(format!(
+                "the sealed values do not open on the target as they open on the source: {}",
+                census_difference(theirs, &ours)
+            )));
+        }
+        Some(_) => {}
+        // Said by `source_sealed` when it happened; said again where the proof is missing.
+        None => log(
+            "sealed values: NOT compared with the source's, which could not be counted — check GET /actuator/encryption after the first start",
+        ),
     }
     let unreadable: u64 = ours.iter().map(|s| s.unreadable).sum();
     let sealed: u64 = ours.iter().map(|s| s.current + s.previous_key).sum();
@@ -707,6 +724,90 @@ fn chain_verdict(entries: &[StoredEntry]) -> Verification {
     verify_chain(&verifiable)
 }
 
+/// Counts the source's sealed values before anything is written — what the target must count again
+/// (step 7) — and refuses a source holding values no configured key opens.
+///
+/// **This comparison is the proof that every Git token, deploy key and second factor opens after the
+/// switch**, and it has passed empty twice: read with the census of a Rust database the source has no V13
+/// table, the read failed and `if let Ok(theirs)` skipped the comparison without a line; and with no
+/// `ENCRYPTION_KEY`, or the wrong one, both sides count everything unreadable — equal, so accepted. A
+/// source at the newest Java version is now counted or the conversion stops; an older one, whose tables
+/// this build may not read, says on the log that nothing was compared; and unreadable values are refused
+/// until the person accepts them in words.
+async fn source_sealed(
+    source: &Database,
+    installed: &java_schema::Installed,
+    keys: &Kms,
+    options: Options,
+    log: Log<'_>,
+) -> Result<Option<Vec<StoreCensus>>, MigrationError> {
+    let census = match crate::encryption_census::java_census(source, keys).await {
+        Ok(census) => census,
+        Err(unread) if installed.version < migrate::BASELINE_JAVA_VERSION => {
+            log(&format!(
+                "source: its sealed values could not be counted at Java V{} ({unread}) — they will NOT be compared with the target's",
+                installed.version
+            ));
+            return Ok(None);
+        }
+        Err(unread) => {
+            return Err(MigrationError::Refused(format!(
+                "the source's sealed values could not be counted: {unread}"
+            )));
+        }
+    };
+    let unreadable: Vec<String> = census
+        .iter()
+        .filter(|store| store.unreadable > 0)
+        .map(|store| format!("{} ({})", store.store, store.unreadable))
+        .collect();
+    if unreadable.is_empty() {
+        return Ok(Some(census));
+    }
+    let why = if keys.can_seal() {
+        "the configured ENCRYPTION_KEY is not the one they were sealed under"
+    } else {
+        "ENCRYPTION_KEY is not set"
+    };
+    if options.accept_unreadable_sealed_values {
+        log(&format!(
+            "source: sealed values no configured key opens, accepted as they are (--accept-unreadable-sealed-values) — {}",
+            unreadable.join(", ")
+        ));
+        return Ok(Some(census));
+    }
+    Err(MigrationError::Refused(format!(
+        "the source holds sealed values no configured key opens — {}: {why}. Give the Java control plane's \
+         ENCRYPTION_KEY (and VECTISPIRE_PREVIOUS_ENCRYPTION_KEYS), so the conversion can prove they open on \
+         the target; if that key is lost, run again with --accept-unreadable-sealed-values",
+        unreadable.join(", ")
+    )))
+}
+
+/// The stores whose counts differ, by name and count — never a value.
+fn census_difference(theirs: &[StoreCensus], ours: &[StoreCensus]) -> String {
+    theirs
+        .iter()
+        .zip(ours)
+        .filter(|(their, our)| their != our)
+        .map(|(their, our)| {
+            format!(
+                "{}: source {} current / {} previous key / {} unreadable / {} clear, target {} / {} / {} / {}",
+                their.store,
+                their.current,
+                their.previous_key,
+                their.unreadable,
+                their.clear,
+                our.current,
+                our.previous_key,
+                our.unreadable,
+                our.clear
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("; ")
+}
+
 /// The sealed stores counted against `keys`, as `GET /actuator/encryption` counts them.
 async fn census(db: &Database, keys: &Kms) -> Result<Vec<StoreCensus>, MigrationError> {
     let state = AppState::new(db.clone(), Clock::System, keys.clone()).map_err(failed)?;
@@ -774,6 +875,21 @@ mod tests {
         let accepted =
             arguments(&["--accept-broken-audit-chain", "--from", "a", "--to", "b"]).expect("read");
         assert!(accepted.options.accept_broken_audit_chain);
+        let unproven = arguments(&[
+            "--from",
+            "a",
+            "--to",
+            "b",
+            "--accept-unreadable-sealed-values",
+        ])
+        .expect("read");
+        assert_eq!(
+            unproven.options,
+            Options {
+                accept_unreadable_sealed_values: true,
+                ..Options::default()
+            }
+        );
         assert!(
             arguments(&["--from", "a", "--to", "b", "--accept-broken-audit-chain=no"]).is_err()
         );

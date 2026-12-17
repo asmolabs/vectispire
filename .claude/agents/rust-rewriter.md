@@ -133,6 +133,11 @@ corrected rather than reproduced. **Record each deliberate difference** in `ARCH
   audit entry's hash covers its instant), hold the source to it *before* writing, and refuse
   (`migration::source_chain`); a break already on the source is a refusal the person lifts in words,
   never a log line.
+- **`if let Ok(x) = check()` is a check that can stop running.** The conversion compared the sealed values
+  that way; the day V13 gave the census two tables a Java database lacks, the source's read failed and
+  the comparison was skipped on every conversion, green. A verification's failure to read is an error or
+  a line on the log, never the `else` nobody wrote — and a comparison of two counts proves nothing when
+  both are "unreadable" (no key): refuse the empty proof.
 - **A scanner image's digest is part of the fingerprint's contract.** The purl, the vulnerability id, the
   rule id and the path are hashed as the tool writes them, so a pin moved in
   `vectispire-scanning/src/images.rs` can change them with no line of ours changed (found 17/12/2026: four

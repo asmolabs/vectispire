@@ -24,7 +24,7 @@ rien signaler : la conversion `vectispire migrate` d'une base Java 1.0 (V106), l
 | S-3 | moyenne à faible | schéma | Cinq tables Rust héritent du jeu de caractères de la base MySQL |
 | S-4 | moyenne à faible | schéma | Unicité et égalité insensibles à la casse et aux accents sur MySQL seulement |
 | E-2 | moyenne | empreinte | Dix entrées de l'empreinte identiques à Java aujourd'hui mais tenues par aucune valeur produite par Java |
-| M-5 | faible | migrate | Le contrôle des valeurs scellées peut être sauté sans le dire |
+| M-5 | moyenne, **corrigé** | migrate | Le contrôle des valeurs scellées peut être sauté sans le dire |
 | M-6 | faible | migrate | Politique de barrière active choisie en silence ; doublon de version bloquant après la copie |
 | M-7 | faible | migrate | Transformations voulues (V5, V8, V9, V12, V13) jamais jouées sur un jeu Java |
 | S-5 | faible | schéma | Cinq horodatages à la seconde sur MySQL, `on update` sur un seul moteur |
@@ -174,7 +174,7 @@ lecture elle-même interprète mal une valeur. Les risques sont là.
   `java_import::CONVERSIONS` ou un index unique `lower(username)` sur PostgreSQL ; à défaut, le
   journal de conversion nomme les comptes et les signatures dont la casse diverge.
 
-### M-5 — Le recensement des valeurs scellées peut ne rien comparer (faible)
+### M-5 — Le recensement des valeurs scellées ne comparait rien (faible → moyenne, **corrigé**)
 
 - **Où** : `crates/vectispire-server/src/cli/migration.rs:477-484`.
 - **Mécanisme** : `let theirs = census(source, …).await; if let Ok(theirs) = theirs && theirs != ours`.
@@ -186,9 +186,19 @@ lecture elle-même interprète mal une valeur. Les risques sont là.
 - **Test proposé** : conversion avec une source dont le recensement échoue → le journal doit le
   dire ; conversion sans clé alors que la source contient des valeurs scellées → refus, ou
   avertissement explicite repris dans le résumé final.
-- **Correctif proposé** : journaliser l'échec de lecture de la source ; refuser quand la source
-  porte des valeurs scellées et qu'aucune clé n'est configurée (option explicite pour passer outre).
-  C'est la règle de la maison : ne jamais sauter en silence.
+- **Constat aggravé à la correction (17/12)** : ce n'était pas un cas rare. Le recensement lit deux
+  tables créées par `V13` (extraits ASVS, échanges de suggestions) qu'aucune base Java ne possède :
+  depuis `V13`, le recensement de la source échouait **à chaque conversion** et la comparaison
+  n'avait plus lieu, sans une ligne. La gravité réelle était moyenne, pas faible.
+- **Corrigé (avec accord, 17/12)** : `migration::source_sealed`
+  (`crates/vectispire-server/src/cli/migration.rs`) compte la source **avant toute écriture** avec
+  `encryption_census::java_census` (les magasins que Java avait). Une source à V106 qui ne se compte
+  pas arrête la conversion ; une source plus ancienne le dit dans le journal, deux fois (« NOT
+  compared »). Des valeurs qu'aucune clé configurée n'ouvre — pas de clé, ou pas la bonne — sont un
+  refus (code 2) nommant les magasins, levé par `--accept-unreadable-sealed-values`. Un écart
+  source/cible nomme désormais les magasins et leurs comptes. Tests :
+  `sealed_values_no_key_opens_are_refused_until_accepted`, et le test de conversion principal exige
+  qu'aucune ligne ne dise « NOT compared ».
 
 ### M-6 — `V14` sur les politiques de barrière : un choix muet et un arrêt après la copie (faible)
 
@@ -483,7 +493,7 @@ Identiques des deux côtés : 84 tables, colonnes et ordre, `not null`, clés pr
 2. ~~**M-1**~~ et ~~**M-2**~~ corrigés le 17/12.
 3. ~~**S-1**~~ corrigé le 17/12.
 4. **M-7** puis **E-2** : enrichir le jeu Java et le fichier d'empreintes — des tests, aucun code.
-5. **M-3**, **M-5**, **M-6** : durcir la conversion (second condensé de la source, refus au lieu de
+5. **M-3**, ~~**M-5**~~ (corrigé le 17/12), **M-6** : durcir la conversion (second condensé de la source, refus au lieu de
    journal).
 6. **S-6**, puis **S-2** à **S-5** et **M-4** à décider colonne par colonne, l'instantané de
    catalogue servant de registre des écarts admis.

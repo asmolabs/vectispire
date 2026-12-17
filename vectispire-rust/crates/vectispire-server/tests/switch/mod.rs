@@ -572,6 +572,16 @@ pub async fn convert_with(
     to: &str,
     options: Options,
 ) -> (Result<Summary, MigrationError>, Vec<String>) {
+    convert_keyed(from, to, options, vec![key()].into()).await
+}
+
+/// [`convert_with`], under the keys given — none, or not the Java control plane's.
+pub async fn convert_keyed(
+    from: &str,
+    to: &str,
+    options: Options,
+    keys: vectispire_server::kms::Kms,
+) -> (Result<Summary, MigrationError>, Vec<String>) {
     let (from, from_user, from_password) = credentials_apart(from);
     let (to, to_user, to_password) = credentials_apart(to);
     let environment = |name: &str| match name {
@@ -585,7 +595,7 @@ pub async fn convert_with(
     let to = Endpoint::parse(&to, Side::To, &environment).expect("target URL");
     let mut lines = Vec::new();
     let mut log = |line: &str| lines.push(line.to_owned());
-    let outcome = migration::run(&from, &to, vec![key()].into(), options, &mut log).await;
+    let outcome = migration::run(&from, &to, keys, options, &mut log).await;
     (outcome, lines)
 }
 

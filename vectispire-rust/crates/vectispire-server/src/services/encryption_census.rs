@@ -64,6 +64,40 @@ pub struct SealedValue {
 /// re-seals, so a store the census knows is a store the rotation moves. A store with no row has no value here and
 /// still its line in the census ([`census`]).
 pub async fn values(db: &Database) -> Result<Vec<SealedValue>> {
+    let mut values = java_values(db).await?;
+    use vectispire_storage::checklist_suggestions::{self as suggestions, SealedPlace};
+    for (place, sealed) in suggestions::sealed_values(db).await? {
+        let (store, context) = match &place {
+            SealedPlace::Excerpts { scan_id } => {
+                (Store::AsvsExcerpts, Context::scan_excerpts(*scan_id))
+            }
+            SealedPlace::Exchange {
+                request_id,
+                chapter,
+                ..
+            } => (
+                Store::SuggestionExchanges,
+                Context::suggestion_exchange(*request_id, chapter),
+            ),
+        };
+        values.push(SealedValue {
+            store,
+            place: Place::Suggestion(place),
+            stored: Some(sealed),
+            context,
+        });
+    }
+    Ok(values)
+}
+
+/// The sealed values of the stores the Java control plane had — every store but the two Rust added with
+/// its own tables (V13: the ASVS excerpts, the suggestion exchanges).
+///
+/// Apart from [`values`] for `vectispire migrate`, which counts the **source**: read with [`values`], a Java
+/// database has no such table, the census fails, and the comparison of the sealed values between source
+/// and target was skipped without a word on every conversion from the day V13 landed. A store added to
+/// Rust with a table of its own goes in [`values`]; one Java had goes here.
+pub async fn java_values(db: &Database) -> Result<Vec<SealedValue>> {
     let mut values = Vec::new();
     for (store, column, context) in [
         (
@@ -165,34 +199,21 @@ pub async fn values(db: &Database) -> Result<Vec<SealedValue>> {
         });
     }
 
-    use vectispire_storage::checklist_suggestions::{self as suggestions, SealedPlace};
-    for (place, sealed) in suggestions::sealed_values(db).await? {
-        let (store, context) = match &place {
-            SealedPlace::Excerpts { scan_id } => {
-                (Store::AsvsExcerpts, Context::scan_excerpts(*scan_id))
-            }
-            SealedPlace::Exchange {
-                request_id,
-                chapter,
-                ..
-            } => (
-                Store::SuggestionExchanges,
-                Context::suggestion_exchange(*request_id, chapter),
-            ),
-        };
-        values.push(SealedValue {
-            store,
-            place: Place::Suggestion(place),
-            stored: Some(sealed),
-            context,
-        });
-    }
     Ok(values)
 }
 
 /// Every store, its values counted against `keys` — a line for each of [`Store::ALL`], rows or none.
 pub async fn census(db: &Database, keys: &Kms) -> Result<Vec<StoreCensus>> {
-    let values = values(db).await?;
+    Ok(count(&values(db).await?, keys).await)
+}
+
+/// [`census`] of a Java database ([`java_values`]): the same lines, the stores Java never had at zero —
+/// what a converted database must count again, store by store.
+pub async fn java_census(db: &Database, keys: &Kms) -> Result<Vec<StoreCensus>> {
+    Ok(count(&java_values(db).await?, keys).await)
+}
+
+async fn count(values: &[SealedValue], keys: &Kms) -> Vec<StoreCensus> {
     let mut census = Vec::with_capacity(Store::ALL.len());
     for &store in Store::ALL {
         let mut seals = Vec::new();
@@ -201,7 +222,7 @@ pub async fn census(db: &Database, keys: &Kms) -> Result<Vec<StoreCensus>> {
         }
         census.push(StoreCensus::of(store, seals));
     }
-    Ok(census)
+    census
 }
 
 /// Every store, its values counted against the configured keys.

@@ -90,9 +90,16 @@ l'histoire connue de l'installation (une ligne réécrite ou supprimée il y a d
 commande avec `--accept-broken-audit-chain` : le journal est reporté tel quel, et Vectispire 2 signale la
 même rupture. L'option ne lève pas le refus des dates écrites en heure locale.
 
+**Une source qui porte des valeurs scellées qu'aucune clé configurée n'ouvre est refusée** avant toute
+écriture, les magasins étant nommés avec leur nombre — `ENCRYPTION_KEY` n'est pas définie là où la commande
+tourne, ou n'est pas celle du plan de contrôle Java. Sans la bonne clé, la conversion compterait chaque
+valeur illisible des deux côtés et ne prouverait rien. Donnez la clé du plan de contrôle Java (et
+`VECTISPIRE_PREVIOUS_ENCRYPTION_KEYS`) ; si une clé a été perdue il y a longtemps et que ces valeurs sont
+déjà mortes, `--accept-unreadable-sealed-values` les reporte telles quelles.
+
 **Code de sortie** : `0` convertie ; `2` refusée, rien n'a été écrit (une source qui n'est pas une base Java,
 une version Java plus récente, une migration Flyway en échec, une cible non vide, une chaîne d'audit qui ne
-se vérifie pas, une erreur d'usage) ; `1`
+se vérifie pas, des valeurs scellées qu'aucune clé n'ouvre, une erreur d'usage) ; `1`
 échec après le début de l'écriture. Dans ce dernier cas la cible est **marquée inachevée** : Vectispire 2
 refuse d'y démarrer. Supprimez-la, recréez-la vide, corrigez la cause que nomme le journal et relancez la
 commande.
