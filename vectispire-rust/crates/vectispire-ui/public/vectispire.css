@@ -6698,6 +6698,12 @@ table.backlog td.triage {
   white-space: nowrap;
 }
 
+/* "Will not fix — risk accepted" is wider than the column: kept on one line it pushed the table past its
+   frame for an account without the Triage button, which gives that column's room back to the issue. */
+table.backlog td.triage .tag {
+  white-space: normal;
+}
+
 table.backlog td.triage .ticket {
   display: block;
   overflow: hidden;

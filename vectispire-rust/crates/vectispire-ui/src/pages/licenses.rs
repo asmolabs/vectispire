@@ -76,7 +76,7 @@ pub fn LicenseTable(lang: Lang, rows: Vec<LicenseEntry>) -> Element {
                                 span { class: if entry.compliant { "tag verdict-passing" } else { "tag severity-critical" },
                                     {if entry.compliant { Words::LicensesCompliant.get(l) } else { Words::LicensesRefused.get(l) }} } }
                             td { span { class: "tag {risk_tint(entry.risk_category)}", {risk_word(l, entry.risk_category)} } }
-                            td { class: "target", title: "{entry.target_name}", "{entry.target_name}" }
+                            td { class: "target", title: "{entry.target_name}", {super::targets::short_image(&entry.target_name)} }
                         }
                     }
                 }
@@ -204,7 +204,9 @@ pub fn Licenses() -> Element {
                         for (index, conflict) in found.iter().enumerate() {
                             li { key: "{index}",
                                 strong { {conflict.package_name.clone().unwrap_or_default()} }
-                                " {conflict.package_version} — {conflict.license_expression} — {conflict.target_name} ({conflict.verdict})" }
+                                " {conflict.package_version} — {conflict.license_expression} — "
+                                span { title: "{conflict.target_name}", {super::targets::short_image(&conflict.target_name)} }
+                                " ({conflict.verdict})" }
                         }
                     }
             })}
