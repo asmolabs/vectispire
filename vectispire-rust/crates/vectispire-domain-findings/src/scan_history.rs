@@ -78,7 +78,13 @@ impl ScanHistoryFilter {
             statuses,
             branch,
             from,
-            before: last.map(|at| at + Duration::days(1)),
+            // The day after the last, checked: `to=9999-12-31` has no next day, and its period ends with time — no
+            // bound, rather than the overflow's panic and a 500.
+            before: last.and_then(|at| {
+                time::OffsetDateTime::from(at)
+                    .checked_add(Duration::days(1))
+                    .map(Instant::from)
+            }),
             with_new_issues: params.new_issues,
         })
     }
@@ -202,6 +208,16 @@ mod tests {
         })
         .expect_err("disordered");
         assert!(refused.contains("before"), "{refused}");
+    }
+
+    #[test]
+    fn the_last_day_there_is_ends_with_time_rather_than_overflowing() {
+        let filter = ScanHistoryFilter::parse(&ScanHistoryParams {
+            to: Some("9999-12-31"),
+            ..ScanHistoryParams::default()
+        })
+        .expect("the last day is a day");
+        assert_eq!(filter.before, None);
     }
 
     #[test]
