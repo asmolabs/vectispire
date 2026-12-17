@@ -43,9 +43,8 @@ jobs:
           git checkout -B "$branch"
           git add \
             vectispire-rust/crates/vectispire-scanning/src/images.rs \
-            vectispire-rust/parity/ScanPods.java \
-            vectispire-rust/crates/vectispire-scanning/tests/fixtures/scan-pods.jvm.txt \
-            vectispire-rust/crates/vectispire-scanning/tests/kubernetes_parity.rs \
+            vectispire-rust/crates/vectispire-scanning/tests/fixtures/scan-pods.golden.txt \
+            vectispire-rust/crates/vectispire-scanning/tests/kubernetes_regression.rs \
             .github/workflows/rust.yml \
             .github/workflows/release-rust.yml \
             scripts/release-image.sh

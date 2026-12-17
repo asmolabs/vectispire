@@ -312,10 +312,10 @@ vectispire-crypto = { workspace = true, features = ["test-authority"] }
 # The real agent against this control plane, end to end (tests/agent_e2e.rs, tests/agent_docker_e2e.rs): a test
 # dependency only — the binary links the scanning library, never the agent.
 vectispire-agent.workspace = true
-# Reads the PDFs back in tests (tests/java_parity_pdf.rs, tests/reports.rs): Java's, written by PDFBox
-# with object and cross-reference streams, and ours, with an embedded font and its ToUnicode map — one
-# independent reader for both, so a comparison is not our writer checked by our own parser. A test
-# dependency only, without its default features (chrono, which the workspace dropped, and rayon).
+# Reads the PDFs back in tests (tests/regression_pdf.rs, tests/reports.rs): golden PDFs against ours,
+# with an embedded font and its ToUnicode map — one independent reader for both, so a comparison is not our
+# writer checked by our own parser. A test dependency only, without its default features (chrono, which the
+# workspace dropped, and rayon).
 lopdf = { version = "0.48", default-features = false }
 # Signs the fake identity provider's ID tokens (tests/single_sign_on.rs) with the throwaway RSA keys:
 # already in the graph through rustls.

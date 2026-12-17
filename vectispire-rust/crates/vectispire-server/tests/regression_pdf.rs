@@ -43,7 +43,7 @@ fn generated() -> Instant {
 }
 
 fn java(name: &str) -> pdf_reader::Read {
-    let path = format!("{}/tests/java_pdf/{name}.pdf", env!("CARGO_MANIFEST_DIR"));
+    let path = format!("{}/tests/golden_pdf/{name}.pdf", env!("CARGO_MANIFEST_DIR"));
     pdf_reader::read(&std::fs::read(&path).expect("the JVM's file"))
 }
 

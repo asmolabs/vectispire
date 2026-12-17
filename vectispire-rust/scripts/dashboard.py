@@ -27,7 +27,7 @@ DASHBOARD = RUST / "DASHBOARD.md"
 HISTORY = RUST / "status" / "history.csv"
 ROUTER = RUST / "crates/vectispire-server/src/routes/mod.rs"
 CONTRACTS = RUST / "contracts/external-routes.txt"
-OPENAPI = REPO / "vectispire-rust/contracts/java-openapi.json"
+OPENAPI = RUST / "contracts/openapi.json"
 ASVS = REPO / "docs/architecture/security/en/ASVS_RUST.en.md"
 ARCHITECTURE = RUST / "ARCHITECTURE.md"
 METHODS = ("get", "post", "put", "patch", "delete")
@@ -153,7 +153,7 @@ def section_overview(m: dict) -> str:
         "",
         "| Indicateur | Valeur | Progression |",
         "|---|---|---|",
-        f"| Routes Java servies par Rust | {s['routes']} / {len(m['java'])} | {bar(int(s['routes']), len(m['java']))} |",
+        f"| Routes servies par Rust (OpenAPI) | {s['routes']} / {len(m['java'])} | {bar(int(s['routes']), len(m['java']))} |",
         f"| Contrats externes (agent, CI/CD, entrants) | {s['external']} / {len(m['listed'])} | {bar(int(s['external']), len(m['listed']))} |",
         f"| Exigences ASVS niveau 2 implémentées | {done} / {applicable} applicables | {bar(done, applicable)} |",
         f"| Exigences ASVS partielles / à faire | {s['asvs_partial']} / {s['asvs_todo']} | |",

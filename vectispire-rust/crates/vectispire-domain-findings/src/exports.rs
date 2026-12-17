@@ -18,9 +18,9 @@ pub mod exportable;
 pub mod java;
 #[cfg(test)]
 mod java_documents;
-#[cfg(test)]
-mod java_parity;
 pub mod openvex;
+#[cfg(test)]
+mod regression;
 pub mod sarif;
 
 /// The parts of a scan's finding (`t_finding`) the scan documents read.

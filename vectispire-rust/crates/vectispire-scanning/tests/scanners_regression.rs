@@ -24,7 +24,7 @@ fn fixtures() -> PathBuf {
 
 /// `== name` then one line, as the driver prints them.
 fn jvm() -> BTreeMap<String, String> {
-    let golden = std::fs::read_to_string(fixtures().join("scanners.jvm.txt")).expect("golden");
+    let golden = std::fs::read_to_string(fixtures().join("scanners.golden.txt")).expect("golden");
     let mut cases = BTreeMap::new();
     let mut lines = golden.lines();
     while let Some(header) = lines.next() {

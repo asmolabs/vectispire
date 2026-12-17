@@ -18,7 +18,7 @@ use vectispire_scanning::kubernetes::{HELPER_IMAGE, KubernetesSettings, MatcherC
 
 fn jvm(case: &str) -> String {
     let golden = std::fs::read_to_string(
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/scan-pods.jvm.txt"),
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/scan-pods.golden.txt"),
     )
     .expect("golden");
     let mut lines = golden.lines();

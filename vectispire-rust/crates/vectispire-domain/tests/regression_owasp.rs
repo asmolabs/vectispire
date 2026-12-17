@@ -96,7 +96,7 @@ pub struct Digest {
     shown: &'static str,
 }
 
-include!("java_parity_owasp/golden.rs");
+include!("regression_owasp/golden.rs");
 
 fn sha(bytes: &[u8]) -> String {
     hex::encode(Sha256::digest(bytes))

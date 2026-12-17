@@ -9,8 +9,8 @@ Design principles:
 - Never switch to moving tags (`:latest`). Always resolve exact multi-arch index digests
   (`repository@sha256:<64 lowercase hex>`) via `docker buildx imagetools inspect`.
 - Keep `images.rs`, `.github/workflows/{rust,release-rust}.yml`, `scripts/release-image.sh`,
-  `parity/ScanPods.java`, `tests/fixtures/scan-pods.jvm.txt`, and `tests/kubernetes_parity.rs`
-  synchronised atomically so CI parity checks never drift.
+  `tests/fixtures/scan-pods.golden.txt`, and `tests/kubernetes_regression.rs`
+  synchronised atomically so CI regression checks never drift.
 """
 from __future__ import annotations
 
@@ -29,23 +29,22 @@ IMAGES_RS = ROOT / "vectispire-rust" / "crates" / "vectispire-scanning" / "src" 
 RUST_YML = ROOT / ".github" / "workflows" / "rust.yml"
 RELEASE_YML = ROOT / ".github" / "workflows" / "release-rust.yml"
 RELEASE_IMAGE_SH = ROOT / "scripts" / "release-image.sh"
-SCAN_PODS_JAVA = ROOT / "vectispire-rust" / "parity" / "ScanPods.java"
-SCAN_PODS_JVM = (
+SCAN_PODS_GOLDEN = (
     ROOT
     / "vectispire-rust"
     / "crates"
     / "vectispire-scanning"
     / "tests"
     / "fixtures"
-    / "scan-pods.jvm.txt"
+    / "scan-pods.golden.txt"
 )
-K8S_PARITY_RS = (
+K8S_REGRESSION_RS = (
     ROOT
     / "vectispire-rust"
     / "crates"
     / "vectispire-scanning"
     / "tests"
-    / "kubernetes_parity.rs"
+    / "kubernetes_regression.rs"
 )
 
 DIGEST_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
@@ -98,9 +97,9 @@ def verify_sync(pins: dict[str, tuple[str, str]]) -> list[str]:
     require_pin(RUST_YML, "GRYPE")
     require_pin(RELEASE_YML, "SYFT")
     require_pin(RELEASE_IMAGE_SH, "COSIGN")
-    for parity in (SCAN_PODS_JAVA, SCAN_PODS_JVM, K8S_PARITY_RS):
-        require_pin(parity, "SYFT")
-        require_pin(parity, "GRYPE")
+    for fixture in (SCAN_PODS_GOLDEN, K8S_REGRESSION_RS):
+        require_pin(fixture, "SYFT")
+        require_pin(fixture, "GRYPE")
     return problems
 
 
@@ -183,9 +182,8 @@ def main() -> int:
         RUST_YML,
         RELEASE_YML,
         RELEASE_IMAGE_SH,
-        SCAN_PODS_JAVA,
-        SCAN_PODS_JVM,
-        K8S_PARITY_RS,
+        SCAN_PODS_GOLDEN,
+        K8S_REGRESSION_RS,
     ]
     changed = 0
     for spec in SCANNERS:
