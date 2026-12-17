@@ -1,5 +1,12 @@
-//! The scanner images, **pinned by digest** — Java's `ScannerImages` as it shipped; from here on these
-//! constants are the only source.
+//! The scanner images, **pinned by digest**; these constants are the only source.
+//!
+//! **A pin is a data contract.** What these tools write — a purl and its qualifiers, a vulnerability's
+//! id, a rule's id, a path — is hashed as written into every issue's fingerprint. Java 1.0 shipped
+//! syft, grype, checkov and semgrep at other digests (gitleaks' is unchanged); moving one is held to
+//! what Java's wrote by `tests/docker.rs`, `the_pinned_scanners_fingerprint_as_java_s_did`, on a witness
+//! repository and a witness image. A pin that changes one fingerprint there resolves and refiles the
+//! issues it touches on every installation, triage lost: it needs the old image kept or the stored
+//! fingerprints converted, never a regenerated reference.
 //!
 //! These images *are* Vectispire's supply chain: a tool that audits everybody else's cannot pull
 //! `:latest`. The digests are the multi-architecture indexes', so they still select the host's

@@ -13,7 +13,8 @@ rien signaler : la conversion `vectispire migrate` d'une base Java 1.0 (V106), l
 
 | Id | Gravité | Zone | Ce qui serait perdu ou altéré, en une ligne |
 |---|---|---|---|
-| E-1 | **élevée** | empreinte | Quatre images de scanner re-épinglées le 17/12 : si la nouvelle version épelle un purl, un identifiant ou un chemin autrement, les issues concernées sont résolues et recréées, triage perdu |
+| E-1 | élevée, **tenu depuis** | empreinte | Quatre images de scanner re-épinglées le 17/12 sans test de ce qu'elles émettent. Mesuré : aucun écart sur un dépôt et une image témoins ; un test le tient désormais |
+| E-4 | moyenne | empreinte | Le purl d'un paquet d'image porte l'architecture de l'agent : deux agents d'architectures différentes donnent deux empreintes (voir E-1, « relevé en passant ») |
 | M-1 | moyenne | migrate | Liens profil → compte des checklists rattachés au mauvais modèle : en base, mais plus lus |
 | M-2 | moyenne | migrate | Toutes les dates décalées si le conteneur Java n'était pas en UTC ; la conversion réussit |
 | M-3 | moyenne à faible | migrate | Dernière modification faite côté Java pendant la copie |
@@ -56,7 +57,8 @@ les mêmes contraintes `check` et les mêmes colonnes générées (comparaison s
 **Non exécuté** : MySQL 8.4, PostgreSQL 17 et 19, la conversion croisée (`cross`), le reste de la
 campagne MySQL (les suites du serveur hors `java_migration`), et tout scan réel — une démo k3d
 occupait la machine, et la consigne était un moteur à la fois. Les constats S-1 à S-5 et E-1 sont
-donc établis **à la lecture**, pas par un test rouge ; aucun des tests proposés n'a été écrit.
+donc établis **à la lecture**, pas par un test rouge. Seul le test d'E-1 a été écrit, puis exécuté
+(voir E-1).
 
 ---
 
@@ -242,35 +244,41 @@ jusqu'au hachage :
 Trois ajouts côté Rust (`--ignore-gitleaks-allow`, `--disable-nosem`, lecture de `skipped_checks`
 de checkov) créent des constats que Java ne voyait pas ; ils ne changent aucune empreinte existante.
 
-### E-1 — Les images de scanner ont changé, et rien ne teste ce qu'elles émettent (élevée)
+### E-1 — Les images de scanner ont changé, et rien ne testait ce qu'elles émettent (élevée → **mesuré et tenu**, 17/12)
 
-- **Où** : `crates/vectispire-scanning/src/images.rs:19-28` ; commit `4d15ba0b7` (17/12/2026).
+- **Où** : `crates/vectispire-scanning/src/images.rs` ; commit `4d15ba0b7` (17/12/2026).
 - **Mécanisme** : syft, grype, checkov et semgrep ont reçu un nouveau condensé (gitleaks seul est
   celui de Java). Or l'identifiant de grype et le **purl entier** — version et qualificatifs
   (`?arch=…&distro=…`) compris — sont hachés tels que l'outil les écrit, pour les types
   vulnerability, license et eol ; `check_id` et `file_path` de checkov, `check_id` et `path` de
   semgrep le sont pour iac et sast. Le code Rust lit ces valeurs exactement comme Java ; c'est
-  l'outil qui a changé. Les fixtures (`crates/vectispire-scanning/tests/fixtures/scanners.golden.txt`)
-  sont des sorties **statiques des versions Java**, et le test de `images.rs` ne vérifie que la
-  syntaxe du condensé. L'en-tête de `images.rs:1` dit encore « Java's `ScannerImages` as it
-  shipped », et `docs-site/guide/measured-precision.md:12-15` cite encore les versions Java.
-- **Donnée perdue** : le triage de chaque issue dont l'outil épelle désormais une entrée autrement —
-  typiquement tous les paquets d'un écosystème si syft change un qualificatif de purl, ou toutes les
-  vulnérabilités dont grype change l'identifiant principal (GHSA ↔ CVE). Au premier scan après la
-  bascule : anciennes issues « résolues », nouvelles créées, tableau de bord plus sain. Aucune
-  erreur. **Non démontré** : je n'ai pas exécuté les deux versions ; le risque est que rien ne le
-  démontre non plus dans l'autre sens.
-- **Test proposé** : un test Docker (`rust.yml`, job `docker`) qui scanne un dépôt témoin figé avec
-  les images épinglées et compare l'ensemble des **empreintes** obtenues à un fichier de référence
-  produit avec les images de Java 1.0 final. Toute mise à jour d'image qui déplace une empreinte
-  rougit, et la PR dit lesquelles. Le dépôt témoin couvre au moins : un paquet par écosystème
-  (npm, maven, pypi, go, deb/apk avec qualificatifs), un secret, un constat checkov, un constat
-  semgrep en sous-chemin.
-- **Correctif proposé** : produire ce fichier de référence **maintenant**, tant que les condensés
-  Java sont connus (`ScannerImages.java:61-66` à `d0d24f642`) ; si une empreinte bouge, soit revenir
-  au condensé Java pour 2.0.0, soit écrire la conversion des empreintes stockées dans
-  `java_import::CONVERSIONS`. Corriger l'en-tête de `images.rs` et le guide. Règle à inscrire dans
-  `rust-rewriter` : un changement de condensé de scanner est un changement de contrat de données.
+  l'outil qui a changé. Les fixtures (`tests/fixtures/scanners.golden.txt`) sont des sorties
+  **statiques des versions Java**, et le test de `images.rs` ne vérifie que la syntaxe du condensé.
+- **Donnée qui aurait été perdue** : le triage de chaque issue dont l'outil épelle désormais une
+  entrée autrement. Au premier scan après la bascule : anciennes issues « résolues », nouvelles
+  créées, tableau de bord plus sain, aucune erreur.
+- **Fait (avec accord)** : `the_pinned_scanners_fingerprint_as_java_s_did`
+  (`crates/vectispire-scanning/tests/docker.rs`, lancé par `scripts/test-docker.sh scanning`, donc
+  par le job `docker` de `rust.yml`). Un dépôt témoin figé (pypi, npm dont un nom à portée
+  `@babel/…`, maven, go, gem ; un secret, un `eval` et des défauts de configuration à la racine et
+  en sous-répertoire) et une image témoin (alpine 3.18.0, purls à qualificatifs) sont scannés avec
+  les images de Java 1.0 final puis avec les images épinglées :
+  - les paquets tels que syft les épelle et toutes les empreintes hors vulnérabilités sont comparés
+    à `tests/fixtures/fingerprints.java-images.txt`, **écrit depuis les images de Java** ;
+  - les vulnérabilités, qui dépendent de la base du jour, sont appariées deux fois contre la même
+    base et doivent donner les mêmes empreintes.
+- **Résultat mesuré** : **aucun écart** — 27 paquets, 35 empreintes iac/sast/secret et toutes les
+  vulnérabilités du jour sont identiques sous les deux jeux d'images. Les nouveaux condensés ne
+  détachent aucun triage *sur ces témoins*. Limites : un témoin n'est pas un parc ; les écosystèmes
+  absents (nuget, cargo, deb, rpm) ne sont pas couverts ; un scan dure environ quatre minutes de plus
+  et tire les quatre images de Java.
+- **Relevé en passant** : le purl d'un paquet d'image porte `arch=` de la **machine qui scanne**
+  (`pkg:apk/alpine/musl@…?arch=aarch64&distro=…`). La même image scannée par un agent amd64 puis par
+  un agent arm64 donne deux empreintes par vulnérabilité : le triage ne suit pas. Java se comportait
+  ainsi ; ce n'est pas une régression, mais un parc d'agents mixte (un agent sur Mac, le reste sur
+  VM) y est exposé. À décider à part — toute correction change les empreintes stockées.
+- **Rectification** : `docs-site/guide/measured-precision.md` cite les condensés de Java parce que
+  la mesure du 14/12 a été faite avec eux ; c'est exact, rien à corriger.
 
 ### E-2 — Dix entrées égales à Java aujourd'hui, tenues par aucune valeur Java (moyenne)
 
@@ -453,9 +461,7 @@ Identiques des deux côtés : 84 tables, colonnes et ordre, `not null`, clés pr
 
 ## Correctifs proposés, par ordre
 
-1. **E-1** avant toute bascule : le fichier de référence des empreintes avec les images de Java, et
-   le test qui le tient. C'est le seul risque de perte de triage à grande échelle, et la fenêtre
-   pour le mesurer se ferme quand plus personne n'a les condensés Java en tête.
+1. ~~**E-1**~~ fait le 17/12 : la référence est écrite depuis les images de Java et un test la tient.
 2. **M-1** et **M-2** avant la première conversion réelle : après, les cas ne se distinguent plus.
 3. **S-1** : une ligne dans `connect_with`, et le comportement de Java est retrouvé.
 4. **M-7** puis **E-2** : enrichir le jeu Java et le fichier d'empreintes — des tests, aucun code.

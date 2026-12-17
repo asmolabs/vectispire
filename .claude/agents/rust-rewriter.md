@@ -127,6 +127,13 @@ corrected rather than reproduced. **Record each deliberate difference** in `ARCH
 - **The fingerprint, the audit chain hash, the sealing format, session token hashing, the Argon2id PHC
   string, `Instant.toString()` in an external answer** — byte for byte. A divergence in the fingerprint
   resolves and recreates the backlog, triage lost, and fails nowhere.
+- **A scanner image's digest is part of the fingerprint's contract.** The purl, the vulnerability id, the
+  rule id and the path are hashed as the tool writes them, so a pin moved in
+  `vectispire-scanning/src/images.rs` can change them with no line of ours changed (found 17/12/2026: four
+  pins had moved with no test of what the new versions wrote). Run `scripts/test-docker.sh scanning`:
+  `the_pinned_scanners_fingerprint_as_java_s_did` scans a witness repository and image with Java 1.0's
+  images and with the pinned ones. A line that differs is never fixed by regenerating
+  `fixtures/fingerprints.java-images.txt` — keep the old image, or convert the stored fingerprints.
 - **Proven by values the JVM computed, never by re-writing the formula in the test.** Add the case to
   `vectispire-rust/parity/Golden.java` (JDK only — no classpath), run `java parity/Golden.java`, paste
   the output into a `tests/java_parity.rs`, saying where it came from. A driver that needs Java's sources runs
