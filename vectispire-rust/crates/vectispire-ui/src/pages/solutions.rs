@@ -184,17 +184,24 @@ fn TargetList(
                             span { aria_hidden: "true", "{icon} " }
                             // The target's own backlog, as the tree has always offered it.
                             BacklogLink { filter: target_filter(item.target), "{item.name}" }
+                            // A target's gestures behind its menu: a button and a ✕ after every name made the
+                            // cards a column of controls.
                             if administers {
-                                button { r#type: "button",
-                                    aria_label: fill(Text::SolutionsAriaFile.get(l), &[("name", &item.name)]),
-                                    onclick: move |_| on_action.call(file.clone()),
-                                    {Text::SolutionsFile.get(l)}
-                                }
-                                if let Some(unfile) = unfile {
-                                    button { r#type: "button", class: "danger",
-                                        aria_label: fill(Text::SolutionsAriaUnfile.get(l), &[("name", &item.name)]),
-                                        onclick: move |_| on_action.call(unfile.clone()),
-                                        "✕"
+                                details { class: "row-menu",
+                                    summary { aria_label: fill(Text::TargetsMenuAria.get(l), &[("name", &item.name)]), "\u{22ef}" }
+                                    div { class: "menu-list",
+                                        button { r#type: "button", class: "menu-item",
+                                            aria_label: fill(Text::SolutionsAriaFile.get(l), &[("name", &item.name)]),
+                                            onclick: move |_| on_action.call(file.clone()),
+                                            {Text::SolutionsFile.get(l)}
+                                        }
+                                        if let Some(unfile) = unfile {
+                                            button { r#type: "button", class: "menu-item danger",
+                                                aria_label: fill(Text::SolutionsAriaUnfile.get(l), &[("name", &item.name)]),
+                                                onclick: move |_| on_action.call(unfile.clone()),
+                                                {crate::i18n::access::AccessWords::SolutionsMenuUnfile.get(l)}
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -260,21 +267,25 @@ fn ProjectCard(
                 }
             }
             if administers {
-                div { class: "actions",
-                    button { r#type: "button", disabled: !movable,
-                        aria_label: fill(Text::SolutionsAriaMoveProject.get(l), &[("name", &project.name)]),
-                        onclick: move |_| on_action.call(moving.clone()),
-                        {Text::SolutionsMoveProjectBtn.get(l)}
-                    }
-                    button { r#type: "button",
-                        aria_label: fill(Text::SolutionsAriaEdit.get(l), &[("name", &project.name)]),
-                        onclick: move |_| on_action.call(edit.clone()),
-                        "✎"
-                    }
-                    button { r#type: "button", class: "danger",
-                        aria_label: fill(Text::SolutionsAriaDelete.get(l), &[("name", &project.name)]),
-                        onclick: move |_| on_action.call(delete.clone()),
-                        "✕"
+                details { class: "row-menu head-menu card-menu",
+                    summary { aria_label: fill(Text::TargetsMenuAria.get(l), &[("name", &project.name)]), "\u{22ef}" }
+                    div { class: "menu-list",
+                        button { r#type: "button", class: "menu-item", disabled: !movable,
+                            aria_label: fill(Text::SolutionsAriaMoveProject.get(l), &[("name", &project.name)]),
+                            onclick: move |_| on_action.call(moving.clone()),
+                            {Text::SolutionsMoveProjectBtn.get(l)}
+                        }
+                        button { r#type: "button", class: "menu-item",
+                            aria_label: fill(Text::SolutionsAriaEdit.get(l), &[("name", &project.name)]),
+                            onclick: move |_| on_action.call(edit.clone()),
+                            {Text::TargetsMenuEdit.get(l)}
+                        }
+                        hr {}
+                        button { r#type: "button", class: "menu-item danger",
+                            aria_label: fill(Text::SolutionsAriaDelete.get(l), &[("name", &project.name)]),
+                            onclick: move |_| on_action.call(delete.clone()),
+                            {Text::CommonDelete.get(l)}
+                        }
                     }
                 }
             }
@@ -344,14 +355,20 @@ pub fn SolutionTreeView(
                                 scope: BacklogFilter { solution_id: Some(solution.id), ..BacklogFilter::default() } } }
                         if administers {
                             div { class: "actions",
-                                button { r#type: "button", onclick: move |_| on_action.call(add.clone()),
+                                button { r#type: "button", class: "secondary", onclick: move |_| on_action.call(add.clone()),
                                     {Text::SolutionsNewProject.get(l)} }
-                                button { r#type: "button",
-                                    aria_label: fill(Text::SolutionsAriaEdit.get(l), &[("name", &solution.name)]),
-                                    onclick: move |_| on_action.call(edit.clone()), "✎" }
-                                button { r#type: "button", class: "danger",
-                                    aria_label: fill(Text::SolutionsAriaDelete.get(l), &[("name", &solution.name)]),
-                                    onclick: move |_| on_action.call(delete.clone()), "✕" }
+                                details { class: "row-menu",
+                                    summary { aria_label: fill(Text::TargetsMenuAria.get(l), &[("name", &solution.name)]), "\u{22ef}" }
+                                    div { class: "menu-list",
+                                        button { r#type: "button", class: "menu-item",
+                                            aria_label: fill(Text::SolutionsAriaEdit.get(l), &[("name", &solution.name)]),
+                                            onclick: move |_| on_action.call(edit.clone()), {Text::TargetsMenuEdit.get(l)} }
+                                        hr {}
+                                        button { r#type: "button", class: "menu-item danger",
+                                            aria_label: fill(Text::SolutionsAriaDelete.get(l), &[("name", &solution.name)]),
+                                            onclick: move |_| on_action.call(delete.clone()), {Text::CommonDelete.get(l)} }
+                                    }
+                                }
                             }
                         }
                         if solution.projects.is_empty() {

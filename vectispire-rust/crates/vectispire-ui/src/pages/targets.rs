@@ -383,7 +383,7 @@ pub fn ContainerTable(
         if rows.is_empty() {
             p { {Text::ContainersEmpty.get(l)} }
         } else {
-            div { class: "table-scroll", tabindex: "0", role: "region", aria_label: Text::ContainersTitle.get(l),
+            div { class: "table-scroll card flush with-menus", tabindex: "0", role: "region", aria_label: Text::ContainersTitle.get(l),
             table {
                 thead { tr {
                     SortHeader { table, column: "name", label: Text::CommonName.get(l) }
@@ -392,7 +392,7 @@ pub fn ContainerTable(
                     th { {Text::ScheduleCronLabel.get(l)} }
                     SortHeader { table, column: "agent", label: Text::RepositoriesAgentLabel.get(l) }
                     SortHeader { table, column: "scan", label: Text::CommonStatus.get(l) }
-                    if administers { th { {Text::CommonActions.get(l)} } }
+                    if administers { th { class: "row-actions", span { class: "visually-hidden", {Text::CommonActions.get(l)} } } }
                 } }
                 tbody {
                     for row in rows.iter() {
@@ -421,25 +421,24 @@ pub fn ContainerTable(
                                     {outstanding(l, row.open_issues)} } }
                             }
                             if administers {
-                                td { class: "actions",
+                                // The same menu as a repository's row: four glyphs (▶ ✎ ⇄ ✕) said nothing unlearnt.
+                                td { class: "row-actions",
                                     {
                                         let (id, name) = (row.id, row.display_name.clone());
+                                        let item = move |action: TargetAction, aria: String, word: String, danger: bool| rsx! {
+                                            button { r#type: "button", class: if danger { "menu-item danger" } else { "menu-item" },
+                                                aria_label: "{aria}", onclick: move |_| on_action.call(action), "{word}" }
+                                        };
                                         rsx! {
-                                            button { r#type: "button",
-                                                aria_label: fill(Text::ContainersAriaScan.get(l), &[("name", &name)]),
-                                                onclick: move |_| on_action.call(TargetAction::Scan(id)), "▶"
-                                            }
-                                            button { r#type: "button",
-                                                aria_label: fill(Text::ContainersAriaEdit.get(l), &[("name", &name)]),
-                                                onclick: move |_| on_action.call(TargetAction::Edit(id)), "✎"
-                                            }
-                                            button { r#type: "button",
-                                                aria_label: fill(Text::FilingAria.get(l), &[("name", &name)]),
-                                                onclick: move |_| on_action.call(TargetAction::File(id)), "⇄"
-                                            }
-                                            button { r#type: "button", class: "danger",
-                                                aria_label: fill(Text::ContainersAriaDelete.get(l), &[("name", &name)]),
-                                                onclick: move |_| on_action.call(TargetAction::Delete(id)), "✕"
+                                            details { class: "row-menu",
+                                                summary { aria_label: fill(Text::TargetsMenuAria.get(l), &[("name", &name)]), "\u{22ef}" }
+                                                div { class: "menu-list",
+                                                    {item(TargetAction::Scan(id), fill(Text::ContainersAriaScan.get(l), &[("name", &name)]), format!("\u{25b6} {}", Text::TargetsMenuScan.get(l)), false)}
+                                                    {item(TargetAction::Edit(id), fill(Text::ContainersAriaEdit.get(l), &[("name", &name)]), format!("\u{270e} {}", Text::TargetsMenuEdit.get(l)), false)}
+                                                    {item(TargetAction::File(id), fill(Text::FilingAria.get(l), &[("name", &name)]), format!("\u{21c4} {}", Text::TargetsMenuFile.get(l)), false)}
+                                                    hr {}
+                                                    {item(TargetAction::Delete(id), fill(Text::ContainersAriaDelete.get(l), &[("name", &name)]), format!("\u{2715} {}", Text::TargetsMenuDelete.get(l)), true)}
+                                                }
                                             }
                                         }
                                     }
