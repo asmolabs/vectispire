@@ -1452,26 +1452,28 @@ async fn the_header_goes_with_a_webhook_and_an_unreadable_one_holds_the_event() 
     );
     assert_eq!(seen.lock().unwrap().len(), 1, "nothing more was posted");
 
-    // Stored in the clear before V32: it still works.
+    // Stored in the clear — as Java left a header from before V32, and as a hand on the database writes one
+    // without the key: held like a ciphertext no key opens, never sent to the collector.
     fixtures::execute(
         &app.db,
-        "update t_siem_config set auth_header = 'Bearer legacy'",
+        "update t_siem_config set auth_header = 'Bearer planted'",
     )
     .await
     .expect("rewritten");
+    let outcomes = app.relay(&syslog).await;
     assert!(
-        app.relay(&syslog)
-            .await
-            .iter()
-            .all(|(_, outcome)| outcome.is_ok())
+        !outcomes.is_empty()
+            && outcomes
+                .iter()
+                .all(|(_, outcome)| matches!(outcome, Err(Undelivered::Held(_)))),
+        "{outcomes:?}"
     );
     let requests = seen.lock().unwrap().clone();
+    assert_eq!(requests.len(), 1, "nothing more was posted");
     assert!(
         requests
-            .last()
-            .unwrap()
-            .to_lowercase()
-            .contains("authorization: bearer legacy")
+            .iter()
+            .all(|request| !request.to_lowercase().contains("bearer planted"))
     );
 }
 

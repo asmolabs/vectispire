@@ -237,6 +237,13 @@ pub async fn warn_at_start(state: &AppState) {
             store.reseal
         );
     }
+    for store in census.iter().filter(|s| s.clear > 0) {
+        tracing::error!(
+            "{}: {} value(s) are stored in the clear, not sealed under ENCRYPTION_KEY — a row written before encryption, or by hand. They are refused, never used; enter the secret again to seal it.",
+            store.store,
+            store.clear
+        );
+    }
     for store in census.iter().filter(|s| s.unreadable > 0) {
         tracing::error!(
             "{}: {} value(s) cannot be decrypted by any configured key — the key that sealed them is missing from ENCRYPTION_KEY and VECTISPIRE_PREVIOUS_ENCRYPTION_KEYS, or the value was damaged. Nothing deletes them; enter the secret again once it is known to be lost.",

@@ -265,8 +265,10 @@ async fn sync(
     }
 }
 
-/// `TicketService.webhookSecret`: absent, unreadable, or the secret — a value written before it was
-/// encrypted is still the secret.
+/// `TicketService.webhookSecret`: absent, unreadable, or the secret. **A value in the clear is unreadable**,
+/// where Java took it for a secret written before encryption: it is also what a hand on the database writes
+/// without the key, and the secret is all that stands between an anonymous caller and the triage statuses —
+/// sealed, replacing it takes `ENCRYPTION_KEY` as well.
 async fn webhook_secret(state: &AppState) -> ApiResult<WebhookSecret> {
     let stored = settings::get(&state.db, WEBHOOK_SECRET_SETTING)
         .await?
@@ -276,10 +278,10 @@ async fn webhook_secret(state: &AppState) -> ApiResult<WebhookSecret> {
         return Ok(WebhookSecret::Absent);
     }
     if !is_ciphertext(stored) {
-        tracing::warn!(
-            "The inbound webhook secret is stored in the clear — it predates encryption. It still works. Save it again from the settings screen to encrypt it."
+        tracing::error!(
+            "The inbound webhook secret is stored in the clear, not sealed under ENCRYPTION_KEY — the ticket webhook refuses every call until it is set again from the settings screen."
         );
-        return Ok(WebhookSecret::Present(Secret::new(stored)));
+        return Ok(WebhookSecret::Unreadable);
     }
     let opened = state
         .keys

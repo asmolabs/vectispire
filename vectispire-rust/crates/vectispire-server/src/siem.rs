@@ -317,17 +317,18 @@ fn storage(error: &StorageError) -> Undelivered {
     }
 }
 
-/// The stored header no configured key opens.
+/// The stored header no configured key opens, or one stored unsealed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct UnreadableHeader;
 
-/// The authorization header to send, `None` when none is stored. A value stored before V32 in the clear
-/// still works, as in Java, with a warning at every read. **A ciphertext no key opens is never sent, nor is
-/// the event sent without it** — Java sent it without the header, which a collector either refuses or, worse,
-/// accepts unauthenticated.
+/// The authorization header to send, `None` when none is stored. **A ciphertext no key opens is never sent,
+/// nor is the event sent without it** — Java sent it without the header, which a collector either refuses or,
+/// worse, accepts unauthenticated. **Nor is a value in the clear**, which Java sent as one stored before V32:
+/// it is as much what a hand on the database writes without the key, and the events would then carry a
+/// credential of its choosing.
 ///
 /// # Errors
-/// A ciphertext none of `keys` opens.
+/// A ciphertext none of `keys` opens, or a value that is no ciphertext.
 pub async fn read_header(
     keys: &Kms,
     stored: Option<&str>,
@@ -339,11 +340,11 @@ pub async fn read_header(
         return Ok(None);
     };
     if !is_ciphertext(value) {
-        tracing::warn!(
-            "The SIEM authorization header is stored in the clear — it predates encryption. It still works. Save it \
-             again from the SIEM settings to encrypt it."
+        tracing::error!(
+            "The SIEM authorization header is stored in the clear, not sealed under ENCRYPTION_KEY — no event is \
+             sent until it is set again on the SIEM settings."
         );
-        return Ok(Some(Secret::new(value)));
+        return Err(UnreadableHeader);
     }
     let opened = keys.open(value, &Context::siem_auth_header()).await;
     let Some(plain) = opened.into_plain() else {

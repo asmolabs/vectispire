@@ -155,17 +155,19 @@ impl App {
             .await
     }
 
-    async fn secret(&self, value: &str) {
+    /// The column as given: a ciphertext of another key, a value in the clear.
+    async fn stored_secret(&self, value: &str) {
         settings::put(&self.db, "ticket_webhook_secret", value)
             .await
             .expect("secret");
     }
 
-    async fn sealed_secret(&self, value: &str) {
+    /// The secret as the settings route stores it: sealed for its setting.
+    async fn secret(&self, value: &str) {
         let sealed = vectispire_crypto::Keyring::from(key())
             .seal(value, &Context::ticket_webhook_secret())
             .expect("seal");
-        self.secret(&sealed).await;
+        self.stored_secret(&sealed).await;
     }
 
     async fn switch(&self, integration: &str, enabled: bool) {
@@ -333,7 +335,7 @@ async fn with_no_secret_the_route_accepts_nothing_and_says_why() {
 #[tokio::test]
 async fn a_secret_no_key_opens_refuses_the_tracker_rather_than_reopening() {
     let app = App::new("webhook_unreadable").await;
-    app.secret("v2:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")
+    app.stored_secret("v2:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")
         .await;
     let reply = app.deliver("gitlab", &[], GITLAB_BODY).await;
     assert_eq!(reply.status, StatusCode::UNAUTHORIZED, "{}", reply.text);
@@ -345,6 +347,31 @@ async fn a_secret_no_key_opens_refuses_the_tracker_rather_than_reopening() {
         ),
         "{audited:?}"
     );
+}
+
+/// A secret in the clear is what a hand on the database writes without the key: presenting it opens nothing,
+/// and the issue keeps its status. Java took it for a secret stored before encryption, so writing the setting
+/// was enough to move triage statuses through an anonymous route.
+#[tokio::test]
+async fn a_secret_stored_in_the_clear_is_refused_even_presented() {
+    let app = App::new("webhook_clear").await;
+    let issue = app.ticketed("fp-webhook-clear", "SEC-1234", None).await;
+    app.stored_secret(SECRET).await;
+    let reply = app
+        .jira(&false_positive("SEC-1234", "Responsable Securite"))
+        .await;
+    assert_eq!(reply.status, StatusCode::UNAUTHORIZED, "{}", reply.text);
+    assert_eq!(reply.detail(), "Webhook authentication failed");
+    assert_eq!(
+        app.column(issue, "triage_status").await.as_deref(),
+        Some("under_review")
+    );
+    // Sealed, the same secret settles it: the refusal was the clear storage, nothing else.
+    app.secret(SECRET).await;
+    let reply = app
+        .jira(&false_positive("SEC-1234", "Responsable Securite"))
+        .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.text);
 }
 
 #[tokio::test]
@@ -409,7 +436,7 @@ async fn each_trackers_own_token_is_accepted() {
         "No ticket reference extracted from payload"
     );
     // A sealed secret, as the settings screen stores it, opens the same way.
-    app.sealed_secret(SECRET).await;
+    app.secret(SECRET).await;
     let sealed = app
         .jira(r#"{"issue":{"key":"SEC-404","fields":{"status":{"name":"Open"}}}}"#)
         .await;
