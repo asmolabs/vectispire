@@ -27,7 +27,7 @@ words! {
         FilterAll => "All", "Toutes";
         FilterFindings => "With findings", "Avec constats";
         FilterContradicted => "Contradicted", "Contredites";
-        FilterSuggested => "With tool suggestion", "Avec suggestion outils";
+        FilterSuggested => "Suggested", "Suggérées";
         FilterUnassessed => "Not assessed", "Non évaluées";
         FilterChapterAll => "All chapters", "Tous les chapitres";
         ChapterPointers => "Code pointers ({{count}})", "Pointeurs de code ({{count}})";
@@ -52,8 +52,8 @@ words! {
         SuggestionNa => "Suggests Not applicable (confirm)", "Suggère Non applicable (à confirmer)";
         SuggestionReview => "Code pointers available", "Pointeurs de code disponibles";
         ApplySuggestion => "Apply suggestion", "Appliquer la suggestion";
-        PrefillSuggestion => "Review & edit", "Relire et éditer";
-        EditDecision => "Edit decision", "Éditer la décision";
+        PrefillSuggestion => "Review and decide", "Relire et décider";
+        EditDecision => "Decide", "Décider";
         SaveDecision => "Save", "Enregistrer";
         Cancel => "Cancel", "Annuler";
         FieldStatus => "Decision", "Décision";
@@ -66,6 +66,31 @@ words! {
         ErrorLoad => "Could not load OWASP ASVS 5.0 assessment.", "Impossible de charger l'évaluation OWASP ASVS 5.0.";
         ErrorSave => "Could not save ASVS decision.", "Impossible d'enregistrer la décision ASVS.";
         ErrorExport => "Could not export ASVS report.", "Impossible d'exporter le rapport ASVS.";
+        Subtitle => "Target level {{level}} · {{total}} requirements · {{inventoried}}/{{repos}} repositories inventoried · computed {{at}}",
+            "Niveau visé {{level}} · {{total}} exigences · {{inventoried}}/{{repos}} dépôts inventoriés · calculé le {{at}}";
+        Exports => "Export", "Exporter";
+        KpiAssessed => "Assessed", "Évaluées";
+        KpiCompliant => "Compliant", "Conformes";
+        KpiFindings => "With open findings", "Avec constats ouverts";
+        KpiContradicted => "Contradicted", "Contredites";
+        KpiContradictedNote => "declared compliant, a finding says otherwise", "déclarées conformes, un constat dit le contraire";
+        KpiSuggested => "Tool suggestions", "Suggestions des outils";
+        KpiSuggestedNote => "to confirm — never a decision", "à confirmer — jamais une décision";
+        ChaptersLabel => "Chapters", "Chapitres";
+        FiltersLabel => "Requirements shown", "Exigences affichées";
+        SearchLabel => "Search a requirement", "Chercher une exigence";
+        SearchPlaceholder => "V1.2.4 or injection", "V1.2.4 ou injection";
+        ColRequirement => "Requirement", "Exigence";
+        ColMeasured => "Measured", "Mesuré";
+        ColGap => "Gap", "Écart";
+        ColOpen => "Open", "Ouvrir";
+        MeasuredTagPass => "Tests passed", "Tests réussis";
+        MeasuredTagFindings => "Open findings", "Constats ouverts";
+        MeasuredTagFailTests => "Tests failed", "Tests en échec";
+        PreviewLabel => "The requirement", "L'exigence";
+        PreviewClose => "Close the requirement", "Fermer l'exigence";
+        DecideTitle => "Decision on {{id}}", "Décision sur {{id}}";
+        TestFigures => "{{tests}} tests, {{failures}} failed, {{errors}} in error", "{{tests}} tests, {{failures}} en échec, {{errors}} en erreur";
         NotFound => "This project does not exist or is not wholly visible to your account.", "Ce projet n'existe pas ou n'est pas entièrement visible par votre compte.";
         NoMatchingRequirements => "No requirement matches the selected filters.", "Aucune exigence ne correspond aux filtres choisis.";
     }
