@@ -87,6 +87,15 @@ pub fn SessionTable(
         _ => SortKey::instant(Some(row.created_at)),
     });
     rsx! {
+        // Above the list, where the reader decides: under a long one it was found last.
+        div { class: "sessions-bar",
+            if others {
+                button { r#type: "button", class: "danger", onclick: move |_| on_end_others.call(()),
+                    {AccessWords::SessionsEndOthers.get(l)} }
+            } else {
+                p { class: "muted", {AccessWords::SessionsNoOther.get(l)} }
+            }
+        }
         div { class: "table-scroll card flush",
         table { class: "sessions",
             thead { tr {
@@ -131,12 +140,6 @@ pub fn SessionTable(
         }
         }
         TablePager { lang: l, table, total }
-        if others {
-            button { r#type: "button", class: "danger", onclick: move |_| on_end_others.call(()),
-                {AccessWords::SessionsEndOthers.get(l)} }
-        } else {
-            p { {AccessWords::SessionsNoOther.get(l)} }
-        }
     }
 }
 
@@ -179,7 +182,9 @@ pub fn MySessions() -> Element {
             });
         }
     };
-    let end_others = {
+    // Every other session ends at once, and none comes back without its password: asked first.
+    let mut confirming = use_signal(|| false);
+    let end_others_now = {
         let api = api.clone();
         move |()| {
             let api = api.clone();
@@ -221,9 +226,23 @@ pub fn MySessions() -> Element {
     };
 
     rsx! {
-        section {
-            h1 { {AccessWords::SessionsTitle.get(l)} }
-            p { class: "subtitle", {AccessWords::SessionsSubtitle.get(l)} }
+        section { class: "my-sessions",
+            p { class: "back", super::RouteLink { to: crate::app::Route::MyAccount {}, "\u{2190} " {AccessWords::AccountTitle.get(l)} } }
+            div { class: "page-head",
+                div {
+                    h1 { {AccessWords::SessionsTitle.get(l)} }
+                    p { class: "subtitle", {AccessWords::SessionsSubtitle.get(l)} }
+                }
+            }
+            if confirming() {
+                super::Confirm { lang: l,
+                    question: AccessWords::SessionsEndOthersQuestion.get(l).to_owned(),
+                    consequence: AccessWords::SessionsEndOthersConsequence.get(l).to_owned(),
+                    action: AccessWords::SessionsEndOthers.get(l).to_owned(),
+                    on_confirm: move |()| { confirming.set(false); end_others_now(()); },
+                    on_cancel: move |()| confirming.set(false),
+                }
+            }
             if let Some(said) = message() {
                 p { class: "notice", role: "status", "{said}" }
             }
@@ -237,7 +256,7 @@ pub fn MySessions() -> Element {
                 }
             }
             {Loaded::of(l, sessions).lead(AccessWords::SessionsLoadFailed.get(l)).show(|rows| rsx! {
-                SessionTable { lang: l, rows: rows.clone(), on_end: end.clone(), on_end_others: end_others.clone() }
+                SessionTable { lang: l, rows: rows.clone(), on_end: end.clone(), on_end_others: move |()| confirming.set(true) }
             })}
         }
     }

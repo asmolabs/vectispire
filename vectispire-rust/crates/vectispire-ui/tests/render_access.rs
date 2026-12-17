@@ -156,10 +156,9 @@ fn the_second_factor_is_enrolled_and_removed_as_the_account_screen_did() {
     );
     assert!(!off.contains("Turn off"), "nothing to turn off");
     let on = render(Lang::En, "on");
-    assert!(
-        on.contains("Turn off the second factor") && on.contains("backup code"),
-        "{on}"
-    );
+    // Offered on the card; the code it asks for is asked in its dialog, never in a form left open on the page.
+    assert!(on.contains("Turn off the second factor"), "{on}");
+    assert!(!on.contains("one-time-code"), "{on}");
     let scanning = render(Lang::En, "scanning");
     assert!(
         scanning.contains("GEZD GNBV GY3T QOJQ GEZD GNBV GY3T QOJQ"),
@@ -170,6 +169,11 @@ fn the_second_factor_is_enrolled_and_removed_as_the_account_screen_did() {
         "the password is asked, masked"
     );
     assert!(scanning.contains("Verify and turn on"));
+    // The link is drawn to be scanned, never printed: a reader can neither scan nor type `otpauth://`.
+    assert!(
+        scanning.contains("class=\"qr-code\"") && !scanning.contains(">otpauth://"),
+        "{scanning}"
+    );
     let codes = render(Lang::Fr, "codes");
     assert!(
         codes.contains("a1b2-c3d4") && codes.contains("ne seront plus jamais affichés"),
