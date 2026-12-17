@@ -5013,15 +5013,25 @@ fn every_target_route_resolves_visibility() {
         ),
     ];
 
+    fn collect_route_files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+        for entry in std::fs::read_dir(dir).expect("read src/routes") {
+            let path = entry.expect("dir entry").path();
+            if path.is_dir() {
+                collect_route_files(&path, out);
+            } else if path.extension().and_then(|e| e.to_str()) == Some("rs") {
+                out.push(path);
+            }
+        }
+    }
+
     let routes_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/routes");
+    let mut route_files = Vec::new();
+    collect_route_files(&routes_dir, &mut route_files);
+    route_files.sort();
     let mut checked = 0usize;
     let mut missing = Vec::new();
 
-    for entry in std::fs::read_dir(&routes_dir).expect("read src/routes") {
-        let path = entry.expect("dir entry").path();
-        if path.extension().and_then(|e| e.to_str()) != Some("rs") {
-            continue;
-        }
+    for path in route_files {
         let name = path
             .file_name()
             .and_then(|n| n.to_str())

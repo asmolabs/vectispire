@@ -14,7 +14,7 @@
    reduced first-page backlog sorting from `101 ms` to `0.09 ms` (`36 ms` p50 / `252 ms` p95
    end-to-end), and batched EPSS re-scoring (`500` rows per statement) reduced 20,030 updates from
    `~50 s` to `0.8 s`.
-2. **Class-Isolated Load Shedding (`crates/vectispire-server/src/pipeline.rs`)**:
+2. **Class-Isolated Load Shedding (`crates/vectispire-server/src/http/pipeline.rs`)**:
    - **Pool-Scaled General Bound**: Defaults to `REQUESTS_PER_CONNECTION * pool_size` (`4 × 16 = 64`
      in-flight requests via `VECTISPIRE_MAX_CONCURRENT_REQUESTS`), returning `503 Retry-After: 1`
      instead of piling up behind the 10-second `sqlx` acquire timeout.

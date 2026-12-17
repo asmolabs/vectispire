@@ -326,7 +326,7 @@ with a read-only archive.
 
 ### AI code review (Ollama / OpenAI-compatible), off by default
 
-The AI review service ([`ai.rs`](../../vectispire-rust/crates/vectispire-server/src/ai.rs)) is a light complement to
+The AI review service ([`ai.rs`](../../vectispire-rust/crates/vectispire-server/src/egress/ai.rs)) is a light complement to
 the scanners, not a SAST engine: one prompt, no guaranteed reproducibility. The sample sent
 is a sorted, extension-filtered concatenation of source files capped at 40,000 characters —
 no chunking, so large repositories are truncated.
