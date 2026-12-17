@@ -49,10 +49,10 @@
 
   --menu-width: 15.5rem;
   --topbar-height: 3.75rem;
-  /* Wide enough for a 1080p screen and more: at 88rem a wide screen kept a third of its width empty on the
-     right, and the long tables (issues, scans, repositories) are what that width is for. Prose keeps its own
-     measure (.subtitle, the forms' --field-width). */
-  --content-width: 132rem;
+  /* Two measures. Most screens keep 96rem: at 132rem a list of four columns spread them into gaps a row could
+     not be read across. The dense tables (issues, scans, threats…) take the whole width — at 88rem a wide
+     screen kept a third of its width empty beside them. `main.wide`, set by the shell from the route. */
+  --content-width: 96rem;
   --field-width: 34rem;
 
   --shadow: 0 1px 2px rgb(16 24 40 / 0.05), 0 1px 3px rgb(16 24 40 / 0.08);
@@ -822,6 +822,23 @@ main:focus {
 
 main > * {
   max-width: var(--content-width);
+}
+
+main.wide > * {
+  max-width: none;
+}
+
+/* A list's main column takes the room the others leave: the state, the dates and the actions hug their content
+   at the row's edges instead of sharing the slack between them. */
+th.grow {
+  width: 100%;
+}
+
+/* A field is as wide as what is typed in it, never the page's whole width. */
+main input:not([type="checkbox"]):not([type="radio"]),
+main select,
+main textarea {
+  max-width: var(--field-width);
 }
 
 /* Which build this is, under every screen. The muted token alone, never dimmed further: it is already at the
@@ -8018,4 +8035,10 @@ ul.scan-chips {
   html[data-menu="rail"] .menu-fold > .icon {
     transform: scaleX(-1);
   }
+}
+
+/* The backlog over time keeps a readable height on a wide screen: drawn to its width alone, its 640×230 view grew
+   taller than the screen. Its text keeps its proportions — the drawing is centred, never stretched. */
+.trend > svg {
+  max-height: 18rem;
 }

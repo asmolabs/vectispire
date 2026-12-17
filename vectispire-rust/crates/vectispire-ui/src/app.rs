@@ -605,11 +605,29 @@ fn Shell() -> Element {
             // Under the phone's open menu the content is covered: out of the keyboard's and the screen reader's
             // reach until the menu closes, or Tab walks onto controls nobody can see.
             main { id: "content", tabindex: "-1", inert: open().then_some("true"),
+                // The dense tables take the screen's whole width; every other screen keeps a measure, or its few
+                // columns spread into gaps a row cannot be read across.
+                class: if wide(&route) { "wide" } else { "" },
                 if confined { ToTrail {} AuditLog {} } else { Outlet::<Route> {} }
             }
             Footer { token: Bearer::Session(signed_in.token.clone()) }
         }
     }
+}
+
+/// The screens whose tables have the columns to fill a wide screen.
+const fn wide(route: &Route) -> bool {
+    matches!(
+        route,
+        Route::Issues { .. }
+            | Route::Scans { .. }
+            | Route::ThreatIntel {}
+            | Route::AttackSurface {}
+            | Route::Compliance {}
+            | Route::OwaspCoverage {}
+            | Route::Exceptions {}
+            | Route::ComponentInventory {}
+    )
 }
 
 /// One group of the menu: its heading a button that folds it (`aria-expanded`), its entries under it. While the

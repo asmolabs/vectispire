@@ -185,7 +185,7 @@ pub fn RuleTable(
                 thead { tr {
                     SortHeader { table, column: "rule", label: Words::ColNumber.get(l), class: "number" }
                     SortHeader { table, column: "state", label: Words::ColState.get(l), class: "state" }
-                    SortHeader { table, column: "match", label: Words::ColMatch.get(l) }
+                    SortHeader { table, column: "match", label: Words::ColMatch.get(l), class: "grow" }
                     SortHeader { table, column: "scope", label: Words::ColScope.get(l), class: "scope" }
                     SortHeader { table, column: "decision", label: Words::ColDecision.get(l), class: "decision" }
                     SortHeader { table, column: "review", label: Words::ColReview.get(l), class: "review" }

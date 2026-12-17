@@ -426,7 +426,7 @@ pub fn BlastReportView(
         div { class: "table-scroll",
         table { class: "reach",
             thead { tr {
-                SortHeader { table, column: "target", label: Words::ColTarget.get(l) }
+                SortHeader { table, column: "target", label: Words::ColTarget.get(l), class: "grow" }
                 SortHeader { table, column: "package", label: Words::ColPackageVersion.get(l), class: "package" }
                 SortHeader { table, column: "direct", label: Words::ColUse.get(l), class: "use" }
                 SortHeader { table, column: "cves", label: Words::ColCves.get(l) }

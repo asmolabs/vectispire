@@ -248,7 +248,7 @@ pub fn RepositoryTable(
             div { class: "table-scroll card flush with-menus", tabindex: "0", role: "region", aria_label: Text::RepositoriesTitle.get(l),
             table { class: "repositories",
                 thead { tr {
-                    SortHeader { table, column: "name", label: Text::CommonName.get(l) }
+                    SortHeader { table, column: "name", label: Text::CommonName.get(l), class: "grow" }
                     SortHeader { table, column: "branch", label: Text::RepositoriesBranch.get(l) }
                     SortHeader { table, column: "tier", label: Text::RepositoriesTargetTier.get(l) }
                     th { {Text::ScheduleCronLabel.get(l)} }
@@ -429,7 +429,7 @@ pub fn ContainerTable(
             div { class: "table-scroll card flush with-menus", tabindex: "0", role: "region", aria_label: Text::ContainersTitle.get(l),
             table {
                 thead { tr {
-                    SortHeader { table, column: "name", label: Text::CommonName.get(l) }
+                    SortHeader { table, column: "name", label: Text::CommonName.get(l), class: "grow" }
                     SortHeader { table, column: "registry", label: Text::ContainersRegistry.get(l) }
                     SortHeader { table, column: "tier", label: Text::RepositoriesTargetTier.get(l) }
                     th { {Text::ScheduleCronLabel.get(l)} }
