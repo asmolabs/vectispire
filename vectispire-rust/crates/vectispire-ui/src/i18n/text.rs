@@ -734,6 +734,7 @@ words! {
         IssuesSightingsEmpty => "No sighting recorded.", "Aucune détection enregistrée.";
         /// `issues.ticket`
         IssuesTicket => "Ticket", "Ticket";
+        IssuesTicketNamed => "Ticket: {{reference}}", "Ticket : {{reference}}";
         /// `issues.ticket_none`
         IssuesTicketNone => "No ticket attached.", "Aucun ticket rattaché.";
         /// `issues.provenance`

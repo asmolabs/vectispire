@@ -39,6 +39,8 @@ pub enum Glyph {
     Globe,
     Path,
     Bell,
+    /// A ticket in the tracker: a stub with its notches and its tear line.
+    Ticket,
     Branch,
     Container,
     Layers,
@@ -147,6 +149,10 @@ impl Glyph {
                 "M8 19h7.5a3.5 3.5 0 000-7h-7a3.5 3.5 0 010-7H16",
             ],
             Self::Bell => &["M6 16v-5a6 6 0 0112 0v5l1.5 2h-15z", "M10 20.5a2 2 0 004 0"],
+            Self::Ticket => &[
+                "M4 7a1 1 0 011-1h14a1 1 0 011 1v3a2 2 0 000 4v3a1 1 0 01-1 1H5a1 1 0 01-1-1v-3a2 2 0 000-4z",
+                "M14 6v2.5M14 10.75v2.5M14 15.5V18",
+            ],
             Self::Branch => &[
                 "M6 3.5a2 2 0 110 4 2 2 0 010-4z",
                 "M6 16.5a2 2 0 110 4 2 2 0 010-4z",

@@ -64,7 +64,7 @@ fn the_backlog_lists_what_a_reader_needs_of_each_issue() {
         // A decision waiting for its second person names what was asked and by whom, and the ticket.
         "CVE-2024-6387",
         "High CVE-2024-6387 Vulnerability · openssh-server 1:9.6p1-3",
-        "registry.example/web:1.4 image due in 30 days Pending approval SEC-13",
+        "registry.example/web:1.4 image due in 30 days Pending approval Triage",
         // Each counted tab says how many it holds.
         "Open 57 Actively exploited 57 Past their deadline 57 To decide 57 Resolved All",
         // The page against the total.
@@ -76,6 +76,12 @@ fn the_backlog_lists_what_a_reader_needs_of_each_issue() {
     ] {
         assert!(main.contains(expected), "{expected}: {main}");
     }
+    // The ticket is an icon in the list: its reference is its name, to a pointer and to a screen reader.
+    assert!(
+        screen.main().contains(r#"aria-label="Ticket: SEC-13""#),
+        "{}",
+        screen.main()
+    );
     let links = screen.links();
     assert!(
         links.contains(&"/issues/41".to_owned()) && links.contains(&"/issues/42".to_owned()),
@@ -111,10 +117,16 @@ fn the_backlog_offers_triage_by_role() {
 
 #[test]
 fn the_backlog_reads_in_french() {
-    let main = text(render("/issues", Role::SecurityChampion, Lang::Fr, backlog()).main());
+    let screen = render("/issues", Role::SecurityChampion, Lang::Fr, backlog());
+    assert!(
+        screen.main().contains(r#"aria-label="Ticket : SEC-13""#),
+        "{}",
+        screen.main()
+    );
+    let main = text(screen.main());
     for expected in [
         "Critique CVE-2021-44228 KEV Vulnérabilité · log4j-core 2.14.1 → 2.17.1 Gr grype payments-api dépôt 7 jours de retard En cours d'examen",
-        "En attente d'approbation SEC-13",
+        "En attente d'approbation Trier",
         "1–2 sur 57",
     ] {
         assert!(main.contains(expected), "{expected}: {main}");

@@ -6945,7 +6945,10 @@ table.backlog td.triage .tag {
 }
 
 table.backlog td.triage .ticket {
-  display: block;
+  display: inline-flex;
+  align-items: center;
+  vertical-align: middle;
+  margin-left: 0.25rem;
   overflow: hidden;
   text-overflow: ellipsis;
   margin-top: 2px;
@@ -8129,4 +8132,10 @@ tr.row-note > td {
 td.actions small.in-use {
   display: block;
   margin-top: var(--space-1);
+}
+
+table.backlog td.triage .ticket > .icon {
+  flex: none;
+  width: 0.95rem;
+  height: 0.95rem;
 }
