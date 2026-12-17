@@ -233,7 +233,7 @@ pub fn PendingTable(
                 div { class: "table-scroll",
                 table { class: "queue",
                     thead { tr {
-                        SortHeader { table: rule_table, column: "rule", label: Words::ColRule.get(l) }
+                        SortHeader { table: rule_table, column: "rule", label: Words::ColRule.get(l), class: "grow" }
                         SortHeader { table: rule_table, column: "asked", label: Words::ColAsked.get(l), class: "asked" }
                         SortHeader { table: rule_table, column: "by", label: Words::ColRequested.get(l), class: "by" }
                         SortHeader { table: rule_table, column: "expires", label: Words::ColExpires.get(l), class: "until" }
@@ -271,7 +271,7 @@ pub fn PendingTable(
             table { class: "queue",
                 thead { tr {
                     SortHeader { table, column: "severity", label: Words::ColSeverity.get(l), class: "severity" }
-                    SortHeader { table, column: "issue", label: Words::ColIssueWhy.get(l) }
+                    SortHeader { table, column: "issue", label: Words::ColIssueWhy.get(l), class: "grow" }
                     SortHeader { table, column: "asked", label: Words::ColAsked.get(l), class: "asked" }
                     SortHeader { table, column: asked_column, label: Words::ColRequested.get(l), class: "by" }
                     SortHeader { table, column: "expires", label: Words::ColExpires.get(l), class: "until" }

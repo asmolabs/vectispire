@@ -208,7 +208,7 @@ pub fn AsvsOverviewTable(lang: Lang, overview: AsvsOverview) -> Element {
             table { class: "asvs-overview",
                 thead {
                     tr {
-                        th { {Words::ColProject.get(l)} }
+                        th { class: "grow", {Words::ColProject.get(l)} }
                         th { {Words::ColSolution.get(l)} }
                         th { {Words::ColLevel.get(l)} }
                         th { class: "progress-col", {Words::ColProgress.get(l)} }
