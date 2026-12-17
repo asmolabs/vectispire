@@ -182,8 +182,8 @@ pub use remediation::{CoverageNote, DebtSummary, DistributionTable, FixesTable, 
 pub use repositories::Repositories;
 pub use repository_apis::{DuplicateGroups, Duplicates, EndpointTable, RepositoryApisPage};
 pub use repository_tools::{
-    BadgePanel, BadgeView, CiPlatform, CicdPanel, CicdView, ImportsPanel, ImportsView, ScanAll,
-    badge_markdown, ci_snippet,
+    BadgePanel, BadgeView, CiPlatform, CicdView, ImportsView, RepositoryCicdPage,
+    RepositoryImportsPage, ScanAll, badge_markdown, ci_snippet,
 };
 pub use rule_sets::{RuleSetTable, RuleSets, coverage_line, impact_line, uploaded_line};
 pub use sarif_sources::{DeclareSourceForm, SarifSources, SourceAction, SourceTable, usable_keys};

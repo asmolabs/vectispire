@@ -2,7 +2,8 @@
 //! it, has it scanned (or every one at once) and deletes it, after a confirmation saying what goes with it.
 //! A reader opens from its row a repository's latest SBOM, the reports its CI deposited (coverage, tests,
 //! SARIF), the pipeline snippets that gate on it, and its public badge — published or revoked by whoever
-//! triages. Each tool opens in a panel above the table, one at a time, rather than a dialog over it.
+//! triages. The documents (SBOM, exports, badge) open in a dialog over the table; the imports and the pipeline
+//! snippets are pages of their own, read at length and worth a link.
 
 use super::Confirm;
 use super::failure_text;
@@ -58,8 +59,8 @@ pub fn Repositories() -> Element {
     let mut filing = use_signal(|| None::<i64>);
     let mut exporting = use_signal(|| None::<i64>);
     let mut sbom = use_signal(|| None::<i64>);
-    // One tool panel at a time, under the table's title: imports, CI/CD or badge.
-    let mut tool = use_signal(|| None::<TargetAction>);
+    // The badge's dialog; the imports and the pipeline are pages of their own, as the API surface is.
+    let mut badge = use_signal(|| None::<i64>);
     let mut scan_all = use_signal(|| None::<ScanAll>);
     let mut scanning_all = use_signal(|| false);
     let mut error = use_signal(|| None::<String>);
@@ -129,8 +130,12 @@ pub fn Repositories() -> Element {
                 TargetAction::File(id) => filing.set(Some(id)),
                 TargetAction::Export(id) => exporting.set(Some(id)),
                 TargetAction::Sbom(id) => sbom.set(Some(id)),
-                TargetAction::Imports(_) | TargetAction::Cicd(_) | TargetAction::Badge(_) => {
-                    tool.set(Some(action));
+                TargetAction::Badge(id) => badge.set(Some(id)),
+                TargetAction::Imports(id) => {
+                    navigator().push(Route::RepositoryImportsPage { id });
+                }
+                TargetAction::Cicd(id) => {
+                    navigator().push(Route::RepositoryCicdPage { id });
                 }
                 TargetAction::Apis(id) => {
                     navigator().push(Route::RepositoryApisPage { id });
@@ -261,15 +266,6 @@ pub fn Repositories() -> Element {
             });
         }
     };
-    let tool_row = tool().and_then(|action| {
-        let id = match action {
-            TargetAction::Imports(id) | TargetAction::Cicd(id) | TargetAction::Badge(id) => id,
-            _ => return None,
-        };
-        rows.iter()
-            .find(|r| r.id == id)
-            .map(|r| (action, id, r.display_name.clone()))
-    });
 
     rsx! {
         section { class: "repositories-page",
@@ -300,11 +296,10 @@ pub fn Repositories() -> Element {
                     }
                 }
             }
-            if let Some((action, id, name)) = tool_row {
-                match action {
-                    TargetAction::Imports(_) => rsx! { super::ImportsPanel { key: "i{id}", lang: l, repository: id, name, on_close: move |()| tool.set(None) } },
-                    TargetAction::Cicd(_) => rsx! { super::CicdPanel { key: "c{id}", lang: l, repository: id, name, on_close: move |()| tool.set(None) } },
-                    _ => rsx! { super::BadgePanel { key: "b{id}", lang: l, repository: id, name, on_close: move |()| tool.set(None) } },
+            if let Some(id) = badge() {
+                if let Some(row) = rows.iter().find(|r| r.id == id) {
+                    super::BadgePanel { key: "b{id}", lang: l, repository: id, name: row.display_name.clone(),
+                        on_close: move |()| badge.set(None) }
                 }
             }
             if let Some(message) = error() { p { class: "error", role: "alert", "{message}" } }

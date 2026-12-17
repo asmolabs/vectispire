@@ -50,7 +50,7 @@ tokio = { workspace = true, features = ["rt", "time"] }
 # `Blob`, `BlobPropertyBag` and `Url`: downloaded files handed to the browser as Object URLs and revoked on drop (`download.rs`).
 # `VisibilityState`: a project's report runs read again every five seconds while one is under way, paused while
 # the tab is hidden (`timer.rs`, the wait itself a `setTimeout` promise through `wasm-bindgen-futures`' `js_sys`).
-web-sys = { version = "0.3", features = ["Window", "Location", "Document", "Element", "HtmlElement", "Node", "NodeList", "DomRectList", "MutationObserver", "MutationObserverInit", "Storage", "Navigator", "Clipboard", "VisibilityState", "Blob", "BlobPropertyBag", "Url"] }
+web-sys = { version = "0.3", features = ["Window", "Event", "EventTarget", "Location", "Document", "Element", "HtmlElement", "Node", "NodeList", "DomRectList", "MutationObserver", "MutationObserverInit", "Storage", "Navigator", "Clipboard", "VisibilityState", "Blob", "BlobPropertyBag", "Url"] }
 wasm-bindgen-futures = "0.4"
 
 [lints]

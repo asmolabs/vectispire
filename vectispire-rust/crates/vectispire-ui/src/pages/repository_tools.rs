@@ -11,7 +11,7 @@
 //! **A badge exists only if somebody published it**: it makes the grade readable by anyone holding its URL, so the
 //! panel says so before the button, and a revocation takes the URL back.
 
-use super::{Loaded, failure_text, use_api};
+use super::{Loaded, LoadedValue, failure_text, use_api};
 use crate::api::Api;
 use crate::clipboard::{CopyOutcome, copy};
 use crate::i18n::projects::ProjectWords;
@@ -213,38 +213,33 @@ pub fn badge_markdown(origin: &str, url: &str) -> String {
 }
 
 /// The snippets, one tab per CI, each with its copy button, its polite live status region, and the secret it
-/// needs — a pure component.
+/// needs — a pure component. The page around it says whose repository it is.
 #[component]
 pub fn CicdView(
     lang: Lang,
     repository: i64,
-    name: String,
     tab: CiPlatform,
     copied: Option<CopyOutcome>,
     on_tab: EventHandler<CiPlatform>,
     on_copy: EventHandler<String>,
-    on_close: EventHandler<()>,
 ) -> Element {
     let l = lang;
     let snippet = ci_snippet(tab, &crate::api::origin(), repository);
-    let title = fill(ProjectWords::HeaderCicd.get(l), &[("name", &name)]);
     let (status_class, status_said) = match copied {
         Some(CopyOutcome::Done) => ("ok", ProjectWords::Copied.get(l)),
         Some(CopyOutcome::Refused) => ("warning", ProjectWords::CopyRefused.get(l)),
         None => ("", ""),
     };
     rsx! {
-        section { class: "card", aria_label: "{title}",
-            h2 { "{title}" }
-            p { class: "muted", {ProjectWords::PipelineHelp.get(l)} }
-            div { class: "views", role: "group", aria_label: ProjectWords::CicdTabs.get(l),
-                for platform in CiPlatform::ALL {
-                    button { r#type: "button", key: "{platform:?}", aria_pressed: tab == platform,
-                        onclick: move |_| on_tab.call(platform),
-                        {platform.label(l)}
-                    }
+        div { class: "views", role: "group", aria_label: ProjectWords::CicdTabs.get(l),
+            for platform in CiPlatform::ALL {
+                button { r#type: "button", key: "{platform:?}", aria_pressed: tab == platform,
+                    onclick: move |_| on_tab.call(platform),
+                    {platform.label(l)}
                 }
             }
+        }
+        section { class: "card cicd",
             // Focusable and named: a reader on a keyboard scrolls a long snippet, and hears what it is.
             pre { class: "snippet", tabindex: "0", role: "region",
                 aria_label: fill(ProjectWords::AriaSnippet.get(l), &[("platform", tab.label(l))]),
@@ -254,7 +249,6 @@ pub fn CicdView(
                     {if copied == Some(CopyOutcome::Done) { ProjectWords::Copied } else { ProjectWords::Copy }.get(l)}
                 }
                 span { class: "{status_class}", role: "status", aria_live: "polite", "{status_said}" }
-                button { r#type: "button", class: "link", onclick: move |_| on_close.call(()), {ProjectWords::Close.get(l)} }
             }
             p { class: "notice",
                 strong { {ProjectWords::ConfigRequired.get(l)} } " " {ProjectWords::CreateMaskedVariable.get(l)} " " code { "VECTISPIRE_API_KEY" } " "
@@ -264,47 +258,86 @@ pub fn CicdView(
     }
 }
 
-/// The snippets, one tab per CI, each with its copy button and the secret it needs.
+/// A repository's name for a page's title, from the list the reader sees: a list that fails leaves the title
+/// without it, as the API surface's does.
+fn use_repository_name(id: i64) -> impl Fn() -> Option<String> + Copy {
+    let repositories = use_api(|api, token| async move { api.repositories(&token).await });
+    move || {
+        repositories.loaded().and_then(|found| {
+            found
+                .into_iter()
+                .find(|r| r.id == id)
+                .map(|r| r.display_name)
+        })
+    }
+}
+
+/// A repository page's head: the way back to the list, the title and whose it is, and what it is for.
 #[component]
-pub fn CicdPanel(lang: Lang, repository: i64, name: String, on_close: EventHandler<()>) -> Element {
+fn RepositoryPageHead(
+    lang: Lang,
+    title: String,
+    name: Option<String>,
+    subtitle: String,
+) -> Element {
+    let l = lang;
+    rsx! {
+        p { class: "back", super::RouteLink { to: crate::app::Route::Repositories {}, "\u{2190} " {crate::i18n::Text::MenuRepositories.get(l)} } }
+        div { class: "page-head",
+            div {
+                h1 { "{title}" if let Some(name) = name { " " span { class: "muted", "\u{2014} {name}" } } }
+                p { class: "subtitle", "{subtitle}" }
+            }
+        }
+    }
+}
+
+/// `/repositories/:id/ci`: the snippets that scan and gate the repository from its pipeline. A page, not a panel
+/// over the list: it is read at length, copied from, and worth a link.
+#[component]
+pub fn RepositoryCicdPage(id: i64) -> Element {
+    let l = crate::app::use_lang()();
+    let name = use_repository_name(id);
     let mut tab = use_signal(|| CiPlatform::GitLab);
     let mut copied = use_signal(|| None::<CopyOutcome>);
     let mut copy_task = use_signal(|| None::<dioxus::core::Task>);
     rsx! {
-        CicdView {
-            lang,
-            repository,
-            name,
-            tab: tab(),
-            copied: copied(),
-            on_tab: move |platform| {
-                if let Some(previous) = copy_task.write().take() {
-                    previous.cancel();
-                }
-                tab.set(platform);
-                copied.set(None);
-            },
-            on_copy: move |snippet: String| {
-                if let Some(previous) = copy_task.write().take() {
-                    previous.cancel();
-                }
-                #[cfg(target_arch = "wasm32")]
-                let had_message = copied.peek().is_some();
-                copied.set(None);
-                copy_task.set(Some(spawn(async move {
-                    let ok = copy(snippet).await;
-                    #[cfg(target_arch = "wasm32")]
-                    if had_message {
-                        crate::timer::sleep(50).await;
+        section { class: "repository-cicd",
+            RepositoryPageHead { lang: l, title: ProjectWords::CicdTitle.get(l).to_owned(), name: name(),
+                subtitle: ProjectWords::PipelineHelp.get(l).to_owned() }
+            CicdView {
+                lang: l,
+                repository: id,
+                tab: tab(),
+                copied: copied(),
+                on_tab: move |platform| {
+                    if let Some(previous) = copy_task.write().take() {
+                        previous.cancel();
                     }
-                    copied.set(Some(if ok {
-                        CopyOutcome::Done
-                    } else {
-                        CopyOutcome::Refused
-                    }));
-                })));
-            },
-            on_close,
+                    tab.set(platform);
+                    copied.set(None);
+                },
+                on_copy: move |snippet: String| {
+                    if let Some(previous) = copy_task.write().take() {
+                        previous.cancel();
+                    }
+                    #[cfg(target_arch = "wasm32")]
+                    let had_message = copied.peek().is_some();
+                    copied.set(None);
+                    copy_task.set(Some(spawn(async move {
+                        let ok = copy(snippet).await;
+                        #[cfg(target_arch = "wasm32")]
+                        if had_message {
+                            crate::timer::sleep(50).await;
+                        }
+                        copied.set(Some(if ok {
+                            CopyOutcome::Done
+                        } else {
+                            CopyOutcome::Refused
+                        }));
+                    })));
+                },
+            }
         }
     }
 }
@@ -319,7 +352,8 @@ fn percent(covered: i64, total: i64) -> String {
 }
 
 /// The latest coverage and test report, and every SARIF import — read-only: the uploads come from CI with a
-/// declared source's key, never from here. Pure: the three reads are the caller's.
+/// declared source's key, never from here. Pure: the three reads are the caller's. Three figures first, the two
+/// reports side by side, then the SARIF imports as a table.
 #[component]
 pub fn ImportsView(
     lang: Lang,
@@ -337,70 +371,107 @@ pub fn ImportsView(
         Some("inconsistent") => ProjectWords::PackagesInconsistent.get(l).to_owned(),
         Some(other) => other.to_owned(),
     };
+    let latest_coverage = coverage.first().cloned();
+    let latest_tests = tests.first().cloned();
+    let failing = latest_tests
+        .as_ref()
+        .is_some_and(|t| t.failures_count > 0 || t.errors_count > 0);
     rsx! {
-        p { class: "muted", {ProjectWords::ReportImportsExplain.get(l)} }
-        h3 { {ProjectWords::CoverageTitle.get(l)} }
-        match coverage.first() {
-            None => rsx! { p { class: "muted", {ProjectWords::NoCoverage.get(l)} } },
-            Some(c) => rsx! {
-                dl { class: "provenance",
-                    dt { {ProjectWords::Lines.get(l)} }
-                    dd { {fill(ProjectWords::Ratio.get(l), &[("percent", &percent(c.lines_covered, c.lines_total)), ("covered", &c.lines_covered.to_string()), ("total", &c.lines_total.to_string())])} }
-                    dt { {ProjectWords::Branches.get(l)} }
-                    dd { {match (c.branches_covered, c.branches_total) {
-                        (Some(covered), Some(total)) => fill(ProjectWords::Ratio.get(l), &[("percent", &percent(covered, total)), ("covered", &covered.to_string()), ("total", &total.to_string())]),
-                        _ => ProjectWords::NoBranches.get(l).to_owned(),
-                    }} }
-                    dt { {ProjectWords::Packages.get(l)} } dd { {packages(c.packages_state.as_deref())} }
-                    dt { {ProjectWords::Format.get(l)} } dd { "{c.format}" {c.tool_version.as_ref().map(|v| format!(" {v}")).unwrap_or_default()} }
-                    dt { {ProjectWords::Commit.get(l)} } dd { code { {c.commit.clone().unwrap_or_else(dash)} } }
-                    dt { {ProjectWords::Branch.get(l)} } dd { {c.branch.clone().unwrap_or_else(dash)} }
-                    dt { {ProjectWords::ImportedAt.get(l)} } dd { {super::words::minute(c.imported_at)} }
-                    dt { {ProjectWords::Source.get(l)} } dd { "{c.source_slug}" }
+        div { class: "kpis imports-kpis",
+            div { class: "card kpi",
+                span { class: "kpi-label", {ProjectWords::KpiCoverage.get(l)} }
+                span { class: "kpi-value",
+                    {latest_coverage.as_ref().map_or_else(dash, |c| percent(c.lines_covered, c.lines_total))} }
+            }
+            div { class: "card kpi",
+                span { class: "kpi-label", {ProjectWords::Tests.get(l)} }
+                span { class: if failing { "kpi-value danger-ink" } else { "kpi-value" },
+                    {latest_tests.as_ref().map_or_else(dash, |t| t.tests_count.to_string())} }
+                if let Some(t) = &latest_tests {
+                    span { class: "kpi-note", {fill(ProjectWords::KpiTestsNote.get(l), &[
+                        ("failures", &t.failures_count.to_string()),
+                        ("errors", &t.errors_count.to_string()),
+                    ])} }
                 }
-                p { class: "hint", {ProjectWords::Stated.get(l)} }
-            },
+            }
+            div { class: "card kpi",
+                span { class: "kpi-label", {ProjectWords::SarifImportsTitle.get(l)} }
+                span { class: "kpi-value", "{sarif.len()}" }
+            }
         }
-        h3 { {ProjectWords::TestsTitle.get(l)} }
-        match tests.first() {
-            None => rsx! { p { class: "muted", {ProjectWords::NoTests.get(l)} } },
-            Some(t) => rsx! {
-                dl { class: "provenance",
-                    dt { {ProjectWords::Tests.get(l)} } dd { "{t.tests_count}" }
-                    dt { {ProjectWords::Failures.get(l)} } dd { "{t.failures_count}" }
-                    dt { {ProjectWords::Errors.get(l)} } dd { "{t.errors_count}" }
-                    dt { {ProjectWords::Skipped.get(l)} } dd { "{t.skipped_count}" }
-                    dt { {ProjectWords::Format.get(l)} } dd { "{t.format}" }
-                    dt { {ProjectWords::Commit.get(l)} } dd { code { {t.commit.clone().unwrap_or_else(dash)} } }
-                    dt { {ProjectWords::Branch.get(l)} } dd { {t.branch.clone().unwrap_or_else(dash)} }
-                    dt { {ProjectWords::ImportedAt.get(l)} } dd { {super::words::minute(t.imported_at)} }
-                    dt { {ProjectWords::Source.get(l)} } dd { "{t.source_slug}" }
+        div { class: "imports-reports",
+            section { class: "card",
+                h2 { {ProjectWords::CoverageTitle.get(l)} }
+                match latest_coverage {
+                    None => rsx! { p { class: "muted", {ProjectWords::NoCoverage.get(l)} } },
+                    Some(c) => rsx! {
+                        dl { class: "provenance",
+                            dt { {ProjectWords::Lines.get(l)} }
+                            dd { {fill(ProjectWords::Ratio.get(l), &[("percent", &percent(c.lines_covered, c.lines_total)), ("covered", &c.lines_covered.to_string()), ("total", &c.lines_total.to_string())])} }
+                            dt { {ProjectWords::Branches.get(l)} }
+                            dd { {match (c.branches_covered, c.branches_total) {
+                                (Some(covered), Some(total)) => fill(ProjectWords::Ratio.get(l), &[("percent", &percent(covered, total)), ("covered", &covered.to_string()), ("total", &total.to_string())]),
+                                _ => ProjectWords::NoBranches.get(l).to_owned(),
+                            }} }
+                            dt { {ProjectWords::Packages.get(l)} } dd { {packages(c.packages_state.as_deref())} }
+                            dt { {ProjectWords::Format.get(l)} } dd { "{c.format}" {c.tool_version.as_ref().map(|v| format!(" {v}")).unwrap_or_default()} }
+                            dt { {ProjectWords::Commit.get(l)} } dd { code { {c.commit.clone().unwrap_or_else(dash)} } }
+                            dt { {ProjectWords::Branch.get(l)} } dd { {c.branch.clone().unwrap_or_else(dash)} }
+                            dt { {ProjectWords::ImportedAt.get(l)} } dd { {super::words::minute(c.imported_at)} }
+                            dt { {ProjectWords::Source.get(l)} } dd { "{c.source_slug}" }
+                        }
+                        p { class: "hint", {ProjectWords::Stated.get(l)} }
+                    },
                 }
-                p { class: "hint", {ProjectWords::Stated.get(l)} }
-            },
+            }
+            section { class: "card",
+                h2 { {ProjectWords::TestsTitle.get(l)} }
+                match latest_tests {
+                    None => rsx! { p { class: "muted", {ProjectWords::NoTests.get(l)} } },
+                    Some(t) => rsx! {
+                        dl { class: "provenance",
+                            dt { {ProjectWords::Tests.get(l)} } dd { "{t.tests_count}" }
+                            dt { {ProjectWords::Failures.get(l)} } dd { "{t.failures_count}" }
+                            dt { {ProjectWords::Errors.get(l)} } dd { "{t.errors_count}" }
+                            dt { {ProjectWords::Skipped.get(l)} } dd { "{t.skipped_count}" }
+                            dt { {ProjectWords::Format.get(l)} } dd { "{t.format}" }
+                            dt { {ProjectWords::Commit.get(l)} } dd { code { {t.commit.clone().unwrap_or_else(dash)} } }
+                            dt { {ProjectWords::Branch.get(l)} } dd { {t.branch.clone().unwrap_or_else(dash)} }
+                            dt { {ProjectWords::ImportedAt.get(l)} } dd { {super::words::minute(t.imported_at)} }
+                            dt { {ProjectWords::Source.get(l)} } dd { "{t.source_slug}" }
+                        }
+                        p { class: "hint", {ProjectWords::Stated.get(l)} }
+                    },
+                }
+            }
         }
-        h3 { {ProjectWords::SarifImportsTitle.get(l)} }
+        h2 { {ProjectWords::SarifImportsTitle.get(l)} }
         p { class: "muted", {ProjectWords::SarifExplain.get(l)} }
         if sarif.is_empty() {
             p { class: "muted", {ProjectWords::SarifNone.get(l)} }
         } else {
-            table {
-                thead { tr {
-                    th { {ProjectWords::ColWhen.get(l)} } th { {ProjectWords::ColSource.get(l)} } th { {ProjectWords::ColTools.get(l)} }
-                    th { {ProjectWords::ColResults.get(l)} } th { {ProjectWords::ColCreated.get(l)} } th { {ProjectWords::ColResolved.get(l)} }
-                    th { {ProjectWords::ColReopened.get(l)} } th { {ProjectWords::ColDocumentSha.get(l)} }
-                } }
-                tbody {
-                    for row in sarif.iter() {
-                        tr { key: "{row.id}",
-                            td { {super::words::minute(row.imported_at)} br {} small { class: "muted", "{row.imported_by}" } }
-                            td { "{row.source_slug}" }
-                            td { {row.tools.join(", ")} }
-                            td { "{row.results_count}" }
-                            td { "{row.created_count}" }
-                            td { "{row.resolved_count}" }
-                            td { "{row.reopened_count}" }
-                            td { code { class: "path", "{row.document_sha256}" } }
+            div { class: "table-scroll card flush",
+                table { class: "sarif-imports",
+                    thead { tr {
+                        th { {ProjectWords::ColWhen.get(l)} } th { {ProjectWords::ColSource.get(l)} } th { {ProjectWords::ColTools.get(l)} }
+                        th { class: "num", {ProjectWords::ColResults.get(l)} } th { class: "num", {ProjectWords::ColCreated.get(l)} }
+                        th { class: "num", {ProjectWords::ColResolved.get(l)} } th { class: "num", {ProjectWords::ColReopened.get(l)} }
+                        th { {ProjectWords::ColDocumentSha.get(l)} }
+                    } }
+                    tbody {
+                        for row in sarif.iter() {
+                            tr { key: "{row.id}",
+                                td { {super::words::minute(row.imported_at)} br {} small { class: "muted", "{row.imported_by}" } }
+                                td { "{row.source_slug}" }
+                                td { for tool in row.tools.iter() { code { key: "{tool}", "{tool}" } " " } }
+                                td { class: "num", "{row.results_count}" }
+                                td { class: "num", "{row.created_count}" }
+                                td { class: "num", "{row.resolved_count}" }
+                                td { class: "num", "{row.reopened_count}" }
+                                // Sixty-four characters widened the table past the page: twelve say which, the
+                                // title holds the rest for whoever compares it.
+                                td { code { title: "{row.document_sha256}", {row.document_sha256.chars().take(12).collect::<String>()} } }
+                            }
                         }
                     }
                 }
@@ -409,30 +480,24 @@ pub fn ImportsView(
     }
 }
 
-/// A repository's imports, read when its panel opens.
+/// `/repositories/:id/imports`: what the repository's pipeline deposited — a page, for the same reasons as the
+/// pipeline's.
 #[component]
-pub fn ImportsPanel(
-    lang: Lang,
-    repository: i64,
-    name: String,
-    on_close: EventHandler<()>,
-) -> Element {
-    let l = lang;
-    let coverage =
-        use_api(move |api, token| async move { api.coverage_imports(&token, repository).await });
-    let tests =
-        use_api(move |api, token| async move { api.test_report_imports(&token, repository).await });
-    let sarif =
-        use_api(move |api, token| async move { api.sarif_imports(&token, repository).await });
-    let title = fill(ProjectWords::HeaderImports.get(l), &[("name", &name)]);
+pub fn RepositoryImportsPage(id: i64) -> Element {
+    let l = crate::app::use_lang()();
+    let name = use_repository_name(id);
+    let coverage = use_api(move |api, token| async move { api.coverage_imports(&token, id).await });
+    let tests = use_api(move |api, token| async move { api.test_report_imports(&token, id).await });
+    let sarif = use_api(move |api, token| async move { api.sarif_imports(&token, id).await });
     // A 404 is the repository's absence for this reader — the same words for hidden and gone.
     let not_visible = |failure: &crate::api::ApiFailure| {
         (failure.status == 404)
             .then(|| rsx! { p { class: "muted", {ProjectWords::NotVisible.get(l)} } })
     };
     rsx! {
-        section { class: "card", aria_label: "{title}",
-            h2 { "{title}" }
+        section { class: "repository-imports",
+            RepositoryPageHead { lang: l, title: ProjectWords::ImportsBtn.get(l).to_owned(), name: name(),
+                subtitle: ProjectWords::ReportImportsExplain.get(l).to_owned() }
             {Loaded::of(l, coverage).lead(ProjectWords::ImportsErrorLoad.get(l)).refusal(not_visible).show(|coverage| rsx! {
                 {Loaded::of(l, tests).lead(ProjectWords::ImportsErrorLoad.get(l)).show(|tests| rsx! {
                     {Loaded::of(l, sarif).lead(ProjectWords::SarifErrorLoad.get(l)).show(|sarif| rsx! {
@@ -440,9 +505,6 @@ pub fn ImportsPanel(
                     })}
                 })}
             })}
-            div { class: "actions",
-                button { r#type: "button", class: "link", onclick: move |_| on_close.call(()), {ProjectWords::Close.get(l)} }
-            }
         }
     }
 }
@@ -545,7 +607,7 @@ pub fn BadgePanel(
     };
     let title = fill(ProjectWords::BadgeTitleOf.get(l), &[("name", &name)]);
     rsx! {
-        section { class: "card", aria_label: "{title}",
+        super::Dialog { label: title.clone(), on_cancel: on_close,
             h2 { "{title}" }
             if let Some(message) = error() { p { class: "error", role: "alert", "{message}" } }
             {Loaded::of(l, badge).show(|state| rsx! {

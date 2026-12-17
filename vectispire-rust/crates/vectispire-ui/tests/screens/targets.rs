@@ -29,7 +29,7 @@ fn the_repositories_say_each_target_and_offer_an_administrator_every_action() {
         // then its menu: the tools, and an administrator's gestures.
         "payments-api example/payments-api Project: Checkout main Tier 1 · Mission Critical every day \
          HTTPS token: forge Completed 2026-12-01 09:30:00 23 outstanding",
-        "API surface OWASP report SBOM Export Imports CI/CD Badge ▶ Scan ✎ Edit ⇄ File into a project ✕ Delete",
+        "API surface OWASP report Imports CI/CD SBOM Export Badge ▶ Scan ✎ Edit ⇄ File into a project ✕ Delete",
         "team/ledger team/ledger develop Tier 3 · Internal manual only SSH key: deploy nothing outstanding",
     ] {
         assert!(main.contains(expected), "{expected}: {main}");
@@ -103,7 +103,10 @@ fn a_reader_sees_the_repositories_and_changes_none() {
         "{main}"
     );
     // The tools are a reader's; no gesture of an administrator's is.
-    assert!(main.contains("API surface OWASP report SBOM"), "{main}");
+    assert!(
+        main.contains("API surface OWASP report Imports CI/CD SBOM Export Badge"),
+        "{main}"
+    );
     assert!(
         !main.contains("Delete") && !main.contains("File into a project"),
         "{main}"

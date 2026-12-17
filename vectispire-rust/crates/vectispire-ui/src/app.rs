@@ -25,7 +25,9 @@ use crate::pages::{
     ComplianceHistory, PostureAnalytics, ProjectCompliance, Quality, Remediation, Scorecards,
     Security, SolutionCompliance,
 };
-use crate::pages::{ForgeConnections, Integrations, RepositoryApisPage};
+use crate::pages::{
+    ForgeConnections, Integrations, RepositoryApisPage, RepositoryCicdPage, RepositoryImportsPage,
+};
 use crate::pages::{Licenses, Plugins, RuleSets, Settings};
 use crate::pages::{MyAccount, MySessions, RequiredSecondFactor};
 use crate::pages::{OwaspCoverage, OwaspReport};
@@ -50,6 +52,10 @@ pub enum Route {
         Repositories {},
         #[route("/repositories/:id/apis")]
         RepositoryApisPage { id: i64 },
+        #[route("/repositories/:id/imports")]
+        RepositoryImportsPage { id: i64 },
+        #[route("/repositories/:id/ci")]
+        RepositoryCicdPage { id: i64 },
         #[route("/integrations")]
         Integrations {},
         #[route("/forge-connections")]
@@ -355,6 +361,7 @@ pub fn BrandName(name: String) -> Element {
 /// screens that all answer 403 is no use to anyone.
 #[component]
 fn Shell() -> Element {
+    use_hook(crate::row_menus::close_on_choice);
     let session = use_session();
     let route = use_route::<Route>();
     let mut notice = use_notice();
