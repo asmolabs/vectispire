@@ -244,7 +244,7 @@ pub fn DistributionTable(lang: Lang, distribution: RemediationDistribution) -> E
             tbody {
                 for row in distribution.by_severity.iter().filter(|r| says_something(r)) {
                     tr { key: "{row.severity}",
-                        th { scope: "row", span { class: "tag severity-{row.severity}", {words::severity(l, row.severity)} } }
+                        th { scope: "row", span { class: "tag severity-{row.severity}", {super::words::severity(l, Some(&row.severity.to_string()))} } }
                         td { class: "muted", {if row.window_days == 0 { dash.to_owned() } else { day(row.window_days) }} }
                         td {
                             if row.within_sla + row.late == 0 {
