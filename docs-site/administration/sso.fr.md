@@ -100,11 +100,14 @@ configuration du fournisseur ; ce qu'il peut faire est donc volontairement born�
   ressource.
 - **Les comptes administratifs ne relèvent pas de l'annuaire.** Remplacer, modifier ou supprimer un
   administrateur ou un super-administrateur répond `403` ; ils s'administrent dans Vectispire.
-- **L'annuaire n'accorde que les rôles bornés — User et Security Champion.** Une valeur `roles` à
-  `ADMIN`, `SUPERUSER`, `CISO`, `AUDITOR` ou `AUDIT_READER` — un rôle qui administre, voit tout le
-  parc ou lit les actions de tous les comptes — répond `400` : ces rôles s'accordent dans Vectispire, par ses administrateurs. Aucun réglage ne l'élargit :
-  un annuaire qui déciderait de ces rôles, c'est un jeton d'annuaire qui détient le parc. Renvoyer le
-  rôle qu'un compte a déjà n'est pas une attribution, et est accepté.
+- **L'annuaire ne crée que des comptes simples — le rôle User.** Une valeur `roles` à
+  `ADMIN`, `SUPERUSER`, `CISO`, `AUDITOR`, `AUDIT_READER` ou `SECURITY_CHAMPION` — un rôle qui
+  administre, voit tout le parc, lit les actions de tous les comptes ou approuve des décisions de
+  tri — répond `400` : ces rôles s'accordent dans Vectispire, par ses administrateurs, et un rôle
+  qui approuve attend un second administrateur sous la règle des quatre yeux. Aucun réglage ne
+  l'élargit : un annuaire qui déciderait de ces rôles, c'est un jeton d'annuaire qui détient le
+  parc, ou qui approuve ses propres demandes. Renvoyer le rôle qu'un compte a déjà n'est pas une
+  attribution, et est accepté ; rétrograder un compte en User reste à l'annuaire.
 - **Un remplacement sans `roles` laisse le rôle tel quel** — il ne rétrograde plus en Utilisateur.
 - **`externalId` n'est lié qu'une fois.** Le changer sur un compte qui en a déjà un répond `400` :
   un nouveau sujet, c'est un nouveau compte.
