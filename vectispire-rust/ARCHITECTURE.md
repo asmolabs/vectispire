@@ -182,7 +182,9 @@ restoring the backup taken before it).
    **Verified**: every count the source's (a row added meanwhile fails it: Java must be stopped) and every
    table read back to its digest; an older source's remaining Java migrations then played on the copied
    rows and the baseline recorded as reached; the identity counters moved past the copied ids; Rust's
-   migrations applied; V68's date carried; the audit chain's verdict on the target equal to the source's;
+   migrations applied; V68's date carried; each checklist contact put on the template of its project's
+   latest revision (`java_import::carry_checklist_contacts` — Java's rule, where V14's own backfill takes
+   the highest template id, right only for a database Rust already ran); the audit chain's verdict on the target equal to the source's;
    the sealed values' census under `ENCRYPTION_KEY` equal to the source's; the history checked as a start
    checks it. Only then is the import marked finished, and the start's own `migrate` must apply nothing.
    Exit 2 for a refusal (nothing written), 1 for a failure (the target left unfinished: every start refuses

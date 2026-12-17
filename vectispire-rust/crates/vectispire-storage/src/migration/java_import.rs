@@ -1004,6 +1004,50 @@ pub async fn carry_milestone(db: &Database, name: &str, reached_at: Instant) -> 
     }
 }
 
+/// A contact the conversion could not attach to a template: its project has no checklist left.
+#[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
+pub struct UnattachedContact {
+    pub project_id: i64,
+    pub profile: String,
+}
+
+/// Attaches each of Java's checklist contacts to the template its project is filling in **now**.
+///
+/// Java linked a profile to an account per project, and read the links against the project's checklist of
+/// highest revision. Rust's V14 keys them per project *and template*, and — written for a database Rust
+/// already runs, where a project may have several templates open — fills the new column with the
+/// project's highest template id. On a Java database that is the wrong template whenever a project moved
+/// to a template created earlier: the links stay in the table under a template nobody reads them by, the
+/// screen shows the profiles unlinked and their reminders stop, with no error anywhere. Here, right after
+/// Rust's migrations and only in the conversion, every contact takes the template of its project's latest
+/// revision — Java's own rule. Never a migration: on a Rust database a contact's template is what a
+/// person chose.
+///
+/// Returns the contacts left without a template — their project has no checklist, which Java's screens
+/// never allowed but a deletion can leave. They are kept as they are and named on the log, never dropped.
+pub async fn carry_checklist_contacts(db: &Database) -> Result<Vec<UnattachedContact>> {
+    // `uq_checklist_revision` (project, revision) makes the inner query one row.
+    let attach = "update t_checklist_contact
+                     set template_id = (select c.template_id from t_checklist c
+                                         where c.project_id = t_checklist_contact.project_id
+                                           and c.revision = (select max(l.revision) from t_checklist l
+                                                              where l.project_id = t_checklist_contact.project_id))
+                   where exists (select 1 from t_checklist c where c.project_id = t_checklist_contact.project_id)";
+    on!(db, |pool, engine| sqlx::query(&engine.sql(attach))
+        .execute(pool)
+        .await
+        .map(drop))?;
+    let unattached = format!(
+        "select {} as project_id, profile from t_checklist_contact where template_id is null order by project_id, profile",
+        db.engine().as_bigint("project_id")
+    );
+    Ok(on!(db, |pool, engine| sqlx::query_as(
+        &engine.sql(&unattached)
+    )
+    .fetch_all(pool)
+    .await)?)
+}
+
 #[cfg(test)]
 mod tests {
     #[test]

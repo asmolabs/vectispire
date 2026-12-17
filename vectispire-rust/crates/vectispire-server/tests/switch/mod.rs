@@ -165,6 +165,18 @@ pub struct Installation {
     pub forge_targets: [i64; 2],
     /// A standing triage rule (V106) whose decision `issue` carries, with the history entry naming it.
     pub triage_rule: i64,
+    pub contact: Contact,
+}
+
+/// A checklist contact as Java linked it — per project — on a project whose latest revision fills
+/// `template`, an earlier one having filled `left_template`, of a greater id; and the same profile linked
+/// on `bare_project`, which has no checklist.
+#[derive(Debug, Clone, Copy)]
+pub struct Contact {
+    pub project: i64,
+    pub template: i64,
+    pub left_template: i64,
+    pub bare_project: i64,
 }
 
 /// A Java database on the server `url` names, filled across the main modules.
@@ -392,6 +404,84 @@ pub async fn java_installation(url: &str, name: &str) -> Installation {
     )
     .await
     .expect("version");
+    // A project that filled the release checklist, then moved to ISO 27001 — **a template created
+    // earlier**, so of a smaller id — and linked a profile to an account, as Java did: per project. V14's
+    // own backfill (the project's highest template id) would leave the link on the template the project
+    // left; the conversion must carry it to the one it is filling in.
+    fixtures::execute(
+        &db,
+        "insert into t_checklist_template (slug, name, created_at, created_by) values ('release', 'Release', '2026-08-02 10:00:00', 'admin')",
+    )
+    .await
+    .expect("a later template");
+    let later_template = fixtures::scalar(&db, "select max(id) from t_checklist_template")
+        .await
+        .expect("id");
+    fixtures::execute(
+        &db,
+        &format!(
+            "insert into t_checklist_template_version (template_id, ordinal, status, revision, source_sha256, source_size,
+                    source_bytes, draft_authors, imported_at, imported_by)
+             values ({later_template}, 1, 'PUBLISHED', 1, 'def', 6, {bytes}, '[]', '2026-08-02 10:00:00', 'admin')"
+        ),
+    )
+    .await
+    .expect("its version");
+    let version_of = |template: i64| {
+        format!("(select id from t_checklist_template_version where template_id = {template})")
+    };
+    fixtures::execute(
+        &db,
+        "insert into t_solution (name, created_at) values ('Shop', '2026-08-01 10:00:00')",
+    )
+    .await
+    .expect("solution");
+    let mut projects = [0; 2];
+    for (at, project) in ["storefront", "archive"].into_iter().enumerate() {
+        fixtures::execute(
+            &db,
+            &format!(
+                "insert into t_project (solution_id, name, created_at)
+                 values ((select max(id) from t_solution), '{project}', '2026-08-01 10:00:00')"
+            ),
+        )
+        .await
+        .expect("project");
+        projects[at] = fixtures::scalar(&db, "select max(id) from t_project")
+            .await
+            .expect("id");
+    }
+    let [contact_project, bare_project] = projects;
+    for (revision, of, status, slot) in [
+        (1, later_template, "superseded", "null"),
+        (2, template, "draft", "1"),
+    ] {
+        fixtures::execute(
+            &db,
+            &format!(
+                "insert into t_checklist (project_id, template_version_id, revision, status, edition, open_slot, author_id,
+                        author, opened_at, opened_by)
+                 values ({contact_project}, {}, {revision}, '{status}', 1, {slot}, {mfa_account}, 'carol',
+                         '2026-08-0{revision} 11:00:00', 'carol')",
+                version_of(of)
+            ),
+        )
+        .await
+        .expect("a revision");
+    }
+    // A link whose project has no checklist: Java's screens never made one, a deletion can leave one.
+    for project in [contact_project, bare_project] {
+        fixtures::execute(
+            &db,
+            &format!(
+                "insert into t_checklist_contact (project_id, profile, account_id, linked_by, linked_at)
+                 values ({project}, 'security', {mfa_account}, 'admin', '2026-08-03 09:00:00')"
+            ),
+        )
+        .await
+        .expect("a contact");
+    }
+
     fixtures::execute(
         &db,
         "insert into t_outbox_message (id, message_type, payload, status, attempts, created_at)
@@ -452,6 +542,12 @@ pub async fn java_installation(url: &str, name: &str) -> Installation {
         reopenings_since: installed.reopenings_recorded_since,
         forge_targets,
         triage_rule,
+        contact: Contact {
+            project: contact_project,
+            template,
+            left_template: later_template,
+            bare_project,
+        },
     }
 }
 
@@ -536,6 +632,38 @@ pub async fn assert_converted(source: &Installation, target: &Database) {
         0
     );
     let token = app.token("admin").await;
+
+    // Java's contact is read where Java read it: on the template of the project's latest revision — not
+    // on the greater id, where V14 alone leaves it and no screen finds it.
+    let contact = source.contact;
+    assert!(contact.left_template > contact.template, "{contact:?}");
+    assert_eq!(
+        vectispire_storage::checklists::contacts(target, contact.project, contact.template)
+            .await
+            .expect("contacts"),
+        vec![("security".to_owned(), source.mfa_account)],
+        "the link follows the project's current checklist"
+    );
+    assert_eq!(
+        vectispire_storage::checklists::contacts(target, contact.project, contact.left_template)
+            .await
+            .expect("contacts"),
+        Vec::new(),
+        "and is not left on the template the project moved away from"
+    );
+    // The link of a project without a checklist is kept, unattached, and the log names it.
+    assert_eq!(
+        fixtures::scalar(
+            target,
+            &format!(
+                "select count(*) from t_checklist_contact where project_id = {} and template_id is null",
+                contact.bare_project
+            )
+        )
+        .await
+        .expect("kept"),
+        1
+    );
 
     let pipeline = app
         .call(
@@ -667,7 +795,7 @@ pub async fn assert_converted(source: &Installation, target: &Database) {
     assert_eq!(
         fixtures::scalar(
             target,
-            "select count(*) from t_checklist_template_version where length(source_bytes) = 6"
+            "select count(*) from t_checklist_template_version where source_sha256 = 'abc' and length(source_bytes) = 6"
         )
         .await
         .expect("bytes"),

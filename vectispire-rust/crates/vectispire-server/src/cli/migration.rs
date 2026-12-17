@@ -17,7 +17,8 @@
 //! 5. from an older source, Java's remaining files played on the copied rows, as the Java control plane
 //!    would have played them; the baseline then recorded as reached;
 //! 6. the counters moved past the copied ids, Rust's migrations applied, what Flyway's history said
-//!    carried (since when reopenings are recorded);
+//!    carried (since when reopenings are recorded), and what a Rust migration could only guess of a Java
+//!    row set right (each checklist contact on the template of its project's latest revision);
 //! 7. the audit chain verified on the target, to the same verdict as on the source; the sealed values
 //!    counted against the configured keys, to the same census as the source's; the history checked as a
 //!    start checks it;
@@ -444,6 +445,22 @@ async fn convert(
         log(&format!(
             "carried: reopenings recorded since {} (Java's V68)",
             since.java_string()
+        ));
+    }
+
+    let unattached = java_import::carry_checklist_contacts(target)
+        .await
+        .map_err(failed)?;
+    if unattached.is_empty() {
+        log("carried: each checklist contact onto the template of its project's latest revision");
+    } else {
+        log(&format!(
+            "checklist contacts kept but shown nowhere — their project has no checklist, link them again once it opens one: {}",
+            unattached
+                .iter()
+                .map(|c| format!("{} (project #{})", c.profile, c.project_id))
+                .collect::<Vec<_>>()
+                .join(", ")
         ));
     }
 

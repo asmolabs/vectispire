@@ -159,6 +159,13 @@ pourrait fournir un autre arbre à l'analyse (ASVS V12.3.1). La conversion copie
 nomme chacun dans son journal (`repositories cloned over git://…`) ; leurs analyses échouent tant que
 l'URL n'est pas remplacée par l'adresse `https://` ou `ssh://` de la forge.
 
+**Contacts de checklist.** Java liait un profil de checklist à un compte par projet ; Vectispire 2 le lie
+par projet *et par modèle*, puisqu'un projet peut désormais remplir plusieurs checklists côte à côte. La
+conversion place chaque lien sur le modèle de la dernière révision du projet — là où Java le lisait — si
+bien que les profils restent liés et que leurs rappels continuent. Un lien dont le projet n'a plus aucune
+checklist est conservé mais n'apparaît nulle part, et le journal le nomme (`checklist contacts kept but
+shown nowhere…`) : reliez le profil une fois que le projet ouvre une checklist.
+
 **Réglages que Vectispire 2 lit autrement.** Chacun arrête le démarrage par une phrase qui nomme le réglage,
 si bien qu'aucun n'est découvert plus tard en production :
 

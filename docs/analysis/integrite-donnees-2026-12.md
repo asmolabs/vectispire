@@ -15,7 +15,7 @@ rien signaler : la conversion `vectispire migrate` d'une base Java 1.0 (V106), l
 |---|---|---|---|
 | E-1 | élevée, **tenu depuis** | empreinte | Quatre images de scanner re-épinglées le 17/12 sans test de ce qu'elles émettent. Mesuré : aucun écart sur un dépôt et une image témoins ; un test le tient désormais |
 | E-4 | moyenne | empreinte | Le purl d'un paquet d'image porte l'architecture de l'agent : deux agents d'architectures différentes donnent deux empreintes (voir E-1, « relevé en passant ») |
-| M-1 | moyenne | migrate | Liens profil → compte des checklists rattachés au mauvais modèle : en base, mais plus lus |
+| M-1 | moyenne, **corrigé** | migrate | Liens profil → compte des checklists rattachés au mauvais modèle : en base, mais plus lus |
 | M-2 | moyenne | migrate | Toutes les dates décalées si le conteneur Java n'était pas en UTC ; la conversion réussit |
 | M-3 | moyenne à faible | migrate | Dernière modification faite côté Java pendant la copie |
 | M-4 | moyenne (croisée) | migrate | MySQL → PostgreSQL : connexion et rattachements par nom sensibles à la casse |
@@ -70,7 +70,7 @@ lignes sont copiées table par table et condensées, puis les migrations Rust `V
 ce que les migrations Rust font ensuite aux lignes, ni de ce que la source contenait vraiment si la
 lecture elle-même interprète mal une valeur. Les risques sont là.
 
-### M-1 — Les contacts de checklist rattachés au mauvais modèle (moyenne)
+### M-1 — Les contacts de checklist rattachés au mauvais modèle (moyenne → **corrigé**)
 
 - **Où** : `crates/vectispire-storage/schema/mysql/V14__gate_policy_and_checklist_contacts.sql:20-27`,
   `schema/postgresql/V14__…sql:18-24` ; lecteur `crates/vectispire-storage/src/delivery/checklists/contacts.rs:13-16`.
@@ -89,11 +89,16 @@ lecture elle-même interprète mal une valeur. Les risques sont là.
   après conversion, `GET` des contacts de la checklist courante doit rendre le lien. Un second cas :
   un contact sans checklist doit être soit conservé visible, soit signalé dans le journal de
   conversion.
-- **Correctif proposé** : remplir depuis le modèle de la révision la plus haute
-  (`order by revision desc limit 1` par projet). V14 n'étant dans aucune version publiée, deux
-  voies : corriger V14 (les bases de développement déjà migrées refuseront la somme de contrôle) ou
-  une `V16` qui réattribue les lignes dont le modèle n'est pas celui de la dernière révision — à
-  faire **avant** la première conversion réelle, après quoi les deux cas ne se distinguent plus.
+- **Corrigé (avec accord, 17/12)** : `java_import::carry_checklist_contacts`
+  (`crates/vectispire-storage/src/migration/java_import.rs`), appelé par la conversion juste après
+  les migrations Rust (`crates/vectispire-server/src/cli/migration.rs`). Chaque contact prend le
+  modèle de la dernière révision de son projet — la règle de Java. **Dans la conversion seulement,
+  pas dans une migration** : `V14` reste tel quel (aucune somme de contrôle ne bouge, aucune base de
+  développement n'est refusée), et sur une base Rust native le modèle d'un contact est ce qu'une
+  personne a choisi, qu'une migration n'a pas à réécrire. Un contact dont le projet n'a aucune
+  checklist est conservé et nommé dans le journal. Le jeu Java de `server/tests/switch/mod.rs` porte
+  désormais un projet passé d'un modèle à un autre d'identifiant plus petit, et un contact sans
+  checklist ; guides `SWITCH_TO_RUST` (en, fr) et `ARCHITECTURE.md` mis à jour.
 
 ### M-2 — Les dates lues comme UTC sans que rien ne le vérifie (moyenne)
 
@@ -462,7 +467,8 @@ Identiques des deux côtés : 84 tables, colonnes et ordre, `not null`, clés pr
 ## Correctifs proposés, par ordre
 
 1. ~~**E-1**~~ fait le 17/12 : la référence est écrite depuis les images de Java et un test la tient.
-2. **M-1** et **M-2** avant la première conversion réelle : après, les cas ne se distinguent plus.
+2. ~~**M-1**~~ corrigé le 17/12. **M-2** avant la première conversion réelle : après, les cas ne se
+   distinguent plus.
 3. **S-1** : une ligne dans `connect_with`, et le comportement de Java est retrouvé.
 4. **M-7** puis **E-2** : enrichir le jeu Java et le fichier d'empreintes — des tests, aucun code.
 5. **M-3**, **M-5**, **M-6** : durcir la conversion (second condensé de la source, refus au lieu de

@@ -164,6 +164,13 @@ hand the scan another tree (ASVS V12.3.1). The conversion copies these repositor
 each one in its log (`repositories cloned over git://…`); their scans fail until you change the URL to the
 forge's `https://` or `ssh://` address.
 
+**Checklist contacts.** Java linked a checklist profile to an account per project; Vectispire 2 links it
+per project *and template*, since a project may now fill several checklists side by side. The conversion
+puts each link on the template of the project's latest revision — where Java read it — so the profiles
+stay linked and their reminders keep going. A link whose project has no checklist at all is kept but
+shown nowhere, and the log names it (`checklist contacts kept but shown nowhere…`): link the profile again
+once the project opens a checklist.
+
 **Settings Vectispire 2 reads differently.** Each stops the start with a sentence naming the setting, so
 none is found later in production:
 
