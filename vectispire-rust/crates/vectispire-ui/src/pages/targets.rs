@@ -332,13 +332,17 @@ pub(crate) fn short_image(reference: &str) -> String {
         }
         _ => reference,
     };
-    match without_host.split_once("@sha256:") {
-        Some((name, digest)) => format!(
-            "{name}@sha256:{}",
-            digest.chars().take(12).collect::<String>()
-        ),
-        None => without_host.to_owned(),
+    // A digest is written `@sha256:` by the registries, but some scanners and imports keep it as a tag,
+    // `:sha256:`: both are cut, each keeping its own separator.
+    for separator in ["@sha256:", ":sha256:"] {
+        if let Some((name, digest)) = without_host.split_once(separator) {
+            return format!(
+                "{name}{separator}{}",
+                digest.chars().take(12).collect::<String>()
+            );
+        }
     }
+    without_host.to_owned()
 }
 
 /// A repository's address without its scheme, host or `.git`: `payments/checkout-api`; the full one is its title.
@@ -369,6 +373,23 @@ mod address_tests {
         );
         assert_eq!(short_address("ssh://git@host:22/team/x"), "team/x");
         assert_eq!(short_address("local"), "local");
+    }
+    #[test]
+    fn an_image_drops_its_registry_and_cuts_its_digest_in_either_form() {
+        use super::short_image;
+        assert_eq!(short_image("registry.example/web:1.4"), "web:1.4");
+        assert_eq!(
+            short_image("localhost:5000/platform/gateway@sha256:4a7d9f1b2c3d4e5f6071"),
+            "platform/gateway@sha256:4a7d9f1b2c3d"
+        );
+        assert_eq!(
+            short_image("platform/gateway:sha256:4a7d9f1b2c3d4e5f6071"),
+            "platform/gateway:sha256:4a7d9f1b2c3d"
+        );
+        assert_eq!(
+            short_image("platform/worker:0.9.3"),
+            "platform/worker:0.9.3"
+        );
     }
 }
 
