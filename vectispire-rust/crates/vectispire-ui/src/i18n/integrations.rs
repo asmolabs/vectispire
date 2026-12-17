@@ -42,6 +42,7 @@ words! {
         ForgesExpires => "expires {{date}}", "expire le {{date}}";
         ForgesSuspended => "suspended — {{integration}} is disabled", "suspendue — {{integration}} est désactivée";
         ForgesInternal => "internal network", "réseau interne";
+        ForgesCaPinnedShort => "CA pinned until {{date}}", "CA épinglée jusqu'au {{date}}";
         ForgesCaPinned => "CA pinned: {{subject}}, valid until {{date}} — the public CAs are not trusted for this server", "AC épinglée : {{subject}}, valide jusqu'au {{date}} — les AC publiques ne valent pas pour ce serveur";
         ForgesCaUnreadable => "a CA is pinned and no longer reads: replace it, nothing is sent meanwhile", "une AC est épinglée et ne se lit plus : remplacez-la, rien n'est envoyé d'ici là";
         ForgesCaPem => "The server's CA (PEM), when its certificate comes from your own CA", "L'AC du serveur (PEM), quand son certificat vient de votre propre AC";

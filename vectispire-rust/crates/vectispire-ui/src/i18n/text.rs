@@ -1468,6 +1468,8 @@ words! {
         SshKeysUnreadableHint => "No configured key decrypts this value: the next clone that needs it will fail. Add the previous key to VECTISPIRE_PREVIOUS_ENCRYPTION_KEYS, or replace this SSH key.", "Aucune clé configurée ne déchiffre cette valeur : le prochain clone qui en a besoin échouera. Ajoutez la clé précédente à VECTISPIRE_PREVIOUS_ENCRYPTION_KEYS, ou remplacez cette clé SSH.";
         /// this interface's
         CredentialsInUse => "Used by {{count}} repository(ies): detach it from them before deleting it.", "Utilisé par {{count}} dépôt(s) : détachez-le de ces dépôts avant de le supprimer.";
+        CredentialsUsedByOne => "Used by 1 repository", "Utilisé par 1 dépôt";
+        CredentialsUsedByMany => "Used by {{count}} repositories", "Utilisé par {{count}} dépôts";
         /// this interface's
         CredentialsAdded => "{{name}} added. Its secret is stored encrypted and will not be shown again.", "{{name}} ajouté. Son secret est stocké chiffré et ne sera plus jamais affiché.";
         /// `git_tokens.title`

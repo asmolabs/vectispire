@@ -8110,3 +8110,23 @@ ul.scan-chips {
     display: none;
   }
 }
+
+/* A name or a day cut over two lines reads as two values. */
+td.nowrap {
+  white-space: nowrap;
+}
+
+/* A note on the row above it: one line across the table, no rule between them. */
+tbody tr:has(+ tr.row-note) > td {
+  border-bottom: 0;
+}
+
+tr.row-note > td {
+  padding-top: 0;
+  color: var(--text-muted);
+}
+
+td.actions small.in-use {
+  display: block;
+  margin-top: var(--space-1);
+}
