@@ -116,7 +116,13 @@ fn assessment(
 }
 
 fn evaluate_control(control: &ComplianceControl, input: &PostureInput) -> ControlAssessment {
-    if control.category != Category::AuditAndLogging && input.scanned_targets == 0 {
+    // Observed, not merely scanned once: a success older than the window is not evidence of the code as
+    // it is, and a control scored on it would be a number about the past. Java asked `scanned_targets`
+    // here and scored such an estate as stale — the one place this engine answers otherwise (decided
+    // 2026-12-16; `tests/regression_compliance.rs` holds every other case to the JVM's bytes).
+    if control.category != Category::AuditAndLogging
+        && (input.scanned_targets == 0 || input.freshly_scanned_targets == 0)
+    {
         return no_data(control, input);
     }
     match control.category {
@@ -130,14 +136,20 @@ fn evaluate_control(control: &ComplianceControl, input: &PostureInput) -> Contro
     }
 }
 
-/// A control of the estate with no target ever observed: not measured, whatever the counts say.
+/// A control of an estate with no observed target: not measured, whatever the counts say.
 fn no_data(control: &ComplianceControl, input: &PostureInput) -> ControlAssessment {
     let details = if input.total_targets == 0 {
         "No target is registered: nothing here measures this control yet.".to_owned()
-    } else {
+    } else if input.scanned_targets == 0 {
+        // Java's sentence, kept to the byte.
         format!(
             "None of the {} target(s) has ever been scanned successfully: nothing here measures this control yet.",
             input.total_targets
+        )
+    } else {
+        format!(
+            "None of the {} target(s) has a successful scan within the last {} days: nothing here measures this control as it stands.",
+            input.total_targets, input.freshness_window_days
         )
     };
     assessment(

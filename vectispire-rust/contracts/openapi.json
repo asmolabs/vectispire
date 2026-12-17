@@ -23987,15 +23987,18 @@
           },
           "passingGateTargets": {
             "type": "integer",
-            "format": "int32"
+            "format": "int32",
+            "description": "Observed targets whose backlog holds under their gate policy."
           },
           "observedTargets": {
             "type": "integer",
-            "format": "int32"
+            "format": "int32",
+            "description": "Targets scanned successfully at least once, however long ago."
           },
           "freshTargets": {
             "type": "integer",
-            "format": "int32"
+            "format": "int32",
+            "description": "Targets observed for compliance: their last successful scan is within the freshness window."
           },
           "targets": {
             "type": "array",
@@ -40042,6 +40045,36 @@
           "gateStatus": {
             "type": "string"
           },
+          "observed": {
+            "type": "boolean",
+            "description": "The row is measured: the target's last successful scan is within the freshness window. A failed or\nrunning scan after it does not change that; without it every framework reads no data."
+          },
+          "lastSuccessAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "The newest successful scan, however old — the one the row is measured on when `observed`."
+          },
+          "lastScanStatus": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ScanStatus"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The newest scan, whatever its status: a failed latest attempt is shown beside the measurement, not\nhidden behind it."
+          },
+          "lastScanAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
           "openIssuesCount": {
             "type": "integer",
             "format": "int64"
@@ -40095,6 +40128,10 @@
           "name",
           "type",
           "gateStatus",
+          "observed",
+          "lastSuccessAt",
+          "lastScanStatus",
+          "lastScanAt",
           "openIssuesCount",
           "overdueCount",
           "overallScore",

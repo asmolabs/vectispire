@@ -191,9 +191,31 @@ $$\text{Control Status} = \begin{cases}
 \end{cases}$$
 
 ### No data (`NO_DATA`)
-While no target has been scanned successfully, every control of categories ① to ⑥ reads **`NO_DATA`**,
-score 0 — no measurement, not a measured zero: each is scored on the estate, and an estate nobody
-looked at has no findings to count. ⑦ reads this instance's own chain and is measured. A framework with
+While no target is observed, every control of categories ① to ⑥ reads **`NO_DATA`**, score 0 — no
+measurement, not a measured zero: each is scored on the estate, and an estate nobody looked at has no
+findings to count. The detail says which it is: no target was ever scanned successfully, or none has a
+successful scan within the freshness window.
+
+### What "observed" means
+A target is **observed from its last successful scan within the freshness window** (the
+`compliance_freshness_days` setting, 30 by default; 0 switches the window off, and any success counts
+however old).
+
+- **A failed or still-running scan after that success does not erase it.** The backlog is the last
+  success's — a failed scan reconciles nothing — so the target stays measured on it. Judging by the
+  newest scan alone blanked a target's whole row the moment one scan failed, against the open issues
+  everybody could still read.
+- **The later attempt is shown, not hidden.** Each row of the matrix says which scan it is measured on
+  and, beside it, that the latest attempt failed or has not finished (`lastSuccessAt`, `lastScanStatus`
+  and `lastScanAt` on `GET /api/v1/compliance/summary`).
+- **No success within the window is "not observed".** Every framework of that target's row reads
+  `NO_DATA`, whether it was never scanned successfully or its last success is too old: a success from
+  last year is not evidence of the code as it is.
+
+The summary counts both: `observedTargets` is the targets scanned successfully at least once,
+`freshTargets` those observed — a success within the window — and `passingGateTargets` the observed
+targets whose backlog holds under their gate policy. The gate itself is unchanged: `POST /gate` still
+refuses a verdict on a target whose last scan failed, and the matrix's gate column still says so. ⑦ reads this instance's own chain and is measured. A framework with
 any `NO_DATA` control reads `NO_DATA` itself, score 0: scored on ⑦ alone it would present the
 platform's sign-in policy as the estate's posture. The statement of applicability sets a declaration
 evidenced here against `NO_DATA` as `UNEVIDENCED`, never `CONSISTENT`.
@@ -204,15 +226,15 @@ and ⑤ IaC — and a target nobody looked at has no findings. Once part of the 
 their controls, in every framework that maps one (ISO 27001 A.8.8, A.5.15, A.8.28 and A.8.9, and the
 controls of the same categories in NIS 2, DORA, PCI DSS, CRA and SOC 2), is capped by coverage:
 
-- **a target never scanned** makes the control **`NON_COMPLIANT`**;
-- **a target last scanned outside the freshness window** (the `compliance_freshness_days` setting, 0
-  to switch it off) makes it at best **`PARTIAL`**;
-- the score is at most the share of targets observed inside the window, and the detail says so in the
-  same words for every capped control: *"Assessment covers 1/10 target(s) observed within 30 days — 9
-  target(s) have never been scanned."*
+- **a target never scanned successfully** makes the control **`NON_COMPLIANT`**;
+- **a target whose last successful scan is outside the freshness window** makes it at best
+  **`PARTIAL`**;
+- the score is at most the share of targets observed, and the detail says so in the same words for
+  every capped control: *"Assessment covers 1/10 target(s) observed within 30 days — 9 target(s) have
+  never been scanned."*
 
 A cap, not a penalty: an unobserved target is unassessed, not less compliant. "Observed" means the
-target has a successful scan, not that a given step produced in it — the per-step record
+target has a successful scan within the window, not that a given step produced in it — the per-step record
 (`examined_types`) is kept for repositories only and is absent from every scan older than it, so
 counting on it would read containers and older scans as unexamined. The security checklists measure
 per step. ② and ⑥ are ratios over every target, so a never-scanned one already counts against them.

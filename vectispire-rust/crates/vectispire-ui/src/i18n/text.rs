@@ -40,7 +40,7 @@ words! {
         /// `compliance.coverage_freshness`
         ComplianceCoverageFreshness => "Coverage freshness", "Fraîcheur de couverture";
         /// `compliance.coverage_freshness_help`
-        ComplianceCoverageFreshnessHelp => "targets observed within the window", "cibles observées dans la fenêtre";
+        ComplianceCoverageFreshnessHelp => "targets with a successful scan within the window", "cibles ayant un scan réussi dans la fenêtre";
         /// `compliance.open_issues`
         ComplianceOpenIssues => "Open issues", "Issues Ouvertes";
         /// `compliance.target`
@@ -57,6 +57,18 @@ words! {
         ComplianceGateScanning => "Scanning", "Analyse en cours";
         /// `compliance.coverage_never_observed`
         ComplianceNeverObserved => "never observed", "jamais observée";
+        /// `(new) compliance.observation`
+        ComplianceObservation => "Measured on", "Mesurée sur";
+        /// `(new) compliance.observation_scan`
+        ComplianceObservedOn => "the scan of {{at}}", "le scan du {{at}}";
+        /// `(new) compliance.observation_then_failed`
+        ComplianceObservedThenFailed => "the scan of {{at}}; the latest attempt failed on {{failed}}", "le scan du {{at}} ; la dernière tentative a échoué le {{failed}}";
+        /// `(new) compliance.observation_then_running`
+        ComplianceObservedThenRunning => "the scan of {{at}}; a scan started on {{started}} has not finished", "le scan du {{at}} ; un scan lancé le {{started}} n'est pas terminé";
+        /// `(new) compliance.observation_outside_window`
+        ComplianceObservedOutsideWindow => "nothing — the last successful scan, of {{at}}, is outside the freshness window", "rien — le dernier scan réussi, du {{at}}, est hors de la fenêtre de fraîcheur";
+        /// `(new) compliance.observation_none`
+        ComplianceObservedNothing => "nothing — no scan of this target has succeeded", "rien — aucun scan de cette cible n'a réussi";
         /// `compliance.control_guidance`
         ComplianceControlGuidance => "Guidance:", "Recommandation :";
         /// `(new) compliance.col_score`

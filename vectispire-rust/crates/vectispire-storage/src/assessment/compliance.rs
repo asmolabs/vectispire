@@ -303,8 +303,9 @@ pub async fn estate(
 }
 
 /// The security overview's inputs over the targets `visible` permits — `GateService.overview`'s reads:
-/// the targets and their names, the policies, the open issues, each target's newest scan and its newest
-/// finished one.
+/// the targets and their names, the policies, the open issues, each target's newest scan, its newest
+/// finished one and its newest successful one — the last being what compliance is measured on, whatever
+/// failed or started after it.
 pub async fn overview(db: &Database, visible: &Visibility) -> Result<OverviewInput> {
     if visible.is_empty() {
         return Ok(OverviewInput {
@@ -331,75 +332,109 @@ pub async fn overview(db: &Database, visible: &Visibility) -> Result<OverviewInp
     };
     let (repo_scan_pred, container_scan_pred) =
         split_predicates("l.repo_id", "l.container_id", visible);
-    let (repositories, containers, mut latest, mut latest_finished) = on!(db, |pool, engine| {
-        let repositories: Vec<i64> = match &repo_target_pred {
-            Some(pred) => {
-                let sql = format!("select id from t_repository where {pred} order by id");
-                sqlx::query_scalar(&engine.sql(&sql))
-                    .fetch_all(pool)
-                    .await?
-            }
-            None => Vec::new(),
-        };
-        let containers: Vec<i64> = match &container_target_pred {
-            Some(pred) => {
-                let sql = format!("select id from t_container where {pred} order by id");
-                sqlx::query_scalar(&engine.sql(&sql))
-                    .fetch_all(pool)
-                    .await?
-            }
-            None => Vec::new(),
-        };
-        // Split by target kind instead of a top-level correlated `or`, so `idx_scan_repo (repo_id, id)`
-        // and `idx_scan_container (container_id, id)` answer each in one index scan narrowed to `visible`.
-        let mut latest = Vec::new();
-        for (column, pred) in [
-            ("container_id", &container_scan_pred),
-            ("repo_id", &repo_scan_pred),
-        ] {
-            if let Some(pred) = pred {
-                let sql = format!(
-                    "select s.id, s.repo_id, s.container_id, s.status, s.created_at
+    let (repositories, containers, mut latest, mut latest_finished, mut last_success) =
+        on!(db, |pool, engine| {
+            let repositories: Vec<i64> = match &repo_target_pred {
+                Some(pred) => {
+                    let sql = format!("select id from t_repository where {pred} order by id");
+                    sqlx::query_scalar(&engine.sql(&sql))
+                        .fetch_all(pool)
+                        .await?
+                }
+                None => Vec::new(),
+            };
+            let containers: Vec<i64> = match &container_target_pred {
+                Some(pred) => {
+                    let sql = format!("select id from t_container where {pred} order by id");
+                    sqlx::query_scalar(&engine.sql(&sql))
+                        .fetch_all(pool)
+                        .await?
+                }
+                None => Vec::new(),
+            };
+            // Split by target kind instead of a top-level correlated `or`, so `idx_scan_repo (repo_id, id)`
+            // and `idx_scan_container (container_id, id)` answer each in one index scan narrowed to `visible`.
+            let mut latest = Vec::new();
+            for (column, pred) in [
+                ("container_id", &container_scan_pred),
+                ("repo_id", &repo_scan_pred),
+            ] {
+                if let Some(pred) = pred {
+                    let sql = format!(
+                        "select s.id, s.repo_id, s.container_id, s.status, s.created_at
                        from t_scan s
                       where s.id in (
                           select max(l.id) from t_scan l where {pred} group by l.{column}
                       )"
-                );
-                latest.extend(
-                    sqlx::query_as::<_, LatestRow>(&engine.sql(&sql))
-                        .fetch_all(pool)
-                        .await?,
-                );
+                    );
+                    latest.extend(
+                        sqlx::query_as::<_, LatestRow>(&engine.sql(&sql))
+                            .fetch_all(pool)
+                            .await?,
+                    );
+                }
             }
-        }
-        let mut latest_finished = Vec::new();
-        let finished_marks = marks(finished.len());
-        for (column, pred) in [
-            ("container_id", &container_scan_pred),
-            ("repo_id", &repo_scan_pred),
-        ] {
-            if let Some(pred) = pred {
-                let sql = format!(
-                    "select s.id, s.repo_id, s.container_id, s.status, s.created_at
+            let mut latest_finished = Vec::new();
+            let finished_marks = marks(finished.len());
+            for (column, pred) in [
+                ("container_id", &container_scan_pred),
+                ("repo_id", &repo_scan_pred),
+            ] {
+                if let Some(pred) = pred {
+                    let sql = format!(
+                        "select s.id, s.repo_id, s.container_id, s.status, s.created_at
                        from t_scan s
                       where s.id in (
                           select max(l.id) from t_scan l
                            where {pred} and l.status in ({finished_marks})
                            group by l.{column}
                       )"
-                );
-                let text = engine.sql(&sql);
-                let mut query = sqlx::query_as::<_, LatestRow>(&text);
-                for status in &finished {
-                    query = query.bind(*status);
+                    );
+                    let text = engine.sql(&sql);
+                    let mut query = sqlx::query_as::<_, LatestRow>(&text);
+                    for status in &finished {
+                        query = query.bind(*status);
+                    }
+                    latest_finished.extend(query.fetch_all(pool).await?);
                 }
-                latest_finished.extend(query.fetch_all(pool).await?);
             }
-        }
-        (repositories, containers, latest, latest_finished)
-    });
+            // The newest success, however old: the freshness window is applied by the domain, against the one
+            // clock the rest of the summary reads — a second `now` in SQL would let a scan sit on both sides
+            // of the cutoff in the same answer.
+            let mut last_success = Vec::new();
+            for (column, pred) in [
+                ("container_id", &container_scan_pred),
+                ("repo_id", &repo_scan_pred),
+            ] {
+                if let Some(pred) = pred {
+                    let sql = format!(
+                        "select s.id, s.repo_id, s.container_id, s.status, s.created_at
+                       from t_scan s
+                      where s.id in (
+                          select max(l.id) from t_scan l
+                           where {pred} and l.status = ?
+                           group by l.{column}
+                      )"
+                    );
+                    last_success.extend(
+                        sqlx::query_as::<_, LatestRow>(&engine.sql(&sql))
+                            .bind(ScanStatus::Completed.wire_name())
+                            .fetch_all(pool)
+                            .await?,
+                    );
+                }
+            }
+            (
+                repositories,
+                containers,
+                latest,
+                latest_finished,
+                last_success,
+            )
+        });
     latest.sort_by_key(|row| row.id);
     latest_finished.sort_by_key(|row| row.id);
+    last_success.sort_by_key(|row| row.id);
     let names = gate::target_names(db).await?;
     let targets: Vec<(ScanTarget, String)> = repositories
         .into_iter()
@@ -422,6 +457,7 @@ pub async fn overview(db: &Database, visible: &Visibility) -> Result<OverviewInp
         open_issues: gate::open_issues_by_target(db, visible).await?,
         latest_scans: by_target(latest),
         latest_finished: by_target(latest_finished),
+        last_success: by_target(last_success),
         active_rules: crate::rule_sets::active_set(db).await?,
         purl_types: crate::rule_sets::purl_types_by_target(db).await?,
     })
