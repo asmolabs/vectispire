@@ -82,7 +82,7 @@ fn EnrolmentSecret(lang: Lang, setup: MfaSetup, intro: &'static str) -> Element 
             crate::qr::QrCodeImage { text: link.clone(), label: AccessWords::MfaQrLabel.get(l).to_owned() }
             div { class: "mfa-manual",
                 p { class: "hint", {AccessWords::MfaManual.get(l)} }
-                p { code { class: "secret", {grouped(setup.secret.expose())} } }
+                code { class: "mfa-key", {grouped(setup.secret.expose())} }
                 button { r#type: "button", class: "secondary",
                     onclick: move |_| {
                         let link = link.clone();
