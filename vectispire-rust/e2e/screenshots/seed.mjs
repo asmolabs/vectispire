@@ -1173,8 +1173,8 @@ function runSql() {
     const shaDummy = fp('import-doc');
     emit(
         `INSERT INTO t_sarif_import (source_id, source_slug, repo_id, tools, document_sha256, results_count, created_count, resolved_count, reopened_count, imported_at, imported_by, api_key_id) VALUES
-         (${ctx.sources.trivyId}, 'trivy-ci', ${ctx.repos.checkoutId}, '["Trivy"]', ${sqlStr(shaDummy)}, 14, 2, 1, 0, NOW(6) - INTERVAL 5 HOUR, 'ci-estate-reader', ${sqlStr(ctx.keys.ciGlobalId)}),
-         (${ctx.sources.trivyId}, 'trivy-ci', ${ctx.repos.checkoutId}, '["Trivy"]', ${sqlStr(fp('import-doc-2'))}, 12, 0, 2, 0, NOW(6) - INTERVAL 3 DAY, 'ci-estate-reader', ${sqlStr(ctx.keys.ciGlobalId)});`,
+         (${ctx.sources.trivyId}, 'trivy-ci', ${ctx.repos.checkoutId}, 'Trivy', ${sqlStr(shaDummy)}, 14, 2, 1, 0, NOW(6) - INTERVAL 5 HOUR, 'ci-estate-reader', ${sqlStr(ctx.keys.ciGlobalId)}),
+         (${ctx.sources.trivyId}, 'trivy-ci', ${ctx.repos.checkoutId}, 'Trivy', ${sqlStr(fp('import-doc-2'))}, 12, 0, 2, 0, NOW(6) - INTERVAL 3 DAY, 'ci-estate-reader', ${sqlStr(ctx.keys.ciGlobalId)});`,
     );
     emit(
         `INSERT INTO t_coverage_import (id, source_id, source_slug, repo_id, format, tool_version, lines_covered, lines_total, branches_covered, branches_total, commit_sha, branch_name, document_sha256, imported_at, imported_by, api_key_id, packages_state) VALUES
