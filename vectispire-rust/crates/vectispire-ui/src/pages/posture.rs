@@ -1072,7 +1072,7 @@ pub fn MttrBySeverity(
         ul { class: "mttr-bars",
             for (key, severity) in order {
                 li { key: "{key}",
-                    span { {words::severity(l, severity)} }
+                    span { span { class: "tag severity-{severity}", {words::severity(l, severity)} } }
                     svg { class: "bar", view_box: "0 0 100 6", preserve_aspect_ratio: "none", "aria-hidden": "true",
                         rect { class: "track", x: "0", y: "0", width: "100", height: "6", rx: "3" }
                         if let Some(days) = mttr.get(key).copied().flatten() {
