@@ -18,6 +18,8 @@ use super::failure_text;
 use crate::api::Api;
 use crate::app::Route;
 use crate::app::use_lang;
+use crate::clipboard::{CopyOutcome, copy};
+use crate::download::save_href;
 use crate::i18n::Lang;
 use crate::i18n::Text;
 use crate::i18n::access::AccessWords;
@@ -62,7 +64,100 @@ pub fn grouped(secret: &str) -> String {
         .join(" ")
 }
 
-/// The second factor's section — a pure component: its state and its gestures are the page's.
+/// The enrolment secret as an app takes it: scanned, typed in groups of four, or its link copied — never
+/// shown as the raw `otpauth://` link, which a reader can neither scan nor type.
+#[component]
+fn EnrolmentSecret(lang: Lang, setup: MfaSetup, intro: &'static str) -> Element {
+    let l = lang;
+    let mut copied = use_signal(|| None::<CopyOutcome>);
+    let link = setup.qr_code_uri.expose().to_owned();
+    let (status_class, said) = match copied() {
+        Some(CopyOutcome::Done) => ("ok", AccessWords::MfaLinkCopied.get(l)),
+        Some(CopyOutcome::Refused) => ("warning", AccessWords::MfaLinkRefused.get(l)),
+        None => ("", ""),
+    };
+    rsx! {
+        p { "{intro}" }
+        div { class: "mfa-enrolment",
+            crate::qr::QrCodeImage { text: link.clone(), label: AccessWords::MfaQrLabel.get(l).to_owned() }
+            div { class: "mfa-manual",
+                p { class: "hint", {AccessWords::MfaManual.get(l)} }
+                p { code { class: "secret", {grouped(setup.secret.expose())} } }
+                button { r#type: "button", class: "secondary",
+                    onclick: move |_| {
+                        let link = link.clone();
+                        spawn(async move {
+                            let ok = copy(link).await;
+                            copied.set(Some(if ok { CopyOutcome::Done } else { CopyOutcome::Refused }));
+                        });
+                    },
+                    {AccessWords::MfaCopyLink.get(l)}
+                }
+                span { class: "{status_class}", role: "status", aria_live: "polite", "{said}" }
+            }
+        }
+    }
+}
+
+/// The backup codes, shown this once in a dialog that only their acknowledgement closes: Escape or a click
+/// beside it would lose them for good. Copied or saved as a text file, as well as read.
+#[component]
+fn BackupCodesDialog(
+    lang: Lang,
+    codes: Vec<Secret>,
+    replaced: bool,
+    on_done: EventHandler<()>,
+) -> Element {
+    let l = lang;
+    let text = codes
+        .iter()
+        .map(|c| c.expose().to_owned())
+        .collect::<Vec<_>>()
+        .join("\n");
+    // Made once: a blob URL per render would be a new file at each keystroke elsewhere on the page.
+    let href = use_hook({
+        let text = text.clone();
+        move || save_href(format!("{text}\n").as_bytes())
+    });
+    let mut copied = use_signal(|| None::<CopyOutcome>);
+    let said = match copied() {
+        Some(CopyOutcome::Done) => AccessWords::BackupCopied.get(l),
+        Some(CopyOutcome::Refused) => AccessWords::MfaLinkRefused.get(l),
+        None => "",
+    };
+    rsx! {
+        super::Dialog { label: AccessWords::BackupTitle.get(l).to_owned(), class: "form-dialog", on_cancel: move |()| {},
+            h2 { {AccessWords::BackupTitle.get(l)} }
+            if replaced {
+                p { class: "notice", role: "status", {AccessWords::MfaReplaced.get(l)} }
+            }
+            div { class: "secret-once", role: "alert",
+                p { strong { {AccessWords::BackupWarning.get(l)} } }
+                ul { class: "backup-codes",
+                    for (i, c) in codes.iter().enumerate() { li { key: "{i}", code { {c.expose().to_owned()} } } }
+                }
+            }
+            div { class: "actions",
+                button { r#type: "button", class: "secondary",
+                    onclick: move |_| {
+                        let text = text.clone();
+                        spawn(async move {
+                            let ok = copy(text).await;
+                            copied.set(Some(if ok { CopyOutcome::Done } else { CopyOutcome::Refused }));
+                        });
+                    },
+                    {AccessWords::BackupCopy.get(l)}
+                }
+                a { class: "button secondary", href: "{href}", download: "vectispire-backup-codes.txt", {AccessWords::BackupDownload.get(l)} }
+                span { role: "status", aria_live: "polite", "{said}" }
+                button { r#type: "button", onclick: move |_| on_done.call(()), {AccessWords::BackupDone.get(l)} }
+            }
+        }
+    }
+}
+
+/// The second factor's card, its gestures in dialogs — a pure component: its state and its gestures are the
+/// page's.
 #[component]
 pub fn SecondFactorPanel(
     lang: Lang,
@@ -88,39 +183,55 @@ pub fn SecondFactorPanel(
     let mut code = use_signal(String::new);
     let mut current = use_signal(String::new);
     let mut disabling = use_signal(String::new);
-    let codes_once = |codes: Vec<Secret>| {
-        rsx! {
-            div { class: "secret-once", role: "alert",
-                p { strong { {AccessWords::BackupWarning.get(l)} } }
-                ul { class: "backup-codes",
-                    for (i, c) in codes.iter().enumerate() { li { key: "{i}", code { {c.expose().to_owned()} } } }
-                }
-                button { r#type: "button", onclick: move |_| on_done.call(()), {AccessWords::BackupDone.get(l)} }
-            }
-        }
+    let mut turning_off = use_signal(|| false);
+    // What is typed is forgotten when a dialog closes, as it is when the form is sent.
+    let mut forget = move || {
+        password.set(String::new());
+        code.set(String::new());
+        current.set(String::new());
+        disabling.set(String::new());
     };
-    let replace_offer = rsx! {
-        div { class: "panel",
-            p { class: "hint", {AccessWords::MfaReplaceHelp.get(l)} }
-            button { r#type: "button", onclick: move |_| on_replace_start.call(()), {AccessWords::MfaReplace.get(l)} }
-        }
-    };
+    let off_open = turning_off() && enabled && removable;
+    // A refusal is said where the reader is looking: in the open dialog, else on the card.
+    let in_dialog =
+        off_open || matches!(enrolment, Enrolment::Scanning(_) | Enrolment::Replacing(_));
+    let refusal = error.map(|message| rsx! { p { class: "error", role: "alert", "{message}" } });
     rsx! {
-        section { class: "second-factor",
-            h2 { {AccessWords::MfaSection.get(l)} " — "
-                strong { {if enabled { AccessWords::MfaOn.get(l) } else { AccessWords::MfaOff.get(l) }} } }
-            p { class: "hint", {AccessWords::MfaHelp.get(l)} }
-            if let Some(message) = error {
-                p { class: "error", role: "alert", "{message}" }
+        article { class: "card account-card second-factor",
+            h2 { {AccessWords::MfaSection.get(l)} " "
+                if enabled {
+                    span { class: "tag verdict-passing", {AccessWords::MfaOn.get(l)} }
+                } else {
+                    span { class: "tag severity-medium", {AccessWords::MfaOff.get(l)} }
+                }
             }
-            match enrolment {
-                Enrolment::Codes(codes) => codes_once(codes),
-                Enrolment::Replaced(codes) => rsx! {
-                    p { class: "notice", role: "status", {AccessWords::MfaReplaced.get(l)} }
-                    {codes_once(codes)}
-                },
-                Enrolment::Replacing(setup) => rsx! {
-                    form { class: "panel",
+            p { class: "hint", {AccessWords::MfaHelp.get(l)} }
+            if !in_dialog { {refusal.clone()} }
+            if enabled {
+                p { class: "hint", {AccessWords::MfaReplaceHelp.get(l)} }
+                if !removable {
+                    p { class: "hint", {AccessWords::MfaKept.get(l)} }
+                }
+                div { class: "actions",
+                    button { r#type: "button", class: "secondary", onclick: move |_| on_replace_start.call(()), {AccessWords::MfaReplace.get(l)} }
+                    if removable {
+                        button { r#type: "button", class: "danger", onclick: move |_| turning_off.set(true), {AccessWords::MfaDisable.get(l)} }
+                    }
+                }
+            } else {
+                div { class: "actions",
+                    button { r#type: "button", onclick: move |_| on_start.call(()), {AccessWords::MfaEnable.get(l)} }
+                }
+            }
+        }
+        match enrolment {
+            Enrolment::Codes(codes) => rsx! { BackupCodesDialog { lang: l, codes, replaced: false, on_done } },
+            Enrolment::Replaced(codes) => rsx! { BackupCodesDialog { lang: l, codes, replaced: true, on_done } },
+            Enrolment::Replacing(setup) => rsx! {
+                super::Dialog { label: AccessWords::MfaReplace.get(l).to_owned(), class: "form-dialog",
+                    on_cancel: move |()| { forget(); on_done.call(()); },
+                    h2 { {AccessWords::MfaReplace.get(l)} }
+                    form { class: "stacked",
                         onsubmit: move |e: FormEvent| {
                             e.prevent_default();
                             on_replace.call(ReplacementForm {
@@ -128,13 +239,9 @@ pub fn SecondFactorPanel(
                                 code: Secret::new(code()),
                                 current_code: Secret::new(current()),
                             });
-                            password.set(String::new());
-                            code.set(String::new());
-                            current.set(String::new());
+                            forget();
                         },
-                        p { {AccessWords::MfaReplaceScan.get(l)} }
-                        p { {AccessWords::MfaSecret.get(l)} ": " code { class: "secret", {grouped(setup.secret.expose())} } }
-                        p { {AccessWords::MfaLink.get(l)} ": " code { class: "secret", {setup.qr_code_uri.expose().to_owned()} } }
+                        EnrolmentSecret { lang: l, setup, intro: AccessWords::MfaReplaceScan.get(l) }
                         label { {AccessWords::MfaNewCode.get(l)}
                             input { name: "new-code", autocomplete: "one-time-code", inputmode: "numeric", required: true, maxlength: "6",
                                 value: "{code}", oninput: move |e| code.set(e.value()) } }
@@ -144,53 +251,62 @@ pub fn SecondFactorPanel(
                         label { {AccessWords::MfaPassword.get(l)}
                             input { r#type: "password", autocomplete: "current-password", required: true,
                                 value: "{password}", oninput: move |e| password.set(e.value()) } }
-                        button { r#type: "submit", {AccessWords::MfaReplaceConfirm.get(l)} }
-                        button { r#type: "button", class: "secondary", onclick: move |_| on_done.call(()), {Text::CommonCancel.get(l)} }
+                        {refusal.clone()}
+                        div { class: "actions",
+                            button { r#type: "button", class: "secondary", onclick: move |_| { forget(); on_done.call(()); }, {Text::CommonCancel.get(l)} }
+                            button { r#type: "submit", {AccessWords::MfaReplaceConfirm.get(l)} }
+                        }
                     }
-                },
-                Enrolment::Scanning(setup) => rsx! {
-                    form { class: "panel",
+                }
+            },
+            Enrolment::Scanning(setup) => rsx! {
+                super::Dialog { label: AccessWords::MfaEnable.get(l).to_owned(), class: "form-dialog",
+                    on_cancel: move |()| { forget(); on_done.call(()); },
+                    h2 { {AccessWords::MfaEnable.get(l)} }
+                    form { class: "stacked",
                         onsubmit: move |e: FormEvent| {
                             e.prevent_default();
                             on_enable.call((Secret::new(password()), Secret::new(code())));
-                            password.set(String::new());
-                            code.set(String::new());
+                            forget();
                         },
-                        p { {AccessWords::MfaScan.get(l)} }
-                        p { {AccessWords::MfaSecret.get(l)} ": " code { class: "secret", {grouped(setup.secret.expose())} } }
-                        p { {AccessWords::MfaLink.get(l)} ": " code { class: "secret", {setup.qr_code_uri.expose().to_owned()} } }
+                        EnrolmentSecret { lang: l, setup, intro: AccessWords::MfaScan.get(l) }
                         label { {AccessWords::MfaPassword.get(l)}
                             input { r#type: "password", autocomplete: "current-password", required: true,
                                 value: "{password}", oninput: move |e| password.set(e.value()) } }
                         label { {AccessWords::MfaCode.get(l)}
                             input { autocomplete: "one-time-code", inputmode: "numeric", required: true, maxlength: "6",
                                 value: "{code}", oninput: move |e| code.set(e.value()) } }
-                        button { r#type: "submit", {AccessWords::MfaConfirm.get(l)} }
+                        {refusal.clone()}
+                        div { class: "actions",
+                            button { r#type: "button", class: "secondary", onclick: move |_| { forget(); on_done.call(()); }, {Text::CommonCancel.get(l)} }
+                            button { r#type: "submit", {AccessWords::MfaConfirm.get(l)} }
+                        }
                     }
-                },
-                Enrolment::Idle if enabled && !removable => rsx! {
-                    {replace_offer}
-                    p { class: "hint", {AccessWords::MfaKept.get(l)} }
-                },
-                Enrolment::Idle if enabled => rsx! {
-                    {replace_offer}
-                    form { class: "panel",
+                }
+            },
+            Enrolment::Idle if off_open => rsx! {
+                super::Dialog { label: AccessWords::MfaDisable.get(l).to_owned(),
+                    on_cancel: move |()| { forget(); turning_off.set(false); on_done.call(()); },
+                    h2 { {AccessWords::MfaDisable.get(l)} }
+                    form { class: "stacked",
                         onsubmit: move |e: FormEvent| {
                             e.prevent_default();
                             on_disable.call(Secret::new(disabling()));
-                            disabling.set(String::new());
+                            forget();
                         },
                         p { class: "hint", {AccessWords::MfaDisableHelp.get(l)} }
                         label { {AccessWords::MfaCode.get(l)}
                             input { autocomplete: "one-time-code", required: true, maxlength: "16",
                                 value: "{disabling}", oninput: move |e| disabling.set(e.value()) } }
-                        button { r#type: "submit", class: "danger", {AccessWords::MfaDisable.get(l)} }
+                        {refusal.clone()}
+                        div { class: "actions",
+                            button { r#type: "button", class: "secondary", onclick: move |_| { forget(); turning_off.set(false); on_done.call(()); }, {Text::CommonCancel.get(l)} }
+                            button { r#type: "submit", class: "danger", {AccessWords::MfaDisable.get(l)} }
+                        }
                     }
-                },
-                Enrolment::Idle => rsx! {
-                    button { r#type: "button", onclick: move |_| on_start.call(()), {AccessWords::MfaEnable.get(l)} }
-                },
-            }
+                }
+            },
+            Enrolment::Idle => rsx! {},
         }
     }
 }
@@ -491,11 +607,10 @@ pub fn MyAccount() -> Element {
                             dt { {AccessWords::AccountDisplayName.get(l)} }
                             dd { "{name}" }
                         }
-                        dt { {AccessWords::AccountRole.get(l)} }
-                        dd { {super::admin::role_label(l, user.role)} }
                     }
                 }
                 OwnPassword { lang: l }
+                OwnSecondFactor { lang: l }
                 article { class: "card account-card",
                     h2 { {AccessWords::SessionsTitle.get(l)} " "
                         if let Some(count) = count {
@@ -506,7 +621,6 @@ pub fn MyAccount() -> Element {
                     Link { to: Route::MySessions {}, {AccessWords::AccountSessionsSee.get(l)} " \u{2192}" }
                 }
             }
-            OwnSecondFactor { lang: l }
         }
     }
 }

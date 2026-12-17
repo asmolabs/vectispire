@@ -4115,7 +4115,8 @@ section.solution ul.targets > li > button {
 /* One's own account: identity, password and sessions side by side, the second factor's own panel below. */
 .account-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
+  /* Two by two: four cards on one row squeezed the second factor's two buttons onto three lines. */
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--space-4);
   margin: 0 0 var(--space-5);
 }
@@ -4142,6 +4143,68 @@ section.solution ul.targets > li > button {
 
 .my-account .second-factor {
   max-width: none;
+}
+
+@media (max-width: 860px) {
+  .account-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.account-card .actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: auto;
+}
+
+/* The enrolment: the code to scan beside the secret to type, for a reader without a camera. */
+.mfa-enrolment {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  align-items: flex-start;
+  margin: var(--space-3) 0;
+}
+
+.mfa-manual {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+  min-width: 0;
+  flex: 1 1 14rem;
+}
+
+.mfa-manual p {
+  margin: 0;
+}
+
+/* Light modules on any theme: an authenticator reads dark on light, never the reverse. */
+svg.qr-code {
+  width: 11rem;
+  height: 11rem;
+  flex: none;
+  border-radius: var(--radius);
+}
+
+svg.qr-code .qr-light {
+  fill: #fff;
+}
+
+svg.qr-code .qr-dark {
+  fill: #000;
+}
+
+.sessions-bar {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  margin: 0 0 var(--space-3);
+}
+
+.sessions-bar p {
+  margin: 0;
 }
 
 table.sessions td.actions {
