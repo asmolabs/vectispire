@@ -121,6 +121,15 @@ pub fn of_kubernetes_service(
     ])
 }
 
+/// clamd's address, as the deployment names it (`VECTISPIRE_CLAMAV_ADDRESS`, already read as a host and a
+/// port). **Reserved like the daemon and the database**: once private destinations are allowed, a webhook
+/// or a SIEM endpoint set by a security lead could otherwise be pointed at it — a service that
+/// authenticates nobody, on the control plane's own network.
+#[must_use]
+pub fn of_antivirus(host: &str, port: u16) -> ReservedEndpoint {
+    ReservedEndpoint::named(host.to_owned(), port, Infrastructure::Antivirus)
+}
+
 /// What a `DOCKER_HOST` names over the network: nothing for a Unix socket or a named pipe. Without a
 /// port both daemon ports are reserved: which one a TLS setup listens on is not in the string, and
 /// reserving one too many costs nothing.

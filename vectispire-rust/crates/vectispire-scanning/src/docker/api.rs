@@ -447,9 +447,39 @@ pub(super) fn encode(value: &str) -> String {
     out
 }
 
+/// An image reference as the path of a daemon call (`/images/{reference}/json`): its own punctuation kept —
+/// `/` between the registry and the repository, `:` before a tag or a port, `@` before a digest — and
+/// every other byte percent-encoded, as [`encode`] does. A reference is validated where it is entered
+/// (`target_admin`, the plugin catalogue); written into the path as it stood, one that slipped past with a
+/// `?` or a `#` would have ended the path there and turned the rest into a query of its author's.
+#[must_use]
+pub(super) fn encode_reference(reference: &str) -> String {
+    let mut out = String::with_capacity(reference.len());
+    for byte in reference.bytes() {
+        if byte.is_ascii_alphanumeric() || b"-._~/:@".contains(&byte) {
+            out.push(char::from(byte));
+        } else {
+            out.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_reference_keeps_its_punctuation_and_nothing_that_ends_a_path() {
+        let digest = format!("registry.example:5000/team/app@sha256:{}", "a".repeat(64));
+        for kept in ["alpine", "ghcr.io/org/app:1.2.3", digest.as_str()] {
+            assert_eq!(encode_reference(kept), kept);
+        }
+        assert_eq!(
+            encode_reference("app/json?all=1#x y%"),
+            "app/json%3Fall%3D1%23x%20y%25"
+        );
+    }
 
     #[test]
     fn the_daemon_is_found_in_java_s_order() {

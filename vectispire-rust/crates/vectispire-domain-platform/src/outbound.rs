@@ -30,8 +30,8 @@
 mod reserved;
 
 pub use reserved::{
-    KUBELET_PORT, KUBERNETES_API_SERVER_PORT, Subject, Unreadable, Why, of_datasource,
-    of_docker_host, of_kubernetes_service,
+    KUBELET_PORT, KUBERNETES_API_SERVER_PORT, Subject, Unreadable, Why, of_antivirus,
+    of_datasource, of_docker_host, of_kubernetes_service,
 };
 
 use crate::net::{self, HostAddress};
@@ -109,6 +109,9 @@ pub enum Infrastructure {
     KubernetesApi,
     KubernetesApiServer,
     Kubelet,
+    /// clamd, which every upload is sent to: it speaks no TLS and asks for no credential, so whatever
+    /// reaches its port is heard.
+    Antivirus,
 }
 
 impl fmt::Display for Infrastructure {
@@ -119,6 +122,7 @@ impl fmt::Display for Infrastructure {
             Self::KubernetesApi => "the Kubernetes API",
             Self::KubernetesApiServer => "the Kubernetes API server",
             Self::Kubelet => "the kubelet",
+            Self::Antivirus => "the antivirus",
         })
     }
 }

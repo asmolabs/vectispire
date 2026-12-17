@@ -1017,6 +1017,15 @@ pub fn outbound_settings_for(
         env("KUBERNETES_SERVICE_HOST").as_deref(),
         env("KUBERNETES_SERVICE_PORT").as_deref(),
     )?);
+    // The antivirus too: clamd is reached by a socket of its own, never through the guard, so reserving
+    // its address refuses nothing Vectispire sends. The identity provider and Vault are not reserved —
+    // they are reached *through* the guard, which would then refuse Vectispire's own calls to them.
+    if let Some(clamd) = crate::antivirus::settings(env)? {
+        let endpoint = outbound::of_antivirus(&clamd.host, clamd.port);
+        if !reserved.contains(&endpoint) {
+            reserved.push(endpoint);
+        }
+    }
     let git_hosts = GitHostAllowlist::parse(
         env("VECTISPIRE_GIT_ALLOWED_HOSTS")
             .as_deref()
@@ -2212,7 +2221,8 @@ mod tests {
             .collect()
     }
 
-    /// `OutboundGuardConfiguration.outboundUrlGuard`: the daemon, the database, the cluster, in order.
+    /// `OutboundGuardConfiguration.outboundUrlGuard`: the daemon, the database, the cluster, in order — then
+    /// the antivirus, which Java did not reserve.
     #[test]
     fn the_reserved_endpoints_are_read_from_the_deployment() {
         let c = config(
@@ -2224,6 +2234,7 @@ mod tests {
                 ("DOCKER_HOST", "tcp://docker-proxy:2375"),
                 ("KUBERNETES_SERVICE_HOST", "10.96.0.1"),
                 ("KUBERNETES_SERVICE_PORT", "443"),
+                ("VECTISPIRE_CLAMAV_ADDRESS", "clamav"),
                 (
                     "VECTISPIRE_GIT_ALLOWED_HOSTS",
                     "gitlab.corp.example, *.forge.example",
@@ -2243,6 +2254,7 @@ mod tests {
                 "10.96.0.1:443 the Kubernetes API",
                 "*:6443 the Kubernetes API server",
                 "*:10250 the kubelet",
+                "clamav:3310 the antivirus",
             ]
         );
         assert!(c.outbound.git_hosts.restricts());
