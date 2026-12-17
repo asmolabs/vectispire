@@ -1,0 +1,467 @@
+# Intégrité des données — revue de décembre 2026
+
+Revue en lecture seule des trois endroits de `vectispire-rust/` où une erreur perd des données sans
+rien signaler : la conversion `vectispire migrate` d'une base Java 1.0 (V106), l'empreinte des issues
+(`Issue::fingerprint`), et la parité des migrations natives `V1`–`V15` entre MySQL et PostgreSQL.
+
+- **Branche revue** : `rust-2` à `a94c2bf1f`. Java de référence : `d0d24f642` (dernier commit portant
+  `vectispire-java/`, celui dont `java-flyway/` a été copié).
+- **Aucun code modifié.** Chaque risque porte un correctif *proposé* ; rien n'est implémenté sans accord.
+- Chemins relatifs à `vectispire-rust/` sauf mention contraire.
+
+## Résumé
+
+| Id | Gravité | Zone | Ce qui serait perdu ou altéré, en une ligne |
+|---|---|---|---|
+| E-1 | **élevée** | empreinte | Quatre images de scanner re-épinglées le 17/12 : si la nouvelle version épelle un purl, un identifiant ou un chemin autrement, les issues concernées sont résolues et recréées, triage perdu |
+| M-1 | moyenne | migrate | Liens profil → compte des checklists rattachés au mauvais modèle : en base, mais plus lus |
+| M-2 | moyenne | migrate | Toutes les dates décalées si le conteneur Java n'était pas en UTC ; la conversion réussit |
+| M-3 | moyenne à faible | migrate | Dernière modification faite côté Java pendant la copie |
+| M-4 | moyenne (croisée) | migrate | MySQL → PostgreSQL : connexion et rattachements par nom sensibles à la casse |
+| S-1 | moyenne | schéma | Mode strict MySQL non imposé (Java l'imposait) : troncature silencieuse, secrets scellés illisibles |
+| S-2 | moyenne | schéma | 21 colonnes `text` à 64 Kio sur MySQL, illimitées sur PostgreSQL ; cinq sans borne vérifiée |
+| S-3 | moyenne à faible | schéma | Cinq tables Rust héritent du jeu de caractères de la base MySQL |
+| S-4 | moyenne à faible | schéma | Unicité et égalité insensibles à la casse et aux accents sur MySQL seulement |
+| E-2 | moyenne | empreinte | Dix entrées de l'empreinte identiques à Java aujourd'hui mais tenues par aucune valeur produite par Java |
+| M-5 | faible | migrate | Le contrôle des valeurs scellées peut être sauté sans le dire |
+| M-6 | faible | migrate | Politique de barrière active choisie en silence ; doublon de version bloquant après la copie |
+| M-7 | faible | migrate | Transformations voulues (V5, V8, V9, V12, V13) jamais jouées sur un jeu Java |
+| S-5 | faible | schéma | Cinq horodatages à la seconde sur MySQL, `on update` sur un seul moteur |
+| S-6 | faible | schéma | Aucun test ne compare les deux moteurs après `V2`–`V15` |
+| E-3 | faible | empreinte | Deux cas limites non ASCII (chiffres de version, échappement `%` SARIF) |
+
+Gravité : **élevée** = perte silencieuse probable sur une installation réelle ; **moyenne** = perte
+silencieuse sous une condition plausible ; **faible** = condition rare, ou échec bruyant plutôt que
+perte.
+
+**Ce qui tient, vérifié à la lecture** — pour que la liste ci-dessous ne soit pas lue comme un
+jugement d'ensemble : la conversion refuse avant d'écrire (historique Flyway lu strictement, cible
+vide), marque la cible « inachevée » jusqu'au dernier contrôle, refuse un type de colonne inconnu au
+lieu de le deviner (`java_import.rs:53-78`), refuse une table sans clé primaire, compare les
+catalogues, relit chaque table jusqu'à son condensé, recompte la source, replace les compteurs
+d'identité (y compris la séquence `t_issue_ticket_id_seq`, qui est bien `owned by`,
+`schema/postgresql/V1__baseline.sql:745`), et rejoue les clés étrangères différées. La formule de
+l'empreinte est celle de Java, octet pour octet. Les deux baselines ont les mêmes 84 tables, les
+mêmes colonnes, la même nullabilité, les mêmes 40 clés étrangères avec les mêmes règles `on delete`,
+les mêmes contraintes `check` et les mêmes colonnes générées (comparaison scriptée, § 3).
+
+## Ce qui a été exécuté
+
+| Quoi | Résultat |
+|---|---|
+| `cargo test --locked -p vectispire-kernel -p vectispire-domain-findings -p vectispire-storage -p vectispire-domain` (unitaires et références `golden`, dont l'empreinte et les sommes de contrôle Flyway) | 612 tests réussis, 0 échec |
+| `scripts/test-databases.sh mysql --test database --test java_migration` (MySQL 9.4, conteneur propre au script) | `java_migration` 6/6 ; `database` 40/40 |
+| Comparaison scriptée des deux baselines `V1` (hors dépôt) | résultats au § 3 |
+
+**Non exécuté** : MySQL 8.4, PostgreSQL 17 et 19, la conversion croisée (`cross`), le reste de la
+campagne MySQL (les suites du serveur hors `java_migration`), et tout scan réel — une démo k3d
+occupait la machine, et la consigne était un moteur à la fois. Les constats S-1 à S-5 et E-1 sont
+donc établis **à la lecture**, pas par un test rouge ; aucun des tests proposés n'a été écrit.
+
+---
+
+## 1. `vectispire migrate` — « converti, jamais perdu »
+
+Le modèle : la cible reçoit le schéma Java à la version de la source (la baseline à V106), les
+lignes sont copiées table par table et condensées, puis les migrations Rust `V2`–`V15` s'appliquent
+**sur les lignes copiées**. Le condensé prouve que *ce qui a été écrit se relit* ; il ne dit rien de
+ce que les migrations Rust font ensuite aux lignes, ni de ce que la source contenait vraiment si la
+lecture elle-même interprète mal une valeur. Les risques sont là.
+
+### M-1 — Les contacts de checklist rattachés au mauvais modèle (moyenne)
+
+- **Où** : `crates/vectispire-storage/schema/mysql/V14__gate_policy_and_checklist_contacts.sql:20-27`,
+  `schema/postgresql/V14__…sql:18-24` ; lecteur `crates/vectispire-storage/src/delivery/checklists/contacts.rs:13-16`.
+- **Mécanisme** : V14 ajoute `t_checklist_contact.template_id` et le remplit avec
+  `max(template_id)` des checklists du projet. Java, lui, rattachait les contacts à la checklist de
+  **révision la plus haute** du projet (`ChecklistContactService.contacts`,
+  `findFirstByProjectIdOrderByRevisionDesc`, à `d0d24f642`). Le plus grand identifiant de modèle
+  n'est pas le modèle de la dernière révision dès qu'un projet est passé d'un modèle à un autre
+  d'identifiant plus petit. Par ailleurs un contact dont le projet n'a plus aucune checklist garde
+  `template_id` nul, et la clé unique `(project_id, template_id, profile)` ne le contraint plus.
+- **Donnée perdue** : les liens profil → compte du projet. Ils restent en base mais ne sont plus
+  lus : `contacts()` filtre `template_id = ?`, une ligne rattachée à un autre modèle (ou nulle)
+  n'apparaît sur aucun écran, et les rappels aux contacts ne partent plus. Aucune erreur.
+- **Test proposé** : dans `server/tests/switch/mod.rs`, ajouter au jeu Java un projet avec deux
+  révisions de checklist — la première sur un modèle d'id plus grand que la seconde — et un contact ;
+  après conversion, `GET` des contacts de la checklist courante doit rendre le lien. Un second cas :
+  un contact sans checklist doit être soit conservé visible, soit signalé dans le journal de
+  conversion.
+- **Correctif proposé** : remplir depuis le modèle de la révision la plus haute
+  (`order by revision desc limit 1` par projet). V14 n'étant dans aucune version publiée, deux
+  voies : corriger V14 (les bases de développement déjà migrées refuseront la somme de contrôle) ou
+  une `V16` qui réattribue les lignes dont le modèle n'est pas celui de la dernière révision — à
+  faire **avant** la première conversion réelle, après quoi les deux cas ne se distinguent plus.
+
+### M-2 — Les dates lues comme UTC sans que rien ne le vérifie (moyenne)
+
+- **Où** : `crates/vectispire-storage/src/lib.rs:427-447` (session `+00:00`, « the Java side writes
+  UTC ») ; `crates/vectispire-server/src/cli/migration.rs:449-473` (chaîne d'audit).
+- **Mécanisme** : `datetime(6)` ne porte pas de fuseau. Java n'a jamais fixé
+  `hibernate.jdbc.time_zone` ; ses dates sont en UTC parce que l'image ne définit pas `TZ`
+  (`docs/architecture/en/decisions/0038-deploying-on-kubernetes.md:155` : « the chart must not set
+  `TZ` ») — une convention de déploiement, pas une garantie. Une installation Compose dont le
+  conteneur Java avait `TZ=Europe/…` a écrit des heures locales. La conversion les copie telles
+  quelles et Rust les lit en UTC : chaque instant est décalé d'une ou deux heures, et sur une cible
+  PostgreSQL le décalage est gravé dans un `timestamptz`.
+- **Donnée altérée** : toutes les dates — premières et dernières observations, échéances de triage
+  et de revue, dates d'acceptation, journal d'audit. Le seul symptôme est une ligne de journal :
+  la chaîne d'audit, dont le hachage couvre l'horodatage, se lit « broken on the source already, and
+  carried as it was » (`migration.rs:469-471`) — la source et la cible étant lues de la même façon,
+  les deux verdicts sont égaux et la conversion **réussit**.
+- **Test proposé** : un test de conversion dont la base Java est remplie avec des instants écrits
+  dans un fuseau non UTC (les `datetime(6)` décalés, la chaîne calculée sur les vrais instants) ;
+  attendu : refus nommant le fuseau, pas un succès.
+- **Correctif proposé** : (a) une chaîne d'audit rompue sur la source devient un **refus** (code 2,
+  rien d'écrit), levé par une option explicite `--accept-broken-audit-chain` ; (b) quand la chaîne ne
+  vérifie pas en UTC, réessayer la première entrée avec les décalages entiers usuels et, si l'un
+  vérifie, le nommer dans le refus ; (c) une ligne dans `docs/{en,fr}/SWITCH_TO_RUST` : vérifier
+  `TZ` du conteneur Java et `@@global.time_zone` avant la bascule — le guide n'en dit rien
+  aujourd'hui.
+
+### M-3 — Une modification pendant la copie n'est pas vue (moyenne à faible)
+
+- **Où** : `crates/vectispire-server/src/cli/migration.rs:258` (deux connexions, aucune transaction),
+  `:386-405` (contrôle) ; `crates/vectispire-storage/src/migration/java_import.rs:869-904`.
+- **Mécanisme** : chaque page est une requête autonome ; la source n'est lue ni sous un instantané
+  ni deux fois. Le contrôle final compare le **nombre** de lignes de la source et relit la **cible**
+  jusqu'au condensé de ce qui a été écrit. Une ligne ajoutée ou supprimée pendant la copie est vue ;
+  une ligne **modifiée** après sa lecture ne l'est pas, pas plus qu'une suppression compensée par un
+  ajout.
+- **Donnée perdue** : la dernière modification — un triage posé, un mot de passe changé, un rôle
+  retiré — faite sur un plan de contrôle Java resté démarré (ou un second réplica oublié) pendant la
+  conversion. La cible est cohérente table par table mais pas entre tables.
+- **Test proposé** : `storage/tests/database.rs` — copier une table pendant qu'une tâche modifie une
+  ligne déjà lue ; attendu : échec de la vérification.
+- **Correctif proposé** : condenser la source une seconde fois après la copie et exiger l'égalité
+  avec le condensé écrit (même coût que la relecture de la cible), ou lire toute la source dans une
+  transaction `repeatable read` / `consistent snapshot` sur une seule connexion.
+
+### M-4 — Passage MySQL → PostgreSQL : l'égalité devient exacte (moyenne, conversion croisée seulement)
+
+- **Où** : `crates/vectispire-storage/src/platform/sign_on.rs:180`, `platform/users.rs:93`,
+  `platform/accounts.rs:159` (`username = ?`) ; `assessment/triage.rs:394` (jointure par nom).
+- **Mécanisme** : toutes les colonnes texte MySQL sont en `utf8mb4_0900_ai_ci` (insensible à la
+  casse **et** aux accents) ; PostgreSQL compare exactement. Java avait le même code
+  (`findByUsername`), donc rien ne change à moteur constant. Mais Java 1.0 ne promet que MySQL : une
+  installation qui choisit PostgreSQL à la bascule change de sémantique sur des données inchangées.
+- **Donnée perdue** : pas des lignes, des **accès et des rattachements**. Le compte `alice` qui se
+  connectait en tapant `Alice` est refusé (« chaque compte garde son accès ») ; toute valeur
+  enregistrée par nom avec une autre casse que `t_user.username` (`triaged_by`, auteurs
+  d'historique, `requested_by`) ne se joint plus à son compte — l'indépendance des approbateurs et
+  les filtres « mes décisions » la manquent.
+- **Test proposé** : dans `server/tests/java_migration_cross.rs`, un compte `Alice` et un triage
+  signé `alice` côté MySQL ; après conversion vers PostgreSQL, la connexion sous les deux casses et
+  la lecture du triage doivent donner le même résultat qu'avant.
+- **Correctif proposé** : décider la règle une fois (identifiant de connexion plié en minuscules à
+  l'entrée, comme le fait déjà SCIM côté Java), et la porter par une conversion dans
+  `java_import::CONVERSIONS` ou un index unique `lower(username)` sur PostgreSQL ; à défaut, le
+  journal de conversion nomme les comptes et les signatures dont la casse diverge.
+
+### M-5 — Le recensement des valeurs scellées peut ne rien comparer (faible)
+
+- **Où** : `crates/vectispire-server/src/cli/migration.rs:477-484`.
+- **Mécanisme** : `let theirs = census(source, …).await; if let Ok(theirs) = theirs && theirs != ours`.
+  Si le recensement de la source échoue, la comparaison est sautée **sans ligne de journal**. Et
+  sans `ENCRYPTION_KEY`, les deux recensements comptent tout « illisible » : égaux, donc acceptés,
+  avec une simple remarque.
+- **Donnée perdue** : aucune directement — mais c'est le contrôle qui prouve que les jetons Git, clés
+  SSH, facteurs MFA et réglages scellés s'ouvrent après la bascule, et il peut passer à vide.
+- **Test proposé** : conversion avec une source dont le recensement échoue → le journal doit le
+  dire ; conversion sans clé alors que la source contient des valeurs scellées → refus, ou
+  avertissement explicite repris dans le résumé final.
+- **Correctif proposé** : journaliser l'échec de lecture de la source ; refuser quand la source
+  porte des valeurs scellées et qu'aucune clé n'est configurée (option explicite pour passer outre).
+  C'est la règle de la maison : ne jamais sauter en silence.
+
+### M-6 — `V14` sur les politiques de barrière : un choix muet et un arrêt après la copie (faible)
+
+- **Où** : `schema/mysql/V14__…sql:3-18`, `schema/postgresql/V14__…sql:3-15`.
+- **Mécanisme** : (a) quand une portée a plusieurs politiques actives, toutes sauf celle de plus
+  grand `id` sont désactivées, sans trace ; (b) la clé unique `(target_kind, target_id, version)`
+  échoue si la base Java contient deux versions de même numéro — après la copie, cible laissée
+  inachevée, et sur MySQL le DDL déjà passé n'est pas annulé.
+- **Donnée altérée** : (a) la politique en vigueur sur une cible peut changer à la bascule — cohérent
+  avec la lecture Rust actuelle (`findings/gate.rs:87`, la dernière par `id` l'emporte), mais non
+  comparé à ce que Java appliquait ; (b) rien de perdu, bascule bloquée.
+- **Test proposé** : jeu Java avec deux politiques actives et deux versions homonymes sur une même
+  portée ; attendu : la conversion nomme chaque politique désactivée, et refuse *avant d'écrire* les
+  doublons de version.
+- **Correctif proposé** : un contrôle préalable côté source (lecture seule) qui liste ces cas dans
+  les refus.
+
+### M-7 — Transformations délibérées, mais qu'aucun test ne joue sur des données Java (faible)
+
+Ces changements sont voulus et commentés ; ils sont listés parce que la promesse est « rien de
+perdu » et que le jeu de données des tests de conversion (`server/tests/switch/mod.rs`) n'en exerce
+aucun — pas de contact de checklist, pas de politique de barrière, pas de sévérité mal orthographiée,
+pas de réglage `sast_enabled` :
+
+| Migration | Effet sur une ligne Java | Référence |
+|---|---|---|
+| `V8` | le réglage `sast_enabled` est **supprimé** (Semgrep toujours actif) | `schema/common/V8__semgrep_always_on.sql:11` |
+| `V9` | `t_issue.severity` repliée (`lower(trim())`) ; `t_finding.severity` non touchée | `schema/common/V9__issue_severity_spelling.sql:15` |
+| `V5` | chaque session ouverte reçoit `second_factor = false` : un administrateur se reconnecte | `schema/mysql/V5__…sql:14-16` |
+| `V12` | les exceptions en place deviennent `legacy` ; comparaison de `triage_status` exacte sur PostgreSQL | `schema/common/V12__four_eyes_acceptance.sql:24-34` |
+| `V13` | `t_checklist.template_id` déduit de la version ; échec (bruyant) si une version manque | `schema/mysql/V13__…sql:18-21` |
+| copie | PostgreSQL → MySQL : les microsecondes des cinq colonnes `timestamp` MySQL sont tronquées avant le condensé | `java_import.rs:654-664` |
+| copie | `tinyint(1)` lu comme booléen : une valeur autre que 0/1 devient 1 | `java_import.rs:786` |
+
+- **Test proposé** : enrichir le jeu Java de `switch/mod.rs` d'une ligne par migration Rust qui
+  touche des données (une sévérité `High`, un `sast_enabled`, une session, un contact, une
+  politique), et affirmer l'état attendu après conversion. Règle à inscrire dans
+  `rust-implement-module` : une migration Rust qui écrit dans une table Java ajoute sa ligne au jeu.
+
+---
+
+## 2. `Issue::fingerprint`
+
+**Formule : identique.** Java `IssueFingerprint.of` (à `d0d24f642`) et
+`FindingIdentity::fingerprint` (`crates/vectispire-domain-findings/src/issue.rs:102-113`) calculent
+`SHA-256(cible NUL type NUL identifiant NUL (purl non vide, sinon nom) NUL chemin)` ; clé de cible
+`repo:<id>` / `container:<id>` (`crates/vectispire-contracts/src/target.rs:98-103`) ; nul et chaîne
+vide confondus des deux côtés ; valeurs **entières** hachées avant la coupe aux colonnes
+(`domain-findings/src/ingest.rs:380` puis `:501-535`, comme `IssueSyncService.java:174` puis `:202`).
+`V9` (sévérité) et `V15` (`cwes`, `asvs_refs`) n'entrent pas dans l'empreinte.
+
+**Entrées : identiques à la lecture, type par type.** Comparaison des deux côtés, du JSON du scanner
+jusqu'au hachage :
+
+| Type | Identifiant | Paquet | Chemin | Java | Rust |
+|---|---|---|---|---|---|
+| vulnerability (grype) | `vulnerability.id` tel quel | purl entier, sinon nom | aucun | `DependencyScanner.java:257-287` | `vectispire-scanning/src/dependencies.rs:245-275` |
+| secret (gitleaks) | `RuleID` | aucun | `File` moins `/repo/source` | `SecretsScanner.java:237-241` | `secrets.rs:206-212` |
+| iac (checkov) | `check_id` | aucun | `file_path` relatif au sous-chemin | `IacScanner.java:115-120` | `iac.rs:113-125` |
+| sast / quality (semgrep) | `check_id`, `--no-rewrite-rule-ids` | aucun | `path` relatif au sous-chemin | `SastScanner.java:98,234-241` | `sast.rs:73,351-359` |
+| plugin (SARIF) | `ruleId` → `rule.id` → règle indexée | `plugin:<id>` | normalisation SARIF, racine `/repo/source` | `SarifReport.java:206-211`, `SarifPaths.java:58-98` | `domain-findings/src/imports/sarif.rs:212-220`, `sarif_paths.rs:23-75` |
+| imported (SARIF) | idem | `import:<source>/<outil en minuscules>` | idem, sans racine | `SarifImportService.java:154-282` | `sarif_import.rs:102-157` |
+| license | texte de licence du SBOM, casse gardée | purl / nom du SBOM | aucun | `LicenseService.java:48`, `Sbom.java:62-112` | `licenses.rs:74-93`, `catalogue.rs:64-116` |
+| eol | `EOL-<produit>-<cycle>` | purl de l'artefact / libellé | aucun | `EndOfLifeService.java:149-223` | `end_of_life.rs:127-166,269-457` |
+| ai_review | aucun producteur d'un côté comme de l'autre | | | | |
+
+Trois ajouts côté Rust (`--ignore-gitleaks-allow`, `--disable-nosem`, lecture de `skipped_checks`
+de checkov) créent des constats que Java ne voyait pas ; ils ne changent aucune empreinte existante.
+
+### E-1 — Les images de scanner ont changé, et rien ne teste ce qu'elles émettent (élevée)
+
+- **Où** : `crates/vectispire-scanning/src/images.rs:19-28` ; commit `4d15ba0b7` (17/12/2026).
+- **Mécanisme** : syft, grype, checkov et semgrep ont reçu un nouveau condensé (gitleaks seul est
+  celui de Java). Or l'identifiant de grype et le **purl entier** — version et qualificatifs
+  (`?arch=…&distro=…`) compris — sont hachés tels que l'outil les écrit, pour les types
+  vulnerability, license et eol ; `check_id` et `file_path` de checkov, `check_id` et `path` de
+  semgrep le sont pour iac et sast. Le code Rust lit ces valeurs exactement comme Java ; c'est
+  l'outil qui a changé. Les fixtures (`crates/vectispire-scanning/tests/fixtures/scanners.golden.txt`)
+  sont des sorties **statiques des versions Java**, et le test de `images.rs` ne vérifie que la
+  syntaxe du condensé. L'en-tête de `images.rs:1` dit encore « Java's `ScannerImages` as it
+  shipped », et `docs-site/guide/measured-precision.md:12-15` cite encore les versions Java.
+- **Donnée perdue** : le triage de chaque issue dont l'outil épelle désormais une entrée autrement —
+  typiquement tous les paquets d'un écosystème si syft change un qualificatif de purl, ou toutes les
+  vulnérabilités dont grype change l'identifiant principal (GHSA ↔ CVE). Au premier scan après la
+  bascule : anciennes issues « résolues », nouvelles créées, tableau de bord plus sain. Aucune
+  erreur. **Non démontré** : je n'ai pas exécuté les deux versions ; le risque est que rien ne le
+  démontre non plus dans l'autre sens.
+- **Test proposé** : un test Docker (`rust.yml`, job `docker`) qui scanne un dépôt témoin figé avec
+  les images épinglées et compare l'ensemble des **empreintes** obtenues à un fichier de référence
+  produit avec les images de Java 1.0 final. Toute mise à jour d'image qui déplace une empreinte
+  rougit, et la PR dit lesquelles. Le dépôt témoin couvre au moins : un paquet par écosystème
+  (npm, maven, pypi, go, deb/apk avec qualificatifs), un secret, un constat checkov, un constat
+  semgrep en sous-chemin.
+- **Correctif proposé** : produire ce fichier de référence **maintenant**, tant que les condensés
+  Java sont connus (`ScannerImages.java:61-66` à `d0d24f642`) ; si une empreinte bouge, soit revenir
+  au condensé Java pour 2.0.0, soit écrire la conversion des empreintes stockées dans
+  `java_import::CONVERSIONS`. Corriger l'en-tête de `images.rs` et le guide. Règle à inscrire dans
+  `rust-rewriter` : un changement de condensé de scanner est un changement de contrat de données.
+
+### E-2 — Dix entrées égales à Java aujourd'hui, tenues par aucune valeur Java (moyenne)
+
+- **Où** : `crates/vectispire-domain/tests/golden/fingerprints.jsonl` — **deux** cas (une
+  vulnérabilité avec purl, un secret à chemin non ASCII), joués par `tests/regression.rs:55-85`.
+- **Constat** : la formule est tenue. Ne le sont que par des tests dont l'attendu a été écrit côté
+  Rust : le repli sur le nom quand le purl est vide ; les empreintes des huit autres types ; le
+  format des clés `plugin:` / `import:` (rognage, minuscules) ; les règles de chemin SARIF
+  (décodage `%`, antislash, `file://`, racine, `.`/`..`, blanc → nul) ; la préséance des
+  identifiants de règle SARIF ; le sous-chemin gardé dans le chemin gitleaks ; le dédoublonnage des
+  secrets (première règle par fichier et ligne) ; `category` → sast ou quality ; la casse de
+  l'identifiant de licence ; le format `EOL-…` et le candidat dont le purl l'emporte ; le hachage
+  avant la coupe à 255/500 caractères. Aucun test ne va du JSON brut d'un scanner à l'empreinte.
+  Les pilotes `parity/*.java` ayant été retirés (`b751b96e3`), ces références ne peuvent plus être
+  régénérées — `golden/mod.rs:1-10` et `scanners_regression.rs:6-9` y renvoient encore.
+- **Donnée perdue** : aucune aujourd'hui. Mais un remaniement qui change l'une de ces règles
+  passerait tous les tests et détacherait le triage du type concerné.
+- **Test proposé** : étendre `fingerprints.jsonl` d'un cas par ligne ci-dessus, la valeur attendue
+  calculée **une fois** à partir du code Java lu à `d0d24f642` (formule connue, entrées écrites à la
+  main) et le nombre de cas épinglé ; plus un test de bout en bout par scanner : fixture brute →
+  ingestion → empreinte hexadécimale attendue.
+
+### E-3 — Deux cas limites non ASCII (faible)
+
+- Chiffres non ASCII dans une version : Java les lit (`Version.java:21`), Rust non
+  (`domain-findings/src/end_of_life.rs:134`) — le constat EOL disparaît et son issue se résout. Déjà
+  consigné (`vectispire-domain/tests/regression.rs:1048-1051`).
+- Chiffres hexadécimaux non ASCII dans un échappement `%` SARIF : Java décode
+  (`SarifPaths.java:151-152`), Rust refuse le document (`imports/sarif_paths.rs:118-125`) — un refus
+  ne résout rien.
+
+---
+
+## 3. Parité de schéma `V1`–`V15`, MySQL 8.4/9.x et PostgreSQL 17/19
+
+**Méthode.** Les deux baselines ont été comparées par script (tables, colonnes, types ramenés à un
+vocabulaire commun, nullabilité, défauts, identités, clés primaires, uniques, index, clés
+étrangères, `check`, colonnes générées), puis `V2`–`V15` lues une à une. Ce que le dépôt prouve
+aujourd'hui est autre chose : `the_baseline_is_the_schema_java_builds`
+(`crates/vectispire-storage/tests/database.rs:221`) prouve **chaque moteur contre son propre oracle
+Flyway**, pas un moteur contre l'autre ; `java_import::compare` ne compare que nom, genre et
+caractère généré, et seulement à V106. **Rien ne compare les deux moteurs après `V2`–`V15`.**
+
+Identiques des deux côtés : 84 tables, colonnes et ordre, `not null`, clés primaires, clés uniques,
+40 clés étrangères et leurs règles, 2 contraintes `check`, 2 colonnes générées, identités (à
+`t_issue_ticket.id` près : séquence nommée sur PostgreSQL). Les écarts :
+
+### S-1 — Le mode strict de MySQL n'est plus imposé par la connexion (moyenne)
+
+- **Où** : `crates/vectispire-storage/src/lib.rs:441-447`.
+- **Mécanisme** : sqlx ajoute `PIPES_AS_CONCAT` et `NO_ENGINE_SUBSTITUTION` au `sql_mode` du serveur
+  et garde le reste (`sqlx-mysql-0.9.0/src/options/connect.rs:52-64`). Connector/J, lui, ajoutait
+  `STRICT_TRANS_TABLES` à chaque session (`jdbcCompliantTruncation`, vrai par défaut) : sous Java une
+  valeur trop longue était **toujours** une erreur, quel que soit le serveur. Sous Rust, sur un
+  serveur dont le `sql_mode` global a été vidé (réglage hérité fréquent), elle est tronquée avec un
+  simple avertissement que personne ne lit. Aucun contrôle de `@@sql_mode` n'existe dans l'arbre.
+- **Donnée perdue** : la fin de toute valeur dépassant sa colonne — `varchar` comme `text` — et, pour
+  une valeur scellée (`t_git_token.token`, `t_setting.value`, `t_ssh_key.private_key`,
+  `t_user.totp_secret`), la valeur entière : un chiffré tronqué ne s'ouvre plus. PostgreSQL refuse
+  toujours ; les deux moteurs divergent donc en silence.
+- **Test proposé** : `storage/tests/database.rs`, MySQL — ouvrir une base dont le `sql_mode` de
+  session par défaut est vide (`set global` sur une base jetable, ou `init_connect`), écrire 300
+  caractères dans un `varchar(255)` par une fonction de stockage ; attendu : erreur.
+- **Correctif proposé** : dans `connect_with`, un `after_connect` qui pose
+  `sql_mode = concat(@@sql_mode, ',STRICT_TRANS_TABLES')` — une ligne, le comportement de Java
+  retrouvé — et le même contrôle au démarrage pour le dire dans le journal.
+
+### S-2 — `text` de MySQL (64 Kio) contre `text` illimité de PostgreSQL (moyenne)
+
+- **Où** : `schema/mysql/V1__baseline.sql` — 21 colonnes en `text` simple, là où PostgreSQL n'a pas
+  de borne : `t_issue.description`, `.triage_comment` (`:755`), `.reachable_symbols` ;
+  `t_finding.description`, `.reachable_symbols` ; `t_ai_review_result.prompt`, `.response` ;
+  `t_control_declaration.justification`, `.external_evidence` ; `t_gate_policy.note` ;
+  `t_git_token.token` ; `t_license_policy.allowed_licenses`, `.disallowed_licenses` ;
+  `t_outbox_message.last_error` ; `t_scan.error` ; `t_semgrep_rule_set.activation_note` ;
+  `t_setting.value` ; `t_ssh_key.private_key`, `.public_key` ; `t_user.totp_secret`,
+  `.mfa_backup_codes`.
+- **Mécanisme** : 65 535 **octets**, soit 16 383 caractères hors BMP. Les chemins vérifiés bornent
+  avant d'écrire : description à 16 000 unités UTF-16 (`domain-findings/src/backlog.rs:19-21`,
+  `ingest.rs:104-105`), commentaire de triage (`domain-assessment/src/triage.rs:88`,
+  `exceptions.rs:107`). **Non vérifiés dans cette revue** : `t_ai_review_result.prompt`/`.response`
+  (`storage/src/assessment/owasp.rs:579-588`, la valeur est liée telle quelle), `t_scan.error`,
+  `t_outbox_message.last_error`, `t_setting.value`, `t_gate_policy.note`.
+- **Donnée perdue** : en mode strict, l'écriture échoue sur MySQL seulement (une revue IA non
+  enregistrée, un message d'erreur de scan perdu avec la ligne) ; hors mode strict (S-1), troncature
+  silencieuse. Dans le sens PostgreSQL → MySQL, la conversion échoue bruyamment.
+- **Test proposé** : un test paramétré par colonne `text` de la baseline MySQL (liste tirée du
+  catalogue, donc exhaustive par construction) : écrire 70 000 octets par la fonction de stockage qui
+  alimente la colonne ; attendu, sur les **deux** moteurs : soit la valeur bornée par le domaine,
+  soit un refus typé — jamais une erreur SQL ni une troncature. Une colonne sans chemin d'écriture
+  recensé fait échouer le test.
+- **Correctif proposé** : borner dans le domaine les cinq colonnes non vérifiées, ou les passer en
+  `longtext` par une migration MySQL (`V16`), au choix colonne par colonne.
+
+### S-3 — Tables créées par les migrations communes : jeu de caractères et collation hérités (moyenne à faible)
+
+- **Où** : `schema/common/V2__schema_milestones.sql:7`, `V4__administrator_removals.sql:13`,
+  `V11__audit_anchors.sql:9`, `V15__asvs_assessment_and_issue_refs.sql:13,21` ; substitutions
+  `crates/vectispire-storage/src/migration/script.rs:18-26`.
+- **Mécanisme** : la baseline MySQL et `mysql/V13` écrivent
+  `default charset=utf8mb4 collate=utf8mb4_0900_ai_ci` sur chaque table. Les `create table` des
+  fichiers communs n'écrivent rien : la table prend le défaut **de la base**. Sur une base créée en
+  `latin1`, `utf8mb3` ou avec une autre collation (`utf8mb4_bin`, `general_ci`), cinq tables
+  diffèrent des 84 autres.
+- **Donnée perdue** : `t_project_asvs_entry.comment`, `.decided_by`, `.evidence_url` et
+  `t_project_asvs_config.updated_by` sous `latin1` — un caractère hors jeu est refusé (strict) ou
+  remplacé par `?` (S-1). Sous une autre collation : erreur « Illegal mix of collations » à la
+  première jointure par nom, et unicité de `req_id` sensible ou non à la casse selon l'installation.
+- **Test proposé** : `storage/tests/database.rs`, MySQL — migrer dans une base créée
+  `character set latin1`, puis affirmer que toute table et toute colonne texte de
+  `information_schema` est en `utf8mb4_0900_ai_ci`.
+- **Correctif proposé** : faire ajouter le suffixe par le migrateur à tout `create table` commun sur
+  MySQL (un placeholder `${table_options}` ou un contrôle qui refuse un `create table` commun sans
+  lui) ; pour les cinq tables existantes, une `V16` MySQL `convert to character set`.
+
+### S-4 — Casse et accents : unicité et égalité ne veulent pas dire la même chose (moyenne à faible)
+
+- **Où** : toutes les tables MySQL (`collate=utf8mb4_0900_ai_ci`), aucune colonne n'a de collation
+  propre. Clés uniques où les moteurs sont en désaccord : `t_forge_review_reading
+  (repository_id, wanted_branch)` (`schema/mysql/V1__baseline.sql:661`) — les branches Git sont
+  sensibles à la casse ; `t_setting.key` ; `t_project (solution_id, name)` ; `t_solution.name` ;
+  `t_team.name` ; `t_user.username`, `.email`, `.github_id`, `.keycloak_id` ;
+  `t_checklist_item (version_id, item_key)` ; `t_checklist_template.slug` ; `t_sarif_source.slug` ;
+  `t_forge_connection.name`.
+- **Mécanisme** : `Feature/x` et `feature/x`, `Réseau` et `Reseau` sont une seule valeur sur MySQL,
+  deux sur PostgreSQL. Sur MySQL la seconde ligne est refusée ou, par un *upsert*, **écrase** la
+  première ; les filtres et regroupements SQL sur du texte (`where … = ?`, `group by`) fusionnent
+  sur MySQL ce que PostgreSQL sépare. `V9` existe parce que ce cas s'est déjà produit sur
+  `severity`.
+- **Donnée perdue** : sur MySQL, la lecture de revue d'une branche écrasée par celle d'une branche
+  homonyme à la casse près ; sur PostgreSQL, des doublons que MySQL n'aurait pas admis (deux projets
+  « identiques »). PostgreSQL → MySQL : la conversion échoue sur la clé unique.
+- **Test proposé** : une suite « paires de casse » lancée sur les deux moteurs : pour chaque clé
+  unique textuelle (liste tirée du catalogue), insérer deux valeurs ne différant que par la casse,
+  puis que par un accent, par la fonction de stockage ; le résultat attendu est **écrit dans le
+  test** colonne par colonne et doit être le même sur les deux moteurs.
+- **Correctif proposé** : décider par colonne ; pour celles qui portent une identité externe
+  sensible à la casse (branche, clé de réglage, identifiants de forge), une collation `utf8mb4_bin`
+  côté MySQL ; pour les noms saisis par des personnes, un index unique `lower(...)` côté PostgreSQL.
+
+### S-5 — Horodatages : cinq colonnes à la seconde sur MySQL (faible)
+
+- **Où** : `schema/mysql/V1__baseline.sql:840` (`t_license_policy.updated_at`), `:1230-1231`
+  (`t_siem_config.created_at`, `.updated_at`), `:1330` (`t_threat_intel_feed.updated_at`, et
+  `.date_added`), `t_threat_intel_sync.last_synced_at`.
+- **Mécanisme** : `timestamp` MySQL — secondes entières, borne 2038-01-19 — contre `timestamptz`
+  microsecondes sur PostgreSQL (`timestamp` sans fuseau pour `t_siem_config`).
+  `t_siem_config.updated_at` porte `on update current_timestamp` sur MySQL seulement : MySQL la
+  réécrit à chaque `update`, PostgreSQL jamais. Défaut `current_timestamp` sur MySQL seulement pour
+  `t_license_policy.updated_at` et `t_threat_intel_feed.updated_at`.
+- **Donnée altérée** : les fractions de seconde ; une comparaison « modifié depuis » entre une
+  valeur en mémoire et sa relecture diffère selon le moteur.
+- **Test proposé** : écrire un instant à microsecondes dans chacune, relire, comparer sur les deux
+  moteurs ; le test fixe l'écart admis (ou échoue).
+- **Correctif proposé** : `V16` MySQL passant ces colonnes en `datetime(6)` et retirant
+  `on update` ; à défaut, l'écart consigné dans `ARCHITECTURE.md` « Two engines ».
+
+### S-6 — Aucun test ne tient les deux moteurs égaux après `V2`–`V15` (faible, mais c'est le filet)
+
+- **Où** : `crates/vectispire-storage/tests/database.rs:221-260` ; `schema/{mysql,postgresql}/V13`,
+  `V14`, `V5` écrits deux fois à la main.
+- **Constat** : à la lecture, `V5`, `V13` et `V14` sont équivalents (mêmes colonnes, types,
+  nullabilité, index, clés uniques ; `V14` garde la politique de plus grand `id` des deux côtés ;
+  `V5` tire 128 bits aléatoires sur MySQL, 122 sur PostgreSQL). Mais c'est une lecture : la prochaine
+  migration écrite deux fois peut diverger sans qu'aucun test ne rougisse.
+- **Test proposé** : un instantané du catalogue normalisé après toutes les migrations —
+  `schema_dump` sait déjà le produire — rangé dans le dépôt par moteur, et un test hors base qui
+  compare les deux instantanés à travers une table d'équivalences de types et une **liste
+  d'écarts admis** (S-2, S-4, S-5 y figureraient nommément). Un écart nouveau fait échouer la
+  construction, sans serveur.
+
+### Hors périmètre, relevé en passant
+
+- `t_project_asvs_config` et `t_project_asvs_entry` (`V15`) n'ont pas de clé étrangère et ne sont pas
+  dans la liste de suppression d'un projet (`crates/vectispire-storage/src/findings/solutions.rs:618-630`) :
+  les décisions ASVS d'un projet supprimé restent orphelines. L'inverse d'une perte, mais une
+  incohérence à traiter avec la rétention.
+
+---
+
+## Correctifs proposés, par ordre
+
+1. **E-1** avant toute bascule : le fichier de référence des empreintes avec les images de Java, et
+   le test qui le tient. C'est le seul risque de perte de triage à grande échelle, et la fenêtre
+   pour le mesurer se ferme quand plus personne n'a les condensés Java en tête.
+2. **M-1** et **M-2** avant la première conversion réelle : après, les cas ne se distinguent plus.
+3. **S-1** : une ligne dans `connect_with`, et le comportement de Java est retrouvé.
+4. **M-7** puis **E-2** : enrichir le jeu Java et le fichier d'empreintes — des tests, aucun code.
+5. **M-3**, **M-5**, **M-6** : durcir la conversion (second condensé de la source, refus au lieu de
+   journal).
+6. **S-6**, puis **S-2** à **S-5** et **M-4** à décider colonne par colonne, l'instantané de
+   catalogue servant de registre des écarts admis.
+
+Aucun n'est implémenté : chacun attend un accord.
