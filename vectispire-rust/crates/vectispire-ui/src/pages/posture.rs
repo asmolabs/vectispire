@@ -787,9 +787,9 @@ pub fn TargetScores(
                             span { class: "grade-badge {grade_class(row.maturity_grade)}", "aria-hidden": "true",
                                 {if row.security_score.is_some() { row.maturity_grade.label() } else { "\u{2014}" }} }
                             div { class: "target-score-name",
-                                button { r#type: "button", class: "link",
+                                button { r#type: "button", class: "link", title: "{row.target_name}",
                                     onclick: { let target = scan_target(&row); move |_| on_open.call(target) },
-                                    "{row.target_name}" }
+                                    {super::targets::short_image(&row.target_name)} }
                                 small { {kind_word(l, row.target_kind)} " \u{b7} " {words::grade(l, row.maturity_grade)} }
                             }
                             span { class: "target-score-value",
@@ -955,9 +955,9 @@ pub fn Scoreboard(
                             match on_open {
                                 Some(open) => {
                                     let target = scan_target(row);
-                                    rsx! { button { r#type: "button", class: "link-button", onclick: move |_| open.call(target), "{row.target_name}" } }
+                                    rsx! { button { r#type: "button", class: "link-button", title: "{row.target_name}", onclick: move |_| open.call(target), {super::targets::short_image(&row.target_name)} } }
                                 }
-                                None => rsx! { strong { "{row.target_name}" } },
+                                None => rsx! { strong { title: "{row.target_name}", {super::targets::short_image(&row.target_name)} } },
                             }
                             small { class: "muted", {kind_word(l, row.target_kind)} } }
                         td { class: "score",

@@ -744,6 +744,7 @@ pub fn ChannelTable(
     let l = lang;
     rsx! {
         if channels.is_empty() { p { {Words::Nothing.get(l)} } } else {
+            div { class: "table-scroll card flush",
             table {
                 thead { tr {
                     th { {Words::ColChannel.get(l)} } th { {Words::ColDestination.get(l)} } th { {Words::ColConfigured.get(l)} }
@@ -752,16 +753,20 @@ pub fn ChannelTable(
                 tbody {
                     for channel in channels.iter() {
                         tr { key: "{channel.kind}",
-                            td { "{channel.name}" } td { "{channel.destination}" }
-                            td { {if channel.configured { Words::Yes.get(l) } else { Words::No.get(l) }} }
+                            td { strong { "{channel.name}" } }
+                            td { if channel.destination.is_empty() { span { class: "muted", "—" } } else { code { "{channel.destination}" } } }
+                            td { span { class: if channel.configured { "tag verdict-passing" } else { "tag" },
+                                {if channel.configured { Words::Yes.get(l) } else { Words::No.get(l) }} } }
                             if tests {
-                                td { button { r#type: "button",
+                                // A test of a channel nobody configured can only fail: the button says so by its state.
+                                td { class: "actions", button { r#type: "button", class: "secondary", disabled: !channel.configured,
                                     onclick: { let kind = channel.kind.wire_name().to_owned(); move |_| on_test.call(kind.clone()) },
                                     {Words::TestButton.get(l)} } }
                             }
                         }
                     }
                 }
+            }
             }
         }
     }
