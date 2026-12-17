@@ -13,6 +13,7 @@ use crate::api::{Api, BacklogFilter};
 use crate::app::{Route, use_lang};
 use crate::i18n::issue_filters::FilterWords;
 use crate::i18n::{Lang, Text, fill};
+use crate::icons::{Glyph, Icon};
 use crate::session::{Bearer, use_session};
 use dioxus::prelude::*;
 use vectispire_contracts::issue_view::BacklogEntry;
@@ -291,10 +292,17 @@ pub fn IssueTable(
                                         span { class: "tag triage-{issue.triage_status}", title: "{decided}",
                                             {triage_status(l, issue.triage_status.as_str())} }
                                         if let Some(reference) = &issue.ticket_ref {
+                                            {
+                                            let ticket_title = fill(Text::IssuesTicketNamed.get(l), &[("reference", reference)]);
                                             match super::super::words::safe_href(issue.ticket_url.as_deref()) {
+                                                // The icon alone: the list needs to show that a ticket exists and open it in one click.
+                                                // Its reference, under the triage, read as the issue's own id; the detail spells it out.
                                                 Some(href) => rsx! { a { class: "ticket", href: "{href}", target: "_blank", rel: "noopener noreferrer",
-                                                    title: "{reference}", onclick: move |event: MouseEvent| event.stop_propagation(), "{reference}" } },
-                                                None => rsx! { span { class: "ticket muted", title: "{reference}", "{reference}" } },
+                                                    title: "{ticket_title}", aria_label: "{ticket_title}", onclick: move |event: MouseEvent| event.stop_propagation(),
+                                                    Icon { glyph: Glyph::Ticket } } },
+                                                None => rsx! { span { class: "ticket muted", title: "{ticket_title}", role: "img", aria_label: "{ticket_title}",
+                                                    Icon { glyph: Glyph::Ticket } } },
+                                            }
                                             }
                                         }
                                     }
