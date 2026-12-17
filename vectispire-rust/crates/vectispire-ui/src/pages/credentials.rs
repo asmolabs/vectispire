@@ -73,7 +73,14 @@ fn DeleteCell(lang: Lang, name: String, used_by: i64, on_delete: EventHandler<()
                     onclick: move |_| on_delete.call(()), {Text::CommonDelete.get(l)}
                 }
             } else {
-                small { class: "muted", {fill(Text::CredentialsInUse.get(l), &[("count", &used_by.to_string())])} }
+                // Shown and held back rather than missing: the reader sees why there is nothing to click.
+                button { r#type: "button", class: "secondary", disabled: true,
+                    title: fill(Text::CredentialsInUse.get(l), &[("count", &used_by.to_string())]),
+                    {Text::CommonDelete.get(l)}
+                }
+                small { class: "muted in-use",
+                    {if used_by == 1 { Text::CredentialsUsedByOne.get(l).to_owned() }
+                     else { fill(Text::CredentialsUsedByMany.get(l), &[("count", &used_by.to_string())]) }} }
             }
         }
     }
@@ -87,7 +94,21 @@ fn StateCell(lang: Lang, kind: Credential, state: EncryptionState) -> Element {
         EncryptionState::PreviousKey => "badge warning",
         EncryptionState::Unreadable => "badge danger",
     };
-    rsx! { td { span { class, title: "{hint}", "{label}" } if state != EncryptionState::Current { br {} small { "{hint}" } } } }
+    // The badge alone: a hint of three lines here stretched the whole row; it is said under the row instead.
+    rsx! { td { span { class, title: "{hint}", "{label}" } } }
+}
+
+/// What a secret not sealed with the current key asks of the reader, on a line of its own under its row.
+#[component]
+fn StateNote(lang: Lang, kind: Credential, state: EncryptionState, columns: u8) -> Element {
+    let (_, hint) = encryption_words(lang, kind, state);
+    rsx! {
+        if state != EncryptionState::Current {
+            tr { class: "row-note",
+                td { colspan: "{columns}", small { "{hint}" } }
+            }
+        }
+    }
 }
 
 /// The SSH keys' table — no private half anywhere, since none is ever received.
@@ -121,11 +142,11 @@ pub fn SshKeyTable(lang: Lang, rows: Vec<SshKeySummary>, on_delete: EventHandler
                 tbody {
                     for row in rows.iter() {
                         tr { key: "{row.id}",
-                            td { strong { "{row.name}" } }
+                            td { class: "nowrap", strong { "{row.name}" } }
                             // A public key is some 100 characters: cut on one line, whole in its title.
                             td { class: "public-key", title: row.public_key.clone().unwrap_or_default(),
                                 code { {row.public_key.clone().unwrap_or_else(|| "—".to_owned())} } }
-                            td { {day(row.created_at)} }
+                            td { class: "nowrap", {day(row.created_at)} }
                             StateCell { lang: l, kind: Credential::SshKey, state: row.encryption_state }
                             td { "{row.used_by_repositories}" }
                             {
@@ -134,6 +155,7 @@ pub fn SshKeyTable(lang: Lang, rows: Vec<SshKeySummary>, on_delete: EventHandler
                                     on_delete: move |()| on_delete.call(id) } }
                             }
                         }
+                        StateNote { lang: l, kind: Credential::SshKey, state: row.encryption_state, columns: 6 }
                     }
                 }
             }
@@ -179,10 +201,10 @@ pub fn GitTokenTable(
                 tbody {
                     for row in rows.iter() {
                         tr { key: "{row.id}",
-                            td { strong { "{row.name}" } }
+                            td { class: "nowrap", strong { "{row.name}" } }
                             td { code { "{row.host}" } }
                             td { {row.username.clone().unwrap_or_else(|| "—".to_owned())} }
-                            td { {day(row.created_at)} }
+                            td { class: "nowrap", {day(row.created_at)} }
                             StateCell { lang: l, kind: Credential::HttpsToken, state: row.encryption_state }
                             td { "{row.used_by_repositories}" }
                             {
@@ -191,6 +213,7 @@ pub fn GitTokenTable(
                                     on_delete: move |()| on_delete.call(id) } }
                             }
                         }
+                        StateNote { lang: l, kind: Credential::HttpsToken, state: row.encryption_state, columns: 7 }
                     }
                 }
             }

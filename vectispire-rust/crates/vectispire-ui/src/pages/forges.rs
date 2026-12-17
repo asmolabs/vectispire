@@ -147,19 +147,27 @@ pub fn ForgeConnectionTable(
                 tbody {
                     for row in rows.iter() {
                         tr { key: "{row.id}",
-                            td { strong { "{row.name}" }
+                            td { class: "nowrap", strong { "{row.name}" }
                                 if row.state == ConnectionState::Suspended {
                                     br {} span { class: "badge warning", {fill(Words::ForgesSuspended.get(l), &[("integration", &row.integration)])} }
                                 }
                             }
                             td { code { "{row.base_url}" }
                                 if let Some(owner) = &row.owner { " · {owner}" }
-                                if row.internal_network { br {} small { {Words::ForgesInternal.get(l)} } }
-                                if row.ca_pinned {
+                                // One short line under the address; the certificate's subject, long, is in its title.
+                                if row.internal_network || row.ca_pinned {
                                     br {}
-                                    match (&row.ca_subject, row.ca_not_after) {
-                                        (Some(subject), Some(until)) => rsx! { small { {fill(Words::ForgesCaPinned.get(l), &[("subject", subject), ("date", &day(until))])} } },
-                                        _ => rsx! { small { class: "warning", {Words::ForgesCaUnreadable.get(l)} } },
+                                    small { class: "muted",
+                                        if row.internal_network { {Words::ForgesInternal.get(l)} }
+                                        if row.internal_network && row.ca_pinned { " · " }
+                                        if row.ca_pinned {
+                                            match (&row.ca_subject, row.ca_not_after) {
+                                                (Some(subject), Some(until)) => rsx! { span {
+                                                    title: fill(Words::ForgesCaPinned.get(l), &[("subject", subject), ("date", &day(until))]),
+                                                    {fill(Words::ForgesCaPinnedShort.get(l), &[("date", &day(until))])} } },
+                                                _ => rsx! { span { class: "warning", {Words::ForgesCaUnreadable.get(l)} } },
+                                            }
+                                        }
                                     }
                                 }
                             }
