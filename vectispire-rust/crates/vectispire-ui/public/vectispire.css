@@ -7425,7 +7425,8 @@ ol.history > li {
 }
 
 .sign-in,
-.change-password {
+.change-password,
+.second-factor-required {
   width: min(26rem, 100%);
   background: var(--surface);
   border: 1px solid var(--border);
@@ -7437,8 +7438,41 @@ ol.history > li {
 }
 
 .sign-in > h1,
-.change-password > h1 {
+.change-password > h1,
+.second-factor-required > h1 {
   font-size: var(--text-2xl);
+  margin: var(--space-2) 0 0;
+}
+
+/* An owed step: the brand as on the sign-in, then whose account it is — and, below, the way out. */
+.owed-brand {
+  margin: 0;
+  font-size: var(--text-md);
+}
+
+.owed-who {
+  margin: var(--space-1) 0 var(--space-3);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.owed-exit {
+  margin: var(--space-4) 0 0;
+  text-align: center;
+}
+
+/* The enrolment needs its QR code beside the secret: wider than the sign-in, the card inside it unboxed. */
+.second-factor-required {
+  width: min(34rem, 100%);
+}
+
+.second-factor-required > .owed-why {
+  color: var(--text-muted);
+}
+
+.second-factor-required .second-factor {
+  box-shadow: none;
+  margin-top: var(--space-3);
 }
 
 .sign-in-title {
@@ -7518,8 +7552,42 @@ ol.history > li {
 
 .not-found {
   max-width: 32rem;
-  margin: 15vh auto;
+  margin: 10vh auto;
   text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.not-found h1 {
+  margin: 0;
+  font-size: var(--text-xl);
+}
+
+.not-found p {
+  margin: 0;
+  color: var(--text-muted);
+}
+
+.not-found code {
+  overflow-wrap: anywhere;
+}
+
+.not-found-mark {
+  font-size: 2.5rem;
+  font-weight: 600;
+  line-height: 1;
+  color: var(--accent);
+  letter-spacing: 0.04em;
+}
+
+.not-found .actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
 }
 
 /* ---------------------------------------------------------------- motion */

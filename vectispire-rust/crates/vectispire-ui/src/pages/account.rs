@@ -473,23 +473,12 @@ fn OwnSecondFactor(lang: Lang) -> Element {
 #[component]
 pub fn RequiredSecondFactor() -> Element {
     let l = use_lang()();
-    let mut session = use_session();
-    let api = use_context::<Api>();
-    let sign_out = move |_| {
-        let api = api.clone();
-        let token = Bearer::of(&session.peek());
-        spawn(async move {
-            // Signed out locally whatever the server answers: the token is forgotten either way.
-            let _ = api.logout(&token).await;
-            session.set(None);
-        });
-    };
     rsx! {
         section { class: "second-factor-required",
-            h1 { {AccessWords::MfaRequiredTitle.get(l)} }
-            p { {AccessWords::MfaRequiredHelp.get(l)} }
+            super::auth::OwedStepHead { lang: l, title: AccessWords::MfaRequiredTitle.get(l).to_owned() }
+            p { class: "owed-why", {AccessWords::MfaRequiredHelp.get(l)} }
             OwnSecondFactor { lang: l }
-            button { r#type: "button", class: "secondary", onclick: sign_out, {Text::TopbarSignOut.get(l)} }
+            super::auth::OwedStepSignOut { lang: l }
         }
     }
 }
