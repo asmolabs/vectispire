@@ -216,7 +216,7 @@ pub fn ComplianceMatrix(
             tbody {
                 for row in rows.iter() {
                     tr { key: "{row.target_id}",
-                        td { class: "what", strong { "{row.name}" } small { class: "muted", {kind_word(l, &row.kind)} } }
+                        td { class: "what", title: "{row.name}", strong { {super::targets::short_image(&row.name)} } small { class: "muted", {kind_word(l, &row.kind)} } }
                         td { span { class: "tag {gate_tag(&row.gate_status)}", {gate_word(l, &row.gate_status)} } }
                         td { class: "num", "{row.open_issues_count}" }
                         td { class: if row.overdue_count > 0 { "num danger-ink" } else { "num" }, "{row.overdue_count}" }
@@ -395,7 +395,7 @@ pub fn Compliance() -> Element {
                                 },
                                 option { value: "", {Text::ComplianceGlobalView.get(l)} }
                                 for row in summary.targets.iter() {
-                                    option { key: "{row.target_id}", value: "{row.target_id}", "{row.name}" }
+                                    option { key: "{row.target_id}", value: "{row.target_id}", {super::targets::short_image(&row.name)} }
                                 }
                             }
                         }

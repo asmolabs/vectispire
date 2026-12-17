@@ -70,7 +70,7 @@ fn the_history_lists_each_run_with_its_outcome() {
         // The branch under the target, how long it ran, and what was new signed.
         "#812 payments-api main 2026-12-01 09:30 Completed 12 min 34 s 23 +2 5",
         // A failed run says why; an image has no branch.
-        "#813 registry.example/web:1.4 2026-12-01 09:30 Failed image pull refused 4 s 0 0 0",
+        "#813 web:1.4 2026-12-01 09:30 Failed image pull refused 4 s 0 0 0",
         // A queued run held back after a failed attempt says when it may start.
         "#814 payments-api main 2026-12-01 09:30 Queued Its last attempt could not run: the next may start at 2026-12-01 11:05.",
     ] {

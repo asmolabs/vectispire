@@ -87,7 +87,7 @@ pub fn ScanTable(
                                 onclick: move |event: MouseEvent| { event.prevent_default(); on_open.call(scan.id); },
                                 "#{scan.id}" } }
                             td { class: "what",
-                                strong { "{scan.target_name}" }
+                                strong { title: "{scan.target_name}", {super::targets::short_image(&scan.target_name)} }
                                 if !scan.branch.is_empty() { small { class: "muted", code { "{scan.branch}" } } } }
                             td { class: "when", {minute(scan.created_at)} }
                             td { class: "state",
@@ -326,8 +326,8 @@ pub fn ScanSheet(
                     span { class: "tag scan-{scan.status.as_str()}", {scan_status(l, scan.status.as_str())} } }
                 p { class: "subtitle",
                     match target_filter(scan) {
-                        Some(filter) => rsx! { BacklogLink { filter, "{scan.target_name}" } },
-                        None => rsx! { strong { "{scan.target_name}" } },
+                        Some(filter) => rsx! { span { title: "{scan.target_name}", BacklogLink { filter, {super::targets::short_image(&scan.target_name)} } } },
+                        None => rsx! { strong { title: "{scan.target_name}", {super::targets::short_image(&scan.target_name)} } },
                     }
                     if !scan.branch.is_empty() { " \u{b7} " code { "{scan.branch}" } }
                     if let Some(version) = &detail.project_version { " \u{b7} " span { class: "version", "{version}" } }
