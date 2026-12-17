@@ -5,7 +5,8 @@
 //! be a Java database at a version this build carries ([`java_schema::installed`] — a failed, changed,
 //! out-of-order or newer version is refused), the target must be empty, and the source's audit chain must
 //! verify — it is what shows the dates were written in UTC (`source_chain`) — and its sealed values must
-//! open under the configured keys (`source_sealed`). The target's history is opened
+//! open under the configured keys (`source_sealed`), and no two gate policies of a scope may share a version
+//! (`source_gate_policies`, which also names the active policies the conversion switches off). The target's history is opened
 //! first with an import row marked **unfinished**, and that row is completed last, after every check —
 //! so a conversion that stops half-way, for any reason, leaves a database every start refuses, never one
 //! that looks converted.
@@ -313,6 +314,7 @@ pub async fn run(
 
     source_chain(&source, options, log).await?;
     let sealed = source_sealed(&source, &installed, &keys, options, log).await?;
+    source_gate_policies(&source, &installed, log).await?;
 
     // ---- from here the target is written, and marked unfinished until the end.
     migrate::begin_import(
@@ -722,6 +724,58 @@ async fn java_verification(db: &Database) -> Result<Verification, StorageError> 
 fn chain_verdict(entries: &[StoredEntry]) -> Verification {
     let verifiable: Vec<_> = entries.iter().map(StoredEntry::verifiable).collect();
     verify_chain(&verifiable)
+}
+
+/// Names the gate policies Rust's V14 will switch off, and refuses those it would stop on — both read on
+/// the source, before anything is written ([`java_import::review_gate_policies`]).
+async fn source_gate_policies(
+    source: &Database,
+    installed: &java_schema::Installed,
+    log: Log<'_>,
+) -> Result<(), MigrationError> {
+    let scope = |p: &java_import::GatePolicyRow| {
+        format!(
+            "#{} ({} {}, version {})",
+            p.id, p.target_kind, p.target_id, p.version
+        )
+    };
+    let review = match java_import::review_gate_policies(source).await {
+        Ok(review) => review,
+        // An older source's table may not be one this build reads: V14 then decides alone, and says nothing.
+        Err(unread) if installed.version < migrate::BASELINE_JAVA_VERSION => {
+            log(&format!(
+                "source: its gate policies could not be read at Java V{} ({unread}) — a scope with several active ones keeps the latest, unnamed here",
+                installed.version
+            ));
+            return Ok(());
+        }
+        Err(unread) => return Err(refused(unread)),
+    };
+    if !review.same_version.is_empty() {
+        return Err(MigrationError::Refused(format!(
+            "gate policies share a version number within their scope, which Vectispire 2 does not allow: {}. \
+             A pipeline's verdict names its policy by that number: on the Java database, give each a number \
+             of its own (the superseded one a free number, never the active one's), then run again",
+            review
+                .same_version
+                .iter()
+                .map(scope)
+                .collect::<Vec<_>>()
+                .join(", ")
+        )));
+    }
+    if !review.superseded.is_empty() {
+        log(&format!(
+            "gate policies: active alongside a later one of their scope, and switched off by the conversion — Java applied the later one, as Vectispire 2 will: {}",
+            review
+                .superseded
+                .iter()
+                .map(scope)
+                .collect::<Vec<_>>()
+                .join(", ")
+        ));
+    }
+    Ok(())
 }
 
 /// Counts the source's sealed values before anything is written — what the target must count again

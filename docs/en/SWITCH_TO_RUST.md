@@ -106,9 +106,17 @@ and prove nothing. Give the Java control plane's key (and `VECTISPIRE_PREVIOUS_E
 key was lost long ago and those values are already dead, `--accept-unreadable-sealed-values` carries them
 as they are.
 
+**Gate policies.** Vectispire 2 allows one active policy per scope and one policy per version number; the
+Java schema enforced neither, and two saves at the same moment could leave two. Where a scope has several
+active policies, the conversion keeps the latest — the one Java applied — switches the others off, and
+names each on its log (`gate policies: active alongside a later one…`); none is deleted. Where two
+policies of a scope share a version number, the conversion is refused before anything is written, both
+named: a verdict names its policy by that number, so give the superseded one a free number on the Java
+database and run again.
+
 **Exit status**: `0` converted; `2` refused, nothing written (a source that is not a Java database, a
 newer Java version, a failed Flyway migration, a target that is not empty, an audit chain that does not
-verify, sealed values no key opens, a usage error); `1` failed after
+verify, sealed values no key opens, two gate policies sharing a version, a usage error); `1` failed after
 it began writing. In the last case the target is **marked unfinished**: Vectispire 2 refuses to start on
 it. Drop it, create it empty again, fix the cause the log names, and run the command again.
 

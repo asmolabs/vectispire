@@ -376,6 +376,90 @@ async fn sealed_values_no_key_opens_are_refused_until_accepted() {
     );
 }
 
+/// **What V14 does to Java's gate policies is said, and what it cannot do is refused before writing.**
+/// Java's schema had no key against two active policies of one scope, nor against a version held twice —
+/// two saves at once left both. V14 switches every active policy but the latest off, in silence, and
+/// fails its unique key on a version held twice *after* the copy. Here a repository has three policies:
+/// versions 1 and 2 active, and a second version 2. Refused with the two named and nothing written; the
+/// number corrected, the conversion names the policy it switches off and leaves the latest active.
+#[tokio::test]
+async fn javas_gate_policies_are_named_or_refused_before_anything_is_written() {
+    let url = server_url();
+    let source = java_installation(&url, &name("gate", "java")).await;
+    let policy = |version: u32, active: &str, severity: &str| {
+        format!(
+            "insert into t_gate_policy (target_kind, target_id, version, is_active, fail_on_severity, fail_on_kev,
+                                        fixable_only, include_triaged, include_ai_review, created_by, created_at)
+             values ('repository', 4242, {version}, {active}, '{severity}', true, false, false, false, 'admin',
+                     '2026-08-0{version} 10:00:00')"
+        )
+    };
+    let mut ids = Vec::new();
+    for statement in [
+        policy(1, "true", "critical"),
+        policy(2, "true", "high"),
+        policy(2, "null", "medium"),
+    ] {
+        fixtures::execute(&source.db, &statement)
+            .await
+            .expect("a policy");
+        ids.push(
+            fixtures::scalar(&source.db, "select max(id) from t_gate_policy")
+                .await
+                .expect("id"),
+        );
+    }
+    let (target, target_url) = empty_target(&url, &name("gate", "rust")).await;
+    let (outcome, _) = convert(&source.url, &target_url).await;
+    let refusal = refused(outcome);
+    assert!(
+        refusal.contains("share a version number")
+            && refusal.contains(&format!("#{} (repository 4242, version 2)", ids[1]))
+            && refusal.contains(&format!("#{} (repository 4242, version 2)", ids[2]))
+            && !refusal.contains(&format!("#{} ", ids[0])),
+        "{refusal}"
+    );
+    assert_eq!(tables(&target).await, 0, "nothing was written");
+
+    fixtures::execute(
+        &source.db,
+        &format!("update t_gate_policy set version = 3 where id = {}", ids[2]),
+    )
+    .await
+    .expect("a number of its own");
+    let (outcome, log) = convert(&source.url, &target_url).await;
+    outcome.unwrap_or_else(|e| panic!("{e}\n{}", log.join("\n")));
+    let named = log
+        .iter()
+        .find(|l| l.starts_with("gate policies: active alongside a later one"))
+        .unwrap_or_else(|| panic!("the policy switched off is named: {log:#?}"));
+    assert!(
+        named.contains(&format!("#{} (repository 4242, version 1)", ids[0]))
+            && !named.contains(&format!("#{} ", ids[1])),
+        "{named}"
+    );
+    assert_eq!(
+        fixtures::scalar(
+            &target,
+            "select max(id) from t_gate_policy where target_kind = 'repository' and target_id = 4242 and is_active = true"
+        )
+        .await
+        .expect("the active one"),
+        ids[1],
+        "the latest stays active, as Java applied it"
+    );
+    assert_eq!(
+        fixtures::scalar(
+            &target,
+            "select count(*) from t_gate_policy where target_kind = 'repository' and target_id = 4242"
+        )
+        .await
+        .expect("kept"),
+        3,
+        "no policy is dropped: a past verdict's rules stay readable"
+    );
+}
+
 #[tokio::test]
 async fn a_failed_flyway_migration_is_refused() {
     let url = server_url();

@@ -25,7 +25,7 @@ rien signaler : la conversion `vectispire migrate` d'une base Java 1.0 (V106), l
 | S-4 | moyenne à faible | schéma | Unicité et égalité insensibles à la casse et aux accents sur MySQL seulement |
 | E-2 | moyenne | empreinte | Dix entrées de l'empreinte identiques à Java aujourd'hui mais tenues par aucune valeur produite par Java |
 | M-5 | moyenne, **corrigé** | migrate | Le contrôle des valeurs scellées peut être sauté sans le dire |
-| M-6 | faible | migrate | Politique de barrière active choisie en silence ; doublon de version bloquant après la copie |
+| M-6 | faible, **corrigé** | migrate | Politique de barrière active choisie en silence ; doublon de version bloquant après la copie |
 | M-7 | faible | migrate | Transformations voulues (V5, V8, V9, V12, V13) jamais jouées sur un jeu Java |
 | S-5 | faible | schéma | Cinq horodatages à la seconde sur MySQL, `on update` sur un seul moteur |
 | S-6 | faible | schéma | Aucun test ne compare les deux moteurs après `V2`–`V15` |
@@ -200,7 +200,7 @@ lecture elle-même interprète mal une valeur. Les risques sont là.
   `sealed_values_no_key_opens_are_refused_until_accepted`, et le test de conversion principal exige
   qu'aucune ligne ne dise « NOT compared ».
 
-### M-6 — `V14` sur les politiques de barrière : un choix muet et un arrêt après la copie (faible)
+### M-6 — `V14` sur les politiques de barrière : un choix muet et un arrêt après la copie (faible → **corrigé**)
 
 - **Où** : `schema/mysql/V14__…sql:3-18`, `schema/postgresql/V14__…sql:3-15`.
 - **Mécanisme** : (a) quand une portée a plusieurs politiques actives, toutes sauf celle de plus
@@ -213,8 +213,15 @@ lecture elle-même interprète mal une valeur. Les risques sont là.
 - **Test proposé** : jeu Java avec deux politiques actives et deux versions homonymes sur une même
   portée ; attendu : la conversion nomme chaque politique désactivée, et refuse *avant d'écrire* les
   doublons de version.
-- **Correctif proposé** : un contrôle préalable côté source (lecture seule) qui liste ces cas dans
-  les refus.
+- **Vérifié à la correction** : Java ne portait aucune clé unique sur ces politiques, et lisait les
+  politiques actives dans une table de hachage où la dernière lue l'emporte
+  (`ActiveGatePolicies.byScope`) — de fait celle de plus grand `id`. Le choix de `V14` est donc celui
+  que Java appliquait ; il manquait seulement de le dire.
+- **Corrigé (avec accord, 17/12)** : `java_import::review_gate_policies` lit la source avant toute
+  écriture ; `migration::source_gate_policies` refuse (code 2) deux politiques de même version dans
+  une portée, en les nommant, et nomme dans le journal chaque politique active que la conversion
+  désactive. Test : `javas_gate_policies_are_named_or_refused_before_anything_is_written`. Guides
+  `SWITCH_TO_RUST` (en, fr) et `ARCHITECTURE.md` mis à jour.
 
 ### M-7 — Transformations délibérées, mais qu'aucun test ne joue sur des données Java (faible)
 
@@ -493,7 +500,7 @@ Identiques des deux côtés : 84 tables, colonnes et ordre, `not null`, clés pr
 2. ~~**M-1**~~ et ~~**M-2**~~ corrigés le 17/12.
 3. ~~**S-1**~~ corrigé le 17/12.
 4. **M-7** puis **E-2** : enrichir le jeu Java et le fichier d'empreintes — des tests, aucun code.
-5. **M-3**, ~~**M-5**~~ (corrigé le 17/12), **M-6** : durcir la conversion (second condensé de la source, refus au lieu de
+5. **M-3**, ~~**M-5**~~ et ~~**M-6**~~ (corrigés le 17/12) : durcir la conversion (second condensé de la source, refus au lieu de
    journal).
 6. **S-6**, puis **S-2** à **S-5** et **M-4** à décider colonne par colonne, l'instantané de
    catalogue servant de registre des écarts admis.

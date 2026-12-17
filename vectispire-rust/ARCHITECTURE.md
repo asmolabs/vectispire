@@ -178,6 +178,9 @@ restoring the backup taken before it).
    `encryption_census::java_census` — the stores Java had; counted as a Rust database the source has no V13
    table, the read failed and the comparison was skipped unsaid): values no key opens are refused until
    `--accept-unreadable-sealed-values`, and that count is what step 7 holds the target to.
+   **The source's gate policies read** (`java_import::review_gate_policies`): two of a scope sharing a
+   version are refused — V14's unique key would fail on them after the copy — and the active policies V14
+   switches off, every one but the scope's latest as Java applied it, are named on the log.
    Then the target's history opens with an **import row marked unfinished**;
    the schema at the source's version (the baseline at V106; **from an older version, Java's own files
    replayed up to it** — `build.rs` still embeds them for this); both catalogues compared (same tables,

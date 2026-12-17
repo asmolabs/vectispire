@@ -1048,6 +1048,70 @@ pub async fn carry_checklist_contacts(db: &Database) -> Result<Vec<UnattachedCon
     .await)?)
 }
 
+/// One gate policy of a Java database, as the conversion names it on its log.
+#[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
+pub struct GatePolicyRow {
+    pub id: i64,
+    pub target_kind: String,
+    pub target_id: i64,
+    pub version: i64,
+}
+
+/// What Rust's V14 will meet in a Java database's gate policies, read before anything is written.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct GatePolicyReview {
+    /// Active policies of a scope that has a later active one. Java's schema had no key against it — its
+    /// service superseded then inserted, and two saves at once left two — and Java applied the last read,
+    /// the greatest id; V14 keeps that one and switches these off.
+    pub superseded: Vec<GatePolicyRow>,
+    /// Policies sharing their scope's version number with another (the same race): V14's unique key
+    /// `(target_kind, target_id, version)` cannot be added over them.
+    pub same_version: Vec<GatePolicyRow>,
+}
+
+/// Reads, on the **source**, the gate policies V14 would silently change or stop on.
+///
+/// V14 runs after the copy. Switching an active policy off there says nothing to anyone — the gate a
+/// pipeline meets the day after the switch must be one the log named — and a version held twice fails its
+/// unique key with the target already written, on MySQL with the DDL before it already applied. Read
+/// first, both become a line on the log and a refusal that writes nothing.
+pub async fn review_gate_policies(source: &Database) -> Result<GatePolicyReview> {
+    let engine = source.engine();
+    let columns = format!(
+        "{} as id, p.target_kind, {} as target_id, {} as version",
+        engine.as_bigint("p.id"),
+        engine.as_bigint("p.target_id"),
+        engine.as_bigint("p.version")
+    );
+    let superseded = format!(
+        "select {columns} from t_gate_policy p
+          where p.is_active = true
+            and exists (select 1 from t_gate_policy l
+                         where l.target_kind = p.target_kind and l.target_id = p.target_id
+                           and l.is_active = true and l.id > p.id)
+          order by p.id"
+    );
+    let same_version = format!(
+        "select {columns} from t_gate_policy p
+          where exists (select 1 from t_gate_policy o
+                         where o.target_kind = p.target_kind and o.target_id = p.target_id
+                           and o.version = p.version and o.id <> p.id)
+          order by p.target_kind, p.target_id, p.version, p.id"
+    );
+    Ok(GatePolicyReview {
+        superseded: on!(source, |pool, engine| sqlx::query_as(
+            &engine.sql(&superseded)
+        )
+        .fetch_all(pool)
+        .await)?,
+        same_version: on!(source, |pool, engine| sqlx::query_as(
+            &engine.sql(&same_version)
+        )
+        .fetch_all(pool)
+        .await)?,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     #[test]

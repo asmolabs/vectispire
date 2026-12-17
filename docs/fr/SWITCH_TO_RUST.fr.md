@@ -97,9 +97,19 @@ valeur illisible des deux côtés et ne prouverait rien. Donnez la clé du plan 
 `VECTISPIRE_PREVIOUS_ENCRYPTION_KEYS`) ; si une clé a été perdue il y a longtemps et que ces valeurs sont
 déjà mortes, `--accept-unreadable-sealed-values` les reporte telles quelles.
 
+**Politiques de barrière.** Vectispire 2 admet une seule politique active par portée et une seule politique
+par numéro de version ; le schéma Java n'imposait ni l'un ni l'autre, et deux enregistrements simultanés
+pouvaient en laisser deux. Quand une portée a plusieurs politiques actives, la conversion garde la plus
+récente — celle que Java appliquait —, désactive les autres et nomme chacune dans son journal (`gate
+policies: active alongside a later one…`) ; aucune n'est supprimée. Quand deux politiques d'une portée
+partagent un numéro de version, la conversion est refusée avant toute écriture, les deux étant nommées : un
+verdict désigne sa politique par ce numéro, donnez donc un numéro libre à la politique remplacée dans la
+base Java et relancez.
+
 **Code de sortie** : `0` convertie ; `2` refusée, rien n'a été écrit (une source qui n'est pas une base Java,
 une version Java plus récente, une migration Flyway en échec, une cible non vide, une chaîne d'audit qui ne
-se vérifie pas, des valeurs scellées qu'aucune clé n'ouvre, une erreur d'usage) ; `1`
+se vérifie pas, des valeurs scellées qu'aucune clé n'ouvre, deux politiques de barrière de même version, une erreur
+d'usage) ; `1`
 échec après le début de l'écriture. Dans ce dernier cas la cible est **marquée inachevée** : Vectispire 2
 refuse d'y démarrer. Supprimez-la, recréez-la vide, corrigez la cause que nomme le journal et relancez la
 commande.
