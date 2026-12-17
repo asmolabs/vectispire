@@ -8139,3 +8139,30 @@ table.backlog td.triage .ticket > .icon {
   width: 0.95rem;
   height: 0.95rem;
 }
+
+/* Inventory: the most widespread names beside the comparison; once a comparison answers, it takes the
+   width its table needs. */
+.inventory-overview {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: var(--space-4);
+  align-items: start;
+}
+
+.inventory-overview.compared .inventory-diff {
+  grid-column: 1 / -1;
+}
+
+.inventory-widest > h2 {
+  padding: var(--space-3) var(--space-4) 0;
+}
+
+.inventory-widest > p {
+  padding: 0 var(--space-4) var(--space-3);
+}
+
+@media (max-width: 1000px) {
+  .inventory-overview {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

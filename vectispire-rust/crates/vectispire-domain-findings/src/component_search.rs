@@ -108,6 +108,7 @@ pub use vectispire_contracts::component_search::ListedBy;
 pub use vectispire_contracts::component_search::{ComponentRow, Occurrence, SearchResults};
 
 pub use vectispire_contracts::component_search::NamedTarget;
+pub use vectispire_contracts::component_search::{InventorySummary, WIDEST, WidestComponent};
 
 /// What [`SearchResults`] is built from or answers with this crate's own types: its methods that read the
 /// domain, kept here when the view moved to `vectispire_contracts`.
@@ -238,5 +239,143 @@ mod tests {
         assert_eq!(results.occurrences[0].target.name, "image 4");
         assert_eq!(results.occurrences[0].scanner_version, None);
         assert_eq!(results.occurrences[1].source, ListedBy::Build);
+    }
+}
+
+/// A component as an open vulnerability names it on a target: the package and its version.
+pub type VulnerableOn = (crate::target::ScanTarget, String, Option<String>);
+
+/// The estate's inventory summed up off the newest completed scan of each target. **A component is a name
+/// in a version**: the same library on five targets is one component carried by five, and two versions of
+/// it are two — the count a consolidation lowers.
+#[must_use]
+pub fn summarize(
+    targets: usize,
+    newest: &std::collections::HashMap<
+        crate::target::ScanTarget,
+        crate::exports::cyclonedx::NewestScan,
+    >,
+    listed: &[crate::exports::cyclonedx::ListedComponent],
+    vulnerable: &std::collections::HashSet<VulnerableOn>,
+) -> InventorySummary {
+    use std::collections::{BTreeMap, BTreeSet, HashMap};
+    let target_of: HashMap<i64, crate::target::ScanTarget> = newest
+        .iter()
+        .map(|(target, scan)| (scan.scan_id, *target))
+        .collect();
+    // name → version → the targets carrying it
+    let mut by_name: BTreeMap<&str, BTreeMap<Option<&str>, BTreeSet<crate::target::ScanTarget>>> =
+        BTreeMap::new();
+    for component in listed {
+        let Some(target) = target_of.get(&component.scan_id) else {
+            continue;
+        };
+        by_name
+            .entry(component.name.as_str())
+            .or_default()
+            .entry(component.version.as_deref())
+            .or_default()
+            .insert(*target);
+    }
+    let is_vulnerable = |name: &str, version: Option<&str>, carriers: &BTreeSet<_>| {
+        carriers.iter().any(|target| {
+            vulnerable.contains(&(*target, name.to_owned(), version.map(str::to_owned)))
+        })
+    };
+    let mut widest: Vec<WidestComponent> = by_name
+        .iter()
+        .map(|(name, versions)| {
+            let carriers: BTreeSet<_> = versions.values().flatten().collect();
+            WidestComponent {
+                name: (*name).to_owned(),
+                versions: versions.len(),
+                targets: carriers.len(),
+                vulnerable_versions: versions
+                    .iter()
+                    .filter(|(version, on)| is_vulnerable(name, **version, on))
+                    .count(),
+            }
+        })
+        .collect();
+    let components = widest.iter().map(|w| w.versions).sum();
+    let vulnerable_count = widest.iter().map(|w| w.vulnerable_versions).sum();
+    let several_versions = widest.iter().filter(|w| w.versions > 1).count();
+    widest.sort_by(|a, b| b.targets.cmp(&a.targets).then_with(|| a.name.cmp(&b.name)));
+    widest.truncate(WIDEST);
+    let mut listing: BTreeSet<i64> = BTreeSet::new();
+    listing.extend(listed.iter().map(|c| c.scan_id));
+    InventorySummary {
+        components,
+        vulnerable: vulnerable_count,
+        several_versions,
+        targets,
+        targets_with_inventory: newest
+            .values()
+            .filter(|scan| listing.contains(&scan.scan_id))
+            .count(),
+        widest,
+    }
+}
+
+#[cfg(test)]
+mod summary_tests {
+    use super::*;
+    use crate::exports::cyclonedx::{ListedComponent, NewestScan};
+    use crate::inventory::completion::Origin;
+    use crate::target::ScanTarget;
+    use std::collections::{HashMap, HashSet};
+    use vectispire_kernel::ids::{ContainerId, RepositoryId};
+    use vectispire_kernel::instant::Instant;
+
+    fn newest(scan_id: i64) -> NewestScan {
+        NewestScan {
+            scan_id,
+            has_sbom: true,
+            created_at: Instant::from(time::OffsetDateTime::UNIX_EPOCH),
+        }
+    }
+
+    fn listed(scan_id: i64, name: &str, version: &str) -> ListedComponent {
+        ListedComponent {
+            scan_id,
+            name: name.to_owned(),
+            version: Some(version.to_owned()),
+            purl: None,
+            kind: None,
+            origin: Origin::Scanner,
+        }
+    }
+
+    #[test]
+    fn a_component_is_a_name_in_a_version_carried_by_its_targets() {
+        let api = ScanTarget::Repository(RepositoryId(1));
+        let web = ScanTarget::Repository(RepositoryId(2));
+        let image = ScanTarget::Container(ContainerId(3));
+        let scans = HashMap::from([(api, newest(10)), (web, newest(20)), (image, newest(30))]);
+        let rows = [
+            listed(10, "jackson", "2.15"),
+            listed(20, "jackson", "2.15"),
+            listed(30, "jackson", "2.17"),
+            listed(10, "lodash", "4.17"),
+            // An older scan's row is not today's inventory.
+            listed(99, "log4j", "2.14"),
+        ];
+        let vulnerable = HashSet::from([(web, "jackson".to_owned(), Some("2.15".to_owned()))]);
+        let summary = summarize(4, &scans, &rows, &vulnerable);
+        assert_eq!(summary.components, 3);
+        assert_eq!(summary.vulnerable, 1);
+        assert_eq!(summary.several_versions, 1);
+        assert_eq!((summary.targets, summary.targets_with_inventory), (4, 3));
+        assert_eq!(
+            summary.widest[0],
+            WidestComponent {
+                name: "jackson".to_owned(),
+                versions: 2,
+                targets: 3,
+                vulnerable_versions: 1
+            }
+        );
+        assert_eq!(summary.widest[1].name, "lodash");
+        assert_eq!(summary.widest.len(), 2);
     }
 }

@@ -32,6 +32,17 @@ words! {
         No => "no", "non";
 
         InventoryTitle => "Component inventory", "Inventaire des composants";
+        InventoryKpiComponents => "Distinct components", "Composants distincts";
+        InventoryKpiTargets => "Targets with an inventory", "Cibles avec un inventaire";
+        InventoryKpiVulnerable => "With an open vulnerability", "Avec une vulnérabilité ouverte";
+        InventoryKpiSeveralVersions => "In several versions", "En plusieurs versions";
+        InventoryWidestTitle => "The most widespread", "Les plus répandus";
+        InventoryWidestNone => "No completed scan has listed a component yet.", "Aucun scan terminé n'a encore listé de composant.";
+        InventoryColComponent => "Component", "Composant";
+        InventoryColVersions => "Versions", "Versions";
+        InventoryColTargets => "Targets", "Cibles";
+        InventoryColVulnerable => "Vulnerable versions", "Versions vulnérables";
+        InventoryVulnerableVersions => "{{count}} vulnerable", "{{count}} vulnérable(s)";
         InventorySubtitle => "Do we ship this library, and in which release? Every component the scans listed, flagged or not, within the targets you see.", "Livrons-nous cette bibliothèque, et dans quelle version ? Chaque composant listé par les analyses, signalé ou non, dans les cibles que vous voyez.";
         InventoryName => "Component name or package URL", "Nom du composant ou package URL";
         InventoryVersion => "Exact version (optional)", "Version exacte (facultatif)";

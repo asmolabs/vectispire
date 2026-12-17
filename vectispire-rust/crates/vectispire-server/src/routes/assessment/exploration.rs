@@ -30,7 +30,7 @@ use vectispire_domain::blast_radius::{
 };
 use vectispire_domain::component_search::SearchResultsExt;
 use vectispire_domain::component_search::{
-    ComponentQuery, InvalidSearch, SearchParams, SearchResults, SearchTerm,
+    ComponentQuery, InvalidSearch, InventorySummary, SearchParams, SearchResults, SearchTerm,
 };
 use vectispire_domain::paging::ListWindow;
 use vectispire_domain::problem::ProblemCode;
@@ -85,6 +85,26 @@ pub(in crate::routes) async fn search(
     Ok(Json(SearchResults::of(rows, |repository, container| {
         names.of(repository, container)
     })))
+}
+
+/// `GET /api/v1/inventory/summary`: the inventory at a glance, off the newest completed scan of each target
+/// the caller sees — the screen's opening, before anything is searched.
+pub(in crate::routes) async fn summary(
+    State(state): State<AppState>,
+    caller: Caller<AnyAccount>,
+) -> ApiResult<Json<InventorySummary>> {
+    let visible = visibility(&state, &caller).await?;
+    let targets = component_search::visible_targets(&state.db, &visible).await?;
+    let newest = vectispire_storage::exports::newest_completed(&state.db, &targets).await?;
+    let scans: Vec<i64> = newest.values().map(|scan| scan.scan_id).collect();
+    let listed = vectispire_storage::exports::components_of(&state.db, &scans).await?;
+    let vulnerable = component_search::vulnerable_packages(&state.db, &visible).await?;
+    Ok(Json(vectispire_domain::component_search::summarize(
+        targets.len(),
+        &newest,
+        &listed,
+        &vulnerable,
+    )))
 }
 
 #[derive(Debug, Default, Deserialize, schemars::JsonSchema)]

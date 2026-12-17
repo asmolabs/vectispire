@@ -334,6 +334,75 @@ async fn the_inventory_answers_within_the_readers_estate() {
 }
 
 #[tokio::test]
+async fn the_inventory_summary_counts_the_newest_scans_the_reader_sees() {
+    let app = App::new("inventory-summary").await;
+    let (user_id, user) = app.signed_in("user", Role::User).await;
+    let seen = app.repository("seen").await;
+    let also = app.repository("also").await;
+    let hidden = app.repository("hidden").await;
+    for repository in [seen, also] {
+        fixtures::grant(&app.db, Some(user_id), None, "repository", repository)
+            .await
+            .expect("grant");
+    }
+    // An older scan of `seen` listed a version that is no longer shipped: it is not today's inventory.
+    let older = app.scan(seen, "2026-04-01T10:00:00Z", None, None).await;
+    app.component(older, seen, "commons-text", "1.9").await;
+    let newest = app.scan(seen, "2026-05-01T10:00:00Z", None, None).await;
+    app.component(newest, seen, "log4j-core", "2.14.1").await;
+    app.component(newest, seen, "jackson-databind", "2.15.0")
+        .await;
+    let other = app.scan(also, "2026-05-01T11:00:00Z", None, None).await;
+    app.component(other, also, "jackson-databind", "2.17.0")
+        .await;
+    let theirs = app.scan(hidden, "2026-05-02T10:00:00Z", None, None).await;
+    app.component(theirs, hidden, "jackson-databind", "2.17.0")
+        .await;
+    let open = app
+        .issue(seen, "CVE-2021-44228", "under_review", "open")
+        .await;
+    app.sql(&format!(
+        "update t_issue set package_version = '2.14.1' where id = {open}"
+    ))
+    .await;
+
+    assert_eq!(
+        app.raw(Method::GET, "/api/v1/inventory/summary", None, None)
+            .await
+            .status,
+        StatusCode::UNAUTHORIZED
+    );
+    let (status, body) = app
+        .call(Method::GET, "/api/v1/inventory/summary", &user)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        body["components"], 3,
+        "the older scan's row is not counted: {body}"
+    );
+    assert_eq!(body["vulnerable"], 1, "{body}");
+    assert_eq!(body["severalVersions"], 1, "{body}");
+    assert_eq!(
+        body["targets"], 2,
+        "the hidden repository is not counted: {body}"
+    );
+    assert_eq!(body["targetsWithInventory"], 2, "{body}");
+    assert_eq!(
+        body["widest"][0],
+        json!({"name": "jackson-databind", "versions": 2, "targets": 2, "vulnerableVersions": 0})
+    );
+    assert_eq!(body["widest"][1]["name"], "log4j-core");
+    assert_eq!(body["widest"][1]["vulnerableVersions"], 1);
+
+    let (_, admin) = app.signed_in("admin", Role::Admin).await;
+    let (_, body) = app
+        .call(Method::GET, "/api/v1/inventory/summary", &admin)
+        .await;
+    assert_eq!(body["targets"], 3, "{body}");
+    assert_eq!(body["widest"][0]["targets"], 3, "{body}");
+}
+
+#[tokio::test]
 async fn two_scans_are_compared_only_when_both_are_seen() {
     let app = App::new("sbom").await;
     let (user_id, user) = app.signed_in("user", Role::User).await;
