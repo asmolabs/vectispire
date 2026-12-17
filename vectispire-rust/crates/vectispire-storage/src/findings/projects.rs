@@ -10,6 +10,7 @@ use crate::{Database, Result, on};
 use vectispire_domain::target::{ScanTarget, image_display_name, repository_display_name};
 use vectispire_domain::target_admin::ProjectChoice;
 use vectispire_domain::visibility::Visibility;
+use vectispire_kernel::ids::ProjectId;
 
 /// `TargetNaming.DELETED`: a previous project that no longer exists is named so.
 const DELETED: &str = "deleted target";
@@ -103,14 +104,14 @@ const fn assign_sql(target: ScanTarget) -> &'static str {
 pub async fn file(
     db: &Database,
     visible: &Visibility,
-    project: i64,
+    project: ProjectId,
     target: ScanTarget,
 ) -> Result<Filing> {
     on!(db, |pool, engine| {
         let mut tx = pool.begin().await?;
         let project_name: Option<String> =
             sqlx::query_scalar(&engine.sql("select name from t_project where id = ?"))
-                .bind(project)
+                .bind(project.0)
                 .fetch_optional(&mut *tx)
                 .await?;
         let Some(project_name) = project_name else {
@@ -126,7 +127,7 @@ pub async fn file(
         let Some((current, name)) = row.map(|row| named(target, row)) else {
             return Ok(Filing::NoTarget);
         };
-        if current == Some(project) {
+        if current == Some(project.0) {
             return Ok(Filing::Unchanged);
         }
         let previous = match current {
@@ -142,7 +143,7 @@ pub async fn file(
             ),
         };
         sqlx::query(&engine.sql(assign_sql(target)))
-            .bind(project)
+            .bind(project.0)
             .bind(target.id())
             .execute(&mut *tx)
             .await?;
@@ -159,14 +160,14 @@ pub async fn file(
 pub async fn unfile(
     db: &Database,
     visible: &Visibility,
-    project: i64,
+    project: ProjectId,
     target: ScanTarget,
 ) -> Result<Unfiling> {
     on!(db, |pool, engine| {
         let mut tx = pool.begin().await?;
         let project_name: Option<String> =
             sqlx::query_scalar(&engine.sql("select name from t_project where id = ?"))
-                .bind(project)
+                .bind(project.0)
                 .fetch_optional(&mut *tx)
                 .await?;
         let Some(project_name) = project_name else {
@@ -182,7 +183,7 @@ pub async fn unfile(
         let Some((current, name)) = row.map(|row| named(target, row)) else {
             return Ok(Unfiling::NoTarget);
         };
-        if current != Some(project) {
+        if current != Some(project.0) {
             return Ok(Unfiling::NotInProject);
         }
         sqlx::query(&engine.sql(assign_sql(target)))

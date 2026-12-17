@@ -75,7 +75,7 @@ pub(in crate::routes) async fn history(
 
 /// The scan, or the same 404 whether it is absent or hidden.
 async fn visible_scan(state: &AppState, visible: &Visibility, id: i64) -> ApiResult<ScanRecord> {
-    scans::find(&state.db, id)
+    scans::find(&state.db, vectispire_kernel::ids::ScanId(id))
         .await?
         .filter(|scan| visible.permits_row(scan.target()))
         .ok_or_else(|| ApiError::not_found(SCAN_NOT_FOUND))
@@ -90,7 +90,7 @@ pub(in crate::routes) async fn detail(
     let id = query_param::path_id(&id)?;
     let visible = caller.allowance(&state).await?.visibility;
     let scan = visible_scan(&state, &visible, id).await?;
-    let (findings, total) = scans::findings(&state.db, id).await?;
+    let (findings, total) = scans::findings(&state.db, vectispire_kernel::ids::ScanId(id)).await?;
     let names = targets::names(&state.db).await?;
     Ok(Json(ScanDetail::of(&scan, &names, findings, total)))
 }
@@ -106,7 +106,7 @@ pub(in crate::routes) async fn sbom(
     let id = query_param::path_id(&id)?;
     let visible = caller.allowance(&state).await?.visibility;
     visible_scan(&state, &visible, id).await?;
-    let document = scans::sbom(&state.db, id)
+    let document = scans::sbom(&state.db, vectispire_kernel::ids::ScanId(id))
         .await?
         .ok_or_else(|| ApiError::not_found("This scan produced no SBOM."))?;
     let disposition = HeaderValue::from_str(&format!(

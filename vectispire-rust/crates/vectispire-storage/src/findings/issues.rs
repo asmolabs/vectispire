@@ -16,6 +16,7 @@ use vectispire_domain::sla::RemediationSlaExt;
 use vectispire_domain::sla::{RemediationSla, WINDOWS};
 use vectispire_domain::target::ScanTarget;
 use vectispire_domain::visibility::Visibility;
+use vectispire_kernel::ids::{IssueId, RepositoryId};
 use vectispire_kernel::instant::Instant;
 use vectispire_kernel::lenient::Lenient;
 
@@ -491,12 +492,12 @@ pub async fn page(
 }
 
 /// One issue, whoever may see it — the route asks the visibility of its target.
-pub async fn find(db: &Database, id: i64) -> Result<Option<IssueView>> {
+pub async fn find(db: &Database, id: IssueId) -> Result<Option<IssueView>> {
     let row: Option<IssueRow> = on!(db, |pool, engine| {
         let flag_of = |column: &str| engine.flag(column);
         let sql = format!("{} where i.id = ?", select_issue(&flag_of));
         sqlx::query_as::<_, IssueRow>(&engine.sql(&sql))
-            .bind(id)
+            .bind(id.0)
             .fetch_optional(pool)
             .await?
     });
@@ -506,7 +507,7 @@ pub async fn find(db: &Database, id: i64) -> Result<Option<IssueView>> {
 /// A repository's open issues, whoever may see them — what the OWASP report's model is shown, the route
 /// having refused a repository its caller does not see. In Java's read order (type, identifier, id); the
 /// caller sorts them by risk.
-pub async fn open_of_repository(db: &Database, repository: i64) -> Result<Vec<IssueView>> {
+pub async fn open_of_repository(db: &Database, repository: RepositoryId) -> Result<Vec<IssueView>> {
     let rows: Vec<IssueRow> = on!(db, |pool, engine| {
         let flag_of = |column: &str| engine.flag(column);
         let sql = format!(
@@ -514,7 +515,7 @@ pub async fn open_of_repository(db: &Database, repository: i64) -> Result<Vec<Is
             select_issue(&flag_of)
         );
         sqlx::query_as::<_, IssueRow>(&engine.sql(&sql))
-            .bind(repository)
+            .bind(repository.0)
             .fetch_all(pool)
             .await?
     });
@@ -542,7 +543,7 @@ pub async fn count(db: &Database, query: &BacklogQuery, visible: &Visibility) ->
 
 /// The issues of `ids` that exist, in the order named — what a decision answers with, read after its
 /// commit. At most a backlog page's 500, inside every engine's bind limit.
-pub async fn find_all(db: &Database, ids: &[i64]) -> Result<Vec<IssueView>> {
+pub async fn find_all(db: &Database, ids: &[IssueId]) -> Result<Vec<IssueView>> {
     if ids.is_empty() {
         return Ok(Vec::new());
     }
@@ -556,7 +557,7 @@ pub async fn find_all(db: &Database, ids: &[i64]) -> Result<Vec<IssueView>> {
         let text = engine.sql(&sql);
         let mut query = sqlx::query_as::<_, IssueRow>(&text);
         for id in ids {
-            query = query.bind(*id);
+            query = query.bind(id.0);
         }
         query.fetch_all(pool).await?
     });
@@ -564,7 +565,7 @@ pub async fn find_all(db: &Database, ids: &[i64]) -> Result<Vec<IssueView>> {
         .into_iter()
         .map(|row| (row.id, IssueView::from(row)))
         .collect();
-    Ok(ids.iter().filter_map(|id| by_id.remove(id)).collect())
+    Ok(ids.iter().filter_map(|id| by_id.remove(&id.0)).collect())
 }
 
 #[derive(sqlx::FromRow)]
@@ -578,7 +579,7 @@ struct SightingRow {
 }
 
 /// The scans that observed the issue, newest first, at most a hundred.
-pub async fn sightings(db: &Database, issue_id: i64) -> Result<Vec<Sighting>> {
+pub async fn sightings(db: &Database, issue_id: IssueId) -> Result<Vec<Sighting>> {
     let rows: Vec<SightingRow> = on!(db, |pool, engine| {
         sqlx::query_as::<_, SightingRow>(&engine.sql(
             "select s.id as scan_id, s.status, s.branch, s.version, s.created_at as scanned_at, f.severity
@@ -586,7 +587,7 @@ pub async fn sightings(db: &Database, issue_id: i64) -> Result<Vec<Sighting>> {
               where f.issue_id = ?
               order by s.created_at desc, s.id desc limit ?",
         ))
-        .bind(issue_id)
+        .bind(issue_id.0)
         .bind(MAX_SIGHTINGS)
         .fetch_all(pool)
         .await?

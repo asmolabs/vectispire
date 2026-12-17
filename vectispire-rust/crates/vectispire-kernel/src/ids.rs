@@ -9,6 +9,39 @@ use serde::{Deserialize, Serialize};
 #[serde(transparent)]
 pub struct RepositoryId(pub i64);
 
+macro_rules! integer_id {
+    ($(#[$meta:meta])* $name:ident) => {
+        $(#[$meta])*
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+        #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+        #[serde(transparent)]
+        pub struct $name(pub i64);
+
+        impl std::fmt::Display for $name {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                self.0.fmt(f)
+            }
+        }
+    };
+}
+
+integer_id!(
+    /// A project's database id.
+    ProjectId
+);
+integer_id!(
+    /// A scan's database id.
+    ScanId
+);
+integer_id!(
+    /// An issue's database id.
+    IssueId
+);
+integer_id!(
+    /// A user account's database id.
+    UserId
+);
+
 /// A container image's row id.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]

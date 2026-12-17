@@ -775,10 +775,11 @@ async fn an_export_over_a_bound_is_refused_rather_than_cut_short() {
     let app = app("project_export_bounds").await;
     let admin = app.account("admin", Role::Admin).await;
     let (project, _, _) = exported_project(&app).await;
-    let account = vectispire_storage::users::find_by_id(&app.db, admin)
-        .await
-        .expect("read")
-        .expect("account");
+    let account =
+        vectispire_storage::users::find_by_id(&app.db, vectispire_kernel::ids::UserId(admin))
+            .await
+            .expect("read")
+            .expect("account");
     let everything = vectispire_domain::visibility::Visibility::Everything;
     let granted = std::collections::BTreeSet::new();
     let requester = Requester {

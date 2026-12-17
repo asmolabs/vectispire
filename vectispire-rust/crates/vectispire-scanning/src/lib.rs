@@ -65,6 +65,17 @@ pub enum Chosen {
     Kubernetes(Box<ContainerExecutor<KubernetesExecutor>>),
 }
 
+/// Why the configured scan executor could not start.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("{0}")]
+pub struct ExecutorStartError(pub String);
+
+impl From<kubernetes::api::KubernetesStartError> for ExecutorStartError {
+    fn from(error: kubernetes::api::KubernetesStartError) -> Self {
+        Self(error.0)
+    }
+}
+
 impl Chosen {
     /// The executor `config` names, **refused at start** rather than at the first scan: a daemon address
     /// that cannot be spoken to, a cluster whose namespace would admit a privileged pod or whose scan pods
@@ -75,11 +86,11 @@ impl Chosen {
     pub async fn from_config(
         config: &ExecutorConfig,
         env: &dyn Fn(&str) -> Option<String>,
-    ) -> Result<Self, String> {
+    ) -> Result<Self, ExecutorStartError> {
         match &config.kind {
             ExecutorKind::Docker => {
                 let docker = Docker::from_env(env, container::Limits::default_for_host())
-                    .map_err(|refused| refused.to_string())?
+                    .map_err(|refused| ExecutorStartError(refused.to_string()))?
                     .with_budget(config.budget.clone());
                 Ok(Self::Docker(Box::new(ContainerExecutor::new(
                     "docker",

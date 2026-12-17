@@ -8,6 +8,7 @@ use vectispire_domain::scan::ScanStatus;
 use vectispire_domain::scan_view::{FindingView, QueuedScan, ScanRecord};
 use vectispire_domain::target::ScanTarget;
 use vectispire_domain::visibility::Visibility;
+use vectispire_kernel::ids::ScanId;
 use vectispire_kernel::instant::Instant;
 use vectispire_kernel::lenient::Lenient;
 
@@ -131,14 +132,14 @@ pub async fn history(
 }
 
 /// One scan, whoever may see it — the route asks the visibility of its target.
-pub async fn find(db: &Database, id: i64) -> Result<Option<ScanRecord>> {
+pub async fn find(db: &Database, id: ScanId) -> Result<Option<ScanRecord>> {
     let row: Option<ScanRow> = on!(db, |pool, engine| {
         let sql = format!(
             "select {SCAN_COLUMNS}, {} as has_sbom from t_scan s where s.id = ?",
             has_sbom(engine)
         );
         sqlx::query_as::<_, ScanRow>(&engine.sql(&sql))
-            .bind(id)
+            .bind(id.0)
             .fetch_optional(pool)
             .await?
     });
@@ -146,10 +147,10 @@ pub async fn find(db: &Database, id: i64) -> Result<Option<ScanRecord>> {
 }
 
 /// The scan's SBOM exactly as the cataloguer wrote it; `None` when it produced none.
-pub async fn sbom(db: &Database, id: i64) -> Result<Option<String>> {
+pub async fn sbom(db: &Database, id: ScanId) -> Result<Option<String>> {
     let document: Option<Option<String>> = on!(db, |pool, engine| {
         sqlx::query_scalar(&engine.sql("select sbom from t_scan where id = ?"))
-            .bind(id)
+            .bind(id.0)
             .fetch_optional(pool)
             .await?
     });
@@ -177,7 +178,7 @@ struct FindingRow {
 
 /// A scan's findings, most severe first then by id, at most [`MAX_FINDINGS`] — and how many it
 /// recorded, which may be more.
-pub async fn findings(db: &Database, scan_id: i64) -> Result<(Vec<FindingView>, i64)> {
+pub async fn findings(db: &Database, scan_id: ScanId) -> Result<(Vec<FindingView>, i64)> {
     let rows: Vec<FindingRow> = on!(db, |pool, engine| {
         sqlx::query_as::<_, FindingRow>(&engine.sql(
             "select id, type, severity, identifier, package_name, package_version, fix_versions, file_path, line,
@@ -187,7 +188,7 @@ pub async fn findings(db: &Database, scan_id: i64) -> Result<(Vec<FindingView>, 
                                      when 'low' then 3 when 'negligible' then 4 else 5 end asc, id asc
               limit ?",
         ))
-        .bind(scan_id)
+        .bind(scan_id.0)
         .bind(MAX_FINDINGS)
         .fetch_all(pool)
         .await?
@@ -197,7 +198,7 @@ pub async fn findings(db: &Database, scan_id: i64) -> Result<(Vec<FindingView>, 
             "select {} from t_finding where scan_id = ?",
             engine.as_bigint("count(id)")
         )))
-        .bind(scan_id)
+        .bind(scan_id.0)
         .fetch_one(pool)
         .await?
     });

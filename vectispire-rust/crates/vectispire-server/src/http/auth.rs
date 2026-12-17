@@ -596,7 +596,7 @@ pub(crate) async fn present(
     let Some(owner) = key.owner_user_id else {
         return Ok(None);
     };
-    let Some(account) = users::find_by_id(&state.db, owner)
+    let Some(account) = users::find_by_id(&state.db, vectispire_kernel::ids::UserId(owner))
         .await?
         .filter(|a| a.active)
     else {
@@ -640,7 +640,7 @@ async fn session(state: &AppState, token: &str) -> ApiResult<Option<Presented>> 
     {
         sessions::touch(db, &hash, now).await?;
     }
-    let Some(account) = users::find_by_id(db, session.user_id)
+    let Some(account) = users::find_by_id(db, vectispire_kernel::ids::UserId(session.user_id))
         .await?
         .filter(|a| a.active)
     else {

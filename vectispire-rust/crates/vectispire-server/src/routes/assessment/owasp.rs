@@ -444,7 +444,9 @@ pub(in crate::routes) async fn review_pdf(
         .await?
         .ok_or_else(|| ApiError::not_found(NO_REPORT))?;
     let text = stored.document(state.clock.now())?;
-    let scan = vectispire_storage::scans::find(&state.db, stored.scan_id).await?;
+    let scan =
+        vectispire_storage::scans::find(&state.db, vectispire_kernel::ids::ScanId(stored.scan_id))
+            .await?;
     let (grid, _) = owasp::grid(
         &state,
         &Visibility::only([ScanTarget::Repository(repository.id)]),

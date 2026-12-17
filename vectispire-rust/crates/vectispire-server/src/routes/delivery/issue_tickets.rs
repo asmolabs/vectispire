@@ -137,7 +137,7 @@ pub(in crate::routes) async fn attach(
             attachment.audit_description(issue.ticket_ref.as_deref()),
         ))
         .await;
-    issues::find(&state.db, id)
+    issues::find(&state.db, vectispire_kernel::ids::IssueId(id))
         .await?
         .map(Json)
         .ok_or_else(|| ApiError::not_found("Issue not found."))

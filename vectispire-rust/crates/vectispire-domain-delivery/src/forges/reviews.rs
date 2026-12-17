@@ -438,6 +438,11 @@ pub struct GithubSettings {
     pub unread: Vec<String>,
 }
 
+/// Why neither branch-rule nor branch-protection settings could be read.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("{0}")]
+pub struct UnreadableReviews(pub String);
+
 impl GithubSettings {
     /// The rules of the branch: the largest review count a `pull_request` rule requires.
     #[must_use]
@@ -458,9 +463,9 @@ impl GithubSettings {
     /// proof — they may merge without the review — and GitHub never lets an author approve their own.
     /// # Errors
     /// Why neither source could be read, the reasons joined.
-    pub fn evidence(&self, branch: &str) -> Result<ReviewSettings, String> {
+    pub fn evidence(&self, branch: &str) -> Result<ReviewSettings, UnreadableReviews> {
         if self.from_rules.is_none() && self.from_protection.is_none() {
-            return Err(self.unread.join("; "));
+            return Err(UnreadableReviews(self.unread.join("; ")));
         }
         let protection = if self.admins_bound {
             self.from_protection
@@ -706,7 +711,7 @@ mod tests {
         };
         assert_eq!(
             none.evidence("main"),
-            Err("the rules of the branch not readable (HTTP 403); the branch protection not readable (HTTP 403): it needs Administration: read".into())
+            Err(UnreadableReviews("the rules of the branch not readable (HTTP 403); the branch protection not readable (HTTP 403): it needs Administration: read".into()))
         );
     }
 

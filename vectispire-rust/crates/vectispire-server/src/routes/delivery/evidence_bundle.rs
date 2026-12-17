@@ -171,7 +171,12 @@ async fn build(state: &AppState, allowance: &Allowance, generated_by: &str) -> A
     let ids = posture::triaged(&state.db, visible).await?;
     let mut triaged = Vec::with_capacity(ids.len());
     for chunk in ids.chunks(1_000) {
-        triaged.extend(issues::find_all(&state.db, chunk).await?);
+        let chunk: Vec<vectispire_kernel::ids::IssueId> = chunk
+            .iter()
+            .copied()
+            .map(vectispire_kernel::ids::IssueId)
+            .collect();
+        triaged.extend(issues::find_all(&state.db, &chunk).await?);
     }
     bundle.add(
         "03_triage_and_exemptions.json",
@@ -408,7 +413,7 @@ async fn attestations(
         .take(ATTESTATIONS)
         .collect();
     for (id, target) in chosen {
-        let Some(scan) = scans::find(&state.db, id).await? else {
+        let Some(scan) = scans::find(&state.db, vectispire_kernel::ids::ScanId(id)).await? else {
             continue;
         };
         let target_name = match target {
@@ -420,7 +425,7 @@ async fn attestations(
                 }),
             None => String::new(),
         };
-        let sbom = scans::sbom(&state.db, id).await?;
+        let sbom = scans::sbom(&state.db, vectispire_kernel::ids::ScanId(id)).await?;
         let attested = AttestedScan {
             id,
             status: scan.status.clone(),

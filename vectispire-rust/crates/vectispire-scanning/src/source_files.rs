@@ -82,7 +82,7 @@ fn same_file(_: &std::fs::Metadata, opened: &std::fs::Metadata) -> bool {
 pub enum WithinError {
     /// The syntax rule refused it — `RepositorySubPath`'s sentence.
     #[error("{0}")]
-    Refused(String),
+    Refused(#[from] vectispire_domain::target_admin::TargetInputError),
     #[error("The sub-path \"{0}\" leads outside the repository.")]
     Outside(String),
     #[error("The clone could not be resolved.")]
@@ -97,7 +97,7 @@ pub enum WithinError {
 /// # Errors
 /// See [`WithinError`].
 pub fn within(source: &Path, sub_path: &str) -> Result<PathBuf, WithinError> {
-    let relative = normalized_sub_path(sub_path).map_err(WithinError::Refused)?;
+    let relative = normalized_sub_path(sub_path)?;
     let root = source.canonicalize().map_err(WithinError::Unresolvable)?;
     let candidate = if relative.is_empty() {
         root.clone()
@@ -120,11 +120,11 @@ pub fn within(source: &Path, sub_path: &str) -> Result<PathBuf, WithinError> {
 /// rule it breaks, in Java's words.
 ///
 /// # Errors
-/// The sentence of the refusal.
-pub fn normalized_sub_path(sub_path: &str) -> Result<String, String> {
-    vectispire_domain::target_admin::sub_path(sub_path)
-        .map(Option::unwrap_or_default)
-        .map_err(|refused| refused.to_string())
+/// [`vectispire_domain::target_admin::TargetInputError`] naming the rule broken.
+pub fn normalized_sub_path(
+    sub_path: &str,
+) -> Result<String, vectispire_domain::target_admin::TargetInputError> {
+    vectispire_domain::target_admin::sub_path(sub_path).map(Option::unwrap_or_default)
 }
 
 #[cfg(test)]

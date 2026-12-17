@@ -78,7 +78,7 @@ async fn resolve_visible_project<R: crate::auth::Requirement>(
 ) -> ApiResult<ProjectRecord> {
     let id = path_id(raw_id)?;
     let allowance = caller.allowance(state).await?;
-    let project = store::project(&state.db, id)
+    let project = store::project(&state.db, vectispire_kernel::ids::ProjectId(id))
         .await?
         .ok_or(ProjectNotFound)?;
     if !sees_whole_project(&allowance, &project) {
@@ -165,7 +165,7 @@ pub(in crate::routes) async fn set_level(
     let now = state.clock.now();
     store::set_project_level(
         &state.db,
-        project.id,
+        vectispire_kernel::ids::ProjectId(project.id),
         body.level,
         &caller.account.username,
         now,
@@ -200,7 +200,14 @@ pub(in crate::routes) async fn save_entry(
     let project = resolve_visible_project(&state, &caller, &raw_id).await?;
     let entry = ValidatedEntry::parse(&req_id, &body)?;
     let now = state.clock.now();
-    store::save_entry(&state.db, project.id, &entry, &caller.account.username, now).await?;
+    store::save_entry(
+        &state.db,
+        vectispire_kernel::ids::ProjectId(project.id),
+        &entry,
+        &caller.account.username,
+        now,
+    )
+    .await?;
     state
         .audit(caller.record(
             AuditOperation::AsvsRequirementDecided,

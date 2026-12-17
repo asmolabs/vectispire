@@ -4,7 +4,7 @@
 use crate::eviction::rerun_on_eviction;
 use crate::{Database, Result, StorageError, flag, on};
 use vectispire_domain::session::{Assurance, LiveSession};
-use vectispire_kernel::ids::SessionId;
+use vectispire_kernel::ids::{SessionId, UserId};
 use vectispire_kernel::instant::Instant;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -130,7 +130,7 @@ struct LiveRow {
 /// stays in the table.
 pub async fn live(
     db: &Database,
-    user_id: i64,
+    user_id: UserId,
     now: Instant,
     idle_since: Instant,
 ) -> Result<Vec<LiveSession>> {
@@ -141,7 +141,7 @@ pub async fn live(
                   where user_id = ? and token_hash not like ? and expires_at > ? and last_seen_at > ?
                   order by created_at desc, public_id",
             ))
-            .bind(user_id)
+            .bind(user_id.0)
             .bind(HANDOFF)
             .bind(now.offset_date_time())
             .bind(idle_since.offset_date_time())
@@ -166,13 +166,13 @@ pub async fn live(
 
 /// Ends the account's session named `id`, **answering whether it did**: an id of another account's session
 /// — or of a hand-off — ends nothing, and the route answers that as an absence.
-pub async fn end(db: &Database, user_id: i64, id: &SessionId) -> Result<bool> {
+pub async fn end(db: &Database, user_id: UserId, id: &SessionId) -> Result<bool> {
     rerun_on_eviction(|| async {
         on!(db, |pool, engine| {
             let done = sqlx::query(&engine.sql(
                 "delete from t_session where user_id = ? and public_id = ? and token_hash not like ?",
             ))
-            .bind(user_id)
+            .bind(user_id.0)
             .bind(id.as_str())
             .bind(HANDOFF)
             .execute(pool)
@@ -213,7 +213,7 @@ pub async fn delete(db: &Database, token_hash: &str) -> Result<()> {
 
 /// Every session of the account but `keep`. Two statements rather than `? is null or …`: an
 /// untyped null parameter is a type error on PostgreSQL.
-pub async fn delete_others(db: &Database, user_id: i64, keep: Option<&str>) -> Result<u64> {
+pub async fn delete_others(db: &Database, user_id: UserId, keep: Option<&str>) -> Result<u64> {
     rerun_on_eviction(|| async {
         on!(db, |pool, engine| {
             let done = match keep {
@@ -221,14 +221,14 @@ pub async fn delete_others(db: &Database, user_id: i64, keep: Option<&str>) -> R
                     sqlx::query(
                         &engine.sql("delete from t_session where user_id = ? and token_hash <> ?"),
                     )
-                    .bind(user_id)
+                    .bind(user_id.0)
                     .bind(kept)
                     .execute(pool)
                     .await?
                 }
                 None => {
                     sqlx::query(&engine.sql("delete from t_session where user_id = ?"))
-                        .bind(user_id)
+                        .bind(user_id.0)
                         .execute(pool)
                         .await?
                 }

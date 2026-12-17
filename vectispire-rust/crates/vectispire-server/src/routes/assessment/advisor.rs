@@ -138,7 +138,7 @@ pub(in crate::routes) async fn explain_issue(
     let id = query_param::path_id(&id)?;
     let visible = caller.allowance(&state).await?.visibility;
     // An absent row goes to the same refusal as a hidden one: the words alone must not tell which ids exist.
-    let issue = issues::find(&state.db, id)
+    let issue = issues::find(&state.db, vectispire_kernel::ids::IssueId(id))
         .await?
         .filter(|issue| {
             visible.permits_row(ScanTarget::of_columns(issue.repo_id, issue.container_id))
@@ -167,7 +167,7 @@ pub(in crate::routes) async fn explain_cve(
         visible.permits_row(ScanTarget::of_columns(*repository, *container))
     });
     if let Some((id, _, _)) = first
-        && let Some(issue) = issues::find(&state.db, id).await?
+        && let Some(issue) = issues::find(&state.db, vectispire_kernel::ids::IssueId(id)).await?
     {
         let exploitation = exploitation_of(&state, &issue).await?;
         return Ok(Json(

@@ -139,7 +139,7 @@ fn one(
         detail,
     };
     if let Err(reason) = audit_anchor::check(anchor, entries) {
-        return result(AnchorStatus::Failed, reason);
+        return result(AnchorStatus::Failed, reason.to_string());
     }
     if tsa.is_empty() {
         return result(

@@ -8,7 +8,7 @@
 use vectispire_domain::mfa::CHALLENGES_PER_ACCOUNT;
 use vectispire_domain::role::Role;
 use vectispire_domain::session::Assurance;
-use vectispire_kernel::ids::SessionId;
+use vectispire_kernel::ids::{SessionId, UserId};
 use vectispire_kernel::instant::{Duration, Instant};
 use vectispire_storage::mfa::{self, ChallengeOrigin, ProvedBy, Replace};
 use vectispire_storage::sessions::{self, Origin, Session};
@@ -149,7 +149,7 @@ async fn a_replacement_writes_only_over_the_proved_factor() {
         .expect("account");
     for (user, secret) in [(ada, "sealed-old"), (bea, "sealed-bea")] {
         assert!(
-            mfa::enable(&db, user, secret, "codes-old", 10, now())
+            mfa::enable(&db, UserId(user), secret, "codes-old", 10, now())
                 .await
                 .expect("enabled")
         );
@@ -187,13 +187,16 @@ async fn a_replacement_writes_only_over_the_proved_factor() {
     // Proved against a secret the row no longer holds, or against none while it holds one: nothing moves.
     for stale in [Some("sealed-elsewhere"), None] {
         assert_eq!(
-            mfa::replace(&db, ada, change(stale), now())
+            mfa::replace(&db, UserId(ada), change(stale), now())
                 .await
                 .expect("ran"),
             None
         );
     }
-    let untouched = mfa::factor(&db, ada).await.expect("read").expect("row");
+    let untouched = mfa::factor(&db, UserId(ada))
+        .await
+        .expect("read")
+        .expect("row");
     assert_eq!(
         (
             untouched.secret.as_deref(),
@@ -205,12 +208,15 @@ async fn a_replacement_writes_only_over_the_proved_factor() {
 
     let at = now() + Duration::seconds(5);
     assert_eq!(
-        mfa::replace(&db, ada, change(Some("sealed-old")), at)
+        mfa::replace(&db, UserId(ada), change(Some("sealed-old")), at)
             .await
             .expect("ran"),
         Some(1)
     );
-    let replaced = mfa::factor(&db, ada).await.expect("read").expect("row");
+    let replaced = mfa::factor(&db, UserId(ada))
+        .await
+        .expect("read")
+        .expect("row");
     assert!(replaced.enabled);
     assert_eq!(
         (replaced.secret.as_deref(), replaced.backup_codes.as_deref()),
@@ -242,23 +248,31 @@ async fn a_replacement_writes_only_over_the_proved_factor() {
             .expect("read")
             .is_some()
     );
-    let other = mfa::factor(&db, bea).await.expect("read").expect("row");
+    let other = mfa::factor(&db, UserId(bea))
+        .await
+        .expect("read")
+        .expect("row");
     assert_eq!(other.secret.as_deref(), Some("sealed-bea"));
 
     // Proved twice against the same old factor: the second finds it replaced.
     assert_eq!(
-        mfa::replace(&db, ada, change(Some("sealed-old")), at)
+        mfa::replace(&db, UserId(ada), change(Some("sealed-old")), at)
             .await
             .expect("ran"),
         None
     );
     // A factor removed meanwhile is not brought back.
-    mfa::disable(&db, ada, at).await.expect("disabled");
+    mfa::disable(&db, UserId(ada), at).await.expect("disabled");
     assert_eq!(
-        mfa::replace(&db, ada, change(None), at).await.expect("ran"),
+        mfa::replace(&db, UserId(ada), change(None), at)
+            .await
+            .expect("ran"),
         None
     );
-    let removed = mfa::factor(&db, ada).await.expect("read").expect("row");
+    let removed = mfa::factor(&db, UserId(ada))
+        .await
+        .expect("read")
+        .expect("row");
     assert!(!removed.enabled && removed.secret.is_none());
     // A factor holding backup codes only (its secret lost) is replaced through the `is null` branch.
     fixtures::execute_bound(
@@ -271,11 +285,13 @@ async fn a_replacement_writes_only_over_the_proved_factor() {
     .await
     .expect("codes only");
     assert_eq!(
-        mfa::replace(&db, ada, change(None), at).await.expect("ran"),
+        mfa::replace(&db, UserId(ada), change(None), at)
+            .await
+            .expect("ran"),
         Some(0)
     );
     assert_eq!(
-        mfa::factor(&db, ada)
+        mfa::factor(&db, UserId(ada))
             .await
             .expect("read")
             .expect("row")
@@ -296,7 +312,7 @@ async fn the_proof_is_spent_by_the_swap_or_not_at_all() {
         .await
         .expect("account");
     assert!(
-        mfa::enable(&db, ada, "sealed-old", "codes-old", 10, now())
+        mfa::enable(&db, UserId(ada), "sealed-old", "codes-old", 10, now())
             .await
             .expect("enabled")
     );
@@ -310,7 +326,7 @@ async fn the_proof_is_spent_by_the_swap_or_not_at_all() {
         keep_session: "ada-this",
     };
     let codes = |db: Database| async move {
-        mfa::factor(&db, ada)
+        mfa::factor(&db, UserId(ada))
             .await
             .expect("read")
             .expect("row")
@@ -335,7 +351,7 @@ async fn the_proof_is_spent_by_the_swap_or_not_at_all() {
         ),
     ] {
         assert_eq!(
-            mfa::replace(&db, ada, change(secret, proved_by), now())
+            mfa::replace(&db, UserId(ada), change(secret, proved_by), now())
                 .await
                 .expect("ran"),
             None,
@@ -352,7 +368,7 @@ async fn the_proof_is_spent_by_the_swap_or_not_at_all() {
     assert_eq!(
         mfa::replace(
             &db,
-            ada,
+            UserId(ada),
             change(Some("sealed-old"), ProvedBy::BackupCodes("codes-old")),
             now()
         )
@@ -365,7 +381,7 @@ async fn the_proof_is_spent_by_the_swap_or_not_at_all() {
     assert_eq!(
         mfa::replace(
             &db,
-            ada,
+            UserId(ada),
             change(Some("sealed-new"), ProvedBy::BackupCodes("codes-old")),
             now()
         )
@@ -377,7 +393,7 @@ async fn the_proof_is_spent_by_the_swap_or_not_at_all() {
     assert_eq!(
         mfa::replace(
             &db,
-            ada,
+            UserId(ada),
             change(Some("sealed-new"), ProvedBy::TimeStep(43)),
             now()
         )

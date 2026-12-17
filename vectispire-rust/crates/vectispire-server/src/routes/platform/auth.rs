@@ -192,7 +192,14 @@ pub(in crate::routes) async fn login(
 
     if vectispire_crypto::needs_rehash(account.password_hash.as_deref()) {
         let rehashed = state.hash_password(password).await?;
-        users::set_password(db, account.id, &rehashed, account.must_change_password, now).await?;
+        users::set_password(
+            db,
+            vectispire_kernel::ids::UserId(account.id),
+            &rehashed,
+            account.must_change_password,
+            now,
+        )
+        .await?;
     }
 
     // Past the budget the code has just been verified: asking for it again would be a challenge the owner
@@ -453,9 +460,10 @@ async fn exchanged(state: &AppState, token: &str) -> ApiResult<LoginResponse> {
         sessions::delete(&state.db, &hash).await?;
         return Err(expired());
     }
-    let Some(account) = users::find_by_id(&state.db, handoff.user_id)
-        .await?
-        .filter(|a| a.active)
+    let Some(account) =
+        users::find_by_id(&state.db, vectispire_kernel::ids::UserId(handoff.user_id))
+            .await?
+            .filter(|a| a.active)
     else {
         sessions::delete(&state.db, &hash).await?;
         return Err(ApiError::unauthorized("Account not found."));
@@ -585,7 +593,7 @@ pub(in crate::routes) async fn change_password(
     let hash = state.access.hash_new_password(next).await?;
     let revoked = users::change_own_password(
         &state.db,
-        account.id,
+        vectispire_kernel::ids::UserId(account.id),
         &hash,
         now,
         Some(&caller.credential.hash),

@@ -477,9 +477,16 @@ async fn past_the_budget_the_second_factor_opens_the_way() {
         .seal("12345678", &Context::mfa_backup_codes(owner))
         .expect("seal");
     assert!(
-        vectispire_storage::mfa::enable(&db, owner, &sealed, &codes, 0, now())
-            .await
-            .expect("enable")
+        vectispire_storage::mfa::enable(
+            &db,
+            vectispire_kernel::ids::UserId(owner),
+            &sealed,
+            &codes,
+            0,
+            now()
+        )
+        .await
+        .expect("enable")
     );
     for guesser in ["203.0.113.1", "203.0.113.2", "203.0.113.3"] {
         app.login("owner", "guess", guesser).await;
@@ -634,9 +641,16 @@ async fn the_census_lists_every_store_and_a_rotation_in_progress() {
     let codes = vectispire_crypto::Keyring::from(key(1))
         .seal("12345678", &Context::mfa_backup_codes(carol))
         .expect("seal");
-    vectispire_storage::mfa::enable(&db, carol, &sealed, &codes, 0, now())
-        .await
-        .expect("enable");
+    vectispire_storage::mfa::enable(
+        &db,
+        vectispire_kernel::ids::UserId(carol),
+        &sealed,
+        &codes,
+        0,
+        now(),
+    )
+    .await
+    .expect("enable");
 
     let rotated = App::on(&db, vec![key(2), key(1)], Controls::default());
     let admin = rotated.token("admin", "-").await;

@@ -208,7 +208,7 @@ impl KubernetesExecutor {
     pub async fn start(
         mut settings: KubernetesSettings,
         env: &dyn Fn(&str) -> Option<String>,
-    ) -> Result<Self, String> {
+    ) -> Result<Self, api::KubernetesStartError> {
         let api = KubernetesApi::in_cluster(env).await?;
         if settings.require_isolation && settings.probe_target.is_none() {
             let (host, port) = api::cluster_address(env).await?;
@@ -229,10 +229,10 @@ impl KubernetesExecutor {
     pub async fn start_on(
         api: KubernetesApi,
         mut settings: KubernetesSettings,
-    ) -> Result<Self, String> {
+    ) -> Result<Self, api::KubernetesStartError> {
         if settings.require_isolation {
             settings.cut_off_from = Some(settings.probe_target.clone().ok_or_else(|| {
-                "Isolation is required and no address was given to probe it against. The agent does not start.".to_owned()
+                api::KubernetesStartError("Isolation is required and no address was given to probe it against. The agent does not start.".to_owned())
             })?);
         }
         let executor = Self::with(api, settings);
@@ -293,19 +293,19 @@ impl KubernetesExecutor {
         }
     }
 
-    async fn require_pod_security(&self) -> Result<(), String> {
+    async fn require_pod_security(&self) -> Result<(), api::KubernetesStartError> {
         let namespace = &self.settings.namespace;
         match self.pod_security().await {
             Ok(Isolation::Enforced) => {
                 tracing::info!(namespace = %namespace, "the scans' namespace refuses a privileged pod: Pod Security restricted is enforced");
                 Ok(())
             }
-            Ok(Isolation::NotEnforced) => Err(format!(
+            Ok(Isolation::NotEnforced) => Err(api::KubernetesStartError(format!(
                 "The scans' namespace {namespace} would admit a privileged pod: label it pod-security.kubernetes.io/enforce=restricted. The agent does not start; its Role creates pods there."
-            )),
-            Err(unknown) => Err(format!(
+            ))),
+            Err(unknown) => Err(api::KubernetesStartError(format!(
                 "Whether the scans' namespace {namespace} refuses a privileged pod could not be checked: {unknown} The agent does not start."
-            )),
+            ))),
         }
     }
 
@@ -349,7 +349,7 @@ impl KubernetesExecutor {
         }
     }
 
-    async fn require_isolation(&self, target: &str) -> Result<(), String> {
+    async fn require_isolation(&self, target: &str) -> Result<(), api::KubernetesStartError> {
         let (host, port) = target
             .rsplit_once(':')
             .map(|(h, p)| {
@@ -363,16 +363,16 @@ impl KubernetesExecutor {
             match self.probe(&host, port, online).await {
                 Ok(Isolation::Enforced) => {}
                 Ok(Isolation::NotEnforced) => {
-                    return Err(format!(
+                    return Err(api::KubernetesStartError(format!(
                         "An {} scan pod reached the API server at {target}: scan pods are not cut off. This cluster's CNI does not enforce NetworkPolicy, or the chart's policies for the scans' namespace are missing. The agent does not start; scanners read hostile trees.",
                         if online { "online" } else { "offline" }
-                    ));
+                    )));
                 }
                 Err(unknown) => {
-                    return Err(format!(
+                    return Err(api::KubernetesStartError(format!(
                         "Whether scan pods are cut off from the network could not be checked: {} The agent does not start.",
                         unknown.message
-                    ));
+                    )));
                 }
             }
         }

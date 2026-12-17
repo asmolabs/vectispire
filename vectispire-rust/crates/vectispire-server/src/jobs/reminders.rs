@@ -336,7 +336,11 @@ async fn due(state: &AppState) -> Result<Due, StorageError> {
                 due.unreached.push(unreached(Reason::NobodyLinked));
                 continue;
             };
-            let account = vectispire_storage::users::find_by_id(&state.db, account_id).await?;
+            let account = vectispire_storage::users::find_by_id(
+                &state.db,
+                vectispire_kernel::ids::UserId(account_id),
+            )
+            .await?;
             // `gapOf`: gone, deactivated, unable to fill the checklist in, no address — in that order.
             let gap = match &account {
                 None => Some(Gap::AccountGone),

@@ -32,8 +32,7 @@ use vectispire_domain::role::Role;
 use vectispire_domain::session::Assurance;
 use vectispire_domain::target::ScanTarget;
 use vectispire_domain::visibility::Visibility;
-use vectispire_kernel::ids::RepositoryId;
-use vectispire_kernel::ids::SessionId;
+use vectispire_kernel::ids::{RepositoryId, SessionId, UserId};
 use vectispire_kernel::instant::{Duration, Instant};
 use vectispire_storage::fixtures::{self, sibling};
 use vectispire_storage::{
@@ -737,7 +736,7 @@ async fn an_accounts_live_sessions_are_listed_and_ended_by_their_owner() {
     open("handoff:xyz", 6, alice, now, now, later).await;
 
     let idle_since = now - Duration::minutes(60);
-    let listed = sessions::live(&db, alice, now, idle_since)
+    let listed = sessions::live(&db, UserId(alice), now, idle_since)
         .await
         .expect("listed");
     assert_eq!(
@@ -761,7 +760,11 @@ async fn an_accounts_live_sessions_are_listed_and_ended_by_their_owner() {
     );
 
     // Another account's id ends nothing; the owner's ends exactly that one.
-    assert!(!sessions::end(&db, alice, &bobs.id).await.expect("end"));
+    assert!(
+        !sessions::end(&db, UserId(alice), &bobs.id)
+            .await
+            .expect("end")
+    );
     assert!(
         sessions::find(&db, &bobs.token_hash)
             .await
@@ -769,18 +772,24 @@ async fn an_accounts_live_sessions_are_listed_and_ended_by_their_owner() {
             .is_some()
     );
     assert!(
-        !sessions::end(&db, alice, &SessionId::from_random([6; 16]))
+        !sessions::end(&db, UserId(alice), &SessionId::from_random([6; 16]))
             .await
             .expect("end"),
         "a hand-off is no session to end"
     );
-    assert!(sessions::end(&db, alice, &newer.id).await.expect("end"));
     assert!(
-        !sessions::end(&db, alice, &newer.id).await.expect("end"),
+        sessions::end(&db, UserId(alice), &newer.id)
+            .await
+            .expect("end")
+    );
+    assert!(
+        !sessions::end(&db, UserId(alice), &newer.id)
+            .await
+            .expect("end"),
         "once"
     );
     assert_eq!(
-        sessions::live(&db, alice, now, idle_since)
+        sessions::live(&db, UserId(alice), now, idle_since)
             .await
             .expect("listed")
             .len(),
@@ -996,13 +1005,15 @@ async fn users_sessions_and_settings() {
         Some(session.clone())
     );
     assert_eq!(
-        sessions::delete_others(&db, id, Some(&session.token_hash))
+        sessions::delete_others(&db, UserId(id), Some(&session.token_hash))
             .await
             .expect("others"),
         0
     );
     assert_eq!(
-        sessions::delete_others(&db, id, None).await.expect("all"),
+        sessions::delete_others(&db, UserId(id), None)
+            .await
+            .expect("all"),
         1
     );
 
@@ -3266,7 +3277,7 @@ async fn short_char_ids_and_four_eyes_attributions_are_erased_purged_and_deleted
     )
     .await
     .expect("keeper key");
-    let revoked = users::change_own_password(&db, keeper, "argon2id-keeper-2", now, None)
+    let revoked = users::change_own_password(&db, UserId(keeper), "argon2id-keeper-2", now, None)
         .await
         .expect("change password");
     assert_eq!(revoked.len(), 1);

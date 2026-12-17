@@ -87,23 +87,28 @@ pub enum Sink<'a> {
 
 /// The API server as this pod is told it, **checked before the token is sent there**: a variable of that
 /// name in the pod's spec replaces the kubelet's, so `KUBERNETES_SERVICE_HOST` must resolve within the
+/// The Kubernetes API client could not start inside the cluster or configure TLS from the mount.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("{0}")]
+pub struct KubernetesStartError(pub String);
+
 /// addresses of the cluster's own service, and its port be a port.
 ///
 /// # Errors
 /// Not in a pod, or an address that is not the API server's.
 pub async fn cluster_address(
     env: &dyn Fn(&str) -> Option<String>,
-) -> Result<(String, u16), String> {
+) -> Result<(String, u16), KubernetesStartError> {
     let (Some(host), Some(port)) = (
         env("KUBERNETES_SERVICE_HOST").filter(|h| !h.trim().is_empty()),
         env("KUBERNETES_SERVICE_PORT").filter(|p| !p.trim().is_empty()),
     ) else {
-        return Err("The Kubernetes executor runs in a pod: KUBERNETES_SERVICE_HOST and KUBERNETES_SERVICE_PORT are not set.".to_owned());
+        return Err(KubernetesStartError("The Kubernetes executor runs in a pod: KUBERNETES_SERVICE_HOST and KUBERNETES_SERVICE_PORT are not set.".to_owned()));
     };
     let host = host.trim().to_owned();
     let port = port.trim().to_owned();
     let number = port.parse::<u16>().ok().filter(|&p| p >= 1).ok_or_else(|| {
-        format!("KUBERNETES_SERVICE_PORT ({port}) is not a port number. The agent does not start: a variable of that name in the pod's spec replaces the kubelet's — remove it from agents.extraEnv.")
+        KubernetesStartError(format!("KUBERNETES_SERVICE_PORT ({port}) is not a port number. The agent does not start: a variable of that name in the pod's spec replaces the kubelet's — remove it from agents.extraEnv."))
     })?;
     let resolve = |name: String, refusal: String| async move {
         let found: Vec<IpAddr> = tokio::net::lookup_host((name.as_str(), number))
@@ -111,7 +116,9 @@ pub async fn cluster_address(
             .map(|addresses| addresses.map(|a| a.ip()).collect())
             .unwrap_or_default();
         if found.is_empty() {
-            Err(format!("{refusal}. The agent does not start."))
+            Err(KubernetesStartError(format!(
+                "{refusal}. The agent does not start."
+            )))
         } else {
             Ok(found)
         }
@@ -138,11 +145,11 @@ pub async fn cluster_address(
                 .collect::<Vec<_>>()
                 .join(", ")
         };
-        return Err(format!(
+        return Err(KubernetesStartError(format!(
             "KUBERNETES_SERVICE_HOST ({host}, resolving to {}) is not the address of the cluster's API server, {SERVICE_NAME} ({}). The agent does not send its service account's token there and does not start: a variable of that name in the pod's spec replaces the kubelet's — remove it from agents.extraEnv.",
             text(&named),
             text(&service)
-        ));
+        )));
     }
     Ok((bare, number))
 }
@@ -152,7 +159,9 @@ impl KubernetesApi {
     ///
     /// # Errors
     /// Not in a pod, an address that is not the API server's, or a CA that cannot be read.
-    pub async fn in_cluster(env: &dyn Fn(&str) -> Option<String>) -> Result<Self, String> {
+    pub async fn in_cluster(
+        env: &dyn Fn(&str) -> Option<String>,
+    ) -> Result<Self, KubernetesStartError> {
         let (host, port) = cluster_address(env).await?;
         let account = Path::new(SERVICE_ACCOUNT);
         Self::new(&host, port, &account.join("ca.crt"), account.join("token"))
@@ -164,13 +173,18 @@ impl KubernetesApi {
     ///
     /// # Errors
     /// A CA that cannot be read or holds no certificate, a host TLS cannot check.
-    pub fn new(host: &str, port: u16, ca: &Path, token: PathBuf) -> Result<Self, String> {
+    pub fn new(
+        host: &str,
+        port: u16,
+        ca: &Path,
+        token: PathBuf,
+    ) -> Result<Self, KubernetesStartError> {
         use rustls::pki_types::pem::PemObject;
         let unreadable = |e: String| {
-            format!(
+            KubernetesStartError(format!(
                 "The API server's authority could not be read from {}: {e}",
                 ca.display()
-            )
+            ))
         };
         let mut roots = rustls::RootCertStore::empty();
         for certificate in rustls::pki_types::CertificateDer::pem_file_iter(ca)
@@ -191,7 +205,9 @@ impl KubernetesApi {
         .with_root_certificates(roots)
         .with_no_client_auth();
         let name = rustls::pki_types::ServerName::try_from(host.to_owned()).map_err(|e| {
-            format!("The API server's address {host} is not a name TLS can check: {e}")
+            KubernetesStartError(format!(
+                "The API server's address {host} is not a name TLS can check: {e}"
+            ))
         })?;
         Ok(Self {
             host: host.to_owned(),
@@ -835,14 +851,18 @@ mod tests {
                     .map(|(_, v)| (*v).to_owned())
             }
         };
-        let outside = cluster_address(&env(&[])).await.expect_err("not in a pod");
+        let outside = cluster_address(&env(&[]))
+            .await
+            .expect_err("not in a pod")
+            .to_string();
         assert!(outside.contains("runs in a pod"), "{outside}");
         let port = cluster_address(&env(&[
             ("KUBERNETES_SERVICE_HOST", "10.43.0.1"),
             ("KUBERNETES_SERVICE_PORT", "x"),
         ]))
         .await
-        .expect_err("not a port");
+        .expect_err("not a port")
+        .to_string();
         assert!(port.contains("is not a port number"), "{port}");
     }
 }

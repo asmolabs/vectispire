@@ -99,7 +99,11 @@ async fn view(
             profiles: Vec::new(),
         });
     };
-    let ids: Vec<i64> = linked.values().copied().collect();
+    let ids: Vec<vectispire_kernel::ids::UserId> = linked
+        .values()
+        .copied()
+        .map(vectispire_kernel::ids::UserId)
+        .collect();
     let accounts: BTreeMap<i64, vectispire_storage::users::Account> =
         vectispire_storage::users::find_by_ids(ctx.db, &ids)
             .await?
@@ -253,7 +257,9 @@ pub async fn link_contact(
         ));
     };
     // One sentence for an account that does not exist and one that cannot fill the checklist in.
-    let account = vectispire_storage::users::find_by_id(ctx.db, account_id).await?;
+    let account =
+        vectispire_storage::users::find_by_id(ctx.db, vectispire_kernel::ids::UserId(account_id))
+            .await?;
     let fills = match &account {
         Some(a) if a.active => who_can_fill(ctx, &[(a.id, a.role)], project)
             .await?

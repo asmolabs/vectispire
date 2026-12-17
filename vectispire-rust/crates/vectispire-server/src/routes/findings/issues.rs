@@ -60,11 +60,11 @@ pub(in crate::routes) async fn detail(
 ) -> ApiResult<Json<IssueDetail>> {
     let id = query_param::path_id(&id)?;
     let visible = caller.allowance(&state).await?.visibility;
-    let issue = issues::find(&state.db, id)
+    let issue = issues::find(&state.db, vectispire_kernel::ids::IssueId(id))
         .await?
         .filter(|issue| visible.permits_row(issue.target()))
         .ok_or_else(|| ApiError::not_found("Issue not found."))?;
-    let sightings = issues::sightings(&state.db, id).await?;
+    let sightings = issues::sightings(&state.db, vectispire_kernel::ids::IssueId(id)).await?;
     let decisions = issues::decisions(&state.db, id).await?;
     let names = targets::names(&state.db).await?;
     Ok(Json(IssueDetail::of(issue, &names, sightings, decisions)))

@@ -831,18 +831,28 @@ async fn a_hidden_target_is_neither_filed_nor_removed() {
     let target = ScanTarget::Repository(RepositoryId(repository));
     let nothing = Visibility::Only(Default::default());
     assert_eq!(
-        projects::file(&app.db, &nothing, project, target)
-            .await
-            .expect("file"),
+        projects::file(
+            &app.db,
+            &nothing,
+            vectispire_kernel::ids::ProjectId(project),
+            target
+        )
+        .await
+        .expect("file"),
         Filing::NoTarget
     );
     fixtures::file_in_project(&app.db, true, repository, project)
         .await
         .expect("filed");
     assert_eq!(
-        projects::unfile(&app.db, &nothing, project, target)
-            .await
-            .expect("unfile"),
+        projects::unfile(
+            &app.db,
+            &nothing,
+            vectispire_kernel::ids::ProjectId(project),
+            target
+        )
+        .await
+        .expect("unfile"),
         Unfiling::NoTarget
     );
     assert_eq!(

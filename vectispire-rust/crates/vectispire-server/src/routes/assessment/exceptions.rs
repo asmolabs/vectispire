@@ -331,7 +331,7 @@ async fn waiting_issue(
 ) -> ApiResult<(i64, IssueView, Allowance)> {
     let id = query_param::path_id(raw)?;
     let allowance = caller.allowance(state).await?;
-    let issue = issues::find_all(&state.db, &[id])
+    let issue = issues::find_all(&state.db, &[vectispire_kernel::ids::IssueId(id)])
         .await?
         .pop()
         .filter(|issue| allowance.visibility.permits_row(issue.target()))
@@ -444,7 +444,7 @@ pub(in crate::routes) async fn approve(
         }
         state.audit(record).await;
     }
-    issues::find_all(&state.db, &[id])
+    issues::find_all(&state.db, &[vectispire_kernel::ids::IssueId(id)])
         .await?
         .pop()
         .map(Json)
@@ -527,7 +527,7 @@ pub(in crate::routes) async fn refuse(
         }
         state.audit(record).await;
     }
-    issues::find_all(&state.db, &[id])
+    issues::find_all(&state.db, &[vectispire_kernel::ids::IssueId(id)])
         .await?
         .pop()
         .map(Json)

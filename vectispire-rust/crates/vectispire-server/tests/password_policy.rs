@@ -138,7 +138,7 @@ impl App {
     }
 
     async fn hash_of(&self, id: i64) -> String {
-        users::find_by_id(&self.db, id)
+        users::find_by_id(&self.db, vectispire_kernel::ids::UserId(id))
             .await
             .expect("read")
             .expect("account")

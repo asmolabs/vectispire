@@ -185,7 +185,7 @@ impl<'a, H: Held> Pager<'a, H> {
     /// [`PagerFailure`].
     pub async fn get(&mut self, url: &str) -> Result<crate::pinned::Response, PagerFailure> {
         same_origin(&self.label, &self.target.address.api_root, url)
-            .map_err(PagerFailure::CrossOrigin)?;
+            .map_err(|e| PagerFailure::CrossOrigin(e.to_string()))?;
         let mut failures = 0;
         loop {
             self.before_deadline(Duration::ZERO)?;

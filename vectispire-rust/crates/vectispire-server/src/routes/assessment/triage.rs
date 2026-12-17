@@ -85,7 +85,7 @@ pub(in crate::routes) async fn decide(
         }
         state.audit(record).await;
     }
-    let mut views = issues::find_all(&state.db, &[id]).await?;
+    let mut views = issues::find_all(&state.db, &[vectispire_kernel::ids::IssueId(id)]).await?;
     views
         .pop()
         .map(Json)
@@ -114,7 +114,11 @@ pub(in crate::routes) async fn decide_many(
         record = record.signalling(event);
     }
     state.audit(record).await;
-    Ok(Json(issues::find_all(&state.db, &ids).await?))
+    let issue_ids: Vec<vectispire_kernel::ids::IssueId> = ids
+        .into_iter()
+        .map(vectispire_kernel::ids::IssueId)
+        .collect();
+    Ok(Json(issues::find_all(&state.db, &issue_ids).await?))
 }
 
 /// The decision written on `ids`, queued for approval when the caller cannot settle it alone — an exception

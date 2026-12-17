@@ -12,6 +12,7 @@ use vectispire_domain::asvs::{
 use vectispire_domain::issue::{FindingType, IssueState, Severity, TriageStatus};
 use vectispire_domain::rules::Language;
 use vectispire_domain::target::repository_display_name;
+use vectispire_kernel::ids::ProjectId;
 use vectispire_kernel::instant::Instant;
 use vectispire_kernel::lenient::Lenient;
 
@@ -77,7 +78,7 @@ pub async fn list_projects(db: &Database) -> Result<Vec<ProjectRecord>> {
 }
 
 /// Loads one project record (if it exists).
-pub async fn project(db: &Database, project_id: i64) -> Result<Option<ProjectRecord>> {
+pub async fn project(db: &Database, project_id: ProjectId) -> Result<Option<ProjectRecord>> {
     let row: Option<ProjectRow> = on!(db, |pool, engine| {
         sqlx::query_as(&engine.sql(
             "select p.id, p.name, s.name as solution_name, c.target_level
@@ -86,7 +87,7 @@ pub async fn project(db: &Database, project_id: i64) -> Result<Option<ProjectRec
           left join t_project_asvs_config c on c.project_id = p.id
               where p.id = ?",
         ))
-        .bind(project_id)
+        .bind(project_id.0)
         .fetch_optional(pool)
         .await?
     });
@@ -97,7 +98,7 @@ pub async fn project(db: &Database, project_id: i64) -> Result<Option<ProjectRec
         sqlx::query_scalar(
             &engine.sql("select id from t_repository where project_id = ? order by id"),
         )
-        .bind(project_id)
+        .bind(project_id.0)
         .fetch_all(pool)
         .await?
     });
@@ -116,7 +117,7 @@ pub async fn project(db: &Database, project_id: i64) -> Result<Option<ProjectRec
 /// Persists a project's target ASVS level (`1`, `2`, or `3`).
 pub async fn set_project_level(
     db: &Database,
-    project_id: i64,
+    project_id: ProjectId,
     level: AsvsLevel,
     actor: &str,
     now: Instant,
@@ -126,7 +127,7 @@ pub async fn set_project_level(
 
 async fn set_project_level_once(
     db: &Database,
-    project_id: i64,
+    project_id: ProjectId,
     level: AsvsLevel,
     actor: &str,
     now: Instant,
@@ -152,7 +153,7 @@ async fn set_project_level_once(
             }
         };
         sqlx::query(sql)
-            .bind(project_id)
+            .bind(project_id.0)
             .bind(level.number())
             .bind(actor)
             .bind(at)
@@ -165,7 +166,7 @@ async fn set_project_level_once(
 /// Saves or clears a human decision on one ASVS requirement of a project.
 pub async fn save_entry(
     db: &Database,
-    project_id: i64,
+    project_id: ProjectId,
     entry: &ValidatedEntry,
     actor: &str,
     now: Instant,
@@ -175,7 +176,7 @@ pub async fn save_entry(
 
 async fn save_entry_once(
     db: &Database,
-    project_id: i64,
+    project_id: ProjectId,
     entry: &ValidatedEntry,
     actor: &str,
     now: Instant,
@@ -185,7 +186,7 @@ async fn save_entry_once(
             sqlx::query(
                 &engine.sql("delete from t_project_asvs_entry where project_id = ? and req_id = ?"),
             )
-            .bind(project_id)
+            .bind(project_id.0)
             .bind(&entry.req_id)
             .execute(pool)
             .await?;
@@ -220,7 +221,7 @@ async fn save_entry_once(
             }
         };
         sqlx::query(sql)
-            .bind(project_id)
+            .bind(project_id.0)
             .bind(&entry.req_id)
             .bind(entry.status.wire_name())
             .bind(&entry.comment)

@@ -4,6 +4,7 @@ use crate::eviction::rerun_on_eviction;
 use crate::{Database, Engine, Result, StorageError, flag, on};
 use vectispire_domain::account::Username;
 use vectispire_domain::role::Role;
+use vectispire_kernel::ids::UserId;
 use vectispire_kernel::instant::Instant;
 
 /// An account as authentication reads it. `Debug` leaves the hash out.
@@ -100,11 +101,11 @@ pub async fn find_by_username(db: &Database, username: &Username) -> Result<Opti
     row.map(Account::try_from).transpose()
 }
 
-pub async fn find_by_id(db: &Database, id: i64) -> Result<Option<Account>> {
+pub async fn find_by_id(db: &Database, id: UserId) -> Result<Option<Account>> {
     let row = rerun_on_eviction(|| async {
         on!(db, |pool, engine| {
             Ok(sqlx::query_as::<_, AccountRow>(&select(engine, "id = ?"))
-                .bind(id)
+                .bind(id.0)
                 .fetch_optional(pool)
                 .await?)
         })
@@ -114,7 +115,7 @@ pub async fn find_by_id(db: &Database, id: i64) -> Result<Option<Account>> {
 }
 
 /// These accounts, those that exist, in one statement per thousand — what a list naming accounts reads them by.
-pub async fn find_by_ids(db: &Database, ids: &[i64]) -> Result<Vec<Account>> {
+pub async fn find_by_ids(db: &Database, ids: &[UserId]) -> Result<Vec<Account>> {
     let mut found = Vec::with_capacity(ids.len());
     for batch in ids.chunks(1_000) {
         let condition = format!("id in ({})", crate::marks(batch.len()));
@@ -123,7 +124,7 @@ pub async fn find_by_ids(db: &Database, ids: &[i64]) -> Result<Vec<Account>> {
                 let sql = select(engine, &condition);
                 let mut query = sqlx::query_as::<_, AccountRow>(&sql);
                 for id in batch {
-                    query = query.bind(*id);
+                    query = query.bind(id.0);
                 }
                 Ok(query.fetch_all(pool).await?)
             })
@@ -150,7 +151,7 @@ pub async fn count(db: &Database) -> Result<i64> {
 /// Replaces the password hash and the must-change flag together — a rehash on sign-in.
 pub async fn set_password(
     db: &Database,
-    id: i64,
+    id: UserId,
     hash: &str,
     must_change: bool,
     now: Instant,
@@ -160,7 +161,7 @@ pub async fn set_password(
 
 async fn set_password_once(
     db: &Database,
-    id: i64,
+    id: UserId,
     hash: &str,
     must_change: bool,
     now: Instant,
@@ -172,7 +173,7 @@ async fn set_password_once(
         .bind(hash)
         .bind(must_change)
         .bind(now.offset_date_time())
-        .bind(id)
+        .bind(id.0)
         .execute(pool)
         .await?;
         Ok(())
@@ -218,7 +219,7 @@ pub struct RevokedKey {
 /// leave a stolen session or key working past the change meant to end it.
 pub async fn change_own_password(
     db: &Database,
-    id: i64,
+    id: UserId,
     hash: &str,
     now: Instant,
     keep_session: Option<&str>,
@@ -228,7 +229,7 @@ pub async fn change_own_password(
 
 async fn change_own_password_once(
     db: &Database,
-    id: i64,
+    id: UserId,
     hash: &str,
     now: Instant,
     keep_session: Option<&str>,
@@ -238,12 +239,12 @@ async fn change_own_password_once(
         sqlx::query(&engine.sql("update t_user set password = ?, must_change_password = false, updated_at = ? where id = ?"))
             .bind(hash)
             .bind(now.offset_date_time())
-            .bind(id)
+            .bind(id.0)
             .execute(&mut *transaction)
             .await?;
         if let Some(kept) = keep_session {
             sqlx::query(&engine.sql("delete from t_session where user_id = ? and token_hash <> ?"))
-                .bind(id)
+                .bind(id.0)
                 .bind(kept)
                 .execute(&mut *transaction)
                 .await?;
@@ -251,14 +252,14 @@ async fn change_own_password_once(
         let mut revoked = sqlx::query_as::<_, RevokedKey>(
             &engine.sql("select id, name from t_api_key where owner_user_id = ?"),
         )
-        .bind(id)
+        .bind(id.0)
         .fetch_all(&mut *transaction)
         .await?;
         for key in &mut revoked {
             key.id = key.id.trim().to_owned();
         }
         sqlx::query(&engine.sql("delete from t_api_key where owner_user_id = ?"))
-            .bind(id)
+            .bind(id.0)
             .execute(&mut *transaction)
             .await?;
         transaction.commit().await?;

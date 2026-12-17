@@ -120,18 +120,27 @@ pub struct NamedTarget {
     pub location: String,
 }
 
+/// Why `staleAfterDays` was outside the allowed window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("staleAfterDays must be between 1 and {max}, not {given}.")]
+pub struct InvalidStaleWindow {
+    pub given: i64,
+    pub max: i64,
+}
+
 /// `staleAfterDays` read: absent is [`DEFAULT_STALE_AFTER_DAYS`], anything outside one to
-/// [`MAX_STALE_AFTER_DAYS`] refused with the sentence.
+/// [`MAX_STALE_AFTER_DAYS`] refused with [`InvalidStaleWindow`].
 ///
 /// # Errors
-/// The 400's sentence.
-pub fn stale_after_days(requested: Option<i64>) -> Result<i64, String> {
+/// [`InvalidStaleWindow`].
+pub fn stale_after_days(requested: Option<i64>) -> Result<i64, InvalidStaleWindow> {
     match requested {
         None => Ok(DEFAULT_STALE_AFTER_DAYS),
         Some(days) if (1..=MAX_STALE_AFTER_DAYS).contains(&days) => Ok(days),
-        Some(days) => Err(format!(
-            "staleAfterDays must be between 1 and {MAX_STALE_AFTER_DAYS}, not {days}."
-        )),
+        Some(days) => Err(InvalidStaleWindow {
+            given: days,
+            max: MAX_STALE_AFTER_DAYS,
+        }),
     }
 }
 

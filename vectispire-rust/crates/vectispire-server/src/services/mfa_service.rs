@@ -195,7 +195,7 @@ pub(crate) async fn code_verdict(
 /// The code compared, nothing written but a re-seal ([`reseal`]).
 async fn check(state: &AppState, account: &Account, presented: &str) -> ApiResult<Checked> {
     let cleaned = java_trim(presented);
-    let Some(factor) = store::factor(&state.db, account.id)
+    let Some(factor) = store::factor(&state.db, vectispire_kernel::ids::UserId(account.id))
         .await?
         .filter(|f| f.enabled)
     else {
@@ -274,7 +274,10 @@ async fn spend(state: &AppState, account: &Account, checked: Checked) -> ApiResu
     match checked {
         Checked::Wrong | Checked::Unopenable => Ok(false),
         Checked::TimeCode { step, .. } => {
-            Ok(store::advance_step(&state.db, account.id, step).await?)
+            Ok(
+                store::advance_step(&state.db, vectispire_kernel::ids::UserId(account.id), step)
+                    .await?,
+            )
         }
         Checked::BackupCode {
             codes, remaining, ..
@@ -288,7 +291,7 @@ async fn spend(state: &AppState, account: &Account, checked: Checked) -> ApiResu
                 .await?;
             if !store::replace_backup_codes(
                 &state.db,
-                account.id,
+                vectispire_kernel::ids::UserId(account.id),
                 &codes,
                 &replacement,
                 state.clock.now(),
@@ -336,12 +339,18 @@ async fn reseal(
             };
             let replaced = match which {
                 Which::Secret => {
-                    store::replace_secret(&state.db, account, stored, &resealed).await?
+                    store::replace_secret(
+                        &state.db,
+                        vectispire_kernel::ids::UserId(account),
+                        stored,
+                        &resealed,
+                    )
+                    .await?
                 }
                 Which::Codes => {
                     store::replace_backup_codes(
                         &state.db,
-                        account,
+                        vectispire_kernel::ids::UserId(account),
                         stored,
                         &resealed,
                         state.clock.now(),
@@ -443,9 +452,10 @@ pub(crate) async fn verify(
         store::discard(&state.db, &key).await?;
         return Err(ApiError::unauthorized(CHALLENGE_INVALID));
     };
-    let Some(account) = users::find_by_id(&state.db, challenge.user_id)
-        .await?
-        .filter(|a| a.active)
+    let Some(account) =
+        users::find_by_id(&state.db, vectispire_kernel::ids::UserId(challenge.user_id))
+            .await?
+            .filter(|a| a.active)
     else {
         store::discard(&state.db, &key).await?;
         return Err(ApiError::unauthorized(ACCOUNT_MISSING));
@@ -603,7 +613,7 @@ pub(crate) async fn enable(
         .await?;
     if !store::enable(
         &state.db,
-        account.id,
+        vectispire_kernel::ids::UserId(account.id),
         &sealed_secret,
         &sealed_codes,
         step,
@@ -680,7 +690,7 @@ pub(crate) async fn disable(
         .throttle
         .clear(&state.db, &[login_throttle::second_factor_key(account.id)])
         .await?;
-    store::disable(&state.db, account.id, now).await?;
+    store::disable(&state.db, vectispire_kernel::ids::UserId(account.id), now).await?;
     state
         .audit(caller.record(
             AuditOperation::UserUpdated,
@@ -802,7 +812,7 @@ pub(crate) async fn replace(
         .await?;
     let ended = store::replace(
         &state.db,
-        account.id,
+        vectispire_kernel::ids::UserId(account.id),
         store::Replace {
             proved_secret,
             proved_by,

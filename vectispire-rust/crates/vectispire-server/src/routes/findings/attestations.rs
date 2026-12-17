@@ -39,7 +39,7 @@ pub(in crate::routes) async fn scan(
         value: raw.chars().take(256).collect(),
     })?;
     let visible = caller.allowance(&state).await?.visibility;
-    let scan = scans::find(&state.db, id)
+    let scan = scans::find(&state.db, vectispire_kernel::ids::ScanId(id))
         .await?
         .filter(|scan| visible.permits_row(scan.target()))
         .ok_or_else(|| ApiError::not_found("Scan not found."))?;
@@ -54,7 +54,7 @@ pub(in crate::routes) async fn scan(
                 }),
             None => String::new(),
         };
-    let sbom = scans::sbom(&state.db, id).await?;
+    let sbom = scans::sbom(&state.db, vectispire_kernel::ids::ScanId(id)).await?;
     let attested = AttestedScan {
         id: scan.id,
         status: scan.status.clone(),

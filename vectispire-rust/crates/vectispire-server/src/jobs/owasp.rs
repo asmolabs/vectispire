@@ -455,8 +455,7 @@ async fn write_report_inner(
         .into_iter()
         .map(|line| (line.id, line.state))
         .collect();
-    let mut open =
-        vectispire_storage::issues::open_of_repository(&state.db, repository.id.0).await?;
+    let mut open = vectispire_storage::issues::open_of_repository(&state.db, repository.id).await?;
     open.sort_by(review::by_risk);
     let evidence: Vec<review::Evidence> = open.iter().map(review::Evidence::from).collect();
     let digest = review::digest(

@@ -316,7 +316,7 @@ async fn visible_scan(
 ) -> ApiResult<(ScanRecord, Vec<FindingRecord>)> {
     let id = path_long("scanId", scan_id)?;
     let visible = caller.allowance(state).await?.visibility;
-    let scan = scans::find(&state.db, id)
+    let scan = scans::find(&state.db, vectispire_kernel::ids::ScanId(id))
         .await?
         .filter(|scan| visible.permits_row(scan.target()))
         .ok_or_else(|| ApiError::not_found("Scan not found."))?;

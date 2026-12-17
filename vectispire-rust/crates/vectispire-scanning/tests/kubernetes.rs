@@ -1148,7 +1148,7 @@ async fn a_scans_namespace_that_would_admit_a_privileged_pod_stops_the_start() {
     ]);
     let refused = refused.expect_err("refused");
     assert!(
-        refused.contains("would admit a privileged pod"),
+        refused.to_string().contains("would admit a privileged pod"),
         "{refused}"
     );
 }
@@ -1162,8 +1162,10 @@ async fn without_policies_the_start_is_refused() {
         .await
         .expect_err("refused");
     assert!(
-        refused.contains("offline scan pod reached the API server")
-            && refused.contains("does not start"),
+        refused
+            .to_string()
+            .contains("offline scan pod reached the API server")
+            && refused.to_string().contains("does not start"),
         "{refused}"
     );
 }
@@ -1226,7 +1228,9 @@ async fn an_online_policy_that_lets_scan_pods_reach_the_api_server_is_refused() 
         .await
         .expect_err("refused");
     assert!(
-        refused.contains("online scan pod reached the API server"),
+        refused
+            .to_string()
+            .contains("online scan pod reached the API server"),
         "{refused}"
     );
 }
@@ -1468,7 +1472,7 @@ async fn the_kubernetes_executor_starts_only_in_a_pod_and_docker_is_the_default(
     let outside = Chosen::from_config(&config, &lookup(&kubernetes))
         .await
         .expect_err("not in a pod");
-    assert!(outside.contains("runs in a pod"), "{outside}");
+    assert!(outside.to_string().contains("runs in a pod"), "{outside}");
     // A service host this cluster's DNS does not vouch for: the token is not sent there. From this host the
     // cluster's own name does not resolve at all, which is refused the same way.
     let mut planted = kubernetes.to_vec();
@@ -1480,7 +1484,8 @@ async fn the_kubernetes_executor_starts_only_in_a_pod_and_docker_is_the_default(
         .await
         .expect_err("not the cluster's API server");
     assert!(
-        refused.contains("kubernetes.default.svc") && refused.contains("does not start"),
+        refused.to_string().contains("kubernetes.default.svc")
+            && refused.to_string().contains("does not start"),
         "{refused}"
     );
 

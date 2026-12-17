@@ -76,7 +76,7 @@ pub(in crate::routes) async fn list(
     let now = state.clock.now();
     let live = sessions::live(
         &state.db,
-        caller.account.id,
+        vectispire_kernel::ids::UserId(caller.account.id),
         now,
         now - state.access.sessions.idle_lifetime,
     )
@@ -101,7 +101,13 @@ pub(in crate::routes) async fn end(
     if id != caller.credential.id {
         recent(&state, &caller)?;
     }
-    if !sessions::end(&state.db, caller.account.id, &id).await? {
+    if !sessions::end(
+        &state.db,
+        vectispire_kernel::ids::UserId(caller.account.id),
+        &id,
+    )
+    .await?
+    {
         return Err(not_found());
     }
     let which = if id == caller.credential.id {
@@ -127,9 +133,12 @@ pub(in crate::routes) async fn end_others(
 ) -> ApiResult<Json<SessionsEnded>> {
     query.others()?;
     recent(&state, &caller)?;
-    let ended =
-        sessions::delete_others(&state.db, caller.account.id, Some(&caller.credential.hash))
-            .await?;
+    let ended = sessions::delete_others(
+        &state.db,
+        vectispire_kernel::ids::UserId(caller.account.id),
+        Some(&caller.credential.hash),
+    )
+    .await?;
     state
         .audit(caller.record(
             AuditOperation::SessionEnded,

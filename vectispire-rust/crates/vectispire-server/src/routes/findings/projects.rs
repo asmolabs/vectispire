@@ -205,7 +205,14 @@ async fn file(
 ) -> ApiResult<StatusCode> {
     let visible = caller.allowance(state).await?.visibility;
     let (kind, _, operation) = spoken(target);
-    let description = match store::file(&state.db, &visible, project, target).await? {
+    let description = match store::file(
+        &state.db,
+        &visible,
+        vectispire_kernel::ids::ProjectId(project),
+        target,
+    )
+    .await?
+    {
         Filing::NoProject => return Err(project_not_found()),
         Filing::NoTarget => return Err(NotVisible.into()),
         // Filed where it already is: nothing changed, nothing recorded.
@@ -239,7 +246,14 @@ async fn unfile(
 ) -> ApiResult<StatusCode> {
     let visible = caller.allowance(state).await?.visibility;
     let (kind, noun, operation) = spoken(target);
-    let description = match store::unfile(&state.db, &visible, project, target).await? {
+    let description = match store::unfile(
+        &state.db,
+        &visible,
+        vectispire_kernel::ids::ProjectId(project),
+        target,
+    )
+    .await?
+    {
         Unfiling::NoProject => return Err(project_not_found()),
         Unfiling::NoTarget => return Err(NotVisible.into()),
         Unfiling::NotInProject => {

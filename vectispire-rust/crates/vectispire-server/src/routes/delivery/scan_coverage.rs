@@ -71,7 +71,7 @@ async fn visible<R: Requirement>(state: &AppState, caller: &Caller<R>) -> ApiRes
 }
 
 fn window_days(requested: Option<i64>) -> ApiResult<i64> {
-    coverage::stale_after_days(requested).map_err(ApiError::bad_request)
+    coverage::stale_after_days(requested).map_err(|e| ApiError::bad_request(e.to_string()))
 }
 
 fn state_filter(requested: Option<&str>) -> ApiResult<Option<StateFilter>> {

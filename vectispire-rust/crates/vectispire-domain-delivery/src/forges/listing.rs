@@ -225,21 +225,47 @@ fn comparable_path(url: &str) -> Option<String> {
     Some(normal)
 }
 
+/// Why a paginated forge link left the forge's origin or API root.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum CrossOriginPageError {
+    #[error("{label}: the pager's origin is unreadable.")]
+    UnreadableOrigin { label: String },
+    #[error(
+        "{label}: the forge pointed the next request at {target}, which is not {origin}; nothing was sent there."
+    )]
+    DifferentOrigin {
+        label: String,
+        target: String,
+        origin: String,
+    },
+    #[error(
+        "{label}: the forge pointed the next request outside {origin}{root_path}; nothing was sent there."
+    )]
+    OutsideRoot {
+        label: String,
+        origin: String,
+        root_path: String,
+    },
+}
+
 /// The pager's rule, asked before anything is sent: the URL is of the pager's origin and under its root.
 ///
 /// # Errors
-/// The `CrossOriginPageException`'s sentence; nothing was sent.
-pub fn same_origin(label: &str, root: &str, url: &str) -> Result<(), String> {
+/// Returns [`CrossOriginPageError`]; nothing was sent.
+pub fn same_origin(label: &str, root: &str, url: &str) -> Result<(), CrossOriginPageError> {
     let origin = Origin::of(root);
     let target = Origin::of(url);
     let Some(origin) = origin else {
-        return Err(format!("{label}: the pager's origin is unreadable."));
+        return Err(CrossOriginPageError::UnreadableOrigin {
+            label: label.to_owned(),
+        });
     };
     if target.as_ref() != Some(&origin) {
-        return Err(format!(
-            "{label}: the forge pointed the next request at {}, which is not {origin}; nothing was sent there.",
-            target.map_or_else(|| "an unreadable address".to_owned(), |t| t.to_string())
-        ));
+        return Err(CrossOriginPageError::DifferentOrigin {
+            label: label.to_owned(),
+            target: target.map_or_else(|| "an unreadable address".to_owned(), |t| t.to_string()),
+            origin: origin.to_string(),
+        });
     }
     let root_path = comparable_path(root)
         .unwrap_or_default()
@@ -248,14 +274,15 @@ pub fn same_origin(label: &str, root: &str, url: &str) -> Result<(), String> {
     let under = comparable_path(url)
         .is_some_and(|path| path == root_path || path.starts_with(&format!("{root_path}/")));
     if !under {
-        return Err(format!(
-            "{label}: the forge pointed the next request outside {origin}{}; nothing was sent there.",
-            if root_path.is_empty() {
-                "/"
+        return Err(CrossOriginPageError::OutsideRoot {
+            label: label.to_owned(),
+            origin: origin.to_string(),
+            root_path: if root_path.is_empty() {
+                "/".to_owned()
             } else {
-                &root_path
-            }
-        ));
+                root_path
+            },
+        });
     }
     Ok(())
 }

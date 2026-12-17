@@ -661,10 +661,12 @@ async fn decide(
         ));
     }
 
-    let Some(account) = vectispire_storage::users::find_by_id(&state.db, claimed.requested_by_id)
-        .await?
-        .filter(|a| a.active)
-    else {
+    let Some(account) = vectispire_storage::users::find_by_id(
+        &state.db,
+        vectispire_kernel::ids::UserId(claimed.requested_by_id),
+    )
+    .await?
+    .filter(|a| a.active) else {
         return Ok(requester_not_allowed(
             "The account that requested it is no longer active.",
         ));

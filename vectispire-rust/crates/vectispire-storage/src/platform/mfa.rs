@@ -11,6 +11,7 @@
 use crate::eviction::rerun_on_eviction;
 use crate::{Database, Result, StorageError, flag, on};
 use vectispire_domain::mfa::CHALLENGES_PER_ACCOUNT;
+use vectispire_kernel::ids::UserId;
 use vectispire_kernel::instant::Instant;
 use vectispire_kernel::text::truncate_utf16;
 
@@ -37,13 +38,13 @@ struct FactorRow {
     mfa_backup_codes: Option<String>,
 }
 
-pub async fn factor(db: &Database, account: i64) -> Result<Option<StoredFactor>> {
+pub async fn factor(db: &Database, account: UserId) -> Result<Option<StoredFactor>> {
     let row: Option<FactorRow> = on!(db, |pool, engine| {
         sqlx::query_as::<_, FactorRow>(&engine.sql(&format!(
             "select {} as enabled, totp_secret, mfa_backup_codes from t_user where id = ?",
             engine.flag("mfa_enabled")
         )))
-        .bind(account)
+        .bind(account.0)
         .fetch_optional(pool)
         .await?
     });
@@ -59,7 +60,7 @@ pub async fn factor(db: &Database, account: i64) -> Result<Option<StoredFactor>>
 /// which Java, reading then saving, let replace silently.
 pub async fn enable(
     db: &Database,
-    account: i64,
+    account: UserId,
     sealed_secret: &str,
     sealed_codes: &str,
     proved_step: i64,
@@ -71,7 +72,7 @@ pub async fn enable(
 
 async fn enable_once(
     db: &Database,
-    account: i64,
+    account: UserId,
     sealed_secret: &str,
     sealed_codes: &str,
     proved_step: i64,
@@ -86,7 +87,7 @@ async fn enable_once(
         .bind(sealed_codes)
         .bind(proved_step)
         .bind(now.offset_date_time())
-        .bind(account)
+        .bind(account.0)
         .execute(pool)
         .await?;
         Ok(done.rows_affected() == 1)
@@ -108,7 +109,7 @@ async fn enable_once(
 /// found the factor changed and answered 409: the code lost for a change that never happened.
 pub async fn replace(
     db: &Database,
-    account: i64,
+    account: UserId,
     change: Replace<'_>,
     now: Instant,
 ) -> Result<Option<u64>> {
@@ -117,7 +118,7 @@ pub async fn replace(
 
 async fn replace_once(
     db: &Database,
-    account: i64,
+    account: UserId,
     change: Replace<'_>,
     now: Instant,
 ) -> Result<Option<u64>> {
@@ -142,7 +143,7 @@ async fn replace_once(
             .bind(change.sealed_codes)
             .bind(change.proved_step)
             .bind(now.offset_date_time())
-            .bind(account);
+            .bind(account.0);
         if let Some(proved) = change.proved_secret {
             update = update.bind(proved);
         }
@@ -157,13 +158,13 @@ async fn replace_once(
         }
         let ended =
             sqlx::query(&engine.sql("delete from t_session where user_id = ? and token_hash <> ?"))
-                .bind(account)
+                .bind(account.0)
                 .bind(change.keep_session)
                 .execute(&mut *transaction)
                 .await?
                 .rows_affected();
         sqlx::query(&engine.sql("delete from t_mfa_challenge where user_id = ?"))
-            .bind(account)
+            .bind(account.0)
             .execute(&mut *transaction)
             .await?;
         transaction.commit().await?;
@@ -229,18 +230,18 @@ pub async fn uncount_attempt(db: &Database, token_hash: &str) -> Result<()> {
 }
 
 /// Disarms: nothing of the factor is kept.
-pub async fn disable(db: &Database, account: i64, now: Instant) -> Result<()> {
+pub async fn disable(db: &Database, account: UserId, now: Instant) -> Result<()> {
     rerun_on_eviction(|| disable_once(db, account, now)).await
 }
 
-async fn disable_once(db: &Database, account: i64, now: Instant) -> Result<()> {
+async fn disable_once(db: &Database, account: UserId, now: Instant) -> Result<()> {
     on!(db, |pool, engine| {
         sqlx::query(&engine.sql(
             "update t_user set mfa_enabled = false, totp_secret = null, mfa_backup_codes = null, totp_last_step = null,
                     updated_at = ? where id = ?",
         ))
         .bind(now.offset_date_time())
-        .bind(account)
+        .bind(account.0)
         .execute(pool)
         .await?;
         Ok(())
@@ -249,18 +250,18 @@ async fn disable_once(db: &Database, account: i64, now: Instant) -> Result<()> {
 
 /// `advanceTotpStep`: records `step` as used, **only past the last one** — `false` for a code already
 /// used, or one older than a code used since: it is the replay.
-pub async fn advance_step(db: &Database, account: i64, step: i64) -> Result<bool> {
+pub async fn advance_step(db: &Database, account: UserId, step: i64) -> Result<bool> {
     rerun_on_eviction(|| advance_step_once(db, account, step)).await
 }
 
-async fn advance_step_once(db: &Database, account: i64, step: i64) -> Result<bool> {
+async fn advance_step_once(db: &Database, account: UserId, step: i64) -> Result<bool> {
     on!(db, |pool, engine| {
         let done = sqlx::query(&engine.sql(
             "update t_user set totp_last_step = ?
               where id = ? and (totp_last_step is null or totp_last_step < ?)",
         ))
         .bind(step)
-        .bind(account)
+        .bind(account.0)
         .bind(step)
         .execute(pool)
         .await?;
@@ -271,7 +272,7 @@ async fn advance_step_once(db: &Database, account: i64, step: i64) -> Result<boo
 /// `replaceTotpSecret`: a secret re-sealed under the current key, only if it is still the value read.
 pub async fn replace_secret(
     db: &Database,
-    account: i64,
+    account: UserId,
     expected: &str,
     replacement: &str,
 ) -> Result<bool> {
@@ -280,7 +281,7 @@ pub async fn replace_secret(
 
 async fn replace_secret_once(
     db: &Database,
-    account: i64,
+    account: UserId,
     expected: &str,
     replacement: &str,
 ) -> Result<bool> {
@@ -289,7 +290,7 @@ async fn replace_secret_once(
             &engine.sql("update t_user set totp_secret = ? where id = ? and totp_secret = ?"),
         )
         .bind(replacement)
-        .bind(account)
+        .bind(account.0)
         .bind(expected)
         .execute(pool)
         .await?;
@@ -301,7 +302,7 @@ async fn replace_secret_once(
 /// read. `false`: another sign-in spent one in between, perhaps this very code.
 pub async fn replace_backup_codes(
     db: &Database,
-    account: i64,
+    account: UserId,
     expected: &str,
     replacement: &str,
     now: Instant,
@@ -311,7 +312,7 @@ pub async fn replace_backup_codes(
 
 async fn replace_backup_codes_once(
     db: &Database,
-    account: i64,
+    account: UserId,
     expected: &str,
     replacement: &str,
     now: Instant,
@@ -322,7 +323,7 @@ async fn replace_backup_codes_once(
         ))
         .bind(replacement)
         .bind(now.offset_date_time())
-        .bind(account)
+        .bind(account.0)
         .bind(expected)
         .execute(pool)
         .await?;

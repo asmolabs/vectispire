@@ -252,7 +252,13 @@ pub async fn build(
     let mut gate = Vec::with_capacity(filed.len());
     for target in &filed {
         let outline = match newest_filed.get(target) {
-            Some(newest) => vectispire_storage::scans::find(&state.db, newest.scan_id).await?,
+            Some(newest) => {
+                vectispire_storage::scans::find(
+                    &state.db,
+                    vectispire_kernel::ids::ScanId(newest.scan_id),
+                )
+                .await?
+            }
             None => None,
         };
         scans.push(TargetScan {

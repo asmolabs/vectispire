@@ -97,13 +97,24 @@ pub fn require_mirror(mirror: &str) -> Result<String, MirrorError> {
     Ok(trimmed.to_lowercase())
 }
 
+/// Why a plugin or helper image reference could not be relocated to a mirror.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum RelocateError {
+    #[error(
+        "A plugin's image is pinned by digest — repository@sha256:… — never by a tag, which moves: \"{0}\"."
+    )]
+    MissingDigest(String),
+    #[error("The image digest is sha256: and 64 lowercase hexadecimal digits.")]
+    InvalidDigest,
+}
+
 /// `ImageDigest.relocate`: the registry host swapped for the mirror, the path and the digest kept — so
 /// the mirror serves a plugin and cannot substitute another. A path with no registry is Docker Hub's,
 /// under `library/` for an official image.
 ///
 /// # Errors
-/// The reference is not pinned by digest.
-pub fn relocate(reference: &str, mirror: Option<&str>) -> Result<String, String> {
+/// Returns [`RelocateError`] if the reference is not pinned by digest.
+pub fn relocate(reference: &str, mirror: Option<&str>) -> Result<String, RelocateError> {
     let (repository, digest) = image_digest(reference)?;
     let Some(host) = mirror else {
         return Ok(reference.to_owned());
@@ -121,20 +132,16 @@ pub fn relocate(reference: &str, mirror: Option<&str>) -> Result<String, String>
 }
 
 /// `ImageDigest.parse`: `repository@sha256:` and 64 lower-case hexadecimal digits, never a tag.
-fn image_digest(reference: &str) -> Result<(&str, &str), String> {
+fn image_digest(reference: &str) -> Result<(&str, &str), RelocateError> {
     let (repository, digest) = match reference.split_once('@') {
         Some((repository, digest)) if !repository.is_empty() && !digest.contains('@') => {
             (repository, digest)
         }
-        _ => {
-            return Err(format!(
-                "A plugin's image is pinned by digest — repository@sha256:… — never by a tag, which moves: \"{reference}\"."
-            ));
-        }
+        _ => return Err(RelocateError::MissingDigest(reference.to_owned())),
     };
     let hex = digest.strip_prefix("sha256:").unwrap_or_default();
     if hex.len() != 64 || !hex.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
-        return Err("The image digest is sha256: and 64 lowercase hexadecimal digits.".to_owned());
+        return Err(RelocateError::InvalidDigest);
     }
     Ok((repository, digest))
 }
@@ -306,7 +313,7 @@ pub async fn scan(
     }
     let mirror = settings.registry_mirror.as_deref();
     let relocated = |reference: &str| {
-        relocate(reference, mirror).map_err(|refused| StepFailure::of(&label, refused))
+        relocate(reference, mirror).map_err(|refused| StepFailure::of(&label, refused.to_string()))
     };
     let image = relocated(manifest.image().unwrap_or_default())?;
     if let Some(declared) = manifest.signature() {

@@ -90,10 +90,23 @@ async fn write(
             sealed_values::replace(db, *column, id, expected, replacement).await
         }
         Place::TotpSecret(account) => {
-            mfa::replace_secret(db, *account, expected, replacement).await
+            mfa::replace_secret(
+                db,
+                vectispire_kernel::ids::UserId(*account),
+                expected,
+                replacement,
+            )
+            .await
         }
         Place::BackupCodes(account) => {
-            mfa::replace_backup_codes(db, *account, expected, replacement, now).await
+            mfa::replace_backup_codes(
+                db,
+                vectispire_kernel::ids::UserId(*account),
+                expected,
+                replacement,
+                now,
+            )
+            .await
         }
         Place::Setting(setting) => {
             settings::replace(db, setting.key(), expected, replacement).await
