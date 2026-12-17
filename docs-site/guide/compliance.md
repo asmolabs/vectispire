@@ -197,3 +197,27 @@ pipeline or a report matching on a category of the 2021 edition keeps working.
 A rule tagged with the 2025 edition alone places no finding until then, and is not dropped in silence: the
 rule sets screen counts it among the untagged rules, with that reason
 ([Semgrep rule sets](../administration/rule-sets.md#owasp-categories)).
+
+## OWASP ASVS 5.0 (deterministic, per project) {#owasp-asvs-5}
+
+Under **Compliance → OWASP ASVS 5.0** (`/asvs` and `/projects/:id/asvs`), Vectispire ships the official
+**OWASP ASVS 5.0.0** catalogue in English and French (345 requirements: 70 at L1, 253 at L2, 345 at L3),
+kept separate from **Checklist templates** (`/checklist-templates`, which tracks your organisation's own
+guidelines).
+
+For every project wholly visible to the caller (any other answers `404`), the assessment combines live
+deterministic signals without AI:
+
+- **Open, unsettled findings**: explicit `asvs` tags (Semgrep rules / SARIF) and a curated **CWE → ASVS 5.0**
+  mapping, plus open secrets (`V13.3.1`) and critical/high CVEs (`V15.2.1`) → measured *Fail by findings* and
+  a supported *Non-compliant* suggestion linked directly to the issues.
+- **Imported JUnit suites**: a suite carrying an ASVS ID (`V8.2.2` or `V8_2_2`) measures *Pass by tests*
+  (≥ 1 executed test, 0 failures) or *Fail by tests*.
+- **Multi-repository applicability**: only when every repository in the project has a recorded SBOM and
+  language census, absent technology blocks (V17 WebRTC, V10 OAuth/OIDC, V4.3 GraphQL, V4.4 WebSocket,
+  V3 web frontend) suggest *Not applicable* (**never one-click** — human justification is mandatory).
+- **Code pointers**: per-chapter source excerpts (`asvs_excerpts`) and unauthenticated endpoints from static
+  API discovery (`api_discovery`) are shown under each chapter to guide human review.
+- **Divergence & exports**: declaring a requirement *Compliant* while contradicting open findings or failing
+  tests exist raises a **Contradicted** badge. The project report exports as **CSV** (formula-injection
+  neutralised) and **JSON** (`/api/v1/projects/{id}/asvs/export.csv` and `.json`).

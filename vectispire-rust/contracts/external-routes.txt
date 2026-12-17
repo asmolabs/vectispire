@@ -6,7 +6,7 @@
 # the previous agent must keep working), the integration API (@AcceptsApiKey: CI/CD pipelines, the
 # shipped CLI and GitLab template, exporters), and the integrations that call in (SCIM, tracker
 # webhooks, the published badge, the container probe). `server/tests/contracts.rs` checks every line
-# against the Java contract (vectispire-angular/openapi.json).
+# against `contracts/openapi.json`.
 #
 # METHOD PATH                                                     FAMILY
 

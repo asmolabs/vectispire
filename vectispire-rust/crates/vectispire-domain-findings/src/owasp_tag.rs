@@ -12,7 +12,7 @@
 //! line anchors stopping at `\r` as well as `\n`.
 
 use regex::Regex;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::LazyLock;
 
 // The patterns are constants; a failure to compile is a defect of this file, caught by its tests — read
@@ -37,6 +37,9 @@ static CWE_KEY: LazyLock<Option<Regex>> = LazyLock::new(|| {
 /// `\bCWE-(\d+)\b`, case-insensitive in ASCII only, as Java's `CASE_INSENSITIVE` is.
 static CWE: LazyLock<Option<Regex>> =
     LazyLock::new(|| pattern(r"(?-u:\b)(?i-u:cwe)-([0-9]+)(?-u:\b)"));
+/// An OWASP ASVS requirement identifier (`V1.2.4`…`V17.9.9`), case-insensitive on the leading `V`.
+static ASVS_REQ: LazyLock<Option<Regex>> =
+    LazyLock::new(|| pattern(r"(?-u:\b)(?i-u:v)([1-9][0-9]?\.[0-9]+\.[0-9]+)(?-u:\b)"));
 
 fn finds(regex: &LazyLock<Option<Regex>>, text: &str) -> bool {
     regex.as_ref().is_some_and(|r| r.is_match(text))
@@ -316,6 +319,71 @@ fn categories_in(text: &str) -> Vec<String> {
     found
 }
 
+/// All distinct CWE numbers mentioned in `text` (`CWE-89`, `cwe-79`, …), sorted ascending.
+#[must_use]
+pub fn extract_cwes(text: &str) -> BTreeSet<u32> {
+    groups(&CWE, text)
+        .into_iter()
+        .filter_map(number)
+        .filter(|&n| n > 0)
+        .collect()
+}
+
+/// All distinct OWASP ASVS requirement identifiers mentioned in `text` (`V1.2.4`, `asvs-v8.2.1`, …),
+/// normalised to uppercase `V<chapter>.<section>.<req>`.
+#[must_use]
+pub fn extract_asvs_refs(text: &str) -> BTreeSet<String> {
+    groups(&ASVS_REQ, text)
+        .into_iter()
+        .map(|rest| format!("V{rest}"))
+        .collect()
+}
+
+/// Formats sorted CWE numbers as a canonical comma-separated string (`CWE-22,CWE-89`) fitting in `max_len`
+/// bytes without cutting inside a token. Returns `None` when empty.
+#[must_use]
+pub fn format_cwes(cwes: &BTreeSet<u32>, max_len: usize) -> Option<String> {
+    join_bounded(cwes.iter().map(|n| format!("CWE-{n}")), max_len)
+}
+
+/// Formats sorted ASVS requirement identifiers (`V1.2.4,V5.3.2`) fitting in `max_len` bytes without
+/// cutting inside a token. Returns `None` when empty.
+#[must_use]
+pub fn format_asvs_refs(refs: &BTreeSet<String>, max_len: usize) -> Option<String> {
+    join_bounded(refs.iter().cloned(), max_len)
+}
+
+/// Parses a stored `cwes` column (`CWE-22,CWE-89`) back into sorted CWE numbers.
+#[must_use]
+pub fn parse_cwes(stored: Option<&str>) -> BTreeSet<u32> {
+    stored.map_or_else(BTreeSet::new, extract_cwes)
+}
+
+/// Parses a stored `asvs_refs` column (`V1.2.4,V5.3.2`) back into sorted ASVS identifiers.
+#[must_use]
+pub fn parse_asvs_refs(stored: Option<&str>) -> BTreeSet<String> {
+    stored.map_or_else(BTreeSet::new, extract_asvs_refs)
+}
+
+fn join_bounded(tokens: impl IntoIterator<Item = String>, max_len: usize) -> Option<String> {
+    let mut out = String::new();
+    for token in tokens {
+        let extra = if out.is_empty() {
+            token.len()
+        } else {
+            1 + token.len()
+        };
+        if out.len() + extra > max_len {
+            break;
+        }
+        if !out.is_empty() {
+            out.push(',');
+        }
+        out.push_str(&token);
+    }
+    (!out.is_empty()).then_some(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -358,5 +426,112 @@ mod tests {
         let yaml = "rules:\n  - id: x\n    message: see A03:2021\n    metadata:\n      owasp:\n        - A01:2017 - Injection\n";
         assert!(declared_in(yaml).is_empty());
         assert_eq!(untagged_reason_of(yaml), Some(Untagged::Only2017Edition));
+    }
+
+    #[test]
+    fn the_curated_owasp_pack_covers_all_ten_categories_across_all_four_stacks() {
+        use crate::rule_catalogue::{Filters, rules};
+        use crate::rule_set::{Coverage, CoverageExt, CoverageState};
+        use crate::rules::{Language, StoredFile};
+        use std::collections::BTreeSet;
+
+        let files = [
+            (
+                "java/owasp-java-2021.yaml",
+                include_str!("../../../rules/owasp-pack/java/owasp-java-2021.yaml"),
+                Language::Java,
+            ),
+            (
+                "csharp/owasp-csharp-2021.yaml",
+                include_str!("../../../rules/owasp-pack/csharp/owasp-csharp-2021.yaml"),
+                Language::Csharp,
+            ),
+            (
+                "python/owasp-python-2021.yaml",
+                include_str!("../../../rules/owasp-pack/python/owasp-python-2021.yaml"),
+                Language::Python,
+            ),
+            (
+                "rust/owasp-rust-2021.yaml",
+                include_str!("../../../rules/owasp-pack/rust/owasp-rust-2021.yaml"),
+                Language::Rust,
+            ),
+        ];
+        let extra_files = [
+            (
+                "java/owasp-java-spring-properties-2021.yaml",
+                include_str!(
+                    "../../../rules/owasp-pack/java/owasp-java-spring-properties-2021.yaml"
+                ),
+            ),
+            (
+                "yaml/owasp-spring-config-2021.yaml",
+                include_str!("../../../rules/owasp-pack/yaml/owasp-spring-config-2021.yaml"),
+            ),
+        ];
+
+        let mut ids = BTreeSet::new();
+        let mut stored = Vec::with_capacity(files.len() + extra_files.len());
+        let default_filters = Filters::default();
+
+        for (index, (origin, content)) in files
+            .iter()
+            .map(|(o, c, _)| (*o, *c))
+            .chain(extra_files.iter().copied())
+            .enumerate()
+        {
+            let parsed = rules::rules_of(content).expect("valid rules list layout");
+            assert!(!parsed.is_empty(), "{origin} must declare rules");
+            for rule in parsed {
+                assert!(ids.insert(rule.id.clone()), "duplicate rule id {}", rule.id);
+                assert!(
+                    default_filters.keeps(&rule),
+                    "pack rule {} must not be dropped by default audit/confidence filters",
+                    rule.id
+                );
+            }
+            stored.push(StoredFile {
+                path: format!("rule-{:04}.yaml", index + 1),
+                original_name: Some(origin.to_owned()),
+                content: Some(content.to_owned()),
+            });
+        }
+
+        let installed = installed(&stored);
+        assert!(
+            installed.tagging.untagged.is_empty(),
+            "{:?}",
+            installed.tagging
+        );
+        assert_eq!(installed.tagging.tagged, 7); // 1 bundled + 6 pack files
+
+        let expected: BTreeSet<String> = (1..=10).map(|n| format!("A{n:02}")).collect();
+        for (_, _, language) in files {
+            assert_eq!(
+                installed.by_language.get(&language),
+                Some(&expected),
+                "missing OWASP 2021 categories for {language:?}"
+            );
+        }
+        assert_eq!(
+            installed.by_language.get(&Language::Yaml),
+            Some(&BTreeSet::from([
+                "A01".to_owned(),
+                "A05".to_owned(),
+                "A09".to_owned()
+            ]))
+        );
+
+        let coverage = Coverage::assess(
+            &stored,
+            &[
+                "pkg:maven/org.springframework/spring-web".to_owned(),
+                "pkg:nuget/Microsoft.AspNetCore.App".to_owned(),
+                "pkg:pypi/django".to_owned(),
+                "pkg:cargo/axum".to_owned(),
+            ],
+        );
+        assert_eq!(coverage.state, CoverageState::Covered);
+        assert!(coverage.uncovered.is_empty());
     }
 }

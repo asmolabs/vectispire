@@ -12,7 +12,7 @@ python3 vectispire-rust/scripts/dashboard.py --record   # et ajoute le commit co
 ## En bref _(généré)_
 
 <!-- generated:overview -->
-État au 16/12/2026, `233ef28a8` sur `rust-2` + 4 fichier(s) non commités.
+État au 17/12/2026, `c0bb7cb28` sur `rust-2` + 31 fichier(s) non commités.
 
 | Indicateur | Valeur | Progression |
 |---|---|---|
@@ -20,8 +20,8 @@ python3 vectispire-rust/scripts/dashboard.py --record   # et ajoute le commit co
 | Contrats externes (agent, CI/CD, entrants) | 70 / 70 | ████████████████████ 100 % |
 | Exigences ASVS niveau 2 implémentées | 178 / 201 applicables | ██████████████████░░ 89 % |
 | Exigences ASVS partielles / à faire | 16 / 0 | |
-| Tests (déclarés) | 2826 | |
-| Lignes de Rust (`src/`) | 284314 | |
+| Tests (déclarés) | 2833 | |
+| Lignes de Rust (`src/`) | 285095 | |
 <!-- /generated:overview -->
 
 ## Décisions en attente
@@ -262,18 +262,18 @@ Le registre complet: [`ASVS_RUST.fr.md`](../docs/architecture/security/fr/ASVS_R
 | Crate | Tests | Lignes (`src/`) |
 |---|---|---|
 | `agent` | 48 | 2702 |
-| `contracts` | 37 | 16459 |
+| `contracts` | 37 | 16461 |
 | `crypto` | 72 | 5085 |
 | `domain` | 135 | 47 |
-| `domain-assessment` | 200 | 20134 |
+| `domain-assessment` | 201 | 20183 |
 | `domain-delivery` | 164 | 27133 |
-| `domain-findings` | 418 | 33212 |
+| `domain-findings` | 421 | 33494 |
 | `domain-platform` | 256 | 20110 |
 | `kernel` | 19 | 1484 |
-| `scanning` | 160 | 14703 |
-| `server` | 801 | 59635 |
-| `storage` | 148 | 40500 |
-| `ui` | 349 | 42020 |
+| `scanning` | 163 | 14948 |
+| `server` | 801 | 59643 |
+| `storage` | 148 | 40569 |
+| `ui` | 349 | 42146 |
 | `verify` | 19 | 1090 |
 
 _Déclarés, pas exécutés: les suites base de données tournent par `scripts/test-databases.sh` sur MySQL 9.4, PostgreSQL 17.6 et 19.0._
@@ -342,6 +342,7 @@ Un relevé par commit, ajouté par `--record`; l'écart avec le relevé précéd
 | 2026-12-14 | `22d588e37` | 322 (+0) | 70 (+0) | 178 / 16 / 0 | 2590 (+3) | 262702 (+111) |
 | 2026-12-16 | `a5c8d58f1` | 322 (+0) | 70 (+0) | 178 / 16 / 0 | 2824 (+234) | 283847 (+21145) |
 | 2026-12-16 | `233ef28a8+` | 322 (+0) | 70 (+0) | 178 / 16 / 0 | 2826 (+2) | 284314 (+467) |
+| 2026-12-17 | `c0bb7cb28+` | 322 (+0) | 70 (+0) | 178 / 16 / 0 | 2833 (+7) | 285095 (+781) |
 <!-- /generated:history -->
 
 ## Commits _(généré)_
@@ -349,6 +350,11 @@ Un relevé par commit, ajouté par `--record`; l'écart avec le relevé précéd
 <!-- generated:commits -->
 | Date | Commit | Sujet |
 |---|---|---|
+| 2026-12-16 | `c0bb7cb28` | fix(storage): retry login_attempts, sessions, and users queries on MySQL 1615 eviction |
+| 2026-12-16 | `59d53dcab` | fix(ci): keep has_sql_comment compiled in release and ignore test fixtures in gitleaks |
+| 2026-12-16 | `4c375e63a` | test(e2e): match blob download URLs and enforce topbar control alignment |
+| 2026-12-16 | `705185aa2` | feat(ui): fix topbar/layout alignments and add SVG motion design |
+| 2026-12-16 | `1c39f6bd0` | chore(rust-2): remove Java/Angular trees, update architecture/STRIDE/C4 docs, and validate all checks |
 | 2026-12-16 | `233ef28a8` | docs: merge Rust 2.0.0 core architecture chapters and C4 updates |
 | 2026-12-16 | `68ee5bcec` | docs(architecture): update architecture chapters, C4 Rust model, and ARCHITECTURE.md for Rust 2.0.0 |
 | 2026-12-16 | `e4cfdf953` | docs(security): update STRIDE threat model and ASVS annexes for Rust 2.0.0 |
@@ -374,9 +380,4 @@ Un relevé par commit, ajouté par `--record`; l'écart avec le relevé précéd
 | 2026-12-15 | `6a4738f62` | fix(rust): remediate wave 5A scanning, newtype invariants, redaction, and UI bugs |
 | 2026-12-15 | `551e7dfc3` | Merge feat/lot-h-issue-evidence into rust-2 |
 | 2026-12-15 | `4bc712f97` | Serve single-scanner raw evidence from issues and verify JsonCopy in browser |
-| 2026-12-15 | `51e839207` | docs: regenerate Rust UI screenshots in EN and FR |
-| 2026-12-15 | `bb9d593f4` | test(triage): the maintenance test waits for the expiry's audit entry, written after its status |
-| 2026-12-15 | `f1eff2216` | fix(zap): the scan reads the operator's session in the ZAP image, where the 0600 file is readable |
-| 2026-12-15 | `a47006302` | chore(rust): coverage floors for the contracts and the domain's four areas; vectispire-domain's retired |
-| 2026-12-15 | `b9e155002` | docs(rust): fourteen crates — the contracts, the domain's four areas, and the paths that moved |
 <!-- /generated:commits -->

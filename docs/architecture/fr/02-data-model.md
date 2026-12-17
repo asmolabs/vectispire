@@ -46,9 +46,9 @@ plutôt qu'une table de liaison, pour qu'un chiffre s'additionne à un seul proj
 comptage ([0023](decisions/0023-solutions-projects-and-repositories.md)) ; une image de conteneur
 aussi, par `t_container.project_id`. Les cibles existantes démarrent sans projet ; rien n'est
 déduit. Supprimer un projet ramène ses dépôts et ses images à « sans projet », révoque ses
-attributions et supprime ses activations de plugins, sources SARIF, checklists et plugins de rapport
-en une transaction (`storage::solutions::delete_project`) ; une solution n'est supprimée que
-lorsqu'elle ne contient plus aucun projet.
+attributions et supprime ses activations de plugins, sources SARIF, checklists, évaluations ASVS
+et plugins de rapport en une transaction (`storage::solutions::delete_project`) ; une solution n'est
+supprimée que lorsqu'elle ne contient plus aucun projet.
 
 Les attributions vivent dans `t_user_target` et `t_team_target` sous la forme
 `(target_kind, target_id)`, et le type peut être `repository`, `container` ou `project` — jamais une
@@ -65,9 +65,10 @@ L'identité d'une issue entre plusieurs scans est calculée dans `vectispire-dom
 sha256( target NUL type NUL identifier NUL purl-or-package-name NUL file-path )
 ```
 
-Les dispenses en source (`suppressed_in_source`, ajoutées dans la V3 Rust) sont exclues de
-l'empreinte afin qu'une dispense en commentaire ne ferme jamais une issue existante pour en rouvrir
-une nouvelle — le triage reste attaché.
+Les dispenses en source (`suppressed_in_source`, ajoutées dans la V3 Rust) et les métadonnées
+`cwes` / `asvs_refs` (ajoutées dans la V15 Rust) sont exclues de l'empreinte afin qu'une dispense
+ou une mise à jour de marquage ASVS ne ferme jamais une issue existante pour en rouvrir une nouvelle
+— le triage reste attaché.
 
 ## Cycle de vie d'une Issue
 
@@ -92,7 +93,7 @@ toujours par `pending_approval` et ne deviennent effectifs que lorsqu'un **secon
 `triage_approved_by`, `triage_approved_at` et `triage_approval = 'four_eyes'` (les acceptations
 préexistantes portent `'legacy'`).
 
-## Schéma Rust (V1–V14) et SQL multi-moteur
+## Schéma Rust (V1–V15) et SQL multi-moteur
 
 Vectispire 2.0.0 possède son propre schéma SQL natif écrit à la main sous
 `vectispire-rust/crates/vectispire-storage/schema/`, suivi dans `vectispire_schema_history` par
@@ -119,6 +120,7 @@ données (MySQL 8.4 LTS / 9.x et PostgreSQL 17 / 19)** depuis une seule couche d
 | `V12__four_eyes_acceptance.sql` | `common/` | Colonnes demandeur/approbateur quatre-yeux sur `t_issue` et `t_triage_rule.approval` |
 | `V13__checklist_suggestions_and_progress.sql` | `mysql/`, `postgresql/` | Checklists ouvertes par modèle (`template_id` dans `uq_checklist_open_slot`), `t_project.asvs_excerpts`, `t_scan_asvs_excerpts`, tables `t_checklist_suggestion*` et `t_checklist_answer.suggestion_id` |
 | `V14__gate_policy_and_checklist_contacts.sql` | `mysql/`, `postgresql/` | Unicité d'une politique de gate active par périmètre via `NULL` lorsqu'inactive (`uq_gate_policy_active`, `uq_gate_policy_version`) et `t_checklist_contact` par modèle |
+| `V15__asvs_assessment_and_issue_refs.sql` | `common/` | Colonnes `cwes` et `asvs_refs` sur `t_finding` et `t_issue`, plus `t_project_asvs_config` et `t_project_asvs_entry` pour l'évaluation OWASP ASVS 5.0 déterministe par projet sans IA |
 
 ### Règles multi-moteurs dans `vectispire-storage`
 
@@ -145,7 +147,7 @@ refuse en nommant `vectispire migrate`. Deux sous-commandes dédiées gèrent le
    source (jusqu'à la V106), ouvre une ligne d'import non terminée sur la cible vide, rejoue les
    migrations Java embarquées (`java-flyway/`) si la source est antérieure à V106, copie chaque
    table dans l'ordre des clés étrangères (en gérant les cycles), vérifie les comptages et les
-   empreintes par table, recale les séquences/auto-incréments, applique les migrations Rust V2–V14,
+   empreintes par table, recale les séquences/auto-incréments, applique les migrations Rust V2–V15,
    contrôle la chaîne d'audit et les secrets scellés, puis marque l'import terminé. Supporte la
    conversion croisée (MySQL ↔ PostgreSQL).
 2. **`vectispire upgrade-schema`** : applique les migrations Rust en attente sous un compte

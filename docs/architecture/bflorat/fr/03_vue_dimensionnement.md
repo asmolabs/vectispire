@@ -14,7 +14,7 @@
    `idx_issue_state_rank_seen`) a ramené le tri de la première page de `101 ms` à `0,09 ms`
    (`36 ms` p50 / `252 ms` p95 de bout en bout), et le recalcul EPSS par pages de `500` lignes a
    réduit 20 030 mises à jour de `~50 s` à `0,8 s`.
-2. **Délestage Isolé par Classe (`crates/vectispire-server/src/pipeline.rs`)** :
+2. **Délestage Isolé par Classe (`crates/vectispire-server/src/http/pipeline.rs`)** :
    - **Plafond Général Indexé sur le Pool** : Par défaut `REQUESTS_PER_CONNECTION * pool_size`
      (`4 × 16 = 64` requêtes simultanées via `VECTISPIRE_MAX_CONCURRENT_REQUESTS`), répondant
      `503 Retry-After: 1` plutôt que d'empiler les requêtes jusqu'au timeout d'acquisition `sqlx` de

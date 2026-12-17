@@ -109,6 +109,8 @@ pub struct Measurement {
     pub declared_by_rules: BTreeSet<String>,
     /// Open code findings per declared category.
     pub open_by_category: BTreeMap<String, i64>,
+    /// Open SARIF findings (`plugin` and `imported`) carrying an OWASP 2021 category or mapped CWE.
+    pub open_external_by_category: BTreeMap<String, i64>,
 }
 
 /// The project or solution a figure was computed over, as far as the reader sees it.

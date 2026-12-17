@@ -2,7 +2,7 @@
 //! the state kept beside it so a test can sign through the service itself, and requests with or without a
 //! session.
 
-#![allow(dead_code, clippy::expect_used)]
+#![allow(dead_code, unreachable_pub, clippy::expect_used)]
 
 use axum::Router;
 use axum::body::Body;

@@ -36,6 +36,10 @@ wire_enum! {
         TriageContradictedByTracker => "TRIAGE_CONTRADICTED_BY_TRACKER",
         GatePolicyUpdated => "GATE_POLICY_UPDATED",
         ControlDeclared => "CONTROL_DECLARED",
+        /// A project's OWASP ASVS 5.0 target verification level was changed.
+        AsvsLevelUpdated => "ASVS_LEVEL_UPDATED",
+        /// A person recorded or revised an OWASP ASVS 5.0 decision on a project.
+        AsvsRequirementDecided => "ASVS_REQUIREMENT_DECIDED",
         CertifiedScopeChanged => "CERTIFIED_SCOPE_CHANGED",
         ThreatIntelSynced => "THREAT_INTEL_SYNCED",
         TeamUpdated => "TEAM_UPDATED",

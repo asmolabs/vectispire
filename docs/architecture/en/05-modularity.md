@@ -73,8 +73,8 @@ Inside `vectispire-domain/tests/`:
   2. `only_the_domain_takes_an_area_directly`: no workspace crate outside the four areas and the
      `vectispire-domain` facade may depend directly on an area crate, so moving a module between
      bands never breaks downstream imports.
-- **`module_graph.rs`** parses every `crate::` and `super::` path across all **127 top-level
-  domain modules** (54 in `platform`, 41 in `findings`, 19 in `assessment`, 13 in `delivery`) and
+- **`module_graph.rs`** parses every `crate::` and `super::` path across all **128 top-level
+  domain modules** (54 in `platform`, 41 in `findings`, 20 in `assessment`, 13 in `delivery`) and
   runs Tarjan's strongly connected components algorithm. Its `ALLOWED` exception list is **empty**
   (**0 cycles**). Shared types live in leaf modules (`brand`, `day`, `notification_channel`,
   `ticket_provider`, `owasp_tag`, `target_view`) while multi-module aggregators (`evidence_bundle`,

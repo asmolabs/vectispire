@@ -166,6 +166,7 @@ fn the_untyped_answers_are_the_known_ones() {
         "GET /api/v1/history/repositories/{id}/export.csv",
         "GET /api/v1/history/repositories/{id}/export.pdf",
         "GET /api/v1/owasp/coverage/export.csv",
+        "GET /api/v1/projects/{id}/asvs/export.csv",
         "GET /api/v1/projects/{id}/checklists/{revision}/bundle",
         "GET /api/v1/projects/{id}/checklists/{revision}/document",
         "GET /api/v1/projects/{id}/checklists/{revision}/evidence/{evidence_id}/file",

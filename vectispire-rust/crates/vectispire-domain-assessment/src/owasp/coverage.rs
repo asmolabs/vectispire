@@ -73,6 +73,22 @@ pub fn placement_of(kind: FindingType, declared: Option<&str>) -> Option<&'stati
     })
 }
 
+/// Where one issue lands, including SARIF plugins and CI imports (`sast`, `plugin`, `imported`) that
+/// carry their own OWASP 2021 category — used by the weekly flows beside [`placement_of`].
+#[must_use]
+pub fn placement_with_sarif(kind: FindingType, declared: Option<&str>) -> Option<&'static str> {
+    category_of(kind).or_else(|| {
+        if matches!(
+            kind,
+            FindingType::Sast | FindingType::Plugin | FindingType::Imported
+        ) {
+            declared.and_then(category)
+        } else {
+            None
+        }
+    })
+}
+
 /// The open code findings the grid places in no category, never below zero: two reads, and a finding
 /// categorised between them would count as minus one.
 #[must_use]
@@ -245,9 +261,15 @@ fn line(
     one_target: bool,
 ) -> CoverageLine {
     let types = types_placed_in(id);
-    // Two ways in: a type covers a category by rule; code analysis because an installed rule says so.
+    // Two ways in: a type covers a category by rule; code analysis because an installed rule says so;
+    // plugins and SARIF imports contribute open findings directly when tagged with an OWASP 2021 category.
     let declared = measurement.declared_by_rules.contains(id);
-    if types.is_empty() && !declared {
+    let external_findings = measurement
+        .open_external_by_category
+        .get(id)
+        .copied()
+        .unwrap_or(0);
+    if types.is_empty() && !declared && external_findings == 0 {
         return CoverageLine::of(
             id,
             title,
@@ -263,7 +285,7 @@ fn line(
         .filter(|t| measures(*t, measurement))
         .collect();
     let code_measured = declared && measurement.code_analysis_enabled;
-    if measured.is_empty() && !code_measured {
+    if measured.is_empty() && !code_measured && external_findings == 0 {
         let reason = if types.is_empty() {
             CoverageReason::of(ReasonCode::CodeAnalysisOff)
         } else if declared {
@@ -281,7 +303,8 @@ fn line(
             measurement.open_by_category.get(id).copied().unwrap_or(0)
         } else {
             0
-        };
+        }
+        + external_findings;
     if findings > 0 {
         return CoverageLine::of(
             id,

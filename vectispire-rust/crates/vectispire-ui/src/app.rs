@@ -17,6 +17,7 @@ use crate::pages::{
     Approvals, AttackPaths, AttackSurface, BlastRadius, ComponentInventory, Exceptions,
     HistoryDossier, NotificationCenter, ScanQueue, ThreatIntel, TriageHistory,
 };
+use crate::pages::{AsvsOverviewPage, ProjectAsvs};
 use crate::pages::{CertifiedScope, GateVerdicts, ScanCoverage};
 use crate::pages::{ChecklistTemplates, ProjectChecklist};
 use crate::pages::{Compliance, StatementOfApplicability};
@@ -68,6 +69,8 @@ pub enum Route {
         ProjectPage { id: i64 },
         #[route("/projects/:id/checklist")]
         ProjectChecklist { id: i64 },
+        #[route("/projects/:id/asvs")]
+        ProjectAsvs { id: i64 },
         #[route("/projects/:id/compliance")]
         ProjectCompliance { id: i64 },
         #[route("/solutions/:id/compliance")]
@@ -102,6 +105,8 @@ pub enum Route {
         ScanCoverage {},
         #[route("/owasp")]
         OwaspCoverage {},
+        #[route("/asvs")]
+        AsvsOverviewPage {},
         #[route("/repositories/:id/owasp")]
         OwaspReport { id: i64 },
         #[route("/gate-policies")]

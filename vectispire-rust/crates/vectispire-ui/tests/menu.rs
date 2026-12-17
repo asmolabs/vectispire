@@ -92,9 +92,9 @@ fn the_superuser_is_offered_every_screen_once_and_no_group_is_empty() {
     unique.sort();
     unique.dedup();
     assert_eq!(unique.len(), offered.len(), "a screen listed twice");
-    // The 45 screens the menu reaches (the rest are opened from a row: an issue, a scan, a project, a rule). The
-    // scan coverage and the approvals each raised it from 43 on their own branch; merged, both are offered.
-    assert_eq!(offered.len(), 45);
+    // The 46 screens the menu reaches (the rest are opened from a row: an issue, a scan, a project, a rule),
+    // including the dedicated OWASP ASVS 5.0 overview beside OWASP Top 10.
+    assert_eq!(offered.len(), 46);
     // An ordinary account's menu has no Administration group at all, rather than an empty heading.
     assert!(
         menu(Lang::En, Some(Role::User))

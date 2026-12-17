@@ -6,6 +6,8 @@
 //! screen**, which actions a role is offered on it, what an empty answer and a refusal look like there. Events
 //! and the browser's own behaviour stay the browser suite's.
 
+#![allow(unreachable_pub)]
+
 use dioxus::prelude::*;
 use dioxus_history::MemoryHistory;
 use std::io::{Read, Write};

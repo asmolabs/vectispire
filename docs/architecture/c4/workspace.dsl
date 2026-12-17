@@ -16,11 +16,11 @@ workspace "Vectispire 2.0.0 Architecture" "C4 Model (Levels 1, 2, and 3) for Vec
 
                 c_domain_platform = component "vectispire-domain-platform" "Pure domain band 1: accounts, roles, sessions, audit, agents, settings, plugins (54 modules)." "Rust Crate"
                 c_domain_findings = component "vectispire-domain-findings" "Pure domain band 2: targets, scans, evidence, issues, inventory, imports, exports (41 modules)." "Rust Crate"
-                c_domain_assessment = component "vectispire-domain-assessment" "Pure domain band 3: compliance, OWASP, scorecards, posture, triage, reports (19 modules)." "Rust Crate"
+                c_domain_assessment = component "vectispire-domain-assessment" "Pure domain band 3: compliance, OWASP & ASVS 5.0, scorecards, posture, triage, reports (20 modules)." "Rust Crate"
                 c_domain_delivery = component "vectispire-domain-delivery" "Pure domain band 4: checklists, notifications, tickets, forges, signed bundles (13 modules)." "Rust Crate"
-                c_domain = component "vectispire-domain" "Code-free facade re-exporting all 127 top-level domain modules across the 4 ordered bands." "Rust Crate (Facade)" "Shared"
+                c_domain = component "vectispire-domain" "Code-free facade re-exporting all 128 top-level domain modules across the 4 ordered bands." "Rust Crate (Facade)" "Shared"
 
-                c_storage = component "vectispire-storage" "Only sqlx 0.9 crate: typed queries, MySQL/PostgreSQL dialect rewriting, V1-V14 migrations, java_import." "Rust Crate"
+                c_storage = component "vectispire-storage" "Only sqlx 0.9 crate: typed queries, MySQL/PostgreSQL dialect rewriting, V1-V15 migrations, java_import." "Rust Crate"
                 c_scanning = component "vectispire-scanning" "Shared scan runner: git/ssh clone, Docker & Kubernetes ContainerExecutor, memory budget, ASVS excerpts." "Rust Crate"
 
                 c_pipeline = component "HTTP Pipeline & Auth" "pipeline.rs (class-isolated load shedding, ReadBy, detach / detach_future), Caller<R, A>, Visibility, CSP, Prometheus." "Server Module"
@@ -30,7 +30,7 @@ workspace "Vectispire 2.0.0 Architecture" "C4 Model (Levels 1, 2, and 3) for Vec
                 c_egress = component "Pinned Outbound & Custody" "PinnedSender, OutboundGuard, PinnedCa, Vault Transit Kms, ClamAV clamd client, SIEM syslog TLS, lettre SMTP." "Server Module"
             }
 
-            db = container "Database Engine" "Stores targets, scans, findings, issues, triage history, checklists, audit chain, and anchors (V1-V14)." "MySQL 8.4 LTS / 9.x or PostgreSQL 17 / 19" "Database"
+            db = container "Database Engine" "Stores targets, scans, findings, issues, triage history, checklists, ASVS 5.0 assessments, audit chain, and anchors (V1-V15)." "MySQL 8.4 LTS / 9.x or PostgreSQL 17 / 19" "Database"
             scannerRuntime = container "Container Runtime (Docker / Kubernetes)" "Runs isolated ephemeral scanner and report-plugin containers (cap_drop ALL, non-root, read-only root, network off by default)." "Docker Engine or Kubernetes Pods" "Container Engine"
             agent = container "Vectispire Remote Agent (vectispire-agent)" "Standalone polling worker: HTTP long-polling, X25519 credential unsealing, Ed25519 result attestation, settle() cleanup; never links storage." "Rust 2024 Binary" "Standalone Agent"
             verifier = container "Offline Auditor Verifier (vectispire-verify)" "Standalone binary & CLI subcommand verifying signed exports, evidence bundles, audit chains, and RFC 3161 tokens offline." "Rust 2024 Binary" "Offline Tool"
@@ -52,7 +52,7 @@ workspace "Vectispire 2.0.0 Architecture" "C4 Model (Levels 1, 2, and 3) for Vec
         auditor -> verifier "Verifies exported zips, manifests, and audit chains offline" "CLI / Pinned Public Key"
 
         webApp -> apiApp "Calls /api/v1 using shared vectispire-contracts types" "JSON / HTTPS (same origin)"
-        apiApp -> db "Executes typed queries & V1-V14 migrations" "sqlx 0.9 (TLS)"
+        apiApp -> db "Executes typed queries & V1-V15 migrations" "sqlx 0.9 (TLS)"
         apiApp -> scannerRuntime "Runs built-in worker scans & signed report plugins" "Docker Socket Proxy"
         apiApp -> threatFeeds "Fetches KEV, EPSS, EOL, rule catalogues, and forge metadata" "Pinned HTTPS (OutboundGuard)"
         apiApp -> webhooks "Sends outbox notifications, tracker updates, mail, and SIEM events" "Pinned HTTPS / STARTTLS / Syslog TLS"

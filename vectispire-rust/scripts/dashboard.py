@@ -25,9 +25,9 @@ RUST = Path(__file__).resolve().parent.parent
 REPO = RUST.parent
 DASHBOARD = RUST / "DASHBOARD.md"
 HISTORY = RUST / "status" / "history.csv"
-ROUTER = RUST / "crates/vectispire-server/src/routes/mod.rs"
+ROUTER = RUST / "crates/vectispire-server/src/routes.rs"
 CONTRACTS = RUST / "contracts/external-routes.txt"
-OPENAPI = REPO / "vectispire-rust/contracts/java-openapi.json"
+OPENAPI = RUST / "contracts/openapi.json"
 ASVS = REPO / "docs/architecture/security/en/ASVS_RUST.en.md"
 ARCHITECTURE = RUST / "ARCHITECTURE.md"
 METHODS = ("get", "post", "put", "patch", "delete")
@@ -48,7 +48,8 @@ def shape(path: str) -> str:
 
 def served() -> set[tuple[str, str]]:
     # Every module of the router: a module may declare its own routes and be merged (`posture::routes()`).
-    text = "\n".join(f.read_text() for f in sorted(ROUTER.parent.glob("*.rs")))
+    routes_dir = RUST / "crates/vectispire-server/src/routes"
+    text = "\n".join(p.read_text() for p in [ROUTER, *sorted(routes_dir.rglob("*.rs"))])
     routes = set()
     for match in re.finditer(r'\.route\(\s*"([^"]+)",\s*(.*?)\)\s*(?=\.route|\.with_state|\n\s*\.merge|//|\n\s*\})', text, re.S):
         path, handlers = match.groups()
@@ -153,7 +154,7 @@ def section_overview(m: dict) -> str:
         "",
         "| Indicateur | Valeur | Progression |",
         "|---|---|---|",
-        f"| Routes Java servies par Rust | {s['routes']} / {len(m['java'])} | {bar(int(s['routes']), len(m['java']))} |",
+        f"| Routes servies par Rust (OpenAPI) | {s['routes']} / {len(m['java'])} | {bar(int(s['routes']), len(m['java']))} |",
         f"| Contrats externes (agent, CI/CD, entrants) | {s['external']} / {len(m['listed'])} | {bar(int(s['external']), len(m['listed']))} |",
         f"| Exigences ASVS niveau 2 implémentées | {done} / {applicable} applicables | {bar(done, applicable)} |",
         f"| Exigences ASVS partielles / à faire | {s['asvs_partial']} / {s['asvs_todo']} | |",

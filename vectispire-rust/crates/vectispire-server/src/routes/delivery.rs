@@ -1,0 +1,13 @@
+pub(in crate::routes) mod audit_dossier;
+pub(in crate::routes) mod checklist_templates;
+pub(in crate::routes) mod evidence_bundle;
+pub(in crate::routes) mod forges;
+pub(in crate::routes) mod integrations;
+pub(in crate::routes) mod issue_reports;
+pub(in crate::routes) mod issue_tickets;
+pub(in crate::routes) mod notification_center;
+pub(crate) mod project_checklists;
+pub(in crate::routes) mod project_documents;
+pub(in crate::routes) mod project_reports;
+pub(in crate::routes) mod scan_coverage;
+pub(in crate::routes) mod tickets;

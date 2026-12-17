@@ -5,8 +5,6 @@
 //! durations. A daemon that is down is not a misconfiguration: the agent announces itself, reports its
 //! executor unavailable with the reason, and the control plane hands it nothing until it answers.
 
-#![warn(unreachable_pub)]
-
 use vectispire_agent::agent::Agent;
 use vectispire_agent::config::AgentConfig;
 use vectispire_scanning::Chosen;

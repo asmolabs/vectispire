@@ -333,8 +333,12 @@ fn tracked_branches(
     env: &dyn Fn(&str) -> Option<String>,
 ) -> Result<vectispire_domain::forges::branches::TrackedBranches, ConfigError> {
     const NAME: &str = "VECTISPIRE_FORGES_DISCOVERY_TRACKED_BRANCHES";
-    vectispire_domain::forges::branches::TrackedBranches::parse(env(NAME).as_deref())
-        .map_err(|reason| ConfigError::Invalid { name: NAME, reason })
+    vectispire_domain::forges::branches::TrackedBranches::parse(env(NAME).as_deref()).map_err(
+        |reason| ConfigError::Invalid {
+            name: NAME,
+            reason: reason.to_string(),
+        },
+    )
 }
 
 /// `VECTISPIRE_DB_URL` as written. **Required**: Java fell back on `jdbc:mysql://localhost:3306/vectispire`, and

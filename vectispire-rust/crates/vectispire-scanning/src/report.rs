@@ -114,7 +114,7 @@ impl Run<'_> {
             owner,
             label,
         } = *self;
-        let relocated = |reference: &str| relocate(reference, mirror);
+        let relocated = |reference: &str| relocate(reference, mirror).map_err(|e| e.to_string());
         let (image, cosign, holder) = match (
             relocated(manifest.image()),
             relocated(COSIGN),

@@ -18,8 +18,6 @@
 //! | [`recipient`] | the process's sealing pair, its signed announcement, a task's credentials opened |
 //! | [`agent`] | the loop: announce, claim, heartbeat, report, submit, stop |
 
-#![warn(unreachable_pub)]
-
 pub mod agent;
 pub mod config;
 pub mod protocol;

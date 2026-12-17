@@ -36,7 +36,7 @@ flowchart TB
     end
 
     subgraph storage["vectispire-storage — seule crate sqlx 0.9"]
-        Per["requêtes typées · Engine::sql · migrations V1–V14"]
+        Per["requêtes typées · Engine::sql · migrations V1–V15"]
     end
 
     subgraph domain["vectispire-domain — 4 crates ordonnées par domaine"]
@@ -331,7 +331,7 @@ et présente au conteneur une archive en lecture seule.
 
 ### Revue de code par IA (Ollama / compatible OpenAI), désactivée par défaut
 
-Le module de revue IA ([`ai.rs`](../../vectispire-rust/crates/vectispire-server/src/ai.rs)) est un
+Le module de revue IA ([`ai.rs`](../../vectispire-rust/crates/vectispire-server/src/egress/ai.rs)) est un
 complément léger aux scanners, pas un moteur SAST : une invite, aucune reproductibilité garantie.
 L'échantillon envoyé est une concaténation triée et filtrée par extension de fichiers source
 plafonnée à 40 000 caractères — sans découpage, donc les gros dépôts sont tronqués.

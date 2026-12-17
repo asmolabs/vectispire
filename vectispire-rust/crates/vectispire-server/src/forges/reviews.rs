@@ -801,7 +801,7 @@ async fn github(
             "the branch protection not readable (HTTP {other}): it needs Administration: read"
         )),
     }
-    let settings = read.evidence(&branch);
+    let settings = read.evidence(&branch).map_err(|e| e.to_string());
     let history = match github_history(pager, &repo, &segment, window).await? {
         Source::Read(history) => Ok(history),
         Source::Unread(why) => Err(why),

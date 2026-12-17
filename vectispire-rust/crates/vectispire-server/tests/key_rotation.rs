@@ -114,9 +114,16 @@ async fn a_rotation_moves_every_value_under_the_new_key_and_leaves_what_no_key_o
     let codes = old
         .seal("12345678", &Context::mfa_backup_codes(carol))
         .expect("seal");
-    vectispire_storage::mfa::enable(&app.db, carol, &secret, &codes, 0, Instant::now())
-        .await
-        .expect("enable");
+    vectispire_storage::mfa::enable(
+        &app.db,
+        vectispire_kernel::ids::UserId(carol),
+        &secret,
+        &codes,
+        0,
+        Instant::now(),
+    )
+    .await
+    .expect("enable");
 
     let rotating = [
         ("ENCRYPTION_KEY", material(2)),
@@ -514,9 +521,16 @@ async fn a_rotation_reseals_every_store_in_the_census() {
     let codes_sealed = old
         .seal("12345678", &Context::mfa_backup_codes(alice))
         .expect("seal codes");
-    vectispire_storage::mfa::enable(&app.db, alice, &totp_sealed, &codes_sealed, 0, now)
-        .await
-        .expect("enable mfa");
+    vectispire_storage::mfa::enable(
+        &app.db,
+        vectispire_kernel::ids::UserId(alice),
+        &totp_sealed,
+        &codes_sealed,
+        0,
+        now,
+    )
+    .await
+    .expect("enable mfa");
 
     // 7-10: Place::Setting (TrackerToken, TrackerWebhookSecret, NotificationSigningSecret, OpenaiKey)
     for (setting, plain, ctx) in [

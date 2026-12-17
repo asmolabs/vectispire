@@ -1,0 +1,59 @@
+name: Update Pinned Scanner Images
+
+on:
+  schedule:
+    # Weekly on Monday at 06:00 UTC: opens a reviewed PR instead of moving tags at runtime.
+    - cron: '0 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: update-scanner-pins
+  cancel-in-progress: false
+
+jobs:
+  update-pins:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: true
+
+      - name: Resolve latest multi-arch scanner digests
+        run: python3 vectispire-rust/scripts/update-scanner-pins.py --apply
+
+      - name: Verify pin synchronization
+        run: python3 vectispire-rust/scripts/update-scanner-pins.py --check
+
+      - name: Open pull request if digests changed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if git diff --quiet; then
+            echo "All pinned scanner digests are already up to date."
+            exit 0
+          fi
+          branch="chore/update-scanner-pins"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B "$branch"
+          git add \
+            vectispire-rust/crates/vectispire-scanning/src/images.rs \
+            vectispire-rust/crates/vectispire-scanning/tests/fixtures/scan-pods.golden.txt \
+            vectispire-rust/crates/vectispire-scanning/tests/kubernetes_regression.rs \
+            .github/workflows/rust.yml \
+            .github/workflows/release-rust.yml \
+            scripts/release-image.sh
+          git commit -m "chore(security): bump pinned scanner digests"
+          git push --force origin "$branch"
+          if ! gh pr list --head "$branch" --state open --json number --jq '.[0].number' | grep -q .; then
+            gh pr create \
+              --base "${{ github.ref_name }}" \
+              --head "$branch" \
+              --title "chore(security): update pinned scanner & cosign digests" \
+              --body "Automated weekly multi-arch digest refresh via \`update-scanner-pins.py\`. Validated against parity fixtures and CI before merge."
+          fi

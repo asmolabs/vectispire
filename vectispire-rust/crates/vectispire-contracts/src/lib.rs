@@ -17,8 +17,6 @@
 //! **Pure, as the domain is**: no I/O, no clock, no async; serde, `time`, `uuid` and the kernel only
 //! (`tests/footprint.rs`).
 
-#![warn(unreachable_pub)]
-
 pub mod account_admin;
 pub mod account_requests;
 pub mod advisor;
@@ -30,6 +28,7 @@ pub mod api;
 pub mod api_inventory;
 pub mod api_key;
 pub mod api_key_admin;
+pub mod asvs;
 pub mod attack_paths;
 pub mod audit;
 pub mod audit_dossier;

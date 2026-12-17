@@ -365,7 +365,7 @@ async fn enrolment_then_a_sign_in_in_two_steps() {
             .contains(&"MFA / TOTP enabled for user: alice".to_owned())
     );
     // Sealed as Java seals them, under the account's own contexts.
-    let stored = mfa::factor(&app.db, alice)
+    let stored = mfa::factor(&app.db, vectispire_kernel::ids::UserId(alice))
         .await
         .expect("read")
         .expect("row");
@@ -476,7 +476,7 @@ async fn enrolment_then_a_sign_in_in_two_steps() {
     );
     let left = open(
         &key(),
-        &mfa::factor(&app.db, alice)
+        &mfa::factor(&app.db, vectispire_kernel::ids::UserId(alice))
             .await
             .expect("read")
             .expect("row")
@@ -519,7 +519,7 @@ async fn enrolment_then_a_sign_in_in_two_steps() {
         .await;
     assert_eq!(disabled.status, StatusCode::OK, "{}", disabled.text);
     assert_eq!(disabled.body, json!({"mfaEnabled": false}));
-    let after = mfa::factor(&app.db, alice)
+    let after = mfa::factor(&app.db, vectispire_kernel::ids::UserId(alice))
         .await
         .expect("read")
         .expect("row");
@@ -773,7 +773,7 @@ async fn password_only_session(app: &App, user: i64) -> String {
 
 /// The sealed factor as stored: what a refused replacement must leave untouched.
 async fn stored_factor(app: &App, user: i64) -> (Option<String>, Option<String>) {
-    let factor = mfa::factor(&app.db, user)
+    let factor = mfa::factor(&app.db, vectispire_kernel::ids::UserId(user))
         .await
         .expect("read")
         .expect("row");
@@ -926,7 +926,7 @@ async fn a_factor_is_replaced_on_proof_of_the_current_one() {
         )
     );
     // Stored sealed under her contexts, the new secret's.
-    let after = mfa::factor(&app.db, alice)
+    let after = mfa::factor(&app.db, vectispire_kernel::ids::UserId(alice))
         .await
         .expect("read")
         .expect("row");
@@ -1033,7 +1033,7 @@ async fn a_lone_administrator_replaces_its_own_factor() {
         app.get("/api/v1/users", &session).await.status,
         StatusCode::OK
     );
-    let stored = mfa::factor(&app.db, root)
+    let stored = mfa::factor(&app.db, vectispire_kernel::ids::UserId(root))
         .await
         .expect("read")
         .expect("row");
@@ -1224,26 +1224,62 @@ async fn the_challenges_are_capped() {
 async fn a_step_advances_only_forward() {
     let app = App::new("steps", vec![key()]).await;
     let fred = app.account("fred", Role::User).await;
-    assert!(mfa::advance_step(&app.db, fred, 10).await.expect("first"));
-    assert!(!mfa::advance_step(&app.db, fred, 10).await.expect("same"));
-    assert!(!mfa::advance_step(&app.db, fred, 9).await.expect("older"));
-    assert!(mfa::advance_step(&app.db, fred, 11).await.expect("newer"));
     assert!(
-        !mfa::replace_backup_codes(&app.db, fred, "not what is stored", "x", now())
+        mfa::advance_step(&app.db, vectispire_kernel::ids::UserId(fred), 10)
             .await
-            .expect("conditional"),
+            .expect("first")
+    );
+    assert!(
+        !mfa::advance_step(&app.db, vectispire_kernel::ids::UserId(fred), 10)
+            .await
+            .expect("same")
+    );
+    assert!(
+        !mfa::advance_step(&app.db, vectispire_kernel::ids::UserId(fred), 9)
+            .await
+            .expect("older")
+    );
+    assert!(
+        mfa::advance_step(&app.db, vectispire_kernel::ids::UserId(fred), 11)
+            .await
+            .expect("newer")
+    );
+    assert!(
+        !mfa::replace_backup_codes(
+            &app.db,
+            vectispire_kernel::ids::UserId(fred),
+            "not what is stored",
+            "x",
+            now()
+        )
+        .await
+        .expect("conditional"),
         "a backup code is spent only over the codes read"
     );
     // An enrolment lands only over an account with none: of two at once, one.
     assert!(
-        mfa::enable(&app.db, fred, "v2:a", "v2:b", 12, now())
-            .await
-            .expect("enable")
+        mfa::enable(
+            &app.db,
+            vectispire_kernel::ids::UserId(fred),
+            "v2:a",
+            "v2:b",
+            12,
+            now()
+        )
+        .await
+        .expect("enable")
     );
     assert!(
-        !mfa::enable(&app.db, fred, "v2:c", "v2:d", 13, now())
-            .await
-            .expect("second")
+        !mfa::enable(
+            &app.db,
+            vectispire_kernel::ids::UserId(fred),
+            "v2:c",
+            "v2:d",
+            13,
+            now()
+        )
+        .await
+        .expect("second")
     );
     // A challenge's tries are counted by the database, and a destroyed one counts nothing.
     let origin = mfa::ChallengeOrigin {

@@ -1,0 +1,532 @@
+# Vectispire-authored OWASP Top 10:2021 Semgrep rule pack for Java / Spring Boot.
+# Covers A01 through A10 deterministically without AI (high/medium confidence, non-audit).
+# Rule IDs are part of issue fingerprints: never rename existing IDs after findings exist.
+rules:
+  - id: vectispire.java.owasp.a01.spring-csrf-disabled
+    languages: [java]
+    severity: ERROR
+    metadata:
+      category: security
+      owasp:
+        - A01:2021 - Broken Access Control
+      cwe:
+        - CWE-352
+      asvs:
+        - V3.5.1
+      confidence: HIGH
+      impact: HIGH
+      likelihood: MEDIUM
+      subcategory:
+        - vuln
+      technology:
+        - java
+        - spring
+    message: >-
+      Spring Security CSRF protection is disabled. If browser sessions or cookies carry
+      authentication, state-changing endpoints become vulnerable to Cross-Site Request Forgery.
+    pattern-either:
+      - pattern: $HTTP.csrf($C -> $C.disable())
+      - pattern: $HTTP.csrf().disable()
+
+  - id: vectispire.java.owasp.a01.spring-cors-wildcard-credentials
+    languages: [java]
+    severity: ERROR
+    metadata:
+      category: security
+      owasp:
+        - A01:2021 - Broken Access Control
+      cwe:
+        - CWE-942
+      asvs:
+        - V3.4.2
+      confidence: HIGH
+      impact: HIGH
+      likelihood: MEDIUM
+      subcategory:
+        - vuln
+      technology:
+        - java
+        - spring
+    message: >-
+      CORS configuration combines wildcard origins (`*`) with credentialed requests, allowing
+      arbitrary origins to make authenticated cross-origin calls.
+    pattern-either:
+      - pattern: |
+          @CrossOrigin(..., origins = "*", ..., allowCredentials = "true", ...)
+          $RET $METHOD(...) { ... }
+      - pattern: |
+          @CrossOrigin(..., allowCredentials = "true", ..., origins = "*", ...)
+          $RET $METHOD(...) { ... }
+      - pattern: $REG.allowedOrigins("*").allowCredentials(true)
+      - pattern: $REG.allowedOriginPatterns("*").allowCredentials(true)
+
+  - id: vectispire.java.owasp.a01.path-traversal-file
+    languages: [java]
+    severity: ERROR
+    metadata:
+      category: security
+      owasp:
+        - A01:2021 - Broken Access Control
+      cwe:
+        - CWE-22
+      asvs:
+        - V5.3.2
+      confidence: MEDIUM
+      impact: HIGH
+      likelihood: MEDIUM
+      subcategory:
+        - vuln
+      technology:
+        - java
+    message: >-
+      A file or path is constructed from a dynamic value without normalizing and asserting it
+      stays within the intended base directory (`normalize().startsWith(base)`).
+    patterns:
+      - pattern-either:
+          - pattern: new java.io.File($BASE, $INPUT)
+          - pattern: java.nio.file.Paths.get($BASE, $INPUT)
+          - pattern: $BASE.resolve($INPUT)
+      - pattern-not: new java.io.File($BASE, "...")
+      - pattern-not: java.nio.file.Paths.get($BASE, "...")
+      - pattern-not: $BASE.resolve("...")
+      - pattern-not-inside: |
+          ...
+          if (!$PATH.normalize().startsWith(...)) { ... }
+          ...
+
+  - id: vectispire.java.owasp.a02.weak-message-digest
+    languages: [java]
+    severity: WARNING
+    metadata:
+      category: security
+      owasp:
+        - A02:2021 - Cryptographic Failures
+      cwe:
+        - CWE-328
+      asvs:
+        - V11.4.1
+      confidence: HIGH
+      impact: MEDIUM
+      likelihood: MEDIUM
+      subcategory:
+        - vuln
+      technology:
+        - java
+    message: >-
+      `MD5` and `SHA-1` are broken cryptographic hash functions. Use `SHA-256` or `SHA-3` for
+      integrity checks, and Argon2id / BCrypt for passwords.
+    pattern-either:
+      - pattern: java.security.MessageDigest.getInstance("MD5")
+      - pattern: java.security.MessageDigest.getInstance("md5")
+      - pattern: java.security.MessageDigest.getInstance("SHA-1")
+      - pattern: java.security.MessageDigest.getInstance("SHA1")
+      - pattern: java.security.MessageDigest.getInstance("sha-1")
+
+  - id: vectispire.java.owasp.a02.weak-cipher-des-ecb
+    languages: [java]
+    severity: ERROR
+    metadata:
+      category: security
+      owasp:
+        - A02:2021 - Cryptographic Failures
+      cwe:
+        - CWE-327
+      asvs:
+        - V11.3.1
+        - V11.3.2
+      confidence: HIGH
+      impact: HIGH
+      likelihood: MEDIUM
+      subcategory:
+        - vuln
+      technology:
+        - java
+    message: >-
+      Legacy ciphers (`DES`, `DESede`, `RC4`) or `AES/ECB` lack confidentiality and integrity
+      guarantees. Use `AES/GCM/NoPadding` or `ChaCha20-Poly1305`.
+    pattern-either:
+      - pattern: javax.crypto.Cipher.getInstance("DES")
+      - pattern: javax.crypto.Cipher.getInstance("=~/^DES.*/")
+      - pattern: javax.crypto.Cipher.getInstance("RC4")
+      - pattern: javax.crypto.Cipher.getInstance("=~/.*\\/ECB\\/.*/")
+
+  - id: vectispire.java.owasp.a02.trust-all-certificates
+    languages: [java]
+    severity: ERROR
+    metadata:
+      category: security
+      owasp:
+        - A02:2021 - Cryptographic Failures
+      cwe:
+        - CWE-295
+      asvs:
+        - V12.3.2
+      confidence: HIGH
+      impact: HIGH
+      likelihood: MEDIUM
+      subcategory:
+        - vuln
+      technology:
+        - java
+    message: >-
+      TLS hostname verification is bypassed by returning `true` unconditionally in
+      `HostnameVerifier`, exposing connections to active man-in-the-middle interception.
+    pattern: |
+      new HostnameVerifier() {
+          public boolean verify(String $H, SSLSession $S) {
+              return true;
+          }
+      }
+
+  - id: vectispire.java.owasp.a03.jdbc-sql-concatenation
+    languages: [java]
+    severity: ERROR
+    metadata:
+      category: security
+      owasp:
+        - A03:2021 - Injection
+      cwe:
+        - CWE-89
+      asvs:
+        - V1.2.4
+      confidence: HIGH
+      impact: HIGH
+      likelihood: HIGH
+      subcategory:
+        - vuln
+      technology:
+        - java
+        - spring
+    message: >-
+      A SQL query is built with string concatenation. Use parameterized `PreparedStatement`
+      placeholders or bound `JdbcTemplate` / JPA parameters instead.
+    pattern-either:
+      - pattern: $STMT.executeQuery($A + $B)
+      - pattern: $STMT.executeUpdate($A + $B)
+      - pattern: $STMT.execute($A + $B)
+      - pattern: $JDBC.query($A + $B, ...)
+      - pattern: $JDBC.update($A + $B, ...)
+
+  - id: vectispire.java.owasp.a03.command-injection-runtime
+    languages: [java]
+    severity: ERROR
+    metadata:
+      category: security
+      owasp:
+        - A03:2021 - Injection
+      cwe:
+        - CWE-78
+      asvs:
+        - V1.2.5
+      confidence: MEDIUM
+      impact: HIGH
+      likelihood: MEDIUM
+      subcategory:
+        - vuln
+      technology:
+        - java
+    message: >-
+      OS command execution invokes a dynamic command string or shell wrapper (`sh -c` / `cmd`).
+      Pass fixed executable paths and an explicit argument array with validated inputs.
+    patterns:
+      - pattern-either:
+          - pattern: Runtime.getRuntime().exec($CMD)
+          - pattern: new ProcessBuilder("sh", "-c", $CMD)
+          - pattern: new ProcessBuilder("/bin/sh", "-c", $CMD)
+          - pattern: new ProcessBuilder("cmd.exe", "/c", $CMD)
+      - pattern-not: Runtime.getRuntime().exec("...")
+      - pattern-not: new ProcessBuilder("sh", "-c", "...")
+      - pattern-not: new ProcessBuilder("/bin/sh", "-c", "...")
+      - pattern-not: new ProcessBuilder("cmd.exe", "/c", "...")
+
+  - id: vectispire.java.owasp.a03.xxe-document-builder
+    languages: [java]
+    severity: ERROR
+    metadata:
+      category: security
+      owasp:
+        - A03:2021 - Injection
+      cwe:
+        - CWE-611
+      asvs:
+        - V1.5.1
+      confidence: MEDIUM
+      impact: HIGH
+      likelihood: MEDIUM
+      subcategory:
+        - vuln
+      technology:
+        - java
+    message: >-
+      `DocumentBuilderFactory.newInstance()` enables external DTD resolution by default. Call
+      `setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)` to prevent XXE.
+    patterns:
+      - pattern: |
+          $F = javax.xml.parsers.DocumentBuilderFactory.newInstance();
+      - pattern-not-inside: |
+          $F = javax.xml.parsers.DocumentBuilderFactory.newInstance();
+          ...
+          $F.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
+
+  - id: vectispire.java.owasp.a03.spel-dynamic-expression
+    languages: [java]
+    severity: ERROR
+    metadata:
+      category: security
+      owasp:
+        - A03:2021 - Injection
+      cwe:
+        - CWE-917
+      asvs:
+        - V1.3.2
+      confidence: HIGH
+      impact: HIGH
+      likelihood: MEDIUM
+      subcategory:
+        - vuln
+      technology:
+        - java
+        - spring
+    message: >-
+      `SpelExpressionParser.parseExpression` evaluates arbitrary SpEL expressions that can invoke
+      Java methods and execute code. Use `SimpleEvaluationContext` or avoid dynamic expressions.
+    patterns:
+      - pattern: $PARSER.parseExpression($EXPR)
+      - pattern-not: $PARSER.parseExpression("...")
+
+  - id: vectispire.java.owasp.a04.spring-permit-all-any-request
+    languages: [java]
+    severity: WARNING
+    metadata:
+      category: security
+      owasp:
+        - A04:2021 - Insecure Design
+      cwe:
+        - CWE-284
+      asvs:
+        - V8.3.1
+      confidence: HIGH
+      impact: HIGH
+      likelihood: MEDIUM
+      subcategory:
+        - vuln
+      technology:
+        - java
+        - spring
+    message: >-
+      Spring Security explicitly configures `.anyRequest().permitAll()`, disabling default-deny
+      authorization across the application.
+    pattern-either:
+      - pattern: $AUTH.anyRequest().permitAll()
+
+  - id: vectispire.java.owasp.a05.spring-frame-options-disabled
+    languages: [java]
+    severity: WARNING
+    metadata:
+      category: security
+      owasp:
+        - A05:2021 - Security Misconfiguration
+      cwe:
+        - CWE-1021
+      asvs:
+        - V3.4.6
+      confidence: HIGH
+      impact: MEDIUM
+      likelihood: MEDIUM
+      subcategory:
+        - vuln
+      technology:
+        - java
+        - spring
+    message: >-
+      `X-Frame-Options` protection is disabled in Spring Security, exposing endpoints to
+      clickjacking unless replaced by a strict CSP `frame-ancestors` policy.
+    pattern-either:
+      - pattern: $HTTP.headers($H -> $H.frameOptions($F -> $F.disable()))
+      - pattern: $HTTP.headers().frameOptions().disable()
+
+  - id: vectispire.java.owasp.a06.dynamic-url-classloader
+    languages: [java]
+    severity: ERROR
+    metadata:
+      category: security
+      owasp:
+        - A06:2021 - Vulnerable and Outdated Components
+      cwe:
+        - CWE-829
+      confidence: MEDIUM
+      impact: HIGH
+      likelihood: LOW
+      subcategory:
+        - vuln
+      technology:
+        - java
+    message: >-
+      Loading external bytecode dynamically via `URLClassLoader` bypasses build-time SBOM
+      pinning and executes unverified code.
+    pattern-either:
+      - pattern: new java.net.URLClassLoader($URLS, ...)
+      - pattern: java.net.URLClassLoader.newInstance($URLS, ...)
+
+  - id: vectispire.java.owasp.a07.jjwt-parse-unverified
+    languages: [java]
+    severity: ERROR
+    metadata:
+      category: security
+      owasp:
+        - A07:2021 - Identification and Authentication Failures
+      cwe:
+        - CWE-347
+      asvs:
+        - V9.1.1
+      confidence: HIGH
+      impact: HIGH
+      likelihood: MEDIUM
+      subcategory:
+        - vuln
+      technology:
+        - java
+    message: >-
+      `Jwts.parser()...parse(...)` accepts unsigned `alg=none` JWTs. Use `parseClaimsJws(...)`
+      or `parseSignedClaims(...)` so signature verification is enforced.
+    pattern-either:
+      - pattern: io.jsonwebtoken.Jwts.parser().parse($TOKEN)
+      - pattern: io.jsonwebtoken.Jwts.parserBuilder(). ... .build().parse($TOKEN)
+
+  - id: vectispire.java.owasp.a07.noop-password-encoder
+    languages: [java]
+    severity: ERROR
+    metadata:
+      category: security
+      owasp:
+        - A07:2021 - Identification and Authentication Failures
+      cwe:
+        - CWE-916
+      asvs:
+        - V11.4.2
+      confidence: HIGH
+      impact: HIGH
+      likelihood: HIGH
+      subcategory:
+        - vuln
+      technology:
+        - java
+        - spring
+    message: >-
+      `NoOpPasswordEncoder` compares passwords in plaintext without cryptographic hashing. Use
+      `BCryptPasswordEncoder` or `Argon2PasswordEncoder`.
+    pattern: org.springframework.security.crypto.password.NoOpPasswordEncoder.getInstance()
+
+  - id: vectispire.java.owasp.a07.cookie-insecure-flags
+    languages: [java]
+    severity: WARNING
+    metadata:
+      category: security
+      owasp:
+        - A07:2021 - Identification and Authentication Failures
+      cwe:
+        - CWE-614
+      asvs:
+        - V3.3.1
+        - V3.3.4
+      confidence: HIGH
+      impact: MEDIUM
+      likelihood: MEDIUM
+      subcategory:
+        - vuln
+      technology:
+        - java
+    message: >-
+      A cookie explicitly disables `HttpOnly` or `Secure`, exposing session tokens to script
+      access or cleartext transport.
+    pattern-either:
+      - pattern: $COOKIE.setHttpOnly(false)
+      - pattern: $COOKIE.setSecure(false)
+
+  - id: vectispire.java.owasp.a08.unsafe-object-input-stream
+    languages: [java]
+    severity: ERROR
+    metadata:
+      category: security
+      owasp:
+        - A08:2021 - Software and Data Integrity Failures
+      cwe:
+        - CWE-502
+      asvs:
+        - V1.5.2
+      confidence: HIGH
+      impact: HIGH
+      likelihood: MEDIUM
+      subcategory:
+        - vuln
+      technology:
+        - java
+    message: >-
+      Java native deserialization (`ObjectInputStream` / `XMLDecoder`) or polymorphic Jackson /
+      legacy SnakeYAML allows arbitrary gadget execution on untrusted payloads.
+    pattern-either:
+      - pattern: new java.io.ObjectInputStream($STREAM).readObject()
+      - pattern: new java.beans.XMLDecoder($STREAM).readObject()
+      - pattern: $MAPPER.enableDefaultTyping(...)
+      - pattern: new org.yaml.snakeyaml.Yaml().load($INPUT)
+
+  - id: vectispire.java.owasp.a09.stack-trace-or-empty-security-catch
+    languages: [java]
+    severity: WARNING
+    metadata:
+      category: security
+      owasp:
+        - A09:2021 - Security Logging and Monitoring Failures
+      cwe:
+        - CWE-390
+      confidence: HIGH
+      impact: MEDIUM
+      likelihood: MEDIUM
+      subcategory:
+        - vuln
+      technology:
+        - java
+    message: >-
+      Security exceptions must not be silently swallowed and `printStackTrace()` bypasses
+      structured security logging. Log structured audit events and fail closed.
+    pattern-either:
+      - pattern: $ERR.printStackTrace()
+      - pattern: |
+          try { ... } catch (SecurityException $E) { }
+      - pattern: |
+          try { ... } catch (AccessDeniedException $E) { }
+      - pattern: |
+          try { ... } catch (AuthenticationException $E) { }
+
+  - id: vectispire.java.owasp.a10.ssrf-dynamic-http-request
+    languages: [java]
+    severity: ERROR
+    metadata:
+      category: security
+      owasp:
+        - A10:2021 - Server-Side Request Forgery (SSRF)
+      cwe:
+        - CWE-918
+      asvs:
+        - V1.3.6
+      confidence: MEDIUM
+      impact: HIGH
+      likelihood: MEDIUM
+      subcategory:
+        - vuln
+      technology:
+        - java
+        - spring
+    message: >-
+      An outbound HTTP request receives a dynamic URL. Validate scheme, host allow-list, and
+      resolved IP addresses against private/link-local ranges before connecting.
+    patterns:
+      - pattern-either:
+          - pattern: $REST.getForObject($URL, ...)
+          - pattern: $REST.postForObject($URL, ...)
+          - pattern: $REST.exchange($URL, ...)
+          - pattern: new java.net.URL($URL).openConnection()
+      - pattern-not: $REST.getForObject("...", ...)
+      - pattern-not: $REST.postForObject("...", ...)
+      - pattern-not: $REST.exchange("...", ...)
+      - pattern-not: new java.net.URL("...").openConnection()

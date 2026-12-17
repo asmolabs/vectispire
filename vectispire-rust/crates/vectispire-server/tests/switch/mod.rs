@@ -7,7 +7,12 @@
 //! storage reads Java's schema at the version Rust's baseline reproduces: the audit chain is then the chain
 //! those actions really write, and the sealed values are sealed as they are in production.
 
-#![allow(dead_code, clippy::expect_used, clippy::too_many_lines)]
+#![allow(
+    dead_code,
+    unreachable_pub,
+    clippy::expect_used,
+    clippy::too_many_lines
+)]
 
 use axum::Router;
 use axum::body::Body;
@@ -191,9 +196,16 @@ pub async fn java_installation(url: &str, name: &str) -> Installation {
         .seal("[\"a\",\"b\"]", &Context::mfa_backup_codes(mfa_account))
         .expect("sealed");
     assert!(
-        mfa::enable(&db, mfa_account, &sealed_secret, &sealed_codes, 1, now())
-            .await
-            .expect("enrolled")
+        mfa::enable(
+            &db,
+            vectispire_kernel::ids::UserId(mfa_account),
+            &sealed_secret,
+            &sealed_codes,
+            1,
+            now()
+        )
+        .await
+        .expect("enrolled")
     );
 
     // A session row as Rust writes it names two columns of Rust's own (V5, `public_id` and
@@ -640,7 +652,7 @@ pub async fn assert_converted(source: &Installation, target: &Database) {
         .await;
     assert_eq!(keys.body[0]["id"], source.ssh_key.as_str(), "{}", keys.body);
     assert_eq!(keys.body[0]["encryptionState"], "current", "{}", keys.body);
-    let factor = mfa::factor(target, source.mfa_account)
+    let factor = mfa::factor(target, vectispire_kernel::ids::UserId(source.mfa_account))
         .await
         .expect("read")
         .expect("enrolled");

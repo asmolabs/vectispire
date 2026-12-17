@@ -27,9 +27,11 @@ publish = false
 [workspace.lints.rust]
 unsafe_code = "forbid"
 missing_debug_implementations = "warn"
+unreachable_pub = "warn"
 
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
+mod_module_files = "warn"
 unwrap_used = "deny"
 expect_used = "deny"
 todo = "deny"
@@ -60,7 +62,6 @@ vectispire-verify = { path = "crates/vectispire-verify" }
 # wiped when the cipher drops), which 0.10's did not — `aes` was asked for beside it until then.
 aes-gcm = { version = "0.11", default-features = false, features = ["aes", "alloc", "zeroize"] }
 argon2 = "0.6"
-async-trait = "0.1"
 axum = { version = "0.8", features = ["json", "macros"] }
 base64 = "0.22"
 bytes = "1"

@@ -1,17 +1,43 @@
-//! The external-contract list (`contracts/external-routes.txt`) names only routes the Java contract
-//! has: a typo there would leave a real contract unprotected while looking listed.
+//! The external-contract list (`contracts/external-routes.txt`) names only routes in `contracts/openapi.json`:
+//! a typo there would leave a real contract unprotected while looking listed.
 
 #![allow(clippy::expect_used)]
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 const LIST: &str = include_str!("../../../contracts/external-routes.txt");
-const OPENAPI: &str = include_str!("../../../contracts/java-openapi.json");
+const OPENAPI: &str = include_str!("../../../contracts/openapi.json");
+
+/// Normalises parameter names (`{scanId}` / `{scan_id}`) and trailing suffixed captures
+/// (`{keyId}.pub` / `{file}`) so `external-routes.txt` compares cleanly against `openapi.json`.
+fn shape(path: &str) -> String {
+    let mut out = String::with_capacity(path.len());
+    let mut rest = path;
+    while let Some(open) = rest.find('{') {
+        out.push_str(&rest[..open]);
+        let after = &rest[open + 1..];
+        let Some(close) = after.find('}') else {
+            out.push_str(&rest[open..]);
+            return out;
+        };
+        out.push_str("{}");
+        let tail = &after[close + 1..];
+        // A trailing `.ext` after a capture (`{keyId}.pub`, `{token}.svg`) is served as `{file}`.
+        if tail.starts_with('.') && !tail.contains('/') {
+            return out;
+        }
+        rest = tail;
+    }
+    out.push_str(rest);
+    out
+}
 
 #[test]
-fn every_external_route_exists_in_the_java_contract() {
+fn every_external_route_exists_in_the_openapi_contract() {
     let openapi: serde_json::Value = serde_json::from_str(OPENAPI).expect("openapi.json");
     let paths = openapi["paths"].as_object().expect("paths");
+    let shaped: BTreeMap<String, &serde_json::Value> =
+        paths.iter().map(|(k, v)| (shape(k), v)).collect();
     let mut seen = BTreeSet::new();
     for line in LIST
         .lines()
@@ -26,16 +52,13 @@ fn every_external_route_exists_in_the_java_contract() {
             ["agent", "ci", "inbound"].contains(&family),
             "unknown family in: {line}"
         );
-        // The probe is Spring Actuator's, outside the generated contract.
-        if path != "/actuator/health" {
-            let operations = paths
-                .get(path)
-                .unwrap_or_else(|| panic!("{path} is not in openapi.json"));
-            assert!(
-                operations.get(method.to_lowercase()).is_some(),
-                "{method} {path} is not in openapi.json"
-            );
-        }
+        let operations = shaped
+            .get(&shape(path))
+            .unwrap_or_else(|| panic!("{path} is not in openapi.json"));
+        assert!(
+            operations.get(method.to_lowercase()).is_some(),
+            "{method} {path} is not in openapi.json"
+        );
         assert!(
             seen.insert((method, path)),
             "{method} {path} is listed twice"

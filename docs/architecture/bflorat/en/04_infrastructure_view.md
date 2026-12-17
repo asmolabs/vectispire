@@ -62,7 +62,7 @@ through `sqlx` 0.9 (`on!` macro and `Engine::sql` dialect adaptation, no ORM).
 | **MySQL** | 8.4 LTS, 9.4 | `mysql` | Production (Cloud / RDS / Single-node) |
 
 ### 2.1 Schema Authority (`vectispire_schema_history`) & Least-Privilege Upgrades
-- **Hand-Written SQL (V1–V14)**: Migrations live under
+- **Hand-Written SQL (V1–V15)**: Migrations live under
   `vectispire-rust/crates/vectispire-storage/schema/` (`common/` with `MigrationDialect` type
   placeholders, and `mysql/` / `postgresql/` where DDL diverges), verified with SHA-256 checksums
   in `vectispire_schema_history`.

@@ -151,6 +151,8 @@ pub struct Work {
     /// The most a scanner's output is kept compressed (`VECTISPIRE_EVIDENCE_RAW_MAX_BYTES`): this control plane's
     /// bound on what any executor sends, whatever bound the executor applied.
     pub evidence_raw_cap: u64,
+    /// The integration the last ticket sweep found suspended, so only state transitions are logged.
+    pub tracker_suspension: std::sync::Mutex<String>,
     /// The supervised background jobs' states ([`crate::maintenance`]), read by the health probe.
     pub jobs: Arc<crate::maintenance::JobHealth>,
     /// Cancelled when the process stops: the supervised jobs end with it.
@@ -648,6 +650,7 @@ impl Builder {
                 worker: self.worker,
                 tracked_branches: self.tracked_branches,
                 evidence_raw_cap: self.evidence_raw_cap,
+                tracker_suspension: std::sync::Mutex::new(String::new()),
                 jobs: Arc::default(),
                 shutdown: tokio_util::sync::CancellationToken::new(),
                 tasks,

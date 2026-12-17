@@ -89,6 +89,13 @@ impl OwaspPlacement {
 
     /// The type that declares its own category (`OwaspCoverage.DECLARES_ITS_CATEGORY`).
     pub const DECLARING: FindingType = FindingType::Sast;
+
+    /// Every finding type whose issues carry a declared `owasp_category` column (`sast`, `plugin`, `imported`).
+    pub const DECLARING_TYPES: [FindingType; 3] = [
+        FindingType::Sast,
+        FindingType::Plugin,
+        FindingType::Imported,
+    ];
 }
 
 /// The dates of an issue's life the weekly view drills into: each a bound in UTC, `_to` days included,

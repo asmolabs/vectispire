@@ -42,11 +42,11 @@ cd "$(git rev-parse --show-toplevel)"
 
 NAME="${1:?the name of the image: vectispire, vectispire-agent or vectispire-report-demo}"
 REGISTRY="${REGISTRY:-ghcr.io/asmolabs}"
-# `ImageSignatureVerifier.COSIGN`: v3.1.3, the release workflow's version, by the digest of its
+# `ImageSignatureVerifier.COSIGN`: v3.1.6, the release workflow's version, by the digest of its
 # multi-architecture index — one pin for the verifier the product runs and the one the checks run,
 # native on the runner and on arm64. Not overridable: a verifier the environment chooses verifies
 # whatever the environment wants.
-COSIGN_IMAGE="ghcr.io/sigstore/cosign/cosign@sha256:9e5c2f2edc34351160407ca3416c61855bdf9403c3c5936e0f0be7fc261611b8"
+COSIGN_IMAGE="ghcr.io/sigstore/cosign/cosign@sha256:7d08ec40d6f6fd9ced81a498c367ee6d4dd90d73218f58a791f78661bdbef769"
 
 fail() { printf 'release-image: %s\n' "$*" >&2; exit 1; }
 

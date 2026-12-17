@@ -58,6 +58,10 @@ pub struct FindingRow {
     /// `varchar(3)`, **not clipped**, as in Java: the scanners write `A01`…`A10`, and a longer value
     /// fails the write on both control planes.
     pub owasp_category: Option<String>,
+    /// `varchar(255)`: canonical comma-separated CWE list (`CWE-22,CWE-89`).
+    pub cwes: Option<String>,
+    /// `varchar(255)`: canonical comma-separated OWASP ASVS requirement IDs (`V1.2.4,V5.3.2`).
+    pub asvs_refs: Option<String>,
     pub epss_score: Option<f64>,
     pub cvss_score: Option<f64>,
     /// `varchar(255)`.
@@ -266,6 +270,8 @@ pub fn observe_with(
                 description: result.message.clone(),
                 // Declared by the rule, never guessed: `None` keeps it out of a category nobody claimed.
                 owasp_category: result.owasp_category.clone(),
+                cwes: result.cwes.clone(),
+                asvs_refs: result.asvs_refs.clone(),
                 suppressed_in_source: result.suppressed_in_source.clone(),
                 ..base(kind, "semgrep", result.rule_id.as_ref())
             });
@@ -287,6 +293,9 @@ pub fn observe_with(
                 file_path: result.file.clone(),
                 line: result.line,
                 description: result.message.clone(),
+                owasp_category: result.owasp_category.clone(),
+                cwes: result.cwes.clone(),
+                asvs_refs: result.asvs_refs.clone(),
                 tool: Some(produced.tool.as_str().to_owned()),
                 tool_name: produced.tool_name.clone(),
                 tool_version: produced.tool_version.clone(),
@@ -411,6 +420,8 @@ struct Whole {
     line: Option<i32>,
     direct_dependency: Option<bool>,
     owasp_category: Option<String>,
+    cwes: Option<String>,
+    asvs_refs: Option<String>,
     epss_score: Option<f64>,
     fix_state: Option<String>,
     fix_versions: Option<String>,
@@ -437,6 +448,8 @@ impl Default for Whole {
             line: None,
             direct_dependency: None,
             owasp_category: None,
+            cwes: None,
+            asvs_refs: None,
             epss_score: None,
             fix_state: None,
             fix_versions: None,
@@ -467,6 +480,8 @@ impl Whole {
             line: self.line,
             direct_dependency: self.direct_dependency,
             owasp_category: self.owasp_category,
+            cwes: self.cwes,
+            asvs_refs: self.asvs_refs,
             epss_score: self.epss_score,
             cvss_score: None,
             cvss_vector: None,
@@ -502,6 +517,8 @@ impl Whole {
             line: self.line,
             is_direct_dependency: self.direct_dependency,
             owasp_category: self.owasp_category.clone(),
+            cwes: clip(&self.cwes, 255),
+            asvs_refs: clip(&self.asvs_refs, 255),
             epss_score: self.epss_score,
             cvss_score: None,
             cvss_vector: None,

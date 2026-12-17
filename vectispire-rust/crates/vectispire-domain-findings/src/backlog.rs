@@ -172,6 +172,8 @@ pub struct Clipped {
     pub file_path: Option<String>,
     pub source: Option<String>,
     pub owasp_category: Option<String>,
+    pub cwes: Option<String>,
+    pub asvs_refs: Option<String>,
     pub cvss_vector: Option<String>,
     pub fix_state: Option<String>,
     pub fix_versions: Option<String>,
@@ -193,6 +195,8 @@ impl From<&ObservedFinding> for Clipped {
             // clipped here like every other value a scanner reports.
             source: clip(Some(&finding.source), 50),
             owasp_category: clip(finding.owasp_category.as_deref(), 3),
+            cwes: clip(finding.cwes.as_deref(), 255),
+            asvs_refs: clip(finding.asvs_refs.as_deref(), 255),
             cvss_vector: clip(finding.cvss_vector.as_deref(), 255),
             fix_state: clip(finding.fix_state.as_deref(), 50),
             fix_versions: clip(finding.fix_versions.as_deref(), 255),
@@ -249,6 +253,8 @@ pub struct Issue {
     pub direct_dependency: Option<bool>,
     pub severity: Severity,
     pub owasp_category: Option<String>,
+    pub cwes: Option<String>,
+    pub asvs_refs: Option<String>,
     pub source: Option<String>,
     pub epss_score: Option<f64>,
     pub cvss_score: Option<f64>,
@@ -331,6 +337,8 @@ impl Issue {
             direct_dependency: finding.direct_dependency,
             severity: finding.severity,
             owasp_category: clipped.owasp_category,
+            cwes: clipped.cwes,
+            asvs_refs: clipped.asvs_refs,
             source: clipped.source,
             epss_score: finding.epss_score,
             cvss_score: finding.cvss_score,
@@ -404,6 +412,8 @@ impl Issue {
         keep_unless_given(&mut self.direct_dependency, finding.direct_dependency);
         self.severity = finding.severity;
         keep_unless_given(&mut self.owasp_category, clipped.owasp_category);
+        keep_unless_given(&mut self.cwes, clipped.cwes);
+        keep_unless_given(&mut self.asvs_refs, clipped.asvs_refs);
         keep_unless_given(&mut self.source, clipped.source);
         keep_unless_given(&mut self.epss_score, finding.epss_score);
         keep_unless_given(&mut self.cvss_score, finding.cvss_score);
@@ -583,6 +593,8 @@ mod tests {
             line: None,
             direct_dependency: None,
             owasp_category: None,
+            cwes: None,
+            asvs_refs: None,
             epss_score: None,
             cvss_score: None,
             cvss_vector: None,

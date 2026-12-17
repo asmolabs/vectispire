@@ -27,6 +27,10 @@ pub struct ObservedFinding {
     /// Declared by the manifest (`true`), dragged in (`false`), or not known.
     pub direct_dependency: Option<bool>,
     pub owasp_category: Option<String>,
+    /// Canonical comma-separated CWE list (`CWE-22,CWE-89`); never in the fingerprint.
+    pub cwes: Option<String>,
+    /// Canonical comma-separated ASVS requirement IDs (`V1.2.4,V5.3.2`); never in the fingerprint.
+    pub asvs_refs: Option<String>,
     pub epss_score: Option<f64>,
     pub cvss_score: Option<f64>,
     pub cvss_vector: Option<String>,

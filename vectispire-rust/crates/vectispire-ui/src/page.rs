@@ -58,6 +58,7 @@ pub fn screen_name(lang: Lang, place: &Place<'_>) -> String {
         Route::ScanDetail { id } => format!("{} {id}", Text::ScansScanTitle.get(l)),
         Route::ProjectPage { id }
         | Route::ProjectChecklist { id }
+        | Route::ProjectAsvs { id }
         | Route::ProjectCompliance { id } => format!("{} {id}", Text::ProjectTitle.get(l)),
         Route::SolutionCompliance { .. } => Text::MenuSolutions.get(l).to_owned(),
         Route::RepositoryApisPage { .. } => IntegrationWords::ApisTitle.get(l).to_owned(),

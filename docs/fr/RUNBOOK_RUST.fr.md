@@ -14,7 +14,7 @@ Rien n'a été exécuté pour écrire cette page — ni compilation, ni conteneu
 
 Les journaux sont en JSON, un objet par ligne, sur la sortie standard (`tracing_subscriber … .json()`,
 `vectispire-rust/crates/vectispire-server/src/main.rs`). Le niveau se lit dans `RUST_LOG` (`info` par défaut).
-Le `request_id` d'une requête est l'en-tête `x-request-id` de sa réponse (`crates/vectispire-server/src/pipeline.rs`) :
+Le `request_id` d'une requête est l'en-tête `x-request-id` de sa réponse (`crates/vectispire-server/src/http/pipeline.rs`) :
 demandez-le à la personne qui a rencontré une erreur et filtrez le journal dessus.
 
 ## 1. Démarrer et arrêter
@@ -32,7 +32,7 @@ demandez-le à la personne qui a rencontré une erreur et filtrez le journal des
    (`ENCRYPTION_KEY is not set: Vault Transit seals every new secret…`, `main.rs`).
 3. **Les migrations**, sur une connexion à part sans délai de requête ; une migration modifiée, échouée ou hors
    ordre, une base qui n'est pas celle de Vectispire ou une conversion laissée inachevée arrête le démarrage
-   (`crates/vectispire-storage/src/migrate.rs`). Le journal dit `schema up to date` avec le nombre appliqué.
+   (`crates/vectispire-storage/src/migration/migrate.rs`). Le journal dit `schema up to date` avec le nombre appliqué.
 4. **La garde des clés** (Vault, s'il est configuré) : vérifiée au démarrage, voir [Vault](#41-vault-injoignable-ou-jeton-refusé).
 5. **L'antivirus** (ClamAV, s'il est configuré) : vérifié au démarrage, voir [ClamAV](#42-clamav-absent-ou-signatures-périmées).
 6. Le miroir d'audit, le premier administrateur, la clé de signature, l'écoute, les tâches de fond
@@ -48,9 +48,9 @@ demandez-le à la personne qui a rencontré une erreur et filtrez le journal des
 | `VECTISPIRE_DB_USER` | vaut `vectispire` | `config.rs` (`database_url`) |
 | `VECTISPIRE_DB_PASSWORD` | vide | `config.rs` (`database_url`) |
 | `VECTISPIRE_DB_POOL_SIZE` | facultative : les connexions du pool de service, **16** par défaut, **de 1 à 1000** — `0` ou plus de 1000 arrête le démarrage | `config.rs` (`pool_size`, `DEFAULT_POOL_SIZE`, `MAX_POOL_SIZE`) |
-| `VECTISPIRE_METRICS_SCRAPE_TOKEN` (ou `_FILE`) | facultative : sans elle **personne** ne peut lire `/actuator/prometheus` ; avec elle, au moins 32 caractères | `config.rs`, `crates/vectispire-server/src/metrics.rs` |
+| `VECTISPIRE_METRICS_SCRAPE_TOKEN` (ou `_FILE`) | facultative : sans elle **personne** ne peut lire `/actuator/prometheus` ; avec elle, au moins 32 caractères | `config.rs`, `crates/vectispire-server/src/http/metrics.rs` |
 | `ENCRYPTION_KEY` | **obligatoire pour servir**, sauf si Vault Transit scelle (ci-dessus) ; une valeur sûrement erronée — un modèle (`CHANGE_ME_…`), une phrase de passe de la longueur d'un mot de passe — est refusée aussi, en nommant le réglage | `main.rs`, `config.rs` (`encryption_keys`) |
-| `VECTISPIRE_BOOTSTRAP_USERNAME` et `VECTISPIRE_BOOTSTRAP_PASSWORD` | les deux posées : le premier administrateur est créé s'il n'y en a pas ; l'une manque : rien n'est créé | `config.rs`, `crates/vectispire-server/src/bootstrap.rs` |
+| `VECTISPIRE_BOOTSTRAP_USERNAME` et `VECTISPIRE_BOOTSTRAP_PASSWORD` | les deux posées : le premier administrateur est créé s'il n'y en a pas ; l'une manque : rien n'est créé | `config.rs`, `crates/vectispire-server/src/cli/bootstrap.rs` |
 | `VECTISPIRE_PUBLIC_URL` | requise dès que l'authentification unique est configurée (`https://…` ; `http://` seulement sur `localhost`) | `config.rs`, [`SWITCH_TO_RUST.fr.md`](SWITCH_TO_RUST.fr.md) |
 | `VECTISPIRE_PORT` | vaut `3180` ; le plan de contrôle écoute sur `0.0.0.0` | `config.rs` |
 
@@ -79,7 +79,7 @@ rend `MYSQL_PASSWORD`, `MYSQL_ROOT_PASSWORD`, `ENCRYPTION_KEY` et `VECTISPIRE_BO
 
 Le contrôle de santé de l'image, c'est le binaire qui s'interroge lui-même : `HEALTHCHECK --interval=30s --timeout=5s --start-period=40s CMD ["vectispire", "probe"]`
 (`vectispire-rust/Dockerfile` et `docker-compose.yml`). `vectispire probe` demande `GET /actuator/health` sur `127.0.0.1:$VECTISPIRE_PORT` (3180 par
-défaut), attend 4 secondes au plus, sort en `0` sur un `200` et en `1` sinon (`crates/vectispire-server/src/probe.rs`). L'image n'a ni `curl` ni `wget`, exprès ; de
+défaut), attend 4 secondes au plus, sort en `0` sur un `200` et en `1` sinon (`crates/vectispire-server/src/cli/probe.rs`). L'image n'a ni `curl` ni `wget`, exprès ; de
 l'extérieur, servez-vous de votre client sur le port publié. **Rien dans ce dépôt ne montre cette composition exécutée en entier en production** : dites-le dans votre fiche de changement.
 
 ### Avec Helm
@@ -123,13 +123,13 @@ nomment alors.
 
 ## 2. Les sondes
 
-Trois, toutes en `GET`, toutes anonymes (`ANONYMOUS`, `crates/vectispire-server/src/auth.rs`), enregistrées dans `crates/vectispire-server/src/routes/mod.rs` et **jamais
+Trois, toutes en `GET`, toutes anonymes (`ANONYMOUS`, `crates/vectispire-server/src/http/auth.rs`), enregistrées dans `crates/vectispire-server/src/routes.rs` et **jamais
 délestées** (`pipeline.rs`, `shed` : une instance à sa limite est occupée, pas morte, et une sonde délestée la ferait tuer). La réponse est `{"status":"UP"}` en 200 ou
-`{"status":"DOWN"}` en 503, rien d'autre : **ce qui a échoué est dans le journal, jamais dans la réponse** (`crates/vectispire-server/src/routes/health.rs`).
+`{"status":"DOWN"}` en 503, rien d'autre : **ce qui a échoué est dans le journal, jamais dans la réponse** (`crates/vectispire-server/src/routes/platform/health.rs`).
 
 | Route | Demande | `DOWN` (503) quand | Utilisée par |
 |---|---|---|---|
-| `/actuator/health/liveness` | si seul un redémarrage aiderait | une tâche de fond est **bloquée** : sa prochaine passe a plus de 3 fois son retard, plus 5 minutes (`LIVENESS_FACTOR`, `LIVENESS_SLACK`, `crates/vectispire-server/src/maintenance.rs`). **Rien d'autre — la base n'est pas interrogée**, et une tâche qui boucle en panne n'en est pas un motif (son superviseur la relance avec un délai croissant) | le `startupProbe` et le `livenessProbe` du chart (`deployment.yaml`) |
+| `/actuator/health/liveness` | si seul un redémarrage aiderait | une tâche de fond est **bloquée** : sa prochaine passe a plus de 3 fois son retard, plus 5 minutes (`LIVENESS_FACTOR`, `LIVENESS_SLACK`, `crates/vectispire-server/src/jobs/maintenance.rs`). **Rien d'autre — la base n'est pas interrogée**, et une tâche qui boucle en panne n'en est pas un motif (son superviseur la relance avec un délai croissant) | le `startupProbe` et le `livenessProbe` du chart (`deployment.yaml`) |
 | `/actuator/health/readiness` | s'il faut router des requêtes ici | une tâche est bloquée, **ou** boucle en panne, **ou** Vault refuse le jeton de la garde des clés (`health: Vault refuses the token of its custody`, error), **ou** la base ne répond pas (`select 1`) | le `readinessProbe` du chart |
 | `/actuator/health` | la même chose que la disponibilité — `readiness` est sa réponse sous le nom de Kubernetes | comme la disponibilité | le `HEALTHCHECK` de l'image (`vectispire probe`), Compose |
 
@@ -149,7 +149,7 @@ Conséquence sous Kubernetes : une **panne de base, ou un jeton Vault refusé, r
 
 ### Métriques
 
-`GET /actuator/prometheus` (format texte de Prometheus, `crates/vectispire-server/src/metrics.rs`) est le diagnostic de ce que les sondes ne disent pas. **Seul le détenteur de
+`GET /actuator/prometheus` (format texte de Prometheus, `crates/vectispire-server/src/http/metrics.rs`) est le diagnostic de ce que les sondes ne disent pas. **Seul le détenteur de
 `VECTISPIRE_METRICS_SCRAPE_TOKEN[_FILE]`, envoyé en jeton porteur, peut la lire** — ni session, ni clé d'API, ni clé d'agent — et sans la variable personne ne le peut : la réponse est le
 401 de toute route sans identifiant. Elle n'est jamais délestée. Les étiquettes sont des modèles de route, jamais des chemins bruts. Les jauges à regarder dans un incident :
 `vectispire_scans_queued` et `vectispire_scans_running` (la file), `vectispire_agents_known`, `…_enabled` et `…_online` (les agents), `vectispire_db_pool_open_connections`,
@@ -252,7 +252,7 @@ S'applique quand `VECTISPIRE_ENCRYPTION_KMS_TYPE=vault`. Vault Transit scelle le
 Transit **au démarrage** et appelle Vault à chaque scellement et chaque ouverture.
 
 **Au démarrage.** Vault injoignable, son jeton refusé ou sa clé absente **arrête le démarrage**, par une phrase qui nomme Vault et jamais le jeton
-(`crates/vectispire-server/src/kms.rs`, `Transit::start` ; `vectispire-rust/ARCHITECTURE.md`) :
+(`crates/vectispire-server/src/egress/kms.rs`, `Transit::start` ; `vectispire-rust/ARCHITECTURE.md`) :
 
 ```
 Vault Transit at https://vault:8200 could not be reached for the reading of the Transit key: …
@@ -444,7 +444,7 @@ miroir ([`BACKUP_AND_RESTORE_RUST.fr.md`](BACKUP_AND_RESTORE_RUST.fr.md)). Sur l
 
 **Symptôme.** Des scans restent `pending` ; l'écran des agents le montre, ou ne le montre plus, comme vivant.
 
-**Ce que fait le protocole** (`crates/vectispire-server/src/routes/agent.rs`, `dispatch.rs`, `crates/vectispire-agent/src/`). L'agent interroge en attente
+**Ce que fait le protocole** (`crates/vectispire-server/src/routes/platform/agent.rs`, `dispatch.rs`, `crates/vectispire-agent/src/`). L'agent interroge en attente
 longue `GET /api/v1/agent/jobs?wait=…` (30 s au plus) avec son jeton ; le plan de contrôle répond une tâche (200), ou **204** quand rien ne lui revient. Un 204 durable
 n'est pas une panne en soi — lisez les causes ci-dessous. Chaque interrogation marque aussi l'agent comme entendu.
 

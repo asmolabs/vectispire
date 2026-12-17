@@ -22,7 +22,7 @@ mod signals;
 mod syslog;
 
 #[cfg(test)]
-mod java_parity;
+mod regression;
 #[cfg(test)]
 mod tests;
 

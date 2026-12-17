@@ -24,7 +24,10 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use vectispire_domain::issue::Severity;
 use vectispire_domain::json_tree::JsonNode;
-use vectispire_domain::owasp_tag::{category_of_cwe_declaration, category_of_declaration};
+use vectispire_domain::owasp_tag::{
+    category_of_cwe_declaration, category_of_declaration, extract_asvs_refs, extract_cwes,
+    format_asvs_refs, format_cwes,
+};
 use vectispire_domain::scan_artifacts::SastFinding;
 
 const LABEL: &str = "semgrep (source code analysis)";
@@ -357,6 +360,8 @@ pub fn findings_marked(
                 line: entry.path("start").path("line").as_int(0),
                 message: Some(extra.path("message").text_or_empty()),
                 owasp_category: owasp_of(metadata.path("owasp"), metadata.path("cwe")),
+                cwes: cwes_of(metadata.path("cwe")),
+                asvs_refs: asvs_of(metadata.path("asvs")),
                 suppressed_in_source: suppressed.of(entry),
             })
         })
@@ -382,6 +387,38 @@ fn first_of(declared: &JsonNode, reading: impl Fn(&str) -> Option<String>) -> Op
             .find_map(|value| reading(&value.text_or_empty())),
         _ => None,
     }
+}
+
+/// Canonical comma-separated CWE list from Semgrep's `metadata.cwe` (string or array).
+#[must_use]
+pub fn cwes_of(cwe: &JsonNode) -> Option<String> {
+    let mut found = std::collections::BTreeSet::new();
+    match cwe {
+        JsonNode::Text(text) => found.extend(extract_cwes(text)),
+        JsonNode::Array(values) => {
+            for value in values {
+                found.extend(extract_cwes(&value.text_or_empty()));
+            }
+        }
+        _ => {}
+    }
+    format_cwes(&found, 255)
+}
+
+/// Canonical comma-separated OWASP ASVS requirement IDs from Semgrep's `metadata.asvs` (string or array).
+#[must_use]
+pub fn asvs_of(asvs: &JsonNode) -> Option<String> {
+    let mut found = std::collections::BTreeSet::new();
+    match asvs {
+        JsonNode::Text(text) => found.extend(extract_asvs_refs(text)),
+        JsonNode::Array(values) => {
+            for value in values {
+                found.extend(extract_asvs_refs(&value.text_or_empty()));
+            }
+        }
+        _ => {}
+    }
+    format_asvs_refs(&found, 255)
 }
 
 /// The tool's vocabulary into Vectispire's, by a table: `ERROR` lower-cased meets no threshold. An

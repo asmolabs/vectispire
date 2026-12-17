@@ -157,7 +157,9 @@ fn observed(
         file_path: finding.file.clone(),
         line: finding.line,
         direct_dependency: None,
-        owasp_category: None,
+        owasp_category: finding.owasp_category.clone(),
+        cwes: finding.cwes.clone(),
+        asvs_refs: finding.asvs_refs.clone(),
         epss_score: None,
         cvss_score: None,
         cvss_vector: None,
@@ -247,6 +249,26 @@ mod tests {
         assert_eq!(findings[0].file_path.as_deref(), Some("src/app.py"));
         assert_eq!(findings[0].line, Some(7));
         assert_eq!(findings[0].description.as_deref(), Some("found"));
+        assert_eq!(findings[0].owasp_category, None);
+    }
+
+    #[test]
+    fn imported_sarif_preserves_declared_owasp_or_mapped_cwe() {
+        let plan = SarifImport::plan(
+            &report(
+                r#"{"version":"2.1.0","runs":[{"tool":{"driver":{"name":"SonarQube","semanticVersion":"10.4","rules":[
+                    {"id":"java:S3649","properties":{"tags":["cwe"],"cwe":["CWE-89"]}}
+                ]}},"results":[
+                    {"ruleId":"java:S3649","level":"error","message":{"text":"SQLi"},"locations":[{"physicalLocation":{"artifactLocation":{"uri":"src/Repo.java"},"region":{"startLine":19}}}]}
+                ]}]}"#,
+            ),
+            &source(),
+        )
+        .expect("planned");
+        let findings = plan.findings();
+        assert_eq!(findings.len(), 1);
+        assert_eq!(findings[0].kind, FindingType::Imported);
+        assert_eq!(findings[0].owasp_category.as_deref(), Some("A03"));
     }
 
     #[test]

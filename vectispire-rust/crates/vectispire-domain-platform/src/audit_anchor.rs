@@ -112,35 +112,62 @@ impl AnchorsDocument {
     }
 }
 
+/// Why an audit anchor failed verification against its log entries.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum AnchorCheckError {
+    #[error("Anchor {id}: its statement does not say what its heads and count say.")]
+    StatementMismatch { id: i64 },
+    #[error("Anchor {id}: its imprint is not the statement's SHA-256.")]
+    ImprintMismatch { id: i64 },
+    #[error(
+        "Anchor {id} ({gen_time}): the head it stamped, {head}, is no longer in the log — the newest entries were deleted or the chain rewritten after it."
+    )]
+    MissingHead {
+        id: i64,
+        gen_time: String,
+        head: String,
+    },
+    #[error(
+        "Anchor {id} ({gen_time}): the entry {entry}, in the history it stamped, is no longer in the log."
+    )]
+    MissingEntry {
+        id: i64,
+        gen_time: String,
+        entry: String,
+    },
+    #[error(
+        "Anchor {id} ({gen_time}): it stamped {stamped} chained entries and the history up to its heads now holds {counted}."
+    )]
+    CountMismatch {
+        id: i64,
+        gen_time: String,
+        stamped: u64,
+        counted: u64,
+    },
+}
+
 /// Holds `anchor` against `entries` — everything but the token's signature, which needs the TSA's pinned
 /// certificate (`vectispire_crypto::timestamp::verify`, against [`imprint`] of the statement).
 ///
 /// # Errors
-/// The first thing that does not hold, in a sentence: the statement does not say what the anchor's fields
-/// say, its imprint is not its digest, a stamped head is missing from the log, or the history up to the
-/// heads no longer counts the entries stamped.
-pub fn check(anchor: &Anchor, entries: &[VerifiableEntry]) -> Result<(), String> {
+/// Returns [`AnchorCheckError`] on the first mismatch or missing history entry.
+pub fn check(anchor: &Anchor, entries: &[VerifiableEntry]) -> Result<(), AnchorCheckError> {
     if statement(&anchor.heads, anchor.chained_entries) != anchor.statement {
-        return Err(format!(
-            "Anchor {}: its statement does not say what its heads and count say.",
-            anchor.id
-        ));
+        return Err(AnchorCheckError::StatementMismatch { id: anchor.id });
     }
     if hex::encode(imprint(&anchor.statement)) != anchor.imprint.to_ascii_lowercase() {
-        return Err(format!(
-            "Anchor {}: its imprint is not the statement's SHA-256.",
-            anchor.id
-        ));
+        return Err(AnchorCheckError::ImprintMismatch { id: anchor.id });
     }
     let by_hash: HashMap<&str, &VerifiableEntry> =
         entries.iter().filter_map(|e| Some((hash(e)?, e))).collect();
     let mut history: BTreeSet<&str> = BTreeSet::new();
     for head in &anchor.heads {
         if !by_hash.contains_key(head.as_str()) {
-            return Err(format!(
-                "Anchor {} ({}): the head it stamped, {head}, is no longer in the log — the newest entries were deleted or the chain rewritten after it.",
-                anchor.id, anchor.gen_time
-            ));
+            return Err(AnchorCheckError::MissingHead {
+                id: anchor.id,
+                gen_time: anchor.gen_time.clone(),
+                head: head.clone(),
+            });
         }
         let mut current = Some(head.as_str());
         while let Some(at) = current {
@@ -150,20 +177,23 @@ pub fn check(anchor: &Anchor, entries: &[VerifiableEntry]) -> Result<(), String>
             current = match by_hash.get(at) {
                 Some(entry) => entry.entry.previous_hash.as_deref(),
                 None => {
-                    return Err(format!(
-                        "Anchor {} ({}): the entry {at}, in the history it stamped, is no longer in the log.",
-                        anchor.id, anchor.gen_time
-                    ));
+                    return Err(AnchorCheckError::MissingEntry {
+                        id: anchor.id,
+                        gen_time: anchor.gen_time.clone(),
+                        entry: at.to_owned(),
+                    });
                 }
             };
         }
     }
     let counted = history.len() as u64;
     if counted != anchor.chained_entries {
-        return Err(format!(
-            "Anchor {} ({}): it stamped {} chained entries and the history up to its heads now holds {counted}.",
-            anchor.id, anchor.gen_time, anchor.chained_entries
-        ));
+        return Err(AnchorCheckError::CountMismatch {
+            id: anchor.id,
+            gen_time: anchor.gen_time.clone(),
+            stamped: anchor.chained_entries,
+            counted,
+        });
     }
     Ok(())
 }
@@ -232,7 +262,10 @@ mod tests {
         let log = log(5);
         let anchor = anchor_of(&log);
         let refused = check(&anchor, &log[..4]).expect_err("refused");
-        assert!(refused.contains("no longer in the log"), "{refused}");
+        assert!(
+            refused.to_string().contains("no longer in the log"),
+            "{refused}"
+        );
     }
 
     #[test]
@@ -253,7 +286,8 @@ mod tests {
         let mut gapped = log.clone();
         gapped.remove(1);
         assert!(
-            check(&anchor, &gapped).is_err_and(|e| e.contains("e2") || e.contains("no longer"))
+            check(&anchor, &gapped)
+                .is_err_and(|e| e.to_string().contains("e2") || e.to_string().contains("no longer"))
         );
     }
 
@@ -262,14 +296,14 @@ mod tests {
         let log = log(3);
         let mut anchor = anchor_of(&log);
         anchor.chained_entries = 2;
-        assert!(check(&anchor, &log).is_err_and(|e| e.contains("statement")));
+        assert!(check(&anchor, &log).is_err_and(|e| e.to_string().contains("statement")));
         let mut anchor = anchor_of(&log);
         anchor.imprint = "00".repeat(32);
-        assert!(check(&anchor, &log).is_err_and(|e| e.contains("imprint")));
+        assert!(check(&anchor, &log).is_err_and(|e| e.to_string().contains("imprint")));
         let mut anchor = anchor_of(&log);
         anchor.chained_entries = 4;
         anchor.statement = statement(&anchor.heads, 4);
         anchor.imprint = hex::encode(imprint(&anchor.statement));
-        assert!(check(&anchor, &log).is_err_and(|e| e.contains("now holds 3")));
+        assert!(check(&anchor, &log).is_err_and(|e| e.to_string().contains("now holds 3")));
     }
 }

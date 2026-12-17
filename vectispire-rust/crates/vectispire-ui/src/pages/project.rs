@@ -173,6 +173,7 @@ pub fn ProjectHeader(lang: Lang, project: ProjectDetail) -> Element {
                 if project.checklists_visible {
                     span { class: "visually-hidden", {Text::SolutionsChecklistOpen.get(l)} " " }
                     super::RouteLink { to: Route::ProjectChecklist { id: project.id }, {ChecklistWords::ProjectLink.get(l)} }
+                    super::RouteLink { to: Route::ProjectAsvs { id: project.id }, {crate::i18n::asvs::Words::ProjectLink.get(l)} }
                 }
             }
         }

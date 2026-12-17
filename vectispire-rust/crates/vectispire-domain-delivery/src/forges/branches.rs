@@ -143,6 +143,15 @@ impl Default for TrackedBranches {
     }
 }
 
+/// Why a tracked-branches configuration is invalid.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum TrackedBranchesError {
+    #[error("{0}.")]
+    InvalidBranch(String),
+    #[error("names {count} branches; at most {max}, each costing a request per repository.")]
+    TooMany { count: usize, max: usize },
+}
+
 impl TrackedBranches {
     /// The names a setting lists, comma-separated. **Unset is the default list; set and blank — empty or
     /// spaces only — is no name at all**, which tracks no branch: a discovery asks the forge about none, only the
@@ -151,8 +160,8 @@ impl TrackedBranches {
     /// only to a property that is missing), and its reading returned before the first request.
     ///
     /// # Errors
-    /// The sentence naming what the setting cannot hold.
-    pub fn parse(raw: Option<&str>) -> Result<Self, String> {
+    /// The refusal naming what the setting cannot hold.
+    pub fn parse(raw: Option<&str>) -> Result<Self, TrackedBranchesError> {
         let Some(raw) = raw else {
             return Ok(Self::default());
         };
@@ -161,7 +170,7 @@ impl TrackedBranches {
             for value in raw.split(',') {
                 let name = value.trim();
                 if let Some(refusal) = refusal(name) {
-                    return Err(format!("{refusal}."));
+                    return Err(TrackedBranchesError::InvalidBranch(refusal));
                 }
                 if !names.iter().any(|n| n == name) {
                     names.push(name.to_owned());
@@ -169,10 +178,10 @@ impl TrackedBranches {
             }
         }
         if names.len() > MAX_TRACKED {
-            return Err(format!(
-                "names {} branches; at most {MAX_TRACKED}, each costing a request per repository.",
-                names.len()
-            ));
+            return Err(TrackedBranchesError::TooMany {
+                count: names.len(),
+                max: MAX_TRACKED,
+            });
         }
         Ok(Self(names))
     }

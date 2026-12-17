@@ -209,3 +209,28 @@ catégorie de 2021 continue de fonctionner.
 D'ici là, une règle étiquetée avec la seule édition 2025 ne place aucun constat, et n'est pas écartée en
 silence : l'écran des jeux de règles la compte parmi les règles non étiquetées, avec cette raison
 ([Jeux de règles Semgrep](../administration/rule-sets.md#owasp-categories)).
+
+## OWASP ASVS 5.0 (sans IA, par projet) {#owasp-asvs-5}
+
+Sous **Conformité → OWASP ASVS 5.0** (`/asvs` et `/projects/:id/asvs`), Vectispire embarque le catalogue
+officiel **OWASP ASVS 5.0.0** en français et en anglais (345 exigences : 70 en L1, 253 en L2, 345 en L3),
+distinct de **Modèles de checklists** (`/checklist-templates`, réservé aux guidelines internes de votre
+organisation).
+
+Pour chaque projet visible en entier (tout autre répond `404`), l'évaluation combine en direct :
+
+- **Constats ouverts (hors triage réglé)** : correspondances explicites `asvs` (règles Semgrep / SARIF) et
+  table curatée **CWE → ASVS 5.0** + secrets (`V13.3.1`) et CVE critiques/élevées (`V15.2.1`) → statut mesuré
+  *Non atteint* et suggestion *Non conforme* étayée, avec lien vers chaque constat.
+- **Suites de tests JUnit importées** : une suite portant un identifiant ASVS (`V8.2.2` ou `V8_2_2`) passe
+  l'exigence en *Vérifié par tests* (0 échec et ≥ 1 test exécuté) ou *Tests en échec*.
+- **Applicabilité multi-dépôts** : uniquement lorsque tous les dépôts du projet disposent d'un SBOM et d'un
+  recensement des langages, les blocs technologiques absents (V17 WebRTC, V10 OAuth/OIDC, V4.3 GraphQL,
+  V4.4 WebSocket, V3 frontend web) proposent *Non applicable* (**jamais en un clic** — une justification
+  humaine reste obligatoire).
+- **Pointeurs de code** : les extraits collectés par chapitre (`asvs_excerpts`) et les endpoints non
+  authentifiés découverts (`api_discovery`) sont consultables directement sous chaque chapitre pour accélérer
+  la revue humaine.
+- **Divergences et exports** : une exigence déclarée *Conforme* malgré un constat ouvert ou un test en échec
+  est signalée **Contredite**. Le rapport du projet s'exporte en **CSV** (protégé contre l'injection de
+  formules) et en **JSON** (`/api/v1/projects/{id}/asvs/export.csv` et `.json`).

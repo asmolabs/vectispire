@@ -9,7 +9,7 @@
 //!
 //! The files are only ever written by a driver: regenerate rather than edit (`parity/README.md`).
 
-#![allow(dead_code, clippy::panic)]
+#![allow(dead_code, unreachable_pub, clippy::panic)]
 
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
