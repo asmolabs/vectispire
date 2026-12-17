@@ -80,7 +80,7 @@ pub fn TargetInventoryList(lang: Lang, targets: Vec<TargetInventoryView>) -> Ele
                         li { key: "{target.kind}-{target.id}",
                             span { class: "tag", {if target.kind == TargetKind::Container { Text::ComplianceKindImage.get(l) } else { Text::ComplianceKindRepository.get(l) }} }
                             span { class: "target-name",
-                                strong { "{target.name}" }
+                                strong { title: "{target.name}", {super::targets::short_image(&target.name)} }
                                 small { class: if matches!(target.inventory, InventoryWire::Listed) { "muted" } else { "warning-ink" },
                                     " \u{2014} " {inventory_words(l, &target)} } }
                             span { class: "target-links",
@@ -136,7 +136,7 @@ pub fn ComponentTable(lang: Lang, components: Vec<MergedComponentView>) -> Eleme
                         td { class: "kind", {component.kind.clone().unwrap_or_else(|| "\u{2014}".to_owned())} }
                         td { class: "carriers",
                             for carrier in component.targets.iter() {
-                                span { key: "{carrier.kind}-{carrier.id}", class: "tag", "{carrier.name}" }
+                                span { key: "{carrier.kind}-{carrier.id}", class: "tag", title: "{carrier.name}", {super::targets::short_image(&carrier.name)} }
                             }
                         }
                     }

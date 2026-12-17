@@ -143,7 +143,7 @@ fn a_project_says_what_it_holds_and_leads_to_each_part() {
         "Incomplete list: 1 target listed no components",
         "Repository payments-api — 2 components",
         "scanned 2026-12-01 09:30",
-        "Image registry.example/web:1.4 — Never scanned",
+        "Image web:1.4 — Never scanned",
         "Component Version Type Carried by",
         "log4j-core pkg:maven/org.apache.logging.log4j/log4j-core@2.14.1 2.14.1 library payments-api",
         "spring-web 6.1.2 library payments-api",

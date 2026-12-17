@@ -273,7 +273,7 @@ pub fn CoverageTable(lang: Lang, items: Vec<TargetCoverage>) -> Element {
                     for target in items.iter() {
                         tr { key: "{target.kind.wire_name()}-{target.id}",
                             th { scope: "row",
-                                strong { "{target.name}" }
+                                strong { title: "{target.name}", {super::targets::short_image(&target.name)} }
                                 br {}
                                 small { class: "muted location", title: "{target.location}",
                                     {match target.kind { TargetKind::Repository => Words::Repository.get(l), TargetKind::Container => Words::Image.get(l) }}
