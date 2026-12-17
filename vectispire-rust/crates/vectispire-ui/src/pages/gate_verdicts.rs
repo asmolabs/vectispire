@@ -161,7 +161,7 @@ pub fn VerdictTable(lang: Lang, rows: Vec<Verdict>, refusals_only: bool) -> Elem
                             td {
                                 match (&row.target_kind, &row.target_name) {
                                     (None, _) => rsx! { "—" },
-                                    (Some(k), Some(name)) => rsx! { strong { "{name}" } br {} small { class: "muted", {kind(k)} } },
+                                    (Some(k), Some(name)) => rsx! { strong { title: "{name}", {super::targets::short_image(name)} } br {} small { class: "muted", {kind(k)} } },
                                     // A target the reader may not see is named by its kind and number, never by name.
                                     (Some(k), None) => rsx! { {kind(k)} " {row.target_id.unwrap_or_default()}" },
                                 }
