@@ -76,8 +76,13 @@ l'exemple de la version anglaise, [`SWITCH_TO_RUST.md`](../en/SWITCH_TO_RUST.md)
 
 **Ce qu'elle vérifie avant de déclarer la cible convertie :**
 
-- chaque table contient le nombre de lignes de la source, et chaque table, relue, donne l'empreinte des
-  lignes telles qu'elles ont été écrites — rien de perdu, rien d'altéré en chemin ;
+- chaque table, relue, donne l'empreinte des lignes telles qu'elles ont été écrites — rien de perdu, rien
+  d'altéré en chemin ;
+- la source, lue une seconde fois une fois toutes les tables copiées, donne cette même empreinte — aucune
+  ligne n'a été ajoutée, supprimée **ni modifiée** pendant la copie. En cas d'échec (`the source's rows
+  changed while they were being copied`), un plan de contrôle Java écrit encore : arrêtez tous ses
+  réplicas, supprimez la cible et relancez. Lire la source deux fois double à peu près la durée de la
+  copie ;
 - la chaîne d'audit se vérifie sur la cible avec le même verdict que sur la source ;
 - les valeurs scellées (clés SSH, jetons Git, seconds facteurs, secrets des trackers et des webhooks, clé de
   signature) s'ouvrent avec les clés configurées comme sur la source ;

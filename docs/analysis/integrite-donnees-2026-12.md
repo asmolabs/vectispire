@@ -17,7 +17,7 @@ rien signaler : la conversion `vectispire migrate` d'une base Java 1.0 (V106), l
 | E-4 | moyenne | empreinte | Le purl d'un paquet d'image porte l'architecture de l'agent : deux agents d'architectures différentes donnent deux empreintes (voir E-1, « relevé en passant ») |
 | M-1 | moyenne, **corrigé** | migrate | Liens profil → compte des checklists rattachés au mauvais modèle : en base, mais plus lus |
 | M-2 | moyenne, **corrigé** | migrate | Toutes les dates décalées si le conteneur Java n'était pas en UTC ; la conversion réussit |
-| M-3 | moyenne à faible | migrate | Dernière modification faite côté Java pendant la copie |
+| M-3 | moyenne à faible, **corrigé** | migrate | Dernière modification faite côté Java pendant la copie |
 | M-4 | moyenne (croisée) | migrate | MySQL → PostgreSQL : connexion et rattachements par nom sensibles à la casse |
 | S-1 | moyenne, **corrigé** | schéma | Mode strict MySQL non imposé (Java l'imposait) : troncature silencieuse, secrets scellés illisibles |
 | S-2 | moyenne | schéma | 21 colonnes `text` à 64 Kio sur MySQL, illimitées sur PostgreSQL ; cinq sans borne vérifiée |
@@ -135,7 +135,7 @@ lecture elle-même interprète mal une valeur. Les risques sont là.
   ou d'une version Java dont la table d'audit ne se lit pas, n'offre aucun témoin : la conversion le
   dit dans son journal et lit les dates en UTC.
 
-### M-3 — Une modification pendant la copie n'est pas vue (moyenne à faible)
+### M-3 — Une modification pendant la copie n'est pas vue (moyenne à faible → **corrigé**)
 
 - **Où** : `crates/vectispire-server/src/cli/migration.rs:258` (deux connexions, aucune transaction),
   `:386-405` (contrôle) ; `crates/vectispire-storage/src/migration/java_import.rs:869-904`.
@@ -149,9 +149,14 @@ lecture elle-même interprète mal une valeur. Les risques sont là.
   conversion. La cible est cohérente table par table mais pas entre tables.
 - **Test proposé** : `storage/tests/database.rs` — copier une table pendant qu'une tâche modifie une
   ligne déjà lue ; attendu : échec de la vérification.
-- **Correctif proposé** : condenser la source une seconde fois après la copie et exiger l'égalité
-  avec le condensé écrit (même coût que la relecture de la cible), ou lire toute la source dans une
-  transaction `repeatable read` / `consistent snapshot` sur une seule connexion.
+- **Corrigé (avec accord, 17/12)** : `java_import::source_digest` relit la source après la copie de
+  toutes les tables et la condense comme la copie l'a fait ; la conversion exige l'égalité avec le
+  condensé écrit (`migration.rs`, étape 4) et échoue sinon (code 1, cible marquée inachevée). Tests :
+  `storage/tests/database.rs` (ligne modifiée, suppression compensée par un ajout) et
+  `a_source_changed_while_it_is_copied_fails_the_conversion` (un écrivain concurrent pendant toute
+  la conversion). **Coût accepté** : la source est lue deux fois, la durée de la copie double à peu
+  près. **Limite** : une modification faite puis annulée entre les deux lectures, ou faite après la
+  seconde, n'est pas vue — la lecture sous un instantané unique reste l'autre voie, non retenue ici.
 
 ### M-4 — Passage MySQL → PostgreSQL : l'égalité devient exacte (moyenne, conversion croisée seulement)
 
@@ -500,7 +505,7 @@ Identiques des deux côtés : 84 tables, colonnes et ordre, `not null`, clés pr
 2. ~~**M-1**~~ et ~~**M-2**~~ corrigés le 17/12.
 3. ~~**S-1**~~ corrigé le 17/12.
 4. **M-7** puis **E-2** : enrichir le jeu Java et le fichier d'empreintes — des tests, aucun code.
-5. **M-3**, ~~**M-5**~~ et ~~**M-6**~~ (corrigés le 17/12) : durcir la conversion (second condensé de la source, refus au lieu de
+5. ~~**M-3**~~, ~~**M-5**~~ et ~~**M-6**~~ (corrigés le 17/12) : durcir la conversion (second condensé de la source, refus au lieu de
    journal).
 6. **S-6**, puis **S-2** à **S-5** et **M-4** à décider colonne par colonne, l'instantané de
    catalogue servant de registre des écarts admis.

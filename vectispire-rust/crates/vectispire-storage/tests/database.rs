@@ -489,13 +489,58 @@ async fn a_copied_table_reads_back_to_its_digest_and_a_changed_row_does_not() {
         java_import::digest(&target, &to).await.expect("read back"),
         copied
     );
+    // The source read a second time gives what was written — until a row changes behind the copy. A count
+    // sees neither case below: the same two rows, then two rows again.
+    let pair = Pair {
+        source: &from,
+        target: &to,
+    };
+    assert_eq!(
+        java_import::source_digest(&source, pair)
+            .await
+            .expect("read again"),
+        copied
+    );
+    fixtures::execute(
+        &source,
+        "update t_team set description = 'renamed meanwhile' where name = 'Web'",
+    )
+    .await
+    .expect("a row changed after it was copied");
+    let changed = java_import::source_digest(&source, pair)
+        .await
+        .expect("read again");
+    assert_eq!(changed.rows, copied.rows);
+    assert_ne!(changed, copied, "a changed row is seen");
+    fixtures::execute(
+        &source,
+        "update t_team set description = null where name = 'Web'",
+    )
+    .await
+    .expect("as it was");
+    assert_eq!(
+        java_import::source_digest(&source, pair)
+            .await
+            .expect("read again"),
+        copied
+    );
+    fixtures::execute(&source, "delete from t_team where name = 'Web'")
+        .await
+        .expect("a row gone");
     fixtures::execute(
         &source,
         "insert into t_team (name, created_at) values ('Late', '2026-08-03 10:00:00')",
     )
     .await
-    .expect("a late row");
-    assert_eq!(java_import::count(&source, &from).await.expect("count"), 3);
+    .expect("and another come");
+    assert_eq!(java_import::count(&source, &from).await.expect("count"), 2);
+    assert_ne!(
+        java_import::source_digest(&source, pair)
+            .await
+            .expect("read again"),
+        copied,
+        "a deletion made up for by an insertion is seen"
+    );
 }
 
 /// Tables that reference each other, and one referencing itself: copied with those keys dropped, which

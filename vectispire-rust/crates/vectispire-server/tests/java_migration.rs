@@ -460,6 +460,67 @@ async fn javas_gate_policies_are_named_or_refused_before_anything_is_written() {
     );
 }
 
+/// **A source that changes while it is copied fails the conversion.** A Java control plane left running —
+/// or a second replica nobody stopped — keeps writing: a row changed after its page was read is in the
+/// target as it was, the counts agree, the target reads back to what was written, and the last triage or
+/// the last password is gone without a sign. Here a writer renames one team again and again for as long
+/// as the conversion runs, never adding or removing a row: the source read a second time differs, and the
+/// conversion stops with the target left unfinished.
+#[tokio::test]
+async fn a_source_changed_while_it_is_copied_fails_the_conversion() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    let url = server_url();
+    let source = java_installation(&url, &name("moving", "java")).await;
+    fixtures::execute(
+        &source.db,
+        "insert into t_team (name, description, created_at) values ('Platform', 'v0', '2026-08-01 10:00:00')",
+    )
+    .await
+    .expect("a team");
+    let (_target, target_url) = empty_target(&url, &name("moving", "rust")).await;
+
+    let running = Arc::new(AtomicBool::new(true));
+    let writer = {
+        let (db, running) = (source.db.clone(), Arc::clone(&running));
+        tokio::spawn(async move {
+            let mut turn = 0_u64;
+            while running.load(Ordering::Relaxed) {
+                turn += 1;
+                fixtures::execute(
+                    &db,
+                    &format!("update t_team set description = 'v{turn}' where name = 'Platform'"),
+                )
+                .await
+                .expect("renamed");
+                tokio::time::sleep(std::time::Duration::from_millis(2)).await;
+            }
+            turn
+        })
+    };
+    let (outcome, log) = convert(&source.url, &target_url).await;
+    running.store(false, Ordering::Relaxed);
+    let turns = writer.await.expect("the writer");
+    assert!(turns > 1, "the writer wrote while the conversion ran");
+    match outcome {
+        Err(error @ MigrationError::Failed(_)) => {
+            assert_eq!(error.exit_code(), 1);
+            let said = error.to_string();
+            assert!(
+                said.contains("t_team") && said.contains("changed while they were being copied"),
+                "{said}"
+            );
+        }
+        other => panic!("not failed: {other:?}\n{}", log.join("\n")),
+    }
+    assert!(
+        !log.iter()
+            .any(|l| l.starts_with("verified:") || l.starts_with("done")),
+        "{log:#?}"
+    );
+}
+
 #[tokio::test]
 async fn a_failed_flyway_migration_is_refused() {
     let url = server_url();

@@ -922,6 +922,37 @@ pub async fn digest(db: &Database, table: &Table) -> Result<Copied> {
     Ok(read)
 }
 
+/// The source's rows read **again** and digested as [`copy_table`] digested them as it wrote them — each
+/// converted and fitted for the target's table, nothing written.
+///
+/// What tells a source that changed while it was being copied. The target read back ([`digest`]) proves
+/// the write; a count of the source proves that no row came or went; neither sees a row *changed* after
+/// its page was read — a triage decided, a password changed, a role withdrawn on a Java control plane
+/// left running, or on a second replica nobody stopped — nor a deletion made up for by an insertion. Read
+/// a second time once every table is across, the source gives the digest written or it has moved.
+pub async fn source_digest(source: &Database, table: Pair<'_>) -> Result<Copied> {
+    let limit = page_size(table.source);
+    let mut read = Copied::default();
+    let mut after: Option<Vec<Value>> = None;
+    loop {
+        let mut page = read_page(source, table.source, after.as_deref(), limit).await?;
+        let Some(last) = page.last() else {
+            break;
+        };
+        after = Some(key_of(table.source, last));
+        let full = page.len() == limit;
+        for row in &mut page {
+            convert(table.target, row)?;
+            fit(table.target, row);
+            read.add(row);
+        }
+        if !full {
+            break;
+        }
+    }
+    Ok(read)
+}
+
 /// How many rows a table holds.
 pub async fn count(db: &Database, table: &Table) -> Result<u64> {
     let text = format!(

@@ -190,8 +190,9 @@ restoring the backup taken before it).
    engine spells (`bit(1)`/`tinyint(1)`/`boolean`, `datetime(6)`/`timestamptz`/`timestamp`,
    `longblob`/`bytea`, `char(36)` trimmed), narrowed to what the target column keeps (MySQL's `timestamp`
    holds whole seconds), converted per table (`java_import::CONVERSIONS` — none yet) and digested.
-   **Verified**: every count the source's (a row added meanwhile fails it: Java must be stopped) and every
-   table read back to its digest; an older source's remaining Java migrations then played on the copied
+   **Verified**: every table read back to its digest, and **the source read a second time to that same
+   digest** (`java_import::source_digest`) — a count sees a row added or removed, never one changed after
+   its page was read, nor a deletion made up for by an insertion: Java must be stopped, every replica; an older source's remaining Java migrations then played on the copied
    rows and the baseline recorded as reached; the identity counters moved past the copied ids; Rust's
    migrations applied; V68's date carried; each checklist contact put on the template of its project's
    latest revision (`java_import::carry_checklist_contacts` — Java's rule, where V14's own backfill takes

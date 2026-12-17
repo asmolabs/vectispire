@@ -76,7 +76,7 @@ The log goes to standard output, a line per step, each table with its row count:
 2026-12-08T14:07:10Z migrate: plan: 84 tables in foreign-key order, 0 foreign keys deferred
 2026-12-08T14:07:10Z migrate:   t_issue: 18234 rows in 2210 ms
 …
-2026-12-08T14:07:10Z migrate: verified: 84 tables, 412907 rows, every count equal to the source's and every table read back to its digest
+2026-12-08T14:07:10Z migrate: verified: 84 tables, 412907 rows, every table read back to its digest and the source read again to the same — nothing changed meanwhile
 2026-12-08T14:07:10Z migrate: target: Rust migrations [2] applied
 2026-12-08T14:07:10Z migrate: audit chain: verified (0 entries from before the chain)
 2026-12-08T14:07:11Z migrate: sealed values: 41 open under the configured keys, 0 do not
@@ -85,8 +85,12 @@ The log goes to standard output, a line per step, each table with its row count:
 
 **What it checks before declaring the target converted:**
 
-- every table holds the source's number of rows, and every table, read back, gives the digest of the rows
-  as they were written — nothing lost, nothing altered on the way;
+- every table, read back, gives the digest of the rows as they were written — nothing lost, nothing
+  altered on the way;
+- the source, read a second time once every table is across, gives that same digest — no row was added,
+  removed **or changed** while the copy ran. If it fails (`the source's rows changed while they were being
+  copied`), a Java control plane is still writing: stop every replica, drop the target and run again.
+  Reading the source twice roughly doubles the time the copy takes;
 - the audit chain verifies on the target with the same verdict as on the source;
 - the sealed values (SSH keys, Git tokens, second factors, tracker and webhook secrets, the signing key)
   open under the configured keys as they do on the source;

@@ -16,7 +16,8 @@
 //!    [`migrate::BASELINE_JAVA_VERSION`], else Java's files up to the source's version;
 //! 2. the catalogues compared — same tables, same columns — and the tables ordered by foreign key;
 //! 3. the rows copied, table by table, each converted ([`java_import::convert`]) and digested;
-//! 4. the copy verified: the source's count of every table, and the target read back to the same digest;
+//! 4. the copy verified: the target read back to the digest written, and the source read a second time
+//!    to that same digest — unchanged while it was copied;
 //! 5. from an older source, Java's remaining files played on the copied rows, as the Java control plane
 //!    would have played them; the baseline then recorded as reached;
 //! 6. the counters moved past the copied ids, Rust's migrations applied, what Flyway's history said
@@ -422,17 +423,9 @@ async fn convert(
         .await
         .map_err(failed)?;
 
-    // 4. The copy verified: every count the source's, every digest read back.
+    // 4. The copy verified: the target read back to the digest written, and the source read a second
+    //    time to that same digest — a count alone does not see a row changed after its page was read.
     for (pair, done) in &copied {
-        let in_source = java_import::count(source, pair.source)
-            .await
-            .map_err(failed)?;
-        if in_source != done.rows {
-            return Err(failed(format!(
-                "{}: the source now holds {in_source} rows, {} were copied — is the Java control plane stopped?",
-                pair.source.name, done.rows
-            )));
-        }
         let read_back = java_import::digest(target, pair.target)
             .await
             .map_err(failed)?;
@@ -443,8 +436,25 @@ async fn convert(
             )));
         }
     }
+    for (pair, done) in &copied {
+        let again = java_import::source_digest(source, *pair)
+            .await
+            .map_err(failed)?;
+        if again.rows != done.rows {
+            return Err(failed(format!(
+                "{}: the source now holds {} rows, {} were copied — is the Java control plane stopped?",
+                pair.source.name, again.rows, done.rows
+            )));
+        }
+        if again != *done {
+            return Err(failed(format!(
+                "{}: the source's rows changed while they were being copied — is the Java control plane stopped, every replica of it?",
+                pair.source.name
+            )));
+        }
+    }
     log(&format!(
-        "verified: {} tables, {rows} rows, every count equal to the source's and every table read back to its digest",
+        "verified: {} tables, {rows} rows, every table read back to its digest and the source read again to the same — nothing changed meanwhile",
         copied.len()
     ));
     java_import::reset_identities(target, &target_catalogue)
