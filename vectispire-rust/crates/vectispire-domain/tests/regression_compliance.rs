@@ -7,6 +7,12 @@
 //! contract. A document is compared by the SHA-256 of its JSON as Jackson writes it (the records' components
 //! in declaration order, enums by name) over 450 postures and platforms, and two are written out in full
 //! (`compliance_documents.jsonl`) so that a divergence can be read.
+//!
+//! **One answer is not the JVM's, by decision (2026-12-16)**: a posture with successful scans but none
+//! within the freshness window. Java scored it as stale; here it is not observed and reads `NO_DATA`
+//! (`ARCHITECTURE.md`, "Differences with Java"). The golden files are the JVM's and are not rewritten: on
+//! those cases — counted, and the count pinned — the test asserts the decision instead, and on every other
+//! case the JVM's bytes.
 
 #![allow(clippy::expect_used, clippy::float_cmp)]
 
@@ -15,9 +21,13 @@ mod golden;
 
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
+use std::cell::Cell;
 use std::collections::HashMap;
 use vectispire_domain::compliance::Framework;
-use vectispire_domain::compliance::engine::{self, PasswordAccounts, Platform, PostureInput};
+use vectispire_domain::compliance::engine::{
+    self, PasswordAccounts, Platform, PostureInput, Status,
+};
+use vectispire_domain::compliance::framework::Category;
 use vectispire_domain::compliance::mttr::{self, ResolvedIssue, SeverityKey};
 use vectispire_domain::compliance::summary::target_scores;
 use vectispire_domain::issue::Severity;
@@ -161,12 +171,24 @@ struct TargetScores {
 #[test]
 fn every_assessment_is_the_jvm_s_to_the_byte() {
     let platforms = platforms();
+    let decided = Cell::new(0);
     let ran = golden::run(
         "compliance_assessments.jsonl",
         include_str!("golden/compliance_assessments.jsonl"),
         |case: &Assessment, _, diffs| {
             let posture = PostureInput::from(&case.posture);
             let evaluations = engine::evaluate_all(&posture, &platforms[&case.platform]);
+            if decided_otherwise(&posture) {
+                decided.set(decided.get() + 1);
+                not_observed(&evaluations, diffs);
+                // Java measured these: were the golden value `NO_DATA` already, the case would pin nothing.
+                diffs.eq(
+                    "the JVM measured it",
+                    case.target_scores.status != "NO_DATA",
+                    true,
+                );
+                return;
+            }
             let document = serde_json::to_string(&evaluations).expect("serializes");
             diffs.eq(
                 "documentSha256",
@@ -183,6 +205,66 @@ fn every_assessment_is_the_jvm_s_to_the_byte() {
         },
     );
     assert_eq!(ran, 450);
+    assert_eq!(
+        decided.get(),
+        DECIDED_OTHERWISE,
+        "the cases held to the decision rather than to the JVM"
+    );
+}
+
+/// The assessments of the 450 whose posture has successes and none within the window.
+const DECIDED_OTHERWISE: usize = 56;
+
+/// The one posture this engine answers differently from Java's: scanned successfully, but not within the
+/// freshness window — not observed.
+fn decided_otherwise(posture: &PostureInput) -> bool {
+    posture.scanned_targets != 0 && posture.freshly_scanned_targets == 0
+}
+
+/// The decision, on such a posture: every control that reads the estate is `NO_DATA` at zero and says why,
+/// so is every framework, and the audit trail's control — the instance's own — is still measured.
+fn not_observed(evaluations: &[engine::ComplianceEvaluation], diffs: &mut golden::Diffs) {
+    for evaluation in evaluations {
+        let framework = evaluation.framework.wire_name();
+        diffs.eq(
+            &format!("{framework}.overallStatus"),
+            evaluation.overall_status,
+            Status::NoData,
+        );
+        diffs.eq(
+            &format!("{framework}.scorePercentage"),
+            evaluation.score_percentage,
+            0,
+        );
+        for assessment in &evaluation.controls {
+            let id = &assessment.control.id;
+            if assessment.control.category == Category::AuditAndLogging {
+                diffs.eq(
+                    &format!("{id} is measured"),
+                    assessment.status.measured(),
+                    true,
+                );
+                continue;
+            }
+            diffs.eq(&format!("{id}.status"), assessment.status, Status::NoData);
+            diffs.eq(
+                &format!("{id}.scorePercentage"),
+                assessment.score_percentage,
+                0,
+            );
+            diffs.eq(
+                &format!("{id}.details names the window"),
+                assessment
+                    .details
+                    .contains("has a successful scan within the last"),
+                true,
+            );
+        }
+    }
+    let (scores, average, status) = target_scores(evaluations);
+    diffs.eq("targetScores.measured", scores.len(), 0);
+    diffs.eq("targetScores.average", average, 0);
+    diffs.eq("targetScores.status", status, Status::NoData);
 }
 
 /// Two assessments written out in full, so that a divergence can be read rather than only detected.
@@ -203,6 +285,10 @@ fn two_documents_written_out() {
         include_str!("golden/compliance_documents.jsonl"),
         |case: &Document, line, diffs| {
             let posture = PostureInput::from(&case.posture);
+            assert!(
+                !decided_otherwise(&posture),
+                "a document written out is one the JVM's bytes still hold for"
+            );
             let document =
                 serde_json::to_string(&engine::evaluate_all(&posture, &platforms[&case.platform]))
                     .expect("serializes");

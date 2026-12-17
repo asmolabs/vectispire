@@ -47,9 +47,10 @@ impl Status {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct PostureInput {
     pub total_targets: i32,
-    /// Observed at all, ever.
+    /// Scanned successfully at least once, however long ago.
     pub scanned_targets: i32,
-    /// Observed within `freshness_window_days`.
+    /// Observed: the last successful scan is within `freshness_window_days` (all of the above when the
+    /// window is zero).
     pub freshly_scanned_targets: i32,
     pub freshness_window_days: i32,
     pub gate_passing_targets: i32,

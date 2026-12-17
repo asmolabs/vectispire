@@ -71,12 +71,17 @@ mensuelle n'enregistre aucun mois pour un référentiel sans rien de mesuré.
 
 Dès qu'une partie du parc est observée, la couverture plafonne chaque contrôle noté sur l'absence de
 constats — vulnérabilités, secrets, développement sécurisé et IaC (ISO 27001 A.8.8, A.5.15, A.8.28,
-A.8.9, et leurs équivalents dans les autres référentiels) : une cible jamais analysée rend le contrôle
-*non conforme*, une cible analysée hors de la fenêtre de fraîcheur le limite à *partiel*, et le détail
+A.8.9, et leurs équivalents dans les autres référentiels) : une cible jamais analysée avec succès rend le contrôle
+*non conforme*, une cible dont la dernière analyse réussie est hors de la fenêtre de fraîcheur le limite
+à *partiel*, et le détail
 dit combien de cibles l'évaluation couvre. Dix cibles dont une analysée sans constat ne font pas un parc
 propre ; elles font une cible propre et neuf que personne n'a regardées. Une cible compte comme observée
-dès qu'elle a une analyse réussie — quelles que soient les étapes qui y ont produit ; les checklists de
-sécurité sont le lieu où une étape se mesure pour elle-même.
+à partir de sa **dernière analyse réussie dans la fenêtre de fraîcheur** — quelles que soient les étapes
+qui y ont produit ; les checklists de sécurité sont le lieu où une étape se mesure pour elle-même. Une
+analyse échouée ou pas encore terminée après cette réussite ne l'efface pas : la ligne reste mesurée, et
+la matrice dit sur quelle analyse elle l'est et que la dernière tentative a échoué ou est encore en
+cours. Sans analyse réussie dans la fenêtre, la cible n'est pas observée et sa ligne n'affiche aucune
+donnée — une réussite de l'an dernier ne prouve rien du code tel qu'il est.
 
 ## Par projet et par solution
 

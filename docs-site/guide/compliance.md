@@ -67,11 +67,15 @@ framework with nothing measured.
 
 Once part of the estate is observed, coverage caps every control scored on the absence of findings —
 vulnerabilities, secrets, secure coding and IaC (ISO 27001 A.8.8, A.5.15, A.8.28, A.8.9, and their
-counterparts in the other frameworks): a target never scanned makes the control *non-compliant*, one
-scanned outside the freshness window makes it *partial* at best, and the detail says how many targets
+counterparts in the other frameworks): a target never scanned successfully makes the control *non-compliant*, one
+whose last successful scan is outside the freshness window makes it *partial* at best, and the detail says how many targets
 the assessment covers. Ten targets with one scanned clean is not a clean estate; it is one clean target
-and nine nobody looked at. A target counts as observed once it has a successful scan — whichever steps
-produced in it; the security checklists are where a step is measured on its own.
+and nine nobody looked at. A target counts as observed from its **last successful scan within the
+freshness window** — whichever steps produced in it; the security checklists are where a step is
+measured on its own. A scan that failed or has not finished after that success does not erase it: the
+row stays measured, and the matrix says which scan it is measured on and that the latest attempt failed
+or is still running. With no successful scan inside the window the target is not observed and its row
+reads no data — a success from last year is not evidence of the code as it is.
 
 ## Per project and per solution
 

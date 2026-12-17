@@ -3,15 +3,20 @@
 //! by the gate's own `evaluate` under the policy the gate endpoint resolves.
 //!
 //! **An external contract** (`GET /api/v1/compliance/summary`, `GET /api/v1/compliance/frameworks/…`):
-//! the shape, the counts and their quirks are Java's — a targeted summary keeps the estate's freshness
-//! count, the fleet figures count a severity spelt exactly while the per-target table reads it
-//! leniently, as the two Java queries do.
+//! the shape is Java's, and so is one quirk — the fleet figures count a severity spelt exactly while the
+//! per-target table reads it leniently, as the two Java queries do.
+//!
+//! **What "observed" means is this version's own** (decided 2026-12-16, a difference with Java): a target
+//! is observed from its **last successful scan within the freshness window**. A failed or still-running
+//! scan after it does not erase it — judging by the newest scan alone blanked the whole matrix the moment
+//! one scan failed, against the open issues everybody could still read — and a success older than the
+//! window is not evidence of the code as it is: the target then reads "no data".
 
 use super::engine::{self, ComplianceEvaluation, Platform, PostureInput, Status};
 use super::framework::Framework;
 use super::mttr::{self, ResolvedIssue};
 use crate::gate::{
-    self, GateIssue, Observation, PolicyScope, PolicyVersion, RequestedPolicy, ResolveFor,
+    self, GateIssue, GateRule, Observation, PolicyScope, PolicyVersion, RequestedPolicy, ResolveFor,
 };
 use crate::issue::{FindingType, Severity};
 use crate::rule_set::{ActiveSet, InvalidRuleSet, installed, uncovered_by_target};
@@ -41,6 +46,8 @@ pub struct OverviewInput {
     pub latest_scans: HashMap<ScanTarget, LatestScan>,
     /// Each target's newest scan no longer in flight — what the verdict rests on.
     pub latest_finished: HashMap<ScanTarget, LatestScan>,
+    /// Each target's newest successful scan, however old — what compliance is measured on.
+    pub last_success: HashMap<ScanTarget, LatestScan>,
     /// The active rule set, for the coverage rule: what reads each target's ecosystems.
     pub active_rules: Option<ActiveSet>,
     /// Every package type of the estate's inventory with its target — the coverage rule's other half.
@@ -61,10 +68,17 @@ pub struct TargetPosture {
     pub policy: gate::ResolvedPolicy,
     /// `verdict.passed`.
     pub passed: bool,
+    /// The newest successful scan, however old: the compliance summary applies its window to it.
+    pub last_success: Option<LatestScan>,
+    /// The policy holds over the backlog, the gate's refusal of a failed or missing scan set aside. The
+    /// backlog is the last success's — a failed scan reconciles nothing — so this is what compliance
+    /// reads once it has established, by its own rule, that the target was observed.
+    pub policy_held: bool,
 }
 
 impl TargetPosture {
-    /// The newest scan is a finished, successful one.
+    /// The newest scan is a finished, successful one — the gate's reading, which refuses a verdict on a
+    /// failed scan. Compliance does not use it: see [`Estate::observed`].
     #[must_use]
     pub const fn observed(&self) -> bool {
         self.observation.examined()
@@ -125,6 +139,11 @@ pub fn overview(input: &OverviewInput) -> Result<Vec<TargetPosture>, InvalidRule
                 name: name.clone(),
                 observation: Observation::of(last_scan.map(|scan| scan.status)),
                 last_scan,
+                last_success: input.last_success.get(target).copied(),
+                policy_held: verdict
+                    .violations
+                    .iter()
+                    .all(|violation| violation.rule == GateRule::Observation),
                 passed: verdict.passed,
                 verdict,
                 policy: resolved,
@@ -306,28 +325,27 @@ fn count(n: usize) -> i32 {
 }
 
 impl Estate {
-    /// A target's newest scan is recent enough to count — or anything, when the cap is disabled.
-    fn fresh(&self, posture: &TargetPosture) -> bool {
+    /// The successful scan the target's compliance is measured on: its newest one, when it falls within the
+    /// freshness window — or however old, when the cap is disabled. A failed or running scan after it
+    /// changes nothing here; no success in the window is "not observed".
+    fn measured_on(&self, posture: &TargetPosture) -> Option<LatestScan> {
+        let success = posture.last_success?;
         if self.freshness_days == 0 {
-            return true;
+            return Some(success);
         }
         let cutoff = self.now - Duration::days(i64::from(self.freshness_days));
-        posture
-            .last_scan
-            .is_some_and(|scan| scan.created_at >= cutoff)
+        (success.created_at >= cutoff).then_some(success)
     }
 
-    fn fresh_count(&self) -> i32 {
-        if self.freshness_days == 0 {
-            return count(self.postures.len());
-        }
-        count(self.postures.iter().filter(|p| self.fresh(p)).count())
+    /// The target is observed: it has a successful scan within the window.
+    fn observed(&self, posture: &TargetPosture) -> bool {
+        self.measured_on(posture).is_some()
     }
 
     fn input(&self, figures: Figures, counts: Counts, overdue: i64) -> PostureInput {
         PostureInput {
             total_targets: figures.total,
-            scanned_targets: figures.observed,
+            scanned_targets: figures.scanned,
             freshly_scanned_targets: figures.fresh,
             freshness_window_days: self.freshness_days,
             gate_passing_targets: figures.passing,
@@ -367,12 +385,13 @@ impl Estate {
                     SeverityReading::Lenient,
                 );
                 let late = overdue.get(&posture.target).copied().unwrap_or(0);
-                let observed = posture.observed();
+                let measured_on = self.measured_on(posture);
+                let observed = measured_on.is_some();
                 let figures = Figures {
                     total: 1,
-                    observed: i32::from(observed),
-                    fresh: i32::from(self.fresh(posture)),
-                    passing: i32::from(observed && posture.passed),
+                    scanned: i32::from(posture.last_success.is_some()),
+                    fresh: i32::from(observed),
+                    passing: i32::from(observed && posture.policy_held),
                     with_sbom: i32::from(self.with_inventory.contains(&posture.target)),
                 };
                 let evaluations =
@@ -387,6 +406,10 @@ impl Estate {
                     name: posture.name.clone(),
                     kind: kind.to_owned(),
                     gate_status: posture.gate_status().to_owned(),
+                    observed,
+                    last_success_at: posture.last_success.map(|scan| scan.created_at),
+                    last_scan_status: posture.last_scan.map(|scan| scan.status),
+                    last_scan_at: posture.last_scan.map(|scan| scan.created_at),
                     open_issues_count: counts.total(),
                     overdue_count: late,
                     overall_score,
@@ -400,15 +423,20 @@ impl Estate {
     /// The summary of the scope.
     #[must_use]
     pub fn summary(&self, scope: SummaryScope) -> ComplianceSummary {
-        let fresh = self.fresh_count();
         let targets = self.matrix();
         match scope {
             SummaryScope::Estate => {
-                let observed = count(self.postures.iter().filter(|p| p.observed()).count());
+                let scanned = count(
+                    self.postures
+                        .iter()
+                        .filter(|p| p.last_success.is_some())
+                        .count(),
+                );
+                let fresh = count(self.postures.iter().filter(|p| self.observed(p)).count());
                 let passing = count(
                     self.postures
                         .iter()
-                        .filter(|p| p.observed() && p.passed)
+                        .filter(|p| self.observed(p) && p.policy_held)
                         .count(),
                 );
                 let with_sbom = count(
@@ -422,7 +450,7 @@ impl Estate {
                 let counts = Counts::of(self.open.iter(), SeverityReading::Exact);
                 let figures = Figures {
                     total,
-                    observed,
+                    scanned,
                     fresh,
                     passing,
                     with_sbom,
@@ -438,7 +466,7 @@ impl Estate {
                     due_soon_count: 0,
                     total_monitored_targets: total,
                     passing_gate_targets: passing,
-                    observed_targets: observed,
+                    observed_targets: scanned,
                     fresh_targets: fresh,
                     targets,
                 }
@@ -451,8 +479,11 @@ impl Estate {
                     ScanTarget::Container(id) => container == Some(id.0),
                 };
                 let posture = self.postures.iter().find(|p| p.target == only);
-                let observed = posture.is_some_and(TargetPosture::observed);
-                let passing = i32::from(posture.is_some_and(|p| p.observed() && p.passed));
+                let scanned = i32::from(posture.is_some_and(|p| p.last_success.is_some()));
+                // The target's own freshness. Java handed the estate's count here, which let one target
+                // read as observed because others were: the rule is the target's, so is the figure.
+                let fresh = i32::from(posture.is_some_and(|p| self.observed(p)));
+                let passing = i32::from(posture.is_some_and(|p| self.observed(p) && p.policy_held));
                 let counts = Counts::of(
                     self.open
                         .iter()
@@ -465,10 +496,9 @@ impl Estate {
                     .filter(|g| names(g.repository, g.container))
                     .map(|g| g.count)
                     .sum();
-                // The estate's freshness count, as Java hands it — a quirk the contract keeps.
                 let figures = Figures {
                     total: 1,
-                    observed: i32::from(observed),
+                    scanned,
                     fresh,
                     passing,
                     with_sbom: i32::from(self.with_inventory.contains(&only)),
@@ -489,7 +519,7 @@ impl Estate {
                     due_soon_count: 0,
                     total_monitored_targets: 1,
                     passing_gate_targets: passing,
-                    observed_targets: i32::from(observed),
+                    observed_targets: scanned,
                     fresh_targets: fresh,
                     targets,
                 }
@@ -501,7 +531,9 @@ impl Estate {
 #[derive(Debug, Clone, Copy)]
 struct Figures {
     total: i32,
-    observed: i32,
+    /// Scanned successfully at least once, however long ago.
+    scanned: i32,
+    /// Observed: the last success is within the window.
     fresh: i32,
     passing: i32,
     with_sbom: i32,
@@ -534,3 +566,6 @@ pub fn target_scores(
     };
     (scores, average, status)
 }
+
+#[cfg(test)]
+mod tests;

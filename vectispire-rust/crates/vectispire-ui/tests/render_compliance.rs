@@ -11,6 +11,7 @@ use vectispire_domain::compliance::engine::{
 };
 use vectispire_domain::compliance::soa::{self, SoaLine};
 use vectispire_domain::compliance::{Framework, TargetCompliance};
+use vectispire_domain::scan::ScanStatus;
 use vectispire_kernel::instant::Instant;
 use vectispire_ui::i18n::Lang;
 use vectispire_ui::pages::{ComplianceMatrix, FrameworkControls, StatementTable};
@@ -35,6 +36,16 @@ struct HostProps {
     lang: Lang,
     screen: &'static str,
     measured: bool,
+    /// The newest scan's status, on a measured row.
+    latest: ScanStatus,
+}
+
+fn measured_at() -> Instant {
+    Instant::utc(2026, 12, 12, 9, 30, 0).expect("instant")
+}
+
+fn attempted_at() -> Instant {
+    Instant::utc(2026, 12, 16, 7, 5, 0).expect("instant")
 }
 
 #[allow(non_snake_case)]
@@ -72,6 +83,10 @@ fn Host(props: HostProps) -> Element {
                     "NEVER_SCANNED"
                 }
                 .into(),
+                observed: props.measured,
+                last_success_at: props.measured.then(measured_at),
+                last_scan_status: props.measured.then_some(props.latest),
+                last_scan_at: props.measured.then(attempted_at),
                 open_issues_count: 3,
                 overdue_count: 1,
                 overall_score: 82,
@@ -101,12 +116,17 @@ fn Host(props: HostProps) -> Element {
 }
 
 fn render(lang: Lang, screen: &'static str, measured: bool) -> String {
+    render_after(lang, screen, measured, ScanStatus::Completed)
+}
+
+fn render_after(lang: Lang, screen: &'static str, measured: bool, latest: ScanStatus) -> String {
     let mut dom = VirtualDom::new_with_props(
         Host,
         HostProps {
             lang,
             screen,
             measured,
+            latest,
         },
     );
     dom.rebuild_in_place();
@@ -149,6 +169,31 @@ fn the_matrix_names_each_target_and_dashes_an_unmeasured_framework() {
     assert!(
         !fr.contains("82 %"),
         "a target with no data shows no score: {fr}"
+    );
+}
+
+/// The rule of 2026-12-16 on the screen: the row says which scan it is measured on, and a later attempt
+/// that failed or has not finished is named beside it — the measurement neither hides it nor is erased by it.
+#[test]
+fn the_matrix_says_which_scan_a_row_is_measured_on_and_names_a_later_attempt() {
+    let alone = render(Lang::En, "matrix", true);
+    assert!(alone.contains("the scan of 2026-12-12 09:30<"), "{alone}");
+    let failed = render_after(Lang::En, "matrix", true, ScanStatus::Failed);
+    assert!(
+        failed.contains(
+            "the scan of 2026-12-12 09:30; the latest attempt failed on 2026-12-16 07:05"
+        ) && failed.contains("82 %"),
+        "{failed}"
+    );
+    let running = render_after(Lang::Fr, "matrix", true, ScanStatus::Scanning);
+    assert!(
+        running.contains("le scan du 2026-12-12 09:30 ; un scan lancé le 2026-12-16 07:05"),
+        "{running}"
+    );
+    let nothing = render(Lang::Fr, "matrix", false);
+    assert!(
+        nothing.contains("rien — aucun scan de cette cible"),
+        "{nothing}"
     );
 }
 
