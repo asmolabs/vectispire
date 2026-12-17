@@ -153,12 +153,43 @@ impl ScanOrder {
 
     /// Only ever built from the enumeration — never the request's text. An empty value goes last both ways (a
     /// scan still running has no duration), the id settling ties so that a page boundary stays put.
+    ///
+    /// **The creation date takes no such guard**: it is never empty, and an expression leading the `order by`
+    /// keeps `idx_scan_created` out of it — the default order, which the dashboard and the latest SBOM read
+    /// too, then sorted every visible scan to return twenty.
     fn clause(self) -> String {
         let column = self.by.column();
         let direction = if self.descending { "desc" } else { "asc" };
+        if self.by == ScanSort::Created {
+            return format!("{column} {direction}, s.id {direction}");
+        }
         format!(
             "case when {column} is null then 1 else 0 end asc, {column} {direction}, s.id {direction}"
         )
+    }
+}
+
+#[cfg(test)]
+mod order_tests {
+    use super::{ScanOrder, ScanSort};
+
+    #[test]
+    fn the_default_order_is_the_index_s_own_and_only_a_nullable_column_is_guarded() {
+        assert_eq!(
+            ScanOrder::default().clause(),
+            "s.created_at desc, s.id desc"
+        );
+        let by_duration = ScanOrder {
+            by: ScanSort::Duration,
+            descending: false,
+        };
+        assert!(
+            by_duration
+                .clause()
+                .starts_with("case when s.duration_ms is null"),
+            "{}",
+            by_duration.clause()
+        );
     }
 }
 

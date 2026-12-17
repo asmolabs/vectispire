@@ -11,7 +11,7 @@
 
 use super::downloads::{Downloads, Offer, reads_documents};
 use super::table::{SortHeader, SortKey, TablePager, use_table};
-use super::words::minute;
+use super::words::{minute, safe_href};
 use super::{Dialog, Loaded, failure_text, use_api};
 use crate::api::{Api, Document};
 use crate::app::{Route, use_lang};
@@ -416,7 +416,13 @@ fn RequirementPanel(
                     blockquote { "{comment}" }
                 }
                 if let Some(url) = &decision.evidence_url {
-                    p { a { href: "{url}", target: "_blank", rel: "noopener noreferrer", "{url}" } }
+                    // The server refuses anything but http(s) when a decision is written; a row carried over
+                    // by the migration never went through it, so the link is held to the same rule here and
+                    // read as plain text otherwise.
+                    match safe_href(Some(url)) {
+                        Some(href) => rsx! { p { a { href: "{href}", target: "_blank", rel: "noopener noreferrer", "{href}" } } },
+                        None => rsx! { p { code { "{url}" } } },
+                    }
                 }
                 p { class: "muted",
                     {fill(Words::DecidedBy.get(l), &[("who", &decision.decided_by), ("at", &minute(decision.decided_at))])}
