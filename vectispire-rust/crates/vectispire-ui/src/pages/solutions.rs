@@ -183,7 +183,10 @@ fn TargetList(
                         li { key: "{item.target}",
                             span { aria_hidden: "true", "{icon} " }
                             // The target's own backlog, as the tree has always offered it.
-                            BacklogLink { filter: target_filter(item.target), "{item.name}" }
+                            // An image's digest cut as on the images' screen: the whole reference wrapped across the card.
+                            span { title: "{item.name}",
+                                BacklogLink { filter: target_filter(item.target),
+                                    {match item.target { ScanTarget::Container(_) => super::targets::short_image(&item.name), ScanTarget::Repository(_) => item.name.clone() }} } }
                             // A target's gestures behind its menu: a button and a ✕ after every name made the
                             // cards a column of controls.
                             if administers {
