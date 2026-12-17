@@ -788,8 +788,9 @@ summary {
 .menu a {
   display: flex;
   align-items: center;
+  gap: var(--space-2);
   min-height: 2.125rem;
-  padding: 0.3rem var(--space-3) 0.3rem 2.25rem;
+  padding: 0.3rem var(--space-3) 0.3rem var(--space-3);
   border-radius: var(--radius);
   color: var(--text);
   text-decoration: none;
@@ -7935,4 +7936,86 @@ ul.scan-chips {
   list-style: none;
   margin: 0 0 0 auto;
   padding: 0;
+}
+
+/* An entry's icon, in the muted ink, the accent on the screen shown. */
+.menu a > .icon {
+  flex: none;
+  width: 1.05rem;
+  height: 1.05rem;
+  color: var(--text-muted);
+}
+
+.menu a:hover > .icon {
+  color: var(--text);
+}
+
+.menu a.active > .icon {
+  color: var(--accent);
+}
+
+/* The fold button, under the groups. */
+.menu-fold {
+  --button-bg: transparent;
+  --button-border: var(--border);
+  --button-fg: var(--text-muted);
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  margin-top: var(--space-4);
+  justify-content: flex-start;
+  font-size: var(--text-sm);
+}
+
+.menu-fold > .icon {
+  width: 1rem;
+  height: 1rem;
+}
+
+/* Folded: the menu narrows to its icons. The words stay in the page — each link's own name for a screen reader,
+   the title its tooltip — and are hidden from sight only. On a phone the menu is a drawer and does not fold. */
+@media (min-width: 861px) {
+  html[data-menu="rail"] {
+    --menu-width: 3.75rem;
+  }
+
+  html[data-menu="rail"] .menu {
+    padding-left: var(--space-2);
+    padding-right: var(--space-2);
+  }
+
+  html[data-menu="rail"] .menu-search,
+  html[data-menu="rail"] .menu-heading > .chevron,
+  html[data-menu="rail"] .menu-empty {
+    display: none;
+  }
+
+  html[data-menu="rail"] .menu-heading-word,
+  html[data-menu="rail"] .menu-word,
+  html[data-menu="rail"] .menu-fold-word {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  html[data-menu="rail"] .menu-heading,
+  html[data-menu="rail"] .menu a,
+  html[data-menu="rail"] .menu-fold {
+    justify-content: center;
+    padding-left: 0;
+    padding-right: 0;
+  }
+
+  html[data-menu="rail"] .menu-group + .menu-group {
+    border-top: 1px solid var(--border);
+    padding-top: var(--space-1);
+  }
+
+  html[data-menu="rail"] .menu-fold > .icon {
+    transform: scaleX(-1);
+  }
 }

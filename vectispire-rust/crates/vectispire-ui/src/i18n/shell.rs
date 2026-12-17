@@ -28,6 +28,7 @@ words! {
         MenuFilter => "Search or go to…", "Rechercher ou aller à…";
         MenuFilterLabel => "Search the menu", "Rechercher dans le menu";
         MenuNoMatch => "No screen matches.", "Aucun écran ne correspond.";
+        MenuFold => "Fold the menu", "Replier le menu";
         Loading => "Loading…", "Chargement…";
         Retry => "Try again", "Réessayer";
         FooterVersion => "Version", "Version";

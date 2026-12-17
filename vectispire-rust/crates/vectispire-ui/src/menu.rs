@@ -42,6 +42,61 @@ impl MenuGroup {
     }
 }
 
+/// An entry's icon: beside its name in the open menu, alone in the folded one — where the name is still the
+/// link's own text, hidden from sight only, and its tooltip.
+#[must_use]
+pub const fn entry_glyph(route: &Route) -> Glyph {
+    match route {
+        Route::Dashboard { .. } => Glyph::Dashboard,
+        Route::Security { .. } => Glyph::Shield,
+        Route::Quality { .. } => Glyph::Sparkle,
+        Route::Remediation { .. } => Glyph::Wrench,
+        Route::PostureAnalytics { .. } => Glyph::Trend,
+        Route::Scorecards { .. } => Glyph::Award,
+        Route::Issues { .. } => Glyph::Bug,
+        Route::Exceptions { .. } => Glyph::Exempt,
+        Route::Approvals { .. } => Glyph::Checklist,
+        Route::TriageRules { .. } => Glyph::Funnel,
+        Route::TriageHistory { .. } => Glyph::History,
+        Route::ThreatIntel { .. } => Glyph::Flame,
+        Route::BlastRadius { .. } => Glyph::Rings,
+        Route::AttackSurface { .. } => Glyph::Globe,
+        Route::AttackPaths { .. } => Glyph::Path,
+        Route::NotificationCenter { .. } => Glyph::Bell,
+        Route::Repositories { .. } => Glyph::Branch,
+        Route::Containers { .. } => Glyph::Container,
+        Route::Solutions { .. } => Glyph::Layers,
+        Route::Scans { .. } => Glyph::Scan,
+        Route::ComponentInventory { .. } => Glyph::Archive,
+        Route::ScanQueue { .. } => Glyph::Queue,
+        Route::Compliance { .. } => Glyph::Grid,
+        Route::OwaspCoverage { .. } => Glyph::Flag,
+        Route::AsvsOverviewPage { .. } => Glyph::Clipboard,
+        Route::ScanCoverage { .. } => Glyph::Pie,
+        Route::CertifiedScope { .. } => Glyph::Seal,
+        Route::GateVerdicts { .. } => Glyph::Scale,
+        Route::StatementOfApplicability { .. } => Glyph::Document,
+        Route::ComplianceHistory { .. } => Glyph::History,
+        Route::GatePolicies { .. } => Glyph::Gate,
+        Route::ChecklistTemplates { .. } => Glyph::Copy,
+        Route::AuditLog { .. } => Glyph::Ledger,
+        Route::Settings { .. } => Glyph::Configuration,
+        Route::Integrations { .. } => Glyph::Plug,
+        Route::Plugins { .. } => Glyph::Puzzle,
+        Route::Licenses { .. } => Glyph::Certificate,
+        Route::RuleSets { .. } => Glyph::Funnel,
+        Route::SarifSources { .. } => Glyph::Upload,
+        Route::Siem { .. } => Glyph::Pulse,
+        Route::Accounts { .. } => Glyph::User,
+        Route::Teams { .. } => Glyph::Users,
+        Route::ApiKeys { .. } => Glyph::Key,
+        Route::Agents { .. } => Glyph::Server,
+        Route::Credentials { .. } => Glyph::Lock,
+        Route::ForgeConnections { .. } => Glyph::Link,
+        _ => Glyph::Chevron,
+    }
+}
+
 /// A name or a query as the menu's search compares them: lower case, French accents and spacing folded, so that
 /// "securite", "Sécurité" and "SÉCURITÉ" find the same screen.
 #[must_use]
@@ -267,4 +322,30 @@ pub fn menu(lang: Lang, role: Option<Role>) -> Vec<MenuGroup> {
         .into_iter()
         .filter(|group| !group.entries.is_empty())
         .collect()
+}
+
+#[cfg(test)]
+mod glyph_tests {
+    use super::*;
+
+    /// The folded menu shows icons alone: an entry left with the fallback chevron would be a row nobody can tell
+    /// from another.
+    #[test]
+    fn every_entry_of_every_menu_has_an_icon_of_its_own() {
+        for role in [
+            Role::Superuser,
+            Role::Admin,
+            Role::Ciso,
+            Role::SecurityChampion,
+            Role::Auditor,
+            Role::User,
+            Role::AuditReader,
+        ] {
+            for group in menu(Lang::En, Some(role)) {
+                for (route, name) in group.entries {
+                    assert_ne!(entry_glyph(&route), Glyph::Chevron, "{name}");
+                }
+            }
+        }
+    }
 }
