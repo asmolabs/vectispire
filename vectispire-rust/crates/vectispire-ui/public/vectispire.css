@@ -4481,6 +4481,24 @@ section.credential-kind {
   gap: var(--space-2);
 }
 
+/* SIEM: the state in force beside the form that changes it. */
+.siem-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  gap: var(--space-4);
+  align-items: start;
+}
+
+.siem-grid > .card h2 {
+  margin-top: 0;
+}
+
+@media (max-width: 1100px) {
+  .siem-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
 /* A header that sorts its column: the whole label is the button, the mark says the order — a faint double arrow
    until it is the one sorted. */
 th > button.sort {
