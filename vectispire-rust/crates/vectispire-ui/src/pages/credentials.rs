@@ -122,7 +122,9 @@ pub fn SshKeyTable(lang: Lang, rows: Vec<SshKeySummary>, on_delete: EventHandler
                     for row in rows.iter() {
                         tr { key: "{row.id}",
                             td { strong { "{row.name}" } }
-                            td { code { {row.public_key.clone().unwrap_or_else(|| "—".to_owned())} } }
+                            // A public key is some 100 characters: cut on one line, whole in its title.
+                            td { class: "public-key", title: row.public_key.clone().unwrap_or_default(),
+                                code { {row.public_key.clone().unwrap_or_else(|| "—".to_owned())} } }
                             td { {day(row.created_at)} }
                             StateCell { lang: l, kind: Credential::SshKey, state: row.encryption_state }
                             td { "{row.used_by_repositories}" }

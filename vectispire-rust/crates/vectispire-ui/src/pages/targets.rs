@@ -321,6 +321,26 @@ pub fn RepositoryTable(
     }
 }
 
+/// An image as a reader names it: no registry host, a digest cut to twelve characters —
+/// `platform/gateway@sha256:4a7d9f1b2c3d`; the full reference is its title.
+fn short_image(reference: &str) -> String {
+    let without_host = match reference.split_once('/') {
+        Some((first, rest))
+            if first.contains('.') || first.contains(':') || first == "localhost" =>
+        {
+            rest
+        }
+        _ => reference,
+    };
+    match without_host.split_once("@sha256:") {
+        Some((name, digest)) => format!(
+            "{name}@sha256:{}",
+            digest.chars().take(12).collect::<String>()
+        ),
+        None => without_host.to_owned(),
+    }
+}
+
 /// A repository's address without its scheme, host or `.git`: `payments/checkout-api`; the full one is its title.
 fn short_address(url: &str) -> String {
     let path = match url.split_once("://") {
@@ -397,18 +417,11 @@ pub fn ContainerTable(
                 tbody {
                     for row in rows.iter() {
                         tr { key: "{row.id}",
-                            td {
-                                strong { "{row.reference}" }
-                                {
-                                    let id = row.id;
-                                    rsx! { " " button { r#type: "button", class: "link",
-                                        aria_label: fill(Text::ExportsAria.get(l), &[("name", &row.reference)]),
-                                        onclick: move |_| on_action.call(TargetAction::Export(id)), {Text::ExportsOpen.get(l)} }
-                                        " " button { r#type: "button", class: "link",
-                                        aria_label: fill(Text::SbomAria.get(l), &[("name", &row.reference)]),
-                                        onclick: move |_| on_action.call(TargetAction::Sbom(id)), {Text::SbomOpen.get(l)} } }
-                                }
-                                if let Some(project) = &row.project_name { br {} small { {Text::RepositoriesProject.get(l)} " {project}" } }
+                            // The registry has its own column and a digest reads as noise past twelve characters:
+                            // the full reference widened the table until the row's menu left the screen.
+                            td { class: "image-name", title: "{row.reference}",
+                                strong { {short_image(&row.reference)} }
+                                if let Some(project) = &row.project_name { br {} small { class: "muted", {Text::RepositoriesProject.get(l)} " {project}" } }
                             }
                             td { {row.registry.clone().unwrap_or_else(|| "—".to_owned())} }
                             td { {tier_label(l, &row.tier)} }
@@ -420,23 +433,25 @@ pub fn ContainerTable(
                                     label: fill(FilterWords::IssuesOfNamed.get(l), &[("name", &row.reference)]),
                                     {outstanding(l, row.open_issues)} } }
                             }
-                            if administers {
-                                // The same menu as a repository's row: four glyphs (▶ ✎ ⇄ ✕) said nothing unlearnt.
-                                td { class: "row-actions",
-                                    {
-                                        let (id, name) = (row.id, row.display_name.clone());
-                                        let item = move |action: TargetAction, aria: String, word: String, danger: bool| rsx! {
-                                            button { r#type: "button", class: if danger { "menu-item danger" } else { "menu-item" },
-                                                aria_label: "{aria}", onclick: move |_| on_action.call(action), "{word}" }
-                                        };
-                                        rsx! {
-                                            details { class: "row-menu",
-                                                summary { aria_label: fill(Text::TargetsMenuAria.get(l), &[("name", &name)]), "\u{22ef}" }
-                                                div { class: "menu-list",
+                            // The same menu as a repository's row: what a reader opens, then what an administrator does.
+                            td { class: "row-actions",
+                                {
+                                    let (id, name) = (row.id, row.display_name.clone());
+                                    let item = move |action: TargetAction, aria: String, word: String, danger: bool| rsx! {
+                                        button { r#type: "button", class: if danger { "menu-item danger" } else { "menu-item" },
+                                            aria_label: "{aria}", onclick: move |_| on_action.call(action), "{word}" }
+                                    };
+                                    rsx! {
+                                        details { class: "row-menu",
+                                            summary { aria_label: fill(Text::TargetsMenuAria.get(l), &[("name", &name)]), "\u{22ef}" }
+                                            div { class: "menu-list",
+                                                {item(TargetAction::Sbom(id), fill(Text::SbomAria.get(l), &[("name", &name)]), Text::SbomOpen.get(l).to_owned(), false)}
+                                                {item(TargetAction::Export(id), fill(Text::ExportsAria.get(l), &[("name", &name)]), Text::ExportsOpen.get(l).to_owned(), false)}
+                                                if administers {
+                                                    hr {}
                                                     {item(TargetAction::Scan(id), fill(Text::ContainersAriaScan.get(l), &[("name", &name)]), format!("\u{25b6} {}", Text::TargetsMenuScan.get(l)), false)}
                                                     {item(TargetAction::Edit(id), fill(Text::ContainersAriaEdit.get(l), &[("name", &name)]), format!("\u{270e} {}", Text::TargetsMenuEdit.get(l)), false)}
                                                     {item(TargetAction::File(id), fill(Text::FilingAria.get(l), &[("name", &name)]), format!("\u{21c4} {}", Text::TargetsMenuFile.get(l)), false)}
-                                                    hr {}
                                                     {item(TargetAction::Delete(id), fill(Text::ContainersAriaDelete.get(l), &[("name", &name)]), format!("\u{2715} {}", Text::TargetsMenuDelete.get(l)), true)}
                                                 }
                                             }
