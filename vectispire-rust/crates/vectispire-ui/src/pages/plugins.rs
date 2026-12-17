@@ -178,9 +178,11 @@ pub fn ReportPluginTable(
                         None => Words::ReportPluginsNotServing.get(l).to_owned(),
                     }}
                     " · "
-                    {if plugin.enabled { Words::PluginsEnabled.get(l) } else { Words::PluginsDisabled.get(l) }}
+                    span { class: if plugin.enabled { "tag verdict-passing" } else { "tag" },
+                        {if plugin.enabled { Words::PluginsEnabled.get(l) } else { Words::PluginsDisabled.get(l) }} }
                     if governs {
-                        button { r#type: "button",
+                        " "
+                        button { r#type: "button", class: "secondary",
                             onclick: { let id = plugin.id.clone(); let on = !plugin.enabled; move |_| on_action.call(ReportAction::SetEnabled(id.clone(), on)) },
                             {if plugin.enabled { Words::PluginsDisable.get(l) } else { Words::PluginsEnable.get(l) }} }
                     }
@@ -196,7 +198,11 @@ pub fn ReportPluginTable(
                         for manifest in plugin.manifests.clone() {
                             tr { key: "{manifest.digest}",
                                 td { code { {manifest.digest.chars().take(12).collect::<String>()} } }
-                                td { {status_word(manifest.status).get(l)}
+                                td { span { class: match manifest.status {
+                                        ManifestStatus::PendingApproval => "tag severity-medium",
+                                        ManifestStatus::Withdrawn => "tag",
+                                        _ => "tag verdict-passing",
+                                    }, {status_word(manifest.status).get(l)} }
                                     if let Some(reason) = &manifest.withdrawal_justification { br {} small { "{reason}" } } }
                                 td { {day(manifest.registered_at)} br {} small { "{manifest.registered_by}" } }
                                 td { class: "actions",
