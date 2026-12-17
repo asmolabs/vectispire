@@ -207,21 +207,29 @@ pub fn Containers() -> Element {
     };
 
     rsx! {
-        section {
-            h1 { {Text::ContainersTitle.get(l)} }
-            if let Some(message) = error() { p { class: "error", role: "alert", "{message}" } }
-            if let Some(message) = notice() { p { class: "notice", role: "status", "{message}" } }
-            if administers && editing().is_none() {
-                button { r#type: "button",
-                    onclick: move |_| { draft.set(ImageDraft::default()); editing.set(Some(Editing::New)); },
-                    {Text::ContainersAddBtn.get(l)}
+        section { class: "containers-page",
+            div { class: "page-head with-action",
+                div { h1 { {Text::ContainersTitle.get(l)} } }
+                if administers {
+                    div { class: "head-actions",
+                        button { r#type: "button",
+                            onclick: move |_| { draft.set(ImageDraft::default()); editing.set(Some(Editing::New)); },
+                            {Text::ContainersAddBtn.get(l)}
+                        }
+                    }
                 }
             }
+            if let Some(message) = error() { p { class: "error", role: "alert", "{message}" } }
+            if let Some(message) = notice() { p { class: "notice", role: "status", "{message}" } }
             if let Some(mode) = editing() {
-                ImageForm { lang: l, draft: draft(), editing: matches!(mode, Editing::Existing(_)),
-                    on_change: move |next| draft.set(next),
-                    on_submit: submit.clone(),
+                super::Dialog { label: Text::ContainersAddBtn.get(l).to_owned(), class: "form-dialog",
                     on_cancel: move |()| { editing.set(None); error.set(None); },
+                    if let Some(message) = error() { p { class: "error", role: "alert", "{message}" } }
+                    ImageForm { lang: l, draft: draft(), editing: matches!(mode, Editing::Existing(_)),
+                        on_change: move |next| draft.set(next),
+                        on_submit: submit.clone(),
+                        on_cancel: move |()| { editing.set(None); error.set(None); },
+                    }
                 }
             }
             if let Some(id) = exporting() {

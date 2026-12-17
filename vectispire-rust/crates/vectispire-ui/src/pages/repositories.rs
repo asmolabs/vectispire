@@ -272,11 +272,22 @@ pub fn Repositories() -> Element {
     });
 
     rsx! {
-        section {
-            h1 { {Text::RepositoriesTitle.get(l)} }
-            if administers && !rows.is_empty() {
-                button { r#type: "button", disabled: scanning_all(), onclick: scan_everything,
-                    {if scanning_all() { ProjectWords::ScanAllRunning } else { ProjectWords::ScanAllBtn }.get(l)}
+        section { class: "repositories-page",
+            // The page's two gestures in its head, as on every other list: they sat under the title, left-aligned.
+            div { class: "page-head with-action",
+                div { h1 { {Text::RepositoriesTitle.get(l)} } }
+                if administers {
+                    div { class: "head-actions",
+                        if !rows.is_empty() {
+                            button { r#type: "button", class: "secondary", disabled: scanning_all(), onclick: scan_everything,
+                                {if scanning_all() { ProjectWords::ScanAllRunning } else { ProjectWords::ScanAllBtn }.get(l)}
+                            }
+                        }
+                        button { r#type: "button",
+                            onclick: move |_| { draft.set(RepositoryDraft::default()); editing.set(Some(Editing::New)); },
+                            {Text::RepositoriesAddBtn.get(l)}
+                        }
+                    }
                 }
             }
             if let Some(outcome) = scan_all() {
@@ -298,21 +309,20 @@ pub fn Repositories() -> Element {
             }
             if let Some(message) = error() { p { class: "error", role: "alert", "{message}" } }
             if let Some(message) = notice() { p { class: "notice", role: "status", "{message}" } }
-            if administers && editing().is_none() {
-                button { r#type: "button",
-                    onclick: move |_| { draft.set(RepositoryDraft::default()); editing.set(Some(Editing::New)); },
-                    {Text::RepositoriesAddBtn.get(l)}
-                }
-            }
             if let Some(mode) = editing() {
-                {Loaded::of(l, choices).show(|read| rsx! {
-                RepositoryForm { lang: l, draft: draft(), choices: read.clone(),
-                    editing: matches!(mode, Editing::Existing(_)),
-                    on_change: move |next| draft.set(next),
-                    on_submit: submit.clone(),
+                super::Dialog { label: Text::RepositoriesAddBtn.get(l).to_owned(), class: "form-dialog",
                     on_cancel: move |()| { editing.set(None); error.set(None); },
+                    // Shown here too: the page's own line sits behind the dialog.
+                    if let Some(message) = error() { p { class: "error", role: "alert", "{message}" } }
+                    {Loaded::of(l, choices).show(|read| rsx! {
+                    RepositoryForm { lang: l, draft: draft(), choices: read.clone(),
+                        editing: matches!(mode, Editing::Existing(_)),
+                        on_change: move |next| draft.set(next),
+                        on_submit: submit.clone(),
+                        on_cancel: move |()| { editing.set(None); error.set(None); },
+                    }
+                    })}
                 }
-                })}
             }
             if let Some(id) = exporting() {
                 if let Some(row) = rows.iter().find(|r| r.id == id) {
