@@ -357,6 +357,31 @@ pub fn BrandName(name: String) -> Element {
     rsx! { span { class: "brand-name", "{name}" } }
 }
 
+/// The audit reader's screens: the trail, the scan coverage, its own account — and an unknown address's page.
+/// Any other address — the dashboard it lands on, a link followed — is confinement: the trail is shown instead of
+/// a screen whose every call would answer "no such route".
+fn confined_elsewhere(role: vectispire_contracts::role::Role, route: &Route) -> bool {
+    role.is_confined_to_audit_log()
+        && !matches!(
+            route,
+            Route::AuditLog {}
+                | Route::ScanCoverage {}
+                | Route::MyAccount {}
+                | Route::MySessions {}
+                | Route::NotFound { .. }
+        )
+}
+
+/// Mounted while the audit reader is confined at another address: moves it to the trail's own, once. The tab
+/// said "Issues" over the audit log, and a reload or a shared link kept the wrong address.
+#[component]
+fn ToTrail() -> Element {
+    use_effect(|| {
+        navigator().replace(Route::AuditLog {});
+    });
+    rsx! {}
+}
+
 /// Every screen behind it needs a session; signed out, it is the sign-in. Owing a password
 /// change, it is the change and nothing else — the server refuses the rest anyway, and a menu of
 /// screens that all answer 403 is no use to anyone.
@@ -386,6 +411,7 @@ fn Shell() -> Element {
         None => Place::SignIn,
         Some(s) if s.user.must_change_password => Place::PasswordChange,
         Some(s) if s.user.second_factor_required => Place::SecondFactorEnrolment,
+        Some(s) if confined_elsewhere(s.role(), &route) => Place::Screen(&Route::AuditLog {}),
         Some(_) => Place::Screen(&route),
     };
     let title = page::title(lang(), &place);
@@ -465,15 +491,7 @@ fn Shell() -> Element {
     // The audit reader's screens: the trail, the scan coverage, and its own account. Any other address — the
     // dashboard it lands on, a link followed — shows the trail instead of a screen whose every call would answer
     // "no such route".
-    let confined = signed_in.role().is_confined_to_audit_log()
-        && !matches!(
-            route,
-            Route::AuditLog {}
-                | Route::ScanCoverage {}
-                | Route::MyAccount {}
-                | Route::MySessions {}
-                | Route::NotFound { .. }
-        );
+    let confined = confined_elsewhere(signed_in.role(), &route);
     let toggle = if open() {
         ShellWords::MenuClose
     } else {
@@ -564,7 +582,7 @@ fn Shell() -> Element {
             // Under the phone's open menu the content is covered: out of the keyboard's and the screen reader's
             // reach until the menu closes, or Tab walks onto controls nobody can see.
             main { id: "content", tabindex: "-1", inert: open().then_some("true"),
-                if confined { AuditLog {} } else { Outlet::<Route> {} }
+                if confined { ToTrail {} AuditLog {} } else { Outlet::<Route> {} }
             }
             Footer { token: Bearer::Session(signed_in.token.clone()) }
         }
