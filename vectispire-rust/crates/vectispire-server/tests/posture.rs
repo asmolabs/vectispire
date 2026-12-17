@@ -461,7 +461,8 @@ async fn every_figure_is_narrowed_before_it_is_computed() {
     let quality = app.ok("/api/v1/quality/overview", &admin).await;
     assert_eq!(
         quality["topTargets"],
-        json!([{"label": "theirs", "count": 1}])
+        // The id beside the name: the row opens that repository's backlog, and a name is not unique.
+        json!([{"label": "theirs", "count": 1, "repositoryId": theirs}])
     );
 
     let distribution = app.ok("/api/v1/remediation/distribution", &reader).await;
