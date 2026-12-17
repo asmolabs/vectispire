@@ -323,7 +323,7 @@ pub fn RepositoryTable(
 
 /// An image as a reader names it: no registry host, a digest cut to twelve characters —
 /// `platform/gateway@sha256:4a7d9f1b2c3d`; the full reference is its title.
-fn short_image(reference: &str) -> String {
+pub(crate) fn short_image(reference: &str) -> String {
     let without_host = match reference.split_once('/') {
         Some((first, rest))
             if first.contains('.') || first.contains(':') || first == "localhost" =>
