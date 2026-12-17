@@ -13,8 +13,6 @@
 //! the schema Java's migrations build; a Java database is converted into it ([`java_import`]), never
 //! opened in place.
 
-#![warn(unreachable_pub)]
-
 pub mod account_requests;
 pub mod accounts;
 pub mod agent_activity;

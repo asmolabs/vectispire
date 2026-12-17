@@ -124,7 +124,7 @@ the migration that rewrites it, which the release notes then name.
 
 ## 2. The probes
 
-Three, all `GET`, all anonymous (`ANONYMOUS`, `crates/vectispire-server/src/auth.rs`), registered in `crates/vectispire-server/src/routes/mod.rs`
+Three, all `GET`, all anonymous (`ANONYMOUS`, `crates/vectispire-server/src/auth.rs`), registered in `crates/vectispire-server/src/routes.rs`
 and **never shed** (`pipeline.rs`, `shed`: an instance at its limit is busy, not down, and a shed probe would have it killed). The answer is
 `{"status":"UP"}` with 200 or `{"status":"DOWN"}` with 503, nothing else: **what failed is in the log, never in the answer**
 (`crates/vectispire-server/src/routes/health.rs`).

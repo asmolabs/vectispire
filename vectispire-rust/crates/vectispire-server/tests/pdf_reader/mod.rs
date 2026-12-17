@@ -3,7 +3,13 @@
 //! Java's files (PDFBox: Standard-14 fonts, WinAnsi, object streams) and ours (an embedded face behind
 //! `Identity-H` and its `ToUnicode` map), so a comparison is never our writer checked by our own parser.
 
-#![allow(dead_code, clippy::expect_used, clippy::float_cmp, clippy::panic)]
+#![allow(
+    dead_code,
+    unreachable_pub,
+    clippy::expect_used,
+    clippy::float_cmp,
+    clippy::panic
+)]
 
 use lopdf::content::Content;
 use lopdf::{Document, Object};

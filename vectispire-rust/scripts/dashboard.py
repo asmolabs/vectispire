@@ -25,7 +25,7 @@ RUST = Path(__file__).resolve().parent.parent
 REPO = RUST.parent
 DASHBOARD = RUST / "DASHBOARD.md"
 HISTORY = RUST / "status" / "history.csv"
-ROUTER = RUST / "crates/vectispire-server/src/routes/mod.rs"
+ROUTER = RUST / "crates/vectispire-server/src/routes.rs"
 CONTRACTS = RUST / "contracts/external-routes.txt"
 OPENAPI = RUST / "contracts/openapi.json"
 ASVS = REPO / "docs/architecture/security/en/ASVS_RUST.en.md"
@@ -48,7 +48,8 @@ def shape(path: str) -> str:
 
 def served() -> set[tuple[str, str]]:
     # Every module of the router: a module may declare its own routes and be merged (`posture::routes()`).
-    text = "\n".join(f.read_text() for f in sorted(ROUTER.parent.glob("*.rs")))
+    routes_dir = RUST / "crates/vectispire-server/src/routes"
+    text = "\n".join(p.read_text() for p in [ROUTER, *sorted(routes_dir.rglob("*.rs"))])
     routes = set()
     for match in re.finditer(r'\.route\(\s*"([^"]+)",\s*(.*?)\)\s*(?=\.route|\.with_state|\n\s*\.merge|//|\n\s*\})', text, re.S):
         path, handlers = match.groups()

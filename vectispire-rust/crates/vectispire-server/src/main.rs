@@ -5,8 +5,6 @@
 //! reseal-secrets` seals every value still under a previous key again under the current one, audited, and exits —
 //! the end of a key rotation; `vectispire probe` asks the running instance's health and exits 0 when it is up.
 
-#![warn(unreachable_pub)]
-
 use std::net::SocketAddr;
 use std::sync::Arc;
 use vectispire_server::clock::Clock;

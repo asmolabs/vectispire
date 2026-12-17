@@ -1,5 +1,7 @@
 //! Answers several screens read: an issue, the repositories and images, the solutions' tree, the projects.
 
+#![allow(unreachable_pub)]
+
 use serde_json::{Value, json};
 use vectispire_domain::rules::Language;
 use vectispire_domain::solution_tree::{

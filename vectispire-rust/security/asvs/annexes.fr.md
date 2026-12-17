@@ -385,7 +385,7 @@ refusé n'enregistre rien — ni import, ni constat — et le refus est audité.
 | `POST /api/v1/projects/{id}/checklists/{revision}/items/{item}/evidence/files` | une preuve, de tout type : son type déclaré est enregistré et affiché, jamais utilisé pour la servir | 25 Mio (`server/routes/project_checklists.rs:EVIDENCE_LIMIT = 25 * 1024 * 1024`) | un fichier ; non vide ; un nom d'au plus 255 caractères, son dernier segment de chemin seulement | 413, 400 si vide ou sans nom |
 | `POST /api/v1/agent/jobs/{scan_id}/result` | le résultat de l'agent, en JSON, signé par la clé épinglée de l'agent quand il en a une | 256 Mio (`domain/scan_artifacts.rs:MAX_RESULT_BYTES = 256 * 1024 * 1024`) | ses preuves : au plus 32 exécutions (`domain/scan_evidence.rs:MAX_RECORDS = 32`), chaque sortie gardée seulement dans `VECTISPIRE_EVIDENCE_RAW_MAX_BYTES` compressés et 1 Gio décompressé (`MAX_INFLATED_BYTES`), détails d'au plus 64 Ki caractères | 413 ; non signé d'un agent épinglé, ou illisible, refusé ; une valeur de preuve hors bornes n'est pas stockée, son enregistrement dit pourquoi |
 | `POST /api/v1/tickets/webhook/{provider}` | un événement JSON d'un outil de suivi | 1 Mio (`domain/tickets.rs:BODY_LIMIT = 1024 * 1024`) | — | 413 ; 401 quand le secret de l'outil ne correspond pas ; 429 au-delà du plafond par adresse |
-| Toute autre route | JSON | 1 Mio (`server/routes/mod.rs:DEFAULT_BODY_LIMIT = 1024 * 1024`) | — | 413 |
+| Toute autre route | JSON | 1 Mio (`server/routes.rs:DEFAULT_BODY_LIMIT = 1024 * 1024`) | — | 413 |
 
 **Comment un fichier est rendu sûr pour qui le télécharge.** Les imports, les jeux de règles, les documents
 VEX et les classeurs ne sont jamais resservis comme fichiers : ils deviennent des lignes, ou des règles

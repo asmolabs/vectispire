@@ -68,14 +68,12 @@ mod tests {
     #[test]
     fn every_owasp_pack_asvs_tag_exists_in_asvs_5_0_0() {
         let files = [
-            include_str!("../../../../rules/owasp-pack/csharp/owasp-csharp-2021.yaml"),
-            include_str!("../../../../rules/owasp-pack/java/owasp-java-2021.yaml"),
-            include_str!(
-                "../../../../rules/owasp-pack/java/owasp-java-spring-properties-2021.yaml"
-            ),
-            include_str!("../../../../rules/owasp-pack/python/owasp-python-2021.yaml"),
-            include_str!("../../../../rules/owasp-pack/rust/owasp-rust-2021.yaml"),
-            include_str!("../../../../rules/owasp-pack/yaml/owasp-spring-config-2021.yaml"),
+            include_str!("../../../rules/owasp-pack/csharp/owasp-csharp-2021.yaml"),
+            include_str!("../../../rules/owasp-pack/java/owasp-java-2021.yaml"),
+            include_str!("../../../rules/owasp-pack/java/owasp-java-spring-properties-2021.yaml"),
+            include_str!("../../../rules/owasp-pack/python/owasp-python-2021.yaml"),
+            include_str!("../../../rules/owasp-pack/rust/owasp-rust-2021.yaml"),
+            include_str!("../../../rules/owasp-pack/yaml/owasp-spring-config-2021.yaml"),
         ];
         let mut total_tags = 0usize;
         for content in files {

@@ -6,8 +6,6 @@
 //!
 //! It depends on the three areas below, whose modules its root brings into scope.
 
-#![warn(unreachable_pub)]
-
 // The lower areas' modules, in scope at this root so that `crate::m::…` reads alike in every area.
 use vectispire_domain_assessment::{ai, compliance, integrations, posture, siem, triage};
 use vectispire_domain_findings::{

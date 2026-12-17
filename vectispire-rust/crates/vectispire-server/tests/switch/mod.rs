@@ -7,7 +7,12 @@
 //! storage reads Java's schema at the version Rust's baseline reproduces: the audit chain is then the chain
 //! those actions really write, and the sealed values are sealed as they are in production.
 
-#![allow(dead_code, clippy::expect_used, clippy::too_many_lines)]
+#![allow(
+    dead_code,
+    unreachable_pub,
+    clippy::expect_used,
+    clippy::too_many_lines
+)]
 
 use axum::Router;
 use axum::body::Body;

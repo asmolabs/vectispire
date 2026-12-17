@@ -7,8 +7,6 @@
 //! It depends on `vectispire-domain-platform` and `vectispire-domain-findings`, whose modules its root brings
 //! into scope.
 
-#![warn(unreachable_pub)]
-
 // The lower areas' modules, in scope at this root so that `crate::m::…` reads alike in every area.
 #[cfg(test)]
 use vectispire_domain_findings::document_zip;

@@ -23,8 +23,6 @@
 //! | [`rules`], [`images`], [`paths`], [`workspace`] | what every step shares |
 //! | [`budget`] | how much output every scan together may hold in memory |
 
-#![warn(unreachable_pub)]
-
 pub mod api_discovery;
 pub mod budget;
 pub mod census;

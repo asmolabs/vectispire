@@ -4,8 +4,6 @@
 //! its requirement as a [`auth::Caller`] type parameter, or is listed in
 //! [`routes::ANONYMOUS`]; a test compares the router with that list.
 
-#![warn(unreachable_pub)]
-
 pub(crate) mod accounts_service;
 pub mod agent_auth;
 pub mod ai;

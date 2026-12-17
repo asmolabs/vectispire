@@ -368,7 +368,7 @@ relationship, no link. A refused document records nothing — no import, no find
 | `POST /api/v1/projects/{id}/checklists/{revision}/items/{item}/evidence/files` | a proof, any type: its declared media type is recorded and shown, never used to serve it | 25 MiB (`server/routes/project_checklists.rs:EVIDENCE_LIMIT = 25 * 1024 * 1024`) | one file; non-empty; a name of at most 255 characters, its last path segment only | 413, 400 empty or unnamed |
 | `POST /api/v1/agent/jobs/{scan_id}/result` | the agent's result, JSON, signed by the agent's pinned key when it has one | 256 MiB (`domain/scan_artifacts.rs:MAX_RESULT_BYTES = 256 * 1024 * 1024`) | its evidence: at most 32 runs (`domain/scan_evidence.rs:MAX_RECORDS = 32`), each output kept only within `VECTISPIRE_EVIDENCE_RAW_MAX_BYTES` compressed and 1 GiB inflated (`MAX_INFLATED_BYTES`), details at most 64 Ki characters | 413; unsigned from a pinned agent, or unreadable, refused; an evidence value out of bounds is not stored, its record saying why |
 | `POST /api/v1/tickets/webhook/{provider}` | a tracker's JSON event | 1 MiB (`domain/tickets.rs:BODY_LIMIT = 1024 * 1024`) | — | 413; 401 when the tracker's secret does not match; 429 past the per-address ceiling |
-| Every other route | JSON | 1 MiB (`server/routes/mod.rs:DEFAULT_BODY_LIMIT = 1024 * 1024`) | — | 413 |
+| Every other route | JSON | 1 MiB (`server/routes.rs:DEFAULT_BODY_LIMIT = 1024 * 1024`) | — | 413 |
 
 **How a file is made safe for whoever downloads it.** Imports, rule sets, VEX documents and workbooks are
 never served back as files: they become rows, or rules handed to Semgrep. The one uploaded file a person

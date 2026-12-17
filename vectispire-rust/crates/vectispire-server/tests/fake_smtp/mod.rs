@@ -2,7 +2,7 @@
 //! it was sent and controls every answer — what crossed the network, which a mocked transport cannot show.
 //! STARTTLS with the leaf `common::CA` issued; AUTH PLAIN and LOGIN; nothing is relayed anywhere.
 
-#![allow(dead_code, clippy::expect_used, clippy::unwrap_used)]
+#![allow(dead_code, unreachable_pub, clippy::expect_used, clippy::unwrap_used)]
 
 use base64::Engine as _;
 use std::sync::{Arc, Mutex};

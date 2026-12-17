@@ -20,7 +20,6 @@
 use crate::pinned::{Call, Method, Response};
 use crate::send::SendError;
 use crate::state::AppState;
-use std::sync::Mutex;
 use vectispire_crypto::{Context, is_ciphertext};
 use vectispire_domain::audit::AuditOperation;
 use vectispire_domain::pinned_ca::{PinnedCa, Refused};
@@ -537,13 +536,12 @@ fn instance() -> &'static str {
     INSTANCE.get_or_init(|| uuid::Uuid::new_v4().simple().to_string())
 }
 
-/// The integration the last pass found suspended, empty when none: so that only a change is logged.
-static SUSPENSION: Mutex<String> = Mutex::new(String::new());
-
-fn suspension_changed(now: &str) {
-    let Ok(mut before) = SUSPENSION.lock() else {
-        return;
-    };
+fn suspension_changed(state: &AppState, now: &str) {
+    let mut before = state
+        .work
+        .tracker_suspension
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     if *before == now {
         return;
     }
@@ -590,7 +588,7 @@ async fn sweep_once(state: &AppState) -> vectispire_storage::Result<Swept> {
     } else {
         String::new()
     };
-    suspension_changed(&suspended);
+    suspension_changed(state, &suspended);
     if !suspended.is_empty() || !tracker.enabled() {
         return Ok(Swept::default());
     }

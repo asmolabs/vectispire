@@ -2,7 +2,7 @@
 //! every byte it answers and sees every request it got — the claim under test is what crossed the network,
 //! which a mocked client cannot show. Nothing leaves the machine.
 
-#![allow(dead_code, clippy::expect_used)]
+#![allow(dead_code, unreachable_pub, clippy::expect_used)]
 
 use base64::Engine as _;
 use std::sync::{Arc, Mutex};
