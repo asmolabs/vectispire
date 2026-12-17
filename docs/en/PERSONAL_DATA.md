@@ -101,14 +101,18 @@ same username does not inherit the deleted person's decisions.
 
 The deletion writes one audit entry, `USER_DELETED`, which names the account by its id and its pseudonym
 only, and counts what was erased: `Account deleted: erased:42 — personal data erased: 118 audit entries and
-6 attributions pseudonymised`.
+6 attributions pseudonymised — seal sha256:…`.
 
 **The audit chain still verifies.** An erased entry keeps its hash and its link: the following entry still
 points at it, and a deletion next to it is still caught. Its content is no longer compared with its hash —
 it was rewritten after being hashed — and it records which `USER_DELETED` entry erased it. The verification
 (`GET /api/v1/audit-log/verify`) accepts an erased entry only when that entry exists in the chain and was
-written after it, and reports the erased entries apart (`erased`, beside `verified` and `unverifiable`). An
-entry altered by hand and marked "erased" without that recorded erasure breaks the chain.
+written after it, and reports the erased entries apart (`erased`, beside `verified` and `unverifiable`).
+
+The deletion's entry also **seals** what was erased: its description ends with ` — seal sha256:…`, a digest
+of every erased entry as it stands after the erasure, which the entry's own hash covers. The verification
+compares the erased entries with the newest seal. An entry altered by hand and marked "erased" breaks the
+chain, whether or not it names a real erasure, and so does an erased entry edited afterwards.
 
 ### 3.3 Not reached — to be handled by the operator
 

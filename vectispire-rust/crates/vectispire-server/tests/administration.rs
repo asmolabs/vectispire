@@ -815,6 +815,82 @@ async fn a_deleted_account_is_erased_and_the_chain_still_verifies() {
         "an erasure read as a modification"
     );
 
+    // The deletion's entry seals what it erased: naming a real erasure is not enough. An entry as written,
+    // rewritten and hidden behind it, breaks the chain — it read as intact, any entry older than any
+    // deletion could be rewritten that way.
+    assert!(
+        fixtures::pairs(
+            &app.db,
+            &format!("select id, description from t_audit_log where id = '{erasure}'"),
+        )
+        .await
+        .expect("the erasure")[0]
+            .1
+            .contains(vectispire_domain::audit::ERASURE_SEAL_MARK),
+        "the deletion's entry carries no seal"
+    );
+    let verify = async || app.get("/api/v1/audit-log/verify", &token).await.body["intact"].clone();
+    let rewrite = async |filter: &str| {
+        let (id, before) = fixtures::pairs(
+            &app.db,
+            &format!("select id, description from t_audit_log where {filter} order by id limit 1"),
+        )
+        .await
+        .expect("an entry")
+        .remove(0);
+        let id = id.trim().to_owned();
+        fixtures::execute(
+            &app.db,
+            &format!(
+                "update t_audit_log set description = 'rewritten', erased_by = '{erasure}' where id = '{id}'"
+            ),
+        )
+        .await
+        .expect("a rewriting");
+        (id, before.replace('\'', "''"))
+    };
+    let (hidden, before) = rewrite("operation_type = 'LOGIN_SUCCESS' and user_id = 'root'").await;
+    assert_eq!(
+        verify().await,
+        false,
+        "an entry hidden behind a real erasure"
+    );
+    fixtures::execute(
+        &app.db,
+        &format!("update t_audit_log set description = '{before}', erased_by = null where id = '{hidden}'"),
+    )
+    .await
+    .expect("put back");
+    assert_eq!(verify().await, true);
+    // And an entry the deletion did pseudonymise, edited afterwards: its hash no longer speaks for it.
+    let (edited, before) = rewrite(&format!("erased_by = '{erasure}'")).await;
+    assert_eq!(
+        verify().await,
+        false,
+        "an erased entry edited after its erasure"
+    );
+    fixtures::execute(
+        &app.db,
+        &format!("update t_audit_log set description = '{before}' where id = '{edited}'"),
+    )
+    .await
+    .expect("put back");
+    assert_eq!(verify().await, true);
+
+    // A second deletion seals the state both left — it takes over the entries of the first that name its
+    // account — and the chain verifies with two erasures in it.
+    let dave = app.account("dave", Role::User).await;
+    app.token("dave").await;
+    let deleted = app.delete(&format!("/api/v1/users/{dave}"), &token).await;
+    assert_eq!(deleted.status, StatusCode::NO_CONTENT, "{}", deleted.text);
+    let verified = app.get("/api/v1/audit-log/verify", &token).await;
+    assert_eq!(verified.body["intact"], true, "{}", verified.text);
+    assert!(
+        verified.body["erased"].as_i64() > Some(erased),
+        "{}",
+        verified.text
+    );
+
     // An entry marked erased by hand, with no erasure to name, breaks the chain.
     fixtures::execute(
         &app.db,

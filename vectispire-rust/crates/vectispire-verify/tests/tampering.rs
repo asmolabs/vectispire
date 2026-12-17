@@ -389,6 +389,48 @@ fn the_newest_rows_deleted_after_an_anchor_are_seen() {
     assert_eq!(report.anchors[0].status, AnchorStatus::Failed);
 }
 
+/// An exported log carries its erasures and their seal: the offline verifier reads the same rule as the
+/// control plane, and an entry hidden behind an erasure is seen without it.
+#[test]
+fn an_entry_hidden_behind_an_erasure_is_seen_offline() {
+    use vectispire_domain::audit::{ERASURE_OPERATION, erased_state_seal, sealed};
+    let fixture = Fixture::new();
+    let mut log = chain(4);
+    let erasure = log[3].id.clone();
+    log[1].entry.user_id = Some("erased:7".into());
+    log[1].entry.ip_address = None;
+    log[1].erased_by = Some(erasure.clone());
+    log[3].entry.operation_type = ERASURE_OPERATION.wire_name().to_owned();
+    log[3].entry.description = Some(sealed(
+        "Account deleted: erased:7",
+        &erased_state_seal(&log),
+        255,
+    ));
+    // The seal is taken over content, not links: re-linking the log after it leaves it true.
+    let log = rebuild_chain(&log);
+    let report = verify(
+        "a.jsonl",
+        &exported(&log),
+        &with_anchors(&fixture, anchors(vec![])),
+    );
+    assert_eq!(report.verdict, Verdict::Valid, "{report:#?}");
+
+    let mut hidden = log.clone();
+    hidden[0].entry.description = Some("nothing happened".into());
+    hidden[0].erased_by = Some(erasure);
+    let report = verify(
+        "a.jsonl",
+        &exported(&hidden),
+        &with_anchors(&fixture, anchors(vec![])),
+    );
+    assert_eq!(report.verdict, Verdict::Invalid, "{report:#?}");
+    assert!(
+        report
+            .first_broken_link
+            .is_some_and(|link| link.reason.contains("no longer what it sealed")),
+    );
+}
+
 #[test]
 fn a_chain_rewritten_whole_is_seen_by_its_anchor() {
     let fixture = Fixture::new();
