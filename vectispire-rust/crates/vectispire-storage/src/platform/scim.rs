@@ -262,6 +262,12 @@ async fn change_once<E>(
                 .bind(id)
                 .execute(&mut *transaction)
                 .await?;
+            // And the sign-ins half done (`accounts::write_change`): a deactivated account's pending
+            // challenge would open a session if the directory reactivated it within its five minutes.
+            sqlx::query(&engine.sql("delete from t_mfa_challenge where user_id = ?"))
+                .bind(id)
+                .execute(&mut *transaction)
+                .await?;
         }
         let after: AccountRow =
             sqlx::query_as::<_, AccountRow>(&select_accounts(engine, "where id = ?"))

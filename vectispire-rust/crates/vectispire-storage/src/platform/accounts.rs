@@ -509,6 +509,12 @@ pub(crate) async fn write_change(
                 .bind(id)
                 .execute(&mut *connection)
                 .await?;
+            // A sign-in half done is a session about to open: the challenge it waits on proved the
+            // password as it was, or the account as it stood, before this change.
+            sqlx::query(&engine.sql("delete from t_mfa_challenge where user_id = ?"))
+                .bind(id)
+                .execute(&mut *connection)
+                .await?;
         });
     }
     // **A reset takes the account's keys too**: one minted by whoever held the stolen password would
