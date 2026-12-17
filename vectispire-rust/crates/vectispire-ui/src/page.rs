@@ -62,6 +62,12 @@ pub fn screen_name(lang: Lang, place: &Place<'_>) -> String {
         | Route::ProjectCompliance { id } => format!("{} {id}", Text::ProjectTitle.get(l)),
         Route::SolutionCompliance { .. } => Text::MenuSolutions.get(l).to_owned(),
         Route::RepositoryApisPage { .. } => IntegrationWords::ApisTitle.get(l).to_owned(),
+        Route::RepositoryImportsPage { .. } => crate::i18n::projects::ProjectWords::ImportsBtn
+            .get(l)
+            .to_owned(),
+        Route::RepositoryCicdPage { .. } => crate::i18n::projects::ProjectWords::CicdTitle
+            .get(l)
+            .to_owned(),
         Route::OwaspReport { .. } => OwaspWords::ReportTitle.get(l).to_owned(),
         Route::MyAccount {} => AccessWords::AccountTitle.get(l).to_owned(),
         Route::MySessions {} => AccessWords::SessionsTitle.get(l).to_owned(),

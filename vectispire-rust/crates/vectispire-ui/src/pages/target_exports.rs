@@ -65,7 +65,9 @@ pub fn TargetExports(
     let preparing = export() == Export::Preparing;
     let offered = super::reads_documents(session().map(|s| s.role()));
     rsx! {
-        section { class: "card", aria_label: fill(Text::ExportsTitle.get(l), &[("name", &name)]),
+        // A dialog, as the SBOM's: inserted over the table, the panel pushed the list down and stayed open
+        // beside whatever was opened next.
+        super::Dialog { label: fill(Text::ExportsTitle.get(l), &[("name", &name)]), class: "form-dialog", on_cancel: on_close,
             h2 { {fill(Text::ExportsTitle.get(l), &[("name", &name)])} }
             p { class: "muted", {Text::ExportsHint.get(l)} }
             div { class: "filters",

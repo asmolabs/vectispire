@@ -294,10 +294,12 @@ pub fn RepositoryTable(
                                             div { class: "menu-list",
                                                 {item(TargetAction::Apis(id), fill(crate::i18n::integrations::Words::ApisAria.get(l), &[("name", &name)]), crate::i18n::integrations::Words::ApisTitle.get(l).to_owned(), false)}
                                                 {item(TargetAction::Owasp(id), fill(crate::i18n::owasp::Words::ReportAria.get(l), &[("name", &name)]), crate::i18n::owasp::Words::ReportTitle.get(l).to_owned(), false)}
-                                                {item(TargetAction::Sbom(id), fill(Text::SbomAria.get(l), &[("name", &name)]), Text::SbomOpen.get(l).to_owned(), false)}
-                                                {item(TargetAction::Export(id), fill(Text::ExportsAria.get(l), &[("name", &name)]), Text::ExportsOpen.get(l).to_owned(), false)}
                                                 {item(TargetAction::Imports(id), fill(ProjectWords::AriaImports.get(l), &[("name", &name)]), ProjectWords::ImportsBtn.get(l).to_owned(), false)}
                                                 {item(TargetAction::Cicd(id), fill(ProjectWords::AriaCicd.get(l), &[("name", &name)]), "CI/CD".to_owned(), false)}
+                                                // The pages first, read at length; then the documents, saved from a dialog.
+                                                hr {}
+                                                {item(TargetAction::Sbom(id), fill(Text::SbomAria.get(l), &[("name", &name)]), Text::SbomOpen.get(l).to_owned(), false)}
+                                                {item(TargetAction::Export(id), fill(Text::ExportsAria.get(l), &[("name", &name)]), Text::ExportsOpen.get(l).to_owned(), false)}
                                                 {item(TargetAction::Badge(id), fill(ProjectWords::AriaBadge.get(l), &[("name", &name)]), ProjectWords::BadgeBtn.get(l).to_owned(), false)}
                                                 if administers {
                                                     hr {}
