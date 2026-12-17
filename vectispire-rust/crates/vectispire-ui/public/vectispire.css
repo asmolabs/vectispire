@@ -6098,18 +6098,6 @@ table.sla .late,
   color: var(--danger-ink);
 }
 
-.severity-mark::before {
-  margin-right: var(--space-2);
-  color: var(--sev-ink);
-}
-
-.severity-mark.severity-critical::before { content: "\25C6" / ""; }
-.severity-mark.severity-high::before { content: "\25B2" / ""; }
-.severity-mark.severity-medium::before { content: "\25CF" / ""; }
-.severity-mark.severity-low::before { content: "\25BD" / ""; }
-.severity-mark.severity-negligible::before,
-.severity-mark.severity-unknown::before { content: "\25CB" / ""; }
-
 @media (max-width: 1000px) {
   .rankings.two {
     grid-template-columns: minmax(0, 1fr);

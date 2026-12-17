@@ -441,7 +441,7 @@ fn RequirementPanel(
                                 label: finding.identifier.clone().unwrap_or_else(|| fill(Words::OpenIssue.get(l), &[("id", &finding.issue_id.to_string())])),
                             }
                             " "
-                            span { class: "tag severity-{finding.severity.to_lowercase()}", "{finding.severity.to_lowercase()}" }
+                            span { class: "tag severity-{finding.severity.to_lowercase()}", {super::words::severity(l, Some(&finding.severity.to_lowercase()))} }
                             small { class: "muted",
                                 " {finding.tool} · {finding.matched_by}"
                                 if let Some(path) = &finding.file_path {

@@ -188,7 +188,7 @@ pub fn VerdictTable(lang: Lang, rows: Vec<Verdict>, refusals_only: bool) -> Elem
                                 // A verdict that recorded no threshold (a built-in pass) says none, not "unknown".
                                 if let Some(threshold) = row.fail_on_severity.as_deref() {
                                     {Words::FailsAt.get(l)} " "
-                                    strong { {severity(l, Some(&threshold.to_ascii_lowercase()))} }
+                                    span { class: "tag severity-{threshold.to_ascii_lowercase()}", {severity(l, Some(&threshold.to_ascii_lowercase()))} }
                                     br {}
                                 }
                                 small { class: "muted",
