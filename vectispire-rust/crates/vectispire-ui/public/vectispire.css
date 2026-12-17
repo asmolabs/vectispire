@@ -4499,6 +4499,22 @@ section.credential-kind {
   }
 }
 
+/* Solutions: a project's menu in its card's corner, a target's beside its name. */
+article.project {
+  position: relative;
+}
+
+article.project > details.card-menu {
+  position: absolute;
+  top: var(--space-3);
+  right: var(--space-3);
+}
+
+ul.targets li details.row-menu {
+  display: inline-block;
+  margin-left: var(--space-2);
+}
+
 /* A header that sorts its column: the whole label is the button, the mark says the order — a faint double arrow
    until it is the one sorted. */
 th > button.sort {

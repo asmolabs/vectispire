@@ -830,7 +830,7 @@ pub fn ForgeConnections() -> Element {
                                 autocomplete: "off", oninput: move |e| answer.set(e.value()) }
                         }
                         button { r#type: "submit", if matches!(asked, Asking::Token(_)) { {Words::ForgesReplaceToken.get(l)} } else { {Words::ForgesRename.get(l)} } }
-                        button { r#type: "button", onclick: move |_| asking.set(None), "✕" }
+                        button { r#type: "button", class: "secondary", onclick: move |_| asking.set(None), {crate::i18n::Text::CommonCancel.get(l)} }
                     }
                 },
                 None => rsx! {},

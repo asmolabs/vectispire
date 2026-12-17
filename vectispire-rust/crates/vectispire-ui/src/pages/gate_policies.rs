@@ -289,16 +289,18 @@ pub fn PolicyTable(
                                 {
                                     let name = target_name(l, &row);
                                     let (edit, remove) = (row.clone(), row.clone());
+                                    // Words rather than ✎ and ✕: two gestures fit in the row once named.
                                     rsx! {
-                                        button { r#type: "button",
+                                        button { r#type: "button", class: "secondary",
                                             aria_label: fill(Gov::GateAriaEdit.get(l), &[("name", &name)]),
                                             onclick: move |_| on_action.call(PolicyAction::Edit(edit.clone())),
-                                            "✎"
+                                            {crate::i18n::Text::TargetsMenuEdit.get(l)}
                                         }
-                                        button { r#type: "button", class: "danger",
+                                        " "
+                                        button { r#type: "button", class: "secondary danger-ink",
                                             aria_label: fill(Gov::GateAriaRemove.get(l), &[("name", &name)]),
                                             onclick: move |_| on_action.call(PolicyAction::Remove(remove.clone())),
-                                            "✕"
+                                            {crate::i18n::Text::CommonDelete.get(l)}
                                         }
                                     }
                                 }
