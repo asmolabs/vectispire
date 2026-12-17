@@ -521,14 +521,18 @@ async fn waiting(db: &Database, token: &str, account: i64) {
 async fn a_challenge_does_not_outlive_what_shuts_its_holder_out() {
     use vectispire_domain::account_admin::{DecidedChange, EmailOutcome};
     use vectispire_domain::scim::Patched;
-    use vectispire_storage::scim::AccountWrite;
     use vectispire_storage::accounts::{self, Locked};
     use vectispire_storage::scim;
+    use vectispire_storage::scim::AccountWrite;
 
     let db = migrated("shut_out").await;
     let mut ids = Vec::new();
     for name in ["root", "own", "reset", "off", "directory", "bystander"] {
-        let role = if name == "root" { Role::Admin } else { Role::User };
+        let role = if name == "root" {
+            Role::Admin
+        } else {
+            Role::User
+        };
         ids.push(
             users::insert(&db, name, None, role, "x", false, now())
                 .await

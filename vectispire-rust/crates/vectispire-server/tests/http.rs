@@ -5021,7 +5021,7 @@ fn route_fns(source: &str) -> Vec<RouteFn<'_>> {
 }
 
 /// The name a handler gives its `Caller<…>` and the requirement it states, if it takes one.
-fn caller_of<'a>(signature: &'a str) -> Option<(&'a str, &'a str)> {
+fn caller_of(signature: &str) -> Option<(&str, &str)> {
     let at = signature.find(": Caller<")?;
     let name = signature[..at]
         .rsplit(|c: char| !(c.is_alphanumeric() || c == '_'))
@@ -5141,7 +5141,10 @@ fn every_target_route_resolves_visibility() {
     );
     // A line of the list that no longer excuses anything is a handler somebody would add beside it, unread.
     let stale: Vec<_> = listed.iter().filter(|h| !unresolved.contains(h)).collect();
-    assert!(stale.is_empty(), "INSTALLATION_WIDE lists a handler that needs no excuse any more: {stale:?}");
+    assert!(
+        stale.is_empty(),
+        "INSTALLATION_WIDE lists a handler that needs no excuse any more: {stale:?}"
+    );
     // Also verify the router itself is non-empty and matches `route_paths()`.
     let paths = vectispire_server::routes::route_paths();
     assert!(
@@ -5189,7 +5192,10 @@ pub(in crate::routes) async fn forgets(
         caller_of(handlers[1].signature),
         Some(("caller", "Administrator, ScanScope"))
     );
-    assert_eq!(caller_of(handlers[2].signature).map(|c| c.0), Some("_caller"));
+    assert_eq!(
+        caller_of(handlers[2].signature).map(|c| c.0),
+        Some("_caller")
+    );
     // A key under an administrator's marker may be restricted; a session's administrator sees everything.
     assert!(may_be_restricted("Administrator, ScanScope"));
     assert!(may_be_restricted("R, A"));

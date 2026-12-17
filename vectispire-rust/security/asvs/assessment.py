@@ -236,9 +236,9 @@ RULES = {
         "Chaque réponse porte son `Content-Type`, `X-Content-Type-Options: nosniff` et la politique de sécurité du contenu ; les erreurs de l'API sont en `application/problem+json`.",
         f"{HTTP} (every_route_refuses_the_anonymous_unless_listed)"),
     "V3.2.2": rule("done",
-        "Text from the API is rendered as text nodes by Dioxus, and attribute values escaped; `dangerous_inner_html` is used nowhere in the interface, which a test reads the sources for. "
+        "Text from the API is rendered as text nodes by Dioxus, and attribute values escaped; `dangerous_inner_html` is used nowhere in the interface, nor an inline `style:` attribute, which a test reads the sources for. "
         "A link from the API is followed only when it is `http:` or `https:` (`pages::words::safe_href`), and the server refuses any other ticket URL.",
-        "Le texte venu de l'API est rendu en nœuds texte par Dioxus, et les valeurs d'attribut échappées ; `dangerous_inner_html` n'est utilisé nulle part dans l'interface, "
+        "Le texte venu de l'API est rendu en nœuds texte par Dioxus, et les valeurs d'attribut échappées ; `dangerous_inner_html` n'est utilisé nulle part dans l'interface, pas plus qu'un attribut `style:` en ligne, "
         "ce qu'un test vérifie dans les sources. Un lien venu de l'API n'est suivi que s'il est en `http:` ou `https:` (`pages::words::safe_href`), et le serveur refuse toute autre URL de ticket.",
         f"{UI}/tests/render_integrations.rs (api_text_is_rendered_as_text_and_no_component_injects_markup, a_ticket_url_becomes_a_link_only_when_it_is_a_web_address), "
         f"{UI}/src/pages/words.rs (tests::only_web_links_are_followed), {DDE}/src/tickets/links.rs (tests::a_ticket_url_is_a_web_address_and_nothing_a_click_would_run)"),
@@ -278,7 +278,7 @@ RULES = {
         "Les requêtes sont authentifiées par un en-tête `Authorization: Bearer`, qui n'est pas « CORS-safelisted » : un navigateur ne le joint pas à une requête intersite, aucune requête forgée ne porte donc d'identifiant.",
         f"{HTTP}"),
     "V3.5.2": rule("done", "No CORS preflight is answered: there is no CORS configuration at all.", "Aucun pré-vol CORS n'est accepté : il n'y a aucune configuration CORS."),
-    "V3.5.3": rule("done", "Every state change is a POST or a DELETE; GET routes only read.", "Tout changement d'état est un POST ou un DELETE ; les routes GET ne font que lire.", f"{SRV}/src/routes.rs"),
+    "V3.5.3": rule("done", "Every state change is a POST, a PUT or a DELETE; GET routes only read.", "Tout changement d'état est un POST, un PUT ou un DELETE ; les routes GET ne font que lire.", f"{SRV}/src/routes.rs"),
     "V3.5.4": rule("na", "One application on one origin.", "Une seule application sur une seule origine."),
     "V3.5.5": rule("na", "No `postMessage` listener.", "Aucun écouteur `postMessage`."),
     "V3.7.1": rule("done", "WebAssembly and current browser APIs; no plugin technology.", "WebAssembly et API de navigateur actuelles ; aucune technologie de greffon."),
@@ -606,10 +606,14 @@ RULES = {
     "V7.4.2": rule("done", "A deactivated account's token is refused at the next request (the account is re-read each time); deleting an account cascades to its sessions.", "Le jeton d'un compte désactivé est refusé à la requête suivante (le compte est relu à chaque fois) ; supprimer un compte supprime ses sessions en cascade.", f"{SRV}/src/http/auth.rs"),
     "V7.4.3": rule("done",
         "A password change closes every other session of the account, without being asked; after enrolling or removing a second factor, **My sessions** ends every "
-        "other one in a gesture (an administrator's enrolment ends the session it was made from).",
+        "other one in a gesture (an administrator's enrolment ends the session it was made from). A sign-in waiting for its second-factor code ends with the password it proved: "
+        "a password change, a reset, a deactivation — an administrator's or the directory's — delete the account's pending challenges in the same transaction.",
         "Un changement de mot de passe ferme toutes les autres sessions du compte, sans qu'il faille le demander ; après l'enrôlement ou le retrait d'un second "
-        "facteur, **Mes sessions** termine toutes les autres d'un geste (l'enrôlement d'un administrateur termine la session d'où il a été fait).",
-        f"{HTTP} (sign_in_then_the_password_change_gate), {SRV}/tests/sessions.rs (a_person_lists_and_ends_their_own_sessions)"),
+        "facteur, **Mes sessions** termine toutes les autres d'un geste (l'enrôlement d'un administrateur termine la session d'où il a été fait). Une connexion en attente "
+        "de son code de second facteur prend fin avec le mot de passe qu'elle a prouvé : un changement de mot de passe, une réinitialisation, une désactivation — par un "
+        "administrateur ou par l'annuaire — suppriment les défis en attente du compte dans la même transaction.",
+        f"{HTTP} (sign_in_then_the_password_change_gate), {SRV}/tests/sessions.rs (a_person_lists_and_ends_their_own_sessions), "
+        f"{STO}/tests/mfa_challenges.rs (a_challenge_does_not_outlive_what_shuts_its_holder_out)"),
     "V7.4.4": rule("done", "Sign-out is in the menu of every authenticated screen.", "La déconnexion figure dans le menu de chaque écran authentifié.", f"{UI}/src/app.rs"),
     "V7.4.5": rule("done",
         "An administrator closes an individual account's sessions: deactivating it, resetting its password or its second factor, or changing its role closes every "
@@ -673,9 +677,9 @@ RULES = {
         "si bien qu'un nouveau gestionnaire sans son extracteur le fait échouer ; une entrée d'`ANONYMOUS` que le routeur ne sert pas aussi. Le même parcours tient le lecteur d'audit à la piste et à son propre compte : toute autre route lui répond comme un chemin non servi.",
         f"{HTTP} (every_route_refuses_the_anonymous_unless_listed, a_role_marker_is_not_authorization, the_audit_reader_reaches_the_trail_and_its_own_account_only)"),
     "V8.2.2": rule("done",
-        "A role is not authorization over data: the caller's `Visibility` (own grants, teams', projects') narrows the query before paging, and a target outside it is answered 404, never 403; a project's report is asked only by a reader of the whole project (404 otherwise), and never by the governor, who acts under no rule (403).",
-        "Un rôle n'autorise pas l'accès aux données : la `Visibility` de l'appelant (ses droits, ceux de ses équipes, de ses projets) restreint la requête avant la pagination, et une cible hors de celle-ci répond 404, jamais 403 ; le rapport d'un projet n'est demandé que par qui voit tout le projet (404 sinon), et jamais par le gouverneur, qui n'agit sous aucune règle (403).",
-        f"{HTTP} (a_role_marker_is_not_authorization, gate_inputs_and_refusals), {DB} (visibility_follows_grants_teams_and_projects), {SRV}/tests/credentials.rs (filing_into_a_project_moves_who_sees_the_target, a_hidden_target_is_neither_filed_nor_removed), {SRV}/tests/posture.rs (every_figure_is_narrowed_before_it_is_computed, a_scope_s_compliance_is_the_contract), "
+        "A role is not authorization over data: the caller's `Visibility` (own grants, teams', projects') narrows the query before paging, and a target outside it is answered 404, never 403; a project's report is asked only by a reader of the whole project (404 otherwise), and never by the governor, who acts under no rule (403). A test reads every handler that takes a path id from a caller who may not see every target — an account, or a key under any role — and fails on one that neither resolves the allowance nor hands its caller to the service that does.",
+        "Un rôle n'autorise pas l'accès aux données : la `Visibility` de l'appelant (ses droits, ceux de ses équipes, de ses projets) restreint la requête avant la pagination, et une cible hors de celle-ci répond 404, jamais 403 ; le rapport d'un projet n'est demandé que par qui voit tout le projet (404 sinon), et jamais par le gouverneur, qui n'agit sous aucune règle (403). Un test lit chaque gestionnaire qui prend un identifiant de chemin d'un appelant susceptible de ne pas voir toutes les cibles — un compte, ou une clé sous n'importe quel rôle — et échoue sur celui qui ne résout pas la visibilité ni ne passe son appelant au service qui le fait.",
+        f"{HTTP} (a_role_marker_is_not_authorization, gate_inputs_and_refusals, every_target_route_resolves_visibility, the_visibility_guard_reads_handlers_and_keys), {DB} (visibility_follows_grants_teams_and_projects), {SRV}/tests/credentials.rs (filing_into_a_project_moves_who_sees_the_target, a_hidden_target_is_neither_filed_nor_removed), {SRV}/tests/posture.rs (every_figure_is_narrowed_before_it_is_computed, a_scope_s_compliance_is_the_contract), "
         f"{SRV}/tests/report_runs.rs (a_request_is_refused_before_anything_is_queued), "
         f"{SRV}/tests/exploration.rs (the_trail_and_the_overview_page_after_the_visibility), {DB} (the_history_page_is_a_page_of_what_the_reader_sees, allowances_read_together_equal_each_read_alone), "
         f"{SRV}/tests/checklists.rs (the_revisions_and_the_candidates_page_as_their_whole_lists)"),
