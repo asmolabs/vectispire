@@ -106,6 +106,9 @@ pub fn OwaspGridTable(
                 p { class: "hint", {fill(Words::ScopePartial.get(l), &[("count", &scope.target_count.to_string())])} }
             }
         }
+        if uncovered > 0 {
+            p { class: "hint", {Words::Feeds.get(l)} }
+        }
         if grid.unplaced_code > 0 {
             p { class: "hint", {fill(Words::Unplaced.get(l), &[("count", &grid.unplaced_code.to_string())])} }
         }

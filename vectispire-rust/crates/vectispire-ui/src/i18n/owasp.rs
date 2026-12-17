@@ -27,6 +27,10 @@ words! {
             "{{covered}} catégories sur 10 qu'un scanner d'ici peut voir · {{findings}} avec des constats ouverts · {{unmeasured}} couvertes mais non mesurées";
         Unplaced => "{{count}} open code finding(s) no category holds: their rule declares no 2021 category and no CWE the standard maps.",
             "{{count}} constat(s) de code ouvert(s) qu'aucune catégorie ne contient : leur règle ne déclare ni catégorie 2021 ni CWE que le standard place.";
+        // Since the SARIF plugins and the CI imports place their findings, a category is fed three ways, none of
+        // them a model's: saying only "install rules" sent the reader to the one route a fresh instance lacks.
+        Feeds => "A category without a scanner here is fed by Semgrep rules (Rule sets — the OWASP pack under rules/owasp-pack), by a SARIF plugin tagging OWASP 2021 or CWE (Plugins), or by SARIF 2.1.0 reports imported from CI. No model is involved.",
+            "Une catégorie sans scanner ici s'alimente par des règles Semgrep (Jeux de règles — le pack OWASP sous rules/owasp-pack), par un plugin SARIF qui marque OWASP 2021 ou CWE (Plugins), ou par des rapports SARIF 2.1.0 importés depuis la CI. Aucun modèle n'intervient.";
         Csv => "Download as CSV", "Télécharger en CSV";
         ColCategory => "Category", "Catégorie";
         ColState => "State", "État";
