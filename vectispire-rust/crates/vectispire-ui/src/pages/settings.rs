@@ -32,23 +32,62 @@ pub fn SettingsCatalogue(
 ) -> Element {
     let l = lang;
     let sections: Vec<Section> = Section::ALL.to_vec();
+    // A reader who may change none of the rules is told once, above them, rather than under each.
+    let read_only = !settings
+        .iter()
+        .any(|v| role.is_some_and(|r| v.key.writable_by(r)));
     rsx! {
+        if read_only {
+            p { class: "notice read-only", role: "note", {read_only_words(&settings).get(l)} }
+        }
         for current in sections {
             {
                 let rows: Vec<SettingView> = settings.iter().filter(|s| s.section == current).cloned().collect();
                 rsx! {
                     if !rows.is_empty() {
-                        fieldset { key: "{current}",
+                        fieldset { key: "{current}", id: "settings-{current}", class: "card setting-section",
                             legend { {section(current).get(l)} }
                             for view in rows {
                                 SettingRow { key: "{view.key}", lang: l, view: view.clone(),
                                     value: draft.get(&view.key).cloned(),
                                     writable: role.is_some_and(|r| view.key.writable_by(r)),
+                                    said_above: read_only,
                                     on_edit }
                             }
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+/// Whose the rules are, said once: the platform's governors when any of them is theirs alone, else the
+/// administrators.
+fn read_only_words(settings: &[SettingView]) -> Words {
+    if settings.iter().any(|v| v.governor_only) {
+        Words::SettingsReadOnlyGovernor
+    } else {
+        Words::SettingsReadOnlyAdministrator
+    }
+}
+
+/// The sections shown, as the page's contents: a link to each, beside them, so that the twelfth is one click away.
+#[component]
+pub fn SettingsContents(lang: Lang, settings: Vec<SettingView>) -> Element {
+    let l = lang;
+    let shown: Vec<Section> = Section::ALL
+        .iter()
+        .copied()
+        .filter(|current| settings.iter().any(|s| s.section == *current))
+        .collect();
+    rsx! {
+        nav { class: "settings-contents", aria_label: Words::SettingsContents.get(l),
+            ul {
+                for current in shown {
+                    li { key: "{current}", a { href: "#settings-{current}", {section(current).get(l)} } }
+                }
+                li { a { href: "#settings-credentials", {Words::SettingsCredentialsTitle.get(l)} } }
             }
         }
     }
@@ -60,6 +99,9 @@ fn SettingRow(
     view: SettingView,
     value: Option<String>,
     writable: bool,
+    /// The page already says, once, that this reader changes nothing.
+    #[props(default)]
+    said_above: bool,
     on_edit: EventHandler<(Setting, String)>,
 ) -> Element {
     let l = lang;
@@ -99,7 +141,8 @@ fn SettingRow(
             if !view.configured {
                 small { class: "hint", {Words::SettingsDefaultNeverSet.get(l)} }
             }
-            if view.governor_only && !writable {
+            if said_above {
+            } else if view.governor_only && !writable {
                 small { class: "hint", {Words::SettingsGovernorOnly.get(l)} }
             } else if view.administrator_only && !writable {
                 small { class: "hint", {Words::SettingsAdministratorOnly.get(l)} }
@@ -297,11 +340,20 @@ pub fn Settings() -> Element {
     };
 
     rsx! {
-        section {
-            h1 { {Words::SettingsTitle.get(l)} }
-            p { class: "subtitle", {Words::SettingsSubtitle.get(l)} }
+        section { class: "settings-page",
+            div { class: "page-head",
+                div {
+                    h1 { {Words::SettingsTitle.get(l)} }
+                    p { class: "subtitle", {Words::SettingsSubtitle.get(l)} }
+                }
+            }
             if let Some(message) = error() { p { class: "error", role: "alert", "{message}" } }
             if let Some(message) = notice() { p { class: "ok", role: "status", "{message}" } }
+            div { class: "settings-layout",
+            {Loaded::of(l, catalogue).pending(rsx! { div {} }).show(|read| rsx! {
+                SettingsContents { lang: l, settings: read.settings.clone() }
+            })}
+            div { class: "settings-body",
             {Loaded::of(l, catalogue).worded(|failure| refused(Words::SettingsErrorLoad, failure)).show(|read| rsx! {
                     SettingsCatalogue { lang: l, settings: read.settings.clone(), draft: draft(), role,
                         on_edit: move |(key, value): (Setting, String)| { draft.write().insert(key, value); } }
@@ -313,7 +365,7 @@ pub fn Settings() -> Element {
             if tests_model {
                 button { r#type: "button", onclick: test_model, {Words::SettingsTestModel.get(l)} }
             }
-            h2 { {Words::SettingsCredentialsTitle.get(l)} }
+            h2 { id: "settings-credentials", {Words::SettingsCredentialsTitle.get(l)} }
             p { class: "hint", {Words::SettingsCredentialsHint.get(l)} }
             {Loaded::of(l, credentials).show(|states| rsx! {
             for (credential, title) in CREDENTIALS {
@@ -340,6 +392,8 @@ pub fn Settings() -> Element {
                 }
             }
             })}
+            }
+            }
         }
     }
 }

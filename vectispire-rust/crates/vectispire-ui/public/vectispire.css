@@ -8042,3 +8042,83 @@ ul.scan-chips {
 .trend > svg {
   max-height: 18rem;
 }
+
+/* Settings: the sections' contents beside them, sticky, and the rules in a measure where a value sits next to
+   its label — at the page's width a checkbox ended a whole screen away from the words it answers. */
+.settings-layout {
+  display: grid;
+  grid-template-columns: 12rem minmax(0, 52rem);
+  gap: var(--space-5);
+  align-items: start;
+}
+
+.settings-contents {
+  position: sticky;
+  top: calc(var(--topbar-height) + var(--space-4));
+}
+
+.settings-contents ul {
+  list-style: none;
+  margin: 0;
+  padding: 0 var(--space-3) 0 0;
+  border-right: 1px solid var(--border);
+}
+
+.settings-contents a {
+  display: block;
+  padding: 0.3rem var(--space-3);
+  border-radius: var(--radius);
+  color: var(--text-muted);
+  text-decoration: none;
+  font-size: var(--text-sm);
+}
+
+.settings-contents a:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.setting-section {
+  scroll-margin-top: calc(var(--topbar-height) + var(--space-4));
+}
+
+.setting-section > legend {
+  float: left;
+  width: 100%;
+  margin-bottom: var(--space-1);
+  font-weight: 650;
+}
+
+.setting-section .setting:last-child {
+  border-bottom: 0;
+}
+
+.settings-body .setting {
+  grid-template-columns: minmax(0, 1fr) 12rem;
+}
+
+.settings-body .setting > input[type="checkbox"] {
+  justify-self: start;
+}
+
+#settings-credentials {
+  scroll-margin-top: calc(var(--topbar-height) + var(--space-4));
+}
+
+.notice.read-only {
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  color: var(--text-muted);
+  margin: 0 0 var(--space-4);
+}
+
+@media (max-width: 860px) {
+  .settings-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .settings-contents {
+    display: none;
+  }
+}

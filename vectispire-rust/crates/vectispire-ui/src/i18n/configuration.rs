@@ -21,6 +21,9 @@ words! {
         SettingsErrorSave => "Saving failed.", "L'enregistrement a échoué.";
         SettingsDefaultNeverSet => "Default value — never set.", "Valeur par défaut — jamais définie.";
         SettingsGovernorOnly => "Only a platform governor may change this rule.", "Seul un gouverneur de la plateforme peut modifier cette règle.";
+        SettingsReadOnlyGovernor => "Read only: only a platform governor may change these rules.", "Lecture seule : seul un gouverneur de la plateforme peut modifier ces règles.";
+        SettingsReadOnlyAdministrator => "Read only: only an administrator may change these rules.", "Lecture seule : seul un administrateur peut modifier ces règles.";
+        SettingsContents => "Settings sections", "Sections des paramètres";
         SettingsAdministratorOnly => "Only an administrator may change this setting.", "Seul un administrateur peut modifier ce paramètre.";
         SettingsWithheld => "Withheld: only an administrator reads it.", "Masqué : seul un administrateur le lit.";
         SettingsCredentialsTitle => "Credentials", "Identifiants";
