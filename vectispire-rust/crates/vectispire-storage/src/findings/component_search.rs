@@ -115,3 +115,64 @@ pub async fn versions(
             .await?)
     })
 }
+
+/// The targets the caller sees — every repository and image for a reader who sees everything.
+pub async fn visible_targets(
+    db: &Database,
+    visible: &Visibility,
+) -> Result<std::collections::BTreeSet<vectispire_domain::target::ScanTarget>> {
+    use vectispire_domain::target::ScanTarget;
+    use vectispire_kernel::ids::{ContainerId, RepositoryId};
+    if let Some(targets) = visible.as_filter() {
+        return Ok(targets.clone());
+    }
+    let repositories: Vec<i64> = on!(db, |pool, _engine| {
+        sqlx::query_scalar("select id from t_repository")
+            .fetch_all(pool)
+            .await?
+    });
+    let containers: Vec<i64> = on!(db, |pool, _engine| {
+        sqlx::query_scalar("select id from t_container")
+            .fetch_all(pool)
+            .await?
+    });
+    Ok(repositories
+        .into_iter()
+        .map(|id| ScanTarget::Repository(RepositoryId(id)))
+        .chain(
+            containers
+                .into_iter()
+                .map(|id| ScanTarget::Container(ContainerId(id))),
+        )
+        .collect())
+}
+
+/// A package an open issue names: its repository or image, its name and version.
+type PackageRow = (Option<i64>, Option<i64>, String, Option<String>);
+
+/// The packages an open vulnerability names, on the targets the caller sees: what makes a component in
+/// the inventory "vulnerable" — on the target that carries it, not anywhere.
+pub async fn vulnerable_packages(
+    db: &Database,
+    visible: &Visibility,
+) -> Result<std::collections::HashSet<vectispire_domain::component_search::VulnerableOn>> {
+    use vectispire_domain::target::ScanTarget;
+    if visible.is_empty() {
+        return Ok(std::collections::HashSet::new());
+    }
+    let text = format!(
+        "select distinct c.repo_id, c.container_id, c.package_name, c.package_version from t_issue c
+          where c.state = 'open' and c.type = 'vulnerability'
+            and c.package_name is not null and {}",
+        narrowed(visible)
+    );
+    let rows: Vec<PackageRow> = on!(db, |pool, engine| {
+        sqlx::query_as(&engine.sql(&text)).fetch_all(pool).await?
+    });
+    Ok(rows
+        .into_iter()
+        .filter_map(|(repository, container, name, version)| {
+            ScanTarget::of_columns(repository, container).map(|target| (target, name, version))
+        })
+        .collect())
+}

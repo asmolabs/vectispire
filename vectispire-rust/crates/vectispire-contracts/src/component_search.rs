@@ -77,3 +77,37 @@ pub struct NamedTarget {
     pub id: i64,
     pub name: String,
 }
+
+/// The inventory at a glance, off the newest completed scan of each target the caller sees — what the
+/// screen shows before anything is searched.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct InventorySummary {
+    /// Distinct components, a name in one version counted once however many targets carry it.
+    pub components: usize,
+    /// Of those, the ones with an open vulnerability on a target that carries them.
+    pub vulnerable: usize,
+    /// Names found in more than one version across the estate — the drift a consolidation removes.
+    pub several_versions: usize,
+    /// The targets the caller sees, and those whose newest completed scan listed any component.
+    pub targets: usize,
+    pub targets_with_inventory: usize,
+    /// The components carried by the most targets, widest first, at most [`WIDEST`].
+    pub widest: Vec<WidestComponent>,
+}
+
+/// How many components the summary names as the most widespread.
+pub const WIDEST: usize = 10;
+
+/// A component by name, across its versions.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct WidestComponent {
+    pub name: String,
+    pub versions: usize,
+    pub targets: usize,
+    /// Its versions with an open vulnerability on a target carrying them.
+    pub vulnerable_versions: usize,
+}

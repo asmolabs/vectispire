@@ -18,7 +18,9 @@ use dioxus::prelude::*;
 use vectispire_contracts::api_inventory::{EndpointView, GlobalAttackSurface};
 use vectispire_contracts::attack_paths::{AttackPath, AttackPathGraph, Node, NodeType};
 use vectispire_contracts::blast_radius::{BlastRadiusReport, TopImpactPackage};
-use vectispire_contracts::component_search::{ListedBy, Occurrence, SearchResults};
+use vectispire_contracts::component_search::{
+    InventorySummary, ListedBy, Occurrence, SearchResults, WidestComponent,
+};
 use vectispire_contracts::role::Role;
 use vectispire_contracts::sbom_diff::SbomDiff;
 use vectispire_contracts::triage_history::{Dossier, ObservedIssue, RepositoryHistory};
@@ -227,10 +229,9 @@ pub fn ComponentInventory() -> Element {
     let mut to = use_signal(String::new);
     let mut diff = use_signal(|| None::<Result<SbomDiff, String>>);
 
-    let search = {
+    let find = {
         let api = api.clone();
-        move |event: FormEvent| {
-            event.prevent_default();
+        move || {
             let api = api.clone();
             spawn(async move {
                 let found = api.component_search(&token(), &name(), &version()).await;
@@ -245,6 +246,23 @@ pub fn ComponentInventory() -> Element {
             });
         }
     };
+    let search = {
+        let find = find.clone();
+        move |event: FormEvent| {
+            event.prevent_default();
+            find();
+        }
+    };
+    // A name in the overview is a search for it: the question it raises is where it is shipped.
+    let look_up = {
+        let find = find.clone();
+        move |component: String| {
+            name.set(component);
+            version.set(String::new());
+            find();
+        }
+    };
+    let summary = use_api(|api, token| async move { api.inventory_summary(&token).await });
     let latest = {
         let api = api.clone();
         move |_| {
@@ -292,6 +310,7 @@ pub fn ComponentInventory() -> Element {
                     p { class: "subtitle", {Words::InventorySubtitle.get(l)} }
                 }
             }
+            {summary.loaded().map(|found| rsx! { InventoryFigures { lang: l, summary: found } })}
             section { class: "card",
                 form { class: "search-bar", role: "search", onsubmit: search,
                     label { class: "grow", {Words::InventoryName.get(l)}
@@ -306,7 +325,9 @@ pub fn ComponentInventory() -> Element {
                 }
                 {answered(results().as_ref(), |found| rsx! { OccurrenceTable { lang: l, results: found.clone() } })}
             }
-            section { class: "card",
+            div { class: if diff().is_some() { "inventory-overview compared" } else { "inventory-overview" },
+            {summary.loaded().map(|found| rsx! { WidestComponents { lang: l, widest: found.widest, on_pick: look_up.clone() } })}
+            section { class: "card inventory-diff",
                 h2 { {Words::DiffTitle.get(l)} }
                 p { class: "hint", {Words::DiffHint.get(l)} }
                 div { class: "search-bar",
@@ -329,6 +350,78 @@ pub fn ComponentInventory() -> Element {
                     button { r#type: "button", class: "secondary", onclick: compare, {Words::DiffCompare.get(l)} }
                 }
                 {answered(diff().as_ref(), |found| rsx! { SbomDiffView { lang: l, diff: found.clone() } })}
+            }
+            }
+        }
+    }
+}
+
+/// The estate's inventory in four figures, before anything is searched.
+#[component]
+fn InventoryFigures(lang: Lang, summary: InventorySummary) -> Element {
+    let l = lang;
+    rsx! {
+        div { class: "kpis inventory-kpis",
+            div { class: "card kpi",
+                span { class: "kpi-label", {Words::InventoryKpiComponents.get(l)} }
+                span { class: "kpi-value", "{summary.components}" }
+            }
+            div { class: "card kpi",
+                span { class: "kpi-label", {Words::InventoryKpiTargets.get(l)} }
+                span { class: "kpi-value", "{summary.targets_with_inventory}" span { class: "kpi-of", " / {summary.targets}" } }
+            }
+            div { class: "card kpi",
+                span { class: "kpi-label", {Words::InventoryKpiVulnerable.get(l)} }
+                span { class: if summary.vulnerable > 0 { "kpi-value danger-ink" } else { "kpi-value" }, "{summary.vulnerable}" }
+            }
+            div { class: "card kpi",
+                span { class: "kpi-label", {Words::InventoryKpiSeveralVersions.get(l)} }
+                span { class: if summary.several_versions > 0 { "kpi-value warning-ink" } else { "kpi-value" }, "{summary.several_versions}" }
+            }
+        }
+    }
+}
+
+/// The names carried by the most targets; a click searches for one.
+#[component]
+fn WidestComponents(
+    lang: Lang,
+    widest: Vec<WidestComponent>,
+    on_pick: EventHandler<String>,
+) -> Element {
+    let l = lang;
+    rsx! {
+        section { class: "card flush inventory-widest",
+            h2 { {Words::InventoryWidestTitle.get(l)} }
+            if widest.is_empty() {
+                p { class: "muted", {Words::InventoryWidestNone.get(l)} }
+            } else {
+                table {
+                    thead { tr {
+                        th { class: "grow", {Words::InventoryColComponent.get(l)} }
+                        th { class: "num", {Words::InventoryColVersions.get(l)} }
+                        th { class: "num", {Words::InventoryColTargets.get(l)} }
+                        th { span { class: "visually-hidden", {Words::InventoryColVulnerable.get(l)} } }
+                    } }
+                    tbody {
+                        for row in widest {
+                            tr { key: "{row.name}",
+                                td { class: "grow",
+                                    button { r#type: "button", class: "link",
+                                        onclick: { let name = row.name.clone(); move |_| on_pick.call(name.clone()) },
+                                        code { "{row.name}" } } }
+                                td { class: "num", "{row.versions}" }
+                                td { class: "num", "{row.targets}" }
+                                td {
+                                    if row.vulnerable_versions > 0 {
+                                        span { class: "tag severity-high",
+                                            {fill(Words::InventoryVulnerableVersions.get(l), &[("count", &row.vulnerable_versions.to_string())])} }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }
