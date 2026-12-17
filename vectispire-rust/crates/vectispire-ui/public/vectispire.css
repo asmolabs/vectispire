@@ -4180,6 +4180,21 @@ section.solution ul.targets > li > button {
   margin: 0;
 }
 
+/* The secret to type: a block of its own, wrapping inside the column — the "shown once" panel's padding on an
+   inline code spilled over the sentence above and the button below. */
+.mfa-manual code.mfa-key {
+  display: block;
+  max-width: 100%;
+  padding: var(--space-2) var(--space-3);
+  background: var(--surface-2, var(--surface));
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  letter-spacing: 0.04em;
+  overflow-wrap: anywhere;
+}
+
 /* Light modules on any theme: an authenticator reads dark on light, never the reverse. */
 svg.qr-code {
   width: 11rem;
