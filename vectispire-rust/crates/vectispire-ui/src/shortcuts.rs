@@ -3,7 +3,7 @@
 //! `[` then folded nothing.
 //!
 //! `[` presses the menu's fold button, so that the button stays the one place the state changes and its
-//! `aria-pressed` cannot disagree with the menu. Never while a field is typed in, never with a modifier.
+//! `aria-pressed` cannot disagree with the menu. Never while a field is typed in, never with Control or Command.
 
 #[cfg(target_arch = "wasm32")]
 mod browser {
@@ -25,10 +25,11 @@ mod browser {
             return;
         };
         let listener = Closure::<dyn FnMut(KeyboardEvent)>::new(move |event: KeyboardEvent| {
+            // Option is not refused: on a French Mac keyboard `[` is typed with Option and Shift, and `key` already
+            // says which character came out.
             if event.key() != "["
                 || event.ctrl_key()
                 || event.meta_key()
-                || event.alt_key()
                 || event.default_prevented()
                 || crate::theme::typing()
             {
