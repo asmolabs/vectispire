@@ -20,6 +20,13 @@ the Java database stays exactly as Java left it.
   while refusing `--from`, `--to`, and `VECTISPIRE_DB_URL` endpoints (as well as Docker host and Kubernetes
   service endpoints). The conversion copies every sealed value as it is; Vectispire 2 opens them
   with the same key, and the conversion counts, on both sides, how many open under it.
+- **The time zone Java wrote its dates in.** MySQL's `datetime` holds no zone; Vectispire 2 reads every
+  date as UTC, which is what the Java control plane wrote unless its container or JVM was given a local
+  zone (`TZ`, `-Duser.timezone`). Check before the switch: `docker inspect` or the pod's environment for
+  `TZ`, and compare a recent audit entry's time with the clock. The conversion checks it too — an audit
+  entry's hash covers its true instant — and **refuses** a database whose dates were written in local
+  time, naming the offset (`not written in UTC … UTC+02:00`): converted as they are, every deadline and
+  every first sighting would move by that much. This build does not convert such a database.
 - **An empty database for Vectispire 2**, MySQL (8.4 LTS or 9.x) or PostgreSQL (17 or later). It may be on
   the other engine than the Java one: MySQL → PostgreSQL and back are both converted. Create it with the two
   accounts [Database accounts and their privileges](#database-accounts-and-their-privileges) describes: the
@@ -85,8 +92,16 @@ The log goes to standard output, a line per step, each table with its row count:
   open under the configured keys as they do on the source;
 - the schema's history is the one a Vectispire 2 start accepts.
 
+**A source whose audit chain is broken is refused** before anything is written, the first broken entry
+named. Find out why — `GET /api/v1/audit/verify` on the Java control plane says the same — because after
+the switch a break made on the way could not be told from this one. If it is the installation's known
+history (a row rewritten or deleted years ago), run the command again with `--accept-broken-audit-chain`:
+the log is carried as it is, and Vectispire 2 reports the same break. The option does not lift the refusal
+of dates written in local time.
+
 **Exit status**: `0` converted; `2` refused, nothing written (a source that is not a Java database, a
-newer Java version, a failed Flyway migration, a target that is not empty, a usage error); `1` failed after
+newer Java version, a failed Flyway migration, a target that is not empty, an audit chain that does not
+verify, a usage error); `1` failed after
 it began writing. In the last case the target is **marked unfinished**: Vectispire 2 refuses to start on
 it. Drop it, create it empty again, fix the cause the log names, and run the command again.
 

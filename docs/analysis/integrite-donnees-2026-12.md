@@ -16,7 +16,7 @@ rien signaler : la conversion `vectispire migrate` d'une base Java 1.0 (V106), l
 | E-1 | élevée, **tenu depuis** | empreinte | Quatre images de scanner re-épinglées le 17/12 sans test de ce qu'elles émettent. Mesuré : aucun écart sur un dépôt et une image témoins ; un test le tient désormais |
 | E-4 | moyenne | empreinte | Le purl d'un paquet d'image porte l'architecture de l'agent : deux agents d'architectures différentes donnent deux empreintes (voir E-1, « relevé en passant ») |
 | M-1 | moyenne, **corrigé** | migrate | Liens profil → compte des checklists rattachés au mauvais modèle : en base, mais plus lus |
-| M-2 | moyenne | migrate | Toutes les dates décalées si le conteneur Java n'était pas en UTC ; la conversion réussit |
+| M-2 | moyenne, **corrigé** | migrate | Toutes les dates décalées si le conteneur Java n'était pas en UTC ; la conversion réussit |
 | M-3 | moyenne à faible | migrate | Dernière modification faite côté Java pendant la copie |
 | M-4 | moyenne (croisée) | migrate | MySQL → PostgreSQL : connexion et rattachements par nom sensibles à la casse |
 | S-1 | moyenne, **corrigé** | schéma | Mode strict MySQL non imposé (Java l'imposait) : troncature silencieuse, secrets scellés illisibles |
@@ -100,7 +100,7 @@ lecture elle-même interprète mal une valeur. Les risques sont là.
   désormais un projet passé d'un modèle à un autre d'identifiant plus petit, et un contact sans
   checklist ; guides `SWITCH_TO_RUST` (en, fr) et `ARCHITECTURE.md` mis à jour.
 
-### M-2 — Les dates lues comme UTC sans que rien ne le vérifie (moyenne)
+### M-2 — Les dates lues comme UTC sans que rien ne le vérifie (moyenne → **corrigé**)
 
 - **Où** : `crates/vectispire-storage/src/lib.rs:427-447` (session `+00:00`, « the Java side writes
   UTC ») ; `crates/vectispire-server/src/cli/migration.rs:449-473` (chaîne d'audit).
@@ -119,12 +119,21 @@ lecture elle-même interprète mal une valeur. Les risques sont là.
 - **Test proposé** : un test de conversion dont la base Java est remplie avec des instants écrits
   dans un fuseau non UTC (les `datetime(6)` décalés, la chaîne calculée sur les vrais instants) ;
   attendu : refus nommant le fuseau, pas un succès.
-- **Correctif proposé** : (a) une chaîne d'audit rompue sur la source devient un **refus** (code 2,
-  rien d'écrit), levé par une option explicite `--accept-broken-audit-chain` ; (b) quand la chaîne ne
-  vérifie pas en UTC, réessayer la première entrée avec les décalages entiers usuels et, si l'un
-  vérifie, le nommer dans le refus ; (c) une ligne dans `docs/{en,fr}/SWITCH_TO_RUST` : vérifier
-  `TZ` du conteneur Java et `@@global.time_zone` avant la bascule — le guide n'en dit rien
-  aujourd'hui.
+- **Corrigé (avec accord, 17/12)** : `migration::source_chain`
+  (`crates/vectispire-server/src/cli/migration.rs`), parmi les refus, avant toute écriture.
+  (a) Une chaîne d'audit rompue sur la source est un **refus** (code 2), levé par
+  `--accept-broken-audit-chain`. (b) Quand des entrées vérifient une fois déplacées d'un décalage
+  entier (chaque quart d'heure de UTC−12:00 à UTC+14:00, les deux décalages d'un fuseau à heure d'été
+  compris), le refus nomme le décalage et **aucune option ne le lève**. (c) Les guides
+  `SWITCH_TO_RUST` (en, fr) disent quoi vérifier avant la bascule. Tests :
+  `dates_written_in_local_time_are_refused_and_nothing_written` et
+  `a_broken_audit_chain_is_refused_until_accepted` (`server/tests/java_migration.rs`), plus un test
+  unitaire de la sonde ; sans le contrôle, les deux premiers échouent.
+- **Ce qui reste** : (1) une base écrite en heure locale est refusée, **pas convertie** — décaler
+  ses dates à la conversion (avec les heures ambiguës du passage à l'heure d'hiver) est un chantier à
+  part, à n'ouvrir que si une telle installation existe ; (2) une source sans aucune entrée chaînée,
+  ou d'une version Java dont la table d'audit ne se lit pas, n'offre aucun témoin : la conversion le
+  dit dans son journal et lit les dates en UTC.
 
 ### M-3 — Une modification pendant la copie n'est pas vue (moyenne à faible)
 
@@ -471,8 +480,7 @@ Identiques des deux côtés : 84 tables, colonnes et ordre, `not null`, clés pr
 ## Correctifs proposés, par ordre
 
 1. ~~**E-1**~~ fait le 17/12 : la référence est écrite depuis les images de Java et un test la tient.
-2. ~~**M-1**~~ corrigé le 17/12. **M-2** avant la première conversion réelle : après, les cas ne se
-   distinguent plus.
+2. ~~**M-1**~~ et ~~**M-2**~~ corrigés le 17/12.
 3. ~~**S-1**~~ corrigé le 17/12.
 4. **M-7** puis **E-2** : enrichir le jeu Java et le fichier d'empreintes — des tests, aucun code.
 5. **M-3**, **M-5**, **M-6** : durcir la conversion (second condensé de la source, refus au lieu de

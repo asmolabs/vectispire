@@ -27,7 +27,7 @@ use vectispire_crypto::{Context, EncryptionKey, open};
 use vectispire_domain::role::Role;
 use vectispire_kernel::instant::{Duration, Instant};
 use vectispire_server::clock::Clock;
-use vectispire_server::migration::{self, Endpoint, MigrationError, Side, Summary};
+use vectispire_server::migration::{self, Endpoint, MigrationError, Options, Side, Summary};
 use vectispire_server::{AppState, router};
 use vectispire_storage::fixtures::{self, BacklogIssue};
 use vectispire_storage::{Database, java_schema, mfa, migrate, owasp, users};
@@ -563,6 +563,15 @@ pub async fn empty_target(url: &str, name: &str) -> (Database, String) {
 /// the command reads them, in `VECTISPIRE_MIGRATE_<FROM|TO>_USER` and `…_PASSWORD`: it refuses them on the
 /// command line.
 pub async fn convert(from: &str, to: &str) -> (Result<Summary, MigrationError>, Vec<String>) {
+    convert_with(from, to, Options::default()).await
+}
+
+/// [`convert`], with what the command line accepted.
+pub async fn convert_with(
+    from: &str,
+    to: &str,
+    options: Options,
+) -> (Result<Summary, MigrationError>, Vec<String>) {
     let (from, from_user, from_password) = credentials_apart(from);
     let (to, to_user, to_password) = credentials_apart(to);
     let environment = |name: &str| match name {
@@ -576,7 +585,7 @@ pub async fn convert(from: &str, to: &str) -> (Result<Summary, MigrationError>, 
     let to = Endpoint::parse(&to, Side::To, &environment).expect("target URL");
     let mut lines = Vec::new();
     let mut log = |line: &str| lines.push(line.to_owned());
-    let outcome = migration::run(&from, &to, vec![key()].into(), &mut log).await;
+    let outcome = migration::run(&from, &to, vec![key()].into(), options, &mut log).await;
     (outcome, lines)
 }
 

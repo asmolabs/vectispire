@@ -42,7 +42,9 @@ pub struct VerifiableEntry {
 }
 
 impl VerifiableEntry {
-    fn hash(&self) -> Option<&str> {
+    /// The entry's hash, `None` for a row from before the chain — an empty one is such a row too.
+    #[must_use]
+    pub fn hash(&self) -> Option<&str> {
         self.entry_hash.as_deref().filter(|h| !h.is_empty())
     }
 

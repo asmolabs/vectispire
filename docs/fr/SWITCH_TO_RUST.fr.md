@@ -22,6 +22,14 @@ supprimez, la base Java reste exactement telle que Java l'a laissée.
   `outbound_settings_for`, tout en refusant les points d'accès de `--from`, `--to` et `VECTISPIRE_DB_URL` (ainsi
   que ceux de l'hôte Docker et du service Kubernetes). La conversion copie chaque valeur scellée telle quelle ;
   Vectispire 2 les ouvre avec la même clé, et la conversion compte, des deux côtés, combien s'ouvrent avec elle.
+- **Le fuseau dans lequel Java a écrit ses dates.** Le `datetime` de MySQL ne porte aucun fuseau ;
+  Vectispire 2 lit chaque date en UTC, ce que le plan de contrôle Java écrivait sauf si son conteneur ou sa
+  JVM avait reçu un fuseau local (`TZ`, `-Duser.timezone`). Vérifiez avant la bascule : `docker inspect` ou
+  l'environnement du pod pour `TZ`, et comparez l'heure d'une entrée d'audit récente avec l'horloge. La
+  conversion le vérifie aussi — le hachage d'une entrée d'audit couvre son instant réel — et **refuse** une
+  base dont les dates ont été écrites en heure locale, en nommant le décalage (`not written in UTC …
+  UTC+02:00`) : converties telles quelles, chaque échéance et chaque première observation seraient décalées
+  d'autant. Cette version ne convertit pas une telle base.
 - **Une base vide pour Vectispire 2**, MySQL (8.4 LTS ou 9.x) ou PostgreSQL (17 ou plus). Elle peut être
   sur l'autre moteur que la base Java : MySQL → PostgreSQL et l'inverse sont tous deux convertis. Créez-la
   avec les deux comptes que décrit [Comptes de base de données et leurs privilèges](#comptes-de-base-de-données-et-leurs-privilèges) : le
@@ -75,8 +83,16 @@ l'exemple de la version anglaise, [`SWITCH_TO_RUST.md`](../en/SWITCH_TO_RUST.md)
   signature) s'ouvrent avec les clés configurées comme sur la source ;
 - l'historique du schéma est celui qu'un démarrage de Vectispire 2 accepte.
 
+**Une source dont la chaîne d'audit est rompue est refusée** avant toute écriture, la première entrée
+rompue étant nommée. Cherchez pourquoi — `GET /api/v1/audit/verify` sur le plan de contrôle Java dit la même
+chose — car après la bascule une rupture faite en chemin ne se distinguerait plus de celle-ci. Si c'est
+l'histoire connue de l'installation (une ligne réécrite ou supprimée il y a des années), relancez la
+commande avec `--accept-broken-audit-chain` : le journal est reporté tel quel, et Vectispire 2 signale la
+même rupture. L'option ne lève pas le refus des dates écrites en heure locale.
+
 **Code de sortie** : `0` convertie ; `2` refusée, rien n'a été écrit (une source qui n'est pas une base Java,
-une version Java plus récente, une migration Flyway en échec, une cible non vide, une erreur d'usage) ; `1`
+une version Java plus récente, une migration Flyway en échec, une cible non vide, une chaîne d'audit qui ne
+se vérifie pas, une erreur d'usage) ; `1`
 échec après le début de l'écriture. Dans ce dernier cas la cible est **marquée inachevée** : Vectispire 2
 refuse d'y démarrer. Supprimez-la, recréez-la vide, corrigez la cause que nomme le journal et relancez la
 commande.

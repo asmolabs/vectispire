@@ -8,8 +8,10 @@
 
 mod switch;
 
-use switch::{App, assert_converted, convert, empty_target, java_installation, server_url};
-use vectispire_server::migration::MigrationError;
+use switch::{
+    App, assert_converted, convert, convert_with, empty_target, java_installation, server_url,
+};
+use vectispire_server::migration::{MigrationError, Options};
 use vectispire_storage::{fixtures, migrate};
 
 fn name(case: &str, side: &str) -> String {
@@ -230,6 +232,89 @@ async fn a_newer_java_version_is_refused_and_nothing_written() {
         "{refusal}"
     );
     assert_eq!(tables(&target).await, 0, "nothing was written");
+}
+
+/// **Dates the Java control plane wrote in local time are refused, the offset named, nothing written.**
+/// `datetime(6)` holds no zone and Rust reads UTC: an installation whose Java container had `TZ` set would
+/// convert with every date moved by an hour or two, and before this check it converted *successfully* —
+/// the audit chain, the only witness, read "broken on the source already". Here every audit entry of a
+/// Java installation is moved two hours, as such a control plane stored them: the refusal names
+/// `UTC+02:00`, and no option lifts it.
+#[tokio::test]
+async fn dates_written_in_local_time_are_refused_and_nothing_written() {
+    let url = server_url();
+    let source = java_installation(&url, &name("zone", "java")).await;
+    let moved = match source.db.engine() {
+        vectispire_storage::Engine::MySql => {
+            "update t_audit_log set `timestamp` = `timestamp` + interval 2 hour"
+        }
+        vectispire_storage::Engine::Postgres => {
+            "update t_audit_log set \"timestamp\" = \"timestamp\" + interval '2 hours'"
+        }
+    };
+    fixtures::execute(&source.db, moved).await.expect("moved");
+    let (target, target_url) = empty_target(&url, &name("zone", "rust")).await;
+    for options in [
+        Options::default(),
+        Options {
+            accept_broken_audit_chain: true,
+        },
+    ] {
+        let (outcome, log) = convert_with(&source.url, &target_url, options).await;
+        let refusal = refused(outcome);
+        assert!(
+            refusal.contains("not written in UTC") && refusal.contains("UTC+02:00"),
+            "{refusal}\n{log:#?}"
+        );
+        assert_eq!(tables(&target).await, 0, "nothing was written");
+    }
+}
+
+/// **A source whose audit chain is broken is refused before anything is written**, the entry named — and
+/// carried as it is only when the command line says so. One entry's description is rewritten by hand, as
+/// an administrator with database access could have: that is the installation's history, not a time zone,
+/// and the conversion must neither hide it behind a success nor invent a zone for it.
+#[tokio::test]
+async fn a_broken_audit_chain_is_refused_until_accepted() {
+    let url = server_url();
+    let source = java_installation(&url, &name("broken", "java")).await;
+    // The derived table is MySQL's condition for naming, in a subquery, the table being updated.
+    let rewritten = fixtures::execute(
+        &source.db,
+        "update t_audit_log set description = 'rewritten'
+          where id = (select id from (select min(id) as id from t_audit_log where entry_hash is not null) chained)",
+    )
+    .await
+    .expect("rewritten");
+    assert_eq!(rewritten, 1, "the installation wrote chained entries");
+    let (target, target_url) = empty_target(&url, &name("broken", "rust")).await;
+    let (outcome, _) = convert(&source.url, &target_url).await;
+    let refusal = refused(outcome);
+    assert!(
+        refusal.contains("audit chain does not verify")
+            && refusal.contains("--accept-broken-audit-chain")
+            && !refusal.contains("UTC"),
+        "{refusal}"
+    );
+    assert_eq!(tables(&target).await, 0, "nothing was written");
+
+    let (outcome, log) = convert_with(
+        &source.url,
+        &target_url,
+        Options {
+            accept_broken_audit_chain: true,
+        },
+    )
+    .await;
+    outcome.unwrap_or_else(|e| panic!("{e}\n{}", log.join("\n")));
+    assert!(
+        log.iter()
+            .any(|l| l.contains("accepted as it is (--accept-broken-audit-chain)"))
+            && log
+                .iter()
+                .any(|l| l.contains("broken on the source already, and carried as it was")),
+        "{log:#?}"
+    );
 }
 
 #[tokio::test]

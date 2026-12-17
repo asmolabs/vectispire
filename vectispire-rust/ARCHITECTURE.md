@@ -170,7 +170,11 @@ restoring the backup taken before it).
 2. **`vectispire migrate --from <java> --to <empty>`** (`server::migration`, `storage::java_schema`,
    `storage::java_import`). Refusals first, nothing written: the source's Flyway history read strictly (no
    history, a failed row, a changed file, a gap, **a version newer than V106** — each refused with its
-   reason), the target empty. Then the target's history opens with an **import row marked unfinished**;
+   reason), the target empty, and **the source's audit chain verifying** (`migration::source_chain`): it is
+   the one witness of the zone Java wrote its `datetime`s in, which Rust reads as UTC — entries that verify
+   once moved by a whole offset are dates written in local time, refused with the offset named and no
+   option to lift it; any other break is refused until `--accept-broken-audit-chain` carries it as it is.
+   Then the target's history opens with an **import row marked unfinished**;
    the schema at the source's version (the baseline at V106; **from an older version, Java's own files
    replayed up to it** — `build.rs` still embeds them for this); both catalogues compared (same tables,
    same columns: a hand-added column is refused); the tables in foreign-key order (Kahn's; a cycle's keys

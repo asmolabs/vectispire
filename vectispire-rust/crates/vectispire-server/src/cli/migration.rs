@@ -3,7 +3,8 @@
 //!
 //! **The order is the guarantee.** Everything that refuses runs before anything is written: the source must
 //! be a Java database at a version this build carries ([`java_schema::installed`] — a failed, changed,
-//! out-of-order or newer version is refused), the target must be empty. The target's history is opened
+//! out-of-order or newer version is refused), the target must be empty, and the source's audit chain must
+//! verify — it is what shows the dates were written in UTC (`source_chain`). The target's history is opened
 //! first with an import row marked **unfinished**, and that row is completed last, after every check —
 //! so a conversion that stops half-way, for any reason, leaves a database every start refuses, never one
 //! that looks converted.
@@ -30,8 +31,9 @@ use crate::database_url::{Credentials, DatabaseUrl, TlsSettings};
 use crate::kms::Kms;
 use crate::state::AppState;
 use std::time::Instant as Elapsed;
-use vectispire_domain::audit::{Verification, verify_chain};
+use vectispire_domain::audit::{Verification, compute_entry_hash, verify_chain};
 use vectispire_domain::encryption_census::StoreCensus;
+use vectispire_kernel::instant::Duration;
 use vectispire_storage::audit::{self, StoredEntry};
 use vectispire_storage::java_import::{self, Catalogue, Pair};
 use vectispire_storage::{Database, StorageError, java_schema, migrate};
@@ -177,9 +179,19 @@ fn without_credentials(url: &str) -> String {
 pub struct Arguments {
     pub from: String,
     pub to: String,
+    pub options: Options,
+}
+
+/// What the person running the conversion accepted, in so many words, on the command line.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Options {
+    /// `--accept-broken-audit-chain`: the source's audit chain does not verify, the person has seen why and
+    /// carries the log as it is. Never an answer to dates written in local time, which stay refused.
+    pub accept_broken_audit_chain: bool,
 }
 
 pub const USAGE: &str = "usage: vectispire migrate --from <Java database URL> --to <new, empty database URL>\n\
+     \x20                         [--accept-broken-audit-chain]\n\
      \n\
      A URL is mysql://host:port/database, postgres://host:port/database, or Java's\n\
      jdbc:mysql://host:port/database — without a user or a password, which a command line shows to every\n\
@@ -188,13 +200,19 @@ pub const USAGE: &str = "usage: vectispire migrate --from <Java database URL> --
      option (sslMode=VERIFY_IDENTITY, sslmode=verify-full, ssl-ca=/path/ca.pem…), required by default for a\n\
      database that is not on this machine or a one-label container name.\n\
      ENCRYPTION_KEY (and VECTISPIRE_PREVIOUS_ENCRYPTION_KEYS) as the Java control plane had them: the\n\
-     sealed values are counted under them on both sides.";
+     sealed values are counted under them on both sides.\n\
+     \n\
+     A source whose audit chain does not verify is refused before anything is written, the first broken\n\
+     entry named: --accept-broken-audit-chain carries it as it is, once you know why it is broken. Dates\n\
+     the Java control plane wrote in local time (its container had TZ set) are refused either way.";
 
 impl Arguments {
-    /// `--from X --to Y`, in either order, `--from=X` as well; anything else is refused.
+    /// `--from X --to Y`, in either order, `--from=X` as well, and `--accept-broken-audit-chain`; anything
+    /// else is refused.
     pub fn parse(arguments: impl IntoIterator<Item = String>) -> Result<Self, MigrationError> {
         let mut from = None;
         let mut to = None;
+        let mut options = Options::default();
         let mut arguments = arguments.into_iter();
         while let Some(argument) = arguments.next() {
             let (name, inline) = match argument.split_once('=') {
@@ -204,6 +222,10 @@ impl Arguments {
             let slot = match name.as_str() {
                 "--from" => &mut from,
                 "--to" => &mut to,
+                "--accept-broken-audit-chain" if inline.is_none() => {
+                    options.accept_broken_audit_chain = true;
+                    continue;
+                }
                 "--help" | "-h" => return Err(MigrationError::Usage(USAGE.to_owned())),
                 other => {
                     return Err(MigrationError::Usage(format!(
@@ -221,7 +243,7 @@ impl Arguments {
             }
         }
         match (from, to) {
-            (Some(from), Some(to)) => Ok(Self { from, to }),
+            (Some(from), Some(to)) => Ok(Self { from, to, options }),
             _ => Err(MigrationError::Usage(USAGE.to_owned())),
         }
     }
@@ -252,6 +274,7 @@ pub async fn run(
     from: &Endpoint,
     to: &Endpoint,
     keys: Kms,
+    options: Options,
     log: Log<'_>,
 ) -> Result<Summary, MigrationError> {
     let started = Elapsed::now();
@@ -277,6 +300,8 @@ pub async fn run(
             "the target holds {tables} tables: give an empty database, never the Java one nor a half-converted one"
         )));
     }
+
+    source_chain(&source, options, log).await?;
 
     // ---- from here the target is written, and marked unfinished until the end.
     migrate::begin_import(
@@ -487,6 +512,7 @@ async fn convert(
             "audit chain: verified ({} entries from before the chain)",
             chain.unverifiable
         )),
+        // Only ever reached with `--accept-broken-audit-chain`: `source_chain` refused it otherwise.
         Some(broken) => log(&format!(
             "audit chain: broken on the source already, and carried as it was — {broken}"
         )),
@@ -558,6 +584,114 @@ fn source_table<'a>(
         .ok_or_else(|| failed(format!("{name} is missing from the source")))
 }
 
+/// Refuses, before anything is written, a source whose audit chain does not verify.
+///
+/// The chain is the only witness the conversion has of **what zone Java wrote its dates in**: `datetime(6)`
+/// holds none, Rust reads every one as UTC, and an entry's hash covers its true instant. A Java control
+/// plane whose container had `TZ` set wrote local time; read as UTC every date of the installation moves
+/// by an hour or two — deadlines, first sightings, acceptances — and on PostgreSQL the shift is engraved
+/// in a `timestamptz`. Before this check the one symptom was a log line saying the chain was "broken on
+/// the source already", the conversion succeeding since both sides read alike.
+///
+/// So a broken chain stops the conversion. When its entries verify once moved by a whole offset, the
+/// refusal names the offset and no option lifts it: this build has no conversion for such dates. Any
+/// other break — a row rewritten or deleted years ago — is the installation's history, carried as it is
+/// once the person says so (`--accept-broken-audit-chain`).
+async fn source_chain(
+    source: &Database,
+    options: Options,
+    log: Log<'_>,
+) -> Result<(), MigrationError> {
+    // An older source's audit table is not one this build reads: step 7 then requires the target's to hold.
+    let Ok(entries) = audit::java_chain_order(source).await else {
+        log(
+            "source: the audit chain could not be read at this Java version, so the zone its dates were written in is not checked",
+        );
+        return Ok(());
+    };
+    if !entries.iter().any(|e| e.verifiable().hash().is_some()) {
+        log(
+            "source: no chained audit entry, so the zone its dates were written in could not be checked — the conversion reads them as UTC",
+        );
+        return Ok(());
+    }
+    let verdict = chain_verdict(&entries);
+    let Some(broken) = verdict.broken else {
+        log("source: the audit chain verifies, its dates read as UTC");
+        return Ok(());
+    };
+    let offsets = written_offsets(&entries);
+    if !offsets.is_empty() {
+        return Err(MigrationError::Refused(format!(
+            "the source's dates were not written in UTC: its audit entries verify once read as {} — the Java \
+             control plane ran with a local time zone (TZ, or -Duser.timezone). Converted as they are, every \
+             date of the installation would move by that much; this build does not convert such a database",
+            offsets
+                .iter()
+                .map(|minutes| utc_offset(*minutes))
+                .collect::<Vec<_>>()
+                .join(" and ")
+        )));
+    }
+    if options.accept_broken_audit_chain {
+        log(&format!(
+            "source: the audit chain is broken, and accepted as it is (--accept-broken-audit-chain) — {broken}"
+        ));
+        return Ok(());
+    }
+    Err(MigrationError::Refused(format!(
+        "the source's audit chain does not verify — {broken} Find out why before the switch: afterwards a \
+         break made by the conversion could not be told from this one. To carry the log as it is, run again \
+         with --accept-broken-audit-chain"
+    )))
+}
+
+/// How many entries whose hash fails are tried against other offsets: enough to meet both of a zone's
+/// offsets across a change of hour, bounded so that a million-row log rewritten by hand costs nothing.
+const OFFSET_SAMPLE: usize = 512;
+
+/// The offsets from UTC, in minutes, under which entries whose hash fails as read verify after all —
+/// empty when none does. A zone with summer time gives two.
+///
+/// A stored `datetime` is the true instant plus the writer's offset, so the true one is the stored one
+/// less the offset. Every quarter of an hour from UTC−12:00 to UTC+14:00 is tried, which covers every
+/// zone in use; a SHA-256 that matches is no coincidence.
+fn written_offsets(entries: &[StoredEntry]) -> Vec<i64> {
+    let mut found = std::collections::BTreeSet::new();
+    let failing = entries
+        .iter()
+        .map(StoredEntry::verifiable)
+        .filter(|e| {
+            e.hash()
+                .is_some_and(|hash| hash != compute_entry_hash(&e.entry))
+        })
+        .take(OFFSET_SAMPLE);
+    for entry in failing {
+        let Some(stored) = entry.entry.timestamp else {
+            continue;
+        };
+        let verifies_at = (-12 * 4..=14 * 4_i64)
+            .map(|quarter| quarter * 15)
+            .filter(|minutes| *minutes != 0)
+            .find(|minutes| {
+                let mut moved = entry.entry.clone();
+                moved.timestamp = Some(stored - Duration::minutes(*minutes));
+                entry.hash() == Some(compute_entry_hash(&moved).as_str())
+            });
+        if let Some(minutes) = verifies_at {
+            found.insert(minutes);
+        }
+    }
+    found.into_iter().collect()
+}
+
+/// `UTC+02:00`, `UTC-03:30`.
+fn utc_offset(minutes: i64) -> String {
+    let sign = if minutes < 0 { '-' } else { '+' };
+    let minutes = minutes.abs();
+    format!("UTC{sign}{:02}:{:02}", minutes / 60, minutes % 60)
+}
+
 /// The audit chain's verdict, as `GET /api/v1/audit/verify` gives it.
 async fn verification(db: &Database) -> Result<Verification, StorageError> {
     Ok(chain_verdict(&audit::all_in_chain_order(db).await?))
@@ -582,9 +716,67 @@ async fn census(db: &Database, keys: &Kms) -> Result<Vec<StoreCensus>, Migration
 #[cfg(test)]
 mod tests {
     use super::*;
+    use vectispire_kernel::instant::Instant;
 
     fn arguments(line: &[&str]) -> Result<Arguments, MigrationError> {
         Arguments::parse(line.iter().map(|s| (*s).to_owned()))
+    }
+
+    fn entry(id: &str, at: Instant, previous: Option<&str>) -> StoredEntry {
+        let mut entry = StoredEntry {
+            id: id.to_owned(),
+            timestamp: at,
+            operation_type: "LOGIN".to_owned(),
+            resource_id: "admin".to_owned(),
+            description: "signed in".to_owned(),
+            user_id: Some("admin".to_owned()),
+            ip_address: None,
+            user_agent: None,
+            previous_hash: previous.map(str::to_owned),
+            entry_hash: None,
+            erased_by: None,
+        };
+        entry.entry_hash = Some(compute_entry_hash(&entry.verifiable().entry));
+        entry
+    }
+
+    /// A zone with summer time gives two offsets, and both are named; a row rewritten by hand gives none —
+    /// a break that is no time zone must never be reported as one.
+    #[test]
+    fn dates_written_in_local_time_are_told_from_a_rewritten_row() {
+        let winter = Instant::utc(2026, 1, 10, 9, 0, 0).expect("instant");
+        let summer = Instant::utc(2026, 7, 10, 9, 0, 0).expect("instant");
+        let first = entry("a", winter, None);
+        let second = entry("b", summer, first.entry_hash.as_deref());
+        assert!(written_offsets(&[first.clone(), second.clone()]).is_empty());
+
+        // As a Java control plane in Europe/Brussels stored them, read back as UTC.
+        let mut local = [first.clone(), second.clone()];
+        local[0].timestamp = winter + Duration::hours(1);
+        local[1].timestamp = summer + Duration::hours(2);
+        assert_eq!(written_offsets(&local), vec![60, 120]);
+        local[0].timestamp = winter - Duration::minutes(210);
+        assert_eq!(written_offsets(&local[..1]), vec![-210]);
+        assert_eq!(
+            (utc_offset(120), utc_offset(-210)),
+            ("UTC+02:00".to_owned(), "UTC-03:30".to_owned())
+        );
+
+        let mut rewritten = [first, second];
+        rewritten[1].description = "signed out".to_owned();
+        assert!(written_offsets(&rewritten).is_empty());
+    }
+
+    #[test]
+    fn a_broken_chain_is_accepted_only_in_so_many_words() {
+        let line = ["--from", "a", "--to", "b"];
+        assert_eq!(arguments(&line).expect("read").options, Options::default());
+        let accepted =
+            arguments(&["--accept-broken-audit-chain", "--from", "a", "--to", "b"]).expect("read");
+        assert!(accepted.options.accept_broken_audit_chain);
+        assert!(
+            arguments(&["--from", "a", "--to", "b", "--accept-broken-audit-chain=no"]).is_err()
+        );
     }
 
     #[test]

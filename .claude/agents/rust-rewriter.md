@@ -127,6 +127,12 @@ corrected rather than reproduced. **Record each deliberate difference** in `ARCH
 - **The fingerprint, the audit chain hash, the sealing format, session token hashing, the Argon2id PHC
   string, `Instant.toString()` in an external answer** — byte for byte. A divergence in the fingerprint
   resolves and recreates the backlog, triage lost, and fails nowhere.
+- **A check that compares the target with the source proves the copy, not the reading.** Both sides are
+  read by the same code, so a wrong reading — dates taken as UTC that Java wrote in local time — gives
+  two equal verdicts and a conversion that succeeds. Where the source carries a witness of its own (an
+  audit entry's hash covers its instant), hold the source to it *before* writing, and refuse
+  (`migration::source_chain`); a break already on the source is a refusal the person lifts in words,
+  never a log line.
 - **A scanner image's digest is part of the fingerprint's contract.** The purl, the vulnerability id, the
   rule id and the path are hashed as the tool writes them, so a pin moved in
   `vectispire-scanning/src/images.rs` can change them with no line of ours changed (found 17/12/2026: four
