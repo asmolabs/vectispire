@@ -450,5 +450,25 @@ fn api_text_is_rendered_as_text_and_no_component_injects_markup() {
             "{} writes markup",
             file.display()
         );
+        // The policy is `style-src 'self'` (`http::headers`): an inline `style:` attribute is dropped by the
+        // browser, silently, and the day somebody answers that with `'unsafe-inline'` every injected
+        // attribute can restyle the page. A component is styled by a class of the stylesheet.
+        // Comments may name it; code may not.
+        let inline_style = source
+            .lines()
+            .filter(|line| !line.trim_start().starts_with("//"))
+            .any(|line| {
+                line.match_indices("style:").any(|(at, _)| {
+                    !line[..at]
+                        .chars()
+                        .next_back()
+                        .is_some_and(|c| c.is_alphanumeric() || c == '_')
+                })
+            });
+        assert!(
+            !inline_style,
+            "{} gives an element an inline style",
+            file.display()
+        );
     }
 }
