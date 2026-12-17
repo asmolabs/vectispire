@@ -84,6 +84,18 @@ impl Role {
         self.can_approve_triage() || self.is_administrative()
     }
 
+    /// **Signs in with a second factor, or does nothing** (ASVS V6.3.3): every role but a plain account.
+    /// It was the two administrative roles only, and the others held as much that a stolen password
+    /// should not open: a CISO rewrites the gate policy and reads every target, a governor declares who
+    /// deposits reports, an auditor and an audit reader read every account's actions, a security
+    /// champion's approvals settle. One rule with [`Self::is_privileged`] on purpose — what is too much to
+    /// hand over on a claim is too much to hand over on a password — and a method of its own so that the
+    /// places that ask this question say so.
+    #[must_use]
+    pub const fn owes_second_factor(self) -> bool {
+        self.is_privileged()
+    }
+
     /// Too much to hand over on an identity provider's claim — `ExternalIdentityService.privileged`:
     /// **everything but a plain account**. A CISO rewrites the gate policy, an auditor reads every
     /// account's actions, a security champion's dismissals settle: none is bound by name to whoever

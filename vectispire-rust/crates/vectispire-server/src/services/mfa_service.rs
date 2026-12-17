@@ -651,11 +651,11 @@ pub(crate) async fn disable(
     body: MfaDisableRequest,
 ) -> ApiResult<MfaDisabled> {
     let account = &caller.account;
-    if account.role.is_administrative() {
+    if account.role.owes_second_factor() {
         return Err(ApiError::new(
             StatusCode::FORBIDDEN,
             ProblemCode::SecondFactorRequired,
-            sentences::ADMINISTRATOR_KEEPS_IT,
+            sentences::PRIVILEGED_KEEPS_IT,
         ));
     }
     let code = mfa::disabling_code(body)?;

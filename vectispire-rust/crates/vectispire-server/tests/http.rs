@@ -334,6 +334,11 @@ async fn the_audit_reader_reaches_the_trail_and_its_own_account_only() {
     let app = App::new("audit_reader").await;
     app.account("reader", Role::AuditReader, false).await;
     let token = app.token("reader").await;
+    // The role owes a second factor (ASVS V6.3.3): without it the session reaches its enrolment only, and
+    // this test would read every refusal as the role's confinement.
+    vectispire_storage::fixtures::second_factor_proved(&app.db, "reader")
+        .await
+        .expect("the second factor proved");
     let open: &[(Method, &str)] = &[
         (Method::GET, "/api/v1/audit-log"),
         (Method::GET, "/api/v1/audit-log/operation-types"),
@@ -409,6 +414,16 @@ async fn the_audit_reader_reaches_the_trail_and_its_own_account_only() {
             problem["code"], "no-such-route",
             "{method} {pattern}: {status}"
         );
+        // The route is the reader's, and it answers: the role keeps its second factor (ASVS V6.3.3), which is
+        // the rule's own refusal, not the role's confinement.
+        if *pattern == "/api/v1/auth/mfa/disable" {
+            assert_eq!(
+                (status, problem["code"].as_str()),
+                (StatusCode::FORBIDDEN, Some("second-factor-required")),
+                "{problem}"
+            );
+            continue;
+        }
         assert_ne!(
             status,
             StatusCode::FORBIDDEN,

@@ -12,7 +12,7 @@ python3 vectispire-rust/scripts/dashboard.py --record   # et ajoute le commit co
 ## En bref _(généré)_
 
 <!-- generated:overview -->
-État au 17/12/2026, `b8954b387` sur `fix/asvs-l2-audit-2026-12` + 7 fichier(s) non commités.
+État au 17/12/2026, `cd7659062` sur `fix/asvs-l2-audit-2026-12` + 17 fichier(s) non commités.
 
 | Indicateur | Valeur | Progression |
 |---|---|---|
@@ -21,7 +21,7 @@ python3 vectispire-rust/scripts/dashboard.py --record   # et ajoute le commit co
 | Exigences ASVS niveau 2 implémentées | 178 / 201 applicables | ██████████████████░░ 89 % |
 | Exigences ASVS partielles / à faire | 16 / 0 | |
 | Tests (déclarés) | 2852 | |
-| Lignes de Rust (`src/`) | 289554 | |
+| Lignes de Rust (`src/`) | 289573 | |
 <!-- /generated:overview -->
 
 ## Décisions en attente
@@ -262,18 +262,18 @@ Le registre complet: [`ASVS_RUST.fr.md`](../docs/architecture/security/fr/ASVS_R
 | Crate | Tests | Lignes (`src/`) |
 |---|---|---|
 | `agent` | 48 | 2698 |
-| `contracts` | 37 | 16751 |
+| `contracts` | 37 | 16763 |
 | `crypto` | 72 | 5084 |
 | `domain` | 135 | 47 |
 | `domain-assessment` | 208 | 21687 |
 | `domain-delivery` | 164 | 27181 |
 | `domain-findings` | 421 | 33735 |
-| `domain-platform` | 260 | 20424 |
+| `domain-platform` | 260 | 20425 |
 | `kernel` | 19 | 1516 |
 | `scanning` | 164 | 15058 |
 | `server` | 804 | 60086 |
 | `storage` | 149 | 41188 |
-| `ui` | 351 | 43011 |
+| `ui` | 351 | 43017 |
 | `verify` | 20 | 1088 |
 
 _Déclarés, pas exécutés: les suites base de données tournent par `scripts/test-databases.sh` sur MySQL 9.4, PostgreSQL 17.6 et 19.0._
@@ -345,6 +345,7 @@ Un relevé par commit, ajouté par `--record`; l'écart avec le relevé précéd
 | 2026-12-17 | `c0bb7cb28+` | 322 (+0) | 70 (+0) | 178 / 16 / 0 | 2833 (+7) | 285095 (+781) |
 | 2026-12-17 | `6670c8b51+` | 375 (+53) | 70 (+0) | 178 / 16 / 0 | 2847 (+14) | 289273 (+4178) |
 | 2026-12-17 | `b8954b387+` | 375 (+0) | 70 (+0) | 178 / 16 / 0 | 2852 (+5) | 289554 (+281) |
+| 2026-12-17 | `cd7659062+` | 375 (+0) | 70 (+0) | 178 / 16 / 0 | 2852 (+0) | 289573 (+19) |
 <!-- /generated:history -->
 
 ## Commits _(généré)_
@@ -352,6 +353,7 @@ Un relevé par commit, ajouté par `--record`; l'écart avec le relevé précéd
 <!-- generated:commits -->
 | Date | Commit | Sujet |
 |---|---|---|
+| 2026-12-17 | `cd7659062` | fix(audit): an account's deletion seals the entries it erased |
 | 2026-12-17 | `b8954b387` | docs(asvs): record the controls the audit's fixes carry, and correct V3.5.3 |
 | 2026-12-17 | `6670c8b51` | fix(deploy,outbound): narrow the control plane's container, reserve clamd, pin the plugin bases |
 | 2026-12-17 | `f3219e451` | test(server,ui): read the visibility guard per handler, and refuse an inline style |
@@ -381,5 +383,4 @@ Un relevé par commit, ajouté par `--record`; l'écart avec le relevé précéd
 | 2026-12-16 | `a2eb9b9d7` | docs: sync EN/FR docs, ASVS register, and remove obsolete handoff |
 | 2026-12-16 | `49d7f21d3` | docs(rust): record Waves 5A, 5B, and 6 architectural improvements in dashboard |
 | 2026-12-15 | `a5c8d58f1` | fix(storage): preserve issue revision on pure exception confirmation under FOR UPDATE |
-| 2026-12-15 | `b2e5bbda3` | chore(tests): allow clippy::panic in integration test helpers after workspace panic = deny |
 <!-- /generated:commits -->

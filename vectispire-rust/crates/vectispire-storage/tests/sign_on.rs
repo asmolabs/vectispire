@@ -259,7 +259,7 @@ async fn an_administrator_signs_on_with_the_providers_second_factor() {
 
     assert_eq!(
         trusting(&sub, "first", Assurance::Password).await,
-        Err(SignOnRefused::AdministratorWithoutSecondFactor)
+        Err(SignOnRefused::PrivilegedWithoutSecondFactor)
     );
     assert_eq!(bound().await, ["-"], "nothing bound on the way out");
     assert_eq!(rows().await, 0, "no hand-off");
@@ -283,7 +283,7 @@ async fn an_administrator_signs_on_with_the_providers_second_factor() {
     // Bound now: still refused without it.
     assert_eq!(
         trusting(&sub, "third", Assurance::Password).await,
-        Err(SignOnRefused::AdministratorWithoutSecondFactor)
+        Err(SignOnRefused::PrivilegedWithoutSecondFactor)
     );
     assert_eq!(rows().await, 1);
 }

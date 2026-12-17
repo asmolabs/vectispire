@@ -73,14 +73,14 @@ fn the_sign_in_says_the_session_expired_when_it_did() {
     assert!(!plain.contains("expired"), "{plain}");
 }
 
-/// An administrator signed in without a second factor sees its enrolment and the sign-out, nothing else, in
+/// An account that owes a second factor, signed in without one, sees its enrolment and the sign-out, nothing else, in
 /// both languages; once it is on, the sign-in says to come back with the code.
 #[test]
-fn an_administrator_without_a_second_factor_is_taken_to_its_enrolment() {
+fn an_account_owing_a_second_factor_is_taken_to_its_enrolment() {
     let en = render(Lang::En, true, "enrol");
     assert!(
         en.contains("A second factor is required")
-            && en.contains("Administrators sign in with a second factor")
+            && en.contains("Every role but a plain user signs in with a second factor")
             && en.contains("Turn on the second factor")
             && en.contains("Sign out"),
         "{en}"

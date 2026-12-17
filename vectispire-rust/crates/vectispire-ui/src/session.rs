@@ -40,6 +40,12 @@ impl Session {
         Role::is_administrative(self.role())
     }
 
+    /// Keeps its second factor: the server refuses its removal for every role but a plain account's.
+    #[must_use]
+    pub fn owes_second_factor(&self) -> bool {
+        Role::owes_second_factor(self.role())
+    }
+
     /// The platform governor: declares the sources that may deposit reports.
     #[must_use]
     pub fn governs_platform(&self) -> bool {

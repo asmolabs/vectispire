@@ -245,6 +245,34 @@ async fn an_administrator_without_a_second_factor_only_enrols() {
         StatusCode::OK
     );
 
+    // Every role but a plain account's owes one, not the administrators alone: a CISO's, an auditor's or a
+    // champion's password opened everything their role holds.
+    for role in Role::ALL.iter().copied() {
+        if role == Role::User || role == Role::Admin {
+            continue;
+        }
+        let name = format!("held-{}", role.wire_name().to_lowercase().replace('_', "-"));
+        app.account(&name, role).await;
+        let held = app.login_from(&name, PASSWORD, "sessions-test").await;
+        assert_eq!(held.status, StatusCode::OK, "{role}: {}", held.text);
+        assert_eq!(held.body["user"]["secondFactorRequired"], true, "{role}");
+        let held_token = held.body["token"].as_str().expect("token").to_owned();
+        for path in ["/api/v1/me/sessions", "/api/v1/issues", "/api/v1/audit-log"] {
+            let refused = app.get(path, &held_token).await;
+            assert_eq!(
+                (refused.status, refused.code()),
+                (StatusCode::FORBIDDEN, "second-factor-required"),
+                "{role} {path}: {}",
+                refused.text
+            );
+        }
+        assert_eq!(
+            app.get("/api/v1/auth/me", &held_token).await.status,
+            StatusCode::OK,
+            "{role}"
+        );
+    }
+
     let (secret, enabled) = app.enrol(&restricted).await;
     assert_eq!(enabled.status, StatusCode::OK, "{}", enabled.text);
     assert_eq!(enabled.body["signInAgain"], true);
