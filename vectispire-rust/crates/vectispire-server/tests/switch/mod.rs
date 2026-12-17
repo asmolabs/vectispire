@@ -38,6 +38,12 @@ pub const TOTP_SECRET: &str = "JBSWY3DPEHPK3PXP";
 pub const FORGE_CONNECTION: &str = "4a7f8f3e-2f1c-4c55-9d39-5b8e1f0c0a01";
 const PEM: &str = "-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAA\n-----END OPENSSH PRIVATE KEY-----";
 
+/// Fingerprints of the issues a Rust migration rewrites: two whose severity Java stored as typed, one
+/// whose exception waits for its approver.
+pub const SPELLED_HIGH: &str = "5e7e417a01";
+pub const SPELLED_CRITICAL: &str = "5e7e417a02";
+pub const WAITING_EXCEPTION: &str = "5e7e417a03";
+
 pub fn now() -> Instant {
     Instant::utc(2026, 9, 1, 10, 0, 0).expect("instant")
 }
@@ -528,6 +534,77 @@ pub async fn java_installation(url: &str, name: &str) -> Installation {
         forge_targets[at] = target;
     }
 
+    // **A row for every Rust migration that rewrites Java's rows** — the conversion applies them to copied
+    // data, and a migration tried only on rows Rust wrote has never met what Java left: a severity Java
+    // read leniently and stored as typed (V9), the switch Java had for Semgrep (V8), an exception still
+    // waiting for its approver (V12). The sessions (V5), the settled exception and the standing rule
+    // (V12), the checklists (V13), the contacts and the gate policies (V14) are above and in their own tests.
+    for (fingerprint, severity) in [(SPELLED_HIGH, "High"), (SPELLED_CRITICAL, " critical")] {
+        fixtures::backlog_issue(
+            &db,
+            &BacklogIssue {
+                repository: Some(repository),
+                container: None,
+                fingerprint,
+                kind: "vulnerability",
+                severity: Some(severity),
+                identifier: "CVE-2026-2",
+                package_name: Some("zlib"),
+                file_path: None,
+                owasp_category: None,
+                kev: false,
+                direct: None,
+                epss: None,
+                triage_status: "under_review",
+                state: "open",
+                first_seen_at: now() - Duration::days(2),
+                last_seen_at: now(),
+                resolved_at: None,
+            },
+        )
+        .await
+        .expect("an issue as Java spelled its severity");
+    }
+    let waiting = fixtures::backlog_issue(
+        &db,
+        &BacklogIssue {
+            repository: Some(repository),
+            container: None,
+            fingerprint: WAITING_EXCEPTION,
+            kind: "vulnerability",
+            severity: Some("medium"),
+            identifier: "CVE-2026-3",
+            package_name: Some("curl"),
+            file_path: None,
+            owasp_category: None,
+            kev: false,
+            direct: None,
+            epss: None,
+            triage_status: "pending_approval",
+            state: "open",
+            first_seen_at: now() - Duration::days(2),
+            last_seen_at: now(),
+            resolved_at: None,
+        },
+    )
+    .await
+    .expect("an exception waiting for its approver");
+    fixtures::execute(
+        &db,
+        &format!(
+            "update t_issue set triaged_by = 'carol', triaged_at = '2026-08-30 09:00:00',
+                                triage_requested_status = 'will_not_fix' where id = {waiting}"
+        ),
+    )
+    .await
+    .expect("its request, as Java recorded it");
+    fixtures::execute(
+        &db,
+        "insert into t_setting (`key`, value) values ('sast_enabled', 'false')",
+    )
+    .await
+    .expect("Java's switch for Semgrep");
+
     let installed = java_schema::installed(&db).await.expect("a Java database");
     Installation {
         url: fixtures::database_url(url, name).expect("url"),
@@ -549,6 +626,69 @@ pub async fn java_installation(url: &str, name: &str) -> Installation {
             bare_project,
         },
     }
+}
+
+/// What each Rust migration that rewrites Java's rows leaves of them — read from the table, the bytes
+/// compared (`md5`): MySQL's collation would call `High` equal to `high` and prove nothing.
+async fn assert_rewritten(source: &Installation, target: &Database) {
+    let count = |sql: String| async move { fixtures::scalar(target, &sql).await.expect("count") };
+    // V9: one spelling per severity, and V7's rank follows it — `High` no longer sorts after `unknown`.
+    for (fingerprint, severity, rank) in
+        [(SPELLED_HIGH, "high", 1), (SPELLED_CRITICAL, "critical", 0)]
+    {
+        assert_eq!(
+            count(format!(
+                "select count(*) from t_issue where fingerprint = '{fingerprint}'
+                    and md5(severity) = md5('{severity}') and severity_rank = {rank}"
+            ))
+            .await,
+            1,
+            "{fingerprint} reads {severity}"
+        );
+    }
+    // V8: Java's switch is gone; every other setting stays.
+    assert_eq!(
+        count("select count(*) from t_setting where t_setting.key = 'sast_enabled'".to_owned())
+            .await,
+        0
+    );
+    // V12: an exception still waiting names its requester from Java's `triaged_by`, and is approved by nobody.
+    assert_eq!(
+        count(format!(
+            "select count(*) from t_issue where fingerprint = '{WAITING_EXCEPTION}'
+                and triage_status = 'pending_approval' and triage_requested_by = 'carol'
+                and triage_requested_at is not null and triage_approval is null and triage_approved_by is null"
+        ))
+        .await,
+        1
+    );
+    // V12: the rule Java activated keeps its approver, and its approval is called legacy.
+    assert_eq!(
+        count(format!(
+            "select count(*) from t_triage_rule where id = {} and approval = 'legacy' and approved_by = 'admin'",
+            source.triage_rule
+        ))
+        .await,
+        1
+    );
+    // V13: each revision takes the template of its version — two revisions, two templates.
+    assert_eq!(
+        count(format!(
+            "select count(*) from t_checklist c join t_checklist_template_version v on v.id = c.template_version_id
+              where c.project_id = {} and c.template_id = v.template_id",
+            source.contact.project
+        ))
+        .await,
+        2
+    );
+    assert_eq!(
+        count(format!(
+            "select count(distinct template_id) from t_checklist where project_id = {}",
+            source.contact.project
+        ))
+        .await,
+        2
+    );
 }
 
 /// An empty database on the server `url` names, and its URL.
@@ -683,6 +823,8 @@ pub async fn assert_converted(source: &Installation, target: &Database) {
         .expect("kept"),
         1
     );
+
+    assert_rewritten(source, target).await;
 
     let pipeline = app
         .call(

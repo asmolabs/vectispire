@@ -26,7 +26,7 @@ rien signaler : la conversion `vectispire migrate` d'une base Java 1.0 (V106), l
 | E-2 | moyenne | empreinte | Dix entrées de l'empreinte identiques à Java aujourd'hui mais tenues par aucune valeur produite par Java |
 | M-5 | moyenne, **corrigé** | migrate | Le contrôle des valeurs scellées peut être sauté sans le dire |
 | M-6 | faible, **corrigé** | migrate | Politique de barrière active choisie en silence ; doublon de version bloquant après la copie |
-| M-7 | faible | migrate | Transformations voulues (V5, V8, V9, V12, V13) jamais jouées sur un jeu Java |
+| M-7 | faible, **couvert** | migrate | Transformations voulues (V5, V8, V9, V12, V13) jamais jouées sur un jeu Java |
 | S-5 | faible | schéma | Cinq horodatages à la seconde sur MySQL, `on update` sur un seul moteur |
 | S-6 | faible | schéma | Aucun test ne compare les deux moteurs après `V2`–`V15` |
 | E-3 | faible | empreinte | Deux cas limites non ASCII (chiffres de version, échappement `%` SARIF) |
@@ -236,7 +236,7 @@ lecture elle-même interprète mal une valeur. Les risques sont là.
   désactive. Test : `javas_gate_policies_are_named_or_refused_before_anything_is_written`. Guides
   `SWITCH_TO_RUST` (en, fr) et `ARCHITECTURE.md` mis à jour.
 
-### M-7 — Transformations délibérées, mais qu'aucun test ne joue sur des données Java (faible)
+### M-7 — Transformations délibérées, mais qu'aucun test ne joue sur des données Java (faible → **couvert**)
 
 Ces changements sont voulus et commentés ; ils sont listés parce que la promesse est « rien de
 perdu » et que le jeu de données des tests de conversion (`server/tests/switch/mod.rs`) n'en exerce
@@ -253,10 +253,15 @@ pas de réglage `sast_enabled` :
 | copie | PostgreSQL → MySQL : les microsecondes des cinq colonnes `timestamp` MySQL sont tronquées avant le condensé | `java_import.rs:654-664` |
 | copie | `tinyint(1)` lu comme booléen : une valeur autre que 0/1 devient 1 | `java_import.rs:786` |
 
-- **Test proposé** : enrichir le jeu Java de `switch/mod.rs` d'une ligne par migration Rust qui
-  touche des données (une sévérité `High`, un `sast_enabled`, une session, un contact, une
-  politique), et affirmer l'état attendu après conversion. Règle à inscrire dans
-  `rust-implement-module` : une migration Rust qui écrit dans une table Java ajoute sa ligne au jeu.
+- **Fait (avec accord, 17/12)** : le jeu Java de `server/tests/switch/mod.rs` porte une ligne par
+  migration Rust qui réécrit des données Java, et `assert_rewritten` affirme l'état après
+  conversion : `V9` (sévérités `High` et ` critical` repliées, octets comparés, rang `V7` juste),
+  `V8` (`sast_enabled` supprimé), `V12` (exception en attente : demandeur repris de `triaged_by`,
+  aucun approbateur ; règle activée par Java : `legacy`), `V13` (chaque révision sur le modèle de sa
+  version). `V5`, l'exception réglée de `V12` et `V14` l'étaient déjà (ou le sont depuis M-1 et
+  M-6). La règle est inscrite dans le skill `rust-implement-module` (§5).
+- **Non couvert** : les deux lignes « copie » du tableau (microsecondes tronquées de PostgreSQL vers
+  MySQL, `tinyint(1)` hors 0/1) — comportements de la copie, pas des migrations, sans test dédié.
 
 ---
 

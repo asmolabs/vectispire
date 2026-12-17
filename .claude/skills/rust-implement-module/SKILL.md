@@ -86,6 +86,12 @@ image, which sets no locale, writes `2.3`. And compare as JSON values, not bytes
   `if` in front of every `in (…)` built from a list.
 - A write that Java made conditional stays conditional, and a lost race is answered as Java answers it.
 - Write each query once for both engines and a difference per engine only where the SQL really differs.
+- **A migration that rewrites rows of a table Java had adds its row to the Java fixture**
+  (`server/tests/switch/mod.rs`, `java_installation`) and its assertion to `assert_rewritten`. The
+  conversion applies every Rust migration to copied Java rows; one tried only on rows Rust wrote has
+  never met what Java left — V14's contacts went to the wrong template that way, and V9 exists because a
+  `High` Java stored as typed was met in production data first. Compare bytes (`md5`), not values:
+  MySQL's collation calls `High` equal to `high`.
 - Test in `tests/database.rs` (`--features db-tests`) on **MySQL 9.4 and 8.4, PostgreSQL 17.6 and 19.0**: the
   query's answer on real rows, the race where Java has a concurrency test, the 70 000-identifier case
   where Java has one.
