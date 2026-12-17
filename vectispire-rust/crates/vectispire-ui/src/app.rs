@@ -390,6 +390,7 @@ fn ToTrail() -> Element {
 #[component]
 fn Shell() -> Element {
     use_hook(crate::row_menus::close_on_choice);
+    use_hook(crate::shortcuts::install);
     let session = use_session();
     let route = use_route::<Route>();
     let mut notice = use_notice();
@@ -518,12 +519,6 @@ fn Shell() -> Element {
         div { class: "layout",
             // Escape closes the phone's menu and gives the focus back to its button, as a disclosure does.
             onkeydown: move |event| {
-                // `[` folds or opens the menu, as in the editors that taught it — never while a field is typed in.
-                if event.key() == Key::Character("[".into()) && !event.modifiers().ctrl() && !event.modifiers().meta()
-                    && !event.modifiers().alt() && !theme::typing()
-                {
-                    fold();
-                }
                 if open() && event.key() == Key::Escape {
                     open.set(false);
                     page::focus_menu_toggle();
