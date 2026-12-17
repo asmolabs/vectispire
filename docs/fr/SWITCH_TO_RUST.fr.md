@@ -125,6 +125,16 @@ ne peuvent coexister sur MySQL (la conversion échoue sur cette clé unique en n
 colonnes du schéma MySQL de Java ne gardent que des secondes entières, si bien que les fractions de seconde
 de PostgreSQL y sont abandonnées.
 
+**De MySQL vers PostgreSQL, les lignes sont les mêmes et leur comparaison ne l'est pas.** MySQL comparait
+chaque nom sans tenir compte de la casse ; PostgreSQL compare exactement. Après la bascule, une personne ne
+se connecte que sous le nom de son compte tel qu'il est écrit — `alice` n'ouvre plus `Alice` — et un nom
+enregistré à côté d'une décision dans une autre casse que celle de son compte n'est plus compté comme ce
+compte (indépendance d'un approbateur, « mes décisions »). La conversion ne change ni l'un ni l'autre :
+elle nomme, dans son journal, les comptes dont le nom contient une majuscule et chaque nom enregistré qui
+correspondait à son compte sur MySQL et n'y correspondra plus sur PostgreSQL (`engines: …`). Prévenez ces
+personnes avant la bascule, ou renommez d'abord les comptes en minuscules sur l'installation Java. Rester
+sur MySQL ne change rien.
+
 ## 4. Démarrer Vectispire 2
 
 Faites pointer Vectispire 2 vers la base convertie (`VECTISPIRE_DB_URL`, `VECTISPIRE_DB_USER`,

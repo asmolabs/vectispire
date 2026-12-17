@@ -385,6 +385,8 @@ async fn convert(
         plan.deferred.len()
     ));
 
+    case_changes(source, target, &source_catalogue, log).await?;
+
     // 3. The copy.
     let deferred = java_import::drop_foreign_keys(target, &plan.deferred)
         .await
@@ -734,6 +736,45 @@ async fn java_verification(db: &Database) -> Result<Verification, StorageError> 
 fn chain_verdict(entries: &[StoredEntry]) -> Verification {
     let verifiable: Vec<_> = entries.iter().map(StoredEntry::verifiable).collect();
     verify_chain(&verifiable)
+}
+
+/// MySQL → PostgreSQL: says what an exact comparison changes on rows the copy leaves as they are
+/// ([`java_import::review_case`]) — who signs in only under a name as written, and which recorded names
+/// stop joining their account. Java 1.0 promised MySQL alone, so an installation choosing PostgreSQL at the
+/// switch changes how its unchanged data is compared; the choice is its own, and it is told what it costs.
+async fn case_changes(
+    source: &Database,
+    target: &Database,
+    catalogue: &Catalogue,
+    log: Log<'_>,
+) -> Result<(), MigrationError> {
+    use vectispire_storage::Engine;
+    if (source.engine(), target.engine()) != (Engine::MySql, Engine::Postgres) {
+        return Ok(());
+    }
+    let review = java_import::review_case(source, catalogue)
+        .await
+        .map_err(failed)?;
+    log(&format!(
+        "engines: MySQL compared names without regard to case, PostgreSQL compares them exactly — on the target an account signs in only under its name as written. Accounts whose name holds a capital letter: {}",
+        if review.capitalised_accounts.is_empty() {
+            "none".to_owned()
+        } else {
+            review.capitalised_accounts.join(", ")
+        }
+    ));
+    if !review.recorded.is_empty() {
+        log(&format!(
+            "engines: names recorded beside a decision (columns named …_by, author, actor, owner, user_id) that matched their account on MySQL and will not on PostgreSQL — copied as they are: {}",
+            review
+                .recorded
+                .iter()
+                .map(|r| format!("{} {:?} (account {})", r.place, r.recorded, r.username))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ));
+    }
+    Ok(())
 }
 
 /// Names the gate policies Rust's V14 will switch off, and refuses those it would stop on — both read on

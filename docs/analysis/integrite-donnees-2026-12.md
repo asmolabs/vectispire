@@ -18,7 +18,7 @@ rien signaler : la conversion `vectispire migrate` d'une base Java 1.0 (V106), l
 | M-1 | moyenne, **corrigé** | migrate | Liens profil → compte des checklists rattachés au mauvais modèle : en base, mais plus lus |
 | M-2 | moyenne, **corrigé** | migrate | Toutes les dates décalées si le conteneur Java n'était pas en UTC ; la conversion réussit |
 | M-3 | moyenne à faible, **corrigé** | migrate | Dernière modification faite côté Java pendant la copie |
-| M-4 | moyenne (croisée) | migrate | MySQL → PostgreSQL : connexion et rattachements par nom sensibles à la casse |
+| M-4 | moyenne (croisée), **annoncé** | migrate | MySQL → PostgreSQL : connexion et rattachements par nom sensibles à la casse |
 | S-1 | moyenne, **corrigé** | schéma | Mode strict MySQL non imposé (Java l'imposait) : troncature silencieuse, secrets scellés illisibles |
 | S-2 | moyenne | schéma | 21 colonnes `text` à 64 Kio sur MySQL, illimitées sur PostgreSQL ; cinq sans borne vérifiée |
 | S-3 | moyenne à faible | schéma | Cinq tables Rust héritent du jeu de caractères de la base MySQL |
@@ -158,7 +158,7 @@ lecture elle-même interprète mal une valeur. Les risques sont là.
   près. **Limite** : une modification faite puis annulée entre les deux lectures, ou faite après la
   seconde, n'est pas vue — la lecture sous un instantané unique reste l'autre voie, non retenue ici.
 
-### M-4 — Passage MySQL → PostgreSQL : l'égalité devient exacte (moyenne, conversion croisée seulement)
+### M-4 — Passage MySQL → PostgreSQL : l'égalité devient exacte (moyenne, conversion croisée seulement → **annoncé, règle non rouverte**)
 
 - **Où** : `crates/vectispire-storage/src/platform/sign_on.rs:180`, `platform/users.rs:93`,
   `platform/accounts.rs:159` (`username = ?`) ; `assessment/triage.rs:394` (jointure par nom).
@@ -174,10 +174,18 @@ lecture elle-même interprète mal une valeur. Les risques sont là.
 - **Test proposé** : dans `server/tests/java_migration_cross.rs`, un compte `Alice` et un triage
   signé `alice` côté MySQL ; après conversion vers PostgreSQL, la connexion sous les deux casses et
   la lecture du triage doivent donner le même résultat qu'avant.
-- **Correctif proposé** : décider la règle une fois (identifiant de connexion plié en minuscules à
-  l'entrée, comme le fait déjà SCIM côté Java), et la porter par une conversion dans
-  `java_import::CONVERSIONS` ou un index unique `lower(username)` sur PostgreSQL ; à défaut, le
-  journal de conversion nomme les comptes et les signatures dont la casse diverge.
+- **Fait (avec accord, 17/12) — la variante « à défaut »** : la règle n'est pas rouverte. Le code
+  l'a déjà tranchée (`users::find_by_username` : la connexion compare « comme la colonne », et plier
+  la casse sur PostgreSQL ferait correspondre deux comptes à un nom). `java_import::review_case` lit
+  donc la source MySQL avant la copie, et la conversion vers PostgreSQL **nomme** dans son journal
+  les comptes dont le nom contient une majuscule et chaque nom enregistré (colonnes `…_by`,
+  `author`, `actor`, `owner`, `user_id`) qui ne correspondait à son compte que par la collation.
+  Rien n'est réécrit. Test : `what_postgresql_compares_differently_is_named`
+  (`server/tests/java_migration_cross.rs`) ; guides `SWITCH_TO_RUST` (en, fr) mis à jour.
+- **Ce qui reste ouvert** : l'accès n'est pas *conservé*, il est *annoncé*. Le conserver demande une
+  décision de produit — identifiant plié en minuscules à l'entrée et index unique `lower(username)`
+  sur PostgreSQL — qui change la sémantique de toute installation PostgreSQL, pas seulement de
+  celles qui basculent. La liste des colonnes relues est une heuristique sur les noms de colonnes.
 
 ### M-5 — Le recensement des valeurs scellées ne comparait rien (faible → moyenne, **corrigé**)
 

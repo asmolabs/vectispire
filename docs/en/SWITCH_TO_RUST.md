@@ -129,6 +129,15 @@ names exactly and MySQL by its collation, so two accounts `Alice` and `alice` on
 exist on MySQL (the conversion fails on that unique key, naming the table); and a few of the Java MySQL
 schema's columns keep whole seconds, so PostgreSQL's fractions of a second are dropped there.
 
+**From MySQL to PostgreSQL, the rows are the same and their comparison is not.** MySQL compared every
+name without regard to case; PostgreSQL compares exactly. After the switch a person signs in only under
+their account's name as it is written — `alice` no longer opens `Alice` — and a name recorded beside a
+decision in another case than its account's no longer counts as that account's (the independence of an
+approver, "my decisions"). The conversion changes neither: it names, on its log, the accounts whose name
+holds a capital letter and each recorded name that matched its account on MySQL and will not on PostgreSQL
+(`engines: …`). Tell those people before the switch, or rename the accounts in lower case on the Java
+installation first. Staying on MySQL changes nothing.
+
 ## 4. Start Vectispire 2
 
 Point Vectispire 2 at the converted database (`VECTISPIRE_DB_URL`, `VECTISPIRE_DB_USER`,

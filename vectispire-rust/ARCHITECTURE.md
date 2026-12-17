@@ -181,6 +181,9 @@ restoring the backup taken before it).
    **The source's gate policies read** (`java_import::review_gate_policies`): two of a scope sharing a
    version are refused — V14's unique key would fail on them after the copy — and the active policies V14
    switches off, every one but the scope's latest as Java applied it, are named on the log.
+   From MySQL to PostgreSQL the conversion also **names what an exact comparison changes** on rows it
+   leaves alone (`java_import::review_case`): the accounts whose name holds a capital, and the recorded
+   names that joined their account by MySQL's collation only.
    Then the target's history opens with an **import row marked unfinished**;
    the schema at the source's version (the baseline at V106; **from an older version, Java's own files
    replayed up to it** — `build.rs` still embeds them for this); both catalogues compared (same tables,

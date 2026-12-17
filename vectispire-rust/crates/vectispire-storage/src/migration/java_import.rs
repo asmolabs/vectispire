@@ -1143,6 +1143,88 @@ pub async fn review_gate_policies(source: &Database) -> Result<GatePolicyReview>
     })
 }
 
+/// A name recorded beside a decision that is its account's only when case is ignored.
+#[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
+pub struct RecordedName {
+    /// `t_issue.triaged_by`, filled here and not by the query.
+    #[sqlx(default)]
+    pub place: String,
+    pub recorded: String,
+    pub username: String,
+}
+
+/// What a MySQL database holds that PostgreSQL will read differently — nothing the copy changes, and
+/// everything an exact comparison changes.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CaseReview {
+    /// Accounts whose name holds a capital letter: on MySQL `alice` signed in as `Alice`, on PostgreSQL
+    /// only the name as written does.
+    pub capitalised_accounts: Vec<String>,
+    /// Recorded names that join their account on MySQL and no longer will.
+    pub recorded: Vec<RecordedName>,
+}
+
+/// The columns that record who did something, by the schema's own naming: `…_by`, and the few named
+/// otherwise. A heuristic, and said to be one on the log — a column it misses is not reviewed.
+fn records_a_name(table: &Table, column: &Column) -> bool {
+    table.name != "t_user"
+        && matches!(column.kind, Kind::Text | Kind::Char)
+        && (column.name.ends_with("_by")
+            || matches!(
+                column.name.as_str(),
+                "author" | "actor" | "owner" | "user_id"
+            ))
+}
+
+/// Reads, on a **MySQL** source bound for PostgreSQL, what the change of engine changes without a row
+/// moving. Every MySQL text column compares without regard to case (`utf8mb4_0900_ai_ci`); PostgreSQL
+/// compares exactly, and sign-in is "as the column compares it" (`users::find_by_username`) — a decision,
+/// not an oversight: folding on PostgreSQL would match two accounts for one name. So the conversion
+/// cannot keep the old reading; it names who and what it touches, instead of leaving it to the first
+/// refused sign-in.
+///
+/// Returns the default for any other source: PostgreSQL → MySQL only widens what matches.
+pub async fn review_case(source: &Database, catalogue: &Catalogue) -> Result<CaseReview> {
+    if source.engine() != Engine::MySql {
+        return Ok(CaseReview::default());
+    }
+    let capitalised_accounts: Vec<String> = on!(source, |pool, engine| {
+        sqlx::query_scalar(
+        &engine.sql(
+            "select username from t_user where binary username <> binary lower(username) order by username"
+        )
+    )
+    .fetch_all(pool)
+    .await
+    })?;
+    let mut recorded = Vec::new();
+    for table in &catalogue.tables {
+        for column in table.columns.iter().filter(|c| records_a_name(table, c)) {
+            // The join is the collation's — what MySQL matched; the filter is the bytes — what PostgreSQL will not.
+            let text = format!(
+                "select distinct cast(t.`{column}` as char) as recorded, u.username
+                   from `{table}` t join t_user u on u.username = t.`{column}`
+                  where binary u.username <> binary t.`{column}`
+                  order by recorded, u.username",
+                column = column.name,
+                table = table.name
+            );
+            let found: Vec<RecordedName> =
+                on!(source, |pool, engine| sqlx::query_as(&engine.sql(&text))
+                    .fetch_all(pool)
+                    .await)?;
+            recorded.extend(found.into_iter().map(|name| RecordedName {
+                place: format!("{}.{}", table.name, column.name),
+                ..name
+            }));
+        }
+    }
+    Ok(CaseReview {
+        capitalised_accounts,
+        recorded,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
