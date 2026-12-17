@@ -156,7 +156,7 @@ fn OverviewHost(lang: Lang) -> Element {
 }
 
 #[component]
-fn BoardHost(lang: Lang, editable: bool) -> Element {
+fn BoardHost(lang: Lang, editable: bool, opened: Option<String>) -> Element {
     rsx! {
         AsvsProjectBoard {
             lang,
@@ -165,8 +165,22 @@ fn BoardHost(lang: Lang, editable: bool) -> Element {
             busy: false,
             on_level: move |_| {},
             on_save: move |_| {},
+            opened,
         }
     }
+}
+
+fn board(lang: Lang, editable: bool, opened: Option<&str>) -> String {
+    let mut dom = VirtualDom::new_with_props(
+        BoardHost,
+        BoardHostProps {
+            lang,
+            editable,
+            opened: opened.map(str::to_owned),
+        },
+    );
+    dom.rebuild_in_place();
+    dioxus_ssr::render(&dom)
 }
 
 #[test]
@@ -185,36 +199,34 @@ fn overview_renders_projects_and_contradiction_counts_in_both_languages() {
 }
 
 #[test]
-fn project_board_renders_contradiction_supported_apply_and_unsupported_na() {
-    let mut en_dom = VirtualDom::new_with_props(
-        BoardHost,
-        BoardHostProps {
-            lang: Lang::En,
-            editable: true,
-        },
-    );
-    en_dom.rebuild_in_place();
-    let en = dioxus_ssr::render(&en_dom);
-    assert!(en.contains("V1.2.4"), "{en}");
+fn project_board_tables_the_requirements_and_opens_one_beside_them() {
+    // Closed: the table holds both requirements, their measure, decision and gap — no detail yet.
+    let en = board(Lang::En, true, None);
+    assert!(en.contains("V1.2.4") && en.contains("V17.1.1"), "{en}");
     assert!(en.contains("Contradicted"), "{en}");
-    assert!(en.contains("Issue #101"), "{en}");
-    assert!(en.contains("src/orders.rs"), "{en}");
-    // Supported suggestion offers one-click Apply, unsupported N/A only offers Review & edit
-    assert_eq!(en.matches("Apply suggestion").count(), 1, "{en}");
-    assert_eq!(en.matches("Review &#38; edit").count(), 2, "{en}");
-    // Verify `fill` placeholders resolved properly (never left as raw `{{...}}`)
+    assert!(en.contains("Open findings"), "{en}");
+    assert!(!en.contains("Apply suggestion"), "{en}");
     assert!(!en.contains("{{"), "{en}");
     assert!(en.contains("1/2 assessed"), "{en}");
+    // The target level is offered to whoever may change it.
+    assert!(en.contains("aria-pressed=\"true\""), "{en}");
 
-    let mut ro_dom = VirtualDom::new_with_props(
-        BoardHost,
-        BoardHostProps {
-            lang: Lang::Fr,
-            editable: false,
-        },
-    );
-    ro_dom.rebuild_in_place();
-    let fr = dioxus_ssr::render(&ro_dom);
+    // Opened on a supported suggestion: one-click Apply, and Review and decide.
+    let en = board(Lang::En, true, Some("V1.2.4"));
+    assert!(en.contains("sql-format"), "{en}");
+    assert!(en.contains("src/orders.rs"), "{en}");
+    assert!(en.contains("We use sqlx"), "{en}");
+    assert_eq!(en.matches("Apply suggestion").count(), 1, "{en}");
+    assert_eq!(en.matches("Review and decide").count(), 1, "{en}");
+
+    // Opened on an unsupported N/A: no Apply, only Review and decide.
+    let en = board(Lang::En, true, Some("V17.1.1"));
+    assert!(!en.contains("Apply suggestion"), "{en}");
+    assert_eq!(en.matches("Review and decide").count(), 1, "{en}");
+
+    // A reader sees the same panel without a gesture.
+    let fr = board(Lang::Fr, false, Some("V1.2.4"));
     assert!(fr.contains("Contredite"), "{fr}");
     assert!(!fr.contains("Appliquer la suggestion"), "{fr}");
+    assert!(!fr.contains("Décider"), "{fr}");
 }

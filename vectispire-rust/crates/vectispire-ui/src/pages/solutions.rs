@@ -267,6 +267,10 @@ fn ProjectCard(
                     span { class: "visually-hidden", {Text::SolutionsChecklistOpen.get(l)} " " }
                     super::RouteLink { to: Route::ProjectChecklist { id: project.id },
                         "\u{2611} " {crate::i18n::checklists::Words::ProjectLink.get(l)} " \u{2192}" }
+                    // ASVS asks the same thing of the project — the whole of it visible — so it sits beside.
+                    " "
+                    super::RouteLink { to: Route::ProjectAsvs { id: project.id },
+                        {crate::i18n::asvs::Words::ProjectLink.get(l)} " \u{2192}" }
                 }
             }
             if administers {
