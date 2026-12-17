@@ -1,6 +1,6 @@
 //! The application shell: the routes, the session, the language, the menu.
 
-use crate::api::{Api, BacklogFilter};
+use crate::api::{Api, BacklogFilter, ScanFilter};
 use crate::i18n::access::AccessWords;
 use crate::i18n::shell::Words as ShellWords;
 use crate::i18n::{Lang, Text};
@@ -93,8 +93,9 @@ pub enum Route {
         Scorecards {},
         #[route("/compliance/history")]
         ComplianceHistory {},
-        #[route("/scans")]
-        Scans {},
+        // The filter is the query string (`pages::scan_url`), as the backlog's is.
+        #[route("/scans?:..query")]
+        Scans { query: ScanFilter },
         #[route("/scans/:id")]
         ScanDetail { id: i64 },
         #[route("/audit-log")]
@@ -195,6 +196,7 @@ impl Route {
     pub fn screen(&self) -> Self {
         match self {
             Self::Issues { .. } => Self::issues(BacklogFilter::default()),
+            Self::Scans { .. } => Self::scans(ScanFilter::default()),
             other => other.clone(),
         }
     }

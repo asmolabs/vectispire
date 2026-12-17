@@ -5,9 +5,9 @@
 use super::BacklogLink;
 use super::table::{Direction, ServerSortHeader, SortHeader, SortKey, TablePager, use_table};
 use super::words::{finding_type, minute, scan_status, severity};
-use super::{Downloads, Loaded, Offer, ScanEvidence, use_api};
-use crate::api::BacklogFilter;
+use super::{Downloads, Loaded, LoadedValue, Offer, ScanEvidence, use_api};
 use crate::api::ScanExport;
+use crate::api::{BacklogFilter, ScanFilter};
 use crate::app::{Route, use_lang};
 use crate::i18n::evidence::Words;
 use crate::i18n::{Lang, Text, fill};
@@ -112,34 +112,254 @@ pub fn ScanTable(
     }
 }
 
-/// What the scan history's headers may ask the server, each way.
-const SCAN_SORTS: [&str; 10] = [
-    "created",
-    "-created",
-    "status",
-    "-status",
-    "duration",
-    "-duration",
-    "findings",
-    "-findings",
-    "new_issues",
-    "-new_issues",
+/// A state tab: the label and the status it asks, `None` for every status.
+const TABS: [(Text, Option<&str>); 4] = [
+    (Text::ScansTabAll, None),
+    (Text::ScansTabInFlight, Some("in_flight")),
+    (Text::ScansTabCompleted, Some("completed")),
+    (Text::ScansTabFailed, Some("failed")),
 ];
 
+/// A target the filter offers: its value in the select (`r:7`, `c:3`) and the name it reads as.
+fn target_choices(
+    repositories: &[vectispire_contracts::target_view::RepositorySummary],
+    containers: &[vectispire_contracts::target_view::ContainerSummary],
+) -> Vec<(String, String)> {
+    let mut choices: Vec<(String, String)> = repositories
+        .iter()
+        .map(|r| (format!("r:{}", r.id), r.display_name.clone()))
+        .chain(containers.iter().map(|c| {
+            (
+                format!("c:{}", c.id),
+                super::targets::short_image(&c.display_name),
+            )
+        }))
+        .collect();
+    choices.sort_by_key(|(_, name)| name.to_lowercase());
+    choices
+}
+
+/// The filter with the target chosen in the select: `r:7`, `c:3`, or nothing for every target.
+fn with_target(mut filter: ScanFilter, value: &str) -> ScanFilter {
+    filter.repository_id = value.strip_prefix("r:").and_then(|id| id.parse().ok());
+    filter.container_id = value.strip_prefix("c:").and_then(|id| id.parse().ok());
+    filter
+}
+
+/// The filters in force but the state, each as a pill that takes it away: what narrows the list stays in sight
+/// once the fields are scrolled past, and one is removed without retyping the others.
+fn chips(l: Lang, filter: &ScanFilter, target_name: Option<String>) -> Vec<(String, ScanFilter)> {
+    let mut chips = Vec::new();
+    if filter.repository_id.is_some() || filter.container_id.is_some() {
+        let name = target_name.unwrap_or_else(|| Text::ScansFilterTarget.get(l).to_owned());
+        chips.push((
+            name,
+            ScanFilter {
+                repository_id: None,
+                container_id: None,
+                ..filter.clone()
+            },
+        ));
+    }
+    if let Some(branch) = &filter.branch {
+        chips.push((
+            fill(Text::ScansChipBranch.get(l), &[("branch", branch)]),
+            ScanFilter {
+                branch: None,
+                ..filter.clone()
+            },
+        ));
+    }
+    if let Some(day) = &filter.from {
+        chips.push((
+            fill(Text::ScansChipFrom.get(l), &[("day", day)]),
+            ScanFilter {
+                from: None,
+                ..filter.clone()
+            },
+        ));
+    }
+    if let Some(day) = &filter.to {
+        chips.push((
+            fill(Text::ScansChipTo.get(l), &[("day", day)]),
+            ScanFilter {
+                to: None,
+                ..filter.clone()
+            },
+        ));
+    }
+    if filter.new_issues {
+        chips.push((
+            Text::ScansChipNewIssues.get(l).to_owned(),
+            ScanFilter {
+                new_issues: false,
+                ..filter.clone()
+            },
+        ));
+    }
+    chips
+}
+
+/// The history's filters — a pure component. Every change is the new filter handed to `on_change`, which the page
+/// writes into its address: the state as tabs, then the target, the branch and the period on one line, the switch
+/// under them, and the filters in force as pills.
 #[component]
-pub fn Scans() -> Element {
+pub fn ScanFilters(
+    lang: Lang,
+    filter: ScanFilter,
+    /// The targets to choose from, `None` while unread or when they could not be read.
+    targets: Option<Vec<(String, String)>>,
+    /// The targets could not be read: said under the fields, the rest of the filters still working.
+    #[props(default)]
+    unread: bool,
+    on_change: EventHandler<ScanFilter>,
+) -> Element {
+    let l = lang;
+    let current_target = filter
+        .repository_id
+        .map(|id| format!("r:{id}"))
+        .or_else(|| filter.container_id.map(|id| format!("c:{id}")))
+        .unwrap_or_default();
+    let target_name = targets.as_ref().and_then(|t| {
+        t.iter()
+            .find(|(value, _)| *value == current_target)
+            .map(|(_, name)| name.clone())
+    });
+    let mut disordered = use_signal(|| false);
+    let pills = chips(l, &filter, target_name);
+    let narrows = filter.narrows();
+    let (f1, f2, f3, f4, f5, f6) = (
+        filter.clone(),
+        filter.clone(),
+        filter.clone(),
+        filter.clone(),
+        filter.clone(),
+        filter.clone(),
+    );
+    rsx! {
+        div { class: "views", role: "group", aria_label: Text::ScansState.get(l),
+            for (word, status) in TABS {
+                {
+                    let chosen = ScanFilter { status: status.map(str::to_owned), ..filter.clone() };
+                    rsx! {
+                        button { key: "{word:?}", r#type: "button",
+                            aria_pressed: if filter.status.as_deref() == status { "true" } else { "false" },
+                            onclick: move |_| on_change.call(chosen.clone()),
+                            {word.get(l)} }
+                    }
+                }
+            }
+        }
+        form { class: "scan-filters", role: "search", aria_label: Text::ScansFilters.get(l),
+            onsubmit: move |event: FormEvent| event.prevent_default(),
+            div { class: "filters",
+                label { class: "field",
+                    span { {Text::ScansFilterTarget.get(l)} }
+                    select { value: "{current_target}", disabled: targets.is_none(),
+                        onchange: move |e| on_change.call(with_target(f1.clone(), &e.value())),
+                        option { value: "", {Text::ScansFilterAllTargets.get(l)} }
+                        for (value, name) in targets.clone().unwrap_or_default() {
+                            option { key: "{value}", value: "{value}", selected: value == current_target, "{name}" }
+                        }
+                    }
+                }
+                label { class: "field",
+                    span { {Text::ScansFilterBranch.get(l)} }
+                    input { r#type: "search", value: filter.branch.clone().unwrap_or_default(), autocomplete: "off",
+                        placeholder: Text::ScansFilterBranchPlaceholder.get(l), maxlength: "255",
+                        // Applied once typed — Enter or leaving the field —, not at each key: a request a letter.
+                        onchange: move |e| {
+                            let branch = e.value().trim().to_owned();
+                            on_change.call(ScanFilter { branch: (!branch.is_empty()).then_some(branch), ..f2.clone() });
+                        } }
+                }
+                label { class: "field",
+                    span { {Text::ScansFilterFrom.get(l)} }
+                    input { r#type: "date", value: filter.from.clone().unwrap_or_default(),
+                        onchange: move |e| {
+                            let day = super::backlog_url::iso_day(e.value().trim());
+                            let next = ScanFilter { from: day, ..f3.clone() };
+                            let wrong = matches!((next.from.as_deref(), next.to.as_deref()), (Some(a), Some(b)) if b < a);
+                            disordered.set(wrong);
+                            if !wrong { on_change.call(next); }
+                        } }
+                }
+                label { class: "field",
+                    span { {Text::ScansFilterTo.get(l)} }
+                    input { r#type: "date", value: filter.to.clone().unwrap_or_default(),
+                        onchange: move |e| {
+                            let day = super::backlog_url::iso_day(e.value().trim());
+                            let next = ScanFilter { to: day, ..f4.clone() };
+                            let wrong = matches!((next.from.as_deref(), next.to.as_deref()), (Some(a), Some(b)) if b < a);
+                            disordered.set(wrong);
+                            if !wrong { on_change.call(next); }
+                        } }
+                }
+                if narrows {
+                    button { r#type: "button", class: "secondary",
+                        onclick: move |_| {
+                            disordered.set(false);
+                            on_change.call(ScanFilter { status: f5.status.clone(), sort: f5.sort.clone(), ..ScanFilter::default() });
+                        },
+                        {Text::ScansFilterClear.get(l)} }
+                }
+            }
+            div { class: "scan-filters-line",
+                label { class: "check",
+                    input { r#type: "checkbox", checked: filter.new_issues,
+                        onchange: move |e| on_change.call(ScanFilter { new_issues: e.checked(), ..f6.clone() }) }
+                    " " {Text::ScansFilterNewIssues.get(l)}
+                }
+                if !pills.is_empty() {
+                    ul { class: "chips scan-chips",
+                        for (i, (what, without)) in pills.into_iter().enumerate() {
+                            li { key: "{i}",
+                                button { r#type: "button", class: "chip",
+                                    aria_label: fill(Text::ScansFilterRemove.get(l), &[("what", &what)]),
+                                    onclick: move |_| on_change.call(without.clone()),
+                                    "{what}" span { aria_hidden: "true", " \u{00d7}" } }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if disordered() { p { class: "error", role: "alert", {Text::ScansPeriodDisordered.get(l)} } }
+        if unread { p { class: "hint", {Text::ScansTargetsUnread.get(l)} } }
+    }
+}
+
+#[component]
+pub fn Scans(query: ScanFilter) -> Element {
     let l = use_lang()();
     let navigator = use_navigator();
+    let mut filter = use_signal(|| query.clone());
     let mut offset = use_signal(|| 0_u32);
-    // Unasked, the server's own order: the newest first, which the "When" header shows as descending.
-    let mut sort = use_signal(|| None::<String>);
+    // The address changed — a filter chosen, a link followed, the way back: the list starts again at its first
+    // page, under the filter the address now says.
+    use_effect(use_reactive!(|query| {
+        if *filter.peek() != query {
+            offset.set(0);
+            filter.set(query);
+        }
+    }));
     let history = use_api(move |api, token| {
-        let offset = offset();
-        let asked = SCAN_SORTS
-            .into_iter()
-            .find(|s| sort().as_deref() == Some(*s));
-        async move { api.scans(&token, PAGE, offset, asked).await }
+        let (filter, offset) = (filter(), offset());
+        async move { api.scans(&token, &filter, PAGE, offset).await }
     });
+    // The targets only fill the select: while they are read, or when they cannot be, the history is still shown
+    // and still narrowed by the other fields.
+    let targets = use_api(|api, token| async move {
+        let repositories = api.repositories(&token).await?;
+        let containers = api.containers(&token).await?;
+        Ok::<_, crate::api::ApiFailure>(target_choices(&repositories, &containers))
+    });
+    let choices = targets.loaded();
+    let unread = targets.read().as_ref().is_some_and(Result::is_err);
+    let go = move |next: ScanFilter| {
+        navigator.replace(Route::scans(next));
+    };
+    let current = filter();
     rsx! {
         section { class: "scans-page",
             div { class: "page-head",
@@ -148,22 +368,33 @@ pub fn Scans() -> Element {
                     p { class: "subtitle", {Text::ScansSubtitle.get(l)} }
                 }
             }
-            {Loaded::of(l, history).show(|rows| rsx! {
-                    ScanTable { lang: l, rows: rows.clone(), sort: sort(),
-                        on_open: move |id| { navigator.push(Route::ScanDetail { id }); },
-                        on_sort: move |next| { offset.set(0); sort.set(next); } }
-                    div { class: "pager",
-                        span { class: "muted", {fill(Text::ScansShowing.get(l), &[
-                            ("from", &(offset() + 1).to_string()),
-                            ("to", &(offset() as usize + rows.len()).to_string()),
-                        ])} }
-                        button { r#type: "button", disabled: offset() == 0,
-                            onclick: move |_| offset.set(offset().saturating_sub(PAGE)), {Text::CommonPrevious.get(l)} }
-                        // A short page is the end of the history: the route never answers less than it was asked.
-                        button { r#type: "button", disabled: rows.len() < PAGE as usize,
-                            onclick: move |_| offset.set(offset() + PAGE), {Text::CommonNext.get(l)} }
+            ScanFilters { lang: l, filter: current.clone(), targets: choices, unread, on_change: go }
+            {Loaded::of(l, history).show(|rows| {
+                let narrows = current.narrows();
+                let sorted = current.clone();
+                rsx! {
+                    if rows.is_empty() && narrows {
+                        p { class: "empty", {Text::ScansNoMatch.get(l)} }
+                    } else {
+                        ScanTable { lang: l, rows: rows.clone(), sort: current.sort.clone(),
+                            on_open: move |id| { navigator.push(Route::ScanDetail { id }); },
+                            on_sort: move |next| go(ScanFilter { sort: next, ..sorted.clone() }) }
                     }
-                })}
+                    if !rows.is_empty() || offset() > 0 {
+                        div { class: "pager",
+                            span { class: "muted", {fill(Text::ScansShowing.get(l), &[
+                                ("from", &(offset() + 1).to_string()),
+                                ("to", &(offset() as usize + rows.len()).to_string()),
+                            ])} }
+                            button { r#type: "button", disabled: offset() == 0,
+                                onclick: move |_| offset.set(offset().saturating_sub(PAGE)), {Text::CommonPrevious.get(l)} }
+                            // A short page is the end of the history: the route never answers less than it was asked.
+                            button { r#type: "button", disabled: rows.len() < PAGE as usize,
+                                onclick: move |_| offset.set(offset() + PAGE), {Text::CommonNext.get(l)} }
+                        }
+                    }
+                }
+            })}
         }
     }
 }
@@ -434,7 +665,7 @@ pub fn ScanDetail(id: i64) -> Element {
     let scan = use_api(move |api, token| async move { api.scan(&token, id).await });
     rsx! {
         section { class: "scan-detail",
-            p { class: "back", Link { to: Route::Scans {}, "\u{2190} " {Text::HistoryScans.get(l)} } }
+            p { class: "back", Link { to: NavigationTarget::<String>::Internal(super::address(&Route::scans(ScanFilter::default()))), "\u{2190} " {Text::HistoryScans.get(l)} } }
             // Absent or hidden — one answer, and asking again will not change it: no retry.
             {Loaded::of(l, scan)
                 .lead(Text::ScansErrorLoad.get(l))

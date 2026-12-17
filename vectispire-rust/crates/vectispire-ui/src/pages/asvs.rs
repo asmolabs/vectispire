@@ -10,7 +10,7 @@
 //! `tests/render_asvs.rs` without a browser.
 
 use super::downloads::{Downloads, Offer, reads_documents};
-use super::table::{SortHeader, SortKey, TablePager, use_table};
+use super::table::{PAGE_SIZES, SortHeader, SortKey, TablePager, use_table_sized};
 use super::words::{minute, safe_href};
 use super::{Dialog, Loaded, failure_text, use_api};
 use crate::api::{Api, Document};
@@ -34,6 +34,9 @@ const fn lang_code(lang: Lang) -> &'static str {
 }
 
 /// Renders a router [`Link`] when mounted inside a router, or a plain `<a href>` in standalone SSR tests.
+/// The requirements' page sizes: twelve as well, a page that fits beside the opened requirement without scrolling.
+const ASVS_PAGE_SIZES: [usize; 4] = [12, 25, 50, 100];
+
 #[component]
 fn RouteLink(to: Route, label: String) -> Element {
     if try_consume_context::<dioxus::router::RouterContext>().is_some() {
@@ -601,7 +604,7 @@ pub fn AsvsProjectBoard(
     let mut search = use_signal(String::new);
     let mut previewing = use_signal(|| opened.clone());
     let mut drafting = use_signal(|| Option::<Draft>::None);
-    let table = use_table();
+    let table = use_table_sized(&ASVS_PAGE_SIZES, PAGE_SIZES[0]);
 
     let needle = search().trim().to_lowercase();
     let in_scope: Vec<AsvsRequirementView> = view

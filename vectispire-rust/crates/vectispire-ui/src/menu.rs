@@ -164,7 +164,10 @@ pub fn menu(lang: Lang, role: Option<Role>) -> Vec<MenuGroup> {
                     (Route::Repositories {}, Text::MenuRepositories.get(l)),
                     (Route::Containers {}, Text::MenuContainers.get(l)),
                     (Route::Solutions {}, Text::MenuSolutions.get(l)),
-                    (Route::Scans {}, Text::HistoryScans.get(l)),
+                    (
+                        Route::scans(crate::api::ScanFilter::default()),
+                        Text::HistoryScans.get(l),
+                    ),
                     (
                         Route::ComponentInventory {},
                         ExplorationWords::MenuInventory.get(l),

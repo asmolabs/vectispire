@@ -24,6 +24,7 @@ use vectispire_domain::scan_evidence_bundle::ToolProvenanceExt;
 use vectispire_domain::scan_evidence_bundle::{
     self as bundle, ScanFacts, ScanProvenance, ToolProvenance,
 };
+use vectispire_domain::scan_history::{ScanHistoryFilter, ScanHistoryParams};
 use vectispire_domain::scan_view::LatestSbomExt;
 use vectispire_domain::scan_view::ScanDetailExt;
 use vectispire_domain::scan_view::ScanSummaryExt;
@@ -51,6 +52,16 @@ pub(in crate::routes) struct HistoryQuery {
     /// `created` (the default, `-created`: newest first), `status`, `duration`, `findings` or `new_issues`, a
     /// leading `-` for descending.
     sort: Option<String>,
+    /// Statuses separated by commas — `pending`, `scanning`, `completed`, `failed`.
+    status: Option<String>,
+    /// The branch scanned, compared exactly.
+    branch: Option<String>,
+    /// The first day of the period, `YYYY-MM-DD` in UTC, included.
+    from: Option<String>,
+    /// The last day of the period, `YYYY-MM-DD` in UTC, included.
+    to: Option<String>,
+    /// `true`: only the scans that opened at least one issue.
+    new_issues: Option<String>,
 }
 
 /// `GET /api/v1/scans`: newest first unless sorted otherwise, among the targets the caller sees.
@@ -82,8 +93,19 @@ pub(super) async fn history(
             ))
         })?,
     };
+    let narrowing = ScanHistoryFilter::parse(&ScanHistoryParams {
+        status: query.status.as_deref(),
+        branch: query.branch.as_deref(),
+        from: query.from.as_deref(),
+        to: query.to.as_deref(),
+        new_issues: query_param::boolean("new_issues", query.new_issues.as_deref())?,
+    })
+    .map_err(|e| ApiError::bad_request(e.to_string()))?;
     let visible = caller.allowance(&state).await?.visibility;
-    let page = scans::history(&state.db, &visible, repository, container, window, order).await?;
+    let page = scans::history(
+        &state.db, &visible, repository, container, &narrowing, window, order,
+    )
+    .await?;
     let names = targets::names(&state.db).await?;
     Ok(Json(
         page.iter()
@@ -169,6 +191,7 @@ pub(in crate::routes) async fn latest_sbom(
         &visible,
         Some(repository.0),
         None,
+        &ScanHistoryFilter::default(),
         window,
         scans::ScanOrder::default(),
     )
@@ -198,6 +221,7 @@ pub(in crate::routes) async fn container_latest_sbom(
         &visible,
         None,
         Some(container.0),
+        &ScanHistoryFilter::default(),
         window,
         scans::ScanOrder::default(),
     )

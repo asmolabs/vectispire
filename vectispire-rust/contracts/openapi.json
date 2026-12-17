@@ -15542,6 +15542,66 @@
               ],
               "description": "`created` (the default, `-created`: newest first), `status`, `duration`, `findings` or `new_issues`, a\nleading `-` for descending."
             }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "Statuses separated by commas — `pending`, `scanning`, `completed`, `failed`."
+            }
+          },
+          {
+            "name": "branch",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "The branch scanned, compared exactly."
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "The first day of the period, `YYYY-MM-DD` in UTC, included."
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "The last day of the period, `YYYY-MM-DD` in UTC, included."
+            }
+          },
+          {
+            "name": "new_issues",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "`true`: only the scans that opened at least one issue."
+            }
           }
         ],
         "responses": {

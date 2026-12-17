@@ -133,7 +133,11 @@ fn a_scan_says_what_it_observed_and_what_it_offers() {
             "{button}: {buttons:?}"
         );
     }
-    assert!(screen.links().contains(&"/scans".to_owned()));
+    assert!(
+        screen.links().contains(&"/scans".to_owned()),
+        "{:?}",
+        screen.links()
+    );
     // The target names the way to its backlog.
     assert!(
         screen

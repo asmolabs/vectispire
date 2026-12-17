@@ -33,8 +33,8 @@ pub use vectispire_domain_findings::{
     dependency_graph, document_zip, duplicates, end_of_life, exports, gate, gate_register, imports,
     in_toto, ingest, inventory, issue, issue_view, license_inventory, license_policy, licenses,
     observation, owasp_tag, rule_catalogue, rule_set, sarif_sources, sbom_diff, scan,
-    scan_artifacts, scan_evidence, scan_result, scan_view, schedule, sla, solution_tree, solutions,
-    target_admin, target_view, threat_intel,
+    scan_artifacts, scan_evidence, scan_history, scan_result, scan_view, schedule, sla,
+    solution_tree, solutions, target_admin, target_view, threat_intel,
 };
 pub use vectispire_domain_platform::{
     account, account_admin, account_requests, agent, agent_activity, agent_admin, api_key,
