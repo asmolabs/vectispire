@@ -6,7 +6,7 @@
 //! the answer, and no answer carries it back. **The selection is the screen's**: a set of forge ids it holds
 //! and sends with each gesture, so what is imported is what was ticked.
 
-use super::admin::Confirm;
+use super::admin::{Confirm, Dialog};
 use super::failure_text;
 use super::table::{SortHeader, SortKey, TablePager, use_table};
 use super::words::day;
@@ -134,14 +134,15 @@ pub fn ForgeConnectionTable(
         if rows.is_empty() {
             p { {Words::ForgesNone.get(l)} }
         } else {
-            table {
+            div { class: "table-scroll card flush with-menus",
+            table { class: "forges",
                 thead { tr {
                     SortHeader { table, column: "name", label: Words::ForgesColName.get(l) }
                     SortHeader { table, column: "forge", label: Words::ForgesColForge.get(l) }
                     SortHeader { table, column: "credential", label: Words::ForgesColCredential.get(l) }
                     SortHeader { table, column: "discovery", label: Words::ForgesColDiscovery.get(l) }
                     SortHeader { table, column: "imported", label: Words::ForgesColImported.get(l) }
-                    th { {Words::ForgesColActions.get(l)} }
+                    th { class: "row-actions", span { class: "visually-hidden", {Words::ForgesColActions.get(l)} } }
                 } }
                 tbody {
                     for row in rows.iter() {
@@ -151,7 +152,7 @@ pub fn ForgeConnectionTable(
                                     br {} span { class: "badge warning", {fill(Words::ForgesSuspended.get(l), &[("integration", &row.integration)])} }
                                 }
                             }
-                            td { "{row.base_url}"
+                            td { code { "{row.base_url}" }
                                 if let Some(owner) = &row.owner { " · {owner}" }
                                 if row.internal_network { br {} small { {Words::ForgesInternal.get(l)} } }
                                 if row.ca_pinned {
@@ -180,29 +181,43 @@ pub fn ForgeConnectionTable(
                                     None => rsx! { small { {Words::ForgesNeverDiscovered.get(l)} } },
                                 }
                             }
-                            td { "{row.imported_targets}" }
+                            td { class: "num", "{row.imported_targets}" }
                             td { class: "actions",
                                 {
                                     let id = row.id;
                                     let selectable = row.last_discovery.as_ref().filter(|run| run.state.selectable()).map(|run| run.id);
                                     let active = row.state == ConnectionState::Active;
+                                    let name = row.name.clone();
+                                    // The step a reader comes for stays in sight — discovering, then importing what it
+                                    // found —; the five others sit behind the row's menu.
                                     rsx! {
-                                        if active {
-                                            button { r#type: "button", onclick: move |_| on_action.call(ForgeAction::Discover(id)), {Words::ForgesDiscover.get(l)} }
+                                        div { class: "forge-actions",
+                                            if let (Some(run), true) = (selectable, active) {
+                                                button { r#type: "button", onclick: move |_| on_action.call(ForgeAction::Select(id, run)), {Words::ImportApply.get(l)} }
+                                            } else if active {
+                                                button { r#type: "button", class: "secondary", onclick: move |_| on_action.call(ForgeAction::Discover(id)), {Words::ForgesDiscover.get(l)} }
+                                            }
+                                            details { class: "row-menu",
+                                                summary { aria_label: fill(Words::ForgesMenuAria.get(l), &[("name", &name)]), "\u{22ef}" }
+                                                div { class: "menu-list",
+                                                    if active && selectable.is_some() {
+                                                        button { r#type: "button", class: "menu-item", onclick: move |_| on_action.call(ForgeAction::Discover(id)), {Words::ForgesDiscover.get(l)} }
+                                                    }
+                                                    button { r#type: "button", class: "menu-item", onclick: move |_| on_action.call(ForgeAction::Refresh), {Words::ForgesRefresh.get(l)} }
+                                                    button { r#type: "button", class: "menu-item", onclick: move |_| on_action.call(ForgeAction::ReplaceToken(id)), {Words::ForgesReplaceToken.get(l)} }
+                                                    button { r#type: "button", class: "menu-item", onclick: move |_| on_action.call(ForgeAction::Rename(id)), {Words::ForgesRename.get(l)} }
+                                                    hr {}
+                                                    button { r#type: "button", class: "menu-item danger", onclick: move |_| on_action.call(ForgeAction::Delete(id)), {Words::ForgesDelete.get(l)} }
+                                                }
+                                            }
                                         }
-                                        button { r#type: "button", onclick: move |_| on_action.call(ForgeAction::Refresh), {Words::ForgesRefresh.get(l)} }
-                                        if let (Some(run), true) = (selectable, active) {
-                                            button { r#type: "button", onclick: move |_| on_action.call(ForgeAction::Select(id, run)), {Words::ImportApply.get(l)} }
-                                        }
-                                        button { r#type: "button", onclick: move |_| on_action.call(ForgeAction::ReplaceToken(id)), {Words::ForgesReplaceToken.get(l)} }
-                                        button { r#type: "button", onclick: move |_| on_action.call(ForgeAction::Rename(id)), {Words::ForgesRename.get(l)} }
-                                        button { r#type: "button", class: "danger", onclick: move |_| on_action.call(ForgeAction::Delete(id)), {Words::ForgesDelete.get(l)} }
                                     }
                                 }
                             }
                         }
                     }
                 }
+            }
             }
             TablePager { lang: l, table, total }
         }
@@ -540,6 +555,7 @@ pub fn ForgeConnections() -> Element {
     let mut error = use_signal(|| None::<String>);
     let mut notice = use_signal(|| None::<String>);
     let mut asking = use_signal(|| None::<Asking>);
+    let mut connecting = use_signal(|| false);
     let mut answer = use_signal(String::new);
     let mut importing = use_signal(|| None::<Importing>);
     let mut refused = move |failure: &ApiFailure| {
@@ -562,6 +578,7 @@ pub fn ForgeConnections() -> Element {
             spawn(async move {
                 match api.create_forge_connection(&token(), &request).await {
                     Ok(created) => {
+                        connecting.set(false);
                         said(fill(
                             Words::ForgesCreated.get(l),
                             &[("name", &created.name)],
@@ -783,9 +800,16 @@ pub fn ForgeConnections() -> Element {
     };
 
     rsx! {
-        section {
-            h1 { {Words::ForgesTitle.get(l)} }
-            p { {Words::ForgesSubtitle.get(l)} }
+        section { class: "forges-page",
+            div { class: "page-head with-action",
+                div {
+                    h1 { {Words::ForgesTitle.get(l)} }
+                    p { class: "subtitle", {Words::ForgesSubtitle.get(l)} }
+                }
+                div { class: "head-actions",
+                    button { r#type: "button", onclick: move |_| connecting.set(true), {Words::ForgesFormTitle.get(l)} }
+                }
+            }
             if let Some(message) = error() { p { class: "error", role: "alert", "{message}" } }
             if let Some(message) = notice() { p { class: "notice", role: "status", "{message}" } }
             match asking() {
@@ -880,7 +904,14 @@ pub fn ForgeConnections() -> Element {
                     }
                 }
             }
-            NewConnectionForm { lang: l, on_create: create }
+            if connecting() {
+                Dialog { label: Words::ForgesFormTitle.get(l).to_owned(), class: "form-dialog", on_cancel: move |()| connecting.set(false),
+                    // Shown here too: the page's own line sits behind the dialog.
+                    if let Some(message) = error() { p { class: "error", role: "alert", "{message}" } }
+                    NewConnectionForm { lang: l, on_create: create }
+                    button { r#type: "button", class: "secondary", onclick: move |_| connecting.set(false), {crate::i18n::Text::CommonCancel.get(l)} }
+                }
+            }
         }
     }
 }

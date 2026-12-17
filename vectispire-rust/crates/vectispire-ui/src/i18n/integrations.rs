@@ -69,6 +69,7 @@ words! {
         ForgesTokenReplaced => "Token replaced.", "Jeton remplacé.";
         ForgesRename => "Rename", "Renommer";
         ForgesRenamed => "Connection renamed.", "Connexion renommée.";
+        ForgesMenuAria => "Gestures for {{name}}", "Gestes pour {{name}}";
         ForgesDelete => "Delete", "Supprimer";
         ForgesDeleteQuestion => "Delete the connection {{name}}?", "Supprimer la connexion {{name}} ?";
         ForgesDeleteConsequence => "Its discoveries and its snapshot go with it. The repositories imported through it stay targets like any other; they only stop saying where they came from.", "Ses découvertes et son instantané partent avec elle. Les dépôts importés par elle restent des cibles comme les autres ; ils cessent seulement de dire d'où ils viennent.";
