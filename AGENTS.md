@@ -15,7 +15,7 @@ with the archived Java 1.0 line.
 | Control plane | Rust edition 2024 (`1.99.1`, pinned by `vectispire-rust/rust-toolchain.toml`), Axum 0.8, `sqlx` 0.9 (`vectispire-rust/`) — see [`vectispire-rust/ARCHITECTURE.md`](vectispire-rust/ARCHITECTURE.md) |
 | Interface | Dioxus 0.7 (`wasm32-unknown-unknown`), `vectispire-rust/crates/vectispire-ui/` |
 | Agent & Verifier | `vectispire-agent` (no storage/DB dependency in its crate graph) & `vectispire-verify` (offline verifier) |
-| Database | MySQL 8.4 LTS & 9.x and PostgreSQL 17 & 19, native SQL migrations `V1`–`V14` (`crates/vectispire-storage/schema/`). Four-engine campaign: `vectispire-rust/scripts/test-databases.sh <engine>` |
+| Database | MySQL 8.4 LTS & 9.x and PostgreSQL 17 & 19, native SQL migrations `V1`–`V15` (`crates/vectispire-storage/schema/`). Four-engine campaign: `vectispire-rust/scripts/test-databases.sh <engine>` |
 
 ```bash
 cd vectispire-rust
@@ -93,7 +93,7 @@ rules are in [`vectispire-rust/ARCHITECTURE.md`](vectispire-rust/ARCHITECTURE.md
 - **Anything entering `Issue::fingerprint` is a data contract**: changing a rule id or path normalization
   silently recreates issues and loses triage across every target.
 - **An analyzer that fails returns `None`, never `[]`** ([0007](docs/architecture/en/decisions/0007-none-is-not-an-empty-list.md)).
-- **Native SQL schema migrations (`V1`–`V14`) under `crates/vectispire-storage/schema/`** are the single
+- **Native SQL schema migrations (`V1`–`V15`) under `crates/vectispire-storage/schema/`** are the single
   authority — parity checked across MySQL 8.4/9.x and PostgreSQL 17/19 by the four-engine campaign.
 
 

@@ -76,8 +76,8 @@ Dans `vectispire-domain/tests/` :
   2. `only_the_domain_takes_an_area_directly` : aucun crate du workspace hors des quatre bandes et
      de la façade `vectispire-domain` ne peut dépendre directement d'une bande, afin qu'un module
      puisse changer de bande sans casser les importations.
-- **`module_graph.rs`** analyse chaque chemin `crate::` et `super::` à travers l'ensemble des **127
-  modules de premier niveau du domaine** (54 dans `platform`, 41 dans `findings`, 19 dans
+- **`module_graph.rs`** analyse chaque chemin `crate::` et `super::` à travers l'ensemble des **128
+  modules de premier niveau du domaine** (54 dans `platform`, 41 dans `findings`, 20 dans
   `assessment`, 13 dans `delivery`) et applique l'algorithme des composantes fortement connexes de
   Tarjan. Sa liste d'exceptions `ALLOWED` est **vide** (**0 cycle**). Les vocabulaires partagés
   vivent dans des modules feuilles (`brand`, `day`, `notification_channel`, `ticket_provider`,

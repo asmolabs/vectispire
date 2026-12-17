@@ -27,7 +27,7 @@ System(RFC3161TSA, "RFC 3161 TSA", $descr="Optional external time-stamping autho
 System(IdentityProviderOIDCSCIM, "Identity Provider (OIDC / SCIM)", $descr="External OpenID Connect issuer and SCIM 2.0 directory.", $tags="", $link="")
 
 System_Boundary("VectispirePlatform200_boundary", "Vectispire Platform 2.0.0", $tags="") {
-  ContainerDb(VectispirePlatform200.DatabaseEngine, "Database Engine", $techn="MySQL 8.4 LTS / 9.x or PostgreSQL 17 / 19", $descr="Stores targets, scans, findings, issues, triage history, checklists, audit chain, and anchors (V1-V14).", $tags="", $link="")
+  ContainerDb(VectispirePlatform200.DatabaseEngine, "Database Engine", $techn="MySQL 8.4 LTS / 9.x or PostgreSQL 17 / 19", $descr="Stores targets, scans, findings, issues, triage history, checklists, ASVS 5.0 assessments, audit chain, and anchors (V1-V15).", $tags="", $link="")
   Container(VectispirePlatform200.ContainerRuntimeDockerKubernetes, "Container Runtime (Docker / Kubernetes)", $techn="Docker Engine or Kubernetes Pods", $descr="Runs isolated ephemeral scanner and report-plugin containers (cap_drop ALL, non-root, read-only root, network off by default).", $tags="", $link="")
   Container(VectispirePlatform200.VectispireRemoteAgentvectispireagent, "Vectispire Remote Agent (vectispire-agent)", $techn="Rust 2024 Binary", $descr="Standalone polling worker: HTTP long-polling, X25519 credential unsealing, Ed25519 result attestation, settle() cleanup; never links storage.", $tags="", $link="")
   Container(VectispirePlatform200.OfflineAuditorVerifiervectispireverify, "Offline Auditor Verifier (vectispire-verify)", $techn="Rust 2024 Binary", $descr="Standalone binary & CLI subcommand verifying signed exports, evidence bundles, audit chains, and RFC 3161 tokens offline.", $tags="", $link="")
@@ -42,7 +42,7 @@ Rel(IdentityProviderOIDCSCIM, VectispirePlatform200.RustControlPlanevectispirese
 Rel(Auditor, VectispirePlatform200.RustControlPlanevectispireserver, "Reads audit trail, coverage, and exports signed dossier", $techn="HTTPS", $tags="", $link="")
 Rel(Auditor, VectispirePlatform200.OfflineAuditorVerifiervectispireverify, "Verifies exported zips, manifests, and audit chains offline", $techn="CLI / Pinned Public Key", $tags="", $link="")
 Rel(VectispirePlatform200.Dioxus07WASMUI, VectispirePlatform200.RustControlPlanevectispireserver, "Calls /api/v1 using shared vectispire-contracts types", $techn="JSON / HTTPS (same origin)", $tags="", $link="")
-Rel(VectispirePlatform200.RustControlPlanevectispireserver, VectispirePlatform200.DatabaseEngine, "Executes typed queries & V1-V14 migrations", $techn="sqlx 0.9 (TLS)", $tags="", $link="")
+Rel(VectispirePlatform200.RustControlPlanevectispireserver, VectispirePlatform200.DatabaseEngine, "Executes typed queries & V1-V15 migrations", $techn="sqlx 0.9 (TLS)", $tags="", $link="")
 Rel(VectispirePlatform200.RustControlPlanevectispireserver, VectispirePlatform200.ContainerRuntimeDockerKubernetes, "Runs built-in worker scans & signed report plugins", $techn="Docker Socket Proxy", $tags="", $link="")
 Rel(VectispirePlatform200.RustControlPlanevectispireserver, ExternalThreatFeedsForges, "Fetches KEV, EPSS, EOL, rule catalogues, and forge metadata", $techn="Pinned HTTPS (OutboundGuard)", $tags="", $link="")
 Rel(VectispirePlatform200.RustControlPlanevectispireserver, NotificationsTrackersSIEM, "Sends outbox notifications, tracker updates, mail, and SIEM events", $techn="Pinned HTTPS / STARTTLS / Syslog TLS", $tags="", $link="")
