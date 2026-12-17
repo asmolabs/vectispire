@@ -249,6 +249,13 @@ async fn change_own_password_once(
                 .execute(&mut *transaction)
                 .await?;
         }
+        // **The challenges waiting for a code go with the old password**: a sign-in that proved it before
+        // the change would otherwise still open a session with its code, minutes after the change meant
+        // to shut its holder out.
+        sqlx::query(&engine.sql("delete from t_mfa_challenge where user_id = ?"))
+            .bind(id.0)
+            .execute(&mut *transaction)
+            .await?;
         let mut revoked = sqlx::query_as::<_, RevokedKey>(
             &engine.sql("select id, name from t_api_key where owner_user_id = ?"),
         )
