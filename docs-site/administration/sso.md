@@ -193,6 +193,17 @@ This is deliberately a number rather than a refusal. PCI DSS and SOC 2 both requ
 factor, and a report that scored them compliant while Vectispire accepted a password alone was
 handing an assessor their own diligence back as a conclusion.
 
+### A bound account signs in through the provider only
+
+Once an account is bound to its identity at the provider — by its first sign-on, or by
+[SCIM](#provisioning-from-the-directory-scim) — its password no longer opens a session, even with password
+sign-in left on: the attempt is answered `Invalid credentials.` and recorded as a failed sign-in, like a
+wrong password. The password it had before the binding would otherwise stay a second door, one the realm's
+second factor never sees and that stays open after the provider has disabled the person.
+
+Accounts nobody bound keep their password. **Keep one administrator that is not bound to the provider**,
+with its own second factor: it is the way in on the day the provider is unreachable.
+
 ### Turning off password login
 
 ```bash

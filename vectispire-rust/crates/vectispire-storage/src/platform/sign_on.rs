@@ -102,6 +102,8 @@ impl Row {
             must_change_password: flag(self.must_change_password),
             mfa_enabled: flag(self.mfa_enabled),
             password_hash: self.password,
+            // Read before the binding this very sign-on may write; whoever is signed on is bound by now.
+            federated: true,
         }
     }
 }

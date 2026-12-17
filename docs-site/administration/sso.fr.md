@@ -207,6 +207,19 @@ C'est délibérément un chiffre et non un refus. PCI DSS et SOC 2 exigent tous 
 facteur, et un rapport qui les déclarait conformes pendant que Vectispire acceptait un mot de passe
 seul rendait à l'évaluateur sa propre diligence sous forme de conclusion.
 
+### Un compte lié ne se connecte que par le fournisseur
+
+Une fois un compte lié à son identité chez le fournisseur — par sa première connexion, ou par
+[SCIM](#provisioning-from-the-directory-scim) — son mot de passe n'ouvre plus de session, même si la
+connexion par mot de passe reste activée : la tentative reçoit `Invalid credentials.` et est consignée
+comme une connexion échouée, comme un mot de passe erroné. Le mot de passe qu'il avait avant la liaison
+resterait sinon une seconde porte, que le second facteur du royaume ne voit jamais et qui reste ouverte
+après que le fournisseur a désactivé la personne.
+
+Les comptes que personne n'a liés gardent leur mot de passe. **Gardez un administrateur qui n'est pas lié
+au fournisseur**, avec son propre second facteur : c'est l'entrée le jour où le fournisseur est
+injoignable.
+
 ### Désactiver la connexion par mot de passe
 
 ```bash
