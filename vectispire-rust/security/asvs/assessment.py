@@ -1082,14 +1082,20 @@ RULES = {
         "The audit log is read by the governance roles and the audit reader only — a role that reads it without seeing the estate — and has no route that edits or deletes an entry; it is a hash chain whose verification detects an edit or "
         "a deletion inside it. The deletion the chain cannot see — the newest entry, which nobody descends from — is seen by the mirror (`VECTISPIRE_AUDIT_MIRROR`, "
         "Java's file mirror: every entry appended as a JSON line before its transaction commits), which the verification compares as a multiset of entry hashes: "
-        "`intact` is false and the SIEM told when the mirror holds an entry the table lost. Without a mirror the verification answers `mirrored: false`.",
+        "`intact` is false and the SIEM told when the mirror holds an entry the table lost. Without a mirror the verification answers `mirrored: false`. "
+        "An entry pseudonymised by an account's deletion is no longer compared with its hash; the deletion's own entry seals every erased entry as it stands (a digest in its description, under its hash), "
+        "and the verification — the route's and the offline verifier's — compares them with the newest seal: an entry rewritten and marked erased, or an erased entry edited afterwards, breaks the chain.",
         "Le journal d'audit n'est lu que par les rôles de gouvernance et le lecteur d'audit — un rôle qui le lit sans voir le parc — et aucune route n'en modifie ni n'en supprime une entrée ; c'est une chaîne d'empreintes dont la "
         "vérification détecte une modification ou une suppression en son sein. La suppression que la chaîne ne voit pas — l'entrée la plus récente, dont personne ne "
         "descend — est vue par le miroir (`VECTISPIRE_AUDIT_MIRROR`, le miroir fichier de Java : chaque entrée ajoutée en ligne JSON avant la validation de sa "
         "transaction), que la vérification compare comme un multiensemble d'empreintes : `intact` est faux et le SIEM averti quand le miroir détient une entrée que "
-        "la table a perdue. Sans miroir, la vérification répond `mirrored: false`.",
+        "la table a perdue. Sans miroir, la vérification répond `mirrored: false`. "
+        "Une entrée pseudonymisée par la suppression d'un compte n'est plus comparée à son empreinte ; l'entrée de la suppression scelle toutes les entrées effacées telles qu'elles sont (une empreinte dans sa description, sous sa propre empreinte), "
+        "et la vérification — celle de la route et celle du vérificateur hors ligne — les compare au sceau le plus récent : une entrée réécrite et marquée effacée, ou une entrée effacée puis modifiée, casse la chaîne.",
         f"{DB} (the_audit_chain_holds_under_concurrent_writers), {SRV}/tests/deployment_controls.rs (the_mirror_sees_the_deletion_the_chain_cannot), "
-        f"{DPL}/src/audit_mirror.rs (tests::a_deleted_tail_and_an_unmirrored_insert_are_each_counted)"),
+        f"{DPL}/src/audit_mirror.rs (tests::a_deleted_tail_and_an_unmirrored_insert_are_each_counted), "
+        f"{DPL}/src/audit.rs (tests::an_entry_rewritten_and_marked_erased_by_an_old_erasure_breaks_the_chain, tests::erased_entries_no_erasure_seals_break_the_chain), "
+        f"{SRV}/tests/administration.rs (a_deleted_account_is_erased_and_the_chain_still_verifies), crates/vectispire-verify/tests/tampering.rs (an_entry_hidden_behind_an_erasure_is_seen_offline)"),
     "V16.4.3": rule("done",
         "Security events are sent to a separate system: the SIEM export (CEF over HTTP or syslog UDP/TCP/TLS, behind the outbound guard), queued in the transaction of what they describe — an audit entry that signals one, a refused gate, a secret found, a throttled sign-in — and relayed with retries; a tampered audit trail is told through the outbox the tampering did not touch. Every audit entry is also copied to the mirror file (`VECTISPIRE_AUDIT_MIRROR`), outside the database, for a log collector to ship off the host.",
         "Les événements de sécurité partent vers un système séparé : l'export SIEM (CEF en HTTP ou syslog UDP/TCP/TLS, derrière la garde sortante), mis en file dans la transaction de ce qu'ils décrivent — une entrée d'audit qui en signale un, un gate refusé, un secret trouvé, une connexion limitée — et relayés avec reprises ; un journal d'audit falsifié est signalé par l'outbox que la falsification n'a pas touchée. Chaque entrée d'audit est aussi copiée dans le fichier miroir (`VECTISPIRE_AUDIT_MIRROR`), hors de la base, qu'un collecteur expédie hors de l'hôte.",
