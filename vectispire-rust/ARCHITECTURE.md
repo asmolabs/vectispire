@@ -1083,6 +1083,13 @@ The Java control plane ships MySQL only and keeps PostgreSQL's code untested (de
 against Flyway's own result on each. That goes beyond what 0043 §3 promises for 1.0: the decision
 is the product's, and amending it — or not — is for its decider; nothing here assumes it was.
 
+**Every MySQL session is strict, whatever the server says** (`storage::MYSQL_STRICT_SESSION`, 17/12/2026).
+Without `STRICT_TRANS_TABLES` MySQL cuts a value longer than its column and keeps the rest with a warning —
+a sealed credential cut no longer opens — where PostgreSQL refuses. Java never met it: Connector/J adds the
+mode to every session. sqlx keeps the server's, so each connection appends it;
+`a_value_longer_than_its_column_is_refused_on_a_server_that_would_cut_it` empties the server's global mode
+for the length of one connection and requires the refusal.
+
 **The servers the suites run on**, each with its `flyway_oracle` migrated by the real Flyway 12.4.0:
 
 | Engine | Image | Port (local) | Status |

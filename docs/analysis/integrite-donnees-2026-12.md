@@ -19,7 +19,7 @@ rien signaler : la conversion `vectispire migrate` d'une base Java 1.0 (V106), l
 | M-2 | moyenne | migrate | Toutes les dates décalées si le conteneur Java n'était pas en UTC ; la conversion réussit |
 | M-3 | moyenne à faible | migrate | Dernière modification faite côté Java pendant la copie |
 | M-4 | moyenne (croisée) | migrate | MySQL → PostgreSQL : connexion et rattachements par nom sensibles à la casse |
-| S-1 | moyenne | schéma | Mode strict MySQL non imposé (Java l'imposait) : troncature silencieuse, secrets scellés illisibles |
+| S-1 | moyenne, **corrigé** | schéma | Mode strict MySQL non imposé (Java l'imposait) : troncature silencieuse, secrets scellés illisibles |
 | S-2 | moyenne | schéma | 21 colonnes `text` à 64 Kio sur MySQL, illimitées sur PostgreSQL ; cinq sans borne vérifiée |
 | S-3 | moyenne à faible | schéma | Cinq tables Rust héritent du jeu de caractères de la base MySQL |
 | S-4 | moyenne à faible | schéma | Unicité et égalité insensibles à la casse et aux accents sur MySQL seulement |
@@ -331,7 +331,7 @@ Identiques des deux côtés : 84 tables, colonnes et ordre, `not null`, clés pr
 40 clés étrangères et leurs règles, 2 contraintes `check`, 2 colonnes générées, identités (à
 `t_issue_ticket.id` près : séquence nommée sur PostgreSQL). Les écarts :
 
-### S-1 — Le mode strict de MySQL n'est plus imposé par la connexion (moyenne)
+### S-1 — Le mode strict de MySQL n'est plus imposé par la connexion (moyenne → **corrigé**)
 
 - **Où** : `crates/vectispire-storage/src/lib.rs:441-447`.
 - **Mécanisme** : sqlx ajoute `PIPES_AS_CONCAT` et `NO_ENGINE_SUBSTITUTION` au `sql_mode` du serveur
@@ -347,9 +347,12 @@ Identiques des deux côtés : 84 tables, colonnes et ordre, `not null`, clés pr
 - **Test proposé** : `storage/tests/database.rs`, MySQL — ouvrir une base dont le `sql_mode` de
   session par défaut est vide (`set global` sur une base jetable, ou `init_connect`), écrire 300
   caractères dans un `varchar(255)` par une fonction de stockage ; attendu : erreur.
-- **Correctif proposé** : dans `connect_with`, un `after_connect` qui pose
-  `sql_mode = concat(@@sql_mode, ',STRICT_TRANS_TABLES')` — une ligne, le comportement de Java
-  retrouvé — et le même contrôle au démarrage pour le dire dans le journal.
+- **Corrigé (avec accord, 17/12)** : chaque session MySQL ajoute `STRICT_TRANS_TABLES` à son
+  `sql_mode` (`MYSQL_STRICT_SESSION`, `crates/vectispire-storage/src/lib.rs`), sans toucher au reste
+  du mode du serveur. Le test `a_value_longer_than_its_column_is_refused_on_a_server_that_would_cut_it`
+  (`crates/vectispire-storage/tests/database.rs`) vide le mode global du serveur de test le temps
+  d'une connexion et exige le refus ; sans le correctif il échoue. Non fait : la ligne de journal au
+  démarrage — l'imposition la rend inutile.
 
 ### S-2 — `text` de MySQL (64 Kio) contre `text` illimité de PostgreSQL (moyenne)
 
@@ -369,7 +372,8 @@ Identiques des deux côtés : 84 tables, colonnes et ordre, `not null`, clés pr
   `t_outbox_message.last_error`, `t_setting.value`, `t_gate_policy.note`.
 - **Donnée perdue** : en mode strict, l'écriture échoue sur MySQL seulement (une revue IA non
   enregistrée, un message d'erreur de scan perdu avec la ligne) ; hors mode strict (S-1), troncature
-  silencieuse. Dans le sens PostgreSQL → MySQL, la conversion échoue bruyamment.
+  silencieuse — ce second cas n'existe plus depuis la correction de S-1. Dans le sens
+  PostgreSQL → MySQL, la conversion échoue bruyamment.
 - **Test proposé** : un test paramétré par colonne `text` de la baseline MySQL (liste tirée du
   catalogue, donc exhaustive par construction) : écrire 70 000 octets par la fonction de stockage qui
   alimente la colonne ; attendu, sur les **deux** moteurs : soit la valeur bornée par le domaine,
@@ -469,7 +473,7 @@ Identiques des deux côtés : 84 tables, colonnes et ordre, `not null`, clés pr
 1. ~~**E-1**~~ fait le 17/12 : la référence est écrite depuis les images de Java et un test la tient.
 2. ~~**M-1**~~ corrigé le 17/12. **M-2** avant la première conversion réelle : après, les cas ne se
    distinguent plus.
-3. **S-1** : une ligne dans `connect_with`, et le comportement de Java est retrouvé.
+3. ~~**S-1**~~ corrigé le 17/12.
 4. **M-7** puis **E-2** : enrichir le jeu Java et le fichier d'empreintes — des tests, aucun code.
 5. **M-3**, **M-5**, **M-6** : durcir la conversion (second condensé de la source, refus au lieu de
    journal).
