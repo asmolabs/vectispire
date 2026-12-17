@@ -173,9 +173,10 @@ pub enum Route {
         // that page.
         #[route("/login")]
         LoginLanding {},
-    #[end_layout]
-    #[route("/:..segments")]
-    NotFound { segments: Vec<String> },
+        // Inside the shell: outside it, an unknown address lost the menu and kept the last screen's title in
+        // the tab.
+        #[route("/:..segments")]
+        NotFound { segments: Vec<String> },
 }
 
 impl Route {
@@ -471,6 +472,7 @@ fn Shell() -> Element {
                 | Route::ScanCoverage {}
                 | Route::MyAccount {}
                 | Route::MySessions {}
+                | Route::NotFound { .. }
         );
     let toggle = if open() {
         ShellWords::MenuClose

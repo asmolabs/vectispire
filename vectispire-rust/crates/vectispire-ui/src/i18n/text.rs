@@ -222,6 +222,8 @@ words! {
         AuthNotfoundDesc => "This address matches no Vectispire screen.", "Cette adresse ne correspond à aucun écran Vectispire.";
         /// `auth.notfound_back_btn`
         AuthNotfoundBackBtn => "Back to the dashboard", "Retour au tableau de bord";
+        AuthNotfoundPrevious => "Previous page", "Page précédente";
+        AuthSignedInAs => "Signed in as {{name}}", "Connecté comme {{name}}";
         /// `auth.error_confirmation_differs`
         AuthErrorConfirmationDiffers => "The new password and its confirmation differ.", "Le nouveau mot de passe et sa confirmation diffèrent.";
         /// `auth.error_server_unreachable`

@@ -85,6 +85,11 @@ fn an_account_owing_a_second_factor_is_taken_to_its_enrolment() {
             && en.contains("Sign out"),
         "{en}"
     );
+    // Whose account owes it, under the brand: a reader on the wrong one sees it, and signs out.
+    assert!(
+        en.contains("Signed in as admin") && en.contains("Vectispire"),
+        "{en}"
+    );
     let fr = render(Lang::Fr, true, "enrol");
     assert!(
         fr.contains("Un second facteur est requis") && fr.contains("Activer le second facteur"),
@@ -128,6 +133,11 @@ fn the_password_change_asks_for_the_current_one() {
         "{fr}"
     );
     assert_eq!(fr.matches(r#"type="password""#).count(), 3);
+    // A temporary password is not a trap: whose it is is said, and the way out is offered.
+    assert!(
+        fr.contains("Connecté comme admin") && fr.contains("Déconnexion"),
+        "{fr}"
+    );
 }
 
 #[test]

@@ -248,11 +248,19 @@ pub(crate) fn failure_text(lang: Lang, failure: &ApiFailure) -> String {
 #[component]
 pub fn NotFound(segments: Vec<String>) -> Element {
     let l = use_lang()();
+    // The address asked, said back: a typo is seen at once, a link that went stale is named.
+    let asked = format!("/{}", segments.join("/"));
     rsx! {
-        section { class: "not-found",
+        section { class: "not-found card",
+            span { class: "not-found-mark", aria_hidden: "true", "404" }
             h1 { {Text::AuthNotfoundTitle.get(l)} }
             p { {Text::AuthNotfoundDesc.get(l)} }
-            Link { to: Route::Dashboard {}, {Text::AuthNotfoundBackBtn.get(l)} }
+            p { code { "{asked}" } }
+            div { class: "actions",
+                button { r#type: "button", class: "secondary", onclick: move |_| navigator().go_back(),
+                    {Text::AuthNotfoundPrevious.get(l)} }
+                Link { class: "button primary", to: Route::Dashboard {}, {Text::AuthNotfoundBackBtn.get(l)} }
+            }
         }
     }
 }
