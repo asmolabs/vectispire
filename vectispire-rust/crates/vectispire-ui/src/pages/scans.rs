@@ -227,7 +227,12 @@ pub fn ScanFilters(
     });
     let mut disordered = use_signal(|| false);
     let pills = chips(l, &filter, target_name);
-    let narrows = filter.narrows();
+    // The state has its tabs: "clear" takes away what the fields hold, and is offered only when they hold something.
+    let narrows = ScanFilter {
+        status: None,
+        ..filter.clone()
+    }
+    .narrows();
     let (f1, f2, f3, f4, f5, f6) = (
         filter.clone(),
         filter.clone(),
