@@ -230,7 +230,10 @@ async fn a_deployment_key_is_sealed_for_its_row_and_never_answered() {
             .map(vectispire_kernel::secret::Secret::expose),
         Some(PEM)
     );
-    assert_eq!(open(&key(1), &stored, &Context::git_token(&id)), None);
+    assert_eq!(
+        open(&key(1), &stored, &Context::git_token(&id, "github.com")),
+        None
+    );
 
     let listed = app.admin(Method::GET, "/api/v1/ssh-keys", None).await;
     assert_eq!(listed.status, StatusCode::OK);
@@ -302,7 +305,7 @@ async fn an_https_token_is_bound_to_its_host_and_never_answered() {
         .await;
     assert!(stored.starts_with("v2:") && !stored.contains("glpat"));
     assert_eq!(
-        open(&key(1), &stored, &Context::git_token(&id))
+        open(&key(1), &stored, &Context::git_token(&id, "github.com"))
             .as_ref()
             .map(vectispire_kernel::secret::Secret::expose),
         Some("glpat-secret-token")

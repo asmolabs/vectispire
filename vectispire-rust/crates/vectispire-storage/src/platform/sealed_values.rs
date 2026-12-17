@@ -14,7 +14,7 @@ use crate::{Database, Result, on};
 pub enum SealedColumn {
     /// `t_ssh_key.private_key`, bound to the key's id.
     SshKeys,
-    /// `t_git_token.token`, bound to the token's id.
+    /// `t_git_token.token`, bound to the token's id and host ([`git_tokens`] reads them).
     GitTokens,
     /// `t_forge_connection.token`, bound to the connection's id.
     ForgeConnections,
@@ -95,6 +95,32 @@ pub async fn rows(db: &Database, column: SealedColumn) -> Result<Vec<SealedRow>>
     Ok(rows
         .into_iter()
         .map(|row| SealedRow {
+            id: row.id.trim().to_owned(),
+            ..row
+        })
+        .collect())
+}
+
+/// A stored HTTPS token: its id and the host its context names with it, and what the column holds.
+#[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
+pub struct GitTokenRow {
+    pub id: String,
+    pub host: String,
+    pub sealed: Option<String>,
+}
+
+/// Every HTTPS token, with the host its seal is bound to.
+pub async fn git_tokens(db: &Database) -> Result<Vec<GitTokenRow>> {
+    let rows = on!(db, |pool, engine| {
+        sqlx::query_as::<_, GitTokenRow>(
+            &engine.sql("select id, host, token as sealed from t_git_token"),
+        )
+        .fetch_all(pool)
+        .await
+    })?;
+    Ok(rows
+        .into_iter()
+        .map(|row| GitTokenRow {
             id: row.id.trim().to_owned(),
             ..row
         })

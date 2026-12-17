@@ -354,7 +354,10 @@ async fn repository_task(
         };
         let secret = state
             .keys
-            .open(&token.token, &cipher::Context::git_token(&token.id))
+            .open(
+                &token.token,
+                &cipher::Context::git_token(&token.id, &token.host),
+            )
             .await;
         let Some(secret) = secret.into_plain() else {
             return Ok(Err(format!(

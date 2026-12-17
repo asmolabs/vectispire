@@ -218,7 +218,7 @@ impl Plane {
         let token = vectispire_crypto::Keyring::from(test_key())
             .seal(
                 HTTPS_TOKEN,
-                &vectispire_crypto::Context::git_token(TOKEN_ID),
+                &vectispire_crypto::Context::git_token(TOKEN_ID, "gitlab.example.org"),
             )
             .expect("seal");
         self.sql(&format!("insert into t_ssh_key (id, name, private_key, created_at) values ('{SSH_KEY}', 'deploy', '{key}', '2026-06-01 12:00:00')")).await;

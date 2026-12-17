@@ -51,3 +51,24 @@ travels to whichever agent claims the scan, whatever that agent's credentials mo
   would only stop a hand on the database, which can as well create an administrator or rewrite a
   repository's URL, and it would cost a re-seal of every stored token. A route that edits a token's
   host reopens this: the host goes into the context first.
+
+## Amendment — the ciphertext is bound to the host too (2026-12-17, Vectispire 2)
+
+**The last consequence above is reversed: a token is sealed for its row *and* its host**
+(`git_token:<id>:<host>:token`). The 1.0 review weighed a hand on the database as able to do worse
+anyway. It cannot read a secret: it holds no key. Renaming a token's host and pointing a repository
+there was the one way it had to be *sent* a token in the clear — every other rule of this decision
+presents the token to its host only, and the host was the one thing those rules trusted without
+checking. With the host in the associated data, a row whose host was rewritten opens nothing.
+
+- **Tokens sealed for their row alone are not used as they are**: those of a database converted from
+  Vectispire 1, whose bytes are the JVM's. A context accepted where a token is used would leave the
+  host as free as before. The start says how many there are; a scan that needs one fails saying the
+  token cannot be decrypted.
+- **They are carried over by a pass asked for by name**, `vectispire reseal-secrets
+  --bind-git-token-hosts`, once, after the hosts on the tokens screen were looked at: it seals each
+  for the host its row names that day. A routine re-seal does not do it, and says what to run.
+  Otherwise, a ciphertext kept from before could be put back beside a host of someone's choosing and
+  be bound there by the next key rotation. Nothing stored in the database can stand for the operator's
+  word, so it is a flag.
+- The cost the review named is paid once: one command at the switch, part of the upgrade drill.

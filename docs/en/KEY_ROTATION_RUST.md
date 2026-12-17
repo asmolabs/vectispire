@@ -103,6 +103,20 @@ without it does.
 - **The document signing key itself**: re-sealing moves its sealed row under the new key and keeps the same
   signing key. Changing the key that signs is its own rotation ([`KEY_ROTATION.md`](KEY_ROTATION.md#rotating-the-document-signing-key)).
 
+### HTTPS tokens sealed before their host was bound
+
+An HTTPS token is sealed for its row **and the host it is presented to**. A token of a database converted
+from Vectispire 1 is sealed for its row alone: it is counted with the values no key opens, and a routine pass
+leaves it as it is and names what to run. After checking each token's host on the tokens screen:
+
+```bash
+vectispire reseal-secrets --bind-git-token-hosts
+```
+
+It does everything a plain pass does, and seals each such token again for its row and its host. Once: it is
+part of [the switch](SWITCH_TO_RUST.md), not of a rotation. It is a flag, not something a pass does by itself,
+because it seals a token for whatever host its row names that day.
+
 ### Under Vault's custody
 
 With `VECTISPIRE_ENCRYPTION_KMS_TYPE=vault`, Vault Transit seals every new value and the local keys only open the

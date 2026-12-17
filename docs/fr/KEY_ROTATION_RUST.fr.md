@@ -105,6 +105,21 @@ dit quoi garder séparé, et ce que fait une restauration sans elle.
   garde la même clé de signature. Changer la clé qui signe est sa propre rotation
   ([`KEY_ROTATION.fr.md`](KEY_ROTATION.fr.md)).
 
+### Jetons HTTPS scellés avant que leur hôte soit lié
+
+Un jeton HTTPS est scellé pour sa ligne **et l'hôte auquel il est présenté**. Un jeton d'une base convertie
+depuis Vectispire 1 est scellé pour sa seule ligne : il est compté avec les valeurs qu'aucune clé n'ouvre, et
+une passe de routine le laisse tel quel et dit quoi lancer. Après avoir vérifié l'hôte de chaque jeton sur
+l'écran des jetons :
+
+```bash
+vectispire reseal-secrets --bind-git-token-hosts
+```
+
+Elle fait tout ce que fait une passe simple, et rescelle chacun de ces jetons pour sa ligne et son hôte. Une
+fois : c'est une étape de [la bascule](SWITCH_TO_RUST.fr.md), pas d'une rotation. C'est une option, et non ce
+qu'une passe fait d'elle-même, parce qu'elle scelle un jeton pour l'hôte que sa ligne nomme ce jour-là.
+
 ### Sous la garde de Vault
 
 Avec `VECTISPIRE_ENCRYPTION_KMS_TYPE=vault`, Vault Transit scelle toute nouvelle valeur et les clés locales

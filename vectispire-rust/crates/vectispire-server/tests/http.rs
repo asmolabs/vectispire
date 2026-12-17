@@ -2946,7 +2946,10 @@ async fn a_repository_task_is_refused_for_good_when_its_url_or_credential_cannot
         .repository_scan("https://gitlab.example.org/team/api.git", 20)
         .await;
     let token = vectispire_crypto::Keyring::from(test_key())
-        .seal("glpat-secret", &vectispire_crypto::Context::git_token("t1"))
+        .seal(
+            "glpat-secret",
+            &vectispire_crypto::Context::git_token("t1", "gitlab.example.org"),
+        )
         .expect("seal");
     fixtures::execute(&app.db, &format!("insert into t_git_token (id, name, host, username, token, created_at) values ('t1', 'ci', 'gitlab.example.org', 'oauth2', '{token}', '2026-06-01 12:00:00')")).await.expect("token");
     fixtures::execute(

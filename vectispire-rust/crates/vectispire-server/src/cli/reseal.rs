@@ -62,8 +62,23 @@ enum Step {
     Unreadable,
 }
 
-/// Opens `value` as the census does — its column trimmed as Java's `trim` — and seals what a previous key opened.
-async fn step(keys: &Kms, value: &SealedValue) -> Result<Step, SealError> {
+/// Whether a pass also carries over the HTTPS tokens sealed before their host was part of their place.
+///
+/// **Asked for by name, once, never done by a routine pass.** The pass seals each such token for the host
+/// its row names *that day*: whoever can write to the database and kept a ciphertext from before could put
+/// it back beside a host of their choosing and wait for the next rotation to bind it there. A flag is the
+/// operator's word that the hosts were looked at; nothing stored in the database can stand for it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GitTokenHosts {
+    /// A token sealed for its row alone is left as it is, and counted with those no key opens.
+    Leave,
+    /// `--bind-git-token-hosts`: such a token is sealed again for its row and its host.
+    Bind,
+}
+
+/// Opens `value` as the census does — its column trimmed as Java's `trim` — and seals what a previous key opened;
+/// under [`GitTokenHosts::Bind`], also what only its earlier place opens.
+async fn step(keys: &Kms, value: &SealedValue, hosts: GitTokenHosts) -> Result<Step, SealError> {
     let stored = java_trim(value.stored.as_deref().unwrap_or_default());
     if stored.is_empty() || !is_ciphertext(stored) {
         return Ok(Step::Keep);
@@ -73,7 +88,17 @@ async fn step(keys: &Kms, value: &SealedValue) -> Result<Step, SealError> {
         Decrypted::PreviousKey(plain) => Ok(Step::Write(
             keys.seal(plain.expose(), &value.context).await?,
         )),
-        Decrypted::Unreadable => Ok(Step::Unreadable),
+        Decrypted::Unreadable => {
+            let (Some(earlier), GitTokenHosts::Bind) = (&value.earlier_context, hosts) else {
+                return Ok(Step::Unreadable);
+            };
+            match keys.open(stored, earlier).await {
+                Decrypted::Current(plain) | Decrypted::PreviousKey(plain) => Ok(Step::Write(
+                    keys.seal(plain.expose(), &value.context).await?,
+                )),
+                Decrypted::Unreadable => Ok(Step::Unreadable),
+            }
+        }
     }
 }
 
@@ -126,6 +151,7 @@ async fn write(
 pub async fn reseal(
     db: &Database,
     keys: &Kms,
+    hosts: GitTokenHosts,
     now: Instant,
     progress: &mut dyn FnMut(&str),
 ) -> Result<Vec<StoreReseal>, ResealError> {
@@ -143,7 +169,7 @@ pub async fn reseal(
         let Some(tally) = done.iter_mut().find(|tally| tally.store == value.store) else {
             continue;
         };
-        match step(keys, value)
+        match step(keys, value, hosts)
             .await
             .map_err(|reason| ResealError::Seal {
                 store: value.store,
@@ -169,6 +195,15 @@ pub async fn reseal(
             "{}: {} re-sealed, {} saved again meanwhile and left as saved, {} no configured key opens",
             tally.store, tally.resealed, tally.changed, tally.unreadable
         ));
+    }
+    if hosts == GitTokenHosts::Leave {
+        let unbound = encryption_census::unbound_git_tokens(db, keys).await?;
+        if unbound > 0 {
+            progress(&format!(
+                "{unbound} HTTPS token(s) are sealed for their row alone, not for their host, and were left as they are: check each token's host, then run `{}` once",
+                encryption_census::BIND_GIT_TOKEN_HOSTS
+            ));
+        }
     }
     Ok(done)
 }
@@ -247,6 +282,7 @@ mod tests {
             place: Place::TotpSecret(1),
             stored: stored.map(str::to_owned),
             context,
+            earlier_context: None,
         }
     }
 
@@ -254,7 +290,7 @@ mod tests {
     /// context; nothing else written.
     #[tokio::test]
     async fn only_a_value_a_previous_key_opens_is_sealed_again() {
-        let context = Context::git_token("0b6f7d2e-0000-4000-8000-000000000001");
+        let context = Context::git_token("0b6f7d2e-0000-4000-8000-000000000001", "git.example.org");
         let old = Keyring::from(key(1))
             .seal("token", &context)
             .expect("sealed");
@@ -263,6 +299,7 @@ mod tests {
         let Step::Write(replacement) = step(
             &rotating,
             &value(Some(&format!(" {old}\n")), context.clone()),
+            GitTokenHosts::Leave,
         )
         .await
         .expect("sealed") else {
@@ -285,25 +322,123 @@ mod tests {
 
         // Run again on what it wrote: nothing to do — idempotent.
         assert_eq!(
-            step(&rotating, &value(Some(&replacement), context.clone())).await,
+            step(
+                &rotating,
+                &value(Some(&replacement), context.clone()),
+                GitTokenHosts::Leave
+            )
+            .await,
             Ok(Step::Keep)
         );
         for kept in [None, Some(""), Some("  "), Some("in the clear")] {
             assert_eq!(
-                step(&rotating, &value(kept, context.clone())).await,
+                step(
+                    &rotating,
+                    &value(kept, context.clone()),
+                    GitTokenHosts::Leave
+                )
+                .await,
                 Ok(Step::Keep),
                 "{kept:?}"
             );
         }
         // Bound to its row: the same ciphertext under another context opens with no key.
         assert_eq!(
-            step(&rotating, &value(Some(&old), Context::git_token("another"))).await,
+            step(
+                &rotating,
+                &value(Some(&old), Context::git_token("another", "git.example.org")),
+                GitTokenHosts::Leave
+            )
+            .await,
             Ok(Step::Unreadable)
         );
         // A key that is not configured any more: said, never written.
         let forgotten = Kms::from(Keyring::from(key(2)));
         assert_eq!(
-            step(&forgotten, &value(Some(&old), context)).await,
+            step(
+                &forgotten,
+                &value(Some(&old), context),
+                GitTokenHosts::Leave
+            )
+            .await,
+            Ok(Step::Unreadable)
+        );
+    }
+
+    /// A token sealed for its row alone — the JVM's, or this build's before the host was bound — is carried over
+    /// by the pass that is asked to, and by no other: a routine rotation that bound it would seal it for whatever
+    /// host its row named that day.
+    #[tokio::test]
+    async fn a_token_is_bound_to_its_host_only_when_the_pass_is_asked_to() {
+        let id = "0b6f7d2e-0000-4000-8000-000000000001";
+        let bound = Context::git_token(id, "git.example.org");
+        let earlier = Context::git_token_without_host(id);
+        let token = |stored: &str| SealedValue {
+            earlier_context: Some(earlier.clone()),
+            ..value(Some(stored), bound.clone())
+        };
+        for (keys, sealing) in [
+            (Kms::from(Keyring::from(key(1))), key(1)),
+            // Under a previous key too: one pass binds and rotates.
+            (Kms::from(Keyring::new(Some(key(2)), [key(1)])), key(1)),
+        ] {
+            let before = Keyring::from(sealing)
+                .seal("glpat", &earlier)
+                .expect("sealed");
+            assert_eq!(
+                step(&keys, &token(&before), GitTokenHosts::Leave).await,
+                Ok(Step::Unreadable)
+            );
+            let Step::Write(replacement) = step(&keys, &token(&before), GitTokenHosts::Bind)
+                .await
+                .expect("sealed")
+            else {
+                panic!("the token is bound")
+            };
+            let reopened = keys.open(&replacement, &bound).await;
+            assert_eq!(reopened.state(), SecretState::Current);
+            assert_eq!(
+                reopened.plain().map(|p| p.expose().to_owned()).as_deref(),
+                Some("glpat")
+            );
+            // For its host and no other, and no longer for the row alone.
+            assert_eq!(
+                keys.open(&replacement, &Context::git_token(id, "evil.example"))
+                    .await
+                    .state(),
+                SecretState::Unreadable
+            );
+            assert_eq!(
+                keys.open(&replacement, &earlier).await.state(),
+                SecretState::Unreadable
+            );
+            assert_eq!(
+                step(&keys, &token(&replacement), GitTokenHosts::Bind).await,
+                Ok(Step::Keep),
+                "idempotent"
+            );
+        }
+        // A value with no earlier place is not looked for under one, and a key nobody has opens nothing.
+        let before = Keyring::from(key(1))
+            .seal("glpat", &earlier)
+            .expect("sealed");
+        let keys = Kms::from(Keyring::from(key(1)));
+        assert_eq!(
+            step(
+                &keys,
+                &value(Some(&before), bound.clone()),
+                GitTokenHosts::Bind
+            )
+            .await,
+            Ok(Step::Unreadable)
+        );
+        assert_eq!(
+            step(
+                &Kms::from(Keyring::from(key(3))),
+                &token(&before),
+                GitTokenHosts::Bind
+            )
+            .await,
             Ok(Step::Unreadable)
         );
     }
@@ -314,7 +449,12 @@ mod tests {
         let old = Keyring::from(key(1)).seal("t", &context).expect("sealed");
         let previous_only = Kms::from(Keyring::new(None, [key(1)]));
         assert_eq!(
-            step(&previous_only, &value(Some(&old), context)).await,
+            step(
+                &previous_only,
+                &value(Some(&old), context),
+                GitTokenHosts::Leave
+            )
+            .await,
             Err(SealError::NoKey)
         );
     }
