@@ -407,6 +407,18 @@ fn Shell() -> Element {
     // group is a moment's tidiness, not a preference worth keeping in the browser.
     let mut query = use_signal(String::new);
     let mut collapsed = use_signal(std::collections::BTreeSet::<String>::new);
+    // The menu folded to its icons, as this browser left it: the attribute set again on arrival, the page having
+    // been drawn without it.
+    let mut folded = use_signal(|| {
+        let folded = theme::menu_folded();
+        theme::keep_menu_folded(folded);
+        folded
+    });
+    let mut fold = move || {
+        let next = !folded();
+        folded.set(next);
+        theme::keep_menu_folded(next);
+    };
     let current = session.read().clone();
     // The page's title, and the screen change said aloud: hooks, so before any early return below.
     let place = match &current {
@@ -506,6 +518,12 @@ fn Shell() -> Element {
         div { class: "layout",
             // Escape closes the phone's menu and gives the focus back to its button, as a disclosure does.
             onkeydown: move |event| {
+                // `[` folds or opens the menu, as in the editors that taught it — never while a field is typed in.
+                if event.key() == Key::Character("[".into()) && !event.modifiers().ctrl() && !event.modifiers().meta()
+                    && !event.modifiers().alt() && !theme::typing()
+                {
+                    fold();
+                }
                 if open() && event.key() == Key::Escape {
                     open.set(false);
                     page::focus_menu_toggle();
@@ -580,6 +598,14 @@ fn Shell() -> Element {
                 if nothing {
                     p { class: "menu-empty", role: "status", {ShellWords::MenuNoMatch.get(l)} }
                 }
+                button { r#type: "button", class: "menu-fold",
+                    aria_pressed: if folded() { "true" } else { "false" },
+                    aria_keyshortcuts: "[",
+                    title: format!("{} ([)", ShellWords::MenuFold.get(l)),
+                    onclick: move |_| fold(),
+                    Icon { glyph: Glyph::Sidebar }
+                    span { class: "menu-fold-word", {ShellWords::MenuFold.get(l)} }
+                }
             }
             // Under the phone's open menu the content is covered: out of the keyboard's and the screen reader's
             // reach until the menu closes, or Tab walks onto controls nobody can see.
@@ -624,7 +650,11 @@ fn MenuSection(
                 for (route, name) in group.entries {
                     li { key: "{route}", onclick: move |_| on_choose.call(()),
                         Link { class: if route.screen() == here { "active" } else { "" },
-                            to: NavigationTarget::Internal(crate::pages::address(&route)), "{name}" }
+                            to: NavigationTarget::Internal(crate::pages::address(&route)),
+                            // The folded menu's tooltip; open, the word beside the icon says the same.
+                            title: "{name}",
+                            Icon { glyph: crate::menu::entry_glyph(&route) }
+                            span { class: "menu-word", "{name}" } }
                     }
                 }
             }
