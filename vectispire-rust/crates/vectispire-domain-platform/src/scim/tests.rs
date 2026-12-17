@@ -243,17 +243,26 @@ fn attributes(json: Value) -> UserAttributes {
 }
 
 #[test]
-fn the_directory_grants_only_the_scoped_roles() {
+fn the_directory_grants_no_privileged_role() {
     for role in Role::ALL {
         let granted = grantable(Some(role.wire_name()), Role::User);
-        let scoped = !role.is_administrative()
-            && !role.has_global_security_scope()
-            && !role.can_read_audit_log();
-        assert_eq!(granted.is_ok(), scoped, "{role}");
+        // Written out, not `!role.is_privileged()`: the rule is that the directory makes plain accounts
+        // only, and a role added later must be put on one side here by hand.
+        assert_eq!(granted.is_ok(), *role == Role::User, "{role}");
     }
+    // An approver is not the directory's to make: four-eyes holds that grant for a second administrator.
+    assert_eq!(
+        grantable(Some("SECURITY_CHAMPION"), Role::User),
+        Err(ScimRefusal::Ungrantable(Role::SecurityChampion))
+    );
+    // Lowering one is.
+    assert_eq!(
+        grantable(Some("USER"), Role::SecurityChampion),
+        Ok(Role::User)
+    );
     assert_eq!(
         grantable(Some("ciso"), Role::User).map_err(|e| e.to_string()),
-        Err("SCIM cannot grant the CISO role: roles that administer or see the whole estate are granted in Vectispire.".to_owned())
+        Err("SCIM cannot grant the CISO role: roles that administer, approve or see the whole estate are granted in Vectispire.".to_owned())
     );
     // The role an account holds is no grant; an unknown or absent one keeps what it has.
     assert_eq!(grantable(Some("AUDITOR"), Role::Auditor), Ok(Role::Auditor));
@@ -328,23 +337,24 @@ fn a_replacement_follows_scim_provisioning_service() {
     assert!(!plain.outcome.closes_sessions());
 
     // A role change on an active account closes its sessions, and says so.
-    let promoted = replace(
-        &account(Role::User),
-        &attributes(json!({"roles": [{"value": "SECURITY_CHAMPION"}]})),
+    // The directory's one role change is a lowering: it makes no approver (`grantable`).
+    let lowered = replace(
+        &account(Role::SecurityChampion),
+        &attributes(json!({"roles": [{"value": "USER"}]})),
         None,
         false,
     )
     .expect("written");
     assert_eq!(
-        promoted.outcome,
+        lowered.outcome,
         ReplacementOutcome::RoleChanged {
-            from: Role::User,
-            to: Role::SecurityChampion
+            from: Role::SecurityChampion,
+            to: Role::User
         }
     );
     assert_eq!(
-        promoted.outcome.described("bob"),
-        "SCIM changed the role of bob from USER to SECURITY_CHAMPION and revoked its sessions"
+        lowered.outcome.described("bob"),
+        "SCIM changed the role of bob from SECURITY_CHAMPION to USER and revoked its sessions"
     );
     // A deactivation too; a role change that also deactivates is told as a deactivation.
     let left = replace(
@@ -360,11 +370,11 @@ fn a_replacement_follows_scim_provisioning_service() {
         "SCIM deactivated account and revoked all active sessions for bob"
     );
     // An inactive account changed again: no sessions to close.
-    let mut inactive = account(Role::User);
+    let mut inactive = account(Role::SecurityChampion);
     inactive.active = false;
     let still = replace(
         &inactive,
-        &attributes(json!({"active": false, "roles": [{"value": "SECURITY_CHAMPION"}]})),
+        &attributes(json!({"active": false, "roles": [{"value": "USER"}]})),
         None,
         false,
     )
@@ -818,7 +828,7 @@ fn the_refusals_are_the_sentences_a_directory_logs() {
     assert_eq!(
         ScimRefusal::Ungrantable(Role::Admin).to_string(),
         format!(
-            "SCIM cannot grant the {} role: roles that administer or see the whole estate are granted in Vectispire.",
+            "SCIM cannot grant the {} role: roles that administer, approve or see the whole estate are granted in Vectispire.",
             Role::Admin
         )
     );

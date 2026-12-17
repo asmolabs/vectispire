@@ -9,8 +9,8 @@
 //! (`parity/Scim.java`, `tests/java_parity_scim.rs`).
 //!
 //! **What the directory may not do**, each limit Java's and each with the defect that put it there:
-//! an administrative account is not the directory's to change ([`Protected`]); it grants only the roles
-//! scoped to what they are given ([`grantable`]); an absent role leaves the role as it is; `externalId` is
+//! an administrative account is not the directory's to change ([`Protected`]); it grants no privileged
+//! role — none that administers, approves, or sees the whole estate ([`grantable`]); an absent role leaves the role as it is; `externalId` is
 //! bound once, never to a privileged account, one with a local second factor, or one the directory has just
 //! lowered out of a privileged role ([`provisioning::Replacement`]); a role change and a deactivation close
 //! the sessions.
@@ -72,7 +72,7 @@ pub enum ScimRefusal {
     #[error("The SCIM attribute {attribute} is longer than {max} characters.")]
     TooLong { attribute: &'static str, max: usize },
     #[error(
-        "SCIM cannot grant the {0} role: roles that administer or see the whole estate are granted in Vectispire."
+        "SCIM cannot grant the {0} role: roles that administer, approve or see the whole estate are granted in Vectispire."
     )]
     Ungrantable(Role),
     #[error(

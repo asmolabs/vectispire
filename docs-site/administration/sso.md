@@ -93,11 +93,14 @@ token lives in the provider's configuration, so what it may do is deliberately b
   changed as the resource.
 - **Administrative accounts are not the directory's to change.** Replacing, patching or deleting an
   administrator or a superuser answers `403`; they are administered in Vectispire.
-- **The directory grants the scoped roles only — User and Security Champion.** A `roles` value of
-  `ADMIN`, `SUPERUSER`, `CISO`, `AUDITOR` or `AUDIT_READER` — a role that administers, sees the
-  whole estate or reads every account's actions — answers `400`: those are granted in Vectispire, by its administrators. There is no setting to
-  widen this: a directory deciding those roles is a directory token holding the estate. Sending
-  back the role an account already holds is not a grant, and is accepted.
+- **The directory makes plain accounts only — the User role.** A `roles` value of
+  `ADMIN`, `SUPERUSER`, `CISO`, `AUDITOR`, `AUDIT_READER` or `SECURITY_CHAMPION` — a role that
+  administers, sees the whole estate, reads every account's actions or approves triage decisions —
+  answers `400`: those are granted in Vectispire, by its administrators, and a role that approves
+  waits for a second administrator under four-eyes. There is no setting to widen this: a directory
+  deciding those roles is a directory token holding the estate, or approving its own requests.
+  Sending back the role an account already holds is not a grant, and is accepted; lowering an
+  account to User is the directory's to do.
 - **A replacement without `roles` leaves the role as it is** — it no longer demotes to User.
 - **`externalId` is bound once.** Changing it on an account that already has one answers `400`: a
   new subject means a new account.

@@ -465,7 +465,7 @@ async fn a_creation_is_answered_and_recorded_as_java_does() {
                 "name": {"formatted": "Formatted Name", "givenName": "Ada"},
                 "emails": [{"value": "ada@example.org", "type": "work", "primary": true}],
                 "externalId": "subject-provisioned",
-                "roles": [{"value": "security_champion"}],
+                "roles": [{"value": "user"}],
                 "urn:ietf:params:scim:schemas:extension:enterprise:2.0:User": {"department": "R&D"}
             }),
         )
@@ -491,7 +491,7 @@ async fn a_creation_is_answered_and_recorded_as_java_does() {
             "name": {"formatted": "Formatted Name"},
             "displayName": "Formatted Name",
             "emails": [{"value": "ada@example.org", "type": "work", "primary": true}],
-            "roles": [{"value": "SECURITY_CHAMPION", "primary": true}],
+            "roles": [{"value": "USER", "primary": true}],
             "active": true,
             "meta": {
                 "resourceType": "User",
@@ -570,21 +570,22 @@ async fn a_deactivation_and_a_role_change_close_the_sessions() {
     .await;
     assert_eq!(app.audited("USER_UPDATED").await.len(), 1);
 
-    let promoted = app.account("scim-promoted", Role::User).await;
+    // The one role change left to the directory is a lowering: it makes no approver (`what_the_directory_may_not_do`).
+    let promoted = app.account("scim-promoted", Role::SecurityChampion).await;
     let session = app.token("scim-promoted").await;
     let reply = app
         .put(
             &path("Users", promoted),
-            json!({"userName": "scim-promoted", "roles": [{"value": "SECURITY_CHAMPION"}]}),
+            json!({"userName": "scim-promoted", "roles": [{"value": "USER"}]}),
         )
         .await;
     assert_eq!(reply.status, StatusCode::OK, "{}", reply.text);
-    assert_eq!(app.role_of(promoted).await, "SECURITY_CHAMPION");
+    assert_eq!(app.role_of(promoted).await, "USER");
     assert_eq!(app.me(&session).await, StatusCode::UNAUTHORIZED);
     let entries = app.audited("USER_UPDATED").await;
     assert_eq!(
         entries.last().map(String::as_str),
-        Some(format!("SCIM provisioning|{promoted}|SCIM changed the role of scim-promoted from USER to SECURITY_CHAMPION and revoked its sessions|10.0.0.7|directory-test").as_str())
+        Some(format!("SCIM provisioning|{promoted}|SCIM changed the role of scim-promoted from SECURITY_CHAMPION to USER and revoked its sessions|10.0.0.7|directory-test").as_str())
     );
     // A replacement that changes nothing closes nothing, and is recorded as an update.
     let session = app.token("scim-promoted").await;
@@ -610,8 +611,8 @@ async fn a_deactivation_and_a_role_change_close_the_sessions() {
     }));
 }
 
-/// What the directory may not do: an administrative account is not its to change, it grants only the
-/// scoped roles, an absent role is no demotion — each refusal in SCIM's error schema.
+/// What the directory may not do: an administrative account is not its to change, it grants no
+/// privileged role, an absent role is no demotion — each refusal in SCIM's error schema.
 #[tokio::test]
 async fn what_the_directory_may_not_do() {
     let app = App::new("limits").await;
@@ -669,7 +670,7 @@ async fn what_the_directory_may_not_do() {
     let plain = app.account("scim-plain", Role::User).await;
     app.put(&path("Users", plain), json!({"userName": "scim-plain", "roles": [{"value": "SUPERUSER"}]}))
         .await
-        .assert_scim_error(400, None, Some("SCIM cannot grant the SUPERUSER role: roles that administer or see the whole estate are granted in Vectispire."));
+        .assert_scim_error(400, None, Some("SCIM cannot grant the SUPERUSER role: roles that administer, approve or see the whole estate are granted in Vectispire."));
     app.post(
         "/scim/v2/Users",
         json!({"userName": "scim-new-admin", "roles": [{"value": "admin"}]}),
@@ -683,7 +684,7 @@ async fn what_the_directory_may_not_do() {
         0
     );
 
-    // Only the scoped roles are granted (`onlyScopedRolesAreGranted`).
+    // Only a plain account is made: every other role is granted in Vectispire, an approver's under four-eyes.
     for role in Role::ALL {
         let name = format!(
             "scim-role-{}",
@@ -696,9 +697,7 @@ async fn what_the_directory_may_not_do() {
             )
             .await
             .status;
-        let scoped = !role.is_administrative()
-            && !role.has_global_security_scope()
-            && !role.can_read_audit_log();
+        let scoped = *role == Role::User;
         assert_eq!(
             status,
             if scoped {
@@ -738,6 +737,19 @@ async fn what_the_directory_may_not_do() {
     .await
     .assert_scim_error(400, None, None);
     assert_eq!(app.role_of(auditor).await, "AUDITOR");
+
+    // Nor an approver: under four-eyes that grant waits for a second administrator, and the directory's
+    // token is one hand. The account keeps its role and its session.
+    let plain = app.account("scim-no-approver", Role::User).await;
+    let plain_session = app.token("scim-no-approver").await;
+    app.put(
+        &path("Users", plain),
+        json!({"userName": "scim-no-approver", "roles": [{"value": "SECURITY_CHAMPION"}]}),
+    )
+    .await
+    .assert_scim_error(400, None, Some("SCIM cannot grant the SECURITY_CHAMPION role: roles that administer, approve or see the whole estate are granted in Vectispire."));
+    assert_eq!(app.role_of(plain).await, "USER");
+    assert_eq!(app.me(&plain_session).await, StatusCode::OK);
 
     // A replacement naming no role leaves it as it is.
     let ciso = app.account("scim-ciso", Role::Ciso).await;
