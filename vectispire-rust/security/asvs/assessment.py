@@ -562,13 +562,15 @@ RULES = {
         "One identity provider. An account is identified by the provider's `sub`, bound once and never moved (`keycloak_id`, unique). The first binding "
         "is made on an email address the provider verified — a `preferred_username` is whatever the realm lets a person choose, and counts only where "
         "`VECTISPIRE_OIDC_REALM_CONTROLS_USERNAMES` states that the realm's administrators alone set usernames — and is refused for a privileged account, "
-        "one with a local second factor, one the directory lowered, a name the collation merely resembles; altogether with `VECTISPIRE_OIDC_LINK_BY_CLAIM=false`.",
+        "one with a local second factor, one the directory lowered, a name the collation merely resembles; altogether with `VECTISPIRE_OIDC_LINK_BY_CLAIM=false`. "
+        "A bound account signs in through the provider only: its local password opens no session, answered as a wrong one.",
         "Un seul fournisseur d'identité. Un compte est identifié par le `sub` du fournisseur, lié une fois et jamais déplacé (`keycloak_id`, unique). La "
         "première liaison se fait sur une adresse e-mail que le fournisseur a vérifiée — un `preferred_username` est ce que le royaume laisse chacun choisir, et "
         "ne compte que si `VECTISPIRE_OIDC_REALM_CONTROLS_USERNAMES` déclare que seuls les administrateurs du royaume fixent les noms — et elle est refusée "
         "pour un compte privilégié, un compte à second facteur local, un compte que l'annuaire a rétrogradé, un nom que la collation ne fait que rapprocher ; "
-        "entièrement avec `VECTISPIRE_OIDC_LINK_BY_CLAIM=false`.",
-        f"{SRV}/tests/single_sign_on.rs (the_binding_rules_hold_at_the_callback, the_operators_switches_decide_the_binding, "
+        "entièrement avec `VECTISPIRE_OIDC_LINK_BY_CLAIM=false`. "
+        "Un compte lié ne se connecte que par le fournisseur : son mot de passe local n'ouvre aucune session, et reçoit la réponse d'un mot de passe erroné.",
+        f"{SRV}/tests/single_sign_on.rs (the_binding_rules_hold_at_the_callback, the_operators_switches_decide_the_binding, a_bound_account_no_longer_signs_in_with_its_password, "
         f"by_default_only_a_verified_email_links_an_account), {DPL}/src/oidc.rs (tests::a_username_links_only_where_the_realm_controls_it), "
         f"{STO}/tests/sign_on.rs (concurrent_first_sign_ons_are_decided_under_the_lock)"),
     "V6.8.2": rule("done",

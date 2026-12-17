@@ -1282,13 +1282,14 @@ async fn the_password_requirement_and_the_second_factor() {
     )
     .await
     .expect("owed");
+    // Its session first: once bound, its password opens none.
+    let fed_session = app.token("fed").await;
     fixtures::execute(
         &app.db,
         &format!("update t_user set keycloak_id = 'sub-1' where id = {federated}"),
     )
     .await
     .expect("bound");
-    let fed_session = app.token("fed").await;
 
     let refused = app
         .delete(

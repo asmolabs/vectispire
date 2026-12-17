@@ -134,7 +134,11 @@ pub(in crate::routes) async fn login(
     // stand-in, so the answer's timing says nothing about whether the account exists. **Busy is not a
     // failure**: no permit came free, nothing was compared, and the rows are taken back.
     let active = found.filter(|a| a.active);
-    let hash = active.as_ref().and_then(|a| a.password_hash.clone());
+    // An account bound to the provider has no password here (`Account::sign_in_password`): compared with
+    // the stand-in like an unknown one, and answered alike.
+    let hash = active
+        .as_ref()
+        .and_then(|a| a.sign_in_password().map(str::to_owned));
     let matches = match state.verify_password(password.clone(), hash).await {
         Ok(matches) => matches,
         Err(busy) => {

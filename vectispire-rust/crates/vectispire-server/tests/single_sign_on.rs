@@ -664,6 +664,45 @@ async fn the_methods_say_which_doors_are_open() {
 
 // ---- the whole flow ------------------------------------------------------------------------------
 
+/// An account bound to the provider signs in through the provider only. Its password, left where it was by
+/// the binding, opened a session the realm's second factor never saw, and went on opening one after the
+/// provider had disabled the person. Answered as a wrong password, and audited as one.
+#[tokio::test]
+async fn a_bound_account_no_longer_signs_in_with_its_password() {
+    let provider = Provider::start().await;
+    let app = App::new("bound_password", settings(&provider)).await;
+    app.account("alice", Role::User).await;
+    app.account("bob", Role::User).await;
+    let login = async |name: &str| {
+        app.post(
+            "/api/v1/auth/login",
+            None,
+            Some(json!({"username": name, "password": PASSWORD})),
+        )
+        .await
+    };
+
+    // Not bound yet: the password is the account's door.
+    let (status, _, body) = login("alice").await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    let landing = app.sign_on(&provider, None).await;
+    let (status, _) = app.exchange(&landing.handoff().expect("a hand-off")).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_ne!(app.bound_subject("alice").await, ["-"], "bound");
+
+    let sessions = app.sessions().await;
+    let (status, _, problem) = login("alice").await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED, "{problem}");
+    assert_eq!(problem["detail"], "Invalid credentials.");
+    assert_eq!(app.sessions().await, sessions, "no session opened");
+    assert_eq!(app.audited("LOGIN_FAILURE").await.len(), 1);
+
+    // An account nobody bound keeps its password, beside the provider.
+    let (status, _, body) = login("bob").await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+}
+
 /// `SingleSignOnIntegrationTest.theWholeFlow` and `SessionExchangeRoutesTest`, with what Spring sent the
 /// provider pinned: the authorization request, PKCE S256, the redirect URI, `client_secret_basic`.
 #[tokio::test]
