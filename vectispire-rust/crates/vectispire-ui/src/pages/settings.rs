@@ -180,12 +180,16 @@ fn SettingRow(
         // Read only, a value is said, not offered greyed out: a disabled checkbox told nobody whether the
         // rule was on.
         (SettingType::Boolean, Some(v)) if !writable => rsx! {
-            span { id: "{id}", class: if v == "true" { "value-pill on" } else { "value-pill" },
+            span { id: "{id}", class: if v == "true" { "value-pill switch on" } else { "value-pill switch" },
                 {if v == "true" { Words::SettingsTrue.get(l) } else { Words::SettingsFalse.get(l) }} }
         },
         (SettingType::Severity, Some(_)) if !writable => rsx! {
             span { id: "{id}", class: "tag severity-{shown}", {super::words::severity(l, Some(&shown))} }
         },
+        // An empty value is a dash, not a blank where the eye looks for one.
+        (_, Some(v)) if !writable && v.is_empty() => {
+            rsx! { span { id: "{id}", class: "value-pill empty", "—" } }
+        }
         (_, Some(_)) if !writable => rsx! { span { id: "{id}", class: "value-pill", "{shown}" } },
         (SettingType::Boolean, Some(v)) => rsx! {
             input { id: "{id}", r#type: "checkbox", checked: v == "true",
