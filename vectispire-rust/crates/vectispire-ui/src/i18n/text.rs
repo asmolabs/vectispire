@@ -96,6 +96,11 @@ words! {
         ComplianceObservedOutsideWindow => "nothing — the last successful scan, of {{at}}, is outside the freshness window", "rien — le dernier scan réussi, du {{at}}, est hors de la fenêtre de fraîcheur";
         /// `(new) compliance.observation_none`
         ComplianceObservedNothing => "nothing — no scan of this target has succeeded", "rien — aucun scan de cette cible n'a réussi";
+        /// The matrix cell's short line under the date: what followed the measured scan, or why nothing is measured.
+        ComplianceMeasuredThenFailed => "then failed {{day}}", "puis échec le {{day}}";
+        ComplianceMeasuredThenRunning => "a scan is running", "un scan est en cours";
+        ComplianceMeasuredOutsideWindow => "last success {{day}}, outside the window", "dernier succès le {{day}}, hors fenêtre";
+        ComplianceMeasuredNever => "no successful scan", "aucun scan réussi";
         /// `compliance.control_guidance`
         ComplianceControlGuidance => "Guidance:", "Recommandation :";
         /// `(new) compliance.col_score`

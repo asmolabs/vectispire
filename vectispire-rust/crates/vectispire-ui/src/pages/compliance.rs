@@ -8,7 +8,7 @@
 
 use super::failure_text;
 use super::signature_check::SignatureCheck;
-use super::words::minute;
+use super::words::{day, minute};
 use super::{Downloads, Offer, reads_documents, takes_bundle};
 use super::{Loaded, use_api};
 use crate::api::{Api, EstateExport, PUBLIC_KEY};
@@ -160,6 +160,38 @@ pub fn FrameworkPicker(
     }
 }
 
+/// The matrix cell: the measured scan's day, then one short line — what followed it, or why nothing is measured.
+/// The whole sentence is the cell's title; a column of sentences ran every row of the table ten lines deep.
+fn observation_cell(lang: Lang, row: &TargetCompliance) -> Element {
+    let Some(success) = row.last_success_at else {
+        return rsx! { span { class: "muted", "—" } small { class: "muted", {Text::ComplianceMeasuredNever.get(lang)} } };
+    };
+    if !row.observed {
+        return rsx! {
+            span { class: "muted", "—" }
+            small { class: "muted", {fill(Text::ComplianceMeasuredOutsideWindow.get(lang), &[("day", &day(success))])} }
+        };
+    }
+    let after = match (row.last_scan_status, row.last_scan_at) {
+        (Some(ScanStatus::Failed), Some(failed)) => Some((
+            "danger-ink",
+            fill(
+                Text::ComplianceMeasuredThenFailed.get(lang),
+                &[("day", &day(failed))],
+            ),
+        )),
+        (Some(status), Some(_)) if status.is_in_flight() => Some((
+            "muted",
+            Text::ComplianceMeasuredThenRunning.get(lang).to_owned(),
+        )),
+        _ => None,
+    };
+    rsx! {
+        span { "{day(success)}" }
+        if let Some((class, words)) = after { small { class: class, "{words}" } }
+    }
+}
+
 /// One framework's controls — a pure component, rendered in the tests without a server. Its status as a tag
 /// and its score as a bar; what every control says alike — before anything was scanned, the same sentence on
 /// each line — is said once above the table, never repeated down it; the guidance only where a control falls
@@ -246,7 +278,7 @@ pub fn ComplianceMatrix(
                     tr { key: "{row.target_id}",
                         td { class: "what", title: "{row.name}", strong { {super::targets::short_image(&row.name)} } small { class: "muted", {kind_word(l, &row.kind)} } }
                         td { span { class: "tag {gate_tag(&row.gate_status)}", {gate_word(l, &row.gate_status)} } }
-                        td { class: "observed", small { {observation_word(l, row)} } }
+                        td { class: "observed", title: "{observation_word(l, row)}", {observation_cell(l, row)} }
                         td { class: "num", "{row.open_issues_count}" }
                         td { class: if row.overdue_count > 0 { "num danger-ink" } else { "num" }, "{row.overdue_count}" }
                         for framework in Framework::ALL.iter() {

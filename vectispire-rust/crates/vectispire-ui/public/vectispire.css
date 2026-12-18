@@ -8431,3 +8431,7 @@ td small.when {
     z-index: 2;
   }
 }
+
+/* The compliance matrix's "Measured on": a day, and under it one short line — never a sentence a row deep. */
+td.observed { white-space: nowrap; }
+td.observed > small { display: block; }
