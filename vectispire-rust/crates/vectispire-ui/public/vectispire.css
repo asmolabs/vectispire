@@ -4603,6 +4603,46 @@ article.project {
   position: relative;
 }
 
+/* Each card three rows of the grid's own: head, status, targets — so that across a row the open issues and the
+   targets start level, whatever the description's length. */
+.project-grid {
+  grid-auto-rows: auto;
+}
+
+article.project {
+  display: grid;
+  grid-row: span 3;
+  grid-template-rows: subgrid;
+  row-gap: var(--space-2);
+  align-content: start;
+}
+
+article.project > .project-head > p,
+article.project > .project-status > p {
+  margin: var(--space-1) 0 0;
+}
+
+article.project > .project-head > p.facts {
+  margin-top: var(--space-2);
+}
+
+article.project > ul.targets {
+  margin: 0;
+}
+
+ul.targets .target-icon {
+  display: inline-flex;
+  justify-content: center;
+  flex: none;
+  width: 1.1rem;
+  color: var(--text-muted);
+}
+
+ul.targets .target-icon > .icon {
+  width: 1rem;
+  height: 1rem;
+}
+
 article.project > details.card-menu {
   position: absolute;
   top: var(--space-3);

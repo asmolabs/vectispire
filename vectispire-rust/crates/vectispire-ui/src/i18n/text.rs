@@ -1626,6 +1626,7 @@ words! {
         /// this interface's
         SolutionsLanguages => "Languages: {{languages}}", "Langages : {{languages}}";
         /// this interface's
+        SolutionsLanguagesUnknownOne => "Languages unknown for 1 repository (never scanned, or no census).", "Langages inconnus pour 1 dépôt (jamais analysé, ou sans recensement).";
         SolutionsLanguagesUnknown => "Languages unknown for {{count}} repositories (never scanned, or no census).", "Langages inconnus pour {{count}} dépôts (jamais analysés, ou sans recensement).";
         /// this interface's
         SolutionsOpenIssues => "Open issues: {{count}}", "Constats ouverts : {{count}}";

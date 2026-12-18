@@ -11,6 +11,7 @@ use crate::api::{Api, ApiFailure, BacklogFilter};
 use crate::app::{Route, use_lang};
 use crate::i18n::issue_filters::FilterWords;
 use crate::i18n::{Lang, Text, fill};
+use crate::icons::{Glyph, Icon};
 use crate::session::Bearer;
 use crate::session::use_session;
 use dioxus::prelude::*;
@@ -154,9 +155,14 @@ fn project_facts(lang: Lang, project: &ProjectNode) -> Vec<String> {
         ));
     }
     if !project.languages_unknown_for.is_empty() {
+        let unknown = project.languages_unknown_for.len();
         facts.push(fill(
-            Text::SolutionsLanguagesUnknown.get(lang),
-            &[("count", &count(project.languages_unknown_for.len()))],
+            if unknown == 1 {
+                Text::SolutionsLanguagesUnknownOne.get(lang)
+            } else {
+                Text::SolutionsLanguagesUnknown.get(lang)
+            },
+            &[("count", &count(unknown))],
         ));
     }
     facts
@@ -176,12 +182,13 @@ fn TargetList(
         ul { class: "targets",
             for item in listed {
                 {
-                    let icon = match item.target { ScanTarget::Repository(_) => "⎇", ScanTarget::Container(_) => "▣" };
+                    // Drawn glyphs of one width: the two characters had two, and the names after them did not line up.
+                    let glyph = match item.target { ScanTarget::Repository(_) => Glyph::Branch, ScanTarget::Container(_) => Glyph::Container };
                     let file = TreeAction::File { listed: item.clone(), from: project.clone() };
                     let unfile = project.clone().map(|project| TreeAction::Unfile { listed: item.clone(), project });
                     rsx! {
                         li { key: "{item.target}",
-                            span { aria_hidden: "true", "{icon} " }
+                            span { class: "target-icon", aria_hidden: "true", Icon { glyph } }
                             // The target's own backlog, as the tree has always offered it.
                             // An image's digest cut as on the images' screen: the whole reference wrapped across the card.
                             span { title: "{item.name}",
@@ -240,6 +247,9 @@ fn ProjectCard(
     );
     rsx! {
         article { class: "project", id: "project-{project.id}",
+            // Three rows each card shares with its neighbours (a subgrid): the open issues and the targets
+            // start at one height across the row however long the description above them.
+            div { class: "project-head",
             h3 {
                 // The router's navigation, not the browser's: a page load would forget the session, which
                 // lives in memory only.
@@ -257,6 +267,8 @@ fn ProjectCard(
             p { class: "facts",
                 {project_facts(l, &project).join(" · ")}
             }
+            }
+            div { class: "project-status",
             p { class: "issues",
                 OpenIssueLinks { lang: l, open: project.open_issues, name: project.name.clone(),
                     scope: BacklogFilter { project_id: Some(project.id), ..BacklogFilter::default() } } }
@@ -272,6 +284,7 @@ fn ProjectCard(
                     super::RouteLink { to: Route::ProjectAsvs { id: project.id },
                         {crate::i18n::asvs::Words::ProjectLink.get(l)} " \u{2192}" }
                 }
+            }
             }
             if administers {
                 details { class: "row-menu head-menu card-menu",
