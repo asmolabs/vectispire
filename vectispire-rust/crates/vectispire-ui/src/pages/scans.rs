@@ -94,7 +94,7 @@ pub fn ScanTable(
                             td { class: "when", {minute(scan.created_at)} }
                             td { class: "state",
                                 span { class: "tag scan-{scan.status}", {scan_status(l, scan.status.as_str())} }
-                                if let Some(error) = &scan.error { small { class: "muted cell-line", title: "{error}", "{error}" } }
+                                if let Some(error) = scan.error.as_deref().map(|e| super::words::scan_error(l, e)) { small { class: "muted cell-line", title: "{error}", "{error}" } }
                                 // A queued scan held back after a failed attempt: "Queued" alone read as stuck.
                                 if let (Some(at), true) = (scan.not_before, scan.status.is(ScanStatus::Pending)) {
                                     small { class: "muted cell-line", {fill(Text::ScansRetryAt.get(l), &[("time", &minute(at))])} }
@@ -568,7 +568,7 @@ pub fn ScanSheet(
                 }
             }
         }
-        if let Some(error) = &scan.error { p { class: "error", "{error}" } }
+        if let Some(error) = scan.error.as_deref().map(|e| super::words::scan_error(l, e)) { p { class: "error", "{error}" } }
         if let (Some(at), true) = (scan.not_before, scan.status.is(ScanStatus::Pending)) {
             p { class: "warning", {fill(Text::ScansRetryAt.get(l), &[("time", &minute(at))])} }
         }

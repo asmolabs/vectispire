@@ -123,7 +123,7 @@ pub fn OwaspGridTable(
             tbody {
                 for line in grid.lines.iter() {
                     tr { key: "{line.id}",
-                        td { span { class: "tag owasp-code", "{line.id}" } " " "{line.title}" }
+                        td { span { class: "tag owasp-code", "{line.id}" } " " {crate::i18n::owasp::category(l, &line.id, &line.title)} }
                         td {
                             // The figure opens its list: the category as the grid places it, unsettled, as it counts.
                             if line.findings > 0 {
@@ -367,7 +367,7 @@ pub fn OwaspCoverage() -> Element {
                 form { onsubmit: move |e| e.prevent_default(),
                     // Each choice named: a select with no label is read as "combo box" and nothing else.
                     select { aria_label: Words::ColCategory.get(l), onchange: move |e| category.set(e.value()),
-                        for (id, title) in CATEGORIES { option { key: "{id}", value: "{id}", selected: category() == id, "{id} {title}" } }
+                        for (id, title) in CATEGORIES { option { key: "{id}", value: "{id}", selected: category() == id, "{id} " {crate::i18n::owasp::category(l, id, title)} } }
                     }
                     select { aria_label: ProjectWords::DeclarationScope.get(l), onchange: move |e| applicable.set(e.value() == "applicable"),
                         option { value: "applicable", {Words::Applicable.get(l)} }

@@ -176,3 +176,130 @@ mod tests {
         assert_eq!(deadline(Lang::En, None, Some(1)), None);
     }
 }
+
+/// What the queue stored when it took over a scan too many times — `vectispire_domain::queue::LEASE_EXHAUSTED`,
+/// which a test holds equal (the interface does not link the domain).
+pub(crate) const LEASE_EXHAUSTED: &str = "The scan was taken over too many times without completing: its worker stops \
+     responding before the end. Check the agent's logs, then run the scan again.";
+
+/// A scan's stored failure in the reader's language. The queue writes it in English, as one of a few shapes —
+/// `Abandoned::sentence` and [`LEASE_EXHAUSTED`]; those are said here, and what follows the shape's colon (git's,
+/// the registry's, the scanner's own words) is shown as it came. A message of any other shape is shown as sent:
+/// rewording a sentence this screen does not recognise would put words in the server's mouth.
+pub(crate) fn scan_error(lang: Lang, error: &str) -> String {
+    if lang == Lang::En {
+        return error.to_owned();
+    }
+    if error == LEASE_EXHAUSTED {
+        return "L'analyse a été reprise trop de fois sans aboutir : son exécuteur cesse de répondre avant la fin. \
+                Consultez les journaux de l'agent, puis relancez l'analyse."
+            .to_owned();
+    }
+    attempt_sentence(error).unwrap_or_else(|| error.to_owned())
+}
+
+/// `Attempt {n} of {m} could not run {place}{next}{reason}`, said in French; `None` for any other shape.
+fn attempt_sentence(error: &str) -> Option<String> {
+    let rest = error.strip_prefix("Attempt ")?;
+    let (attempt, rest) = rest.split_once(" of ")?;
+    let (max, rest) = rest.split_once(" could not run ")?;
+    if attempt.parse::<u32>().is_err() || max.parse::<u32>().is_err() {
+        return None;
+    }
+    const LAST: &str = ", and it was the last: ";
+    const REFUSED: &str = ", and another attempt would meet the same refusal: ";
+    const BACK: &str = "; the scan is back in the queue, not before ";
+    let (place, next, reason) = if let Some((place, reason)) = rest.split_once(LAST) {
+        (place, ", c'était la dernière : ".to_owned(), reason)
+    } else if let Some((place, reason)) = rest.split_once(REFUSED) {
+        (
+            place,
+            ", et une nouvelle tentative rencontrerait le même refus : ".to_owned(),
+            reason,
+        )
+    } else {
+        let (place, rest) = rest.split_once(BACK)?;
+        let (at, reason) = rest.split_once(": ")?;
+        (
+            place,
+            format!(" ; l'analyse est remise en file, pas avant {at} : "),
+            reason,
+        )
+    };
+    let agent = |prefix: &str| {
+        place
+            .strip_prefix(prefix)
+            .and_then(|p| p.strip_prefix('"'))
+            .and_then(|p| p.strip_suffix('"'))
+    };
+    let place = if let Some(name) = agent("on agent ") {
+        format!("sur l'agent « {name} »")
+    } else if let Some(name) = agent("for agent ") {
+        format!("pour l'agent « {name} »")
+    } else if place == "on the built-in worker" {
+        "sur l'exécuteur intégré".to_owned()
+    } else {
+        place.to_owned()
+    };
+    let reason = match reason {
+        "no reason was given." => "aucune raison n'a été donnée.",
+        "the agent gave no reason." => "l'agent n'a donné aucune raison.",
+        other => other,
+    };
+    Some(format!(
+        "Tentative {attempt} sur {max} impossible {place}{next}{reason}"
+    ))
+}
+
+#[cfg(test)]
+mod queue_failures {
+    use super::{LEASE_EXHAUSTED, scan_error};
+    use crate::i18n::Lang;
+    use vectispire_domain::queue::{Abandoned, LEASE_EXHAUSTED as STORED, Next};
+    use vectispire_kernel::instant::Instant;
+
+    /// Every shape the queue stores is said in French, its technical tail kept; a shape it never wrote stays as sent.
+    #[test]
+    fn the_queue_s_failures_read_in_french_their_detail_untouched() {
+        assert_eq!(
+            LEASE_EXHAUSTED, STORED,
+            "the queue's sentence moved: say it here again"
+        );
+        assert!(scan_error(Lang::Fr, STORED).starts_with("L'analyse a été reprise trop de fois"));
+        let at = Instant::utc(2026, 6, 1, 12, 1, 0).expect("instant");
+        let shapes = [
+            (
+                Next::Fail { permanent: false },
+                "on agent \"k8s-demo\"",
+                "The clone of https://git.example failed",
+                "Tentative 3 sur 3 impossible sur l'agent « k8s-demo », c'était la dernière : The clone of https://git.example failed",
+            ),
+            (
+                Next::Fail { permanent: true },
+                "on the built-in worker",
+                "no reason was given.",
+                "Tentative 3 sur 3 impossible sur l'exécuteur intégré, et une nouvelle tentative rencontrerait le même refus : aucune raison n'a été donnée.",
+            ),
+            (
+                Next::Retry { not_before: at },
+                "for agent \"edge\"",
+                "no space left",
+                "Tentative 3 sur 3 impossible pour l'agent « edge » ; l'analyse est remise en file, pas avant 2026-06-01T12:01:00Z : no space left",
+            ),
+        ];
+        for (next, place, reason, french) in shapes {
+            let stored = Abandoned {
+                next,
+                attempt: 3,
+                max_attempts: 3,
+            }
+            .sentence(place, reason);
+            assert_eq!(scan_error(Lang::Fr, &stored), french);
+            assert_eq!(scan_error(Lang::En, &stored), stored);
+        }
+        assert_eq!(
+            scan_error(Lang::Fr, "gitleaks step exited with status 2"),
+            "gitleaks step exited with status 2"
+        );
+    }
+}

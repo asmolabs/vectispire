@@ -46,6 +46,47 @@ pub(crate) fn rule_word(lang: Lang, violation: &ViolationView) -> String {
     }
 }
 
+/// A violation's reason in the reader's language. The server sends a rule and an English sentence; the
+/// sentence is rebuilt here from the rule and the fields it was written from — the observation's from the very
+/// constants the gate quotes (`Observation::refusal`), the severity's threshold and the coverage's languages read
+/// back out of it. A sentence whose shape this does not recognise is shown as sent, never guessed at.
+pub(crate) fn reason_words(lang: Lang, violation: &ViolationView) -> String {
+    use vectispire_contracts::gate::Observation;
+    let reason = violation.reason.as_str();
+    let rebuilt = match violation.rule.as_str() {
+        "kev" => Some(Words::ReasonKev.get(lang).to_owned()),
+        "severity" => reason.rsplit_once(" >= threshold ").map(|(_, threshold)| {
+            let severity = violation
+                .severity
+                .as_deref()
+                .map(|s| super::words::severity(lang, Some(s)));
+            fill(
+                Words::ReasonSeverity.get(lang),
+                &[
+                    ("severity", &severity.unwrap_or_default()),
+                    ("threshold", &super::words::severity(lang, Some(threshold))),
+                ],
+            )
+        }),
+        "coverage" => reason
+            .strip_prefix("no installed rule covers ")
+            .and_then(|rest| rest.split_once(" \u{2014} "))
+            .map(|(languages, _)| {
+                fill(Words::ReasonCoverage.get(lang), &[("languages", languages)])
+            }),
+        "observation" => [
+            (Observation::NeverScanned, Words::ReasonNeverScanned),
+            (Observation::LastScanFailed, Words::ReasonLastScanFailed),
+            (Observation::InProgress, Words::ReasonInProgress),
+        ]
+        .into_iter()
+        .find(|(observation, _)| observation.refusal() == Some(reason))
+        .map(|(_, words)| words.get(lang).to_owned()),
+        _ => None,
+    };
+    rebuilt.unwrap_or_else(|| reason.to_owned())
+}
+
 /// The severities a ring and a legend show, worst first: the security backlog's four, then what is left.
 const RING: [Severity; 6] = [
     Severity::Critical,
@@ -470,10 +511,10 @@ pub fn FailingTargets(lang: Lang, rows: Vec<FailingTarget>) -> Element {
                                     ul { class: "violations",
                                         for (i, violation) in row.violations.iter().take(3).enumerate() {
                                             // One line each, its reason cut short; the whole stays in the title and the DOM.
-                                            li { key: "{i}", class: "rule-{violation.rule}", title: "{violation.reason}",
+                                            li { key: "{i}", class: "rule-{violation.rule}", title: reason_words(l, violation),
                                                 {rule_word(l, violation)} " "
                                                 if let Some(id) = violation.identifier.clone() { code { "{id}" } " " }
-                                                small { "{violation.reason}" }
+                                                small { {reason_words(l, violation)} }
                                             }
                                         }
                                         // The server carries the first few; the rest are the security screen's.
@@ -516,7 +557,7 @@ pub fn RecentScans(lang: Lang, rows: Vec<RecentScan>) -> Element {
                     span { class: dot(scan.status.known()), "aria-hidden": "true" }
                     // One line: what happened, cut short — a failed clone's message runs to five lines otherwise and
                     // pushes the card far below its neighbour. The whole message is the title and the scan's page.
-                    span { class: "activity-what", title: scan.error.clone().unwrap_or_default(),
+                    span { class: "activity-what", title: scan.error.as_deref().map(|e| super::words::scan_error(l, e)).unwrap_or_default(),
                         Link { to: Route::ScanDetail { id: scan.id },
                             {fill(Words::ActivityScan.get(l), &[
                                 ("status", &super::words::scan_status(l, scan.status.as_str())),
@@ -526,7 +567,7 @@ pub fn RecentScans(lang: Lang, rows: Vec<RecentScan>) -> Element {
                         small {
                             " \u{b7} "
                             match scan.error.as_deref() {
-                                Some(error) if !error.is_empty() => rsx! { "{error}" },
+                                Some(error) if !error.is_empty() => rsx! { {super::words::scan_error(l, error)} },
                                 _ => rsx! { {fill(Words::ActivityFindings.get(l), &[("count", &scan.findings_count.to_string())])} },
                             }
                         }
@@ -665,5 +706,66 @@ pub fn Dashboard() -> Element {
                 }
             })}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::reason_words;
+    use crate::i18n::Lang;
+    use vectispire_contracts::api::ViolationView;
+    use vectispire_contracts::gate::Observation;
+
+    fn violation(rule: &str, severity: Option<&str>, reason: &str) -> ViolationView {
+        ViolationView {
+            rule: rule.into(),
+            issue_id: None,
+            identifier: None,
+            severity: severity.map(Into::into),
+            package_name: None,
+            fix_versions: None,
+            reason: reason.into(),
+        }
+    }
+
+    /// Each rule's reason rebuilt in French from what the server sent; a shape it does not know, as sent.
+    #[test]
+    fn the_gate_s_reasons_read_in_the_reader_s_language() {
+        let failed = Observation::LastScanFailed.refusal().expect("a refusal");
+        assert_eq!(
+            reason_words(Lang::Fr, &violation("observation", None, failed)),
+            "la dernière analyse de cette cible a échoué — son backlog ne reflète pas le code tel qu'il est"
+        );
+        assert_eq!(
+            reason_words(Lang::En, &violation("observation", None, failed)),
+            failed
+        );
+        assert_eq!(
+            reason_words(
+                Lang::Fr,
+                &violation(
+                    "severity",
+                    Some("critical"),
+                    "severity critical >= threshold high"
+                )
+            ),
+            "sévérité Critique ≥ seuil Élevée"
+        );
+        assert_eq!(
+            reason_words(
+                Lang::Fr,
+                &violation(
+                    "coverage",
+                    None,
+                    "no installed rule covers kotlin, swift \u{2014} this target's code was not examined"
+                )
+            ),
+            "aucune règle installée ne couvre kotlin, swift — le code de cette cible n'a pas été examiné"
+        );
+        assert!(reason_words(Lang::Fr, &violation("kev", None, "x")).contains("KEV de la CISA"));
+        assert_eq!(
+            reason_words(Lang::Fr, &violation("observation", None, "something new")),
+            "something new"
+        );
     }
 }

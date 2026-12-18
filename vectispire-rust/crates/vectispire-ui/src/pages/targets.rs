@@ -81,7 +81,7 @@ fn last_scan(lang: Lang, scan: Option<&LastScan>) -> Element {
     rsx! {
         if let Some(scan) = scan {
             super::RouteLink { to: crate::app::Route::ScanDetail { id: scan.id },
-                span { class: "tag scan-{scan.status}", title: scan.error.clone(),
+                span { class: "tag scan-{scan.status}", title: scan.error.as_deref().map(|e| super::words::scan_error(lang, e)),
                     {super::words::scan_status(lang, &scan.status)} }
             }
         }
