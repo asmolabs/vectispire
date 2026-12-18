@@ -1162,11 +1162,6 @@ mod sbom_rules_parity {
         assert_eq!(ran, 26);
     }
 
-    /// Where `Character.isDigit` reads another script's digits; here only ASCII digits count, and such a
-    /// version stops before them (`ARCHITECTURE.md`, "Differences with Java").
-    const ASCII_DIGITS_ONLY: &[(&str, Option<&[i32]>)] =
-        &[("\u{663}.\u{669}", Some(&[])), ("1.\u{669}", Some(&[1]))];
-
     /// `Version.parse`: the parts read, null where `Integer.parseInt` overflowed.
     #[derive(Deserialize)]
     #[serde(deny_unknown_fields)]
@@ -1181,11 +1176,7 @@ mod sbom_rules_parity {
             "versions.jsonl",
             include_str!("golden/versions.jsonl"),
             |case: &Version, _, diffs| {
-                let expected = ASCII_DIGITS_ONLY
-                    .iter()
-                    .find(|(differs, _)| *differs == case.version)
-                    .map_or(case.parts.clone(), |(_, here)| here.map(<[i32]>::to_vec));
-                diffs.eq("parts", parity::version(&case.version), expected);
+                diffs.eq("parts", parity::version(&case.version), case.parts.clone());
             },
         );
         assert_eq!(ran, 28);

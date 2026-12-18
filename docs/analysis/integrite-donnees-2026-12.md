@@ -29,7 +29,7 @@ rien signaler : la conversion `vectispire migrate` d'une base Java 1.0 (V106), l
 | M-7 | faible, **couvert** | migrate | Transformations voulues (V5, V8, V9, V12, V13) jamais jouées sur un jeu Java |
 | S-5 | faible, **corrigé** | schéma | Cinq horodatages à la seconde sur MySQL, `on update` sur un seul moteur |
 | S-6 | faible, **fait** | schéma | Aucun test ne compare les deux moteurs après `V2`–`V15` |
-| E-3 | faible | empreinte | Deux cas limites non ASCII (chiffres de version, échappement `%` SARIF) |
+| E-3 | faible, **corrigé** | empreinte | Deux cas limites non ASCII (chiffres de version, échappement `%` SARIF) |
 
 Gravité : **élevée** = perte silencieuse probable sur une installation réelle ; **moyenne** = perte
 silencieuse sous une condition plausible ; **faible** = condition rare, ou échec bruyant plutôt que
@@ -361,7 +361,7 @@ de checkov) créent des constats que Java ne voyait pas ; ils ne changent aucune
   Jackson et du reste du module ; les compiler hors de leur arbre est un chantier à part. Le test
   E-1 (scanners réels, images de Java) en tient une partie de bout en bout.
 
-### E-3 — Deux cas limites non ASCII (faible)
+### E-3 — Deux cas limites non ASCII (faible → **corrigé** pour la version, **tenu par un test** pour SARIF)
 
 - Chiffres non ASCII dans une version : Java les lit (`Version.java:21`), Rust non
   (`domain-findings/src/end_of_life.rs:134`) — le constat EOL disparaît et son issue se résout. Déjà
@@ -369,6 +369,20 @@ de checkov) créent des constats que Java ne voyait pas ; ils ne changent aucune
 - Chiffres hexadécimaux non ASCII dans un échappement `%` SARIF : Java décode
   (`SarifPaths.java:151-152`), Rust refuse le document (`imports/sarif_paths.rs:118-125`) — un refus
   ne résout rien.
+
+- **Fait (18/12)** :
+  - *Version* : `Version::parse` lit les chiffres que Java lit (`end_of_life::java_digit`, les 37
+    séries de dix chiffres du plan multilingue de base, relevées sur la JVM 25 elle-même). `٣.٩`
+    retrouve son cycle ; la liste d'exceptions `ASCII_DIGITS_ONLY` du test de référence est retirée,
+    `versions.jsonl` (28 cas calculés par la JVM) passe sans elle. `ARCHITECTURE.md` disait de cet
+    écart qu'il ne résolvait « jamais » rien : c'était inexact, l'analyse réussissait sans le
+    constat et l'issue ouverte par Java se résolvait. Test unitaire
+    `a_version_in_another_scripts_digits_finds_its_cycle`.
+  - *SARIF* : l'écart reste, parce qu'il est bruyant — l'import est refusé (400), rien n'est créé ni
+    résolu. Il est maintenant tenu par `an_escape_in_another_scripts_digits_is_refused_not_decoded`
+    et inscrit aux différences avec Java.
+  - Les autres « chiffres ASCII seulement » du code (identifiants, ports, cron) sont des refus et
+    n'ont pas été touchés ; le réglage `eol_warn_days` retombe sur sa valeur par défaut.
 
 ### E-4 — Le purl d'un paquet d'image porte l'architecture de la variante analysée (moyenne → **signalé**, empreinte non touchée)
 
@@ -649,4 +663,4 @@ Identiques des deux côtés : 84 tables, colonnes et ordre, `not null`, clés pr
 6. ~~**S-6**~~, ~~**S-2**~~, ~~**S-3**~~ et ~~**S-5**~~ faits le 18/12 (`V16`) : il reste 8 écarts admis entre
    les moteurs au lieu de 31. ~~**S-4**~~ : la branche est corrigée, les noms saisis étaient déjà repliés par le stockage ; restent les accents et M-4.
 
-Restent à l'état de proposition : E-3 et la suite d'E-2 ; M-4 attend une décision produit.
+Reste à l'état de proposition : la suite d'E-2 (analyseurs de scanner) ; M-4 attend une décision produit.
