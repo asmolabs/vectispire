@@ -337,7 +337,7 @@ pub fn Issues(query: BacklogFilter) -> Element {
     let query = query.normalized();
     let mut filter = use_signal(|| query.clone());
     let mut offset = use_signal(|| 0_u32);
-    let mut size = use_signal(|| PAGE);
+    let mut size = use_signal(|| crate::pages::table::remembered_server_size(PAGE));
     let mut selected = use_signal(Vec::<i64>::new);
     let mut deciding = use_signal(|| None::<Deciding>);
     let mut previewing = use_signal(|| None::<i64>);

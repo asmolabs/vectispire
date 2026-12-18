@@ -342,7 +342,7 @@ pub fn Scans(query: ScanFilter) -> Element {
     let navigator = use_navigator();
     let mut filter = use_signal(|| query.clone());
     let mut offset = use_signal(|| 0_u32);
-    let mut size = use_signal(|| PAGE);
+    let mut size = use_signal(|| super::table::remembered_server_size(PAGE));
     // The address changed — a filter chosen, a link followed, the way back: the list starts again at its first
     // page, under the filter the address now says.
     use_effect(use_reactive!(|query| {
