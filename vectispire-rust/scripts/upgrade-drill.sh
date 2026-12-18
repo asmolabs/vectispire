@@ -520,6 +520,13 @@ else
   sql "select version, description from vectispire_schema_history order by installed_rank desc limit $NEW" | sed 's/^/    V/'
 fi
 
+# An HTTPS token is sealed for its row and its host (decision 0022, amended): one written by a release that sealed it
+# for its row alone is left unused until the operator binds it — the one step of this upgrade that is not the start
+# itself. A no-op once the previous release seals tokens that way too.
+docker exec "$APP_TO" vectispire reseal-secrets --bind-git-token-hosts > "$WORK/bind.log" 2>&1 \
+  || fail "reseal-secrets --bind-git-token-hosts failed: $(cat "$WORK/bind.log")"
+echo "  the HTTPS tokens bound to their host: $(grep -c 're-sealed' "$WORK/bind.log" || true) store line(s) written"
+
 log "5. what $FROM_NAME wrote, read back by this commit"
 # With the session the previous release issued, before anything signs in or uses a key.
 get "$TOKEN" /api/v1/auth/me > /dev/null

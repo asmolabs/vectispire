@@ -455,6 +455,29 @@ fn refusals_are_audited_first_at_the_ceiling_and_within_a_budget() {
     assert!(!written[98].contains("not recorded again"));
 }
 
+/// The sign-in form's tallies say whose refusals they count, and are the webhook's rule otherwise.
+#[test]
+fn a_tally_names_what_it_counts() {
+    let mut clients = RefusalTally::new(RefusalWording::SIGN_IN_CLIENT);
+    assert_eq!(
+        clients
+            .refused("login:client:203.0.113.9", at(0))
+            .as_deref(),
+        Some(" (first in 10 min from this client; more are counted, not recorded)")
+    );
+    assert_eq!(clients.refused("login:client:203.0.113.9", at(1)), None);
+    let mut accounts = RefusalTally::new(RefusalWording::SIGN_IN_ACCOUNT);
+    let written: Vec<String> = (0..150)
+        .filter_map(|i| accounts.refused(&format!("login:account:{i}"), at(1)))
+        .collect();
+    assert_eq!(written.len(), 100);
+    assert!(
+        written[99].ends_with("; sign-in refusals by account are not recorded again for 10 min"),
+        "{}",
+        written[99]
+    );
+}
+
 #[test]
 fn an_address_spends_three_hundred_deliveries_a_minute() {
     let mut budget = DeliveryBudget::default();

@@ -294,6 +294,13 @@ services:
       clamav:
         condition: service_healthy
     restart: unless-stopped
+    # **No capability, and none to gain.** The process is 1000:1000 and needs none: it listens on 3180
+    # and writes only to its two mounts. This is the container that parses what it is sent — SARIF,
+    # SBOM, workbooks — and holds the encryption key and the way to the Docker proxy, so what a fault
+    # in a parser can reach is narrowed as it is for the helpers below. Not `read_only` yet: the
+    # root filesystem has not been proven unwritten under every scan, and a guess is not a control.
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     networks:
       - vectispire-net
       - vectispire-db
@@ -444,6 +451,9 @@ services:
       agent-tls-init:
         condition: service_completed_successfully
     restart: unless-stopped
+    # As for the control plane: the agent clones and reads the trees it is told to scan.
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     networks:
       # Not `vectispire-net`, and above all not `vectispire-db`: the agent needs the API and its own
       # daemon, and a network that also carried the database would hand back what decision 0003

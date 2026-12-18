@@ -236,9 +236,9 @@ RULES = {
         "Chaque réponse porte son `Content-Type`, `X-Content-Type-Options: nosniff` et la politique de sécurité du contenu ; les erreurs de l'API sont en `application/problem+json`.",
         f"{HTTP} (every_route_refuses_the_anonymous_unless_listed)"),
     "V3.2.2": rule("done",
-        "Text from the API is rendered as text nodes by Dioxus, and attribute values escaped; `dangerous_inner_html` is used nowhere in the interface, which a test reads the sources for. "
+        "Text from the API is rendered as text nodes by Dioxus, and attribute values escaped; `dangerous_inner_html` is used nowhere in the interface, nor an inline `style:` attribute, which a test reads the sources for. "
         "A link from the API is followed only when it is `http:` or `https:` (`pages::words::safe_href`), and the server refuses any other ticket URL.",
-        "Le texte venu de l'API est rendu en nœuds texte par Dioxus, et les valeurs d'attribut échappées ; `dangerous_inner_html` n'est utilisé nulle part dans l'interface, "
+        "Le texte venu de l'API est rendu en nœuds texte par Dioxus, et les valeurs d'attribut échappées ; `dangerous_inner_html` n'est utilisé nulle part dans l'interface, pas plus qu'un attribut `style:` en ligne, "
         "ce qu'un test vérifie dans les sources. Un lien venu de l'API n'est suivi que s'il est en `http:` ou `https:` (`pages::words::safe_href`), et le serveur refuse toute autre URL de ticket.",
         f"{UI}/tests/render_integrations.rs (api_text_is_rendered_as_text_and_no_component_injects_markup, a_ticket_url_becomes_a_link_only_when_it_is_a_web_address), "
         f"{UI}/src/pages/words.rs (tests::only_web_links_are_followed), {DDE}/src/tickets/links.rs (tests::a_ticket_url_is_a_web_address_and_nothing_a_click_would_run)"),
@@ -278,7 +278,7 @@ RULES = {
         "Les requêtes sont authentifiées par un en-tête `Authorization: Bearer`, qui n'est pas « CORS-safelisted » : un navigateur ne le joint pas à une requête intersite, aucune requête forgée ne porte donc d'identifiant.",
         f"{HTTP}"),
     "V3.5.2": rule("done", "No CORS preflight is answered: there is no CORS configuration at all.", "Aucun pré-vol CORS n'est accepté : il n'y a aucune configuration CORS."),
-    "V3.5.3": rule("done", "Every state change is a POST or a DELETE; GET routes only read.", "Tout changement d'état est un POST ou un DELETE ; les routes GET ne font que lire.", f"{SRV}/src/routes.rs"),
+    "V3.5.3": rule("done", "Every state change is a POST, a PUT or a DELETE; GET routes only read.", "Tout changement d'état est un POST, un PUT ou un DELETE ; les routes GET ne font que lire.", f"{SRV}/src/routes.rs"),
     "V3.5.4": rule("na", "One application on one origin.", "Une seule application sur une seule origine."),
     "V3.5.5": rule("na", "No `postMessage` listener.", "Aucun écouteur `postMessage`."),
     "V3.7.1": rule("done", "WebAssembly and current browser APIs; no plugin technology.", "WebAssembly et API de navigateur actuelles ; aucune technologie de greffon."),
@@ -451,7 +451,10 @@ RULES = {
         "secret, the hand-off's exchange and single sign-on's start and callback included, before any lookup — per process, as Java's. The start holds an "
         "authorization request in memory: each address keeps at most eight, a new one dropping its own oldest, and past ten thousand the oldest anywhere goes — "
         "never a start refused, which one client could otherwise cause for everybody. The second factor's live challenges are three per account (a new one drops "
-        "the account's oldest) under the shared ceiling: one password, a person's own, cannot fill it for every other account.",
+        "the account's oldest) under the shared ceiling: one password, a person's own, cannot fill it for every other account. Wrong second-factor codes are "
+        "counted twice, 5 in 15 minutes and 20 in 24 hours: the flat short ceiling alone left whoever holds the password 480 guesses a day, and a right code "
+        "clears the short count only. A refusal the throttle answers before checking anything writes one audit entry per client and window, not one per "
+        "attempt — the trail is chained and never purged.",
         "Les plafonds Java — 5 échecs par compte depuis un client, 50 depuis partout, 20 par client tous comptes confondus, 15 minutes, chacun réglable "
         "(`VECTISPIRE_SIGN_IN_FAILURES_*`) — répondus 429 avec `Retry-After`, **comptés dans `t_login_attempt` par toutes les instances** : chaque tentative écrit "
         "son échec et le valide avant de compter, si bien que des tentatives envoyées ensemble n'en admettent jamais plus que le plafond. Le plafond du compte depuis "
@@ -462,8 +465,12 @@ RULES = {
         "avant toute recherche — par processus, comme en Java. Le départ garde une demande d'autorisation en mémoire : chaque adresse en garde au plus huit, "
         "une nouvelle évinçant sa plus ancienne, et au-delà de dix mille la plus ancienne de toutes part — jamais un départ refusé, ce qu'un seul client "
         "pourrait sinon provoquer pour tous. Les défis du second facteur en attente sont trois par compte (un nouveau évince le plus ancien du compte) sous le "
-        "plafond commun : un mot de passe, le sien propre, ne peut le remplir pour tous les autres comptes.",
-        f"{HTTP} (failures_are_uniform_throttled_and_audited), {SRV}/tests/single_sign_on.rs (the_sign_in_doors_are_bucketed_per_address, "
+        "plafond commun : un mot de passe, le sien propre, ne peut le remplir pour tous les autres comptes. Les mauvais codes du second facteur sont comptés "
+        "deux fois, 5 en 15 minutes et 20 en 24 heures : le plafond court seul laissait à qui détient le mot de passe 480 essais par jour, et un bon code ne "
+        "vide que le compteur court. Un refus que la limitation répond avant de rien vérifier écrit une entrée d'audit par client et par fenêtre, non une par "
+        "tentative — le journal est chaîné et jamais purgé.",
+        f"{HTTP} (failures_are_uniform_throttled_and_audited), {SRV}/tests/access.rs (three_codes_a_challenge_five_an_account, "
+        f"wrong_codes_are_counted_over_a_day_and_a_right_one_does_not_clear_them), {SRV}/tests/single_sign_on.rs (the_sign_in_doors_are_bucketed_per_address, "
         f"the_single_sign_on_routes_are_bucketed_per_address), {SRV}/src/services/single_sign_on.rs (tests::one_address_cannot_deny_another), "
         f"{STO}/tests/mfa_challenges.rs (one_account_cannot_fill_the_ceiling), "
         f"{SRV}/tests/deployment_controls.rs (two_instances_count_the_same_failures, attempts_sent_together_never_exceed_the_ceiling, "
@@ -475,22 +482,22 @@ RULES = {
         f"{DB} (users_sessions_and_settings)"),
     "V6.3.3": rule("partial",
         "A second factor (TOTP, with backup codes) is open to every account and, once enrolled, owed at every sign-in: the password step opens no session. "
-        "**An administrator must have one**: a session its password opened without a second factor (`t_session.second_factor`) may only enrol one and sign out — "
+        "**Every role but a plain account's must have one** (`Role::owes_second_factor`: the administrators, the governor, the CISO, the auditor, the audit reader, the security champion): a session its password opened without a second factor (`t_session.second_factor`) may only enrol one and sign out — "
         "every other route answers 403 `second-factor-required`, decided once by the `Caller<R>` extractor (`session::Standing`) —; the enrolment ends that session, "
-        "and the next sign-in proves the password and the code; a promotion closes the account's sessions; an administrator does not remove its own factor but "
+        "and the next sign-in proves the password and the code; a role change closes the account's sessions; such an account does not remove its own factor but "
         "replaces it (`POST /api/v1/auth/mfa/replace`, any account: from a session that proved the factor, with the password, a code of the new secret and a "
-        "current code or a backup code; the other sessions ended), so it is never without one; an "
-        "administrator's sign-on through the provider is refused unless the token states a second factor (`amr`/`acr`). For any other account it stays its choice: "
+        "current code or a backup code; the other sessions ended), so it is never without one; its "
+        "sign-on through the provider is refused unless the token states a second factor (`amr`/`acr`). For a plain account it stays its choice: "
         "no setting makes it mandatory for a password; behind a provider, `VECTISPIRE_PASSWORD_LOGIN=false` leaves single sign-on as the only door, and "
         "`VECTISPIRE_OIDC_REQUIRE_MFA` refuses a sign-on whose token states no second factor.",
         "Un second facteur (TOTP, avec codes de secours) est ouvert à chaque compte et, une fois enrôlé, exigé à chaque connexion : l'étape du mot de passe n'ouvre "
-        "aucune session. **Un administrateur doit en avoir un** : une session que son mot de passe a ouverte sans second facteur (`t_session.second_factor`) ne peut "
+        "aucune session. **Tout rôle autre que simple compte doit en avoir un** (`Role::owes_second_factor` : les administrateurs, le gouverneur, le CISO, l'auditeur, le lecteur d'audit, le champion sécurité) : une session que son mot de passe a ouverte sans second facteur (`t_session.second_factor`) ne peut "
         "qu'en enrôler un et se déconnecter — toute autre route répond 403 `second-factor-required`, décidé une fois par l'extracteur `Caller<R>` "
-        "(`session::Standing`) — ; l'enrôlement termine cette session, et la connexion suivante prouve le mot de passe et le code ; une promotion ferme les sessions "
-        "du compte ; un administrateur ne retire pas son propre facteur mais le remplace (`POST /api/v1/auth/mfa/replace`, tout compte : depuis une session qui a "
+        "(`session::Standing`) — ; l'enrôlement termine cette session, et la connexion suivante prouve le mot de passe et le code ; un changement de rôle ferme les sessions "
+        "du compte ; un tel compte ne retire pas son propre facteur mais le remplace (`POST /api/v1/auth/mfa/replace`, tout compte : depuis une session qui a "
         "prouvé le facteur, avec le mot de passe, un code du nouveau secret et un code courant ou de secours ; les autres sessions fermées), si bien qu'il n'est "
-        "jamais sans facteur ; la connexion d'un administrateur par le fournisseur est refusée si le jeton n'atteste aucun "
-        "second facteur (`amr`/`acr`). Pour tout autre compte, cela reste son choix : aucun paramètre ne le rend obligatoire pour un mot de passe ; derrière un "
+        "jamais sans facteur ; sa connexion par le fournisseur est refusée si le jeton n'atteste aucun "
+        "second facteur (`amr`/`acr`). Pour un simple compte, cela reste son choix : aucun paramètre ne le rend obligatoire pour un mot de passe ; derrière un "
         "fournisseur, `VECTISPIRE_PASSWORD_LOGIN=false` laisse l'authentification unique seule porte, et `VECTISPIRE_OIDC_REQUIRE_MFA` refuse une connexion dont le "
         "jeton n'atteste aucun second facteur.",
         f"{SRV}/tests/sessions.rs (an_administrator_without_a_second_factor_only_enrols, an_administrators_session_without_the_factor_it_holds_lapses, "
@@ -498,7 +505,7 @@ RULES = {
         f"{SRV}/tests/single_sign_on.rs (an_administrator_signs_on_only_with_the_providers_second_factor), "
         f"{STO}/tests/sign_on.rs (an_administrator_signs_on_with_the_providers_second_factor), "
         f"{SRV}/tests/access.rs (enrolment_then_a_sign_in_in_two_steps, a_lone_administrator_replaces_its_own_factor), "
-        f"{DPL}/src/session.rs (tests::an_administrator_session_without_a_second_factor_only_enrols)"),
+        f"{DPL}/src/session.rs (tests::a_privileged_session_without_a_second_factor_only_enrols)"),
     "V6.3.4": rule("done", "See V6.1.3: the router's anonymous routes are listed and tested.", "Voir V6.1.3 : les routes anonymes du routeur sont listées et testées.", f"{HTTP} (every_route_refuses_the_anonymous_unless_listed)"),
     "V6.4.1": rule("partial",
         "No initial password is generated: the bootstrap account's is the operator's, and one an administrator types when creating or resetting an account is held to the"
@@ -562,13 +569,15 @@ RULES = {
         "One identity provider. An account is identified by the provider's `sub`, bound once and never moved (`keycloak_id`, unique). The first binding "
         "is made on an email address the provider verified — a `preferred_username` is whatever the realm lets a person choose, and counts only where "
         "`VECTISPIRE_OIDC_REALM_CONTROLS_USERNAMES` states that the realm's administrators alone set usernames — and is refused for a privileged account, "
-        "one with a local second factor, one the directory lowered, a name the collation merely resembles; altogether with `VECTISPIRE_OIDC_LINK_BY_CLAIM=false`.",
+        "one with a local second factor, one the directory lowered, a name the collation merely resembles; altogether with `VECTISPIRE_OIDC_LINK_BY_CLAIM=false`. "
+        "A bound account signs in through the provider only: its local password opens no session, answered as a wrong one.",
         "Un seul fournisseur d'identité. Un compte est identifié par le `sub` du fournisseur, lié une fois et jamais déplacé (`keycloak_id`, unique). La "
         "première liaison se fait sur une adresse e-mail que le fournisseur a vérifiée — un `preferred_username` est ce que le royaume laisse chacun choisir, et "
         "ne compte que si `VECTISPIRE_OIDC_REALM_CONTROLS_USERNAMES` déclare que seuls les administrateurs du royaume fixent les noms — et elle est refusée "
         "pour un compte privilégié, un compte à second facteur local, un compte que l'annuaire a rétrogradé, un nom que la collation ne fait que rapprocher ; "
-        "entièrement avec `VECTISPIRE_OIDC_LINK_BY_CLAIM=false`.",
-        f"{SRV}/tests/single_sign_on.rs (the_binding_rules_hold_at_the_callback, the_operators_switches_decide_the_binding, "
+        "entièrement avec `VECTISPIRE_OIDC_LINK_BY_CLAIM=false`. "
+        "Un compte lié ne se connecte que par le fournisseur : son mot de passe local n'ouvre aucune session, et reçoit la réponse d'un mot de passe erroné.",
+        f"{SRV}/tests/single_sign_on.rs (the_binding_rules_hold_at_the_callback, the_operators_switches_decide_the_binding, a_bound_account_no_longer_signs_in_with_its_password, "
         f"by_default_only_a_verified_email_links_an_account), {DPL}/src/oidc.rs (tests::a_username_links_only_where_the_realm_controls_it), "
         f"{STO}/tests/sign_on.rs (concurrent_first_sign_ons_are_decided_under_the_lock)"),
     "V6.8.2": rule("done",
@@ -606,10 +615,14 @@ RULES = {
     "V7.4.2": rule("done", "A deactivated account's token is refused at the next request (the account is re-read each time); deleting an account cascades to its sessions.", "Le jeton d'un compte désactivé est refusé à la requête suivante (le compte est relu à chaque fois) ; supprimer un compte supprime ses sessions en cascade.", f"{SRV}/src/http/auth.rs"),
     "V7.4.3": rule("done",
         "A password change closes every other session of the account, without being asked; after enrolling or removing a second factor, **My sessions** ends every "
-        "other one in a gesture (an administrator's enrolment ends the session it was made from).",
+        "other one in a gesture (an administrator's enrolment ends the session it was made from). A sign-in waiting for its second-factor code ends with the password it proved: "
+        "a password change, a reset, a deactivation — an administrator's or the directory's — delete the account's pending challenges in the same transaction.",
         "Un changement de mot de passe ferme toutes les autres sessions du compte, sans qu'il faille le demander ; après l'enrôlement ou le retrait d'un second "
-        "facteur, **Mes sessions** termine toutes les autres d'un geste (l'enrôlement d'un administrateur termine la session d'où il a été fait).",
-        f"{HTTP} (sign_in_then_the_password_change_gate), {SRV}/tests/sessions.rs (a_person_lists_and_ends_their_own_sessions)"),
+        "facteur, **Mes sessions** termine toutes les autres d'un geste (l'enrôlement d'un administrateur termine la session d'où il a été fait). Une connexion en attente "
+        "de son code de second facteur prend fin avec le mot de passe qu'elle a prouvé : un changement de mot de passe, une réinitialisation, une désactivation — par un "
+        "administrateur ou par l'annuaire — suppriment les défis en attente du compte dans la même transaction.",
+        f"{HTTP} (sign_in_then_the_password_change_gate), {SRV}/tests/sessions.rs (a_person_lists_and_ends_their_own_sessions), "
+        f"{STO}/tests/mfa_challenges.rs (a_challenge_does_not_outlive_what_shuts_its_holder_out)"),
     "V7.4.4": rule("done", "Sign-out is in the menu of every authenticated screen.", "La déconnexion figure dans le menu de chaque écran authentifié.", f"{UI}/src/app.rs"),
     "V7.4.5": rule("done",
         "An administrator closes an individual account's sessions: deactivating it, resetting its password or its second factor, or changing its role closes every "
@@ -673,9 +686,9 @@ RULES = {
         "si bien qu'un nouveau gestionnaire sans son extracteur le fait échouer ; une entrée d'`ANONYMOUS` que le routeur ne sert pas aussi. Le même parcours tient le lecteur d'audit à la piste et à son propre compte : toute autre route lui répond comme un chemin non servi.",
         f"{HTTP} (every_route_refuses_the_anonymous_unless_listed, a_role_marker_is_not_authorization, the_audit_reader_reaches_the_trail_and_its_own_account_only)"),
     "V8.2.2": rule("done",
-        "A role is not authorization over data: the caller's `Visibility` (own grants, teams', projects') narrows the query before paging, and a target outside it is answered 404, never 403; a project's report is asked only by a reader of the whole project (404 otherwise), and never by the governor, who acts under no rule (403).",
-        "Un rôle n'autorise pas l'accès aux données : la `Visibility` de l'appelant (ses droits, ceux de ses équipes, de ses projets) restreint la requête avant la pagination, et une cible hors de celle-ci répond 404, jamais 403 ; le rapport d'un projet n'est demandé que par qui voit tout le projet (404 sinon), et jamais par le gouverneur, qui n'agit sous aucune règle (403).",
-        f"{HTTP} (a_role_marker_is_not_authorization, gate_inputs_and_refusals), {DB} (visibility_follows_grants_teams_and_projects), {SRV}/tests/credentials.rs (filing_into_a_project_moves_who_sees_the_target, a_hidden_target_is_neither_filed_nor_removed), {SRV}/tests/posture.rs (every_figure_is_narrowed_before_it_is_computed, a_scope_s_compliance_is_the_contract), "
+        "A role is not authorization over data: the caller's `Visibility` (own grants, teams', projects') narrows the query before paging, and a target outside it is answered 404, never 403; a project's report is asked only by a reader of the whole project (404 otherwise), and never by the governor, who acts under no rule (403). A test reads every handler that takes a path id from a caller who may not see every target — an account, or a key under any role — and fails on one that neither resolves the allowance nor hands its caller to the service that does.",
+        "Un rôle n'autorise pas l'accès aux données : la `Visibility` de l'appelant (ses droits, ceux de ses équipes, de ses projets) restreint la requête avant la pagination, et une cible hors de celle-ci répond 404, jamais 403 ; le rapport d'un projet n'est demandé que par qui voit tout le projet (404 sinon), et jamais par le gouverneur, qui n'agit sous aucune règle (403). Un test lit chaque gestionnaire qui prend un identifiant de chemin d'un appelant susceptible de ne pas voir toutes les cibles — un compte, ou une clé sous n'importe quel rôle — et échoue sur celui qui ne résout pas la visibilité ni ne passe son appelant au service qui le fait.",
+        f"{HTTP} (a_role_marker_is_not_authorization, gate_inputs_and_refusals, every_target_route_resolves_visibility, the_visibility_guard_reads_handlers_and_keys), {DB} (visibility_follows_grants_teams_and_projects), {SRV}/tests/credentials.rs (filing_into_a_project_moves_who_sees_the_target, a_hidden_target_is_neither_filed_nor_removed), {SRV}/tests/posture.rs (every_figure_is_narrowed_before_it_is_computed, a_scope_s_compliance_is_the_contract), "
         f"{SRV}/tests/report_runs.rs (a_request_is_refused_before_anything_is_queued), "
         f"{SRV}/tests/exploration.rs (the_trail_and_the_overview_page_after_the_visibility), {DB} (the_history_page_is_a_page_of_what_the_reader_sees, allowances_read_together_equal_each_read_alone), "
         f"{SRV}/tests/checklists.rs (the_revisions_and_the_candidates_page_as_their_whole_lists)"),
@@ -789,7 +802,7 @@ RULES = {
     "V11.2.3": rule("done", "AES-256, SHA-256, HMAC-SHA256, 256-bit tokens: at least 128 bits of security everywhere.", "AES-256, SHA-256, HMAC-SHA256, jetons de 256 bits : au moins 128 bits de sécurité partout."),
     "V11.3.1": rule("done", "No ECB, no padding scheme: GCM only.", "Ni ECB ni bourrage : GCM uniquement.", f"{CRY}/src/cipher.rs"),
     "V11.3.2": rule("done", "AES-256-GCM, 96-bit random nonce, 128-bit tag.", "AES-256-GCM, nonce aléatoire de 96 bits, étiquette de 128 bits.", f"{CRY}/src/cipher.rs (tests::opens_what_the_jvm_sealed)"),
-    "V11.3.3": rule("done", "Authenticated encryption, with the row as associated data: a ciphertext moved to another row does not open.", "Chiffrement authentifié, avec la ligne comme donnée associée : un chiffré déplacé dans une autre ligne ne s'ouvre pas.", f"{CRY}/src/cipher.rs (tests::a_ciphertext_moved_to_another_row_does_not_open, tests::credentials_are_sealed_as_the_jvm_seals_them), {SRV}/tests/credentials.rs (a_deployment_key_is_sealed_for_its_row_and_never_answered, the_list_says_which_key_opens_each_secret_and_pages)"),
+    "V11.3.3": rule("done", "Authenticated encryption, with the row as associated data: a ciphertext moved to another row does not open. An HTTPS token's associated data names its host too: a row whose host was rewritten opens nothing, so the token is never sent anywhere but where it was issued for (decision 0022, amended).", "Chiffrement authentifié, avec la ligne comme donnée associée : un chiffré déplacé dans une autre ligne ne s'ouvre pas. La donnée associée d'un jeton HTTPS nomme aussi son hôte : une ligne dont l'hôte a été réécrit n'ouvre rien, si bien que le jeton n'est jamais envoyé ailleurs que là pour où il a été émis (décision 0022, amendée).", f"{CRY}/src/cipher.rs (tests::a_ciphertext_moved_to_another_row_does_not_open, tests::a_token_whose_host_was_rewritten_does_not_open, tests::credentials_are_sealed_as_the_jvm_seals_them), {SRV}/tests/key_rotation.rs (a_token_sealed_before_its_host_was_bound_is_carried_over_by_the_pass_asked_to), {SRV}/tests/credentials.rs (a_deployment_key_is_sealed_for_its_row_and_never_answered, the_list_says_which_key_opens_each_secret_and_pages)"),
     "V11.4.1": rule("done", "SHA-256 and HMAC-SHA256 only; no MD5 or SHA-1.", "SHA-256 et HMAC-SHA256 uniquement ; ni MD5 ni SHA-1.", f"{KRN}/src/digest.rs (known_vectors)"),
     "V11.4.2": rule("done", "Argon2id, 19 MiB, 2 passes, 1 lane — OWASP's parameters.", "Argon2id, 19 Mio, 2 passes, 1 voie — les paramètres de l'OWASP.", f"{CRY}/src/password.rs (tests::todays_cost_needs_no_rehash)"),
     "V11.4.3": rule("done", "The audit chain and fingerprints use SHA-256.", "La chaîne d'audit et les empreintes utilisent SHA-256.", f"{DOM}/tests/regression.rs"),
@@ -1044,7 +1057,7 @@ RULES = {
     "V16.2.3": rule("done", "Logs go to standard output and the audit table only, as the annex states.", "Les journaux vont sur la sortie standard et dans la table d'audit uniquement, comme l'annexe l'énonce."),
     "V16.2.4": rule("done", "JSON lines (`tracing-subscriber`), readable by any collector.", "Lignes JSON (`tracing-subscriber`), lisibles par tout collecteur."),
     "V16.2.5": rule("done", "Every password, code, token, key and seed a request, an answer, a task or the configuration holds is one type, `secret::Secret` (server, storage, agent and interface alike): `Debug` writes `<redacted>`, no `Display`, wiped on drop; a decrypted value is one too (`Decrypted`, `open`, Vault's plaintext), and so are a generated encryption key and a normalised passphrase while they live; the start-up log shows the key count, not the keys; `vectispire migrate` names its two databases without their credentials (`migration::Endpoint`), and takes a `jdbc:` URL's password from the environment or a file rather than the command line.", "Chaque mot de passe, code, jeton, clé et graine que porte une requête, une réponse, une tâche ou la configuration est d'un seul type, `secret::Secret` (serveur, stockage, agent et interface) : `Debug` écrit `<redacted>`, pas de `Display`, effacé à la libération ; une valeur déchiffrée en est un aussi (`Decrypted`, `open`, le clair de Vault), comme une clé de chiffrement générée et une phrase de passe normalisée le temps qu'elles vivent ; le journal de démarrage montre le nombre de clés, pas les clés ; `vectispire migrate` nomme ses deux bases sans leurs identifiants (`migration::Endpoint`) et lit le mot de passe d'une URL `jdbc:` dans l'environnement ou un fichier plutôt que sur la ligne de commande.", f"{CRY}/src/key.rs (tests::a_generated_key_is_used_as_is), {DPL}/src/credentials.rs (tests::a_secret_is_never_printed), {DOM}/tests/secrets_redacted.rs (the_requests_and_answers_that_carry_a_secret_never_print_it, the_values_read_from_a_request_never_print_their_secret), {SRV}/src/cli/migration.rs (tests::a_password_never_reaches_the_log)"),
-    "V16.3.1": rule("done", "`LOGIN_SUCCESS`, `LOGIN_FAILURE`, `LOGIN_BLOCKED`, `PASSWORD_CHANGED` are audited with address and user agent.", "`LOGIN_SUCCESS`, `LOGIN_FAILURE`, `LOGIN_BLOCKED`, `PASSWORD_CHANGED` sont audités avec adresse et agent utilisateur.", f"{HTTP} (failures_are_uniform_throttled_and_audited)"),
+    "V16.3.1": rule("done", "`LOGIN_SUCCESS`, `LOGIN_FAILURE`, `LOGIN_BLOCKED`, `PASSWORD_CHANGED` are audited with address and user agent. Every attempt that was checked is recorded, success or failure; of the attempts the throttle refused before checking anything, the first of a client in ten minutes and the twentieth are, the entry saying that more are counted and not recorded (annex, \"Limits and anti-automation\").", "`LOGIN_SUCCESS`, `LOGIN_FAILURE`, `LOGIN_BLOCKED`, `PASSWORD_CHANGED` sont audités avec adresse et agent utilisateur. Toute tentative vérifiée est enregistrée, succès ou échec ; des tentatives que la limitation a refusées avant de rien vérifier, la première d'un client en dix minutes et la vingtième le sont, l'entrée disant que les suivantes sont comptées et non enregistrées (annexe, « Limites et anti-automatisation »).", f"{HTTP} (failures_are_uniform_throttled_and_audited)"),
     "V16.3.2": rule("done", "A role refusal is audited `ACCESS_DENIED` with the path and the account; so is a session, a key or an agent presented on `/scim`, and the address that empties its budget of refused bearer credentials.", "Un refus de rôle est audité `ACCESS_DENIED` avec le chemin et le compte ; de même une session, une clé ou un agent présentés sur `/scim`, et l'adresse qui épuise son budget d'identifiants porteurs refusés.", f"{HTTP} (a_role_marker_is_not_authorization), {SRV}/tests/scim.rs (scim_takes_the_token_and_nothing_else, refused_bearer_tokens_are_counted_and_capped)"),
     "V16.3.3": rule("done",
         "The security events Java defines (`SecurityEventType`, the SIEM catalogue with its frozen signature ids) are ported, and each is signalled from the audit entry "
@@ -1078,14 +1091,20 @@ RULES = {
         "The audit log is read by the governance roles and the audit reader only — a role that reads it without seeing the estate — and has no route that edits or deletes an entry; it is a hash chain whose verification detects an edit or "
         "a deletion inside it. The deletion the chain cannot see — the newest entry, which nobody descends from — is seen by the mirror (`VECTISPIRE_AUDIT_MIRROR`, "
         "Java's file mirror: every entry appended as a JSON line before its transaction commits), which the verification compares as a multiset of entry hashes: "
-        "`intact` is false and the SIEM told when the mirror holds an entry the table lost. Without a mirror the verification answers `mirrored: false`.",
+        "`intact` is false and the SIEM told when the mirror holds an entry the table lost. Without a mirror the verification answers `mirrored: false`. "
+        "An entry pseudonymised by an account's deletion is no longer compared with its hash; the deletion's own entry seals every erased entry as it stands (a digest in its description, under its hash), "
+        "and the verification — the route's and the offline verifier's — compares them with the newest seal: an entry rewritten and marked erased, or an erased entry edited afterwards, breaks the chain.",
         "Le journal d'audit n'est lu que par les rôles de gouvernance et le lecteur d'audit — un rôle qui le lit sans voir le parc — et aucune route n'en modifie ni n'en supprime une entrée ; c'est une chaîne d'empreintes dont la "
         "vérification détecte une modification ou une suppression en son sein. La suppression que la chaîne ne voit pas — l'entrée la plus récente, dont personne ne "
         "descend — est vue par le miroir (`VECTISPIRE_AUDIT_MIRROR`, le miroir fichier de Java : chaque entrée ajoutée en ligne JSON avant la validation de sa "
         "transaction), que la vérification compare comme un multiensemble d'empreintes : `intact` est faux et le SIEM averti quand le miroir détient une entrée que "
-        "la table a perdue. Sans miroir, la vérification répond `mirrored: false`.",
+        "la table a perdue. Sans miroir, la vérification répond `mirrored: false`. "
+        "Une entrée pseudonymisée par la suppression d'un compte n'est plus comparée à son empreinte ; l'entrée de la suppression scelle toutes les entrées effacées telles qu'elles sont (une empreinte dans sa description, sous sa propre empreinte), "
+        "et la vérification — celle de la route et celle du vérificateur hors ligne — les compare au sceau le plus récent : une entrée réécrite et marquée effacée, ou une entrée effacée puis modifiée, casse la chaîne.",
         f"{DB} (the_audit_chain_holds_under_concurrent_writers), {SRV}/tests/deployment_controls.rs (the_mirror_sees_the_deletion_the_chain_cannot), "
-        f"{DPL}/src/audit_mirror.rs (tests::a_deleted_tail_and_an_unmirrored_insert_are_each_counted)"),
+        f"{DPL}/src/audit_mirror.rs (tests::a_deleted_tail_and_an_unmirrored_insert_are_each_counted), "
+        f"{DPL}/src/audit.rs (tests::an_entry_rewritten_and_marked_erased_by_an_old_erasure_breaks_the_chain, tests::erased_entries_no_erasure_seals_break_the_chain), "
+        f"{SRV}/tests/administration.rs (a_deleted_account_is_erased_and_the_chain_still_verifies), crates/vectispire-verify/tests/tampering.rs (an_entry_hidden_behind_an_erasure_is_seen_offline)"),
     "V16.4.3": rule("done",
         "Security events are sent to a separate system: the SIEM export (CEF over HTTP or syslog UDP/TCP/TLS, behind the outbound guard), queued in the transaction of what they describe — an audit entry that signals one, a refused gate, a secret found, a throttled sign-in — and relayed with retries; a tampered audit trail is told through the outbox the tampering did not touch. Every audit entry is also copied to the mirror file (`VECTISPIRE_AUDIT_MIRROR`), outside the database, for a log collector to ship off the host.",
         "Les événements de sécurité partent vers un système séparé : l'export SIEM (CEF en HTTP ou syslog UDP/TCP/TLS, derrière la garde sortante), mis en file dans la transaction de ce qu'ils décrivent — une entrée d'audit qui en signale un, un gate refusé, un secret trouvé, une connexion limitée — et relayés avec reprises ; un journal d'audit falsifié est signalé par l'outbox que la falsification n'a pas touchée. Chaque entrée d'audit est aussi copiée dans le fichier miroir (`VECTISPIRE_AUDIT_MIRROR`), hors de la base, qu'un collecteur expédie hors de l'hôte.",

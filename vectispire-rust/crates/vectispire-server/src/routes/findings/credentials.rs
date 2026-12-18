@@ -167,7 +167,7 @@ pub(in crate::routes) async fn list_git_tokens(
         state_of(
             state.keys.clone(),
             token.sealed.clone(),
-            Context::git_token(&token.id.to_string()),
+            Context::git_token(&token.id.to_string(), &token.host),
         )
     })
     .await
@@ -199,7 +199,7 @@ pub(in crate::routes) async fn add_git_token(
     let ciphertext = sealed(
         &state,
         token.token.expose(),
-        &Context::git_token(&id.to_string()),
+        &Context::git_token(&id.to_string(), token.host.as_str()),
     )
     .await?;
     let now = state.clock.now();

@@ -93,11 +93,14 @@ token lives in the provider's configuration, so what it may do is deliberately b
   changed as the resource.
 - **Administrative accounts are not the directory's to change.** Replacing, patching or deleting an
   administrator or a superuser answers `403`; they are administered in Vectispire.
-- **The directory grants the scoped roles only — User and Security Champion.** A `roles` value of
-  `ADMIN`, `SUPERUSER`, `CISO`, `AUDITOR` or `AUDIT_READER` — a role that administers, sees the
-  whole estate or reads every account's actions — answers `400`: those are granted in Vectispire, by its administrators. There is no setting to
-  widen this: a directory deciding those roles is a directory token holding the estate. Sending
-  back the role an account already holds is not a grant, and is accepted.
+- **The directory makes plain accounts only — the User role.** A `roles` value of
+  `ADMIN`, `SUPERUSER`, `CISO`, `AUDITOR`, `AUDIT_READER` or `SECURITY_CHAMPION` — a role that
+  administers, sees the whole estate, reads every account's actions or approves triage decisions —
+  answers `400`: those are granted in Vectispire, by its administrators, and a role that approves
+  waits for a second administrator under four-eyes. There is no setting to widen this: a directory
+  deciding those roles is a directory token holding the estate, or approving its own requests.
+  Sending back the role an account already holds is not a grant, and is accepted; lowering an
+  account to User is the directory's to do.
 - **A replacement without `roles` leaves the role as it is** — it no longer demotes to User.
 - **`externalId` is bound once.** Changing it on an account that already has one answers `400`: a
   new subject means a new account.
@@ -160,10 +163,10 @@ to the client, or configure an `acr` level), set `VECTISPIRE_OIDC_REQUIRE_MFA=tr
 states no second factor is then refused, with a message that says why. The values that count are
 `VECTISPIRE_OIDC_MFA_AMR` and `VECTISPIRE_OIDC_MFA_ACR` — see [Configuration](../reference/configuration.md).
 
-**An administrator is held to it whatever that setting says** (ASVS V6.3.3): a sign-on of an
-administrative account whose token states no second factor is refused before anything is bound,
+**Every role but User is held to it whatever that setting says** (ASVS V6.3.3): a sign-on of an
+account holding a role whose token states no second factor is refused before anything is bound,
 audited, and the screen says `mfa_required`. A local TOTP cannot stand in for it, since a sign-on never
-asks for the local code. The session a stated second factor opens administers at once.
+asks for the local code. The session a stated second factor opens has its role at once.
 
 ## Configuration
 
@@ -189,6 +192,17 @@ the realm's second factor can be walked around through the other door.
 This is deliberately a number rather than a refusal. PCI DSS and SOC 2 both require a second
 factor, and a report that scored them compliant while Vectispire accepted a password alone was
 handing an assessor their own diligence back as a conclusion.
+
+### A bound account signs in through the provider only
+
+Once an account is bound to its identity at the provider — by its first sign-on, or by
+[SCIM](#provisioning-from-the-directory-scim) — its password no longer opens a session, even with password
+sign-in left on: the attempt is answered `Invalid credentials.` and recorded as a failed sign-in, like a
+wrong password. The password it had before the binding would otherwise stay a second door, one the realm's
+second factor never sees and that stays open after the provider has disabled the person.
+
+Accounts nobody bound keep their password. **Keep one administrator that is not bound to the provider**,
+with its own second factor: it is the way in on the day the provider is unreachable.
 
 ### Turning off password login
 

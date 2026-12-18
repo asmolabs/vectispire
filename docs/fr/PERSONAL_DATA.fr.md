@@ -110,15 +110,20 @@ supprimée.
 
 La suppression écrit une entrée d'audit, `USER_DELETED`, qui ne nomme le compte que par son identifiant et
 son pseudonyme, et compte ce qui a été effacé : `Account deleted: erased:42 — personal data erased: 118 audit
-entries and 6 attributions pseudonymised`.
+entries and 6 attributions pseudonymised — seal sha256:…`.
 
 **La chaîne d'audit se vérifie toujours.** Une entrée effacée garde son empreinte et son lien : l'entrée
 suivante pointe toujours vers elle, et une suppression à côté est toujours détectée. Son contenu n'est plus
 comparé à son empreinte — il a été réécrit après avoir été haché — et elle consigne quelle entrée
 `USER_DELETED` l'a effacée. La vérification (`GET /api/v1/audit-log/verify`) n'accepte une entrée effacée que
 si cette entrée existe dans la chaîne et a été écrite après elle, et compte les entrées effacées à part
-(`erased`, à côté de `verified` et `unverifiable`). Une entrée modifiée à la main et marquée « effacée » sans
-cet effacement consigné casse la chaîne.
+(`erased`, à côté de `verified` et `unverifiable`).
+
+L'entrée de la suppression **scelle** aussi ce qui a été effacé : sa description se termine par
+` — seal sha256:…`, l'empreinte de toutes les entrées effacées telles qu'elles sont après l'effacement, que
+l'empreinte de l'entrée elle-même couvre. La vérification compare les entrées effacées au sceau le plus
+récent. Une entrée modifiée à la main et marquée « effacée » casse la chaîne, qu'elle nomme ou non un
+effacement réel, et une entrée effacée puis modifiée la casse aussi.
 
 ### 3.3 Non atteint — à traiter par l'exploitant
 

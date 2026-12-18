@@ -78,7 +78,7 @@ pub enum SignOnRefused {
     #[error(
         "This account is an administrator's, and an administrator signs in with a second factor: the identity provider stated none for this sign-on."
     )]
-    AdministratorWithoutSecondFactor,
+    PrivilegedWithoutSecondFactor,
     #[error(
         "The identity provider returned no email address it has verified, and an account is linked by a verified email only unless the realm controls usernames (vectispire.oidc.realm-controls-usernames)."
     )]
@@ -98,7 +98,7 @@ impl SignOnRefused {
             Self::Deactivated => Refusal::Deactivated,
             Self::NoUsername => Refusal::NoUsername,
             Self::UnverifiedEmail => Refusal::UnverifiedEmail,
-            Self::MfaRequired | Self::AdministratorWithoutSecondFactor => Refusal::MfaRequired,
+            Self::MfaRequired | Self::PrivilegedWithoutSecondFactor => Refusal::MfaRequired,
             Self::NoVerifiedEmail => Refusal::NoVerifiedEmail,
         }
     }
@@ -260,16 +260,17 @@ pub enum Link {
 }
 
 impl Candidate<'_> {
-    /// **An administrator signs on with the provider's second factor, or not at all** (ASVS V6.3.3). A
+    /// **A privileged account signs on with the provider's second factor, or not at all** (ASVS V6.3.3,
+    /// `Role::owes_second_factor`). A
     /// sign-on skips the local TOTP by design — the provider authenticates —, so a local factor enrolled
     /// later would never be asked for on this way in: the provider's statement is the only second factor
     /// a federated session can carry. Asked before anything is bound.
     ///
     /// # Errors
-    /// [`SignOnRefused::AdministratorWithoutSecondFactor`].
+    /// [`SignOnRefused::PrivilegedWithoutSecondFactor`].
     pub const fn admits(&self, stated: Assurance) -> Result<(), SignOnRefused> {
-        match (self.role.is_administrative(), stated) {
-            (true, Assurance::Password) => Err(SignOnRefused::AdministratorWithoutSecondFactor),
+        match (self.role.owes_second_factor(), stated) {
+            (true, Assurance::Password) => Err(SignOnRefused::PrivilegedWithoutSecondFactor),
             _ => Ok(()),
         }
     }
@@ -563,19 +564,19 @@ mod tests {
             Err(SignOnRefused::Deactivated)
         );
         assert_eq!(SignOnRefused::Lowered.code(), Refusal::Privileged);
-        // An administrator signs on with the provider's second factor; nobody else needs it here.
+        // A privileged account signs on with the provider's second factor; a plain one need not.
         for role in Role::ALL.iter().copied() {
             let found = Candidate { role, ..plain() };
             assert_eq!(found.admits(Assurance::SecondFactor), Ok(()), "{role}");
-            let expected = if role.is_administrative() {
-                Err(SignOnRefused::AdministratorWithoutSecondFactor)
+            let expected = if role != Role::User {
+                Err(SignOnRefused::PrivilegedWithoutSecondFactor)
             } else {
                 Ok(())
             };
             assert_eq!(found.admits(Assurance::Password), expected, "{role}");
         }
         assert_eq!(
-            SignOnRefused::AdministratorWithoutSecondFactor.code(),
+            SignOnRefused::PrivilegedWithoutSecondFactor.code(),
             Refusal::MfaRequired
         );
         assert_eq!(SignOnRefused::NotLinked.code().wire_name(), "no_account");

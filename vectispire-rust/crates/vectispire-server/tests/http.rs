@@ -334,6 +334,11 @@ async fn the_audit_reader_reaches_the_trail_and_its_own_account_only() {
     let app = App::new("audit_reader").await;
     app.account("reader", Role::AuditReader, false).await;
     let token = app.token("reader").await;
+    // The role owes a second factor (ASVS V6.3.3): without it the session reaches its enrolment only, and
+    // this test would read every refusal as the role's confinement.
+    vectispire_storage::fixtures::second_factor_proved(&app.db, "reader")
+        .await
+        .expect("the second factor proved");
     let open: &[(Method, &str)] = &[
         (Method::GET, "/api/v1/audit-log"),
         (Method::GET, "/api/v1/audit-log/operation-types"),
@@ -409,6 +414,16 @@ async fn the_audit_reader_reaches_the_trail_and_its_own_account_only() {
             problem["code"], "no-such-route",
             "{method} {pattern}: {status}"
         );
+        // The route is the reader's, and it answers: the role keeps its second factor (ASVS V6.3.3), which is
+        // the rule's own refusal, not the role's confinement.
+        if *pattern == "/api/v1/auth/mfa/disable" {
+            assert_eq!(
+                (status, problem["code"].as_str()),
+                (StatusCode::FORBIDDEN, Some("second-factor-required")),
+                "{problem}"
+            );
+            continue;
+        }
         assert_ne!(
             status,
             StatusCode::FORBIDDEN,
@@ -696,6 +711,14 @@ async fn failures_are_uniform_throttled_and_audited() {
     );
     assert!(headers.contains_key(header::RETRY_AFTER));
     assert!(problem["retryAfterSeconds"].as_u64().is_some_and(|s| s > 0));
+    // Refused again, and again under another spelling: nothing was checked, and the trail — chained, never
+    // purged — is not given a line for each attempt of a client it already knows to be refused.
+    for name in ["bob", "BOB"] {
+        assert_eq!(
+            app.login(name, "still wrong").await.0,
+            StatusCode::TOO_MANY_REQUESTS
+        );
+    }
 
     app.clock.advance(Duration::minutes(16));
     assert_eq!(
@@ -704,7 +727,14 @@ async fn failures_are_uniform_throttled_and_audited() {
         "the window slides"
     );
     assert!(app.audited("LOGIN_FAILURE").await.len() >= 5);
-    assert_eq!(app.audited("LOGIN_BLOCKED").await.len(), 1);
+    let blocked = app.audited("LOGIN_BLOCKED").await;
+    assert_eq!(blocked.len(), 1, "three refusals, one entry: {blocked:?}");
+    assert!(
+        blocked[0].1.ends_with(
+            "s to wait) (first in 10 min from this client; more are counted, not recorded)"
+        ),
+        "{blocked:?}"
+    );
 }
 
 #[tokio::test]
@@ -2931,7 +2961,10 @@ async fn a_repository_task_is_refused_for_good_when_its_url_or_credential_cannot
         .repository_scan("https://gitlab.example.org/team/api.git", 20)
         .await;
     let token = vectispire_crypto::Keyring::from(test_key())
-        .seal("glpat-secret", &vectispire_crypto::Context::git_token("t1"))
+        .seal(
+            "glpat-secret",
+            &vectispire_crypto::Context::git_token("t1", "gitlab.example.org"),
+        )
         .expect("seal");
     fixtures::execute(&app.db, &format!("insert into t_git_token (id, name, host, username, token, created_at) values ('t1', 'ci', 'gitlab.example.org', 'oauth2', '{token}', '2026-06-01 12:00:00')")).await.expect("token");
     fixtures::execute(
@@ -5075,40 +5108,112 @@ async fn the_interface_is_served_precompressed_by_what_the_client_accepts() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// One `async fn` of a route file: its name, its signature and its body, as text.
+struct RouteFn<'a> {
+    name: &'a str,
+    signature: &'a str,
+    body: &'a str,
+}
+
+/// Every `async fn` of `source`, its body cut at the brace that closes it.
+fn route_fns(source: &str) -> Vec<RouteFn<'_>> {
+    let mut found = Vec::new();
+    let mut rest = 0;
+    while let Some(at) = source[rest..].find("async fn ") {
+        let start = rest + at + "async fn ".len();
+        let name_len = source[start..]
+            .find(|c: char| !(c.is_alphanumeric() || c == '_'))
+            .unwrap_or(0);
+        let Some(open) = source[start..].find("{\n").map(|i| start + i) else {
+            break;
+        };
+        let mut depth = 0usize;
+        let mut end = open;
+        for (i, c) in source[open..].char_indices() {
+            match c {
+                '{' => depth += 1,
+                '}' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        end = open + i;
+                        break;
+                    }
+                }
+                _ => {}
+            }
+        }
+        found.push(RouteFn {
+            name: &source[start..start + name_len],
+            signature: &source[start..open],
+            body: &source[open..end],
+        });
+        rest = end;
+    }
+    found
+}
+
+/// The name a handler gives its `Caller<…>` and the requirement it states, if it takes one.
+fn caller_of(signature: &str) -> Option<(&str, &str)> {
+    let at = signature.find(": Caller<")?;
+    let name = signature[..at]
+        .rsplit(|c: char| !(c.is_alphanumeric() || c == '_'))
+        .next()?;
+    let marker = &signature[at + ": Caller<".len()..];
+    Some((name, &marker[..marker.find('>')?]))
+}
+
+/// Whether a caller admitted under `marker` may be one that does not see every target: an account of any
+/// role, a writer, a coverage reader — or **a key**, whatever role the route asks of its owner. A key
+/// restricted to one target keeps its owner's role: an administrator's restricted key once triggered a
+/// scan of every repository through a route "for administrators".
+fn may_be_restricted(marker: &str) -> bool {
+    let role = marker
+        .split(',')
+        .next()
+        .unwrap_or_default()
+        .rsplit("::")
+        .next()
+        .unwrap_or_default()
+        .trim();
+    let takes_a_key = marker.contains(',');
+    matches!(role, "AnyAccount" | "Writer" | "CoverageReader") || takes_a_key
+}
+
+fn word_in(text: &str, word: &str) -> bool {
+    text.match_indices(word).any(|(at, _)| {
+        let before = text[..at].chars().next_back();
+        let after = text[at + word.len()..].chars().next();
+        let part = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || c == '_');
+        !part(before) && !part(after)
+    })
+}
+
+/// **Handler by handler**, not file by file: a handler that takes an id from its path and admits a caller
+/// who may not see every target either resolves `caller.allowance(&state)` itself or hands its caller to
+/// the service that does. One that does neither — `_caller`, a path id, a query — is the route that answers
+/// about a target its caller cannot see. Read per file, one `.allowance(` passed every handler beside it;
+/// read by three markers, every route a restricted key reaches under another one was not looked at.
+///
+/// What it does not prove: that the service a caller is handed to resolves the allowance — each module's
+/// own HTTP tests do, with a restricted account and a restricted key.
 #[test]
 fn every_target_route_resolves_visibility() {
-    /// Route files using `Caller<AnyAccount | Writer | CoverageReader>` whose endpoints are
-    /// organization-wide or caller-scoped rather than target/project/scan/issue-scoped.
-    const ORG_WIDE_ROUTE_FILES: &[(&str, &str)] = &[
-        ("build.rs", "build identity is installation-wide"),
-        ("crypto.rs", "public signing key is installation-wide"),
-        (
-            "integrations.rs",
-            "integration availability is installation-wide",
-        ),
-        (
-            "notification_center.rs",
-            "scoped to the signed-in caller's own account",
-        ),
+    /// The handlers whose path names nothing a visibility narrows: `(file, handler, why)`.
+    const INSTALLATION_WIDE: &[(&str, &str, &str)] = &[
         (
             "plugins.rs",
-            "scanner plugin catalogue is installation-wide",
+            "get",
+            "a scanner plugin of the catalogue, the same for every account",
         ),
         (
-            "settings.rs",
-            "public/installation settings are installation-wide",
+            "threat_intel.rs",
+            "lookup",
+            "what the public feeds record about a CVE",
         ),
         (
-            "project_checklists.rs",
-            "delegates to checklists::service / checklists::suggestions which resolve caller.allowance",
-        ),
-        (
-            "issue_reports.rs",
-            "delegates to reports/issues visibility resolution in service layer",
-        ),
-        (
-            "imports.rs",
-            "delegates to imports_service which resolves caller.allowance",
+            "project_documents.rs",
+            "schema",
+            "the JSON Schema of an export's major version",
         ),
     ];
 
@@ -5128,35 +5233,49 @@ fn every_target_route_resolves_visibility() {
     collect_route_files(&routes_dir, &mut route_files);
     route_files.sort();
     let mut checked = 0usize;
-    let mut missing = Vec::new();
+    let mut unresolved = Vec::new();
 
     for path in route_files {
-        let name = path
+        let file = path
             .file_name()
             .and_then(|n| n.to_str())
-            .expect("utf-8 file name");
+            .expect("utf-8 file name")
+            .to_owned();
         let source = std::fs::read_to_string(&path).expect("read route file");
-        let uses_scoped_caller = source.contains("Caller<AnyAccount")
-            || source.contains("Caller<Writer")
-            || source.contains("Caller<CoverageReader");
-        if !uses_scoped_caller {
-            continue;
-        }
-        checked += 1;
-        let resolves_allowance = source.contains(".allowance(");
-        let allow_listed = ORG_WIDE_ROUTE_FILES.iter().any(|(f, _)| *f == name);
-        if !resolves_allowance && !allow_listed {
-            missing.push(name.to_owned());
+        for handler in route_fns(&source) {
+            let Some((caller, marker)) = caller_of(handler.signature) else {
+                continue;
+            };
+            if !handler.signature.contains("Path") || !may_be_restricted(marker) {
+                continue;
+            }
+            checked += 1;
+            let resolves = handler.body.contains(".allowance(");
+            let hands_over = !caller.starts_with('_') && word_in(handler.body, caller);
+            if !resolves && !hands_over {
+                unresolved.push((file.clone(), handler.name.to_owned()));
+            }
         }
     }
 
     assert!(
-        checked >= 25,
-        "expected at least 25 scoped route files, saw {checked}"
+        checked >= 100,
+        "expected at least 100 handlers taking a path id from a caller that may be restricted, saw {checked}"
     );
+    let listed: Vec<(String, String)> = INSTALLATION_WIDE
+        .iter()
+        .map(|(file, handler, _)| ((*file).to_owned(), (*handler).to_owned()))
+        .collect();
+    let missing: Vec<_> = unresolved.iter().filter(|h| !listed.contains(h)).collect();
     assert!(
         missing.is_empty(),
-        "route files using AnyAccount/Writer/CoverageReader must resolve .allowance(&state) or be explicitly allow-listed in ORG_WIDE_ROUTE_FILES: {missing:?}"
+        "a handler taking a path id from a caller that may not see every target must resolve .allowance(&state) or hand its caller to the service that does — or be listed in INSTALLATION_WIDE with its reason: {missing:?}"
+    );
+    // A line of the list that no longer excuses anything is a handler somebody would add beside it, unread.
+    let stale: Vec<_> = listed.iter().filter(|h| !unresolved.contains(h)).collect();
+    assert!(
+        stale.is_empty(),
+        "INSTALLATION_WIDE lists a handler that needs no excuse any more: {stale:?}"
     );
     // Also verify the router itself is non-empty and matches `route_paths()`.
     let paths = vectispire_server::routes::route_paths();
@@ -5165,6 +5284,60 @@ fn every_target_route_resolves_visibility() {
         "unexpectedly few routes: {}",
         paths.len()
     );
+}
+
+/// The reading above, on the three shapes it must tell apart — and on the two it was blind to.
+#[test]
+fn the_visibility_guard_reads_handlers_and_keys() {
+    let source = "
+pub(in crate::routes) async fn resolves(
+    State(state): State<AppState>,
+    caller: Caller<AnyAccount>,
+    Path(id): Path<i64>,
+) -> ApiResult<Json<View>> {
+    let visible = caller.allowance(&state).await?;
+    Ok(Json(read(&state.db, id, &visible).await?))
+}
+
+pub(in crate::routes) async fn hands_over(
+    State(state): State<AppState>,
+    caller: Caller<Administrator, ScanScope>,
+    Path(id): Path<i64>,
+) -> ApiResult<Json<View>> {
+    Ok(Json(service::read(&state, &caller, id).await?))
+}
+
+pub(in crate::routes) async fn forgets(
+    State(state): State<AppState>,
+    _caller: Caller<Administrator, ScanScope>,
+    Path(id): Path<i64>,
+) -> ApiResult<Json<View>> {
+    Ok(Json(read(&state.db, id).await?))
+}
+";
+    let handlers = route_fns(source);
+    assert_eq!(
+        handlers.iter().map(|h| h.name).collect::<Vec<_>>(),
+        ["resolves", "hands_over", "forgets"]
+    );
+    assert_eq!(
+        caller_of(handlers[1].signature),
+        Some(("caller", "Administrator, ScanScope"))
+    );
+    assert_eq!(
+        caller_of(handlers[2].signature).map(|c| c.0),
+        Some("_caller")
+    );
+    // A key under an administrator's marker may be restricted; a session's administrator sees everything.
+    assert!(may_be_restricted("Administrator, ScanScope"));
+    assert!(may_be_restricted("R, A"));
+    assert!(may_be_restricted("crate::auth::Writer"));
+    assert!(!may_be_restricted("Administrator"));
+    assert!(!may_be_restricted("GovernanceReader"));
+    assert!(handlers[0].body.contains(".allowance("));
+    assert!(word_in(handlers[1].body, "caller"));
+    assert!(!word_in(handlers[2].body, "caller"));
+    assert!(!word_in("the_caller_id", "caller"));
 }
 
 #[tokio::test]

@@ -27,11 +27,15 @@ propre téléphone, et vous n'auriez eu aucun code pour le retirer. Un mot de pa
 compte comme une connexion fausse, et passé le même plafond la confirmation répond `429`. Un compte qui
 ne se connecte que par le fournisseur n'a pas de mot de passe qu'il connaisse, ni l'usage de ce facteur.
 
-## Les administrateurs se connectent avec un second facteur
+## Tout rôle autre que simple utilisateur se connecte avec un second facteur
 
-Le mot de passe seul d'un administrateur n'administre rien (ASVS V6.3.3). Un administrateur qui n'a pas
-encore de second facteur — le premier compte créé par l'installation, un compte qui vient d'être promu,
-un compte dont un administrateur a réinitialisé le facteur — est conduit de la connexion directement à
+Le mot de passe seul d'un compte qui porte un rôle n'ouvre rien (ASVS V6.3.3). **Tous les rôles sont
+concernés sauf User** : les administrateurs, mais aussi le gouverneur de la plateforme, le CISO,
+l'auditeur, le lecteur d'audit et le champion sécurité — chacun détient ce qu'un mot de passe volé ne doit
+pas ouvrir : la politique de gate et toutes les cibles, la trace des actions de chacun, des approbations
+qui tranchent. Un tel compte qui n'a pas encore de second facteur — le premier compte créé par
+l'installation, un compte qui vient de recevoir un rôle, un compte dont un administrateur a réinitialisé
+le facteur — est conduit de la connexion directement à
 l'enrôlement : le secret, le mot de passe et un premier code, les codes de secours. D'ici là, cette
 session ne permet rien d'autre ; le serveur lui refuse toute autre route avec `403` et le code
 `second-factor-required`, quoi que montre l'écran.
@@ -41,14 +45,14 @@ passe est terminée par l'enrôlement plutôt que promue : elle a prouvé un mot
 enrôlé depuis elle prouve seulement que celui qui la tenait en a choisi un — la connexion suivante
 prouve les deux, et reçoit son propre jeton.
 
-- Une promotion à un rôle d'administration ferme les sessions du compte (tout changement de rôle le
-  fait) : sa connexion suivante demande le facteur.
-- Un administrateur ne retire pas son propre facteur : l'écran ne le propose pas, et le serveur le
-  refuse. Pour changer de téléphone, il le **remplace** (voir ci-dessous) — sans autre administrateur. Si
-  le téléphone et les codes de secours sont perdus, un autre administrateur le réinitialise (voir
+- Donner un rôle à un compte ferme ses sessions (tout changement de rôle le fait) : sa connexion
+  suivante demande le facteur.
+- Ces comptes ne retirent pas leur propre facteur : l'écran ne le propose pas, et le serveur le
+  refuse. Pour changer de téléphone, on le **remplace** (voir ci-dessous) — sans administrateur. Si
+  le téléphone et les codes de secours sont perdus, un administrateur le réinitialise (voir
   ci-dessous) et vous en enrôlez un nouveau à votre prochaine connexion. **Gardez deux administrateurs** :
   un administrateur seul qui a tout perdu n'a personne pour réinitialiser son facteur.
-- Un administrateur qui se connecte par le fournisseur est tenu au second facteur du fournisseur (voir
+- Un tel compte qui se connecte par le fournisseur est tenu au second facteur du fournisseur (voir
   [authentification unique](sso.fr.md#le-second-facteur-releve-du-fournisseur)).
 - Les clés d'API ne sont pas des sessions et ne sont pas concernées : aucune route d'administration
   n'accepte de clé.
@@ -112,7 +116,7 @@ sens.
 Un nouvel enrôlement est refusé tant qu'un facteur est actif : le remplacer sans preuve de l'ancien
 permettrait à quiconque devant un poste déverrouillé de déplacer le second facteur du compte sur son
 propre téléphone. À la place, **Compte → Remplacer mon second facteur** — ouvert à tout compte, et le
-moyen pour un administrateur, qui ne peut retirer le sien, de changer de téléphone :
+moyen pour un compte qui ne peut retirer le sien de changer de téléphone :
 
 1. L'écran affiche un nouveau secret ; ajoutez-le dans la nouvelle application. Rien ne change encore : le
    facteur actuel reste valable.
@@ -151,6 +155,12 @@ Un défi de connexion meurt après trois codes faux, et le compte absorbe **cinq
 quart d'heure, tous défis confondus**. Au-delà, la connexion répond `429` avec `Retry-After`
 même avec le bon mot de passe, et le bon code remet le compteur à zéro. Seul quelqu'un qui connaît
 le mot de passe peut l'épuiser — si cela vous arrive sans que ce soit vous, changez de mot de passe.
+
+Les codes faux sont aussi comptés **sur vingt-quatre heures : vingt au plus**. Un bon code ne remet
+pas ce compteur à zéro — il se vide à mesure que ses codes faux vieillissent. Cinq par quart d'heure,
+jour après jour, laisseraient sinon à qui détient votre mot de passe une vraie chance de deviner un
+code en un mois. Au-delà de vingt, `Retry-After` dit quand le plus ancien sort de la journée ; un
+administrateur qui [réinitialise votre second facteur](users-and-teams.fr.md) vide le compteur avec lui.
 
 Les échecs de mot de passe sont comptés par compte, quelle que soit l'orthographe du nom qui l'a
 ouvert, et par adresse de l'appelant telle que le serveur la résout à travers les

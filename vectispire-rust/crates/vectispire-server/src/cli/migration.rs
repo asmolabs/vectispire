@@ -567,6 +567,30 @@ async fn convert(
             ""
         }
     ));
+    // Java sealed an HTTPS token for its row alone, and the census counts such a token with what no key opens
+    // (decision 0022, amended): told apart here, or a token the conversion damaged would read as one that only
+    // waits to be bound — and said, since binding them is the operator's next step.
+    let waiting = crate::encryption_census::unbound_git_tokens(target, &keys)
+        .await
+        .map_err(failed)?;
+    // Counted on the source whenever its census was: read through Rust's own enumeration, this count
+    // failed on every Java database — no table of V13's — and the comparison below never ran.
+    if source_sealed.is_some() {
+        let theirs = crate::encryption_census::java_unbound_git_tokens(source, &keys)
+            .await
+            .map_err(failed)?;
+        if theirs != waiting {
+            return Err(failed(
+                "the HTTPS tokens do not open on the target as they open on the source",
+            ));
+        }
+    }
+    if waiting > 0 {
+        log(&format!(
+            "HTTPS tokens: {waiting} of the values counted as not opening are tokens sealed for their row alone, as Java seals them — check each token's host, then run `{}` once",
+            crate::encryption_census::BIND_GIT_TOKEN_HOSTS
+        ));
+    }
     git_transport_refused(target, log).await?;
     migrate::check_current(target).await.map_err(failed)?;
     Ok(Summary {
@@ -861,10 +885,29 @@ async fn source_sealed(
             )));
         }
     };
+    // An HTTPS token Java sealed for its row alone is counted with what no key opens, and every Java
+    // database that has one holds it so: it opens, for the place it had, and waits to be bound to its
+    // host after the conversion. Only what no key opens for either place is a reason to refuse.
+    let waiting = crate::encryption_census::java_unbound_git_tokens(source, keys)
+        .await
+        .map_err(|unread| {
+            MigrationError::Refused(format!(
+                "the source's HTTPS tokens could not be counted: {unread}"
+            ))
+        })?;
+    let git_tokens = vectispire_domain::encryption_census::Store::GitTokens.wire_name();
     let unreadable: Vec<String> = census
         .iter()
-        .filter(|store| store.unreadable > 0)
-        .map(|store| format!("{} ({})", store.store, store.unreadable))
+        .map(|store| {
+            let lost = if store.store == git_tokens {
+                store.unreadable.saturating_sub(waiting)
+            } else {
+                store.unreadable
+            };
+            (store, lost)
+        })
+        .filter(|(_, lost)| *lost > 0)
+        .map(|(store, lost)| format!("{} ({lost})", store.store))
         .collect();
     if unreadable.is_empty() {
         return Ok(Some(census));

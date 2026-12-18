@@ -605,6 +605,9 @@ async fn a_scanned_estate_is_measured_and_a_stale_scan_is_capped() {
     );
     assert_eq!(target(&summary, current)["gateStatus"], "PASSED");
     assert_ne!(target(&summary, current)["overallStatus"], "NO_DATA");
+    // Scanned once, but its success is older than the window: the row itself is not measured.
+    assert_eq!(target(&summary, stale)["observed"], false);
+    assert_eq!(target(&summary, stale)["overallStatus"], "NO_DATA");
     assert_eq!(
         target(&summary, current)["frameworkScores"]
             .as_object()
@@ -626,6 +629,147 @@ async fn a_scanned_estate_is_measured_and_a_stale_scan_is_capped() {
         summary["evaluations"][0]["controls"][0]["details"],
         "All vulnerabilities are within SLA thresholds with zero unmitigated criticals."
     );
+}
+
+/// The rule decided on 2026-12-16, on a real server: a target is observed from its last successful scan
+/// within the window. A scan that failed or has not finished after it does not erase the observation —
+/// and is told beside it — while a success older than the window, or none at all, is no observation.
+#[tokio::test]
+async fn a_target_is_observed_from_its_last_success_in_the_window_whatever_followed_it() {
+    let app = App::new("last_success").await;
+    let (_, admin) = app.account("admin", Role::Admin).await;
+    let days = |n: i64| now() - Duration::days(n);
+    let scan = |repository: i64, status: &'static str, at: Instant| {
+        let db = app.db.clone();
+        async move {
+            fixtures::scan(&db, repository, status, at)
+                .await
+                .expect("scan");
+        }
+    };
+
+    let then_failed = app.repository("then-failed").await;
+    app.scanned(then_failed, days(4)).await;
+    scan(then_failed, "failed", days(0)).await;
+
+    let then_running = app.repository("then-running").await;
+    app.scanned(then_running, days(3)).await;
+    scan(then_running, "scanning", days(0)).await;
+
+    // A newer success wins over an older one, and an older failure between them changes nothing.
+    let rescanned = app.repository("rescanned").await;
+    app.scanned(rescanned, days(50)).await;
+    scan(rescanned, "failed", days(20)).await;
+    app.scanned(rescanned, days(10)).await;
+    scan(rescanned, "pending", days(0)).await;
+
+    let too_old = app.repository("too-old").await;
+    app.scanned(too_old, days(45)).await;
+    scan(too_old, "failed", days(1)).await;
+
+    let only_failed = app.repository("only-failed").await;
+    scan(only_failed, "failed", days(2)).await;
+    scan(only_failed, "failed", days(1)).await;
+
+    // An open critical on an observed target: observed is not passing.
+    let breaking = app.repository("breaking").await;
+    app.scanned(breaking, days(2)).await;
+    scan(breaking, "failed", days(0)).await;
+    app.issue(
+        breaking,
+        "CVE-2026-9000",
+        "critical",
+        "vulnerability",
+        false,
+    )
+    .await;
+
+    let (status, summary) = app.get("/api/v1/compliance/summary", &admin).await;
+    assert_eq!(status, StatusCode::OK, "{summary}");
+    for (field, value) in [
+        ("totalMonitoredTargets", 6),
+        // Scanned successfully at least once.
+        ("observedTargets", 5),
+        // Observed: the last success is within the thirty days.
+        ("freshTargets", 4),
+        ("passingGateTargets", 3),
+    ] {
+        assert_eq!(summary[field], json!(value), "{field}");
+    }
+
+    let row = target(&summary, then_failed);
+    assert_eq!(row["observed"], true);
+    // The gate's own answer is unchanged: it refuses a verdict on a failed scan.
+    assert_eq!(row["gateStatus"], "FAILED");
+    assert_ne!(row["overallStatus"], "NO_DATA");
+    assert_eq!(row["frameworkScores"].as_object().expect("scores").len(), 6);
+    assert_eq!(row["lastScanStatus"], "failed");
+    assert_eq!(row["lastSuccessAt"], json!(days(4)));
+    assert_eq!(row["lastScanAt"], json!(days(0)));
+
+    let row = target(&summary, then_running);
+    assert_eq!(row["observed"], true);
+    assert_eq!(row["gateStatus"], "SCANNING");
+    assert_eq!(row["lastScanStatus"], "scanning");
+    assert_ne!(row["overallStatus"], "NO_DATA");
+
+    let row = target(&summary, rescanned);
+    assert_eq!(row["observed"], true);
+    assert_eq!(row["lastSuccessAt"], json!(days(10)));
+    assert_eq!(row["lastScanStatus"], "pending");
+
+    let row = target(&summary, too_old);
+    assert_eq!(row["observed"], false);
+    assert_eq!(row["overallStatus"], "NO_DATA");
+    assert_eq!(row["frameworkScores"], json!({}));
+    assert_eq!(row["lastSuccessAt"], json!(days(45)));
+
+    let row = target(&summary, only_failed);
+    assert_eq!(row["observed"], false);
+    assert_eq!(row["overallStatus"], "NO_DATA");
+    assert_eq!(row["lastSuccessAt"], Value::Null);
+    assert_eq!(row["lastScanStatus"], "failed");
+
+    assert_eq!(target(&summary, breaking)["observed"], true);
+
+    // One target's summary reads that target's own observation, not the estate's count.
+    let (_, one) = app
+        .get(
+            &format!("/api/v1/compliance/summary?targetId=repo:{too_old}"),
+            &admin,
+        )
+        .await;
+    assert_eq!(one["observedTargets"], 1);
+    assert_eq!(one["freshTargets"], 0);
+    assert_eq!(texts(&one["evaluations"], "overallStatus"), ["NO_DATA"; 6]);
+    assert_eq!(
+        one["evaluations"][0]["controls"][0]["details"],
+        "None of the 1 target(s) has a successful scan within the last 30 days: nothing here measures this control as it stands."
+    );
+    let (_, one) = app
+        .get(
+            &format!("/api/v1/compliance/summary?targetId=repo:{then_failed}"),
+            &admin,
+        )
+        .await;
+    assert_eq!(one["freshTargets"], 1);
+    assert_eq!(one["passingGateTargets"], 1);
+    assert!(
+        !texts(&one["evaluations"], "overallStatus").contains(&"NO_DATA"),
+        "{one}"
+    );
+
+    // Zero disables the window: any success, however old, is the observation.
+    fixtures::execute(
+        &app.db,
+        "insert into t_setting (`key`, value) values ('compliance_freshness_days', '0')",
+    )
+    .await
+    .expect("setting");
+    let (_, summary) = app.get("/api/v1/compliance/summary", &admin).await;
+    assert_eq!(summary["freshTargets"], 5);
+    assert_eq!(target(&summary, too_old)["observed"], true);
+    assert_eq!(target(&summary, only_failed)["observed"], false);
 }
 
 /// The Statement of Applicability: governance readers read it, a security lead writes it, each line

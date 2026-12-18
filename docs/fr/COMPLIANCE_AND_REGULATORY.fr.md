@@ -193,9 +193,32 @@ $$\text{Statut Contrôle} = \begin{cases}
 \end{cases}$$
 
 ### Sans donnée (`NO_DATA`)
-Tant qu'aucune cible n'a été analysée avec succès, chaque contrôle des catégories ① à ⑥ vaut
-**`NO_DATA`**, score 0 — pas une mesure, et non un zéro mesuré : chacun est noté sur le parc, et un parc
-que personne n'a regardé n'a aucun constat à compter. ⑦ lit la chaîne de cette instance et reste
+Tant qu'aucune cible n'est observée, chaque contrôle des catégories ① à ⑥ vaut **`NO_DATA`**, score 0 —
+pas une mesure, et non un zéro mesuré : chacun est noté sur le parc, et un parc que personne n'a regardé
+n'a aucun constat à compter. Le détail dit de quel cas il s'agit : aucune cible n'a jamais été analysée
+avec succès, ou aucune n'a d'analyse réussie dans la fenêtre de fraîcheur.
+
+### Ce que « observée » veut dire
+Une cible est **observée à partir de sa dernière analyse réussie dans la fenêtre de fraîcheur** (le
+réglage `compliance_freshness_days`, 30 par défaut ; 0 désactive la fenêtre, et toute réussite compte,
+quel que soit son âge).
+
+- **Une analyse échouée ou encore en cours après cette réussite ne l'efface pas.** Le backlog est celui
+  de la dernière réussite — une analyse échouée ne rapproche rien — et la cible reste mesurée dessus.
+  Juger sur la seule analyse la plus récente vidait toute la ligne d'une cible dès qu'une analyse
+  échouait, alors que ses problèmes ouverts restaient lisibles par tous.
+- **La tentative suivante est montrée, pas cachée.** Chaque ligne de la matrice dit sur quelle analyse
+  elle est mesurée et, à côté, que la dernière tentative a échoué ou n'est pas terminée
+  (`lastSuccessAt`, `lastScanStatus` et `lastScanAt` sur `GET /api/v1/compliance/summary`).
+- **Aucune réussite dans la fenêtre, c'est « non observée ».** Chaque référentiel de la ligne de cette
+  cible vaut `NO_DATA`, qu'elle n'ait jamais été analysée avec succès ou que sa dernière réussite soit
+  trop ancienne : une réussite de l'an dernier ne prouve rien du code tel qu'il est.
+
+La synthèse compte les deux : `observedTargets` est le nombre de cibles analysées avec succès au moins
+une fois, `freshTargets` celui des cibles observées — une réussite dans la fenêtre — et
+`passingGateTargets` celui des cibles observées dont le backlog tient sous leur politique de porte. La
+porte elle-même ne change pas : `POST /gate` refuse toujours un verdict sur une cible dont la dernière
+analyse a échoué, et la colonne de la porte dans la matrice le dit toujours. ⑦ lit la chaîne de cette instance et reste
 mesuré. Un référentiel dont un contrôle est `NO_DATA` vaut lui-même `NO_DATA`, score 0 : noté sur ⑦
 seul, il présenterait la politique de connexion de la plateforme comme la posture du parc. La
 déclaration d'applicabilité confronte une déclaration prouvée ici à un `NO_DATA` comme `UNEVIDENCED`,
@@ -208,15 +231,15 @@ est observée, chacun de leurs contrôles, dans chaque référentiel qui en port
 A.5.15, A.8.28 et A.8.9, et les contrôles de mêmes catégories de NIS 2, DORA, PCI DSS, CRA et SOC 2), est
 plafonné par la couverture :
 
-- **une cible jamais analysée** rend le contrôle **`NON_COMPLIANT`** ;
-- **une cible analysée pour la dernière fois hors de la fenêtre de fraîcheur**
-  (le réglage `compliance_freshness_days`, 0 pour la désactiver) le limite à **`PARTIAL`** ;
-- le score vaut au plus la part des cibles observées dans la fenêtre, et le détail le dit dans les mêmes
-  mots pour chaque contrôle plafonné : *« Assessment covers 1/10 target(s) observed within 30 days — 9
-  target(s) have never been scanned. »*
+- **une cible jamais analysée avec succès** rend le contrôle **`NON_COMPLIANT`** ;
+- **une cible dont la dernière analyse réussie est hors de la fenêtre de fraîcheur** le limite à
+  **`PARTIAL`** ;
+- le score vaut au plus la part des cibles observées, et le détail le dit dans les mêmes mots pour
+  chaque contrôle plafonné : *« Assessment covers 1/10 target(s) observed within 30 days — 9 target(s)
+  have never been scanned. »*
 
 Un plafond, pas une pénalité : une cible non observée n'est pas évaluée, elle n'est pas moins conforme.
-« Observée » signifie que la cible a une analyse réussie, non qu'une étape donnée y a produit — le
+« Observée » signifie que la cible a une analyse réussie dans la fenêtre, non qu'une étape donnée y a produit — le
 relevé par étape (`examined_types`) n'est tenu que pour les dépôts et manque à toute analyse qui lui est
 antérieure, si bien que compter sur lui lirait les conteneurs et les analyses anciennes comme non
 examinés. Les checklists de sécurité mesurent par étape. ② et ⑥ sont des ratios sur toutes les cibles :

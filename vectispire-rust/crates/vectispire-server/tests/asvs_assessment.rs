@@ -79,6 +79,10 @@ impl App {
             )
             .await;
         assert_eq!(answer.status, StatusCode::OK, "login failed for {name}");
+        // Every role but a plain account's acts only on a session that proved a second factor (ASVS V6.3.3).
+        fixtures::second_factor_proved(&self.db, name)
+            .await
+            .expect("the second factor proved");
         let token = answer.json()["token"]
             .as_str()
             .expect("bearer token")

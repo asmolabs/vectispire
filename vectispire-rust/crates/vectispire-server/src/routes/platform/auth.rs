@@ -60,17 +60,23 @@ pub(in crate::routes) async fn login(
     // **The password door closed** (`VECTISPIRE_PASSWORD_LOGIN=false` behind a provider): refused before the
     // throttle and before any account is looked up, and audited — single sign-on carries the realm's policy.
     if !state.access.sign_on.methods().password_allowed() {
-        state
-            .audit(
-                Record::new(
-                    AuditOperation::LoginBlocked,
-                    username.clone(),
-                    oidc::PASSWORD_DISABLED_AUDITED,
+        if let Some(note) = state
+            .access
+            .throttle
+            .client_refused(&ClientId::new(&client.address), now)
+        {
+            state
+                .audit(
+                    Record::new(
+                        AuditOperation::LoginBlocked,
+                        username.clone(),
+                        format!("{}{note}", oidc::PASSWORD_DISABLED_AUDITED),
+                    )
+                    .by(username.clone())
+                    .from_client(Some(client.address.clone()), client.user_agent.clone()),
                 )
-                .by(username.clone())
-                .from_client(Some(client.address.clone()), client.user_agent.clone()),
-            )
-            .await;
+                .await;
+        }
         return Err(ApiError::new(
             StatusCode::FORBIDDEN,
             ProblemCode::Forbidden,
@@ -98,15 +104,19 @@ pub(in crate::routes) async fn login(
     let reservation = state.access.throttle.reserve(db, &ceilings, now).await?;
     if let Some(wait) = reservation.retry_after {
         let seconds = u64::try_from(wait.whole_seconds()).unwrap_or(0).max(1);
-        state
-            .audit(
-                refused(
-                    AuditOperation::LoginBlocked,
-                    format!("Attempt refused by the throttle ({seconds}s to wait)"),
+        // Nothing was checked: a client already refused says nothing new by trying again, and is not given
+        // a line of the trail for each attempt (`LoginThrottle::client_refused`).
+        if let Some(note) = state.access.throttle.client_refused(&who, now) {
+            state
+                .audit(
+                    refused(
+                        AuditOperation::LoginBlocked,
+                        format!("Attempt refused by the throttle ({seconds}s to wait){note}"),
+                    )
+                    .signalling(SecurityEventType::SignInThrottled),
                 )
-                .signalling(SecurityEventType::SignInThrottled),
-            )
-            .await;
+                .await;
+        }
         return Err(ApiError::throttled(ProblemCode::RateLimited, wait));
     }
 
@@ -134,7 +144,11 @@ pub(in crate::routes) async fn login(
     // stand-in, so the answer's timing says nothing about whether the account exists. **Busy is not a
     // failure**: no permit came free, nothing was compared, and the rows are taken back.
     let active = found.filter(|a| a.active);
-    let hash = active.as_ref().and_then(|a| a.password_hash.clone());
+    // An account bound to the provider has no password here (`Account::sign_in_password`): compared with
+    // the stand-in like an unknown one, and answered alike.
+    let hash = active
+        .as_ref()
+        .and_then(|a| a.sign_in_password().map(str::to_owned));
     let matches = match state.verify_password(password.clone(), hash).await {
         Ok(matches) => matches,
         Err(busy) => {
@@ -291,17 +305,23 @@ async fn account_throttled(
         .throttle
         .warn_budget_spent(&budget, account, wait, state.clock.now());
     let seconds = wait.whole_seconds().max(1);
-    state
-        .audit(
-            refused(
-                AuditOperation::LoginBlocked,
-                format!(
-                    "Attempt refused: the account's sign-in budget across clients is spent ({seconds}s to wait)"
-                ),
+    if let Some(note) = state
+        .access
+        .throttle
+        .budget_refused(&budget, state.clock.now())
+    {
+        state
+            .audit(
+                refused(
+                    AuditOperation::LoginBlocked,
+                    format!(
+                        "Attempt refused: the account's sign-in budget across clients is spent ({seconds}s to wait){note}"
+                    ),
+                )
+                .signalling(SecurityEventType::SignInThrottled),
             )
-            .signalling(SecurityEventType::SignInThrottled),
-        )
-        .await;
+            .await;
+    }
     ApiError::throttled(ProblemCode::AccountThrottled, wait)
 }
 

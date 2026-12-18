@@ -158,6 +158,8 @@ mod tests {
             name: "monorepo".to_owned(),
             observation: gate::Observation::of(Some(ScanStatus::Completed)),
             last_scan: None,
+            last_success: None,
+            policy_held: false,
             passed: false,
             verdict,
             policy: gate::resolve(None, None, &RequestedPolicy::default(), ResolveFor::Target),

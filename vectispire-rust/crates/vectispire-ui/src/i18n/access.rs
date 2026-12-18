@@ -34,7 +34,7 @@ words! {
         SsoRefusedDeactivated => "This account is deactivated.", "Ce compte est désactivé.";
         SsoRefusedNoIdentity => "The identity provider returned no OpenID identity.", "Le fournisseur d'identité n'a renvoyé aucune identité OpenID.";
         SsoRefusedNoVerifiedEmail => "Your identity provider returned no verified email address, and this instance links an account by a verified email only. Ask your administrator to verify your address at the provider, or to link your account.", "Votre fournisseur d'identité n'a renvoyé aucune adresse e-mail vérifiée, et cette instance ne lie un compte que par une adresse vérifiée. Demandez à votre administrateur de faire vérifier votre adresse chez le fournisseur, ou de lier votre compte.";
-        SsoRefusedMfaRequired => "Your identity provider did not confirm a second factor for this sign-in, and this instance requires one — always, for an administrator. Sign in again with your second factor, or ask your administrator.", "Votre fournisseur d'identité n'a pas confirmé de second facteur pour cette connexion, et cette instance en exige un — toujours, pour un administrateur. Reconnectez-vous avec votre second facteur, ou adressez-vous à votre administrateur.";
+        SsoRefusedMfaRequired => "Your identity provider did not confirm a second factor for this sign-in, and this instance requires one — always, for any role but a plain user. Sign in again with your second factor, or ask your administrator.", "Votre fournisseur d'identité n'a pas confirmé de second facteur pour cette connexion, et cette instance en exige un — toujours, pour tout rôle autre que simple utilisateur. Reconnectez-vous avec votre second facteur, ou adressez-vous à votre administrateur.";
 
         // One's own account (`account.*`).
         MenuAccount => "My account", "Mon compte";
@@ -58,7 +58,7 @@ words! {
         MfaDisable => "Turn off the second factor", "Retirer le second facteur";
         MfaDisableHelp => "Type a current code or a backup code: without one, a workstation left unlocked for a minute would be enough to disarm this protection.", "Saisissez un code courant ou un code de secours : sans lui, un poste laissé déverrouillé une minute suffirait à désarmer cette protection.";
         MfaDisableFailed => "That code was not accepted; the second factor stays on.", "Ce code n'a pas été accepté ; le second facteur reste actif.";
-        MfaKept => "An administrator keeps its second factor: it is replaced, never turned off. If you lost both the phone and the backup codes, another administrator resets it, and you enrol a new one at your next sign-in.", "Un administrateur garde son second facteur : il le remplace, il ne le retire jamais. Si vous avez perdu le téléphone et les codes de secours, un autre administrateur le réinitialise, et vous en enrôlez un nouveau à votre prochaine connexion.";
+        MfaKept => "An account with a privileged role keeps its second factor: it is replaced, never turned off. If you lost both the phone and the backup codes, an administrator resets it, and you enrol a new one at your next sign-in.", "Un compte au rôle privilégié garde son second facteur : il le remplace, il ne le retire jamais. Si vous avez perdu le téléphone et les codes de secours, un administrateur le réinitialise, et vous en enrôlez un nouveau à votre prochaine connexion.";
 
         // One's own factor replaced on proof of the current one.
         MfaReplace => "Replace my second factor", "Remplacer mon second facteur";
@@ -72,7 +72,7 @@ words! {
 
         // An administrator's enrolment at sign-in (ASVS V6.3.3).
         MfaRequiredTitle => "A second factor is required", "Un second facteur est requis";
-        MfaRequiredHelp => "Administrators sign in with a second factor. Turn yours on now: until then this session can do nothing else. Once it is on, you sign in again with its code.", "Les administrateurs se connectent avec un second facteur. Activez le vôtre maintenant : d'ici là, cette session ne permet rien d'autre. Une fois activé, vous vous reconnectez avec son code.";
+        MfaRequiredHelp => "Every role but a plain user signs in with a second factor. Turn yours on now: until then this session can do nothing else. Once it is on, you sign in again with its code.", "Tout rôle autre que simple utilisateur se connecte avec un second facteur. Activez le vôtre maintenant : d'ici là, cette session ne permet rien d'autre. Une fois activé, vous vous reconnectez avec son code.";
         MfaSignInAgain => "Your second factor is on. Sign in again with its code.", "Votre second facteur est activé. Reconnectez-vous avec son code.";
 
         // One's own sessions (ASVS V7.5.2).

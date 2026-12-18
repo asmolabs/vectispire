@@ -34,7 +34,7 @@ use super::container::{
     SCANNER_LABEL, SCRATCH_HOME, SCRATCH_MEGABYTES, STDERR_BYTES, ScanUser, StepFailure,
     all_but_one,
 };
-use api::{encode, expect, json};
+use api::{encode, encode_reference, expect, json};
 use http::Method;
 use http_body_util::BodyExt;
 use std::path::{Path, PathBuf};
@@ -484,7 +484,12 @@ impl Docker {
     async fn inspect_image(&self, image: &str) -> Result<serde_json::Value, DockerError> {
         let answer = self
             .api
-            .call(Method::GET, &format!("/images/{image}/json"), None, &[200])
+            .call(
+                Method::GET,
+                &format!("/images/{}/json", encode_reference(image)),
+                None,
+                &[200],
+            )
             .await?;
         json(answer).await
     }
@@ -922,7 +927,7 @@ impl Containers for Docker {
             .api
             .call(
                 Method::GET,
-                &format!("/images/{reference}/get"),
+                &format!("/images/{}/get", encode_reference(reference)),
                 None,
                 &[200],
             )

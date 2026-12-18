@@ -226,12 +226,9 @@ fn an_account_outcome_is_read_by_its_shape() {
 fn an_administrator_is_not_offered_to_remove_its_second_factor() {
     let en = render(Lang::En, "kept");
     assert!(!en.contains("Turn off the second factor"), "{en}");
-    assert!(en.contains("another administrator resets it"), "{en}");
+    assert!(en.contains("an administrator resets it"), "{en}");
     let fr = render(Lang::Fr, "kept");
-    assert!(
-        fr.contains("un autre administrateur le réinitialise"),
-        "{fr}"
-    );
+    assert!(fr.contains("un administrateur le réinitialise"), "{fr}");
 }
 
 /// Replacing one's factor is offered to every account with one — an administrator too, who may not remove it —

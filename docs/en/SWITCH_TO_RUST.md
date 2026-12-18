@@ -145,8 +145,8 @@ Point Vectispire 2 at the converted database (`VECTISPIRE_DB_URL`, `VECTISPIRE_D
 ([below](#database-accounts-and-their-privileges)), with the **same** `ENCRYPTION_KEY`. Keep `VECTISPIRE_AUDIT_MIRROR` pointing at the
 same mirror file: the chain's entries and hashes were copied unchanged. Everyone signs in with the same
 password; API keys keep working; sessions open at the switch remain valid until they expire — except
-an administrator's: Vectispire 2 requires an administrator's session to have proved a second factor
-(ASVS V6.3.3), which a Java session never recorded, so each administrator signs in once more — with its
+those of any role but User: Vectispire 2 requires such a session to have proved a second factor
+(ASVS V6.3.3), which a Java session never recorded, so each of these accounts signs in once more — with its
 code, or, without a factor yet, straight to its enrolment.
 
 Started on the Java database by mistake, Vectispire 2 refuses it and names the command above.
@@ -243,6 +243,11 @@ none is found later in production:
 - **The pool is `VECTISPIRE_DB_POOL_SIZE`** — sixteen connections unless it says otherwise, from 1 to 1,000;
   Hikari's `maximum-pool-size` is not read. Each instance also opens two at its start for the migrations: keep
   instances × (pool + 2) under the server's `max_connections`.
+- **Bind the HTTPS tokens to their host, once**: after the conversion, check each token's host on the tokens
+  screen, then run `vectispire reseal-secrets --bind-git-token-hosts`. Vectispire 2 seals a token for its row
+  and its host; Java sealed it for its row alone, and such a token is not used until it is bound — the start
+  says how many are waiting, and a scan that needs one fails saying the token cannot be decrypted
+  ([decision 0022](../architecture/en/decisions/0022-https-clone-tokens-are-bound-to-a-host.md), amended).
 - **A rotation ends with `vectispire reseal-secrets`**, which seals every value again under the new key; the
   procedure, and how the Vault token is renewed, are in [`KEY_ROTATION_RUST.md`](KEY_ROTATION_RUST.md).
 - **No JVM trust store.** `-Djavax.net.ssl.trustStore` (in `JAVA_TOOL_OPTIONS` or `JDK_JAVA_OPTIONS`), a CA

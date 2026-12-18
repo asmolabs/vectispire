@@ -213,6 +213,20 @@ lecture elle-même interprète mal une valeur. Les risques sont là.
   `sealed_values_no_key_opens_are_refused_until_accepted`, et le test de conversion principal exige
   qu'aucune ligne ne dise « NOT compared ».
 
+- **À la fusion de `rust-2` (18/12)** : `rust-2` a lié chaque jeton HTTPS à son hôte (décision 0022) ;
+  un jeton scellé par Java, pour sa ligne seule, est depuis compté avec ce qu'aucune clé n'ouvre.
+  Combiné à cette correction, cela donnait deux défauts qu'aucun test ne voyait, le jeu de données
+  Java n'ayant pas de jeton :
+  - le refus « valeurs scellées qu'aucune clé n'ouvre » aurait arrêté la conversion de **toute**
+    base Java qui clone en HTTPS. `source_sealed` retire maintenant du compte les jetons qui
+    s'ouvrent pour la place que Java leur donnait (`java_unbound_git_tokens`) ;
+  - la comparaison source/cible de ces jetons lisait la source par l'énumération de Rust, qui échoue
+    sur une base Java, et l'échec était avalé (`if let Ok`) : elle ne s'exécutait jamais — le même
+    défaut que M-5. Elle passe par `java_values` et son échec arrête la conversion.
+  Le jeu de données Java porte désormais un jeton scellé à la manière de Java
+  (`server/tests/switch/mod.rs`) ; la suite de conversion échoue si le premier correctif est retiré.
+  Le second n'a pas de test rouge propre : source et cible comptent le même nombre.
+
 ### M-6 — `V14` sur les politiques de barrière : un choix muet et un arrêt après la copie (faible → **corrigé**)
 
 - **Où** : `schema/mysql/V14__…sql:3-18`, `schema/postgresql/V14__…sql:3-15`.

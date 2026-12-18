@@ -182,17 +182,16 @@ async fn hold_internal(state: &AppState, provider: AiProvider, url: &str) -> Api
     })
 }
 
-/// Whether a stored credential is one this installation can use: a clear value written before it was
-/// encrypted still is; a sealed one only if a configured key opens it.
+/// Whether a stored credential is one this installation can use: a sealed one a configured key opens. A value
+/// in the clear is not — its readers refuse it (`tickets::webhook_secret`) — so the screen says "not
+/// configured" and the administrator sets it again.
 async fn opens(state: &AppState, stored: &str, context: &Context) -> bool {
     let stored = java_trim(stored);
     if stored.is_empty() {
         return false;
     }
-    if !is_ciphertext(stored) {
-        return true;
-    }
-    state.keys.open(stored, context).await.state() != SecretState::Unreadable
+    is_ciphertext(stored)
+        && state.keys.open(stored, context).await.state() != SecretState::Unreadable
 }
 
 const fn context(credential: Credential) -> fn() -> Context {

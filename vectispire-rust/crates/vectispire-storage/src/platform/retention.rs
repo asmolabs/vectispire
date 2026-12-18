@@ -11,6 +11,7 @@
 //! one statement each, as in Java.
 
 use crate::{Database, Result, on};
+use vectispire_domain::login_throttle::{SECOND_FACTOR_LONG_PREFIX, SECOND_FACTOR_LONG_WINDOW};
 use vectispire_domain::retention::{Candidate, RetentionPolicy};
 use vectispire_domain::target::ScanTarget;
 use vectispire_kernel::ids::{ContainerId, RepositoryId};
@@ -268,6 +269,12 @@ pub enum AuthTable {
 /// the window could remove a row a count in progress is reading, and lower a counter at the wrong moment
 /// — open a window for whoever is trying passwords.
 pub const ATTEMPT_RETENTION: Duration = Duration::minutes(30);
+/// The same rule for the second factor's long counter, the one attempt counted over a day: purged with the
+/// others, its ceiling would be the short one's alone.
+pub const LONG_ATTEMPT_RETENTION: Duration = Duration::hours(48);
+const _: () = assert!(
+    LONG_ATTEMPT_RETENTION.whole_seconds() == 2 * SECOND_FACTOR_LONG_WINDOW.whole_seconds()
+);
 
 impl AuthTable {
     pub const ALL: [Self; 5] = [
@@ -310,6 +317,21 @@ pub async fn purge_authentication(
     known_client_retention: Duration,
 ) -> Result<u64> {
     let (name, column) = table.table();
+    if table == AuthTable::Attempts {
+        // Two ages in one table: the long counter's rows outlive the others.
+        return on!(db, |pool, engine| {
+            Ok(sqlx::query(&engine.sql(
+                "delete from t_login_attempt
+                  where occurred_at < ? or (occurred_at < ? and counter_key not like ?)",
+            ))
+            .bind((now - LONG_ATTEMPT_RETENTION).offset_date_time())
+            .bind(table.cutoff(now, known_client_retention).offset_date_time())
+            .bind(format!("{SECOND_FACTOR_LONG_PREFIX}%"))
+            .execute(pool)
+            .await?
+            .rows_affected())
+        });
+    }
     on!(db, |pool, engine| {
         Ok(
             sqlx::query(&engine.sql(&format!("delete from {name} where {column} < ?")))

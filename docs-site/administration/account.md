@@ -26,10 +26,13 @@ no code to remove it with. A wrong password counts against the account as a wron
 past the same ceiling the confirmation answers `429`. An account that signs in only through the
 provider has no password it knows, and no use for this factor.
 
-## Administrators sign in with a second factor
+## Every role but a plain user signs in with a second factor
 
-An administrator's password alone administers nothing (ASVS V6.3.3). An administrator who has no second
-factor yet — the first account the installation created, an account just promoted, one whose factor an
+The password alone of an account that holds a role opens nothing (ASVS V6.3.3). **Every role is concerned
+except User**: the administrators, and also the platform governor, the CISO, the auditor, the audit reader
+and the security champion — each holds something a stolen password should not open: the gate policy and
+every target, the record of everyone's actions, approvals that settle. Such an account that has no second
+factor yet — the first account the installation created, an account just given a role, one whose factor an
 administrator reset — is taken straight from the sign-in to the enrolment: the secret, the password and
 a first code, the recovery codes. Until then that session may do nothing else; the server refuses every
 other route to it with `403` and the code `second-factor-required`, whatever the screen shows.
@@ -38,13 +41,13 @@ other route to it with `403` and the code `second-factor-required`, whatever the
 by the enrolment rather than promoted: it proved a password, and a factor enrolled on it proves only
 that whoever held it chose one — the next sign-in proves both, and gets a token of its own.
 
-- A promotion to an administrative role closes the account's sessions (any role change does): its
-  next sign-in asks for the factor.
-- An administrator does not remove its own factor: the screen does not offer it, and the server refuses
-  it. To change phones, **replace** it (see below) — no other administrator is needed. If both the phone
-  and the backup codes are lost, another administrator resets it (see below) and you enrol a new one at
+- Giving an account a role closes its sessions (any role change does): its next sign-in asks for the
+  factor.
+- These accounts do not remove their own factor: the screen does not offer it, and the server refuses
+  it. To change phones, **replace** it (see below) — no administrator is needed. If both the phone
+  and the backup codes are lost, an administrator resets it (see below) and you enrol a new one at
   your next sign-in. **Keep two administrators**: one alone who lost both has nobody to reset its factor.
-- An administrator who signs on through the provider is held to the provider's second factor instead
+- Such an account that signs on through the provider is held to the provider's second factor instead
   (see [single sign-on](sso.md#the-second-factor-belongs-to-the-provider)).
 - API keys are not sessions and are not concerned: no administrative route accepts a key.
 
@@ -101,8 +104,8 @@ empty the protection of its meaning.
 
 Enrolling again while a factor is active is refused: replacing it with no proof of the old one would let
 anybody at an unlocked workstation move the account's second factor onto their own phone. Instead,
-**Account → Replace my second factor** — open to every account, and the way an administrator, who may not
-remove its own, changes phones:
+**Account → Replace my second factor** — open to every account, and the way an account that may not
+remove its own changes phones:
 
 1. The screen shows a new secret; add it to the new app. Nothing changes yet: the current factor keeps
    working.
@@ -138,6 +141,12 @@ A sign-in challenge dies after three wrong codes, and the account absorbs **five
 fifteen minutes across challenges**. Past that, sign-in answers `429` with `Retry-After` even
 with the right password, and the right code clears the count. Only somebody who knows the
 password can spend it — so if this happens to you and it was not you, change your password.
+
+Wrong codes are also counted **over twenty-four hours: twenty at most**. A right code does not clear
+that count — it empties as its wrong codes age. Five every quarter of an hour, day after day, would
+otherwise leave whoever holds your password a real chance of guessing a code within a month. Past
+twenty, `Retry-After` says when the oldest of them leaves the day; an administrator who
+[resets your second factor](users-and-teams.md) clears the count with it.
 
 Password failures are counted per account, whatever spelling of the username opened it, and per
 caller address as the server resolves it through the trusted proxies (`VECTISPIRE_TRUSTED_PROXIES`, see [installation](../getting-started/installation.md));

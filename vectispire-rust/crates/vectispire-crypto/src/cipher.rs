@@ -32,10 +32,22 @@ impl Context {
         Self(format!("ssh_key:{key_id}:private_key"))
     }
 
-    /// The row's id, not its host (decision 0022): nothing edits a token's host, so binding it
-    /// would close nothing a hand on the database does not open anyway.
+    /// **The row's id and the host the token is presented to** (decision 0022, amended 17/12/2026). The
+    /// id alone bound the ciphertext to its row and left the row's host free: whoever writes to the
+    /// database and holds no key renamed the host, pointed a repository there, and was sent the token in
+    /// the clear — the one way that hand had to read a secret it cannot decrypt. The host as the row
+    /// stores it: a row whose host was rewritten no longer opens.
     #[must_use]
-    pub fn git_token(token_id: &str) -> Self {
+    pub fn git_token(token_id: &str, host: &str) -> Self {
+        Self(format!("git_token:{token_id}:{host}:token"))
+    }
+
+    /// What a token was sealed for before its host was bound — the JVM's bytes, and this build's until
+    /// 17/12/2026. **Read by the binding pass alone** (`vectispire reseal-secrets
+    /// --bind-git-token-hosts`), never where a token is used: a context accepted at use would leave the
+    /// host as free as it was.
+    #[must_use]
+    pub fn git_token_without_host(token_id: &str) -> Self {
         Self(format!("git_token:{token_id}:token"))
     }
 
@@ -269,14 +281,48 @@ mod tests {
 
     #[test]
     fn a_ciphertext_moved_to_another_row_does_not_open() {
-        let sealed = seal(&key(1), "secret", &Context::git_token("a")).expect("seal");
+        let here = Context::git_token("a", "git.example.org");
+        let sealed = seal(&key(1), "secret", &here).expect("seal");
         assert!(sealed.starts_with(FORMAT_PREFIX));
+        assert_eq!(open(&key(1), &sealed, &here), Some(Secret::new("secret")));
         assert_eq!(
-            open(&key(1), &sealed, &Context::git_token("a")),
-            Some(Secret::new("secret"))
+            open(
+                &key(1),
+                &sealed,
+                &Context::git_token("b", "git.example.org")
+            ),
+            None
         );
-        assert_eq!(open(&key(1), &sealed, &Context::git_token("b")), None);
-        assert_eq!(open(&key(2), &sealed, &Context::git_token("a")), None);
+        assert_eq!(open(&key(2), &sealed, &here), None);
+    }
+
+    /// A token is sealed for the host it is presented to: the row's host rewritten, it no longer opens — and
+    /// neither context opens what the other sealed, so a token is never carried over by being read.
+    #[test]
+    fn a_token_whose_host_was_rewritten_does_not_open() {
+        let here = Context::git_token("a", "git.example.org");
+        let sealed = seal(&key(1), "secret", &here).expect("seal");
+        for elsewhere in [
+            "evil.example",
+            "git.example.org.evil.example",
+            "",
+            "GIT.example.org",
+        ] {
+            assert_eq!(
+                open(&key(1), &sealed, &Context::git_token("a", elsewhere)),
+                None,
+                "{elsewhere}"
+            );
+        }
+        let earlier = Context::git_token_without_host("a");
+        assert_eq!(open(&key(1), &sealed, &earlier), None);
+        let before = seal(&key(1), "secret", &earlier).expect("seal");
+        assert_eq!(open(&key(1), &before, &here), None);
+        // A host that spells the rest of the earlier place opens nothing either.
+        assert_eq!(
+            open(&key(1), &before, &Context::git_token("a", "token")),
+            None
+        );
     }
 
     #[test]
@@ -308,10 +354,13 @@ mod tests {
     fn opens_what_the_jvm_sealed() {
         let sealed = "v2:AAAAAAAAAAAAAAAAzFD7rhBPfe7xLYhuknA7swA47XC+Fw==";
         assert_eq!(
-            open(&key(1), sealed, &Context::git_token("a")),
+            open(&key(1), sealed, &Context::git_token_without_host("a")),
             Some(Secret::new("secret"))
         );
-        assert_eq!(open(&key(1), sealed, &Context::git_token("b")), None);
+        assert_eq!(
+            open(&key(1), sealed, &Context::git_token_without_host("b")),
+            None
+        );
     }
 
     /// Sealed by the JVM's AES-GCM (`java parity/Golden.java`, `SEALED_CREDENTIAL`): key all ones, nonce
@@ -328,7 +377,8 @@ mod tests {
                 "v2:AAECAwQFBgcICQoLlou4Cw28Qz63JMeLcCyG8P2OS1qn2BNBJY8Yy+TeEJ9//veuE/BQxGg5Su+QQ7HxDK87UyLJMsSFvptBy5WkwSlmi+luOE5eF6QST1hratQnVFzJseq5ggjIkaU1V6N2A+GFwx0NlpStkvKDWoWYPOa19X+cCjxRxdZeyuXWCZ0=",
             ),
             (
-                Context::git_token("7c9e6679-7425-40de-944b-e07fc1f90ae7"),
+                // The JVM seals a token for its row alone: the place the binding pass reads (decision 0022).
+                Context::git_token_without_host("7c9e6679-7425-40de-944b-e07fc1f90ae7"),
                 "glpat-Abc_123-xyz",
                 "v2:AAECAwQFBgcICQoL3MrlR1TTRxudNdb2E0Sw2tTQoQlRP5GOP2i3uoQ0U9FZ",
             ),

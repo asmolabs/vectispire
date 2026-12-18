@@ -8,6 +8,7 @@
 
 use super::failure_text;
 use super::signature_check::SignatureCheck;
+use super::words::minute;
 use super::{Downloads, Offer, reads_documents, takes_bundle};
 use super::{Loaded, use_api};
 use crate::api::{Api, EstateExport, PUBLIC_KEY};
@@ -25,6 +26,7 @@ use vectispire_contracts::compliance::{
     ComplianceEvaluation, ComplianceSummary, Framework, Status, TargetCompliance,
 };
 use vectispire_contracts::role::Role;
+use vectispire_contracts::scan::ScanStatus;
 use vectispire_kernel::instant::Instant;
 
 pub(crate) fn status_word(lang: Lang, status: Status) -> &'static str {
@@ -58,6 +60,33 @@ fn gate_word(lang: Lang, value: &str) -> String {
         "SCANNING" => Text::ComplianceGateScanning.get(lang).to_owned(),
         "NEVER_SCANNED" => Text::ComplianceNeverObserved.get(lang).to_owned(),
         other => other.to_owned(),
+    }
+}
+
+/// What the row is measured on: the last successful scan within the window, and — beside it, never hidden
+/// behind it — a later attempt that failed or has not finished. A target measured on nothing says why.
+fn observation_word(lang: Lang, row: &TargetCompliance) -> String {
+    let Some(success) = row.last_success_at else {
+        return Text::ComplianceObservedNothing.get(lang).to_owned();
+    };
+    let at = minute(success);
+    if !row.observed {
+        return fill(
+            Text::ComplianceObservedOutsideWindow.get(lang),
+            &[("at", &at)],
+        );
+    }
+    // The newest scan's status says whether anything followed the success: completed, it is the success.
+    match (row.last_scan_status, row.last_scan_at) {
+        (Some(ScanStatus::Failed), Some(failed)) => fill(
+            Text::ComplianceObservedThenFailed.get(lang),
+            &[("at", &at), ("failed", &minute(failed))],
+        ),
+        (Some(status), Some(started)) if status.is_in_flight() => fill(
+            Text::ComplianceObservedThenRunning.get(lang),
+            &[("at", &at), ("started", &minute(started))],
+        ),
+        _ => fill(Text::ComplianceObservedOn.get(lang), &[("at", &at)]),
     }
 }
 
@@ -104,6 +133,7 @@ pub fn ComplianceMatrix(
             thead { tr {
                 th { {Text::ComplianceTarget.get(l)} }
                 th { {Text::ComplianceGate.get(l)} }
+                th { {Text::ComplianceObservation.get(l)} }
                 th { {Text::ComplianceOpenIssues.get(l)} }
                 th { {Text::ComplianceOverdueFindings.get(l)} }
                 for framework in Framework::ALL.iter() {
@@ -117,6 +147,7 @@ pub fn ComplianceMatrix(
                     tr { key: "{row.target_id}",
                         td { "{row.name}" }
                         td { {gate_word(l, &row.gate_status)} }
+                        td { {observation_word(l, row)} }
                         td { "{row.open_issues_count}" }
                         td { "{row.overdue_count}" }
                         for framework in Framework::ALL.iter() {

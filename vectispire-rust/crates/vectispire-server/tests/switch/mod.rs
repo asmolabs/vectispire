@@ -48,6 +48,9 @@ pub fn now() -> Instant {
     Instant::utc(2026, 9, 1, 10, 0, 0).expect("instant")
 }
 
+/// The id of the HTTPS token the Java installation holds.
+pub const GIT_TOKEN: &str = "7d0c2f5e-1111-4222-8333-444455556666";
+
 pub fn key() -> EncryptionKey {
     EncryptionKey::derive(&base64::engine::general_purpose::STANDARD.encode([7_u8; 32]))
         .expect("key")
@@ -225,6 +228,20 @@ pub async fn java_installation(url: &str, name: &str) -> Installation {
         .await
         .expect("enrolled")
     );
+
+    // An HTTPS token as Java sealed it: for its row alone, its host no part of its place. Every Java
+    // installation that clones over HTTPS holds one, and the census counts it with what no key opens —
+    // the conversion must carry it, not refuse the database over it.
+    let sealed_token = vectispire_crypto::Keyring::from(key())
+        .seal("glpat-java", &Context::git_token_without_host(GIT_TOKEN))
+        .expect("sealed");
+    fixtures::execute_bound(
+        &db,
+        "insert into t_git_token (id, name, host, username, token, created_at) values (?, 'forge', 'git.example.test', 'ci', ?, current_timestamp)",
+        &[GIT_TOKEN, &sealed_token],
+    )
+    .await
+    .expect("a token");
 
     // A session row as Rust writes it names two columns of Rust's own (V5, `public_id` and
     // `second_factor`): lent to the Java database while the routes fill it, and taken back before anything
@@ -941,6 +958,24 @@ pub async fn assert_converted(source: &Installation, target: &Database) {
         .await;
     assert_eq!(keys.body[0]["id"], source.ssh_key.as_str(), "{}", keys.body);
     assert_eq!(keys.body[0]["encryptionState"], "current", "{}", keys.body);
+    // Java's HTTPS token arrived as Java sealed it: it opens for its row alone, and waits for
+    // `reseal-secrets --bind-git-token-hosts`.
+    let token: Vec<String> = fixtures::texts(
+        target,
+        &format!("select token from t_git_token where id = '{GIT_TOKEN}'"),
+    )
+    .await
+    .expect("read");
+    assert_eq!(
+        open(
+            &key(),
+            &token[0],
+            &Context::git_token_without_host(GIT_TOKEN)
+        )
+        .expect("the token opens for the place Java gave it")
+        .expose(),
+        "glpat-java"
+    );
     let factor = mfa::factor(target, vectispire_kernel::ids::UserId(source.mfa_account))
         .await
         .expect("read")

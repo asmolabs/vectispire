@@ -58,6 +58,11 @@ pub struct SealedValue {
     pub place: Place,
     pub stored: Option<String>,
     pub context: Context,
+    /// The context the value was sealed for before its place named more than it did — an HTTPS token's,
+    /// before its host ([`Context::git_token_without_host`]). **Nothing that uses a secret reads it**: the
+    /// census counts the values it still opens apart ([`unbound_git_tokens`]) and `vectispire reseal-secrets
+    /// --bind-git-token-hosts` seals them again for [`Self::context`].
+    pub earlier_context: Option<Context>,
 }
 
 /// **Every sealed value, store by store — the one enumeration** the census counts and `vectispire reseal-secrets`
@@ -85,6 +90,7 @@ pub async fn values(db: &Database) -> Result<Vec<SealedValue>> {
             place: Place::Suggestion(place),
             stored: Some(sealed),
             context,
+            earlier_context: None,
         });
     }
     Ok(values)
@@ -106,11 +112,6 @@ pub async fn java_values(db: &Database) -> Result<Vec<SealedValue>> {
             Context::ssh_private_key as fn(&str) -> Context,
         ),
         (
-            Store::GitTokens,
-            SealedColumn::GitTokens,
-            Context::git_token,
-        ),
-        (
             Store::ForgeConnections,
             SealedColumn::ForgeConnections,
             Context::forge_connection,
@@ -127,8 +128,18 @@ pub async fn java_values(db: &Database) -> Result<Vec<SealedValue>> {
                 context: context(&row.id),
                 place: Place::Column(column, row.id),
                 stored: row.sealed,
+                earlier_context: None,
             });
         }
+    }
+    for row in sealed_values::git_tokens(db).await? {
+        values.push(SealedValue {
+            store: Store::GitTokens,
+            context: Context::git_token(&row.id, &row.host),
+            earlier_context: Some(Context::git_token_without_host(&row.id)),
+            place: Place::Column(SealedColumn::GitTokens, row.id),
+            stored: row.sealed,
+        });
     }
 
     let factors = sealed_values::second_factors(db).await?;
@@ -138,6 +149,7 @@ pub async fn java_values(db: &Database) -> Result<Vec<SealedValue>> {
             place: Place::TotpSecret(factor.id),
             stored: factor.totp_secret.clone(),
             context: Context::totp_secret(factor.id),
+            earlier_context: None,
         });
     }
     for factor in factors {
@@ -146,6 +158,7 @@ pub async fn java_values(db: &Database) -> Result<Vec<SealedValue>> {
             place: Place::BackupCodes(factor.id),
             stored: factor.mfa_backup_codes,
             context: Context::mfa_backup_codes(factor.id),
+            earlier_context: None,
         });
     }
 
@@ -176,6 +189,7 @@ pub async fn java_values(db: &Database) -> Result<Vec<SealedValue>> {
             place: Place::Setting(setting),
             stored: settings::get(db, setting.key()).await?,
             context,
+            earlier_context: None,
         });
     }
 
@@ -196,6 +210,7 @@ pub async fn java_values(db: &Database) -> Result<Vec<SealedValue>> {
             place: Place::Signing(row),
             stored: signing_rows::read(db, row).await?,
             context,
+            earlier_context: None,
         });
     }
 
@@ -223,6 +238,42 @@ async fn count(values: &[SealedValue], keys: &Kms) -> Vec<StoreCensus> {
         census.push(StoreCensus::of(store, seals));
     }
     census
+}
+
+/// What an operator runs to bind the HTTPS tokens sealed before their host was part of their place.
+pub const BIND_GIT_TOKEN_HOSTS: &str = "vectispire reseal-secrets --bind-git-token-hosts";
+
+/// **The HTTPS tokens a configured key opens, but only for the place they had before their host was bound**
+/// — a database converted from Java, or written by a build before 17/12/2026. The census counts them
+/// unreadable, which is what they are to a scan; this tells them from a lost key, so that the start and the
+/// re-seal can name the one command that carries them over.
+pub async fn unbound_git_tokens(db: &Database, keys: &Kms) -> Result<u64> {
+    Ok(unbound_among(&values(db).await?, keys).await)
+}
+
+/// [`unbound_git_tokens`] of a Java database, read through [`java_values`] for the reason given there:
+/// [`values`] fails on a database without Rust's tables, and a count that fails on every source is a
+/// comparison that never runs.
+pub async fn java_unbound_git_tokens(db: &Database, keys: &Kms) -> Result<u64> {
+    Ok(unbound_among(&java_values(db).await?, keys).await)
+}
+
+async fn unbound_among(values: &[SealedValue], keys: &Kms) -> u64 {
+    let mut unbound = 0;
+    for value in values {
+        let Some(earlier) = &value.earlier_context else {
+            continue;
+        };
+        if seal_of(keys, value.stored.as_deref(), &value.context).await == Seal::Unreadable
+            && matches!(
+                seal_of(keys, value.stored.as_deref(), earlier).await,
+                Seal::Current | Seal::PreviousKey
+            )
+        {
+            unbound += 1;
+        }
+    }
+    unbound
 }
 
 /// Every store, its values counted against the configured keys.
@@ -256,6 +307,22 @@ pub async fn warn_at_start(state: &AppState) {
             store.store,
             store.previous_key,
             store.reseal
+        );
+    }
+    match unbound_git_tokens(&state.db, &state.keys).await {
+        Ok(0) => {}
+        Ok(unbound) => tracing::error!(
+            "{unbound} HTTPS token(s) are sealed for their row alone, not for the host they are presented to — a database converted from Vectispire 1, or written before the host was bound. They are not used as they are: run `{BIND_GIT_TOKEN_HOSTS}` once, after checking each token's host on the tokens screen."
+        ),
+        Err(unreadable) => {
+            tracing::warn!(%unreadable, "Could not tell which HTTPS tokens are still to be bound to their host");
+        }
+    }
+    for store in census.iter().filter(|s| s.clear > 0) {
+        tracing::error!(
+            "{}: {} value(s) are stored in the clear, not sealed under ENCRYPTION_KEY — a row written before encryption, or by hand. They are refused, never used; enter the secret again to seal it.",
+            store.store,
+            store.clear
         );
     }
     for store in census.iter().filter(|s| s.unreadable > 0) {

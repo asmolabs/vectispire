@@ -216,6 +216,90 @@ async fn a_rotation_moves_every_value_under_the_new_key_and_leaves_what_no_key_o
     );
 }
 
+/// An HTTPS token sealed for its row alone — a database converted from Java, or written before the host was
+/// part of the place (decision 0022, amended) — is not opened where a token is used, is left alone by a routine
+/// pass, which says what to run, and is sealed for its row and host by the pass asked to. After that, a row whose
+/// host was rewritten opens nothing: the hand on the database that renamed the host was sent the token.
+#[tokio::test]
+async fn a_token_sealed_before_its_host_was_bound_is_carried_over_by_the_pass_asked_to() {
+    let app = Installation::new("bind_hosts").await;
+    let keys = Keyring::from(key(1));
+    let id = "33333333-3333-4333-8333-333333333333";
+    let earlier = keys
+        .seal("glpat-before", &Context::git_token_without_host(id))
+        .expect("seal");
+    fixtures::execute(
+        &app.db,
+        &format!(
+            "insert into t_git_token (id, name, host, token, created_at)
+             values ('{id}', 'ci', 'git.example.org', '{earlier}', '2026-10-01 10:00:00')"
+        ),
+    )
+    .await
+    .expect("token");
+    let stored = || async {
+        fixtures::texts(
+            &app.db,
+            &format!("select token from t_git_token where id = '{id}'"),
+        )
+        .await
+        .expect("token")
+        .remove(0)
+    };
+    let opens = |sealed: &str, context: &Context| keys.open(sealed, context).state();
+    let bound = Context::git_token(id, "git.example.org");
+    let env = [("ENCRYPTION_KEY", material(1))];
+
+    // Counted with what no key opens; a routine pass writes nothing and names the command.
+    let check = app.run(&env, &["--check"]);
+    assert_eq!(check.status.code(), Some(3), "{check:?}");
+    let routine = app.run(&env, &[]);
+    assert_eq!(routine.status.code(), Some(3), "{routine:?}");
+    assert!(
+        said(&routine).contains("1 HTTPS token(s) are sealed for their row alone")
+            && said(&routine).contains("vectispire reseal-secrets --bind-git-token-hosts"),
+        "{}",
+        said(&routine)
+    );
+    assert_eq!(stored().await, earlier, "a routine pass binds nothing");
+    assert!(
+        audit::all_in_chain_order(&app.db)
+            .await
+            .expect("audit")
+            .is_empty()
+    );
+
+    let asked = app.run(&env, &["--bind-git-token-hosts"]);
+    assert_eq!(asked.status.code(), Some(0), "{asked:?}");
+    let now = stored().await;
+    assert_ne!(now, earlier);
+    assert_eq!(opens(&now, &bound), SecretState::Current);
+    assert_eq!(
+        opens(&now, &Context::git_token_without_host(id)),
+        SecretState::Unreadable,
+        "no longer for its row alone"
+    );
+    let entries = audit::all_in_chain_order(&app.db).await.expect("audit");
+    assert_eq!(entries.len(), 1, "the pass is audited");
+    // Asked again: nothing left to bind, nothing written.
+    let again = app.run(&env, &["--bind-git-token-hosts"]);
+    assert_eq!(again.status.code(), Some(0), "{again:?}");
+    assert_eq!(stored().await, now);
+
+    // The host rewritten by hand: the token opens nothing, and no pass brings it back.
+    fixtures::execute(
+        &app.db,
+        &format!("update t_git_token set host = 'evil.example' where id = '{id}'"),
+    )
+    .await
+    .expect("rewritten");
+    for arguments in [&["--check"][..], &["--bind-git-token-hosts"][..]] {
+        let refused = app.run(&env, arguments);
+        assert_eq!(refused.status.code(), Some(3), "{arguments:?}: {refused:?}");
+    }
+    assert_eq!(stored().await, now, "never re-sealed for the new host");
+}
+
 #[tokio::test]
 async fn without_a_current_key_nothing_is_written() {
     let app = Installation::new("no_key").await;
@@ -467,7 +551,7 @@ async fn a_rotation_reseals_every_store_in_the_census() {
 
     let git_id = "22222222-2222-4222-8222-222222222222";
     let git_sealed = old
-        .seal("git-pat", &Context::git_token(git_id))
+        .seal("git-pat", &Context::git_token(git_id, "github.com"))
         .expect("seal git");
     fixtures::execute(
         &app.db,

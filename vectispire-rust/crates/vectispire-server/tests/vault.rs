@@ -98,7 +98,7 @@ fn local_key() -> EncryptionKey {
 async fn a_value_sealed_here_opens_here_and_only_for_its_row() {
     let kms = custody(&transit_key("round-trip", true).await, Keyring::none()).await;
     assert!(kms.can_seal());
-    let context = Context::git_token("0b6a1f4e-row-a");
+    let context = Context::git_token("0b6a1f4e-row-a", "git.example.org");
     let sealed = kms.seal("ghp_the-token-é", &context).await.expect("sealed");
     assert!(sealed.starts_with("vault:v1:"), "{sealed}");
     assert!(!sealed.contains("ghp_"));
@@ -106,7 +106,9 @@ async fn a_value_sealed_here_opens_here_and_only_for_its_row() {
     let opened = kms.open(&sealed, &context).await;
     assert_eq!(opened, Decrypted::Current(Secret::new("ghp_the-token-é")));
     // Copied into another row, it opens nothing: the derived key binds it to its context.
-    let elsewhere = kms.open(&sealed, &Context::git_token("row-b")).await;
+    let elsewhere = kms
+        .open(&sealed, &Context::git_token("row-b", "git.example.org"))
+        .await;
     assert_eq!(elsewhere.state(), SecretState::Unreadable);
     // Empty stays empty, and asks Vault nothing.
     assert_eq!(kms.seal("", &context).await.as_deref(), Ok(""));

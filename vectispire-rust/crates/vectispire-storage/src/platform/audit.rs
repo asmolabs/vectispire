@@ -322,6 +322,31 @@ impl AuditWriter {
             ))
             .fetch_optional(&mut *transaction)
             .await?;
+            // **An erasure's entry seals everything erased so far** (`audit::erased_state_seal`), read here,
+            // under the chain's lock and after the erasure committed: the order of the seals is then the
+            // order of the entries, and the newest one is of the state every erasure before it left. Computed
+            // in the deletion's own transaction, two deletions that crossed would each have sealed a state
+            // without the other's entries, and whichever entry was appended last would have been wrong.
+            let sealed;
+            let record = if record.operation == vectispire_domain::audit::ERASURE_OPERATION {
+                let erased: Vec<StoredEntry> = sqlx::query_as(&engine.sql(&format!(
+                    "select {COLUMNS} from t_audit_log where erased_by is not null"
+                )))
+                .fetch_all(&mut *transaction)
+                .await?;
+                let erased: Vec<_> = erased.iter().map(StoredEntry::verifiable).collect();
+                sealed = Record {
+                    description: vectispire_domain::audit::sealed(
+                        &record.description,
+                        &vectispire_domain::audit::erased_state_seal(&erased),
+                        TEXT_COLUMN,
+                    ),
+                    ..record.clone()
+                };
+                &sealed
+            } else {
+                record
+            };
             let (entry, hash) = chained(record, head, candidate);
             sqlx::query(&engine.sql(
                 "insert into t_audit_log (id, description, operation_type, resource_id, `timestamp`, user_id, ip_address,

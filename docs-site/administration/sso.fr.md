@@ -100,11 +100,14 @@ configuration du fournisseur ; ce qu'il peut faire est donc volontairement born�
   ressource.
 - **Les comptes administratifs ne relèvent pas de l'annuaire.** Remplacer, modifier ou supprimer un
   administrateur ou un super-administrateur répond `403` ; ils s'administrent dans Vectispire.
-- **L'annuaire n'accorde que les rôles bornés — User et Security Champion.** Une valeur `roles` à
-  `ADMIN`, `SUPERUSER`, `CISO`, `AUDITOR` ou `AUDIT_READER` — un rôle qui administre, voit tout le
-  parc ou lit les actions de tous les comptes — répond `400` : ces rôles s'accordent dans Vectispire, par ses administrateurs. Aucun réglage ne l'élargit :
-  un annuaire qui déciderait de ces rôles, c'est un jeton d'annuaire qui détient le parc. Renvoyer le
-  rôle qu'un compte a déjà n'est pas une attribution, et est accepté.
+- **L'annuaire ne crée que des comptes simples — le rôle User.** Une valeur `roles` à
+  `ADMIN`, `SUPERUSER`, `CISO`, `AUDITOR`, `AUDIT_READER` ou `SECURITY_CHAMPION` — un rôle qui
+  administre, voit tout le parc, lit les actions de tous les comptes ou approuve des décisions de
+  tri — répond `400` : ces rôles s'accordent dans Vectispire, par ses administrateurs, et un rôle
+  qui approuve attend un second administrateur sous la règle des quatre yeux. Aucun réglage ne
+  l'élargit : un annuaire qui déciderait de ces rôles, c'est un jeton d'annuaire qui détient le
+  parc, ou qui approuve ses propres demandes. Renvoyer le rôle qu'un compte a déjà n'est pas une
+  attribution, et est accepté ; rétrograder un compte en User reste à l'annuaire.
 - **Un remplacement sans `roles` laisse le rôle tel quel** — il ne rétrograde plus en Utilisateur.
 - **`externalId` n'est lié qu'une fois.** Le changer sur un compte qui en a déjà un répond `400` :
   un nouveau sujet, c'est un nouveau compte.
@@ -173,10 +176,10 @@ Une fois que votre fournisseur envoie cette information (Keycloak : ajoutez au c
 refusée, avec un message qui dit pourquoi. Les valeurs qui comptent sont `VECTISPIRE_OIDC_MFA_AMR` et
 `VECTISPIRE_OIDC_MFA_ACR` — voir [Configuration](../reference/configuration.fr.md).
 
-**Un administrateur y est tenu quel que soit ce réglage** (ASVS V6.3.3) : la connexion d'un compte
-d'administration dont le jeton n'atteste aucun second facteur est refusée avant toute liaison,
+**Tout rôle autre que User y est tenu quel que soit ce réglage** (ASVS V6.3.3) : la connexion d'un compte
+portant un rôle dont le jeton n'atteste aucun second facteur est refusée avant toute liaison,
 journalisée, et l'écran dit `mfa_required`. Un TOTP local ne peut pas en tenir lieu, puisqu'une connexion
-SSO ne demande jamais le code local. La session qu'ouvre un second facteur attesté administre aussitôt.
+SSO ne demande jamais le code local. La session qu'ouvre un second facteur attesté dispose aussitôt de son rôle.
 
 ## Configuration
 
@@ -203,6 +206,19 @@ second facteur du realm se contourne par l'autre porte.
 C'est délibérément un chiffre et non un refus. PCI DSS et SOC 2 exigent tous deux un second
 facteur, et un rapport qui les déclarait conformes pendant que Vectispire acceptait un mot de passe
 seul rendait à l'évaluateur sa propre diligence sous forme de conclusion.
+
+### Un compte lié ne se connecte que par le fournisseur
+
+Une fois un compte lié à son identité chez le fournisseur — par sa première connexion, ou par
+[SCIM](#provisioning-from-the-directory-scim) — son mot de passe n'ouvre plus de session, même si la
+connexion par mot de passe reste activée : la tentative reçoit `Invalid credentials.` et est consignée
+comme une connexion échouée, comme un mot de passe erroné. Le mot de passe qu'il avait avant la liaison
+resterait sinon une seconde porte, que le second facteur du royaume ne voit jamais et qui reste ouverte
+après que le fournisseur a désactivé la personne.
+
+Les comptes que personne n'a liés gardent leur mot de passe. **Gardez un administrateur qui n'est pas lié
+au fournisseur**, avec son propre second facteur : c'est l'entrée le jour où le fournisseur est
+injoignable.
 
 ### Désactiver la connexion par mot de passe
 

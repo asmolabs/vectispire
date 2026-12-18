@@ -19,6 +19,25 @@ pub struct Account {
     pub must_change_password: bool,
     pub mfa_enabled: bool,
     pub password_hash: Option<String>,
+    /// Bound to an identity provider's subject (`t_user.keycloak_id`): it signs in through the provider.
+    pub federated: bool,
+}
+
+impl Account {
+    /// **The hash a password sign-in is compared with — none for an account bound to a provider.** The
+    /// binding wrote the subject and left the password where it was, so the account kept two doors: with
+    /// password sign-in open beside the provider, its password alone opened a session the realm's second
+    /// factor never saw, and went on opening one after the provider had disabled the person. Refused at the
+    /// door rather than wiped at the binding: the accounts bound before this are covered too, and nothing
+    /// is destroyed that an operator who unbinds an account by hand would want back.
+    #[must_use]
+    pub fn sign_in_password(&self) -> Option<&str> {
+        if self.federated {
+            None
+        } else {
+            self.password_hash.as_deref()
+        }
+    }
 }
 
 impl std::fmt::Debug for Account {
@@ -43,6 +62,7 @@ struct AccountRow {
     must_change_password: i64,
     mfa_enabled: i64,
     password: Option<String>,
+    federated: i64,
 }
 
 impl TryFrom<AccountRow> for Account {
@@ -66,6 +86,7 @@ impl TryFrom<AccountRow> for Account {
             must_change_password: flag(row.must_change_password),
             mfa_enabled: flag(row.mfa_enabled),
             password_hash: row.password,
+            federated: flag(row.federated),
         })
     }
 }
@@ -73,10 +94,11 @@ impl TryFrom<AccountRow> for Account {
 fn select(engine: Engine, condition: &str) -> crate::Sql<'static> {
     let sql = format!(
         "select id, username, email, display_name, role, {} as is_active, {} as must_change_password, \
-         {} as mfa_enabled, password from t_user where {condition}",
+         {} as mfa_enabled, password, {} as federated from t_user where {condition}",
         engine.flag("is_active"),
         engine.flag("must_change_password"),
         engine.flag("mfa_enabled"),
+        engine.as_bigint("case when keycloak_id is null then 0 else 1 end"),
     );
     engine.sql(&sql).into_owned()
 }
@@ -249,6 +271,13 @@ async fn change_own_password_once(
                 .execute(&mut *transaction)
                 .await?;
         }
+        // **The challenges waiting for a code go with the old password**: a sign-in that proved it before
+        // the change would otherwise still open a session with its code, minutes after the change meant
+        // to shut its holder out.
+        sqlx::query(&engine.sql("delete from t_mfa_challenge where user_id = ?"))
+            .bind(id.0)
+            .execute(&mut *transaction)
+            .await?;
         let mut revoked = sqlx::query_as::<_, RevokedKey>(
             &engine.sql("select id, name from t_api_key where owner_user_id = ?"),
         )

@@ -487,3 +487,130 @@ async fn concurrent_count_attempts_are_monotonic_and_distinct() {
     counts.sort_unstable();
     assert_eq!(counts, vec![1, 2, 3, 4, 5, 6, 7, 8]);
 }
+
+async fn challenges(db: &Database) -> Vec<String> {
+    fixtures::texts(
+        db,
+        "select token_hash from t_mfa_challenge order by token_hash",
+    )
+    .await
+    .expect("challenges")
+}
+
+async fn waiting(db: &Database, token: &str, account: i64) {
+    assert!(
+        mfa::remember_challenge(
+            db,
+            token,
+            account,
+            now() + Duration::minutes(5),
+            ORIGIN,
+            100,
+            now(),
+        )
+        .await
+        .expect("stored")
+    );
+}
+
+/// A sign-in that proved the password and waits for its code does not outlive what shuts its holder out: the
+/// owner's password change, an administrator's reset or deactivation, the directory's deactivation. Each
+/// drops the account's challenges in its own transaction and leaves another account's alone — kept, the
+/// challenge opened a second-factor session minutes after the password it had proved was gone.
+#[tokio::test]
+async fn a_challenge_does_not_outlive_what_shuts_its_holder_out() {
+    use vectispire_domain::account_admin::{DecidedChange, EmailOutcome};
+    use vectispire_domain::scim::Patched;
+    use vectispire_storage::accounts::{self, Locked};
+    use vectispire_storage::scim;
+    use vectispire_storage::scim::AccountWrite;
+
+    let db = migrated("shut_out").await;
+    let mut ids = Vec::new();
+    for name in ["root", "own", "reset", "off", "directory", "bystander"] {
+        let role = if name == "root" {
+            Role::Admin
+        } else {
+            Role::User
+        };
+        ids.push(
+            users::insert(&db, name, None, role, "x", false, now())
+                .await
+                .expect("account"),
+        );
+    }
+    let [root, own, reset, off, directory, bystander] = ids[..] else {
+        unreachable!("six accounts")
+    };
+    for (token, account) in [
+        ("c-own", own),
+        ("c-reset", reset),
+        ("c-off", off),
+        ("c-directory", directory),
+        ("c-bystander", bystander),
+    ] {
+        waiting(&db, token, account).await;
+    }
+
+    users::change_own_password(&db, UserId(own), "argon2id-new", now(), None)
+        .await
+        .expect("own change");
+    assert_eq!(
+        challenges(&db).await,
+        ["c-bystander", "c-directory", "c-off", "c-reset"]
+    );
+
+    let reset_password = |before: &vectispire_domain::account_admin::AdministeredAccount,
+                          _others: i64| {
+        Ok::<_, std::convert::Infallible>(DecidedChange {
+            role: before.role,
+            role_sent: false,
+            active: true,
+            password_hash: Some("argon2id-reset".to_owned()),
+            email: EmailOutcome::Kept,
+        })
+    };
+    assert!(matches!(
+        accounts::change(&db, reset, root, now(), reset_password)
+            .await
+            .expect("reset"),
+        Locked::Done(_)
+    ));
+    assert_eq!(
+        challenges(&db).await,
+        ["c-bystander", "c-directory", "c-off"]
+    );
+
+    let deactivate = |before: &vectispire_domain::account_admin::AdministeredAccount,
+                      _others: i64| {
+        Ok::<_, std::convert::Infallible>(DecidedChange {
+            role: before.role,
+            role_sent: false,
+            active: false,
+            password_hash: None,
+            email: EmailOutcome::Kept,
+        })
+    };
+    assert!(matches!(
+        accounts::change(&db, off, root, now(), deactivate)
+            .await
+            .expect("deactivation"),
+        Locked::Done(_)
+    ));
+    assert_eq!(challenges(&db).await, ["c-bystander", "c-directory"]);
+
+    let by_directory = |_: &vectispire_domain::scim::ProvisionedAccount| {
+        Ok::<_, std::convert::Infallible>(AccountWrite::Patch(Patched {
+            active: false,
+            display_name: None,
+            deactivated: true,
+        }))
+    };
+    assert!(matches!(
+        scim::change(&db, directory, now(), by_directory)
+            .await
+            .expect("directory"),
+        Locked::Done(_)
+    ));
+    assert_eq!(challenges(&db).await, ["c-bystander"]);
+}

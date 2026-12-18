@@ -142,9 +142,9 @@ Faites pointer Vectispire 2 vers la base convertie (`VECTISPIRE_DB_URL`, `VECTIS
 ([ci-dessous](#comptes-de-base-de-données-et-leurs-privilèges)), et la **même** `ENCRYPTION_KEY`. Laissez `VECTISPIRE_AUDIT_MIRROR` pointer vers le
 même fichier miroir : les entrées de la chaîne et leurs empreintes ont été copiées inchangées. Chacun se
 connecte avec le même mot de passe ; les clés d'API continuent de fonctionner ; les sessions ouvertes au
-moment de la bascule restent valides jusqu'à leur expiration — sauf celles d'un administrateur :
-Vectispire 2 exige qu'une session d'administrateur ait prouvé un second facteur (ASVS V6.3.3), ce
-qu'aucune session Java n'a consigné ; chaque administrateur se reconnecte donc une fois — avec son code,
+moment de la bascule restent valides jusqu'à leur expiration — sauf celles d'un rôle autre que User :
+Vectispire 2 exige qu'une telle session ait prouvé un second facteur (ASVS V6.3.3), ce
+qu'aucune session Java n'a consigné ; chacun de ces comptes se reconnecte donc une fois — avec son code,
 ou, sans facteur encore, directement vers son enrôlement.
 
 Démarré par erreur sur la base Java, Vectispire 2 la refuse et nomme la commande ci-dessus.
@@ -245,6 +245,12 @@ si bien qu'aucun n'est découvert plus tard en production :
 - **Le pool est `VECTISPIRE_DB_POOL_SIZE`** — seize connexions sauf indication contraire, de 1 à 1 000 ; le
   `maximum-pool-size` de Hikari n'est pas lu. Chaque instance en ouvre aussi deux à son démarrage pour les
   migrations : gardez instances × (pool + 2) sous le `max_connections` du serveur.
+- **Liez les jetons HTTPS à leur hôte, une fois** : après la conversion, vérifiez l'hôte de chaque jeton sur
+  l'écran des jetons, puis lancez `vectispire reseal-secrets --bind-git-token-hosts`. Vectispire 2 scelle un
+  jeton pour sa ligne et son hôte ; Java le scellait pour sa seule ligne, et un tel jeton n'est pas utilisé tant
+  qu'il n'est pas lié — le démarrage dit combien attendent, et un scan qui en a besoin échoue en disant que le
+  jeton ne peut pas être déchiffré
+  ([décision 0022](../architecture/fr/decisions/0022-https-clone-tokens-are-bound-to-a-host.md), amendée).
 - **Une rotation se termine par `vectispire reseal-secrets`**, qui rescelle toutes les valeurs sous la nouvelle
   clé ; la procédure, et le renouvellement du jeton Vault, sont dans
   [`KEY_ROTATION_RUST.fr.md`](KEY_ROTATION_RUST.fr.md).

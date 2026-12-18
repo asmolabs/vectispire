@@ -19,6 +19,7 @@ use vectispire_domain::account_admin::{
 };
 use vectispire_domain::erasure::Person;
 use vectispire_domain::grants::{Grant, GrantKind};
+use vectispire_domain::login_throttle;
 use vectispire_domain::role::Role;
 use vectispire_kernel::instant::Instant;
 
@@ -509,6 +510,12 @@ pub(crate) async fn write_change(
                 .bind(id)
                 .execute(&mut *connection)
                 .await?;
+            // A sign-in half done is a session about to open: the challenge it waits on proved the
+            // password as it was, or the account as it stood, before this change.
+            sqlx::query(&engine.sql("delete from t_mfa_challenge where user_id = ?"))
+                .bind(id)
+                .execute(&mut *connection)
+                .await?;
         });
     }
     // **A reset takes the account's keys too**: one minted by whoever held the stolen password would
@@ -740,6 +747,17 @@ async fn reset_second_factor_once(db: &Database, id: i64, now: Instant) -> Resul
             .bind(id)
             .execute(&mut *transaction)
             .await?;
+        // The wrong codes counted against the factor that is gone, the day's included: the reset is what an
+        // administrator does for an owner someone's guesses locked out, and the next factor starts clean.
+        for key in [
+            login_throttle::second_factor_key(id),
+            login_throttle::second_factor_long_key(id),
+        ] {
+            sqlx::query(&engine.sql("delete from t_login_attempt where counter_key = ?"))
+                .bind(key)
+                .execute(&mut *transaction)
+                .await?;
+        }
         transaction.commit().await?;
         Ok(())
     })

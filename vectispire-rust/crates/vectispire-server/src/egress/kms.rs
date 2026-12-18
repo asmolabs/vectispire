@@ -909,7 +909,7 @@ mod tests {
 
     #[tokio::test]
     async fn under_vault_a_local_value_still_opens_and_is_one_to_move() {
-        let context = Context::git_token("a");
+        let context = Context::git_token("a", "git.example.org");
         let sealed = Keyring::from(key(1)).seal("t", &context).expect("seal");
         let kms = vault(true, Keyring::new(Some(key(1)), []));
         let opened = kms.open(&sealed, &context).await;
