@@ -560,16 +560,17 @@ async fn a_challenge_does_not_outlive_what_shuts_its_holder_out() {
         ["c-bystander", "c-directory", "c-off", "c-reset"]
     );
 
-    let reset_password = |before: &vectispire_domain::account_admin::AdministeredAccount,
-                          _others: i64| {
-        Ok::<_, std::convert::Infallible>(DecidedChange {
-            role: before.role,
-            role_sent: false,
-            active: true,
-            password_hash: Some("argon2id-reset".to_owned()),
-            email: EmailOutcome::Kept,
-        })
-    };
+    let reset_password =
+        |before: &vectispire_domain::account_admin::AdministeredAccount,
+         _others: vectispire_domain::account_admin::Remaining| {
+            Ok::<_, std::convert::Infallible>(DecidedChange {
+                role: before.role,
+                role_sent: false,
+                active: true,
+                password_hash: Some("argon2id-reset".to_owned()),
+                email: EmailOutcome::Kept,
+            })
+        };
     assert!(matches!(
         accounts::change(&db, reset, root, now(), reset_password)
             .await
@@ -582,7 +583,7 @@ async fn a_challenge_does_not_outlive_what_shuts_its_holder_out() {
     );
 
     let deactivate = |before: &vectispire_domain::account_admin::AdministeredAccount,
-                      _others: i64| {
+                      _others: vectispire_domain::account_admin::Remaining| {
         Ok::<_, std::convert::Infallible>(DecidedChange {
             role: before.role,
             role_sent: false,
@@ -599,7 +600,8 @@ async fn a_challenge_does_not_outlive_what_shuts_its_holder_out() {
     ));
     assert_eq!(challenges(&db).await, ["c-bystander", "c-directory"]);
 
-    let by_directory = |_: &vectispire_domain::scim::ProvisionedAccount| {
+    let by_directory = |_: &vectispire_domain::scim::ProvisionedAccount,
+                        _: vectispire_domain::account_admin::Remaining| {
         Ok::<_, std::convert::Infallible>(AccountWrite::Patch(Patched {
             active: false,
             display_name: None,

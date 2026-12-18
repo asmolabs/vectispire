@@ -40,7 +40,7 @@ laisse chacun écrire. Elle obéit donc à quatre règles :
   par défaut de MySQL trouve `admin` pour `ádmin` ; c'est une autre identité, et elle est refusée.
 - **Une adresse e-mail ne sert que si le fournisseur l'a vérifiée** (`email_verified`), et seulement
   quand aucun `preferred_username` n'est venu.
-- **Un compte privilégié n'est pas lié par son nom** — tout rôle sauf USER : SUPERUSER, ADMIN, CISO,
+- **Un compte privilégié n'est pas lié par son nom** — tout rôle sauf USER et DEVELOPER : SUPERUSER, ADMIN, CISO,
   AUDITOR, AUDIT_READER et SECURITY_CHAMPION, puisque chacun administre, gouverne, lit la sécurité
   de tout le parc ou les actions de tous les comptes, ou approuve le triage. Dans un realm ouvert à l'inscription, n'importe qui peut s'enregistrer
   comme `admin`. Un tel compte continue de se connecter avec son mot de passe, là où la connexion par mot de passe est active ; pour donner ce rôle à
@@ -100,7 +100,7 @@ configuration du fournisseur ; ce qu'il peut faire est donc volontairement born�
   ressource.
 - **Les comptes administratifs ne relèvent pas de l'annuaire.** Remplacer, modifier ou supprimer un
   administrateur ou un super-administrateur répond `403` ; ils s'administrent dans Vectispire.
-- **L'annuaire ne crée que des comptes simples — le rôle User.** Une valeur `roles` à
+- **L'annuaire ne crée que des comptes simples — les rôles User et Developer.** Un développeur trie, mais chaque décision qui réglerait attend un champion, un RSSI ou un administrateur : deux comptes que l'annuaire contrôle ne peuvent toujours pas demander et approuver une dérogation entre eux. Une valeur `roles` à
   `ADMIN`, `SUPERUSER`, `CISO`, `AUDITOR`, `AUDIT_READER` ou `SECURITY_CHAMPION` — un rôle qui
   administre, voit tout le parc, lit les actions de tous les comptes ou approuve des décisions de
   tri — répond `400` : ces rôles s'accordent dans Vectispire, par ses administrateurs, et un rôle
@@ -113,7 +113,7 @@ configuration du fournisseur ; ce qu'il peut faire est donc volontairement born�
   un nouveau sujet, c'est un nouveau compte.
 - **Un compte existant qui détient un rôle privilégié ou un second facteur local n'est pas lié par
   l'annuaire.** Poser `externalId` sur un RSSI, un auditeur, un champion sécurité — tout rôle sauf
-  Utilisateur — ou sur un compte doté de son propre TOTP, tant qu'il n'en a pas, répond `400` : le
+  Utilisateur et Développeur — ou sur un compte doté de son propre TOTP, tant qu'il n'en a pas, répond `400` : le
   lier laisserait une connexion choisie par l'annuaire sauter le mot de passe et le second facteur de
   ce compte. Vectispire n'a pas non plus de route qui lie un sujet à un compte existant :
   provisionnez un nouveau compte et accordez-lui le rôle sur l'écran des utilisateurs, ou faites

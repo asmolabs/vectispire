@@ -115,7 +115,7 @@ que sous forme d'empreinte jusqu'à ce que l'approbation le pose, et le compte d
 connexion suivante, comme après toute réinitialisation.
 
 Activer, désactiver, attribuer des cibles et donner un rôle qui n'approuve rien — Utilisateur,
-Auditeur, Lecteur du journal d'audit — s'appliquent aussitôt, comme avant : retirer un privilège doit rester facile. Une
+Développeur, Auditeur, Lecteur du journal d'audit — s'appliquent aussitôt, comme avant : retirer un privilège doit rester facile. Une
 désactivation envoyée avec une modification soumise s'applique aussitôt elle aussi.
 
 **Face à un identifiant volé** : la réinitialisation d'un compte qui approuve attend comme les autres,
@@ -156,7 +156,8 @@ Administrateur et Super-administrateur.
 
 | Rôle | Ce qu'il peut faire |
 |---|---|
-| **Utilisateur** | Voit et qualifie les constats de ses cibles. Ne peut pas approuver seul une décision qui clôt une anomalie lorsque la double validation est active. |
+| **Utilisateur** | Lit les constats de ses cibles, les exporte et **remplit les checklists de projet** — rien d'autre : ni triage, ni ticket, ni règle. Le rôle d'un nouveau compte, et de tout compte qui le détenait avant l'arrivée de Développeur. |
+| **Développeur** | Voit et qualifie les constats de ses cibles, ouvre des tickets, propose des règles de triage permanentes. Ne règle rien seul : une dérogation attend toujours un champion, un RSSI ou un administrateur, et un *corrigé* aussi lorsque la double validation est active. Donnez-le à qui trie — une mise à niveau laisse ces comptes Utilisateur. |
 | **Référent sécurité** | Comme ci-dessus, et peut approuver un triage — dans le seul périmètre que ses équipes lui donnent. |
 | **Auditeur** | Voit tout le parc et **ne change rien**, nulle part. Lit le journal d'audit, les preuves de conformité, la politique de barrière, les jeux de règles et la configuration SIEM. N'approuve aucun triage. |
 | **Responsable Sécurité / CISO** | Voit tout le parc, approuve les triages, et **écrit** la gouvernance : barrières, jeux de règles, destination SIEM, politique de licences, réglages. N'administre pas les comptes. |
@@ -172,7 +173,7 @@ commissaire, à un client ou à un service interne, c'est ce rôle-là et pas le
 **Le lecteur du journal d'audit va un pas plus loin.** L'auditeur voit tout le parc ; vérifier ce
 qu'ont fait les administrateurs ne le demande pas. Donnez ce rôle à qui relit la piste d'audit — un
 contrôle interne, un analyste du SOC — quand les constats du parc ne le regardent pas. C'est un rôle de
-Vectispire 2 : aucun compte d'une installation Java ne le détient. Comme tout rôle sauf Utilisateur,
+Vectispire 2 : aucun compte d'une installation Java ne le détient. Comme tout rôle sauf Utilisateur et Développeur,
 l'authentification unique ne le lie pas par son nom et l'annuaire (SCIM) ne peut pas l'accorder.
 
 Distribuez les rôles administratifs avec parcimonie : le journal d'audit n'a de sens qu'à
