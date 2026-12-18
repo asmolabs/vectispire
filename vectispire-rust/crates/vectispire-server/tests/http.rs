@@ -1253,7 +1253,7 @@ async fn only_an_exactly_open_issue_reaches_the_verdict() {
 async fn gate_inputs_and_refusals() {
     let app = App::new("gate_refusals").await;
     app.account("ciso", Role::Ciso, false).await;
-    app.account("dev", Role::User, false).await;
+    app.account("dev", Role::Developer, false).await;
     app.account("auditor", Role::Auditor, false).await;
     let (ciso, dev, auditor) = (
         app.token("ciso").await,

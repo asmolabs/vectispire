@@ -112,7 +112,7 @@ pub(super) fn ChecklistContacts(writes: bool) -> Element {
     let desk = use_context::<Desk>();
     let api = use_context::<Api>();
     let candidates = use_api(move |api, token| {
-        let may_link = (desk.session)().is_some_and(|s| s.can_triage());
+        let may_link = (desk.session)().is_some_and(|s| s.can_fill_checklists());
         async move {
             if may_link {
                 api.contact_candidates(&token, desk.id).await

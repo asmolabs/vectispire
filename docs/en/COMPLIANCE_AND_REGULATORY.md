@@ -406,6 +406,9 @@ triage settles it.
    - A security delegate inside the development teams (`administrative = false`, `globalSecurityScope = false`).
    - Entitled to review and approve technical exemptions (`canApproveTriage = true`).
 
+   - The roles under it: `DEVELOPER` triages and approves nothing, so each of its settling decisions waits;
+     `USER` reads, and writes nothing but project checklists — an account that only reads raises no request.
+
 2. **`PENDING_APPROVAL` status**:
    - Any request for a settling status — `not_affected` (a clearance), `will_not_fix` (a risk accepted, which requires a review date and carries no VEX justification) or `fixed` — raised by somebody who may not approve moves automatically to `PENDING_APPROVAL`. So does every decision arriving from a tracker's webhook, whatever the setting: a tracker is not an approver.
    - **Until the request is approved, the CI/CD deployment gate keeps failing** (`isSettled() == false`), and the VEX documents state the issue as under investigation.
@@ -419,7 +422,7 @@ triage settles it.
 
 5. **What a security champion may approve** (`four_eyes_champion_approves`, Settings › Triage, the platform governor's):
    - `any_request` — the default, and what an upgrade keeps: a champion approves any request but their own. An organisation with no CISO is never blocked, and two champions can approve each other's exemptions.
-   - `developers_only`: a champion approves only a request whose requester holds the developer role (`USER`). A request raised by a champion, a CISO or an administrator then waits for a **CISO or an administrator** — peer approval between champions is closed. The approval is refused **409 `approver-out-of-scope`**, nothing recorded; the pending approvals screen says so in place of the button.
+   - `developers_only`: a champion approves only a request whose requester holds the developer role (`DEVELOPER`). A request raised by a champion, a CISO or an administrator then waits for a **CISO or an administrator** — peer approval between champions is closed. The approval is refused **409 `approver-out-of-scope`**, nothing recorded; the pending approvals screen says so in place of the button.
    - **An unknown requester is refused to a champion** (fail closed): a request whose history names nobody, an account deleted since, a tracker's webhook (`JIRA_webhook`…) — no account vouches that a developer asked.
    - **The requester's role is the one held when the approval is given**, not when the request was raised: nothing recorded the earlier one, so every older request would be unknown; a developer promoted since is refused (the narrower reading), and a champion demoted to developer since was demoted by an administrator — who could have approved the request in person, and whose gesture is in the audit log.
    - It applies alike to the requests waiting on an issue (`not_affected`, `will_not_fix`, `fixed`) and to the standing triage rules waiting for their second person, and with `triage_four_eyes_required` off too.

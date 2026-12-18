@@ -258,10 +258,10 @@ fn cve_rule(repository: i64) -> Value {
 async fn four_eyes_on_approval_and_a_hidden_scope_answer_as_java_does() {
     let app = App::new("four_eyes").await;
     let (_, admin) = app.signed_in("admin", Role::Admin).await;
-    let (dev_id, dev) = app.signed_in("dev", Role::User).await;
+    let (dev_id, dev) = app.signed_in("dev", Role::Developer).await;
     let (champion_id, champion) = app.signed_in("champion", Role::SecurityChampion).await;
     let (_, auditor) = app.signed_in("auditor", Role::Auditor).await;
-    let (_, outsider) = app.signed_in("outsider", Role::User).await;
+    let (_, outsider) = app.signed_in("outsider", Role::Developer).await;
     let repository = app.repository("https://git.example.com/a.git").await;
     let hidden = app.repository("https://git.example.com/hidden.git").await;
     for account in [dev_id, champion_id] {
@@ -428,7 +428,7 @@ async fn four_eyes_on_approval_and_a_hidden_scope_answer_as_java_does() {
 async fn a_champion_held_to_developers_requests_approves_no_peer_s_rule() {
     let app = App::new("champion_scope").await;
     let (_, admin) = app.signed_in("admin", Role::Admin).await;
-    let (dev_id, dev) = app.signed_in("dev", Role::User).await;
+    let (dev_id, dev) = app.signed_in("dev", Role::Developer).await;
     let (champion_id, champion) = app.signed_in("champion", Role::SecurityChampion).await;
     let (peer_id, peer) = app.signed_in("peer", Role::SecurityChampion).await;
     let repository = app.repository("https://git.example.com/a.git").await;
@@ -513,7 +513,7 @@ async fn a_champion_held_to_developers_requests_approves_no_peer_s_rule() {
     );
 
     // A proposer whose account is gone is nobody's developer; turning the rule down stays the champion's.
-    let (gone_id, gone) = app.signed_in("gone", Role::User).await;
+    let (gone_id, gone) = app.signed_in("gone", Role::Developer).await;
     fixtures::grant(&app.db, Some(gone_id), None, "repository", repository)
         .await
         .expect("grant");

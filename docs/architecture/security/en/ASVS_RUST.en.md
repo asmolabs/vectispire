@@ -189,7 +189,8 @@ to these rules at its next change.
 | `OwnAccount` | all, including an account that owes a password change | `me`, sign-out, password change |
 | `Personal` | all | the account's own sessions, its second factor's removal and replacement |
 | `AnyAccount` | all but AUDIT_READER | the reading routes — backlog, targets, scans, inventory, posture, exports, compliance figures — each narrowed by the caller's visibility |
-| `Writer` | ADMIN, CISO, SECURITY_CHAMPION, USER | gate verdict, triage, imports, tickets, checklist answers, model reviews |
+| `Writer` | ADMIN, CISO, SECURITY_CHAMPION, DEVELOPER | gate verdict, triage, imports, tickets, model reviews |
+| `ChecklistWriter` | ADMIN, CISO, SECURITY_CHAMPION, DEVELOPER, USER | a project checklist opened, answered, proved, confirmed, submitted — the plain account's one write |
 | `AuditLogReader` | SUPERUSER, ADMIN, CISO, AUDITOR, AUDIT_READER | audit log, its operation types, its verification, and `GET /api/v1/audit-log/dossier.zip` |
 | `CoverageReader` | all (including AUDIT_READER) | `/api/v1/scan-coverage`, `/api/v1/scan-coverage.csv`, `/api/v1/targets/{kind}/{id}/scan-coverage` (narrowed by visibility; AUDIT_READER sees every target's coverage dates and names, no findings) |
 | `EstateInventoryReader` | SUPERUSER, ADMIN, CISO, AUDITOR, AUDIT_READER | `/api/v1/scan-coverage/forges`, `/api/v1/scan-coverage/forges.csv` (forge inventory against declared targets) |

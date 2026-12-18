@@ -12,6 +12,13 @@ wire_enum! {
         SecurityChampion => "SECURITY_CHAMPION",
         /// Comes to look: reads governance, causes nothing.
         Auditor => "AUDITOR",
+        /// Works on the code the findings are about: triages, opens tickets, proposes standing rules — and
+        /// settles nothing alone, since no decision of its own is an approval. Vectispire 2's own
+        /// (18/12/2026): Java's `USER` did all of this, which left no role for somebody who only reads.
+        Developer => "DEVELOPER",
+        /// Reads what it is granted, and fills project checklists in ([`Role::can_fill_checklists`]) —
+        /// nothing else. The role of a new account, and of every account that held it before
+        /// [`Role::Developer`] existed: an upgrade hands nobody a right, an administrator does.
         User => "USER",
         /// Reads the audit trail and verifies its chain — and nothing else: no target, no governance, no
         /// effect. Vectispire 2's own: whoever checks the administrators' actions need not see the estate
@@ -52,13 +59,22 @@ impl Role {
         self.can_write_governance() || matches!(self, Self::Auditor)
     }
 
-    /// May *do* something — triage, open a ticket, run a review.
+    /// May *do* something — triage, open a ticket, run a review. **Not the plain account**, which reads:
+    /// what it still writes is a project checklist ([`Self::can_fill_checklists`]).
     #[must_use]
     pub const fn can_cause_effects(self) -> bool {
         matches!(
             self,
-            Self::Admin | Self::Ciso | Self::SecurityChampion | Self::User
+            Self::Admin | Self::Ciso | Self::SecurityChampion | Self::Developer
         )
+    }
+
+    /// May fill a project checklist in — open it, answer, prove, confirm, submit: whoever causes effects,
+    /// and the plain account. A checklist is answered by the people who know the project, who are not all
+    /// developers; what they write is a statement an approver signs off, never a decision about a finding.
+    #[must_use]
+    pub const fn can_fill_checklists(self) -> bool {
+        self.can_cause_effects() || matches!(self, Self::User)
     }
 
     /// Reads the audit trail and runs its verification: the governance readers, and the audit reader.
@@ -97,7 +113,8 @@ impl Role {
     }
 
     /// Too much to hand over on an identity provider's claim — `ExternalIdentityService.privileged`:
-    /// **everything but a plain account**. A CISO rewrites the gate policy, an auditor reads every
+    /// **everything but a plain account and a developer**, whose settling decisions all wait for somebody
+    /// else. A CISO rewrites the gate policy, an auditor reads every
     /// account's actions, a security champion's dismissals settle: none is bound by name to whoever
     /// claims it, by single sign-on or by SCIM, unless the operator allows privileged linking.
     #[must_use]

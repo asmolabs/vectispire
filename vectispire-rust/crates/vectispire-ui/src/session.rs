@@ -52,7 +52,14 @@ impl Session {
         Role::governs_platform(self.role())
     }
 
-    /// May record a triage decision — the auditor and the governor observe and do not decide.
+    /// May fill a project checklist in — the acting roles, and the plain account, which writes nothing else.
+    #[must_use]
+    pub fn can_fill_checklists(&self) -> bool {
+        Role::can_fill_checklists(self.role())
+    }
+
+    /// May record a triage decision — the plain account, the auditor and the governor observe and do not
+    /// decide.
     #[must_use]
     pub fn can_triage(&self) -> bool {
         Role::can_cause_effects(self.role())

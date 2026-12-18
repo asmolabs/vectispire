@@ -126,7 +126,8 @@ passe, et ces règles s'appliquent à son prochain changement.
 | `OwnAccount` | tous, y compris un compte qui doit changer son mot de passe | `me`, déconnexion, changement de mot de passe |
 | `Personal` | tous | les sessions du compte lui-même, le retrait et le remplacement de son second facteur |
 | `AnyAccount` | tous sauf AUDIT_READER | les routes de lecture — backlog, cibles, scans, inventaire, posture, exports, chiffres de conformité — chacune restreinte à la visibilité de l'appelant |
-| `Writer` | ADMIN, CISO, SECURITY_CHAMPION, USER | verdict du gate, triage, imports, tickets, réponses de checklist, revues par modèle |
+| `Writer` | ADMIN, CISO, SECURITY_CHAMPION, DEVELOPER | verdict du gate, triage, imports, tickets, revues par modèle |
+| `ChecklistWriter` | ADMIN, CISO, SECURITY_CHAMPION, DEVELOPER, USER | une checklist de projet ouverte, répondue, prouvée, confirmée, soumise — la seule écriture du compte simple |
 | `AuditLogReader` | SUPERUSER, ADMIN, CISO, AUDITOR, AUDIT_READER | journal d'audit, ses types d'opération, sa vérification et `GET /api/v1/audit-log/dossier.zip` |
 | `CoverageReader` | tous (y compris AUDIT_READER) | `/api/v1/scan-coverage`, `/api/v1/scan-coverage.csv`, `/api/v1/targets/{kind}/{id}/scan-coverage` (restreints par la visibilité ; AUDIT_READER voit les dates et noms de couverture de toutes les cibles, sans constats) |
 | `EstateInventoryReader` | SUPERUSER, ADMIN, CISO, AUDITOR, AUDIT_READER | `/api/v1/scan-coverage/forges`, `/api/v1/scan-coverage/forges.csv` (inventaire des forges face aux cibles déclarées) |

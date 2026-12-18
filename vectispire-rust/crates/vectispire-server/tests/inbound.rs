@@ -1286,7 +1286,7 @@ async fn publishing_is_a_writers_decision_on_a_repository_in_sight() {
     let app = App::new("badge_refusals").await;
     let (_, admin) = app.token("admin", Role::Admin).await;
     let (_, auditor) = app.token("auditor", Role::Auditor).await;
-    let (user_id, user) = app.token("user", Role::User).await;
+    let (user_id, user) = app.token("user", Role::Developer).await;
     let id = app.repository("corp-hidden").await;
     let path = format!("/api/v1/scorecards/repositories/{id}/badge");
     // Each account sees what it was granted.

@@ -47,6 +47,15 @@ decides who the caller is.
 * **Usage**: Automation scripts, CI/CD pipelines (GitHub Actions, GitLab CI), and SIEM integration.
   A key reaches only the routes that accept its scope — the `… key` mentions in the table below.
 
+### Roles and the `Auth` column
+
+`Account (write)` and `Write` admit the roles that act: `ADMIN`, `CISO`, `SECURITY_CHAMPION` and `DEVELOPER`.
+`DEVELOPER` (since 2.0.0) triages, opens tickets and proposes standing rules; it approves nothing, so its
+settling decisions wait for a second person. `USER` reads what it is granted and writes nothing **but project
+checklists** — open, answer, prove, confirm, submit (`ChecklistWriter`, the
+`x-vectispire-requirement` of those routes in `openapi.json`); everywhere else it is answered 403. A
+`USER` account from an earlier version keeps `USER`: an administrator gives `DEVELOPER` to whoever triages.
+
 ---
 
 ## 🧭 Endpoints Summary

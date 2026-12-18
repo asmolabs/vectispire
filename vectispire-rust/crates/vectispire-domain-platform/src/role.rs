@@ -23,7 +23,10 @@ mod tests {
                 [false, false, true, false, true, false],
             ),
             (Role::Auditor, [false, true, false, false, false, false]),
-            (Role::User, [false, false, false, false, true, false]),
+            // Vectispire 2's own (18/12/2026): Java's `USER` caused effects; here the developer does, and the
+            // plain account reads.
+            (Role::Developer, [false, false, false, false, true, false]),
+            (Role::User, [false; 6]),
             (Role::AuditReader, [false; 6]),
         ];
         for (role, row) in table {
@@ -36,6 +39,24 @@ mod tests {
                 role.governs_platform(),
             ];
             assert_eq!(actual, row, "{role}");
+        }
+    }
+
+    /// The plain account's one write: a project checklist — beside every role that causes effects, and
+    /// nobody else. The governor, the auditor and the audit reader fill nothing in.
+    #[test]
+    fn checklists_are_filled_in_by_who_acts_and_by_the_plain_account() {
+        for role in Role::ALL.iter().copied() {
+            assert_eq!(
+                role.can_fill_checklists(),
+                role.can_cause_effects() || role == Role::User,
+                "{role}"
+            );
+        }
+        assert!(Role::User.can_fill_checklists() && !Role::User.can_cause_effects());
+        assert!(Role::Developer.can_cause_effects() && !Role::Developer.can_approve_triage());
+        for role in [Role::Superuser, Role::Auditor, Role::AuditReader] {
+            assert!(!role.can_fill_checklists(), "{role}");
         }
     }
 
