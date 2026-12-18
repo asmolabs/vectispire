@@ -246,7 +246,7 @@ détail nomme le réglage à changer. Plusieurs plafonds sur un même contrôle 
 | Aucun fournisseur d'identité (`VECTISPIRE_OIDC_ISSUER`), et un compte actif doté d'un mot de passe local n'a pas de second facteur TOTP : le nom porté par une entrée d'audit ne vaut que ce mot de passe. Le détail les compte | 65 | ⑦ audit : les trois mêmes contrôles |
 | Aucun fournisseur d'identité, et chaque compte actif doté d'un mot de passe local a enrôlé un TOTP : chaque compte le choisit, rien ne l'exige donc du compte suivant ni n'empêche un compte de le retirer | 85 | ⑦ audit : les trois mêmes contrôles |
 | Un fournisseur d'identité est configuré et la connexion par mot de passe local reste ouverte à côté (`VECTISPIRE_PASSWORD_LOGIN` différent de `false`) : le second facteur du royaume peut être contourné | 85 | ⑦ audit : les trois mêmes contrôles |
-| Approbation à quatre yeux désactivée (`triage_four_eyes_required`) : qui demande une dérogation peut l'accorder | 75 | ⑥ gouvernance : `NIS2-ART21-GOV` |
+| Approbation à quatre yeux désactivée (`triage_four_eyes_required`) : qui peut trier marque seul une issue corrigée — une dérogation attend toujours une deuxième personne | 75 | ⑥ gouvernance : `NIS2-ART21-GOV` |
 
 Le fait que la garde des clés soit externe (Vault Transit) est relevé mais ne plafonne rien.
 
@@ -387,15 +387,17 @@ d'investigation. CycloneDX reçoit son propre vocabulaire de justification (`cod
 ## 7. Approbation des dérogations à quatre yeux
 
 Les dérogations et acceptations de risque — la partie de DORA (art. 9/13), NIS 2 et ISO 27001 (A.8.8)
-que ce circuit concerne — suivent une règle à quatre yeux tant que `triage_four_eyes_required` est
-activé (le défaut) :
+que ce circuit concerne — suivent toujours une règle à quatre yeux : `not_affected` et `will_not_fix` ne se règlent
+que par l'approbation de quelqu'un d'autre, quel que soit le réglage et quel que soit le demandeur, champion compris.
+`triage_four_eyes_required` (activé par défaut) étend la règle à `fixed` : désactivé, qui peut trier marque seul une
+issue corrigée, puisque le scan suivant contredit une correction qui n'en était pas une.
 
 1. **Rôle `SECURITY_CHAMPION`** :
    - Délégué sécurité au sein des équipes de développement (`administrative = false`, `globalSecurityScope = false`).
    - Habilité à valider et approuver les dérogations techniques (`canApproveTriage = true`).
 
 2. **Statut `PENDING_APPROVAL` (En attente d'approbation)** :
-      - Toute demande d'un statut qui règle le problème — `not_affected` (une levée), `will_not_fix` (un risque accepté, qui exige une date de réexamen et ne porte aucune justification VEX) ou `fixed` — formulée par quelqu'un qui ne peut pas approuver bascule automatiquement en `PENDING_APPROVAL`. De même pour toute décision venue du webhook d'un traqueur, quel que soit le réglage : un traqueur n'est pas un approbateur.
+      - Toute demande d'un statut qui règle le problème — `not_affected` (une levée), `will_not_fix` (un risque accepté, qui exige une date de réexamen et ne porte aucune justification VEX) ou `fixed` — formulée par quelqu'un qui ne peut pas approuver bascule automatiquement en `PENDING_APPROVAL` ; une dérogation y bascule même quand un approbateur la pose. De même pour toute décision venue du webhook d'un traqueur, quel que soit le réglage : un traqueur n'est pas un approbateur.
    - **Tant que la demande n'est pas approuvée, la Gate de déploiement CI/CD reste bloquante** (`isSettled() == false`), et les documents VEX déclarent le problème en cours d'investigation.
    - La demande garde le statut qu'elle demande (`triageRequestedStatus`), et une approbation accorde **ce** statut ou est refusée (409 `triage-approval-differs`) : un risque accepté ne peut pas être approuvé comme une levée. Un approbateur en désaccord refuse la demande et décide sous son propre nom.
 

@@ -473,10 +473,10 @@ pub const fn help(lang: Lang, setting: Setting) -> &'static str {
             "Délai maximal indicatif pour corriger une vulnérabilité faible."
         }
         (Setting::TriageFourEyesRequired, Lang::En) => {
-            "When enabled, marking an issue as NOT_AFFECTED, WILL_NOT_FIX or FIXED by a user without CISO/Admin approval privileges creates a PENDING_APPROVAL request. When disabled, any authorized user can directly settle triage decisions."
+            "When enabled, an issue marked fixed by somebody who may not approve (a developer, say) waits for a security champion, a CISO or an administrator to approve it. An exemption — not affected, will not fix — always waits for a second person, whatever this setting: nobody accepts a risk alone, a champion included. When disabled, anybody who may triage marks an issue fixed directly."
         }
         (Setting::TriageFourEyesRequired, Lang::Fr) => {
-            "Activé, marquer une issue NOT_AFFECTED, WILL_NOT_FIX ou FIXED par un utilisateur sans droit d'approbation RSSI ou administrateur crée une demande PENDING_APPROVAL. Désactivé, tout utilisateur autorisé peut trancher directement le triage."
+            "Activé, une issue marquée corrigée par quelqu'un qui ne peut pas approuver (un développeur, par exemple) attend l'approbation d'un champion sécurité, d'un RSSI ou d'un administrateur. Une dérogation — non affecté, ne sera pas corrigé — attend toujours une deuxième personne, quel que soit ce réglage : personne n'accepte un risque seul, champion compris. Désactivé, qui peut trier marque une issue corrigée directement."
         }
         (Setting::FourEyesIndependenceDays, Lang::En) => {
             "With four-eyes on, an approval is refused when the person who asked for it created the approver's account, reset its password or changed its role within this many days: the second pair of eyes would otherwise be an account the first one made, or whose password it typed. Applies to triage approvals and to account changes waiting for a second administrator. Zero switches the check off; at most 3650."

@@ -241,7 +241,7 @@ setting to change. Several caps on one control keep the lowest ceiling.
 | No identity provider (`VECTISPIRE_OIDC_ISSUER`), and an active account holding a local password has no TOTP second factor: the name on an audit entry is only as good as that password. The detail counts them | 65 | ⑦ audit: same three controls |
 | No identity provider, and every active account holding a local password has enrolled TOTP: each account chooses it, so nothing requires it of the next account or keeps one from switching it off | 85 | ⑦ audit: same three controls |
 | An identity provider is configured and local password sign-in is still open beside it (`VECTISPIRE_PASSWORD_LOGIN` not `false`): the realm's second factor can be walked around | 85 | ⑦ audit: same three controls |
-| Four-eyes approval off (`triage_four_eyes_required`): whoever raises an exemption can grant it | 75 | ⑥ governance: `NIS2-ART21-GOV` |
+| Four-eyes approval off (`triage_four_eyes_required`): whoever may triage marks an issue fixed alone — an exemption still waits for a second person | 75 | ⑥ governance: `NIS2-ART21-GOV` |
 
 Whether key custody is external (Vault Transit) is recorded but caps nothing.
 
@@ -375,14 +375,17 @@ receives its own justification vocabulary (`code_not_present`, `code_not_reachab
 ## 7. Four-eyes approval of exemptions
 
 Exemptions and risk acceptances — the part of DORA (Art. 9/13), NIS 2 and ISO 27001 (A.8.8) this
-workflow bears on — follow a four-eyes rule while `triage_four_eyes_required` is on (the default):
+workflow bears on — always follow a four-eyes rule: `not_affected` and `will_not_fix` settle only as somebody else's
+approval, whatever the setting and whoever asks, a champion included. `triage_four_eyes_required` (on by default)
+extends the rule to `fixed`: off, whoever may triage marks an issue fixed alone, since the next scan contradicts a fix
+that was not one.
 
 1. **`SECURITY_CHAMPION` role**:
    - A security delegate inside the development teams (`administrative = false`, `globalSecurityScope = false`).
    - Entitled to review and approve technical exemptions (`canApproveTriage = true`).
 
 2. **`PENDING_APPROVAL` status**:
-   - Any request for a settling status — `not_affected` (a clearance), `will_not_fix` (a risk accepted, which requires a review date and carries no VEX justification) or `fixed` — raised by somebody who may not approve moves automatically to `PENDING_APPROVAL`. So does every decision arriving from a tracker's webhook, whatever the setting: a tracker is not an approver.
+   - Any request for a settling status — `not_affected` (a clearance), `will_not_fix` (a risk accepted, which requires a review date and carries no VEX justification) or `fixed` — raised by somebody who may not approve moves automatically to `PENDING_APPROVAL`; an exemption does so even when an approver raises it. So does every decision arriving from a tracker's webhook, whatever the setting: a tracker is not an approver.
    - **Until the request is approved, the CI/CD deployment gate keeps failing** (`isSettled() == false`), and the VEX documents state the issue as under investigation.
    - The request keeps the status it asks for (`triageRequestedStatus`), and an approval grants **that** status or is refused (409 `triage-approval-differs`): an accepted risk cannot be approved as a clearance. An approver who disagrees turns the request down and decides under their own name.
 
