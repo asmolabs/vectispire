@@ -27,8 +27,8 @@ pub const MAX_KEY: usize = 255;
 /// The lines an evidence or rules entry of the audit log names one by one.
 pub const AUDITED_LINES: usize = 20;
 pub use vectispire_contracts::checklists::template::{
-    DeriveRequest, EvidenceLine, EvidenceRequest, PairsRequest, PublishRequest, RuleLine,
-    RulesRequest, Slug, WORKBOOK_LIMIT,
+    DeriveRequest, EvidenceLine, EvidenceRequest, PACKAGE_LIMIT, PACKAGE_SCHEMA, PackageRequest,
+    PackageWorkbook, PairsRequest, PublishRequest, RuleLine, RulesRequest, Slug, WORKBOOK_LIMIT,
 };
 
 /// `"No checklist template \"x\"."`, for a slug no template has.

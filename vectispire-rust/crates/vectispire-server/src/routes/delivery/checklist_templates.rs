@@ -24,11 +24,13 @@ use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use serde::Deserialize;
 use vectispire_domain::checklists::layout::Layout;
+use vectispire_domain::checklists::package::Package;
 use vectispire_domain::checklists::pairing::ManualPair;
 use vectispire_domain::checklists::rule::Rule;
 use vectispire_domain::checklists::template::{
-    self as rules, DeriveRequest, EvidenceRequest, PairsRequest, PublishRequest, RulesRequest,
-    Slug, TryFromEvidenceRequest, TryFromLayoutForm, TryFromPairsRequest, TryFromRulesRequest,
+    self as rules, DeriveRequest, EvidenceRequest, PackageRequest, PairsRequest, PublishRequest,
+    RulesRequest, Slug, TryFromEvidenceRequest, TryFromLayoutForm, TryFromPairsRequest,
+    TryFromRulesRequest,
 };
 use vectispire_domain::checklists::views::{LayoutForm, Preview, TemplateView, VersionView};
 use vectispire_domain::checklists::{Conflict, Invalid, Members, Refusal};
@@ -246,6 +248,32 @@ pub(in crate::routes) async fn import(
         body.to_vec(),
     )
     .await?;
+    Ok((StatusCode::CREATED, Json(view)))
+}
+
+/// `POST /api/v1/checklist-packages`: a checklist as one JSON file — its workbook, its layout, the proof
+/// its lines ask for and the rules that measure them — installed as the template's next draft, with
+/// nothing left to state by hand. A package that cannot be installed whole leaves no draft.
+///
+/// The workbook is screened as an uploaded workbook is: a package is another way in for the same
+/// file, and a way in that skipped the antivirus would be the one an attacker chose.
+pub(in crate::routes) async fn install_package(
+    State(state): State<AppState>,
+    caller: Caller<SecurityLead>,
+    Body(request): Body<PackageRequest>,
+) -> ApiResult<(StatusCode, Json<VersionView>)> {
+    let package = Package::parse(&request)?;
+    crate::antivirus::screen(
+        &state,
+        &caller,
+        &crate::antivirus::Upload::new(
+            crate::antivirus::UploadKind::ChecklistPackage,
+            package.slug.as_str(),
+        ),
+        &[crate::antivirus::File::new(&package.workbook)],
+    )
+    .await?;
+    let view = templates::install(&Context::from(&state), &Actor::from(&caller), package).await?;
     Ok((StatusCode::CREATED, Json(view)))
 }
 

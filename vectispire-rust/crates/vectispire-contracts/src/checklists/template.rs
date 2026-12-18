@@ -3,7 +3,7 @@
 
 use super::Invalid;
 use super::text::clip;
-use super::views::ItemPair;
+use super::views::{ItemPair, LayoutForm};
 use serde::Deserialize;
 use serde::Serialize;
 use serde_json::Value;
@@ -106,4 +106,51 @@ pub struct DeriveRequest {
 #[serde(deny_unknown_fields)]
 pub struct PublishRequest {
     pub revision: Option<i64>,
+}
+
+/// The package format this version reads; a package states the one it was written for.
+pub const PACKAGE_SCHEMA: &str = "1.0";
+
+/// The ceiling on a package's body: the workbook's own ceiling in base64 — four characters for three
+/// bytes — and a megabyte for everything said about it.
+pub const PACKAGE_LIMIT: usize = WORKBOOK_LIMIT / 3 * 4 + 1024 * 1024;
+
+/// The workbook a package carries, whole: the template travels with what is said about it, so the two
+/// cannot be told apart at the moment they are installed.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PackageWorkbook {
+    /// The file's name where the package was built; told back in a refusal, never opened.
+    #[serde(default)]
+    pub file_name: Option<String>,
+    /// The file's SHA-256, lowercase hex. When stated, a package whose bytes differ is refused: the
+    /// layout and the rules beside it were written against one file, not against whichever is inside.
+    #[serde(default)]
+    pub sha256: Option<String>,
+    /// The `.xlsx` as it is, in standard base64.
+    pub base64: Option<String>,
+}
+
+/// `POST /api/v1/checklist-packages`: a checklist as one file — the organisation's workbook and
+/// everything a person would otherwise state about it by hand: where its lines are, what proof some
+/// ask for, which rule measures which.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PackageRequest {
+    pub schema_version: Option<String>,
+    pub slug: Option<String>,
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub label: Option<String>,
+    pub workbook: Option<PackageWorkbook>,
+    pub layout: Option<LayoutForm>,
+    /// The lines that ask for a proof; every other line asks for none.
+    #[serde(default)]
+    pub evidence: Vec<Option<EvidenceLine>>,
+    /// The lines Vectispire measures, each with its rule.
+    #[serde(default)]
+    pub rules: Vec<Option<RuleLine>>,
 }

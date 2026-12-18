@@ -13,6 +13,7 @@ use vectispire_domain::checklists::items::{
     ChecklistItem, EvidenceRequirement, ItemKey, read_items,
 };
 use vectispire_domain::checklists::layout::{HeaderCell, HeaderField, Layout, Proposal};
+use vectispire_domain::checklists::package::Package;
 use vectispire_domain::checklists::pairing::{Change, ManualPair, pair};
 use vectispire_domain::checklists::rule::Rule;
 use vectispire_domain::checklists::stored::{self, DraftAuthor};
@@ -440,6 +441,77 @@ pub async fn import(
         ),
     ))
     .await;
+    Ok(view)
+}
+
+/// Install a checklist package: its workbook imported as the template's next draft, its layout
+/// confirmed, its evidence requirements set and its rules bound — the four gestures a person makes on
+/// the template screen, in the order they make them, each audited as its own.
+///
+/// **Checked whole before the first write.** The workbook is read and its items taken by the
+/// package's layout here, so a layout that reads no line, or a rule naming a line the workbook does
+/// not have, refuses the package while there is still nothing to undo. What can still fail afterwards
+/// is what fails a person too — another draft made meanwhile — and it is answered the same way.
+pub async fn install(
+    ctx: &Context<'_>,
+    actor: &Actor,
+    package: Package,
+) -> Result<VersionView, Failure> {
+    let for_read = package.workbook.clone();
+    let workbook = tokio::task::spawn_blocking(move || {
+        Workbook::read(&for_read, rules::WORKBOOK_LIMIT as u64)
+    })
+    .await
+    .map_err(Failure::defect)?
+    .map_err(Refusal::from)?;
+    let read = read_items(&workbook, &package.layout).map_err(Refusal::from)?;
+    package.require_lines(&read).map_err(Refusal::from)?;
+    let Package {
+        slug,
+        name,
+        label,
+        workbook: body,
+        layout,
+        evidence,
+        rules: bound,
+    } = package;
+
+    let mut view = import(ctx, actor, &slug, name.as_deref(), label.as_deref(), body).await?;
+    let ordinal = view.version.ordinal;
+    view = confirm_layout(
+        ctx,
+        actor,
+        slug.as_str(),
+        ordinal,
+        Some(view.version.revision),
+        layout,
+    )
+    .await?;
+    if !evidence.is_empty() {
+        view = set_evidence(
+            ctx,
+            actor,
+            slug.as_str(),
+            ordinal,
+            Some(view.version.revision),
+            evidence,
+        )
+        .await?;
+    }
+    if !bound.is_empty() {
+        view = bind_rules(
+            ctx,
+            actor,
+            slug.as_str(),
+            ordinal,
+            Some(view.version.revision),
+            bound
+                .into_iter()
+                .map(|(key, rule)| (key, Some(rule)))
+                .collect(),
+        )
+        .await?;
+    }
     Ok(view)
 }
 
