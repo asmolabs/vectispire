@@ -156,6 +156,12 @@ quart d'heure, tous défis confondus**. Au-delà, la connexion répond `429` ave
 même avec le bon mot de passe, et le bon code remet le compteur à zéro. Seul quelqu'un qui connaît
 le mot de passe peut l'épuiser — si cela vous arrive sans que ce soit vous, changez de mot de passe.
 
+Les codes faux sont aussi comptés **sur vingt-quatre heures : vingt au plus**. Un bon code ne remet
+pas ce compteur à zéro — il se vide à mesure que ses codes faux vieillissent. Cinq par quart d'heure,
+jour après jour, laisseraient sinon à qui détient votre mot de passe une vraie chance de deviner un
+code en un mois. Au-delà de vingt, `Retry-After` dit quand le plus ancien sort de la journée ; un
+administrateur qui [réinitialise votre second facteur](users-and-teams.fr.md) vide le compteur avec lui.
+
 Les échecs de mot de passe sont comptés par compte, quelle que soit l'orthographe du nom qui l'a
 ouvert, et par adresse de l'appelant telle que le serveur la résout à travers les
 proxys de confiance (`VECTISPIRE_TRUSTED_PROXIES`, voir l'[installation](../getting-started/installation.fr.md)) ; un `client_id` envoyé par le client n'est

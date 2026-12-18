@@ -658,7 +658,9 @@ async fn the_methods_say_which_doors_are_open() {
     assert_eq!(closed.sessions().await, 0);
     assert_eq!(
         closed.audited("LOGIN_BLOCKED").await,
-        ["alice | alice | 10.0.0.7 | Password sign-in is disabled on this deployment"]
+        [
+            "alice | alice | 10.0.0.7 | Password sign-in is disabled on this deployment (first in 10 min from this client; more are counted, not recorded)"
+        ]
     );
 }
 

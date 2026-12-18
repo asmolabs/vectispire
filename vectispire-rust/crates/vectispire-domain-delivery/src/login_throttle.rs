@@ -29,6 +29,19 @@ pub const WINDOW: Duration = Duration::minutes(15);
 /// three, and only a right code clears this — not the password, or whoever holds it signs in again and
 /// brings three fresh guesses each time. Not a setting, as in Java.
 pub const MAX_SECOND_FACTOR_FAILURES: u32 = 5;
+/// The longer window wrong codes are also counted in. Five a quarter of an hour is 480 guesses a day against
+/// the few codes a moment accepts: whoever holds the password and keeps at it for a month is let in a few
+/// times in a hundred. A flat ceiling cannot be both bearable for an owner who mistypes and small over weeks,
+/// so there are two.
+pub const SECOND_FACTOR_LONG_WINDOW: Duration = Duration::hours(24);
+/// Wrong codes an account absorbs per [`SECOND_FACTOR_LONG_WINDOW`]. **A right code does not clear it** — the
+/// owner signing in would hand whoever is guessing a fresh day each time; it empties as its failures age, or
+/// when an administrator resets the second factor. Twenty: four full lockouts of the short ceiling, which a
+/// person does not reach by mistyping, and 0.2 % a month for a guesser instead of 4 %.
+pub const MAX_SECOND_FACTOR_FAILURES_PER_LONG_WINDOW: u32 = 20;
+/// The prefix of the long counter's keys: the purge keeps these rows as long as their window needs
+/// (`vectispire-storage`'s `retention`), where every other attempt goes after twice [`WINDOW`].
+pub const SECOND_FACTOR_LONG_PREFIX: &str = "login:mfa-long:";
 
 /// `vectispire.sign-in.*`: the ceilings and how long a client stays known to an account. A zero, negative or
 /// unset value reads as the shipped one — a ceiling of zero would refuse every sign-in.
@@ -200,11 +213,18 @@ pub fn second_factor_key(account: i64) -> String {
     format!("login:mfa:{account}")
 }
 
-/// One counter an attempt meets, its ceiling, and whether it is the soft budget.
+/// Wrong second-factor codes, per account, over [`SECOND_FACTOR_LONG_WINDOW`].
+#[must_use]
+pub fn second_factor_long_key(account: i64) -> String {
+    format!("{SECOND_FACTOR_LONG_PREFIX}{account}")
+}
+
+/// One counter an attempt meets, its ceiling over its window, and whether it is the soft budget.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Ceiling {
     pub key: String,
     pub limit: u32,
+    pub window: Duration,
     pub soft: bool,
 }
 
@@ -253,13 +273,18 @@ impl Ceilings {
     }
 
     /// The account's budget of wrong second-factor codes — the challenge's, the code sent with the password,
-    /// the removal's: one counter.
+    /// the removal's: one budget, counted over the quarter of an hour and over the day.
     #[must_use]
     pub fn second_factor(account: i64) -> Self {
-        Self(vec![hard(
-            second_factor_key(account),
-            MAX_SECOND_FACTOR_FAILURES,
-        )])
+        Self(vec![
+            hard(second_factor_key(account), MAX_SECOND_FACTOR_FAILURES),
+            Ceiling {
+                key: second_factor_long_key(account),
+                limit: MAX_SECOND_FACTOR_FAILURES_PER_LONG_WINDOW,
+                window: SECOND_FACTOR_LONG_WINDOW,
+                soft: false,
+            },
+        ])
     }
 
     #[must_use]
@@ -272,6 +297,7 @@ fn hard(key: String, limit: u32) -> Ceiling {
     Ceiling {
         key,
         limit,
+        window: WINDOW,
         soft: false,
     }
 }
@@ -280,6 +306,7 @@ fn soft(key: String, limit: u32) -> Ceiling {
     Ceiling {
         key,
         limit,
+        window: WINDOW,
         soft: true,
     }
 }
@@ -298,8 +325,13 @@ pub fn proved_from_this_client(typed: &str, account: i64, client: &ClientId) -> 
 /// when `limit` or more are in it — at least a second, since announcing zero to a caller still refused
 /// makes it retry at once and fail again. `None`: within the ceiling.
 #[must_use]
-pub fn wait_for(occurrences: &[Instant], limit: u32, now: Instant) -> Option<Duration> {
-    let cutoff = now - WINDOW;
+pub fn wait_for(
+    occurrences: &[Instant],
+    limit: u32,
+    window: Duration,
+    now: Instant,
+) -> Option<Duration> {
+    let cutoff = now - window;
     let within: Vec<Instant> = occurrences
         .iter()
         .copied()
@@ -309,7 +341,7 @@ pub fn wait_for(occurrences: &[Instant], limit: u32, now: Instant) -> Option<Dur
         return None;
     }
     let earliest = within.iter().min()?;
-    let remaining = *earliest + WINDOW - now;
+    let remaining = *earliest + window - now;
     Some(if remaining < Duration::seconds(1) {
         Duration::seconds(1)
     } else {
@@ -328,21 +360,52 @@ mod tests {
     #[test]
     fn the_wait_runs_from_the_oldest_failure_in_the_window() {
         let failures: Vec<Instant> = (0..5).map(at).collect();
-        assert_eq!(wait_for(&failures[..4], 5, at(10)), None, "four of five");
         assert_eq!(
-            wait_for(&failures, 5, at(10)),
+            wait_for(&failures[..4], 5, WINDOW, at(10)),
+            None,
+            "four of five"
+        );
+        assert_eq!(
+            wait_for(&failures, 5, WINDOW, at(10)),
             Some(WINDOW - Duration::seconds(10))
         );
         assert_eq!(
-            wait_for(&failures, 5, at(900)),
+            wait_for(&failures, 5, WINDOW, at(900)),
             None,
             "the oldest left the window"
         );
         assert_eq!(
-            wait_for(&failures, 5, at(899) + Duration::milliseconds(500)),
+            wait_for(&failures, 5, SECOND_FACTOR_LONG_WINDOW, at(900)),
+            Some(SECOND_FACTOR_LONG_WINDOW - Duration::seconds(900)),
+            "a counter is read over its own window"
+        );
+        assert_eq!(
+            wait_for(&failures, 5, WINDOW, at(899) + Duration::milliseconds(500)),
             Some(Duration::seconds(1)),
             "half a second left is announced as one: never less"
         );
+    }
+
+    /// The second factor's budget is two counters of one account: the short one a right code clears, and the
+    /// day's, which bounds what the short one lets through over weeks.
+    #[test]
+    fn wrong_codes_are_counted_over_the_quarter_of_an_hour_and_over_the_day() {
+        let ceilings = Ceilings::second_factor(7);
+        let read: Vec<(&str, u32, Duration, bool)> = ceilings
+            .all()
+            .iter()
+            .map(|c| (c.key.as_str(), c.limit, c.window, c.soft))
+            .collect();
+        assert_eq!(
+            read,
+            [
+                ("login:mfa:7", 5, Duration::minutes(15), false),
+                ("login:mfa-long:7", 20, Duration::hours(24), false),
+            ]
+        );
+        // Guesses a month against the three codes a moment accepts, of a million: under one in a hundred.
+        let a_month = f64::from(MAX_SECOND_FACTOR_FAILURES_PER_LONG_WINDOW) * 30.0 * 3.0 / 1e6;
+        assert!(a_month < 0.01, "{a_month}");
     }
 
     #[test]

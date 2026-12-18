@@ -437,15 +437,17 @@ async fn past_the_budget_only_a_known_client_reaches_the_password() {
         "the owner's usual client: {}",
         at_home.text
     );
+    // Two clients refused for one account, one entry: the clients are as many as the guesser has, and the
+    // trail is chained and never purged.
+    let blocked = app.descriptions("LOGIN_BLOCKED").await;
+    assert_eq!(blocked.len(), 1, "{blocked:?}");
     assert!(
-        app.descriptions("LOGIN_BLOCKED")
-            .await
-            .iter()
-            .all(|d| d.starts_with(
-                "Attempt refused: the account's sign-in budget across clients is spent ("
-            )),
-        "{:?}",
-        app.descriptions("LOGIN_BLOCKED").await
+        blocked[0]
+            .starts_with("Attempt refused: the account's sign-in budget across clients is spent (")
+            && blocked[0].ends_with(
+                "s to wait) (first in 10 min from any client for this account; more are counted, not recorded)"
+            ),
+        "{blocked:?}"
     );
 
     // A name no account holds meets the same budget, and no client is known to it.

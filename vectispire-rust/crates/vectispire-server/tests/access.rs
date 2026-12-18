@@ -617,6 +617,94 @@ async fn three_codes_a_challenge_five_an_account() {
     );
 }
 
+/// **Wrong codes are counted over a day too.** Five a quarter of an hour, for ever, is a few chances in a hundred
+/// a month for whoever holds the password; twenty a day is the ceiling on that. The day's counter is not what a
+/// right code clears — the owner signing in would hand the guesser a fresh day — and goes with the factor when an
+/// administrator resets it, which is what an owner locked out by someone's guesses asks for.
+#[tokio::test]
+async fn wrong_codes_are_counted_over_a_day_and_a_right_one_does_not_clear_them() {
+    use vectispire_domain::login_throttle::{
+        MAX_SECOND_FACTOR_FAILURES_PER_LONG_WINDOW, second_factor_long_key,
+    };
+    use vectispire_storage::login_attempts;
+
+    let app = App::new("long_budget", vec![key()]).await;
+    let bob = app.account("bob", Role::User).await;
+    let (secret, _, _) = app.enrol("bob").await;
+    let long = "select count(*) from t_login_attempt where counter_key like 'login:mfa-long:%'";
+    // All but two of the day's wrong codes, spread over hours: none is in the quarter of an hour's window.
+    let earlier = i64::from(MAX_SECOND_FACTOR_FAILURES_PER_LONG_WINDOW) - 2;
+    for hour in 1..=earlier {
+        login_attempts::reserve(
+            &app.db,
+            &[second_factor_long_key(bob)],
+            now() - Duration::minutes(55 * hour),
+        )
+        .await
+        .expect("an earlier wrong code");
+    }
+
+    // A right code opens the session and leaves the day's count as it was.
+    let challenge = app.challenge("bob").await;
+    // The step after the one the enrolment spent: a code opens one thing, once.
+    let opened = app.verify(&challenge, &code(&secret, 30)).await;
+    assert_eq!(opened.status, StatusCode::OK, "{}", opened.text);
+    assert_eq!(
+        app.count(long).await,
+        earlier,
+        "a right code is no failure, and clears no day"
+    );
+
+    // Two more wrong ones reach the ceiling: the second factor is locked, said once in the trail and signalled.
+    let challenge = app.challenge("bob").await;
+    for wrong in ["000001", "000002"] {
+        assert_eq!(
+            app.verify(&challenge, wrong).await.status,
+            StatusCode::UNAUTHORIZED
+        );
+    }
+    assert_eq!(
+        app.descriptions("LOGIN_FAILURE")
+            .await
+            .last()
+            .map(String::as_str),
+        Some("Invalid MFA verification code attempt; second factor locked for this account")
+    );
+    let locked = app.verify(&challenge, &code(&secret, 60)).await;
+    assert_eq!(
+        locked.status,
+        StatusCode::TOO_MANY_REQUESTS,
+        "{}",
+        locked.text
+    );
+    let wait: i64 = locked.headers[header::RETRY_AFTER]
+        .to_str()
+        .expect("header")
+        .parse()
+        .expect("seconds");
+    assert!(
+        wait > 15 * 60,
+        "the wait is the day's — until its oldest failure leaves it — not the quarter of an hour's: {wait}s"
+    );
+    assert_eq!(
+        app.login("bob").await.status,
+        StatusCode::TOO_MANY_REQUESTS,
+        "a locked second factor issues no challenge"
+    );
+
+    // The reset takes the count with the factor.
+    vectispire_storage::accounts::reset_second_factor(&app.db, bob, now())
+        .await
+        .expect("reset");
+    assert_eq!(
+        app.count("select count(*) from t_login_attempt where counter_key like 'login:mfa%'")
+            .await,
+        0
+    );
+    let reply = app.login("bob").await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.text);
+}
+
 /// **A factor the key custody cannot open is an outage, never a wrong code**: the key that sealed it gone (as Vault
 /// paused is, for a `vault:` value), every door that checks a code — the sign-in's second step, the removal, the
 /// replacement — answers 503 naming the custody, counts nothing against the account or the challenge, records no

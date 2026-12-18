@@ -13,18 +13,28 @@
 
 use std::collections::HashMap;
 use std::sync::{Mutex, PoisonError};
-use vectispire_domain::login_throttle::{
-    self, Ceilings, ClientId, MAX_SECOND_FACTOR_FAILURES, SignInLimits, WINDOW,
-};
+use vectispire_domain::login_throttle::{self, Ceilings, ClientId, SignInLimits, WINDOW};
+use vectispire_domain::tickets::{RefusalTally, RefusalWording};
 use vectispire_kernel::instant::{Duration, Instant};
 use vectispire_storage::{Database, Result, login_attempts};
 
 /// The ceilings this deployment set (`VECTISPIRE_SIGN_IN_*`), and when each spent budget was last said in
 /// the log.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct LoginThrottle {
     limits: SignInLimits,
     warned: Mutex<HashMap<String, Instant>>,
+    /// Which refusals the audit trail hears of: every one wrote a row into a chained log nothing purges, so
+    /// whoever reached the form wrote to it as fast as the form's bucket let them, from as many addresses as
+    /// they had. Per process, as the webhook's tally is.
+    refused_clients: Mutex<RefusalTally>,
+    refused_accounts: Mutex<RefusalTally>,
+}
+
+impl Default for LoginThrottle {
+    fn default() -> Self {
+        Self::new(SignInLimits::default())
+    }
 }
 
 /// An attempt counted before it is checked: its rows, and the verdicts. Kept, the rows are the failure;
@@ -53,7 +63,28 @@ impl LoginThrottle {
         Self {
             limits,
             warned: Mutex::default(),
+            refused_clients: Mutex::new(RefusalTally::new(RefusalWording::SIGN_IN_CLIENT)),
+            refused_accounts: Mutex::new(RefusalTally::new(RefusalWording::SIGN_IN_ACCOUNT)),
         }
+    }
+
+    /// One refusal of `client` — by its own ceilings, or the password door being closed: what to append to
+    /// its audit entry, or `None` for no entry. The first in a window is recorded, and the twentieth; the
+    /// attempts in between were refused before anything was checked and say nothing the first did not.
+    pub fn client_refused(&self, client: &ClientId, now: Instant) -> Option<String> {
+        self.refused_clients
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .refused(&login_throttle::client_key(client), now)
+    }
+
+    /// One refusal by `budget`, an account's across every client ([`login_throttle::account_key`], or the
+    /// typed name's): tallied per budget, since the clients it refuses are as many as the guesser has.
+    pub fn budget_refused(&self, budget: &str, now: Instant) -> Option<String> {
+        self.refused_accounts
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .refused(budget, now)
     }
 
     #[must_use]
@@ -74,8 +105,9 @@ impl LoginThrottle {
         let mut retry_after: Option<Duration> = None;
         let mut budget: Option<Duration> = None;
         for ceiling in ceilings.all() {
-            let others = login_attempts::occurrences(db, &ceiling.key, now - WINDOW, &rows).await?;
-            let wait = login_throttle::wait_for(&others, ceiling.limit, now);
+            let others =
+                login_attempts::occurrences(db, &ceiling.key, now - ceiling.window, &rows).await?;
+            let wait = login_throttle::wait_for(&others, ceiling.limit, ceiling.window, now);
             let verdict = if ceiling.soft {
                 &mut budget
             } else {
@@ -164,13 +196,18 @@ impl LoginThrottle {
         account: i64,
         now: Instant,
     ) -> Result<Option<Duration>> {
-        let key = login_throttle::second_factor_key(account);
-        let failures = login_attempts::occurrences(db, &key, now - WINDOW, &[]).await?;
-        Ok(login_throttle::wait_for(
-            &failures,
-            MAX_SECOND_FACTOR_FAILURES,
-            now,
-        ))
+        let mut wait = None;
+        for ceiling in Ceilings::second_factor(account).all() {
+            let failures =
+                login_attempts::occurrences(db, &ceiling.key, now - ceiling.window, &[]).await?;
+            wait = wait.max(login_throttle::wait_for(
+                &failures,
+                ceiling.limit,
+                ceiling.window,
+                now,
+            ));
+        }
+        Ok(wait)
     }
 
     /// `isKnownClient`: whether the client signed in to the account within the retention. **Asked for an
