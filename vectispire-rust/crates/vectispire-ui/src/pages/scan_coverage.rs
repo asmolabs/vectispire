@@ -76,6 +76,20 @@ const fn filter_word(filter: StateFilter) -> Words {
     }
 }
 
+/// An inventory's reason in the reader's language. The two sentences the server writes itself are recognised
+/// and said here; anything else is the forge's own code and detail ("forge_unavailable: refused"), shown as sent.
+fn reason_words(lang: Lang, reason: &str) -> String {
+    if reason == "No listing of this forge has finished." {
+        return Words::ReasonNoListing.get(lang).to_owned();
+    }
+    reason
+        .strip_suffix(" namespace(s) could not be read; their repositories are not listed.")
+        .filter(|count| count.parse::<usize>().is_ok())
+        .map_or_else(
+            || reason.to_owned(),
+            |count| fill(Words::ReasonUnreadable.get(lang), &[("count", count)]),
+        )
+}
 #[component]
 pub fn ScanCoverage() -> Element {
     let l = use_lang()();
@@ -332,7 +346,7 @@ fn ForgeCard(lang: Lang, forge: ForgeInventory) -> Element {
                 if forge.listing_in_progress { " · " {Words::ListingRunning.get(l)} }
                 if let Some(listed) = forge.listed { " · " {fill(Words::Listed.get(l), &[("count", &listed.to_string())])} }
             }
-            if let Some(reason) = forge.reason.as_deref() { p { class: "muted", small { "{reason}" } } }
+            if let Some(reason) = forge.reason.as_deref() { p { class: "muted", small { {reason_words(l, reason)} } } }
             match forge.missing.as_deref() {
                 None => rsx! { p { class: "warning", {Words::UnknownHelp.get(l)} } },
                 Some(missing) => rsx! {
@@ -359,7 +373,32 @@ fn ForgeCard(lang: Lang, forge: ForgeInventory) -> Element {
 
 #[cfg(test)]
 mod tests {
-    use super::{reads_forge_inventory, window_of};
+    use super::{reads_forge_inventory, reason_words, window_of};
+    use crate::i18n::Lang;
+
+    /// The inventory's own two sentences read in French; a forge's code and detail are shown as sent.
+    #[test]
+    fn the_inventory_s_reasons_read_in_the_reader_s_language() {
+        assert_eq!(
+            reason_words(Lang::Fr, "No listing of this forge has finished."),
+            "Aucun inventaire de cette forge n'est terminé."
+        );
+        assert_eq!(
+            reason_words(
+                Lang::Fr,
+                "2 namespace(s) could not be read; their repositories are not listed."
+            ),
+            "2 espace(s) de noms illisible(s) : leurs dépôts ne sont pas listés."
+        );
+        assert_eq!(
+            reason_words(Lang::Fr, "forge_unavailable: refused"),
+            "forge_unavailable: refused"
+        );
+        assert_eq!(
+            reason_words(Lang::En, "No listing of this forge has finished."),
+            "No listing of this forge has finished."
+        );
+    }
     use vectispire_contracts::role::Role;
 
     #[test]

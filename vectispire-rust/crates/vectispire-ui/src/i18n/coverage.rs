@@ -71,6 +71,10 @@ words! {
         InventoryUnknown => "unknown", "inconnue";
         ListedAt => "listed {{date}}", "listée le {{date}}";
         NeverListed => "never listed", "jamais listée";
+        // The inventory's two sentences of its own, said in the reader's language (the server writes English).
+        ReasonNoListing => "No listing of this forge has finished.", "Aucun inventaire de cette forge n'est terminé.";
+        ReasonUnreadable => "{{count}} namespace(s) could not be read; their repositories are not listed.",
+            "{{count}} espace(s) de noms illisible(s) : leurs dépôts ne sont pas listés.";
         ListingStale => "older than the window", "plus ancienne que la fenêtre";
         ListingRunning => "a listing is under way", "une liste est en cours";
         Listed => "{{count}} repositories listed", "{{count}} dépôts listés";

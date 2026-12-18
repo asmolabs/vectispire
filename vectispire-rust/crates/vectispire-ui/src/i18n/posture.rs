@@ -93,6 +93,17 @@ words! {
         RuleSeverity => "Severity", "Sévérité";
         RuleCoverage => "Coverage", "Couverture";
         RuleObservation => "Observation", "Observation";
+        // A violation's reason, written here from the rule and its fields: the server's sentence is English.
+        ReasonKev => "actively exploited vulnerability (CISA KEV catalog)",
+            "vulnérabilité activement exploitée (catalogue KEV de la CISA)";
+        ReasonSeverity => "severity {{severity}} ≥ threshold {{threshold}}", "sévérité {{severity}} ≥ seuil {{threshold}}";
+        ReasonCoverage => "no installed rule covers {{languages}} — this target's code was not examined",
+            "aucune règle installée ne couvre {{languages}} — le code de cette cible n'a pas été examiné";
+        ReasonNeverScanned => "no scan of this target has completed — it was never examined, and an empty backlog is not a clean one",
+            "aucune analyse de cette cible n'a abouti — elle n'a jamais été examinée, et un backlog vide n'est pas un backlog sain";
+        ReasonLastScanFailed => "the last scan of this target failed — its backlog is not an observation of the code as it is",
+            "la dernière analyse de cette cible a échoué — son backlog ne reflète pas le code tel qu'il est";
+        ReasonInProgress => "no scan of this target has finished yet", "aucune analyse de cette cible n'est encore terminée";
 
         SecurityTitle => "Security posture", "Posture de sécurité";
         SecuritySubtitle => "Every target you see, judged by the gate exactly as a pipeline is.", "Chaque cible que vous voyez, jugée par le gate exactement comme un pipeline.";

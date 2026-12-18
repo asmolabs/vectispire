@@ -292,7 +292,7 @@ pub(super) fn Filters(
                     option { value: "", selected: current.owasp_category.is_none(), {FilterWords::OwaspNone.get(l)} }
                     option { value: "any", selected: current.owasp_category.as_deref() == Some("any"), {FilterWords::OwaspAny.get(l)} }
                     for (id, title) in CATEGORIES {
-                        option { key: "{id}", value: "{id}", selected: current.owasp_category.as_deref() == Some(id), "{id} {title}" }
+                        option { key: "{id}", value: "{id}", selected: current.owasp_category.as_deref() == Some(id), "{id} " {crate::i18n::owasp::category(l, id, title)} }
                     }
                 }
                 input { r#type: "text", value: current.identifier.clone().unwrap_or_default(), maxlength: "255",

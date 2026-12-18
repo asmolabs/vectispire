@@ -1310,7 +1310,7 @@ pub fn DossierView(lang: Lang, dossier: Dossier, #[props(default)] documents: bo
                             if let Some(branch) = &scan.branch { span { class: "muted", " \u{b7} {branch}" } } }
                         span { class: "counts muted",
                             match scan.error.as_deref().filter(|e| !e.trim().is_empty()) {
-                                Some(error) => rsx! { q { class: "error-text", "{error}" } },
+                                Some(error) => rsx! { q { class: "error-text", {super::words::scan_error(l, error)} } },
                                 None => rsx! { {fill(Words::ScanCounts.get(l), &[
                                     ("found", &scan.findings_count.to_string()),
                                     ("new", &scan.new_issues_count.to_string()),
