@@ -78,6 +78,14 @@ fn an_administrator_reads_and_changes_every_setting_and_credential() {
         "{}",
         screen.main()
     );
+    // The model's test is the model's section's, not every section's.
+    assert_eq!(actions(&screen), ["Save"]);
+    let screen = render(
+        "/settings?section=model_review",
+        Role::Admin,
+        Lang::En,
+        settings(Role::Admin),
+    );
     assert_eq!(actions(&screen), ["Save", "Test the model endpoint"]);
 
     let screen = render(

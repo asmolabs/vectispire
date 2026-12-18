@@ -268,13 +268,13 @@ pub fn RepositoryTable(
                                     span { class: "tag", span { class: "visually-hidden", {Text::RepositoriesProject.get(l)} " " } "{project}" }
                                 }
                             }
-                            td { code { "{row.branch}" } }
+                            td { class: "branch", code { "{row.branch}" } }
                             td { span { class: "tag {tier_tint(&row.tier)}", {tier_label(l, &row.tier)} } }
                             td { class: "muted", {schedule_label(l, &row.schedule, row.scan_cron.as_deref())} }
                             td { class: "muted", {credential(row)} }
                             td { class: "last-scan",
                                 {last_scan(l, row.last_scan.as_ref())}
-                                if let Some(scan) = &row.last_scan { small { class: "muted", title: "{scan.created_at.display_seconds()}", {super::words::minute(scan.created_at)} } }
+                                if let Some(scan) = &row.last_scan { small { class: "muted when", title: "{scan.created_at.display_seconds()}", {super::words::minute(scan.created_at)} } }
                             }
                             // The target's own backlog: what "n outstanding" counts.
                             td { class: "num",

@@ -4611,15 +4611,19 @@ article.project {
 
 article.project {
   display: grid;
-  grid-row: span 3;
+  grid-row: span 4;
   grid-template-rows: subgrid;
   row-gap: var(--space-2);
   align-content: start;
 }
 
-article.project > .project-head > p,
-article.project > .project-status > p {
+article.project > .project-head > p {
   margin: var(--space-1) 0 0;
+}
+
+article.project > p.issues,
+article.project > p.project-links {
+  margin: 0;
 }
 
 article.project > .project-head > p.facts {
@@ -8360,4 +8364,41 @@ table.license-matrix td {
   .frameworks {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+/* The month by month table sits in a third of the page: its figures stay on one line, its reason goes under. */
+details.history-months td:first-child,
+details.history-months th {
+  white-space: nowrap;
+}
+
+/* A branch and a scan's minute are read whole: `release/2.x` broke as `releas` / `e/2.x`, and the time was cut
+   short with an ellipsis. The table scrolls sideways before either is split. */
+td.branch code,
+td small.when {
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+
+/* The overdue reviews sit above the framework cards, not against them. */
+.soa-page .notice.soa-overdue {
+  margin-bottom: var(--space-4);
+}
+
+/* The statement's frameworks are a choice of one, not six cards: a row of tabs, one line on a laptop, so the
+   figures below do not sit under a grid of another rhythm. */
+.soa-page .frameworks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-4);
+}
+
+.soa-page .frameworks > button.framework {
+  flex: 0 1 auto;
+  width: auto;
+  min-height: 0;
+  padding: var(--space-1) var(--space-3);
+  border-radius: 999px;
+  font-size: var(--text-sm);
 }

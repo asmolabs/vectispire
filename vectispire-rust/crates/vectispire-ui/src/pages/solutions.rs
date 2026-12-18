@@ -247,7 +247,7 @@ fn ProjectCard(
     );
     rsx! {
         article { class: "project", id: "project-{project.id}",
-            // Three rows each card shares with its neighbours (a subgrid): the open issues and the targets
+            // Four rows each card shares with its neighbours (a subgrid): the open issues, the links and the targets
             // start at one height across the row however long the description above them.
             div { class: "project-head",
             h3 {
@@ -268,7 +268,8 @@ fn ProjectCard(
                 {project_facts(l, &project).join(" · ")}
             }
             }
-            div { class: "project-status",
+            // The issues and the links are rows of their own: in one block, a backlog whose tags wrapped to a
+            // second line pushed the links below their neighbour's.
             p { class: "issues",
                 OpenIssueLinks { lang: l, open: project.open_issues, name: project.name.clone(),
                     scope: BacklogFilter { project_id: Some(project.id), ..BacklogFilter::default() } } }
@@ -284,7 +285,9 @@ fn ProjectCard(
                     super::RouteLink { to: Route::ProjectAsvs { id: project.id },
                         {crate::i18n::asvs::Words::ProjectLink.get(l)} " \u{2192}" }
                 }
-            }
+            } else {
+                // Its row kept, empty, so the targets below still start where the neighbours' do.
+                p { class: "project-links", aria_hidden: "true" }
             }
             if administers {
                 details { class: "row-menu head-menu card-menu",

@@ -138,7 +138,6 @@ pub fn HistorySeries(lang: Lang, series: Vec<Series>) -> Element {
                                         th { class: "num", {Words::ColScore.get(l)} }
                                         th { {Words::ColStatus.get(l)} }
                                         th { class: "num", {Words::ColDelta.get(l)} }
-                                        th { {Words::ColWhy.get(l)} }
                                     } }
                                     tbody {
                                         for (i, step) in one.steps.iter().enumerate().rev() {
@@ -147,7 +146,12 @@ pub fn HistorySeries(lang: Lang, series: Vec<Series>) -> Element {
                                                 td { class: "num", "{step.snapshot.score} %" }
                                                 td { {status_tag(l, step.snapshot.status)} }
                                                 td { class: "num", {if step.delta > 0 { format!("+{}", step.delta) } else { step.delta.to_string() }} }
-                                                td { {because(l, step, i.checked_sub(1).and_then(|p| one.steps.get(p)))} }
+                                            }
+                                            // A card is a third of the page: the reason, a sentence, gets the row's
+                                            // width under it rather than a fifth column that squeezed the month onto
+                                            // two lines and pushed the change out of the card.
+                                            tr { class: "row-note",
+                                                td { colspan: "4", {because(l, step, i.checked_sub(1).and_then(|p| one.steps.get(p)))} }
                                             }
                                         }
                                     }
