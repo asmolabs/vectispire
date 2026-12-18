@@ -159,6 +159,9 @@ mod tests {
         let drops = Arc::new(AtomicUsize::new(0));
         let first = DownloadHref(Arc::new(Inner {
             url: "blob:https://vectispire.example/1".to_owned(),
+            // Not revocable: the URL is made up, and the test counts drops, not what the browser is told.
+            #[cfg(target_arch = "wasm32")]
+            revocable: false,
             on_drop: Some(drops.clone()),
         }));
         let prop_clone = first.clone();
