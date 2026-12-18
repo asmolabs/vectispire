@@ -344,9 +344,11 @@ pub fn ComponentInventory() -> Element {
                         }
                     }
                     button { r#type: "button", class: "secondary", onclick: latest, {Words::DiffLatest.get(l)} }
-                    span { class: "muted or", {Words::DiffOr.get(l)} }
-                    label { class: "narrow", {Words::DiffFrom.get(l)} input { inputmode: "numeric", value: "{from}", oninput: move |e| from.set(e.value()) } }
-                    label { class: "narrow", {Words::DiffTo.get(l)} input { inputmode: "numeric", value: "{to}", oninput: move |e| to.set(e.value()) } }
+                }
+                p { class: "rule-or", {Words::DiffOrByNumber.get(l)} }
+                div { class: "search-bar",
+                    label { {Words::DiffFrom.get(l)} input { inputmode: "numeric", value: "{from}", oninput: move |e| from.set(e.value()) } }
+                    label { {Words::DiffTo.get(l)} input { inputmode: "numeric", value: "{to}", oninput: move |e| to.set(e.value()) } }
                     button { r#type: "button", class: "secondary", onclick: compare, {Words::DiffCompare.get(l)} }
                 }
                 {answered(diff().as_ref(), |found| rsx! { SbomDiffView { lang: l, diff: found.clone() } })}
