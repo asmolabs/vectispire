@@ -35,6 +35,8 @@ fn Host(props: HostProps) -> Element {
         },
     });
     use_context_provider::<SessionSignal>(|| Signal::new(session));
+    let saving = use_signal(|| false);
+    let unsaved = use_signal(|| false);
     let notice = match props.screen {
         "expired" => Some(SessionNotice::Expired),
         "again" => Some(SessionNotice::SignInAgain),
@@ -51,6 +53,8 @@ fn Host(props: HostProps) -> Element {
                 view: if props.screen == "view-simplified" { ViewMode::Simplified } else { ViewMode::Normal },
                 lang: props.lang,
                 token: vectispire_ui::session::Bearer::SignedOut,
+                saving,
+                unsaved,
             }
         },
         _ => rsx! { ChangePassword {} },
@@ -1693,12 +1697,10 @@ fn the_view_switch_names_both_views_and_presses_the_current_one() {
     };
     assert!(pressed(&simplified, "Simplified") && !pressed(&simplified, "Normal"));
     assert!(
-        simplified.contains("Kept for your next sign-in"),
+        simplified.contains("kept for your next sign-in"),
         "{simplified}"
     );
     let normal = render(Lang::Fr, true, "view-normal");
     assert!(pressed(&normal, "Normale") && !pressed(&normal, "Simplifiée"));
     assert!(normal.contains(r#"aria-label="Vue""#), "{normal}");
-    // Nothing failed: the reader is not told the choice was lost.
-    assert!(!normal.contains("n'a pas pu"), "{normal}");
 }

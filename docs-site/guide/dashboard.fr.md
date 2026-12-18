@@ -20,11 +20,12 @@ serveur lui refuserait.
 
 ## Vue simplifiée ou normale
 
-La barre du haut porte un sélecteur **Vue** : **Simplifiée** ou **Normale**.
+La barre du haut porte un sélecteur à deux positions, **Simplifiée** et **Normale** ; sur un téléphone, il est au pied du menu.
 
 - **Simplifiée** garde les quelques écrans qu'une personne ouvre pour faire sa part : le tableau de
   bord, les issues, les dépôts, les solutions et leurs projets ; pour un développeur, aussi le plan de
-  remédiation et les scans ; pour un approbateur, les approbations ; pour les rôles qui lisent la
+  remédiation et les scans ; pour qui agit ou approuve, les approbations — ses propres demandes et
+  celles à décider ; pour les rôles qui lisent la
   gouvernance, la matrice de conformité et les verdicts du gate ; pour un administrateur, les comptes.
   Le menu indique qu'il a été raccourci.
 - **Normale** montre tous les écrans proposés au rôle.

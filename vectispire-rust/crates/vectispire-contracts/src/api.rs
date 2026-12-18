@@ -35,6 +35,9 @@ pub struct UserSummary {
     #[serde(default)]
     pub second_factor_required: bool,
     /// The view the interface opens in: the account's last choice, or its role's while it never chose.
+    /// Defaulted on reading: during a rolling upgrade the new interface may sign in against a replica that
+    /// does not answer it yet, and a missing preference is no reason to refuse the sign-in.
+    #[serde(default = "crate::view::ViewMode::unstated")]
     pub view: crate::view::ViewMode,
 }
 

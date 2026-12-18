@@ -5,7 +5,7 @@ use crate::i18n::access::AccessWords;
 use crate::i18n::shell::Words as ShellWords;
 use crate::i18n::{Lang, Text};
 use crate::icons::{BrandMark, Glyph, Icon};
-use crate::menu::{menu_in, search};
+use crate::menu::{menu, menu_in, search};
 use crate::page::{self, Place};
 use crate::pages::Siem;
 use crate::pages::{
@@ -369,11 +369,21 @@ pub const fn view_word(view: ViewMode) -> ShellWords {
 /// nothing to wait for, and a slow answer would leave a pressed button that did nothing. If the server did not
 /// keep it, the view stays as chosen for this session and the reader is told it will not be remembered — said,
 /// never silently reverted under their hands.
+///
+/// **One choice at a time**: while the server is being told, a second click is not taken. Two requests in flight
+/// could be applied in the other order — the screen on one view, the account kept on the other, and nothing
+/// said. `saving` and `unsaved` are the shell's, since the switch is drawn twice (the top bar, and the menu on a
+/// phone, where the bar has no room for two words).
 #[component]
-pub fn ViewSwitch(view: ViewMode, lang: Lang, token: Bearer) -> Element {
+pub fn ViewSwitch(
+    view: ViewMode,
+    lang: Lang,
+    token: Bearer,
+    saving: Signal<bool>,
+    unsaved: Signal<bool>,
+) -> Element {
     let api = use_context::<Api>();
     let mut session = use_session();
-    let mut unsaved = use_signal(|| false);
     let l = lang;
     rsx! {
         div { class: "segmented view-switch", role: "group", aria_label: ShellWords::View.get(l),
@@ -388,9 +398,10 @@ pub fn ViewSwitch(view: ViewMode, lang: Lang, token: Bearer) -> Element {
                         let api = api.clone();
                         let token = token.clone();
                         move |_| {
-                            if option == view {
+                            if option == view || saving() {
                                 return;
                             }
+                            saving.set(true);
                             if let Some(open) = session.write().as_mut() {
                                 open.user.view = option;
                             }
@@ -398,15 +409,13 @@ pub fn ViewSwitch(view: ViewMode, lang: Lang, token: Bearer) -> Element {
                             let token = token.clone();
                             spawn(async move {
                                 unsaved.set(api.choose_view(&token, option).await.is_err());
+                                saving.set(false);
                             });
                         }
                     },
                     {view_word(option).get(l)}
                 }
             }
-        }
-        if unsaved() {
-            p { class: "view-unsaved", role: "status", {ShellWords::ViewNotKept.get(l)} }
         }
     }
 }
@@ -469,6 +478,9 @@ fn Shell() -> Element {
     // group is a moment's tidiness, not a preference worth keeping in the browser.
     let mut query = use_signal(String::new);
     let mut collapsed = use_signal(std::collections::BTreeSet::<String>::new);
+    // The view's switch, drawn on the top bar and again in the phone's menu: one state for both.
+    let saving_view = use_signal(|| false);
+    let view_unsaved = use_signal(|| false);
     // The menu folded to its icons, as this browser left it: the attribute set again on arrival, the page having
     // been drawn without it.
     let mut folded = use_signal(|| {
@@ -550,8 +562,11 @@ fn Shell() -> Element {
     };
     let view = signed_in.user.view;
     let groups = menu_in(l, Some(signed_in.role()), view);
+    let switches = !signed_in.role().is_confined_to_audit_log();
     // Where the reader is, said on the top bar: the menu's group, then the screen.
-    let crumb = groups.iter().find_map(|group| {
+    // Read from the role's whole menu, not the shortened one: a screen the simplified view left out still opens
+    // from a link or its address, and the reader there is owed the same "where am I".
+    let crumb = menu(l, Some(signed_in.role())).iter().find_map(|group| {
         group
             .entries
             .iter()
@@ -606,8 +621,9 @@ fn Shell() -> Element {
                 }
                 span { class: "spacer" }
                 // The audit reader's menu is two screens: there is nothing to shorten, so no switch to explain.
-                if !signed_in.role().is_confined_to_audit_log() {
-                    ViewSwitch { view, lang: l, token: Bearer::Session(signed_in.token.clone()) }
+                if switches {
+                    ViewSwitch { view, lang: l, token: Bearer::Session(signed_in.token.clone()),
+                        saving: saving_view, unsaved: view_unsaved }
                 }
                 Preferences {}
                 // The visible name first, the link's purpose after it (WCAG 2.5.3, label in name).
@@ -661,8 +677,19 @@ fn Shell() -> Element {
                 }
                 // Said in the menu itself: a reader who looks for a screen the short menu left out learns why it
                 // is not there, and the switch on the top bar brings it back.
-                if view == ViewMode::Simplified && !signed_in.role().is_confined_to_audit_log() {
-                    p { class: "menu-shortened muted", {ShellWords::MenuShortened.get(l)} }
+                if switches {
+                    div { class: "menu-view",
+                        // The phone's bar has no room for two words beside the account's name: there, the
+                        // switch is here, and the bar's is hidden (`.menu-view .view-switch`).
+                        ViewSwitch { view, lang: l, token: Bearer::Session(signed_in.token.clone()),
+                            saving: saving_view, unsaved: view_unsaved }
+                        if view == ViewMode::Simplified {
+                            p { class: "menu-shortened muted", {ShellWords::MenuShortened.get(l)} }
+                        }
+                        if view_unsaved() {
+                            p { class: "view-unsaved", role: "status", {ShellWords::ViewNotKept.get(l)} }
+                        }
+                    }
                 }
                 button { r#type: "button", class: "menu-fold",
                     aria_pressed: if folded() { "true" } else { "false" },

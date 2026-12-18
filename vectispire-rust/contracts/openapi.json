@@ -42314,7 +42314,8 @@
           },
           "view": {
             "$ref": "#/components/schemas/ViewMode",
-            "description": "The view the interface opens in: the account's last choice, or its role's while it never chose."
+            "description": "The view the interface opens in: the account's last choice, or its role's while it never chose.\nDefaulted on reading: during a rolling upgrade the new interface may sign in against a replica that\ndoes not answer it yet, and a missing preference is no reason to refuse the sign-in.",
+            "default": "normal"
           }
         },
         "required": [

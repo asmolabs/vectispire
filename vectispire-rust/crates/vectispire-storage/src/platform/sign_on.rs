@@ -92,9 +92,9 @@ impl Row {
         }
     }
 
-    fn account(self, role: Role) -> Result<Account> {
-        Ok(Account {
-            view: crate::users::stored_view(self.id, self.view_mode.as_deref())?,
+    fn account(self, role: Role) -> Account {
+        Account {
+            view: crate::users::stored_view(self.id, self.view_mode.as_deref()),
             id: self.id,
             username: self.username,
             email: self.email,
@@ -106,7 +106,7 @@ impl Row {
             password_hash: self.password,
             // Read before the binding this very sign-on may write; whoever is signed on is bound by now.
             federated: true,
-        })
+        }
     }
 }
 
@@ -292,6 +292,6 @@ async fn sign_on_once(
         .await?;
         transaction.commit().await?;
         let role = row.role()?;
-        Ok(Ok(row.account(role)?))
+        Ok(Ok(row.account(role)))
     })
 }

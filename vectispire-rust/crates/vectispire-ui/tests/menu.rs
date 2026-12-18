@@ -235,7 +235,7 @@ fn each_role_keeps_the_screens_of_its_own_part() {
     assert_eq!(simplified(Some(Role::User)), common);
     assert_eq!(simplified(None), common);
     let developer = simplified(Some(Role::Developer));
-    assert_eq!(developer.len(), 6);
+    assert_eq!(developer.len(), 7);
     assert!(developer.contains(&Route::Remediation {}));
     assert!(
         developer
@@ -243,9 +243,10 @@ fn each_role_keeps_the_screens_of_its_own_part() {
             .any(|route| matches!(route, Route::Scans { .. }))
     );
     assert!(
-        !developer.contains(&Route::Approvals {}),
-        "a developer has no approval to give"
+        developer.contains(&Route::Approvals {}),
+        "a developer's own requests wait there for somebody else's decision"
     );
+    assert!(!simplified(Some(Role::User)).contains(&Route::Approvals {}));
     for approver in [Role::SecurityChampion, Role::Ciso, Role::Admin] {
         assert!(
             simplified(Some(approver)).contains(&Route::Approvals {}),
