@@ -26454,6 +26454,14 @@
             ],
             "description": "`four_eyes`: approved by somebody other than its author, both named. `legacy`: granted before 2.1\nrecorded approvals — one person may have decided alone, and no second person is named. `None` while it\nwaits, and on an issue a standing rule settled (the rule carries its own approval).",
             "default": null
+          },
+          "endorsedBy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The security champion who endorsed the request it waits for, since that request; a CISO or an\nadministrator grants it (`four_eyes_champion_approves = developers_endorsed`). `None` otherwise.",
+            "default": null
           }
         },
         "required": [
@@ -26479,7 +26487,8 @@
           "requestedAt",
           "approvedBy",
           "approvedAt",
-          "approval"
+          "approval",
+          "endorsedBy"
         ]
       },
       "ExcerptsRequest": {
@@ -32983,7 +32992,7 @@
               "type": "integer",
               "format": "int64"
             },
-            "description": "The issues of [`Self::issues`] whose request the **reader** may not approve because it is reserved to a\nCISO or an administrator (`four_eyes_champion_approves` = `developers_only`, the reader a security\nchampion, the requester not a developer or unknown) — the server's own reading, so the screen says why\ninstead of offering a button that answers 409 `approver-out-of-scope`. Empty for every other reader.",
+            "description": "The issues of [`Self::issues`] whose request the **reader** may not approve because it is reserved to a\nCISO or an administrator (`four_eyes_champion_approves` = `developers_only` or `developers_endorsed`,\nthe reader a security champion, the requester not a developer or unknown — or, where the reader only\nendorses, an exception a champion endorsed already) — the server's own reading, so the screen says why\ninstead of offering a button that answers 409. Empty for every other reader.",
             "default": []
           },
           "reservedRules": {
@@ -32994,6 +33003,11 @@
             },
             "description": "The same for [`Self::rules`], by rule id.",
             "default": []
+          },
+          "endorses": {
+            "type": "boolean",
+            "description": "Whether the reader's approval of a developer's exception only endorses it — a security champion under\n`four_eyes_champion_approves = developers_endorsed`: the screen says \"Endorse\", not \"Approve\".",
+            "default": false
           }
         },
         "required": [
@@ -33001,7 +33015,8 @@
           "rules",
           "truncated",
           "reservedIssues",
-          "reservedRules"
+          "reservedRules",
+          "endorses"
         ],
         "description": "`GET /api/v1/exceptions/pending`: the four-eyes queue the reader sees — the exceptions waiting on an issue,\nand the standing rules waiting for their second person. Nothing in it hides anything yet."
       },

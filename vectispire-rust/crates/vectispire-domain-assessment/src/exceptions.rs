@@ -31,14 +31,37 @@ pub use vectispire_contracts::exceptions::{
 
 /// Who asked for what an issue waits for: the last actor the history shows putting it into the queue —
 /// **the requester an approval is checked against** (`vectispire_storage::triage`), which the issue's own
-/// `triage_requested_by` only repeats since 2.1. `None`: no such entry, or one that names nobody.
+/// `triage_requested_by` only repeats since 2.1. `None`: no such entry, or one that names nobody. A
+/// champion's endorsement also lands on pending approval and is read past: the champion vouched for the
+/// request, and did not raise it.
 #[must_use]
 pub fn requester_of(history: &[HistoryEntry]) -> Option<&str> {
     history
         .iter()
         .rev()
-        .find(|entry| entry.to_status == TriageStatus::PendingApproval.wire_name())
+        .find(|entry| {
+            entry.to_status == TriageStatus::PendingApproval.wire_name() && !is_endorsement(entry)
+        })
         .and_then(|entry| entry.actor.as_deref())
+}
+
+/// Who endorsed the request an issue waits for — the endorsement entered **since that request**, so an
+/// endorsement of an earlier request, turned down since, endorses nothing now. `None`: none since.
+#[must_use]
+pub fn endorser_of(history: &[HistoryEntry]) -> Option<&str> {
+    for entry in history.iter().rev() {
+        if is_endorsement(entry) {
+            return entry.actor.as_deref();
+        }
+        if entry.to_status == TriageStatus::PendingApproval.wire_name() {
+            return None;
+        }
+    }
+    None
+}
+
+fn is_endorsement(entry: &HistoryEntry) -> bool {
+    entry.origin.as_deref() == Some(crate::triage::TriageOrigin::Endorsement.wire_name())
 }
 
 /// One history entry of an excepted issue, oldest first.
@@ -229,12 +252,14 @@ impl ExceptionEntryExt for ExceptionEntry {
     fn of(issue: ExceptedIssue, history: &[HistoryEntry], now: Instant) -> Self {
         let review = TriageOrigin::Review.wire_name();
         let reopening = TriageOrigin::Reopening.wire_name();
+        let endorsement = TriageOrigin::Endorsement.wire_name();
         let mut granted = None;
         let mut reviewed = None;
         for entry in history {
             match entry.origin.as_deref() {
                 Some(origin) if origin == review => reviewed = Some(entry),
-                Some(origin) if origin == reopening => {}
+                // Neither moves the decision: an endorsement is named apart (`endorsed_by`).
+                Some(origin) if origin == reopening || origin == endorsement => {}
                 _ if entry.to_status == issue.triage_status => granted = Some(entry),
                 _ => {}
             }
@@ -268,6 +293,7 @@ impl ExceptionEntryExt for ExceptionEntry {
             approved_by: issue.approved_by,
             approved_at: issue.approved_at,
             approval: issue.approval,
+            endorsed_by: endorser_of(history).map(str::to_owned),
         }
     }
 }
@@ -380,5 +406,39 @@ mod tests {
             require_reviewer(crate::role::Role::User),
             Err(ReviewerRefused::NotAnApprover)
         );
+    }
+
+    /// The champion endorsed; the developer asked. Read past the endorsement for the requester, and an
+    /// endorsement older than the request it sits behind endorses nothing.
+    #[test]
+    fn the_requester_is_read_past_an_endorsement_and_an_endorsement_counts_since_the_request() {
+        let named = |to: &str, origin: &str, actor: &str, day: u8| HistoryEntry {
+            to_status: to.into(),
+            origin: Some(origin.into()),
+            actor: Some(actor.into()),
+            occurred_at: at(day),
+        };
+        let mut history = vec![named("pending_approval", "manual", "dev", 1)];
+        assert_eq!(
+            (requester_of(&history), endorser_of(&history)),
+            (Some("dev"), None)
+        );
+        history.push(named("pending_approval", "endorsement", "champ", 2));
+        assert_eq!(
+            (requester_of(&history), endorser_of(&history)),
+            (Some("dev"), Some("champ"))
+        );
+        // Turned down, asked again: the new request has nobody's endorsement yet.
+        history.push(named("under_review", "manual", "ciso", 3));
+        history.push(named("pending_approval", "manual", "dev2", 4));
+        assert_eq!(
+            (requester_of(&history), endorser_of(&history)),
+            (Some("dev2"), None)
+        );
+        // The queue's row names the endorser, and keeps the request as its origin.
+        history.push(named("pending_approval", "endorsement", "champ2", 5));
+        let row = ExceptionEntry::of(issue("pending_approval", None), &history, at(6));
+        assert_eq!(row.endorsed_by.as_deref(), Some("champ2"));
+        assert_eq!(row.origin.as_deref(), Some("manual"));
     }
 }

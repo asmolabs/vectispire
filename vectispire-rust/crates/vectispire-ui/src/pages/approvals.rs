@@ -24,6 +24,7 @@ use crate::session::{Bearer, use_session};
 use dioxus::prelude::*;
 use vectispire_contracts::audit_dossier::{Period, file_name};
 use vectispire_contracts::exceptions::{ExceptionEntry, PendingApprovals};
+use vectispire_contracts::issue::TriageStatus;
 use vectispire_contracts::role::Role;
 use vectispire_contracts::triage::Approval;
 use vectispire_kernel::instant::Instant;
@@ -112,12 +113,19 @@ pub fn PendingTable(
                                 {entry.justification.clone().unwrap_or_default()}
                                 if let Some(comment) = &entry.comment { " " em { "{comment}" } }
                             }
-                            td { {entry.requested_by.clone().unwrap_or_else(|| unrecorded.to_owned())} }
+                            td {
+                                {entry.requested_by.clone().unwrap_or_else(|| unrecorded.to_owned())}
+                                if let Some(endorser) = &entry.endorsed_by {
+                                    br {}
+                                    span { class: "hint", {fill(Words::EndorsedBy.get(l), &[("endorser", endorser)])} }
+                                }
+                            }
                             td { {when(entry.requested_at.or(entry.decided_at))} }
                             td { {when(entry.expires_at)} }
                             td {
                                 {gestures(l, Awaiting::Issue(entry.issue_id), entry.requested_by.as_deref(), &me, approves,
-                                    pending.reserved_issues.contains(&entry.issue_id), on_approve, on_refuse)}
+                                    issue_reserved(&pending, entry), pending.endorses && asks_an_exception(entry),
+                                    on_approve, on_refuse)}
                             }
                         }
                     }
@@ -145,7 +153,11 @@ pub fn PendingTable(
                             td { {when(Some(rule.expires_at))} }
                             td {
                                 {gestures(l, Awaiting::Rule(rule.id), Some(rule.proposed_by.as_str()), &me, approves,
-                                    pending.reserved_rules.contains(&rule.id), on_approve, on_refuse)}
+                                    pending.reserved_rules.contains(&rule.id).then_some(if pending.endorses {
+                                        Words::RulesToSeniors
+                                    } else {
+                                        Words::Reserved
+                                    }), false, on_approve, on_refuse)}
                             }
                         }
                     }
@@ -156,9 +168,32 @@ pub fn PendingTable(
     }
 }
 
-/// The buttons one request offers its reader: approve to an approver who did not ask and whom the request is
-/// not `reserved` from; withdraw to its author; turn down to an approver. The author is told why they may not
-/// approve, and so is a champion reading a request reserved to a CISO or an administrator.
+/// Whether a listed request asks for an exception — what a champion held to endorsing endorses rather than
+/// approves; a `fixed` is still approved.
+fn asks_an_exception(entry: &ExceptionEntry) -> bool {
+    entry
+        .requested_status
+        .as_deref()
+        .and_then(TriageStatus::lenient)
+        .is_some_and(TriageStatus::is_exception)
+}
+
+/// Why the reader may not approve a listed request, as the server reserved it: endorsed already, where the
+/// reader only endorses; out of the champion's scope otherwise.
+fn issue_reserved(pending: &PendingApprovals, entry: &ExceptionEntry) -> Option<Words> {
+    pending.reserved_issues.contains(&entry.issue_id).then_some(
+        if pending.endorses && entry.endorsed_by.is_some() && asks_an_exception(entry) {
+            Words::AlreadyEndorsed
+        } else {
+            Words::Reserved
+        },
+    )
+}
+
+/// The buttons one request offers its reader: approve — or endorse, `endorses` — to an approver who did not
+/// ask and whom the request is not `reserved` from; withdraw to its author; turn down to an approver. The
+/// author is told why they may not approve, and so is a champion reading a request reserved to a CISO or an
+/// administrator, in the reason the server reserved it for.
 #[allow(clippy::too_many_arguments)]
 fn gestures(
     l: Lang,
@@ -166,18 +201,24 @@ fn gestures(
     author: Option<&str>,
     me: &str,
     approves: bool,
-    reserved: bool,
+    reserved: Option<Words>,
+    endorses: bool,
     on_approve: EventHandler<Awaiting>,
     on_refuse: EventHandler<Awaiting>,
 ) -> Element {
     let own = author.is_some_and(|a| same_person(a, me));
+    let approve = if endorses {
+        Words::Endorse
+    } else {
+        Words::Approve
+    };
     rsx! {
-        if approves && !own && !reserved {
-            button { r#type: "button", onclick: move |_| on_approve.call(item), {Words::Approve.get(l)} }
+        if approves && !own && reserved.is_none() {
+            button { r#type: "button", onclick: move |_| on_approve.call(item), {approve.get(l)} }
         }
         // Their own request says so already; one reason is enough.
-        if approves && !own && reserved {
-            span { class: "hint", {Words::Reserved.get(l)} " " }
+        if let Some(why) = reserved.filter(|_| approves && !own) {
+            span { class: "hint", {why.get(l)} " " }
         }
         if own {
             span { class: "hint", {Words::OwnRequest.get(l)} " " }
@@ -209,10 +250,14 @@ pub fn Approvals() -> Element {
             let api = api.clone();
             spawn(async move {
                 let done = match item {
-                    Awaiting::Issue(id) => api
-                        .approve_exception(&token(), id)
-                        .await
-                        .map(|_| Words::Approved),
+                    // An endorsement answers the issue still waiting: said so, not called an approval.
+                    Awaiting::Issue(id) => api.approve_exception(&token(), id).await.map(|issue| {
+                        if issue.triage_status.is(TriageStatus::PendingApproval) {
+                            Words::Endorsed
+                        } else {
+                            Words::Approved
+                        }
+                    }),
                     Awaiting::Rule(id) => api
                         .triage_rule_gesture(&token(), id, RuleGesture::Approve, None)
                         .await

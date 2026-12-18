@@ -539,6 +539,38 @@ async fn a_champion_held_to_developers_requests_approves_no_peer_s_rule() {
         (StatusCode::OK, Some("refused")),
         "{refused}"
     );
+
+    // Endorsing: a rule is an exception granted ahead, so no champion approves one — a developer's included —
+    // and the queue says so beforehand; the administrator approves it.
+    settings::put(
+        &app.db,
+        "four_eyes_champion_approves",
+        "developers_endorsed",
+    )
+    .await
+    .expect("scope");
+    let by_dev = waiting(app.propose(&dev, rule_for("CVE-2026-6")).await.1);
+    let (_, pending) = app.get(&champion, "/api/v1/exceptions/pending").await;
+    assert_eq!(pending["reservedRules"], json!([by_dev]), "{pending}");
+    assert_eq!(pending["endorses"], true, "{pending}");
+    let (status, problem) = app.gesture(&champion, by_dev, "approve").await;
+    assert_eq!(
+        (status, problem["code"].as_str()),
+        (StatusCode::CONFLICT, Some("approver-out-of-scope")),
+        "{problem}"
+    );
+    assert!(
+        problem["detail"]
+            .as_str()
+            .is_some_and(|d| d.starts_with("Four-eyes approval: a security champion endorses")),
+        "{problem}"
+    );
+    let (status, approved) = app.gesture(&admin, by_dev, "approve").await;
+    assert_eq!(
+        (status, approved["approvedBy"].as_str()),
+        (StatusCode::OK, Some("admin")),
+        "{approved}"
+    );
 }
 
 #[tokio::test]

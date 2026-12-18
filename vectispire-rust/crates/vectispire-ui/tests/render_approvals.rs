@@ -57,12 +57,19 @@ struct QueueProps {
     approves: bool,
     #[props(default)]
     reserved: bool,
+    /// The reader only endorses (`developers_endorsed`), and who endorsed the request already.
+    #[props(default)]
+    endorses: bool,
+    #[props(default)]
+    endorsed_by: Option<String>,
 }
 
 #[allow(non_snake_case)]
 fn QueueHost(props: QueueProps) -> Element {
-    let issue = excepted("pending_approval", Some("alice"), None);
+    let mut issue = excepted("pending_approval", Some("alice"), None);
+    issue.endorsed_by = props.endorsed_by.clone();
     let pending = PendingApprovals {
+        endorses: props.endorses,
         reserved_issues: if props.reserved {
             vec![issue.issue_id]
         } else {
@@ -89,10 +96,53 @@ fn queue_with(lang: Lang, me: &str, approves: bool, reserved: bool) -> String {
             me: me.to_owned(),
             approves,
             reserved,
+            endorses: false,
+            endorsed_by: None,
         },
     );
     dom.rebuild_in_place();
     dioxus_ssr::render(&dom)
+}
+
+fn endorsing(lang: Lang, reserved: bool, endorsed_by: Option<&str>) -> String {
+    let mut dom = VirtualDom::new_with_props(
+        QueueHost,
+        QueueProps {
+            lang,
+            me: "bob".to_owned(),
+            approves: true,
+            reserved,
+            endorses: true,
+            endorsed_by: endorsed_by.map(str::to_owned),
+        },
+    );
+    dom.rebuild_in_place();
+    dioxus_ssr::render(&dom)
+}
+
+#[test]
+fn a_champion_who_endorses_is_offered_endorse_and_told_when_somebody_has() {
+    // Not endorsed yet: the gesture is named for what it does — the exception will still wait.
+    let fresh = endorsing(Lang::En, false, None);
+    assert!(
+        fresh.contains(">Endorse<") && !fresh.contains(">Approve<"),
+        "{fresh}"
+    );
+    assert!(endorsing(Lang::Fr, false, None).contains(">Viser<"));
+    // Endorsed by another champion: no second endorsement, the reason, the name — and still a turn-down.
+    let done = endorsing(Lang::En, true, Some("carol"));
+    assert!(!done.contains(">Endorse<"), "{done}");
+    assert!(
+        done.contains("Endorsed already: a CISO or an administrator grants it."),
+        "{done}"
+    );
+    assert!(done.contains("endorsed by carol"), "{done}");
+    assert!(done.contains("Turn down"), "{done}");
+    let fait = endorsing(Lang::Fr, true, Some("carol"));
+    assert!(
+        fait.contains("Déjà visée") && fait.contains("visée par carol"),
+        "{fait}"
+    );
 }
 
 #[test]

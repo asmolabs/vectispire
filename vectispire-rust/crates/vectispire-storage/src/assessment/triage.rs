@@ -57,6 +57,9 @@ pub struct Triaged {
     pub status: TriageStatus,
     pub requested: Option<TriageStatus>,
     pub justification: Option<VexJustification>,
+    /// A champion's approval that only endorsed the request (`developers_endorsed`): the issue still waits,
+    /// and `requested` is what was endorsed.
+    pub endorsed: bool,
 }
 
 /// The four-eyes rule as the settings hold it now.
@@ -409,8 +412,29 @@ async fn decide_in(
         let transition = Transition::of(&issue.current, &queued);
         if transition.origin == TriageOrigin::Approval {
             let approver = approver.ok_or(Refusal::NotAnApprover)?;
-            require_an_independent_approver(tx, &issue, approver, four_eyes, transition.at).await?;
+            let endorser =
+                require_an_independent_approver(tx, &issue, approver, four_eyes, transition.at)
+                    .await?;
             require_as_requested(&issue.current, transition.status)?;
+            // A champion held to endorsing: the developer's exception keeps waiting, one more name on it.
+            // Asked after the scope, so it is a developer's request; a `fixed` is still the champion's.
+            if transition.status.is_exception()
+                && four_eyes.champion_approves.endorses(approver.role)
+            {
+                if let Some(endorser) = endorser {
+                    return Err(Refusal::AlreadyEndorsed { endorser }.into());
+                }
+                endorse(tx, &issue, &transition, approver.username).await?;
+                triaged.push(Triaged {
+                    id: issue.id,
+                    previous: issue.current.status.as_str().to_owned(),
+                    status: TriageStatus::PendingApproval,
+                    requested: Some(transition.status),
+                    justification: transition.justification,
+                    endorsed: true,
+                });
+                continue;
+            }
         }
         write(tx, &issue, &transition).await?;
         record(tx, issue.id, issue.last_seen_scan_id, &transition).await?;
@@ -420,35 +444,93 @@ async fn decide_in(
             status: transition.status,
             requested: transition.requested,
             justification: transition.justification,
+            endorsed: false,
         });
     }
     Ok(triaged)
+}
+
+/// The endorsement: the row's revision moved — so that a grant or a turn-down read before it is refused as
+/// changed meanwhile, as a second endorsement racing this one is — and an entry of origin `endorsement`
+/// from and to pending approval, naming what was endorsed. Nothing else of the request changes.
+async fn endorse(
+    tx: &mut InTransaction<'_, '_>,
+    issue: &Held,
+    transition: &Transition,
+    endorser: &str,
+) -> Result<(), TriageFailure> {
+    let updated = within!(tx, |conn, engine| {
+        sqlx::query(
+            &engine.sql("update t_issue set revision = revision + 1 where id = ? and revision = ?"),
+        )
+        .bind(issue.id)
+        .bind(issue.revision)
+        .execute(&mut *conn)
+        .await?
+        .rows_affected()
+    });
+    if updated != 1 {
+        return Err(Refusal::ChangedMeanwhile.into());
+    }
+    let pending = TriageStatus::PendingApproval.wire_name();
+    within!(tx, |conn, engine| {
+        sqlx::query(&engine.sql(
+            "insert into t_issue_triage_event (issue_id, from_status, to_status, justification, comment, actor, origin,
+                                               occurred_at, expires_at, scan_id, requested_status)
+             values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        ))
+        .bind(issue.id)
+        .bind(pending)
+        .bind(pending)
+        .bind(transition.justification.map(|j| j.wire_name()))
+        .bind(&transition.comment)
+        .bind(endorser)
+        .bind(TriageOrigin::Endorsement.wire_name())
+        .bind(transition.at.offset_date_time())
+        .bind(transition.expires_at.map(Instant::offset_date_time))
+        .bind(issue.last_seen_scan_id)
+        .bind(transition.status.wire_name())
+        .execute(&mut *conn)
+        .await?;
+    });
+    Ok(())
 }
 
 /// Four eyes counted as two people — and, under four-eyes, as two people the requester did not make:
 /// an account the requester created, reset the password of or changed the role of within the window
 /// is refused as the approver (`ApproverIndependence.require`, one way, as a triage asks it). Between the
 /// two, the champion's scope (`four_eyes_champion_approves`): a security champion held to developers'
-/// requests is refused anybody else's, an unknown requester's included.
+/// requests is refused anybody else's, an unknown requester's included. Answers who endorsed the request
+/// since it was raised, if anybody did.
 async fn require_an_independent_approver(
     tx: &mut InTransaction<'_, '_>,
     issue: &Held,
     approver: Approver<'_>,
     four_eyes: FourEyes,
     now: Instant,
-) -> Result<(), TriageFailure> {
-    // The issue's `triaged_by` is overwritten by each decision; the history alone remembers who asked.
-    let requester: Option<Option<String>> = within!(tx, |conn, engine| {
-        sqlx::query_scalar(&engine.sql(
-            "select actor from t_issue_triage_event where issue_id = ? and to_status = ?
-              order by occurred_at desc, id desc limit 1",
+) -> Result<Option<String>, TriageFailure> {
+    // The issue's `triaged_by` is overwritten by each decision; the history alone remembers who asked. The
+    // entries onto pending approval, newest first: endorsements since the request, then the request itself —
+    // `exceptions::requester_of` and `endorser_of`'s reading, on the rows.
+    let entries: Vec<(Option<String>, String)> = within!(tx, |conn, engine| {
+        sqlx::query_as(&engine.sql(
+            "select actor, origin from t_issue_triage_event where issue_id = ? and to_status = ?
+              order by occurred_at desc, id desc",
         ))
         .bind(issue.id)
         .bind(TriageStatus::PendingApproval.wire_name())
-        .fetch_optional(&mut *conn)
+        .fetch_all(&mut *conn)
         .await?
     });
-    let requester = requester.flatten();
+    let endorsement = TriageOrigin::Endorsement.wire_name();
+    let endorser = entries
+        .iter()
+        .take_while(|(_, origin)| origin == endorsement)
+        .find_map(|(actor, _)| actor.clone());
+    let requester = entries
+        .into_iter()
+        .find(|(_, origin)| origin != endorsement)
+        .and_then(|(actor, _)| actor);
     require_second_pair(requester.as_deref(), approver.username)?;
     // Asked of the accounts only for the one approver a scope can hold back: everybody else's approval
     // costs no read. The role is the requester's as this transaction finds it — today's, see the rule.
@@ -465,7 +547,7 @@ async fn require_an_independent_approver(
         )?;
     }
     let (Some(requester), Some(window)) = (requester, four_eyes.independence_window()) else {
-        return Ok(());
+        return Ok(endorser);
     };
     // By name, as the history records its requester; a name that is no account any more administered
     // nothing this table can show.
@@ -491,7 +573,7 @@ async fn require_an_independent_approver(
             window_days: four_eyes.independence_days,
         }
         .into()),
-        None => Ok(()),
+        None => Ok(endorser),
     }
 }
 
