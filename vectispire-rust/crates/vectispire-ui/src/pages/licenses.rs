@@ -360,7 +360,7 @@ pub fn Licenses() -> Element {
                         input { value: "{allowed}", oninput: move |e| allowed.set(e.value()) } }
                     label { {Words::LicensesPolicyDisallowed.get(l)}
                         input { value: "{disallowed}", oninput: move |e| disallowed.set(e.value()) } }
-                    button { r#type: "submit", {Words::SettingsSave.get(l)} }
+                    if writes { button { r#type: "submit", {Words::SettingsSave.get(l)} } }
                 }
             }
             })}
