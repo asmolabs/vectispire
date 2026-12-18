@@ -15,9 +15,3 @@
 # **The list only shrinks.** A line for another starting point fails the run, and so does a line no difference used:
 # once the next release carries the migration, there is nothing left to accept. It is empty at every release, and the
 # release notes name the rewrite.
-
-# Not a migration: the one step of this upgrade an operator runs by hand. A token the previous build sealed for its row
-# alone is bound to its host by `vectispire reseal-secrets --bind-git-token-hosts` (decision 0022, amended), and that
-# pass is audited — one entry more. Once the drill starts from a build that seals a token for its host, the pass writes
-# nothing and this line fails the run.
-82baf8d08668 | audit_log.total | reseal-secrets --bind-git-token-hosts | the pass that binds the HTTPS token to its host is audited: one entry more, the chain verified after it

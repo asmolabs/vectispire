@@ -415,7 +415,7 @@ async fn what_a_configuration_uses_is_not_switched_off() {
 #[tokio::test]
 async fn a_link_is_refused_on_the_guard_it_names_and_recorded_otherwise() {
     let app = App::new("links").await;
-    let (user_id, user) = app.signed_in("user", Role::User).await;
+    let (user_id, user) = app.signed_in("user", Role::Developer).await;
     let (_, auditor) = app.signed_in("auditor", Role::Auditor).await;
     let seen = app.repository("https://git.example.com/seen.git").await;
     let hidden = app.repository("https://git.example.com/hidden.git").await;
@@ -539,7 +539,7 @@ async fn a_link_is_refused_on_the_guard_it_names_and_recorded_otherwise() {
 #[tokio::test]
 async fn a_person_attaches_a_reference_the_tracker_issues() {
     let app = App::new("attach").await;
-    let (user_id, user) = app.signed_in("user", Role::User).await;
+    let (user_id, user) = app.signed_in("user", Role::Developer).await;
     let seen = app.repository("https://git.example.com/seen.git").await;
     let hidden = app.repository("https://git.example.com/hidden.git").await;
     fixtures::grant(&app.db, Some(user_id), None, "repository", seen)

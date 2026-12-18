@@ -714,6 +714,24 @@ async fn a_project_checklist_is_opened_answered_proven_submitted_returned_and_si
         .call(Method::POST, &base, &app.user, Some(opening.clone()))
         .await;
     assert_eq!(opened.status, StatusCode::CREATED, "{}", opened.body);
+    // A checklist is the plain account's one write: the same account, on the same estate, decides nothing
+    // about a finding and opens no ticket — refused on its role, before any issue is read.
+    for (path, body) in [
+        ("/api/v1/issues/1/triage", json!({"status": "affected"})),
+        (
+            "/api/v1/issues/triage",
+            json!({"ids": [1], "status": "affected"}),
+        ),
+        ("/api/v1/issues/1/tickets", json!({})),
+    ] {
+        let refused = app.call(Method::POST, path, &app.user, Some(body)).await;
+        assert_eq!(
+            refused.status,
+            StatusCode::FORBIDDEN,
+            "{path}: {}",
+            refused.body
+        );
+    }
     assert_eq!(opened.body["checklist"]["revision"], 1);
     assert_eq!(opened.body["checklist"]["status"], "draft");
     assert_eq!(opened.body["readyToSubmit"], false);
@@ -2595,7 +2613,7 @@ async fn the_revisions_and_the_candidates_page_as_their_whole_lists() {
         .await
         .expect("accounts")
     {
-        if !account.active || !account.role.can_cause_effects() {
+        if !account.active || !account.role.can_fill_checklists() {
             continue;
         }
         let allowance =

@@ -152,6 +152,21 @@ impl Setting {
     }
 }
 
+impl Setting {
+    /// The values a setting is held to when it is one of a few words — what the screen offers as a list and
+    /// the save refuses anything outside of. `None` for a setting whose type says everything.
+    #[must_use]
+    pub const fn choices(self) -> Option<&'static [&'static str]> {
+        match self {
+            // `crate::triage::ChampionScope`'s spellings, in its order (`tests` hold the two equal).
+            Self::FourEyesChampionApproves => {
+                Some(&["any_request", "developers_only", "developers_endorsed"])
+            }
+            _ => None,
+        }
+    }
+}
+
 wire_enum! {
     /// The group the screen files a setting under.
     pub enum Section {
@@ -224,6 +239,7 @@ catalogue! {
     SlaLowDays => "sla_low_days", Integer, Remediation, "Low: days to remediate", "180", Plain, security: false;
     TriageFourEyesRequired => "triage_four_eyes_required", Boolean, Triage, "Require double validation (Four-Eyes approval) for VEX triage", "true", Plain, security: true;
     FourEyesIndependenceDays => "four_eyes_independence_days", Integer, Triage, "Approver independence window (days)", "30", Plain, security: true;
+    FourEyesChampionApproves => "four_eyes_champion_approves", Text, Triage, "Requests a security champion may approve", "any_request", Plain, security: true;
     ChecklistAutoAnswer => "checklist_auto_answer", Boolean, Checklists, "Answer measured checklist lines automatically", "true", Plain, security: true;
     ChecklistAiSuggestions => "checklist_ai_suggestions", Boolean, Checklists, "Let a model suggest checklist answers", "false", Plain, security: true;
     ChecklistSuggestionRetentionDays => "checklist_suggestion_retention_days", Integer, Checklists, "Keep a model exchange no answer rests on (days)", "90", Plain, security: true;

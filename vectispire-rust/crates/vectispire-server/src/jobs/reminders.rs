@@ -260,7 +260,7 @@ async fn can_fill(
     project: i64,
     repositories: &[i64],
 ) -> Result<bool, StorageError> {
-    if !account.role.can_cause_effects() {
+    if !account.role.can_fill_checklists() {
         return Ok(false);
     }
     let allowance =

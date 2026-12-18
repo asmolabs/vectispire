@@ -1,0 +1,24 @@
+// Runs `IngestRules.java` against the Java 1.0 control plane, built from its own sources by its own build
+// (the command is in that file's header). An init script, so that nothing of the extracted tree is edited:
+// the classes the driver calls are exactly the ones the commit builds.
+gradle.allprojects { project ->
+    if (project.name != 'vectispire-core') {
+        return
+    }
+    project.afterEvaluate {
+        def classes = project.layout.buildDirectory.dir('ingest-rules')
+        def compile = project.tasks.register('compileIngestRules', JavaCompile) {
+            source = project.files(System.getProperty('driver'))
+            classpath = project.sourceSets.main.runtimeClasspath
+            destinationDirectory = classes
+            // The build's `-Werror` is for its own sources; the driver reaches a private method by reflection.
+            doFirst { options.compilerArgs = ['-parameters'] }
+        }
+        project.tasks.register('ingestRules', JavaExec) {
+            dependsOn compile
+            classpath = project.files(classes) + project.sourceSets.main.runtimeClasspath
+            mainClass = 'IngestRules'
+            args = [System.getProperty('fixtures'), System.getProperty('golden')]
+        }
+    }
+}

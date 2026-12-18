@@ -1,0 +1,66 @@
+== repository components
+component	gem	rack	pkg:gem/rack@2.0.1
+component	go-module	github.com/gin-gonic/gin	pkg:golang/github.com/gin-gonic/gin@v1.6.0
+component	go-module	golang.org/x/text	pkg:golang/golang.org/x/text@v0.3.0
+component	java-archive	jackson-databind	pkg:maven/com.fasterxml.jackson.core/jackson-databind@2.9.8
+component	java-archive	log4j-core	pkg:maven/org.apache.logging.log4j/log4j-core@2.14.1
+component	java-archive	shop-batch	pkg:maven/org.example/shop-batch@1.0.0
+component	npm	@babel/traverse	pkg:npm/%40babel/traverse@7.20.0
+component	npm	lodash	pkg:npm/lodash@4.17.15
+component	npm	shop-web	pkg:npm/shop-web@1.0.0
+component	python	django	pkg:pypi/django@1.11.0
+component	python	pyyaml	pkg:pypi/pyyaml@5.3
+component	python	requests	pkg:pypi/requests@2.19.0
+== repository findings
+iac	CKV2_AWS_6	-	infra/main.tf	35edb33558e80010687700ec81c321dcc991aaf26b775cbec09ed17d9ae28a26
+iac	CKV2_AWS_61	-	infra/main.tf	503f5a663bb63c07029cb5add3e8e5a32f0d893e699cb0d96372bd9cc3ba61e5
+iac	CKV2_AWS_62	-	infra/main.tf	314922fda0ea26f310b9802644c9117013b956e63fb1527fea1688f1447354d1
+iac	CKV2_K8S_6	-	deploy/k8s/deployment.yaml	09af82d66060c6c420626d4de9d5160e2ccd0f3e76c89a9234aa3a49cb96e61c
+iac	CKV_AWS_144	-	infra/main.tf	6e5e2e09bd001ae1b9971758ac7cf0d6253652abccf1ee1d51e4b9e7fa55e71c
+iac	CKV_AWS_145	-	infra/main.tf	3046c3ab5c7ac9c61348f34a591628277323918e7d4aaa05569942e6236e7a06
+iac	CKV_AWS_18	-	infra/main.tf	e2c7f7d9c90c7087af83c3633333a2674634a38881f79e316e97401a8ba0bf68
+iac	CKV_AWS_20	-	infra/main.tf	74050f0f2aeebbe8a0aff1f9db9088516ef4e7aae9711a886934304c76c1f8a8
+iac	CKV_AWS_21	-	infra/main.tf	188026bc46a50beffbe81b0905e54d56721af0585c7aa2f939e046ea464f4f5b
+iac	CKV_DOCKER_2	-	services/api/Dockerfile	bf26cc0d2fe7cb9fdbf907b26f6f5ea1f7e40391fa5a70f0d8b7996e634d9c6a
+iac	CKV_DOCKER_3	-	services/api/Dockerfile	1163c4d9122033c2ad6a1b1bfcba661a34097df63c1144b53613312c1c6658e4
+iac	CKV_DOCKER_4	-	services/api/Dockerfile	4d586a14c66eb4c0f96ce1717f0be92b48ef559a9628bac1d5ec19757f7518fd
+iac	CKV_K8S_10	-	deploy/k8s/deployment.yaml	b18a1333490bce453c7eb7358cfb1e2ec4f74665b4f14b8904d10153d223cca8
+iac	CKV_K8S_11	-	deploy/k8s/deployment.yaml	013819321fe81963e8d0ff633ed9367739afeb18ac6fbf9b74a870e721d9aba9
+iac	CKV_K8S_12	-	deploy/k8s/deployment.yaml	35cfae3ee675fd923f255f09f002ad58fd5c3c808c4a978407c2813b7592997f
+iac	CKV_K8S_13	-	deploy/k8s/deployment.yaml	7131299c0e35c9702d1ef5a6b4a13856ae9a9f4fc2947807926e2b65e257f223
+iac	CKV_K8S_14	-	deploy/k8s/deployment.yaml	9223b94fc7ca10bc2d7807b9cd99a13abdace03368b1c59ce84bbe3cbabaac12
+iac	CKV_K8S_16	-	deploy/k8s/deployment.yaml	baa44a6b9ce84a08c29fd421ab33c2a629a423357277b6bb11a218ee1efcb5f7
+iac	CKV_K8S_20	-	deploy/k8s/deployment.yaml	20e557c936141e5615ed6b8b7149fbb052a220a2ac4841cced1fb131eaff3c5d
+iac	CKV_K8S_21	-	deploy/k8s/deployment.yaml	3d1e8987be6096ef73fd35e87094c9f0f6f10307779feba8ed4156a0a6ed6942
+iac	CKV_K8S_22	-	deploy/k8s/deployment.yaml	7e99924d09bb7c2277643d2e6cdc2150e898a86f6df6cf57e76b3a6c53a83885
+iac	CKV_K8S_23	-	deploy/k8s/deployment.yaml	533eafef79b00f5618cd3a8ead7cf1a572e1f8acf2ad44c1bd4842b5551be6c8
+iac	CKV_K8S_28	-	deploy/k8s/deployment.yaml	6705798bc021d391c18078554a8dc5e1ba8d4d364b6199e295748f185cbd3631
+iac	CKV_K8S_29	-	deploy/k8s/deployment.yaml	776b94eefa6efd9927ec1fa1153eeee7ca0ea53a891184ab7a81f46fadbbed03
+iac	CKV_K8S_31	-	deploy/k8s/deployment.yaml	a5001a924c7c0c9f7e072dd5b5b2346afef1c0066558f10518ae385cb4bb048b
+iac	CKV_K8S_37	-	deploy/k8s/deployment.yaml	afb0949ddaf26803292c6a087538af1ca32271454ce1ba69eb90a1dddc23df94
+iac	CKV_K8S_38	-	deploy/k8s/deployment.yaml	3034b3403283ae016c278204c5fd599064fc12a7a6145f52e0c91f4849a95933
+iac	CKV_K8S_40	-	deploy/k8s/deployment.yaml	a5688ce50bb1824f01b14eca445daceb99cf36a4500d5f23c37b5cc5405a17e1
+iac	CKV_K8S_43	-	deploy/k8s/deployment.yaml	e72d7a7dad44a1a125955213eca197d91e56cb74fc7078e1db76ae091a7ef026
+iac	CKV_K8S_8	-	deploy/k8s/deployment.yaml	095e63fa913a35bd6118ead23c10d8ee5c4bb6f2def19cdc8a982a30c8243157
+iac	CKV_K8S_9	-	deploy/k8s/deployment.yaml	245c203c6de3a280d13555911f69c08421d416a7329c81b2b2a89018413c7e43
+sast	vectispire.python.eval-on-input	-	app/config.py	689d7c3a73a89d9adcdc41e335727543366c57255fa41aa2c7b1d66e9e74ef52
+sast	vectispire.python.eval-on-input	-	services/api/src/handler.py	25938312600392b4ee9917cca2758e5fcc4e3a91197dd55c3df63d028e51fdda
+secret	aws-access-token	-	app/config.py	1435600768cb9ad3b87b4ee17d864751b2f9c56a05196970ae1eda18f6bf407a
+secret	aws-access-token	-	services/api/src/handler.py	01488990303e66f278f16f7b4483637613930db7dd1696da41799008a6e68a1d
+== image components
+component	apk	alpine-baselayout	pkg:apk/alpine/alpine-baselayout@3.4.3-r1?arch=*&distro=alpine-3.18.0
+component	apk	alpine-baselayout-data	pkg:apk/alpine/alpine-baselayout-data@3.4.3-r1?arch=*&distro=alpine-3.18.0&upstream=alpine-baselayout
+component	apk	alpine-keys	pkg:apk/alpine/alpine-keys@2.4-r1?arch=*&distro=alpine-3.18.0
+component	apk	apk-tools	pkg:apk/alpine/apk-tools@2.14.0-r0?arch=*&distro=alpine-3.18.0
+component	apk	busybox	pkg:apk/alpine/busybox@1.36.0-r9?arch=*&distro=alpine-3.18.0
+component	apk	busybox-binsh	pkg:apk/alpine/busybox-binsh@1.36.0-r9?arch=*&distro=alpine-3.18.0&upstream=busybox
+component	apk	ca-certificates-bundle	pkg:apk/alpine/ca-certificates-bundle@20230506-r0?arch=*&distro=alpine-3.18.0&upstream=ca-certificates
+component	apk	libc-utils	pkg:apk/alpine/libc-utils@0.7.2-r5?arch=*&distro=alpine-3.18.0&upstream=libc-dev
+component	apk	libcrypto3	pkg:apk/alpine/libcrypto3@3.1.0-r4?arch=*&distro=alpine-3.18.0&upstream=openssl
+component	apk	libssl3	pkg:apk/alpine/libssl3@3.1.0-r4?arch=*&distro=alpine-3.18.0&upstream=openssl
+component	apk	musl	pkg:apk/alpine/musl@1.2.4-r0?arch=*&distro=alpine-3.18.0
+component	apk	musl-utils	pkg:apk/alpine/musl-utils@1.2.4-r0?arch=*&distro=alpine-3.18.0&upstream=musl
+component	apk	scanelf	pkg:apk/alpine/scanelf@1.3.7-r1?arch=*&distro=alpine-3.18.0&upstream=pax-utils
+component	apk	ssl_client	pkg:apk/alpine/ssl_client@1.36.0-r9?arch=*&distro=alpine-3.18.0&upstream=busybox
+component	apk	zlib	pkg:apk/alpine/zlib@1.2.13-r1?arch=*&distro=alpine-3.18.0
+== image findings

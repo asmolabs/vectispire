@@ -43,11 +43,11 @@ fn refusal(pairs: &[(&str, Option<&str>)], writer: Role, snapshot: &Snapshot) ->
 
 #[test]
 fn the_catalogue_has_every_java_key_once_but_semgrep_s_switch() {
-    // Java's 55, less `sast_enabled`: Semgrep runs on every scan; and the two of a model's checklist
-    // suggestions, Rust's own (decision 0051).
-    assert_eq!(Setting::ALL.len(), 56);
+    // Java's 55, less `sast_enabled`: Semgrep runs on every scan; and Rust's own — the two of a model's
+    // checklist suggestions (decision 0051) and the champion's scope.
+    assert_eq!(Setting::ALL.len(), 57);
     let keys: BTreeSet<&str> = Setting::ALL.iter().map(|s| s.key()).collect();
-    assert_eq!(keys.len(), 56);
+    assert_eq!(keys.len(), 57);
 }
 
 #[test]
@@ -563,4 +563,79 @@ fn the_token_state_reads_reported_then_declared_and_the_trackers_standing() {
     let none = TicketTokenState::read(false, &TokenRows::default(), &Snapshot::default());
     assert_eq!(none.state, None);
     assert_eq!(none.expiry_source, ExpirySource::Unknown);
+}
+
+#[test]
+fn the_champion_s_scope_is_one_of_three_words_the_governor_s_and_needs_somebody_above() {
+    let key = "four_eyes_champion_approves";
+    let mut seniors = snapshot();
+    seniors.senior_approvers = 1;
+    // Absent, it is today's rule: nothing changes on an upgrade.
+    assert_eq!(
+        seniors.value(Setting::FourEyesChampionApproves),
+        "any_request"
+    );
+    assert!(Setting::FourEyesChampionApproves.governs_security());
+    for value in [
+        "any_request",
+        "developers_only",
+        " developers_only ",
+        "developers_endorsed",
+    ] {
+        let saved = plan(
+            &body(&[(key, Some(value))]),
+            Role::Superuser,
+            &seniors,
+            now(),
+        )
+        .unwrap_or_else(|refused| panic!("{value}: {refused:?}"));
+        assert_eq!(
+            saved.changes,
+            vec![(Setting::FourEyesChampionApproves, value.trim().to_owned())]
+        );
+    }
+    // Anything else is refused at the save, in the setting's words: stored, it would be read as the
+    // narrower scope by the approval and shown as neither by the screen.
+    for value in ["", "everyone", "DEVELOPERS_ONLY", "true"] {
+        assert_eq!(
+            refusal(&[(key, Some(value))], Role::Superuser, &seniors),
+            SaveRefusal::Invalid(
+                "Requests a security champion may approve — Expected value: any_request or developers_only or developers_endorsed."
+                    .into()
+            ),
+            "{value:?}"
+        );
+    }
+    // A rule, not a setting: only the governor, who decides under none of them — not the champions'
+    // own hierarchy, and not a champion.
+    for writer in [Role::Admin, Role::Ciso, Role::SecurityChampion] {
+        assert!(matches!(
+            refusal(&[(key, Some("developers_only"))], writer, &seniors),
+            SaveRefusal::Forbidden(m) if m.starts_with("Requests a security champion may approve decides a rule")
+        ));
+    }
+    // With no administrator and no CISO, a champion's request would wait for nobody — whatever the
+    // number of champions.
+    let mut champions_only = snapshot();
+    champions_only.approvers = 5;
+    // Endorsing hands every developer's exception to them as well.
+    for value in ["developers_only", "developers_endorsed"] {
+        assert!(
+            matches!(
+                refusal(&[(key, Some(value))], Role::Superuser, &champions_only),
+                SaveRefusal::Invalid(m) if m.starts_with("No active account is an administrator or a CISO")
+            ),
+            "{value}"
+        );
+    }
+    // Going back to any request needs nobody.
+    assert!(
+        plan(
+            &body(&[(key, Some("any_request"))]),
+            Role::Superuser,
+            &champions_only,
+            now()
+        )
+        .is_ok()
+    );
 }

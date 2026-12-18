@@ -35,3 +35,45 @@ async fn a_java_installation_on_one_engine_becomes_a_rust_one_on_the_other() {
 async fn and_back() {
     across(&second_url(), &server_url(), "back").await;
 }
+
+/// **MySQL → PostgreSQL: what an exact comparison changes is said.** The copy leaves every row as it is,
+/// and PostgreSQL reads them differently: `carol` signed in as `Carol` on MySQL, and her name recorded as
+/// `carol` beside a triage rule joined her account. The account is renamed `Carol`, as an administrator
+/// could have; the conversion names the account, and each column whose recorded name no longer joins it.
+#[tokio::test]
+async fn what_postgresql_compares_differently_is_named() {
+    let (mysql, postgres) = if server_url().starts_with("mysql") {
+        (server_url(), second_url())
+    } else {
+        (second_url(), server_url())
+    };
+    let source = java_installation(&mysql, "vectispire_rust_cross_case_java").await;
+    vectispire_storage::fixtures::execute(
+        &source.db,
+        &format!(
+            "update t_user set username = 'Carol' where id = {}",
+            source.mfa_account
+        ),
+    )
+    .await
+    .expect("renamed");
+    let (_target, target_url) = empty_target(&postgres, "vectispire_rust_cross_case_rust").await;
+    let (outcome, log) = convert(&source.url, &target_url).await;
+    outcome.unwrap_or_else(|e| panic!("{e}\n{}", log.join("\n")));
+    assert!(
+        log.iter()
+            .any(|l| l.starts_with("engines: MySQL compared names")
+                && l.ends_with("capital letter: Carol")),
+        "{log:#?}"
+    );
+    let recorded = log
+        .iter()
+        .find(|l| l.starts_with("engines: names recorded beside a decision"))
+        .unwrap_or_else(|| panic!("the recorded names are listed: {log:#?}"));
+    assert!(
+        recorded.contains("t_triage_rule.proposed_by \"carol\" (account Carol)")
+            && recorded.contains("t_checklist.opened_by \"carol\" (account Carol)")
+            && !recorded.contains("admin"),
+        "{recorded}"
+    );
+}

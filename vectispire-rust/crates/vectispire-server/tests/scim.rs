@@ -611,6 +611,61 @@ async fn a_deactivation_and_a_role_change_close_the_sessions() {
     }));
 }
 
+/// The directory cannot take away the last CISO a narrower champion scope needs either — deactivated,
+/// demoted or deleted: 409 in SCIM's schema, nothing written.
+#[tokio::test]
+async fn the_directory_leaves_the_last_ciso_while_champions_are_held_back() {
+    let app = App::new("last_senior").await;
+    let ciso = app.account("scim-ciso", Role::Ciso).await;
+    vectispire_storage::settings::put(
+        &app.db,
+        "four_eyes_champion_approves",
+        "developers_endorsed",
+    )
+    .await
+    .expect("scope");
+    let deactivated = app
+        .patch(
+            &path("Users", ciso),
+            json!([{"op": "replace", "path": "active", "value": false}]),
+        )
+        .await;
+    let demoted = app
+        .put(
+            &path("Users", ciso),
+            json!({"userName": "scim-ciso", "roles": [{"value": "DEVELOPER"}]}),
+        )
+        .await;
+    let deleted = app.delete(&path("Users", ciso)).await;
+    for reply in [&deactivated, &demoted, &deleted] {
+        assert_eq!(reply.status, StatusCode::CONFLICT, "{}", reply.text);
+        assert!(
+            reply.text.contains("last active administrator or CISO"),
+            "{}",
+            reply.text
+        );
+    }
+    assert_eq!(app.role_of(ciso).await, "CISO");
+    assert_eq!(
+        app.count(&format!(
+            "select count(*) from t_user where id = {ciso} and is_active = true"
+        ))
+        .await,
+        1
+    );
+    // Back to any request, the directory deactivates it as any other account.
+    vectispire_storage::settings::put(&app.db, "four_eyes_champion_approves", "any_request")
+        .await
+        .expect("scope");
+    let reply = app
+        .patch(
+            &path("Users", ciso),
+            json!([{"op": "replace", "path": "active", "value": false}]),
+        )
+        .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.text);
+}
+
 /// What the directory may not do: an administrative account is not its to change, it grants no
 /// privileged role, an absent role is no demotion — each refusal in SCIM's error schema.
 #[tokio::test]
@@ -697,7 +752,8 @@ async fn what_the_directory_may_not_do() {
             )
             .await
             .status;
-        let scoped = *role == Role::User;
+        // The developer with the plain account: it approves nothing, so the directory may make one.
+        let scoped = matches!(role, Role::User | Role::Developer);
         assert_eq!(
             status,
             if scoped {

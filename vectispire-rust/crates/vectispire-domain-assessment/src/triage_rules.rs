@@ -555,6 +555,19 @@ pub enum RuleRefusal {
         gesture: AccountGesture,
         window_days: i64,
     },
+    /// 409 `approver-out-of-scope`: a security champion approving a rule somebody other than a developer
+    /// proposed, under `four_eyes_champion_approves` = `developers_only` — the sentence a triage approval
+    /// is refused with, since a rule is the same exception standing for every issue it will settle.
+    #[error("{}", crate::triage::out_of_scope(Some(.requester.as_str()), *.known))]
+    ApproverOutOfScope { requester: String, known: bool },
+    /// 409 `approver-out-of-scope`, under `four_eyes_champion_approves = developers_endorsed`: a champion who
+    /// only endorses an exception approves no standing rule, an exception granted ahead for every issue it will
+    /// meet.
+    #[error(
+        "Four-eyes approval: a security champion endorses a developer's exception, and a CISO or an administrator grants it (setting {}). A standing rule is an exception granted ahead for every issue it will settle, so a CISO or an administrator approves it. You may still turn it down.",
+        crate::triage::CHAMPION_APPROVES
+    )]
+    RuleReservedToSeniors,
     /// 409 `issue-changed-meanwhile`: a revocation found one of the rule's issues written meanwhile.
     #[error(
         "An issue this rule settled changed while the revocation was being recorded — a scan or another person wrote it first. Nothing was revoked: try again."
@@ -602,6 +615,9 @@ impl RuleRefusal {
             Self::ChangedMeanwhile => CHANGED_MEANWHILE,
             Self::NotIndependent { .. } | Self::AdministeredTheProposer { .. } => {
                 "approver-not-independent"
+            }
+            Self::ApproverOutOfScope { .. } | Self::RuleReservedToSeniors => {
+                crate::triage::APPROVER_OUT_OF_SCOPE
             }
             Self::IssueChangedMeanwhile => "issue-changed-meanwhile",
         }

@@ -991,6 +991,7 @@ words! {
         /// `roles.superuser`
         RolesSuperuser => "Superuser", "Super-administrateur";
         /// `roles.user`
+        RolesDeveloper => "Developer", "Développeur";
         RolesUser => "User", "Utilisateur";
         /// `sarif_sources.aria_remove`
         SarifSourcesAriaRemove => "Remove source {{slug}}", "Retirer la source {{slug}}";

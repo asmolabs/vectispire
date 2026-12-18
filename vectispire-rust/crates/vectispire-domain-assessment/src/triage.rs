@@ -20,6 +20,7 @@ use vectispire_kernel::text::{java_trim, non_blank};
 use vectispire_kernel::wire_enum;
 
 pub use vectispire_contracts::triage::Approval;
+pub use vectispire_contracts::triage::{ALREADY_ENDORSED, APPROVER_OUT_OF_SCOPE, ChampionScope};
 pub use vectispire_contracts::triage::{BulkTriageRequest, MAX_REVIEW_DAYS, TriageRequest};
 /// A comment lands in two `text` columns: 16,000 characters always fit MySQL's 65,535 bytes.
 pub const MAX_COMMENT_LENGTH: usize = 16_000;
@@ -30,6 +31,9 @@ pub const FOUR_EYES_REQUIRED: &str = "triage_four_eyes_required";
 /// `Setting.FOUR_EYES_INDEPENDENCE_DAYS`: thirty unless a row says otherwise.
 pub const INDEPENDENCE_DAYS: &str = "four_eyes_independence_days";
 const DEFAULT_INDEPENDENCE_DAYS: i64 = 30;
+/// Whose requests a security champion approves ([`ChampionScope`]): any but their own unless a row says
+/// otherwise.
+pub const CHAMPION_APPROVES: &str = "four_eyes_champion_approves";
 /// `Setting.MAX_INDEPENDENCE_DAYS`.
 pub const MAX_INDEPENDENCE_DAYS: i64 = 3650;
 
@@ -52,6 +56,11 @@ wire_enum! {
         /// entry names the rule (`rule_id`). It means one thing only: the issue appeared after the rule and
         /// nobody has looked at it since.
         Rule => "rule",
+        /// A security champion endorsed a developer's exception, which keeps waiting for a CISO or an
+        /// administrator (`four_eyes_champion_approves = developers_endorsed`). The status does not move —
+        /// pending approval to pending approval — and the entry is **not a request**: the requester of the
+        /// queue is read past it ([`crate::exceptions::requester_of`]).
+        Endorsement => "endorsement",
     }
 }
 
@@ -295,15 +304,23 @@ pub struct FourEyes {
     /// Days during which an administrator's gesture on an account keeps it from approving that
     /// administrator's requests; zero is off.
     pub independence_days: i64,
+    /// Whose requests a security champion approves. Read whatever `required` says: an exception takes a
+    /// second person with four-eyes off too, and this decides who that person may be.
+    pub champion_approves: ChampionScope,
 }
 
 impl FourEyes {
-    /// From the stored values: no row is the catalogue's default (`true`, 30 days); `isEnabled` is
-    /// exactly `"true"`, so a cleared value is off; an unreadable window is the default, and one
-    /// outside 0–3650 is brought to its bound.
+    /// From the stored values: no row is the catalogue's default (`true`, 30 days, any request); `isEnabled`
+    /// is exactly `"true"`, so a cleared value is off; an unreadable window is the default, and one
+    /// outside 0–3650 is brought to its bound; an unreadable champion scope is the narrower one.
     #[must_use]
-    pub fn from_settings(required: Option<&str>, independence_days: Option<&str>) -> Self {
+    pub fn from_settings(
+        required: Option<&str>,
+        independence_days: Option<&str>,
+        champion_approves: Option<&str>,
+    ) -> Self {
         Self {
+            champion_approves: ChampionScope::from_setting(champion_approves),
             required: required.is_none_or(|v| v == "true"),
             independence_days: independence_days
                 .and_then(|v| java_trim(v).parse::<i32>().ok())
@@ -388,6 +405,21 @@ pub enum Refusal {
         requested: String,
         granted: TriageStatus,
     },
+    /// 409 [`APPROVER_OUT_OF_SCOPE`]: a security champion approving what somebody other than a developer
+    /// asked for, under [`ChampionScope::DevelopersOnly`]. `requester` is the name the history gives, `None`
+    /// when it gives none.
+    #[error("{}", out_of_scope(.requester.as_deref(), *.known))]
+    ApproverOutOfScope {
+        requester: Option<String>,
+        /// Whether an account answers to that name today: it does, and is not a developer's — or none does.
+        known: bool,
+    },
+    /// 409 [`ALREADY_ENDORSED`]: under [`ChampionScope::DevelopersEndorsed`], a champion endorsing a request
+    /// another champion endorsed already. One endorsement is the step; a second adds no eyes the grant needs.
+    #[error(
+        "{endorser} has endorsed this request already: a CISO or an administrator grants it now (setting {CHAMPION_APPROVES}). You may still turn it down."
+    )]
+    AlreadyEndorsed { endorser: String },
     /// A decision from no account — a tracker's — that would approve a request waiting for a person.
     #[error("A tracker is not an approver: this request waits for a person to approve it.")]
     NotAnApprover,
@@ -405,6 +437,8 @@ impl Refusal {
             Self::Invalid(_) | Self::SamePerson { .. } | Self::NotAnApprover => "invalid-request",
             Self::NotFound => "not-found",
             Self::NotIndependent { .. } => "approver-not-independent",
+            Self::ApproverOutOfScope { .. } => APPROVER_OUT_OF_SCOPE,
+            Self::AlreadyEndorsed { .. } => ALREADY_ENDORSED,
             Self::ApprovalDiffers { .. } => "triage-approval-differs",
             Self::ChangedMeanwhile => "issue-changed-meanwhile",
         }
@@ -425,6 +459,49 @@ pub fn require_second_pair(requester: Option<&str>, approver: &str) -> Result<()
         });
     }
     Ok(())
+}
+
+/// The sentence of [`Refusal::ApproverOutOfScope`] and of a standing rule's refusal for the same reason: what
+/// the setting reserves, why this request falls under it, and what the champion may still do.
+#[must_use]
+pub fn out_of_scope(requester: Option<&str>, known: bool) -> String {
+    let why = match (requester.and_then(|r| non_blank(Some(r))), known) {
+        (Some(requester), true) => {
+            format!("This one was asked by {requester}, whose account is not a developer's")
+        }
+        (Some(requester), false) => format!(
+            "This one was asked by {requester}, which is no account today — a tracker, or an account since deleted"
+        ),
+        (None, _) => "Nothing records who asked for this one".to_owned(),
+    };
+    format!(
+        "Four-eyes approval: a security champion approves only what a developer asked for (setting {CHAMPION_APPROVES}). {why}, so a CISO or an administrator has to approve it. You may still turn it down."
+    )
+}
+
+/// The champion's scope, on one approval: `requester` is the name the history gives and `role` what the
+/// account of that name holds **now** (`None`: no such account).
+///
+/// **The role is today's, not the one held when the request was raised.** Nothing stored the role at the
+/// request, so every request older than this rule would read as unknown and be refused; and the two ways a
+/// role moves are both safe read late — a developer promoted since is refused (the narrower reading), and a
+/// champion demoted to developer since was demoted by an administrator, who could have approved the request
+/// in person and whose gesture is audited. An unknown requester is refused, where [`require_second_pair`]
+/// admits one: that check cannot fail an approver for a name it does not have, this one must not take an
+/// unknown name for a developer's.
+pub fn require_within_scope(
+    scope: ChampionScope,
+    approver: crate::role::Role,
+    requester: Option<&str>,
+    role: Option<crate::role::Role>,
+) -> Result<(), Refusal> {
+    if scope.admits(approver, role) {
+        return Ok(());
+    }
+    Err(Refusal::ApproverOutOfScope {
+        requester: requester.map(str::to_owned),
+        known: role.is_some(),
+    })
 }
 
 /// Granted as asked, or turned down: an approval naming another settling status than the one the
@@ -550,6 +627,14 @@ pub fn audit_description(
     let asking = requested.map_or_else(String::new, |r| format!(" asking for \"{r}\""));
     let why = justification.map_or_else(String::new, |j| format!(" ({j})"));
     format!("Triage \"{status}\"{asking}{why}")
+}
+
+/// The audit entry's sentence for an endorsement: what the champion vouched for, and that it is not granted.
+#[must_use]
+pub fn endorsement_description(requested: TriageStatus) -> String {
+    format!(
+        "Endorsed the request for \"{requested}\" — it waits for a CISO or an administrator to grant it"
+    )
 }
 
 /// The one entry of a bulk decision: the audit log is never purged, and six hundred entries would

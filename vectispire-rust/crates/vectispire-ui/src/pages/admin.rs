@@ -23,6 +23,7 @@ pub(crate) const fn role_label(lang: Lang, role: Role) -> &'static str {
         Role::Ciso => Text::RolesCiso,
         Role::SecurityChampion => Text::RolesSecurityChampion,
         Role::Auditor => Text::RolesAuditor,
+        Role::Developer => Text::RolesDeveloper,
         Role::User => Text::RolesUser,
         Role::AuditReader => Text::RolesAuditReader,
     }

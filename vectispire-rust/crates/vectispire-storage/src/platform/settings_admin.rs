@@ -19,6 +19,12 @@ use vectispire_domain::settings::{
 pub async fn snapshot(db: &Database) -> Result<Snapshot> {
     let stored = stored(db).await?;
     let approvers = active_with(db, |role| role.can_approve_triage()).await?;
+    // The approvers no scope holds back, read off the rule itself rather than a second list of roles.
+    let senior_approvers = active_with(
+        db,
+        vectispire_domain::account_admin::approves_above_champions,
+    )
+    .await?;
     let publishers = active_with(db, |role| role.can_write_governance()).await?;
     let enabled_integrations: Vec<String> = on!(db, |pool, engine| {
         sqlx::query_scalar(&engine.sql(&format!(
@@ -31,6 +37,7 @@ pub async fn snapshot(db: &Database) -> Result<Snapshot> {
     Ok(Snapshot {
         stored,
         approvers,
+        senior_approvers,
         publishers,
         enabled_integrations: enabled_integrations.into_iter().collect(),
     })

@@ -247,7 +247,7 @@ mod tests {
                     "{role}"
                 );
             }
-            let (unenrolled, enrolled) = if role == Role::User {
+            let (unenrolled, enrolled) = if matches!(role, Role::User | Role::Developer) {
                 (Standing::Full, Standing::Full)
             } else {
                 (Standing::EnrolmentRequired, Standing::Lapsed)

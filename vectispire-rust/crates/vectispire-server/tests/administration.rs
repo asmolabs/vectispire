@@ -1020,13 +1020,14 @@ async fn the_governor_and_the_last_administrator() {
     )
     .await
     .expect("alice");
-    let deactivate = |before: &account_admin::AdministeredAccount, others: i64| {
+    let deactivate = |before: &account_admin::AdministeredAccount,
+                      others: account_admin::Remaining| {
         account_admin::refuse_lockout(Lockout {
             is_self: false,
             was_administrator: before.administers(),
             will_administer: true,
             will_be_active: false,
-            other_active_administrators: others,
+            other_active_administrators: others.administrators,
         })
         .map(|()| DecidedChange {
             role: before.role,
@@ -1049,7 +1050,7 @@ async fn the_governor_and_the_last_administrator() {
         erasure: uuid::Uuid::new_v4(),
     };
     let refused = accounts::delete(&app.db, root, removal, |account, others| {
-        account_admin::refuse_deletion(false, account.administers(), others)
+        account_admin::refuse_deletion(false, account, others)
     })
     .await
     .expect("delete");
@@ -1078,6 +1079,79 @@ async fn the_governor_and_the_last_administrator() {
         .await
         .expect("change");
     assert!(matches!(allowed, Locked::Done(_)));
+}
+
+/// While `four_eyes_champion_approves` keeps champions from approving everything, the last active
+/// administrator or CISO stays — demoted, deactivated or deleted — under the administrators' lock; any
+/// request switches the guard off, and another CISO lets the first one go.
+#[tokio::test]
+async fn the_last_administrator_or_ciso_stays_while_champions_are_held_back() {
+    let app = App::new("last_senior").await;
+    app.account("root", Role::Superuser).await;
+    let ciso = app.account("ciso", Role::Ciso).await;
+    app.account("champion", Role::SecurityChampion).await;
+    let root = app.token("root").await;
+    let user = |id: i64| format!("/api/v1/users/{id}");
+    let stranded = |reply: &Reply| (reply.status, reply.code().to_owned());
+    let refused = (StatusCode::CONFLICT, "last-senior-approver".to_owned());
+
+    for scope in [
+        "developers_only",
+        "developers_endorsed",
+        "a value nobody saved",
+    ] {
+        settings::put(&app.db, "four_eyes_champion_approves", scope)
+            .await
+            .expect("scope");
+        for body in [
+            json!({"role": "DEVELOPER"}),
+            json!({"role": "SECURITY_CHAMPION"}),
+            json!({"active": false}),
+        ] {
+            let reply = app.patch(&user(ciso), &root, body.clone()).await;
+            assert_eq!(stranded(&reply), refused, "{scope} {body}: {}", reply.text);
+            assert!(
+                reply
+                    .detail()
+                    .starts_with("This is the last active administrator or CISO"),
+                "{}",
+                reply.text
+            );
+        }
+        let reply = app.delete(&user(ciso), &root).await;
+        assert_eq!(stranded(&reply), refused, "{scope}: {}", reply.text);
+    }
+    // Nothing written: still a CISO, still active.
+    assert_eq!(
+        app.count(&format!(
+            "select count(*) from t_user where id = {ciso} and role = 'CISO' and is_active = true"
+        ))
+        .await,
+        1
+    );
+    // A second CISO: the first may go — and the second is then the last.
+    settings::put(
+        &app.db,
+        "four_eyes_champion_approves",
+        "developers_endorsed",
+    )
+    .await
+    .expect("scope");
+    let other = app.account("ciso2", Role::Ciso).await;
+    let reply = app
+        .patch(&user(ciso), &root, json!({"role": "DEVELOPER"}))
+        .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.text);
+    let reply = app
+        .patch(&user(other), &root, json!({"active": false}))
+        .await;
+    assert_eq!(stranded(&reply), refused, "{}", reply.text);
+    // Any request needs nobody above the champions: the guard holds nothing back.
+    settings::put(&app.db, "four_eyes_champion_approves", "any_request")
+        .await
+        .expect("scope");
+    let reply = app.delete(&user(other), &root).await;
+    assert!(reply.status.is_success(), "{}", reply.text);
 }
 
 /// Under four-eyes a change that makes an approver waits for a second administrator: it is filed as an

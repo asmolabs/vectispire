@@ -41,6 +41,8 @@ impl From<Refusal> for ApiError {
             // A 409 naming its cause, so a screen offers what the server accepts rather than parse a
             // sentence: the request is well formed, and the same body succeeds elsewhere or later.
             Refusal::NotIndependent { .. }
+            | Refusal::ApproverOutOfScope { .. }
+            | Refusal::AlreadyEndorsed { .. }
             | Refusal::ApprovalDiffers { .. }
             | Refusal::ChangedMeanwhile => Self {
                 code: refusal.code().to_owned(),
@@ -75,10 +77,14 @@ pub(in crate::routes) async fn decide(
     // One id, one issue decided: `decide` answers every id or refuses.
     for issue in written(&state, &caller, &[id], decision).await? {
         // A triage can dismiss a finding: a security decision, recorded with what it asked for.
+        let description = match issue.requested {
+            Some(requested) if issue.endorsed => triage::endorsement_description(requested),
+            _ => triage::audit_description(issue.status, issue.requested, issue.justification),
+        };
         let mut record = caller.record(
             AuditOperation::IssueTriaged,
             issue.id.to_string(),
-            triage::audit_description(issue.status, issue.requested, issue.justification),
+            description,
         );
         if let Some(event) = triage::signal([issue.previous.as_str()], issue.status) {
             record = record.signalling(event);
@@ -103,10 +109,18 @@ pub(in crate::routes) async fn decide_many(
     let decision = Decision::decide(&request.decision, &caller.actor(), state.clock.now())?;
     let (asked, justification) = (decision.status, decision.justification);
     let triaged = written(&state, &caller, &ids, decision).await?;
+    let mut description = triage::bulk_audit_description(asked, ids.len(), justification);
+    let endorsed = triaged.iter().filter(|t| t.endorsed).count();
+    if endorsed > 0 {
+        // A bulk approval by a champion held to endorsing grants nothing it endorsed: said, not left implied.
+        description.push_str(&format!(
+            "; {endorsed} endorsed, waiting for a CISO or an administrator to grant them"
+        ));
+    }
     let mut record = caller.record(
         AuditOperation::IssueTriaged,
         format!("{} issues", ids.len()),
-        triage::bulk_audit_description(asked, ids.len(), justification),
+        description,
     );
     if let Some(result) = triaged.first().map(|t| t.status)
         && let Some(event) = triage::signal(triaged.iter().map(|t| t.previous.as_str()), result)
@@ -137,6 +151,7 @@ async fn written(
     let approver = Approver {
         id: caller.account.id,
         username: &caller.account.username,
+        role: caller.account.role,
     };
     Ok(store::decide(
         &state.db, ids, &visible, &decision, authority, approver, four_eyes,

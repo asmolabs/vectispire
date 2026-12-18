@@ -6,7 +6,9 @@
 //! The expected values are **the JVM's**: `tests/fixtures/scanners.jvm.txt` is written by
 //! `parity/Scanners.java`, which runs Java's own scanner classes, compiled from vectispire-common's sources,
 //! on the same fixtures — the real output of the pinned syft, grype, gitleaks, checkov and semgrep on a fixture
-//! workspace, and hand-written edge cases. Regenerate it with the command in that file's header.
+//! workspace, and hand-written edge cases. That driver left this branch with the Java tree (`b751b96e3`, its
+//! parent still holds it with its command); the bodies it wrote are what Java's ingestion is then run on, for
+//! the fingerprints (`vectispire-domain/tests/golden/drivers/IngestRules.java`).
 
 #![allow(clippy::expect_used, clippy::panic)]
 

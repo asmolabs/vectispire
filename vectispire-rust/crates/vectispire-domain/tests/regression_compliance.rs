@@ -13,6 +13,13 @@
 //! (`ARCHITECTURE.md`, "Differences with Java"). The golden files are the JVM's and are not rewritten: on
 //! those cases — counted, and the count pinned — the test asserts the decision instead, and on every other
 //! case the JVM's bytes.
+//!
+//! **Two sentences are not the JVM's either, by decision (2026-12-18)**: what four-eyes switched off costs the
+//! governance controls. Java said the account raising an exemption could also grant it, which stopped being
+//! true when exceptions came to take a second person whatever the setting says; the engine now says what the
+//! setting does govern (`engine::FOUR_EYES_OFF`). The golden files are still not rewritten: a document is
+//! compared after those two sentences are put back as the JVM wrote them ([`as_the_jvm_wrote`]), so every
+//! other byte of it is still the JVM's — and the cases where that happened are counted, the count pinned.
 
 #![allow(clippy::expect_used, clippy::float_cmp)]
 
@@ -172,6 +179,7 @@ struct TargetScores {
 fn every_assessment_is_the_jvm_s_to_the_byte() {
     let platforms = platforms();
     let decided = Cell::new(0);
+    let four_eyes_off = Cell::new(0);
     let ran = golden::run(
         "compliance_assessments.jsonl",
         include_str!("golden/compliance_assessments.jsonl"),
@@ -189,7 +197,14 @@ fn every_assessment_is_the_jvm_s_to_the_byte() {
                 );
                 return;
             }
-            let document = serde_json::to_string(&evaluations).expect("serializes");
+            let (document, reworded) =
+                as_the_jvm_wrote(serde_json::to_string(&evaluations).expect("serializes"));
+            diffs.eq(
+                "reworded exactly where four-eyes is off",
+                reworded,
+                !platforms[&case.platform].four_eyes_required,
+            );
+            four_eyes_off.set(four_eyes_off.get() + usize::from(reworded));
             diffs.eq(
                 "documentSha256",
                 hex::encode(Sha256::digest(document.as_bytes())),
@@ -210,7 +225,54 @@ fn every_assessment_is_the_jvm_s_to_the_byte() {
         DECIDED_OTHERWISE,
         "the cases held to the decision rather than to the JVM"
     );
+    assert_eq!(
+        four_eyes_off.get(),
+        FOUR_EYES_OFF_CASES,
+        "the cases whose four-eyes sentences were put back as the JVM wrote them"
+    );
 }
+
+/// Java's two sentences for four-eyes switched off, as the golden documents hold them.
+const JVM_FOUR_EYES_OFF: &str = "Four-eyes approval is disabled, so the account that raises an exemption can also grant it — the gate verdict below is advisory rather than enforced";
+const JVM_FOUR_EYES_OFF_REMEDY: &str =
+    "Enable triage_four_eyes_required so a dismissal needs a second person.";
+
+/// The document with this engine's two sentences for four-eyes switched off replaced by the JVM's, and whether
+/// it held them. Neither sentence has a character JSON escapes, so the text is found as written — which the
+/// test below holds, along with the two being reworded together.
+fn as_the_jvm_wrote(document: String) -> (String, bool) {
+    let reworded = document.contains(engine::FOUR_EYES_OFF);
+    assert_eq!(
+        reworded,
+        document.contains(engine::FOUR_EYES_OFF_REMEDY),
+        "the limitation and its remedy are said together"
+    );
+    (
+        document
+            .replace(engine::FOUR_EYES_OFF, JVM_FOUR_EYES_OFF)
+            .replace(engine::FOUR_EYES_OFF_REMEDY, JVM_FOUR_EYES_OFF_REMEDY),
+        reworded,
+    )
+}
+
+#[test]
+fn four_eyes_off_is_said_as_it_is_now_and_not_as_java_said_it() {
+    for sentence in [engine::FOUR_EYES_OFF, engine::FOUR_EYES_OFF_REMEDY] {
+        let written = serde_json::to_string(sentence).expect("serializes");
+        assert_eq!(written, format!("\"{sentence}\""), "nothing JSON escapes");
+    }
+    // What is no longer true is no longer said: nobody grants their own exemption, with the setting off too.
+    assert!(!engine::FOUR_EYES_OFF.contains("can also grant it"));
+    assert!(
+        engine::FOUR_EYES_OFF
+            .contains("an exemption (not affected, risk accepted) still takes a second person")
+    );
+    assert!(engine::FOUR_EYES_OFF_REMEDY.contains("a fix declared by a developer"));
+    assert_ne!(engine::FOUR_EYES_OFF, JVM_FOUR_EYES_OFF);
+}
+
+/// The assessments of the 450 that are compared to the JVM's bytes and whose platform has four-eyes off.
+const FOUR_EYES_OFF_CASES: usize = 198;
 
 /// The assessments of the 450 whose posture has successes and none within the window.
 const DECIDED_OTHERWISE: usize = 56;
@@ -280,6 +342,7 @@ struct Document {
 #[test]
 fn two_documents_written_out() {
     let platforms = platforms();
+    let reworded_documents = Cell::new(0);
     let ran = golden::run(
         "compliance_documents.jsonl",
         include_str!("golden/compliance_documents.jsonl"),
@@ -289,13 +352,17 @@ fn two_documents_written_out() {
                 !decided_otherwise(&posture),
                 "a document written out is one the JVM's bytes still hold for"
             );
-            let document =
+            let (document, reworded) = as_the_jvm_wrote(
                 serde_json::to_string(&engine::evaluate_all(&posture, &platforms[&case.platform]))
-                    .expect("serializes");
+                    .expect("serializes"),
+            );
+            reworded_documents.set(reworded_documents.get() + usize::from(reworded));
             diffs.text("document", &document, line.raw("document"));
         },
     );
     assert_eq!(ran, 2);
+    // One of the two is on a platform with four-eyes off: it is the one that shows the sentence in full.
+    assert_eq!(reworded_documents.get(), 1);
 }
 
 /// `MttrCalculator.calculate`: each issue in seconds after 2026-01-01, and the result — by severity in

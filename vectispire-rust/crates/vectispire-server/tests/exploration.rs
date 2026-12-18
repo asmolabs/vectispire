@@ -1423,7 +1423,7 @@ async fn the_queue_says_why_a_scan_waits() {
 #[tokio::test]
 async fn the_advisor_explains_what_it_read_within_sight() {
     let app = App::new("advisor").await;
-    let (user_id, user) = app.signed_in("user", Role::User).await;
+    let (user_id, user) = app.signed_in("user", Role::Developer).await;
     let (_, auditor) = app.signed_in("auditor", Role::Auditor).await;
     let seen = app.repository("seen").await;
     let hidden = app.repository("hidden").await;

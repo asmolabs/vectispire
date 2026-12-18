@@ -1285,7 +1285,7 @@ async fn only_an_exactly_open_issue_reaches_the_verdict() {
 async fn gate_inputs_and_refusals() {
     let app = App::new("gate_refusals").await;
     app.account("ciso", Role::Ciso, false).await;
-    app.account("dev", Role::User, false).await;
+    app.account("dev", Role::Developer, false).await;
     app.account("auditor", Role::Auditor, false).await;
     let (ciso, dev, auditor) = (
         app.token("ciso").await,
@@ -3906,6 +3906,105 @@ async fn a_result_queues_its_notification_with_it_and_the_relay_sends_it_through
 
 // ---- The agents' administration: /api/v1/admin/agents. ----
 
+/// **A fleet of two architectures is named while nothing says which variant of an image to scan.** A
+/// package's purl carries the architecture scanned and enters the fingerprint: an amd64 agent and an
+/// arm64 one keep one image's system-package issues twice, the triage on one of them. The fingerprint
+/// is not touched; the screen's rows say it, until `VECTISPIRE_IMAGE_SCAN_PLATFORM` is set or the
+/// agents agree.
+#[tokio::test]
+async fn agents_of_two_architectures_are_named_until_the_image_platform_is_set() {
+    let app = App::new("agents_architectures").await;
+    app.account("admin", Role::Admin, false).await;
+    let admin = app.token("admin").await;
+    let mut ids = Vec::new();
+    // The third is an agent of the previous version: it says its system only.
+    for (name, platform) in [
+        ("vm-1", "linux/amd64"),
+        ("mac-1", "linux/arm64"),
+        ("old-1", "linux"),
+    ] {
+        let (status, _, declared) = app
+            .call(
+                Method::POST,
+                "/api/v1/admin/agents",
+                Some(&admin),
+                Some(json!({"name": name})),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{declared}");
+        let secret = declared["secret"].as_str().expect("secret").to_owned();
+        let hello = json!({"contract_version": "1", "platform": platform}).to_string();
+        let (status, _) = app
+            .send(
+                Method::POST,
+                "/api/v1/agent/hello",
+                &[("authorization", &bearer(&secret))],
+                hello.as_bytes(),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK);
+        ids.push(declared["id"].as_str().expect("id").to_owned());
+    }
+    async fn named(app: &App, admin: &str) -> Vec<(String, bool)> {
+        let (status, _, fleet) = app
+            .call(Method::GET, "/api/v1/admin/agents", Some(admin), None)
+            .await;
+        assert_eq!(status, StatusCode::OK, "{fleet}");
+        fleet
+            .as_array()
+            .expect("a list")
+            .iter()
+            .map(|agent| {
+                (
+                    agent["name"].as_str().expect("name").to_owned(),
+                    agent["scansAnotherVariant"].as_bool().expect("the flag"),
+                )
+            })
+            .collect()
+    }
+    let flags = |mac: bool, old: bool, vm: bool| {
+        vec![
+            ("mac-1".to_owned(), mac),
+            ("old-1".to_owned(), old),
+            ("vm-1".to_owned(), vm),
+        ]
+    };
+    assert_eq!(named(&app, &admin).await, flags(true, false, true));
+
+    // The same database behind a control plane told which platform to pull: nothing to name.
+    let state = AppState::builder(app.db.clone(), app.clock.clone(), vec![test_key()])
+        .scanning(vectispire_server::state::Scanning {
+            image_platform: Some("linux/amd64".to_owned()),
+            public_url: None,
+        })
+        .build()
+        .expect("state");
+    let pinned = App {
+        router: router(state.clone(), None)
+            .layer(MockConnectInfo(SocketAddr::from(([10, 0, 0, 7], 4242)))),
+        db: app.db.clone(),
+        clock: app.clock.clone(),
+        state,
+    };
+    assert_eq!(named(&pinned, &admin).await, flags(false, false, false));
+
+    // A disabled agent scans nothing: the one left is alone on its architecture.
+    let (status, _, changed) = app
+        .call(
+            Method::PATCH,
+            &format!("/api/v1/admin/agents/{}", ids[1]),
+            Some(&admin),
+            Some(json!({"enabled": false})),
+        )
+        .await;
+    assert_eq!(
+        (status, changed["scansAnotherVariant"].as_bool()),
+        (StatusCode::OK, Some(false)),
+        "{changed}"
+    );
+    assert_eq!(named(&app, &admin).await, flags(false, false, false));
+}
+
 #[tokio::test]
 async fn an_administrator_declares_changes_pins_and_removes_an_agent() {
     let app = App::new("agents_admin").await;
@@ -5096,7 +5195,7 @@ fn caller_of(signature: &str) -> Option<(&str, &str)> {
 }
 
 /// Whether a caller admitted under `marker` may be one that does not see every target: an account of any
-/// role, a writer, a coverage reader — or **a key**, whatever role the route asks of its owner. A key
+/// role, a writer, a checklist writer, a coverage reader — or **a key**, whatever role the route asks of its owner. A key
 /// restricted to one target keeps its owner's role: an administrator's restricted key once triggered a
 /// scan of every repository through a route "for administrators".
 fn may_be_restricted(marker: &str) -> bool {
@@ -5109,7 +5208,10 @@ fn may_be_restricted(marker: &str) -> bool {
         .unwrap_or_default()
         .trim();
     let takes_a_key = marker.contains(',');
-    matches!(role, "AnyAccount" | "Writer" | "CoverageReader") || takes_a_key
+    matches!(
+        role,
+        "AnyAccount" | "Writer" | "ChecklistWriter" | "CoverageReader"
+    ) || takes_a_key
 }
 
 fn word_in(text: &str, word: &str) -> bool {

@@ -27,7 +27,7 @@ use vectispire_crypto::{Context, EncryptionKey, open};
 use vectispire_domain::role::Role;
 use vectispire_kernel::instant::{Duration, Instant};
 use vectispire_server::clock::Clock;
-use vectispire_server::migration::{self, Endpoint, MigrationError, Side, Summary};
+use vectispire_server::migration::{self, Endpoint, MigrationError, Options, Side, Summary};
 use vectispire_server::{AppState, router};
 use vectispire_storage::fixtures::{self, BacklogIssue};
 use vectispire_storage::{Database, java_schema, mfa, migrate, owasp, users};
@@ -38,9 +38,18 @@ pub const TOTP_SECRET: &str = "JBSWY3DPEHPK3PXP";
 pub const FORGE_CONNECTION: &str = "4a7f8f3e-2f1c-4c55-9d39-5b8e1f0c0a01";
 const PEM: &str = "-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAA\n-----END OPENSSH PRIVATE KEY-----";
 
+/// Fingerprints of the issues a Rust migration rewrites: two whose severity Java stored as typed, one
+/// whose exception waits for its approver.
+pub const SPELLED_HIGH: &str = "5e7e417a01";
+pub const SPELLED_CRITICAL: &str = "5e7e417a02";
+pub const WAITING_EXCEPTION: &str = "5e7e417a03";
+
 pub fn now() -> Instant {
     Instant::utc(2026, 9, 1, 10, 0, 0).expect("instant")
 }
+
+/// The id of the HTTPS token the Java installation holds.
+pub const GIT_TOKEN: &str = "7d0c2f5e-1111-4222-8333-444455556666";
 
 pub fn key() -> EncryptionKey {
     EncryptionKey::derive(&base64::engine::general_purpose::STANDARD.encode([7_u8; 32]))
@@ -165,6 +174,18 @@ pub struct Installation {
     pub forge_targets: [i64; 2],
     /// A standing triage rule (V106) whose decision `issue` carries, with the history entry naming it.
     pub triage_rule: i64,
+    pub contact: Contact,
+}
+
+/// A checklist contact as Java linked it — per project — on a project whose latest revision fills
+/// `template`, an earlier one having filled `left_template`, of a greater id; and the same profile linked
+/// on `bare_project`, which has no checklist.
+#[derive(Debug, Clone, Copy)]
+pub struct Contact {
+    pub project: i64,
+    pub template: i64,
+    pub left_template: i64,
+    pub bare_project: i64,
 }
 
 /// A Java database on the server `url` names, filled across the main modules.
@@ -207,6 +228,20 @@ pub async fn java_installation(url: &str, name: &str) -> Installation {
         .await
         .expect("enrolled")
     );
+
+    // An HTTPS token as Java sealed it: for its row alone, its host no part of its place. Every Java
+    // installation that clones over HTTPS holds one, and the census counts it with what no key opens —
+    // the conversion must carry it, not refuse the database over it.
+    let sealed_token = vectispire_crypto::Keyring::from(key())
+        .seal("glpat-java", &Context::git_token_without_host(GIT_TOKEN))
+        .expect("sealed");
+    fixtures::execute_bound(
+        &db,
+        "insert into t_git_token (id, name, host, username, token, created_at) values (?, 'forge', 'git.example.test', 'ci', ?, current_timestamp)",
+        &[GIT_TOKEN, &sealed_token],
+    )
+    .await
+    .expect("a token");
 
     // A session row as Rust writes it names two columns of Rust's own (V5, `public_id` and
     // `second_factor`): lent to the Java database while the routes fill it, and taken back before anything
@@ -392,6 +427,84 @@ pub async fn java_installation(url: &str, name: &str) -> Installation {
     )
     .await
     .expect("version");
+    // A project that filled the release checklist, then moved to ISO 27001 — **a template created
+    // earlier**, so of a smaller id — and linked a profile to an account, as Java did: per project. V14's
+    // own backfill (the project's highest template id) would leave the link on the template the project
+    // left; the conversion must carry it to the one it is filling in.
+    fixtures::execute(
+        &db,
+        "insert into t_checklist_template (slug, name, created_at, created_by) values ('release', 'Release', '2026-08-02 10:00:00', 'admin')",
+    )
+    .await
+    .expect("a later template");
+    let later_template = fixtures::scalar(&db, "select max(id) from t_checklist_template")
+        .await
+        .expect("id");
+    fixtures::execute(
+        &db,
+        &format!(
+            "insert into t_checklist_template_version (template_id, ordinal, status, revision, source_sha256, source_size,
+                    source_bytes, draft_authors, imported_at, imported_by)
+             values ({later_template}, 1, 'PUBLISHED', 1, 'def', 6, {bytes}, '[]', '2026-08-02 10:00:00', 'admin')"
+        ),
+    )
+    .await
+    .expect("its version");
+    let version_of = |template: i64| {
+        format!("(select id from t_checklist_template_version where template_id = {template})")
+    };
+    fixtures::execute(
+        &db,
+        "insert into t_solution (name, created_at) values ('Shop', '2026-08-01 10:00:00')",
+    )
+    .await
+    .expect("solution");
+    let mut projects = [0; 2];
+    for (at, project) in ["storefront", "archive"].into_iter().enumerate() {
+        fixtures::execute(
+            &db,
+            &format!(
+                "insert into t_project (solution_id, name, created_at)
+                 values ((select max(id) from t_solution), '{project}', '2026-08-01 10:00:00')"
+            ),
+        )
+        .await
+        .expect("project");
+        projects[at] = fixtures::scalar(&db, "select max(id) from t_project")
+            .await
+            .expect("id");
+    }
+    let [contact_project, bare_project] = projects;
+    for (revision, of, status, slot) in [
+        (1, later_template, "superseded", "null"),
+        (2, template, "draft", "1"),
+    ] {
+        fixtures::execute(
+            &db,
+            &format!(
+                "insert into t_checklist (project_id, template_version_id, revision, status, edition, open_slot, author_id,
+                        author, opened_at, opened_by)
+                 values ({contact_project}, {}, {revision}, '{status}', 1, {slot}, {mfa_account}, 'carol',
+                         '2026-08-0{revision} 11:00:00', 'carol')",
+                version_of(of)
+            ),
+        )
+        .await
+        .expect("a revision");
+    }
+    // A link whose project has no checklist: Java's screens never made one, a deletion can leave one.
+    for project in [contact_project, bare_project] {
+        fixtures::execute(
+            &db,
+            &format!(
+                "insert into t_checklist_contact (project_id, profile, account_id, linked_by, linked_at)
+                 values ({project}, 'security', {mfa_account}, 'admin', '2026-08-03 09:00:00')"
+            ),
+        )
+        .await
+        .expect("a contact");
+    }
+
     fixtures::execute(
         &db,
         "insert into t_outbox_message (id, message_type, payload, status, attempts, created_at)
@@ -438,6 +551,77 @@ pub async fn java_installation(url: &str, name: &str) -> Installation {
         forge_targets[at] = target;
     }
 
+    // **A row for every Rust migration that rewrites Java's rows** — the conversion applies them to copied
+    // data, and a migration tried only on rows Rust wrote has never met what Java left: a severity Java
+    // read leniently and stored as typed (V9), the switch Java had for Semgrep (V8), an exception still
+    // waiting for its approver (V12). The sessions (V5), the settled exception and the standing rule
+    // (V12), the checklists (V13), the contacts and the gate policies (V14) are above and in their own tests.
+    for (fingerprint, severity) in [(SPELLED_HIGH, "High"), (SPELLED_CRITICAL, " critical")] {
+        fixtures::backlog_issue(
+            &db,
+            &BacklogIssue {
+                repository: Some(repository),
+                container: None,
+                fingerprint,
+                kind: "vulnerability",
+                severity: Some(severity),
+                identifier: "CVE-2026-2",
+                package_name: Some("zlib"),
+                file_path: None,
+                owasp_category: None,
+                kev: false,
+                direct: None,
+                epss: None,
+                triage_status: "under_review",
+                state: "open",
+                first_seen_at: now() - Duration::days(2),
+                last_seen_at: now(),
+                resolved_at: None,
+            },
+        )
+        .await
+        .expect("an issue as Java spelled its severity");
+    }
+    let waiting = fixtures::backlog_issue(
+        &db,
+        &BacklogIssue {
+            repository: Some(repository),
+            container: None,
+            fingerprint: WAITING_EXCEPTION,
+            kind: "vulnerability",
+            severity: Some("medium"),
+            identifier: "CVE-2026-3",
+            package_name: Some("curl"),
+            file_path: None,
+            owasp_category: None,
+            kev: false,
+            direct: None,
+            epss: None,
+            triage_status: "pending_approval",
+            state: "open",
+            first_seen_at: now() - Duration::days(2),
+            last_seen_at: now(),
+            resolved_at: None,
+        },
+    )
+    .await
+    .expect("an exception waiting for its approver");
+    fixtures::execute(
+        &db,
+        &format!(
+            "update t_issue set triaged_by = 'carol', triaged_at = '2026-08-30 09:00:00',
+                                triage_requested_status = 'will_not_fix' where id = {waiting}"
+        ),
+    )
+    .await
+    .expect("its request, as Java recorded it");
+    fixtures::execute(
+        &db,
+        "insert into t_setting (`key`, value) values ('sast_enabled', 'false')",
+    )
+    .await
+    .expect("Java's switch for Semgrep");
+
     let installed = java_schema::installed(&db).await.expect("a Java database");
     Installation {
         url: fixtures::database_url(url, name).expect("url"),
@@ -452,7 +636,76 @@ pub async fn java_installation(url: &str, name: &str) -> Installation {
         reopenings_since: installed.reopenings_recorded_since,
         forge_targets,
         triage_rule,
+        contact: Contact {
+            project: contact_project,
+            template,
+            left_template: later_template,
+            bare_project,
+        },
     }
+}
+
+/// What each Rust migration that rewrites Java's rows leaves of them — read from the table, the bytes
+/// compared (`md5`): MySQL's collation would call `High` equal to `high` and prove nothing.
+async fn assert_rewritten(source: &Installation, target: &Database) {
+    let count = |sql: String| async move { fixtures::scalar(target, &sql).await.expect("count") };
+    // V9: one spelling per severity, and V7's rank follows it — `High` no longer sorts after `unknown`.
+    for (fingerprint, severity, rank) in
+        [(SPELLED_HIGH, "high", 1), (SPELLED_CRITICAL, "critical", 0)]
+    {
+        assert_eq!(
+            count(format!(
+                "select count(*) from t_issue where fingerprint = '{fingerprint}'
+                    and md5(severity) = md5('{severity}') and severity_rank = {rank}"
+            ))
+            .await,
+            1,
+            "{fingerprint} reads {severity}"
+        );
+    }
+    // V8: Java's switch is gone; every other setting stays.
+    assert_eq!(
+        count("select count(*) from t_setting where t_setting.key = 'sast_enabled'".to_owned())
+            .await,
+        0
+    );
+    // V12: an exception still waiting names its requester from Java's `triaged_by`, and is approved by nobody.
+    assert_eq!(
+        count(format!(
+            "select count(*) from t_issue where fingerprint = '{WAITING_EXCEPTION}'
+                and triage_status = 'pending_approval' and triage_requested_by = 'carol'
+                and triage_requested_at is not null and triage_approval is null and triage_approved_by is null"
+        ))
+        .await,
+        1
+    );
+    // V12: the rule Java activated keeps its approver, and its approval is called legacy.
+    assert_eq!(
+        count(format!(
+            "select count(*) from t_triage_rule where id = {} and approval = 'legacy' and approved_by = 'admin'",
+            source.triage_rule
+        ))
+        .await,
+        1
+    );
+    // V13: each revision takes the template of its version — two revisions, two templates.
+    assert_eq!(
+        count(format!(
+            "select count(*) from t_checklist c join t_checklist_template_version v on v.id = c.template_version_id
+              where c.project_id = {} and c.template_id = v.template_id",
+            source.contact.project
+        ))
+        .await,
+        2
+    );
+    assert_eq!(
+        count(format!(
+            "select count(distinct template_id) from t_checklist where project_id = {}",
+            source.contact.project
+        ))
+        .await,
+        2
+    );
 }
 
 /// An empty database on the server `url` names, and its URL.
@@ -467,6 +720,25 @@ pub async fn empty_target(url: &str, name: &str) -> (Database, String) {
 /// the command reads them, in `VECTISPIRE_MIGRATE_<FROM|TO>_USER` and `…_PASSWORD`: it refuses them on the
 /// command line.
 pub async fn convert(from: &str, to: &str) -> (Result<Summary, MigrationError>, Vec<String>) {
+    convert_with(from, to, Options::default()).await
+}
+
+/// [`convert`], with what the command line accepted.
+pub async fn convert_with(
+    from: &str,
+    to: &str,
+    options: Options,
+) -> (Result<Summary, MigrationError>, Vec<String>) {
+    convert_keyed(from, to, options, vec![key()].into()).await
+}
+
+/// [`convert_with`], under the keys given — none, or not the Java control plane's.
+pub async fn convert_keyed(
+    from: &str,
+    to: &str,
+    options: Options,
+    keys: vectispire_server::kms::Kms,
+) -> (Result<Summary, MigrationError>, Vec<String>) {
     let (from, from_user, from_password) = credentials_apart(from);
     let (to, to_user, to_password) = credentials_apart(to);
     let environment = |name: &str| match name {
@@ -480,7 +752,7 @@ pub async fn convert(from: &str, to: &str) -> (Result<Summary, MigrationError>, 
     let to = Endpoint::parse(&to, Side::To, &environment).expect("target URL");
     let mut lines = Vec::new();
     let mut log = |line: &str| lines.push(line.to_owned());
-    let outcome = migration::run(&from, &to, vec![key()].into(), &mut log).await;
+    let outcome = migration::run(&from, &to, keys, options, &mut log).await;
     (outcome, lines)
 }
 
@@ -536,6 +808,40 @@ pub async fn assert_converted(source: &Installation, target: &Database) {
         0
     );
     let token = app.token("admin").await;
+
+    // Java's contact is read where Java read it: on the template of the project's latest revision — not
+    // on the greater id, where V14 alone leaves it and no screen finds it.
+    let contact = source.contact;
+    assert!(contact.left_template > contact.template, "{contact:?}");
+    assert_eq!(
+        vectispire_storage::checklists::contacts(target, contact.project, contact.template)
+            .await
+            .expect("contacts"),
+        vec![("security".to_owned(), source.mfa_account)],
+        "the link follows the project's current checklist"
+    );
+    assert_eq!(
+        vectispire_storage::checklists::contacts(target, contact.project, contact.left_template)
+            .await
+            .expect("contacts"),
+        Vec::new(),
+        "and is not left on the template the project moved away from"
+    );
+    // The link of a project without a checklist is kept, unattached, and the log names it.
+    assert_eq!(
+        fixtures::scalar(
+            target,
+            &format!(
+                "select count(*) from t_checklist_contact where project_id = {} and template_id is null",
+                contact.bare_project
+            )
+        )
+        .await
+        .expect("kept"),
+        1
+    );
+
+    assert_rewritten(source, target).await;
 
     let pipeline = app
         .call(
@@ -652,6 +958,24 @@ pub async fn assert_converted(source: &Installation, target: &Database) {
         .await;
     assert_eq!(keys.body[0]["id"], source.ssh_key.as_str(), "{}", keys.body);
     assert_eq!(keys.body[0]["encryptionState"], "current", "{}", keys.body);
+    // Java's HTTPS token arrived as Java sealed it: it opens for its row alone, and waits for
+    // `reseal-secrets --bind-git-token-hosts`.
+    let token: Vec<String> = fixtures::texts(
+        target,
+        &format!("select token from t_git_token where id = '{GIT_TOKEN}'"),
+    )
+    .await
+    .expect("read");
+    assert_eq!(
+        open(
+            &key(),
+            &token[0],
+            &Context::git_token_without_host(GIT_TOKEN)
+        )
+        .expect("the token opens for the place Java gave it")
+        .expose(),
+        "glpat-java"
+    );
     let factor = mfa::factor(target, vectispire_kernel::ids::UserId(source.mfa_account))
         .await
         .expect("read")
@@ -667,7 +991,7 @@ pub async fn assert_converted(source: &Installation, target: &Database) {
     assert_eq!(
         fixtures::scalar(
             target,
-            "select count(*) from t_checklist_template_version where length(source_bytes) = 6"
+            "select count(*) from t_checklist_template_version where source_sha256 = 'abc' and length(source_bytes) = 6"
         )
         .await
         .expect("bytes"),

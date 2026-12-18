@@ -8,8 +8,11 @@
 
 mod switch;
 
-use switch::{App, assert_converted, convert, empty_target, java_installation, server_url};
-use vectispire_server::migration::MigrationError;
+use switch::{
+    App, assert_converted, convert, convert_keyed, convert_with, empty_target, java_installation,
+    server_url,
+};
+use vectispire_server::migration::{MigrationError, Options};
 use vectispire_storage::{fixtures, migrate};
 
 fn name(case: &str, side: &str) -> String {
@@ -82,7 +85,10 @@ async fn a_java_installation_becomes_a_rust_one() {
         .collect();
     assert_eq!(summary.rust_migrations, after_baseline);
     assert!(
-        log.iter().any(|l| l.starts_with("verified:")) && log.iter().any(|l| l.starts_with("done")),
+        log.iter().any(|l| l.starts_with("verified:"))
+            && log.iter().any(|l| l.starts_with("done"))
+            // The sealed values were counted on the source and compared: a census that cannot be read is said.
+            && !log.iter().any(|l| l.contains("NOT compared") || l.contains("could not be counted")),
         "{log:#?}"
     );
     assert!(
@@ -230,6 +236,289 @@ async fn a_newer_java_version_is_refused_and_nothing_written() {
         "{refusal}"
     );
     assert_eq!(tables(&target).await, 0, "nothing was written");
+}
+
+/// **Dates the Java control plane wrote in local time are refused, the offset named, nothing written.**
+/// `datetime(6)` holds no zone and Rust reads UTC: an installation whose Java container had `TZ` set would
+/// convert with every date moved by an hour or two, and before this check it converted *successfully* —
+/// the audit chain, the only witness, read "broken on the source already". Here every audit entry of a
+/// Java installation is moved two hours, as such a control plane stored them: the refusal names
+/// `UTC+02:00`, and no option lifts it.
+#[tokio::test]
+async fn dates_written_in_local_time_are_refused_and_nothing_written() {
+    let url = server_url();
+    let source = java_installation(&url, &name("zone", "java")).await;
+    let moved = match source.db.engine() {
+        vectispire_storage::Engine::MySql => {
+            "update t_audit_log set `timestamp` = `timestamp` + interval 2 hour"
+        }
+        vectispire_storage::Engine::Postgres => {
+            "update t_audit_log set \"timestamp\" = \"timestamp\" + interval '2 hours'"
+        }
+    };
+    fixtures::execute(&source.db, moved).await.expect("moved");
+    let (target, target_url) = empty_target(&url, &name("zone", "rust")).await;
+    for options in [
+        Options::default(),
+        Options {
+            accept_broken_audit_chain: true,
+            ..Options::default()
+        },
+    ] {
+        let (outcome, log) = convert_with(&source.url, &target_url, options).await;
+        let refusal = refused(outcome);
+        assert!(
+            refusal.contains("not written in UTC") && refusal.contains("UTC+02:00"),
+            "{refusal}\n{log:#?}"
+        );
+        assert_eq!(tables(&target).await, 0, "nothing was written");
+    }
+}
+
+/// **A source whose audit chain is broken is refused before anything is written**, the entry named — and
+/// carried as it is only when the command line says so. One entry's description is rewritten by hand, as
+/// an administrator with database access could have: that is the installation's history, not a time zone,
+/// and the conversion must neither hide it behind a success nor invent a zone for it.
+#[tokio::test]
+async fn a_broken_audit_chain_is_refused_until_accepted() {
+    let url = server_url();
+    let source = java_installation(&url, &name("broken", "java")).await;
+    // The derived table is MySQL's condition for naming, in a subquery, the table being updated.
+    let rewritten = fixtures::execute(
+        &source.db,
+        "update t_audit_log set description = 'rewritten'
+          where id = (select id from (select min(id) as id from t_audit_log where entry_hash is not null) chained)",
+    )
+    .await
+    .expect("rewritten");
+    assert_eq!(rewritten, 1, "the installation wrote chained entries");
+    let (target, target_url) = empty_target(&url, &name("broken", "rust")).await;
+    let (outcome, _) = convert(&source.url, &target_url).await;
+    let refusal = refused(outcome);
+    assert!(
+        refusal.contains("audit chain does not verify")
+            && refusal.contains("--accept-broken-audit-chain")
+            && !refusal.contains("UTC"),
+        "{refusal}"
+    );
+    assert_eq!(tables(&target).await, 0, "nothing was written");
+
+    let (outcome, log) = convert_with(
+        &source.url,
+        &target_url,
+        Options {
+            accept_broken_audit_chain: true,
+            ..Options::default()
+        },
+    )
+    .await;
+    outcome.unwrap_or_else(|e| panic!("{e}\n{}", log.join("\n")));
+    assert!(
+        log.iter()
+            .any(|l| l.contains("accepted as it is (--accept-broken-audit-chain)"))
+            && log
+                .iter()
+                .any(|l| l.contains("broken on the source already, and carried as it was")),
+        "{log:#?}"
+    );
+}
+
+/// **Sealed values no configured key opens are refused before anything is written** — with no
+/// `ENCRYPTION_KEY`, and with one that is not the Java control plane's. Both sides would count every value
+/// unreadable, equal, and the comparison that proves the tokens and second factors open after the switch
+/// would pass having proven nothing. Carried only when the command line says so, the stores named.
+#[tokio::test]
+async fn sealed_values_no_key_opens_are_refused_until_accepted() {
+    let url = server_url();
+    let source = java_installation(&url, &name("keyless", "java")).await;
+    let (target, target_url) = empty_target(&url, &name("keyless", "rust")).await;
+    let other = vectispire_crypto::EncryptionKey::derive(&base64::Engine::encode(
+        &base64::engine::general_purpose::STANDARD,
+        [9_u8; 32],
+    ))
+    .expect("key");
+    for (keys, why) in [
+        (
+            vectispire_server::kms::Kms::default(),
+            "ENCRYPTION_KEY is not set",
+        ),
+        (
+            vec![other.clone()].into(),
+            "is not the one they were sealed under",
+        ),
+    ] {
+        let (outcome, _) = convert_keyed(&source.url, &target_url, Options::default(), keys).await;
+        let refusal = refused(outcome);
+        assert!(
+            refusal.contains(why)
+                && refusal.contains("SSH deploy keys (1)")
+                && refusal.contains("TOTP secrets (1)")
+                && refusal.contains("--accept-unreadable-sealed-values"),
+            "{refusal}"
+        );
+        assert_eq!(tables(&target).await, 0, "nothing was written");
+    }
+    let (outcome, log) = convert_keyed(
+        &source.url,
+        &target_url,
+        Options {
+            accept_unreadable_sealed_values: true,
+            ..Options::default()
+        },
+        vec![other].into(),
+    )
+    .await;
+    outcome.unwrap_or_else(|e| panic!("{e}\n{}", log.join("\n")));
+    assert!(
+        log.iter()
+            .any(|l| l.contains("accepted as they are (--accept-unreadable-sealed-values)")),
+        "{log:#?}"
+    );
+}
+
+/// **What V14 does to Java's gate policies is said, and what it cannot do is refused before writing.**
+/// Java's schema had no key against two active policies of one scope, nor against a version held twice —
+/// two saves at once left both. V14 switches every active policy but the latest off, in silence, and
+/// fails its unique key on a version held twice *after* the copy. Here a repository has three policies:
+/// versions 1 and 2 active, and a second version 2. Refused with the two named and nothing written; the
+/// number corrected, the conversion names the policy it switches off and leaves the latest active.
+#[tokio::test]
+async fn javas_gate_policies_are_named_or_refused_before_anything_is_written() {
+    let url = server_url();
+    let source = java_installation(&url, &name("gate", "java")).await;
+    let policy = |version: u32, active: &str, severity: &str| {
+        format!(
+            "insert into t_gate_policy (target_kind, target_id, version, is_active, fail_on_severity, fail_on_kev,
+                                        fixable_only, include_triaged, include_ai_review, created_by, created_at)
+             values ('repository', 4242, {version}, {active}, '{severity}', true, false, false, false, 'admin',
+                     '2026-08-0{version} 10:00:00')"
+        )
+    };
+    let mut ids = Vec::new();
+    for statement in [
+        policy(1, "true", "critical"),
+        policy(2, "true", "high"),
+        policy(2, "null", "medium"),
+    ] {
+        fixtures::execute(&source.db, &statement)
+            .await
+            .expect("a policy");
+        ids.push(
+            fixtures::scalar(&source.db, "select max(id) from t_gate_policy")
+                .await
+                .expect("id"),
+        );
+    }
+    let (target, target_url) = empty_target(&url, &name("gate", "rust")).await;
+    let (outcome, _) = convert(&source.url, &target_url).await;
+    let refusal = refused(outcome);
+    assert!(
+        refusal.contains("share a version number")
+            && refusal.contains(&format!("#{} (repository 4242, version 2)", ids[1]))
+            && refusal.contains(&format!("#{} (repository 4242, version 2)", ids[2]))
+            && !refusal.contains(&format!("#{} ", ids[0])),
+        "{refusal}"
+    );
+    assert_eq!(tables(&target).await, 0, "nothing was written");
+
+    fixtures::execute(
+        &source.db,
+        &format!("update t_gate_policy set version = 3 where id = {}", ids[2]),
+    )
+    .await
+    .expect("a number of its own");
+    let (outcome, log) = convert(&source.url, &target_url).await;
+    outcome.unwrap_or_else(|e| panic!("{e}\n{}", log.join("\n")));
+    let named = log
+        .iter()
+        .find(|l| l.starts_with("gate policies: active alongside a later one"))
+        .unwrap_or_else(|| panic!("the policy switched off is named: {log:#?}"));
+    assert!(
+        named.contains(&format!("#{} (repository 4242, version 1)", ids[0]))
+            && !named.contains(&format!("#{} ", ids[1])),
+        "{named}"
+    );
+    assert_eq!(
+        fixtures::scalar(
+            &target,
+            "select max(id) from t_gate_policy where target_kind = 'repository' and target_id = 4242 and is_active = true"
+        )
+        .await
+        .expect("the active one"),
+        ids[1],
+        "the latest stays active, as Java applied it"
+    );
+    assert_eq!(
+        fixtures::scalar(
+            &target,
+            "select count(*) from t_gate_policy where target_kind = 'repository' and target_id = 4242"
+        )
+        .await
+        .expect("kept"),
+        3,
+        "no policy is dropped: a past verdict's rules stay readable"
+    );
+}
+
+/// **A source that changes while it is copied fails the conversion.** A Java control plane left running —
+/// or a second replica nobody stopped — keeps writing: a row changed after its page was read is in the
+/// target as it was, the counts agree, the target reads back to what was written, and the last triage or
+/// the last password is gone without a sign. Here a writer renames one team again and again for as long
+/// as the conversion runs, never adding or removing a row: the source read a second time differs, and the
+/// conversion stops with the target left unfinished.
+#[tokio::test]
+async fn a_source_changed_while_it_is_copied_fails_the_conversion() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    let url = server_url();
+    let source = java_installation(&url, &name("moving", "java")).await;
+    fixtures::execute(
+        &source.db,
+        "insert into t_team (name, description, created_at) values ('Platform', 'v0', '2026-08-01 10:00:00')",
+    )
+    .await
+    .expect("a team");
+    let (_target, target_url) = empty_target(&url, &name("moving", "rust")).await;
+
+    let running = Arc::new(AtomicBool::new(true));
+    let writer = {
+        let (db, running) = (source.db.clone(), Arc::clone(&running));
+        tokio::spawn(async move {
+            let mut turn = 0_u64;
+            while running.load(Ordering::Relaxed) {
+                turn += 1;
+                fixtures::execute(
+                    &db,
+                    &format!("update t_team set description = 'v{turn}' where name = 'Platform'"),
+                )
+                .await
+                .expect("renamed");
+                tokio::time::sleep(std::time::Duration::from_millis(2)).await;
+            }
+            turn
+        })
+    };
+    let (outcome, log) = convert(&source.url, &target_url).await;
+    running.store(false, Ordering::Relaxed);
+    let turns = writer.await.expect("the writer");
+    assert!(turns > 1, "the writer wrote while the conversion ran");
+    match outcome {
+        Err(error @ MigrationError::Failed(_)) => {
+            assert_eq!(error.exit_code(), 1);
+            let said = error.to_string();
+            assert!(
+                said.contains("t_team") && said.contains("changed while they were being copied"),
+                "{said}"
+            );
+        }
+        other => panic!("not failed: {other:?}\n{}", log.join("\n")),
+    }
+    assert!(
+        !log.iter()
+            .any(|l| l.starts_with("verified:") || l.starts_with("done")),
+        "{log:#?}"
+    );
 }
 
 #[tokio::test]

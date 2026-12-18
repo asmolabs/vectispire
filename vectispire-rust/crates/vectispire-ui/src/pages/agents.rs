@@ -448,7 +448,12 @@ pub fn Agents() -> Element {
             if confirming().is_some() {
                 p { class: "warning", role: "alert", {Text::AgentsDeleteConfirm.get(l)} }
             }
-            {Loaded::of(l, fleet).lead(Text::AgentsErrorLoad.get(l)).show(|rows| rsx! { AgentTable { lang: l, rows: rows.clone(), on_action: act.clone() } })}
+            {Loaded::of(l, fleet).lead(Text::AgentsErrorLoad.get(l)).show(|rows| rsx! {
+                if rows.iter().any(|agent| agent.scans_another_variant) {
+                    p { class: "warning", role: "alert", {Gov::AgentsMixedArchitectures.get(l)} }
+                }
+                AgentTable { lang: l, rows: rows.clone(), on_action: act.clone() }
+            })}
             if declaring() {
             Dialog { label: Text::AgentsModalTitle.get(l).to_owned(), class: "form-dialog", on_cancel: move |()| declaring.set(false),
             h2 { {Text::AgentsModalTitle.get(l)} }

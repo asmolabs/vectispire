@@ -62,6 +62,11 @@ pub struct AgentSummary {
     pub max_concurrent: i32,
     pub hostname: Option<String>,
     pub platform: Option<String>,
+    /// No platform is set for image scans (`VECTISPIRE_IMAGE_SCAN_PLATFORM`) and another enabled agent
+    /// runs on another architecture than this one: each pulls its own variant of an image, whose
+    /// packages are then fingerprinted once per architecture, the triage staying on one of them.
+    #[serde(default)]
+    pub scans_another_variant: bool,
     pub version: Option<String>,
     pub contract_version: Option<String>,
     pub last_seen_at: Option<Instant>,

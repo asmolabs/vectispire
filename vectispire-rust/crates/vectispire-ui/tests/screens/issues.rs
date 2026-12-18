@@ -107,11 +107,15 @@ fn the_backlog_lists_what_a_reader_needs_of_each_issue() {
 fn the_backlog_offers_triage_by_role() {
     let actions =
         |role| row_actions(&render("/issues", role, Lang::En, backlog()).buttons()).join(",");
-    // Who may triage triages; a user's decision waits for someone else; an auditor only looks.
-    // The identifier is the way to the preview, a link rather than a button.
+    // Who may triage triages; a developer's decision waits for someone else; a plain account and an auditor
+    // only look. The identifier is the way to the preview, a link rather than a button.
     assert_eq!(actions(Role::Ciso), "Triage,Triage");
     assert_eq!(actions(Role::SecurityChampion), "Triage,Triage");
-    assert_eq!(actions(Role::User), "Send for approval,Send for approval");
+    assert_eq!(
+        actions(Role::Developer),
+        "Send for approval,Send for approval"
+    );
+    assert_eq!(actions(Role::User), "");
     assert_eq!(actions(Role::Auditor), "");
 }
 

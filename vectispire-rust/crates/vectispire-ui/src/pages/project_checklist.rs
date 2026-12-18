@@ -2,7 +2,7 @@
 //! it, then signed off by an approver (decision 0032 §4–§8).
 //!
 //! **The whole project, or nothing**: a project the reader sees only part of is "not found", as the server
-//! answers. Everybody who sees it reads; `Role::can_cause_effects` writes — open, answer, prove, confirm,
+//! answers. Everybody who sees it reads; `Role::can_fill_checklists` writes — open, answer, prove, confirm,
 //! submit, return, reopen, move —; `Role::can_approve_triage` signs off, and under four-eyes only somebody
 //! who wrote none of the revision: the button says why it is withheld, and the server has the last word.
 //!
@@ -350,7 +350,7 @@ fn ChecklistOpening() -> Element {
     let l = use_lang()();
     let desk = use_context::<Desk>();
     let api = use_context::<Api>();
-    let writes = use_session()().is_some_and(|s| s.can_triage());
+    let writes = use_session()().is_some_and(|s| s.can_fill_checklists());
     let offered =
         use_api(move |api, token| async move { api.offered_versions(&token, desk.id).await });
     if !writes {
@@ -377,7 +377,7 @@ fn ChecklistRevision(checklist: ChecklistView) -> Element {
     let l = use_lang()();
     let desk = use_context::<Desk>();
     let api = use_context::<Api>();
-    let writes = use_session()().is_some_and(|s| s.can_triage());
+    let writes = use_session()().is_some_and(|s| s.can_fill_checklists());
     let context = desk.context.loaded();
     let (id, revision) = (desk.id, checklist.checklist.revision);
     // Decision 0051 §2: one open revision per template — the newest of its own template is the one acted on,

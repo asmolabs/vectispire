@@ -263,7 +263,7 @@ setting to change. Several caps on one control keep the lowest ceiling.
 | No identity provider (`VECTISPIRE_OIDC_ISSUER`), and an active account holding a local password has no TOTP second factor: the name on an audit entry is only as good as that password. The detail counts them | 65 | ⑦ audit: same three controls |
 | No identity provider, and every active account holding a local password has enrolled TOTP: each account chooses it, so nothing requires it of the next account or keeps one from switching it off | 85 | ⑦ audit: same three controls |
 | An identity provider is configured and local password sign-in is still open beside it (`VECTISPIRE_PASSWORD_LOGIN` not `false`): the realm's second factor can be walked around | 85 | ⑦ audit: same three controls |
-| Four-eyes approval off (`triage_four_eyes_required`): whoever may triage marks an issue fixed alone — an exemption still waits for a second person | 75 | ⑥ governance: `NIS2-ART21-GOV` |
+| Four-eyes approval off (`triage_four_eyes_required`): whoever marks an issue `fixed` settles it alone, until a scan contradicts it. An exemption still takes a second person (§7) | 75 | ⑥ governance: `NIS2-ART21-GOV` |
 
 Whether key custody is external (Vault Transit) is recorded but caps nothing.
 
@@ -397,14 +397,17 @@ receives its own justification vocabulary (`code_not_present`, `code_not_reachab
 ## 7. Four-eyes approval of exemptions
 
 Exemptions and risk acceptances — the part of DORA (Art. 9/13), NIS 2 and ISO 27001 (A.8.8) this
-workflow bears on — always follow a four-eyes rule: `not_affected` and `will_not_fix` settle only as somebody else's
-approval, whatever the setting and whoever asks, a champion included. `triage_four_eyes_required` (on by default)
-extends the rule to `fixed`: off, whoever may triage marks an issue fixed alone, since the next scan contradicts a fix
-that was not one.
+workflow bears on — **always** take two people: `not_affected` and `will_not_fix` wait for a second
+person whoever asks, an approver included, and whatever the settings say. `triage_four_eyes_required`
+(on by default) governs `fixed` alone: on, a developer's `fixed` waits for an approver; off, whoever may
+triage settles it.
 
 1. **`SECURITY_CHAMPION` role**:
    - A security delegate inside the development teams (`administrative = false`, `globalSecurityScope = false`).
    - Entitled to review and approve technical exemptions (`canApproveTriage = true`).
+
+   - The roles under it: `DEVELOPER` triages and approves nothing, so each of its settling decisions waits;
+     `USER` reads, and writes nothing but project checklists — an account that only reads raises no request.
 
 2. **`PENDING_APPROVAL` status**:
    - Any request for a settling status — `not_affected` (a clearance), `will_not_fix` (a risk accepted, which requires a review date and carries no VEX justification) or `fixed` — raised by somebody who may not approve moves automatically to `PENDING_APPROVAL`; an exemption does so even when an approver raises it. So does every decision arriving from a tracker's webhook, whatever the setting: a tracker is not an approver.
@@ -416,6 +419,17 @@ that was not one.
 
 4. **Dual authorisation & audit trail**:
    - Approval by a `SECURITY_CHAMPION`, `CISO` or `ADMIN` records an audit entry with origin `"approval"`.
+
+5. **What a security champion may approve** (`four_eyes_champion_approves`, Settings › Triage, the platform governor's):
+   - `any_request` — the default, and what an upgrade keeps: a champion approves any request but their own. An organisation with no CISO is never blocked, and two champions can approve each other's exemptions.
+   - `developers_only`: a champion approves only a request whose requester holds the developer role (`DEVELOPER`). A request raised by a champion, a CISO or an administrator then waits for a **CISO or an administrator** — peer approval between champions is closed. The approval is refused **409 `approver-out-of-scope`**, nothing recorded; the pending approvals screen says so in place of the button.
+   - `developers_endorsed` — **developer → champion → CISO or administrator**: as `developers_only`, and a champion's approval of a developer's **exemption** (`not_affected`, `will_not_fix`) only **endorses** it. The request keeps waiting, the history records an entry of origin `endorsement` naming the champion (from and to `pending_approval`), and a CISO or an administrator grants it — or grants it without an endorsement. A second endorsement is refused **409 `exception-already-endorsed`**. A developer's `fixed` is still settled by the champion (the next scan contradicts a fix that was not one), and **standing triage rules are approved by a CISO or an administrator only**: a rule is an exemption granted ahead for every issue it will meet. The pending approvals screen offers **Endorse** instead of **Approve**, names the endorser, and says when a request is endorsed already.
+   - **An unknown requester is refused to a champion** (fail closed): a request whose history names nobody, an account deleted since, a tracker's webhook (`JIRA_webhook`…) — no account vouches that a developer asked.
+   - **The requester's role is the one held when the approval is given**, not when the request was raised: nothing recorded the earlier one, so every older request would be unknown; a developer promoted since is refused (the narrower reading), and a champion demoted to developer since was demoted by an administrator — who could have approved the request in person, and whose gesture is in the audit log.
+   - It applies alike to the requests waiting on an issue (`not_affected`, `will_not_fix`, `fixed`) and to the standing triage rules waiting for their second person, and with `triage_four_eyes_required` off too.
+   - It limits approvals only. A champion may still **turn down** any request, and still settles a `fixed` on their own decision as every approving role does — for `fixed` the scope is consistency, the control is on exemptions.
+   - A stored value the catalogue does not offer is read as `developers_endorsed`, the narrowest.
+   - Switching to `developers_only` or `developers_endorsed` is refused while no administrator or CISO account is active — and while either holds, **the last active administrator or CISO cannot be demoted, deactivated or deleted**, from the account screens, through an account request or by the SCIM directory: **409 `last-senior-approver`**, nothing written. Give the role to another account first, or set the scope back to `any_request`. With a single one, that person's own exemptions have nobody above to approve them: they ask a champion or a developer to raise the request.
 
 ---
 

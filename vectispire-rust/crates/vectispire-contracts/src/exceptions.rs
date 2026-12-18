@@ -81,6 +81,10 @@ pub struct ExceptionEntry {
     /// waits, and on an issue a standing rule settled (the rule carries its own approval).
     #[serde(default)]
     pub approval: Option<String>,
+    /// The security champion who endorsed the request it waits for, since that request; a CISO or an
+    /// administrator grants it (`four_eyes_champion_approves = developers_endorsed`). `None` otherwise.
+    #[serde(default)]
+    pub endorsed_by: Option<String>,
 }
 
 /// The register's figures, over everything the reader may see.
@@ -149,6 +153,20 @@ pub struct PendingApprovals {
     pub rules: Vec<TriageRuleView>,
     /// More issues wait than the page holds: the oldest are not listed.
     pub truncated: bool,
+    /// The issues of [`Self::issues`] whose request the **reader** may not approve because it is reserved to a
+    /// CISO or an administrator (`four_eyes_champion_approves` = `developers_only` or `developers_endorsed`,
+    /// the reader a security champion, the requester not a developer or unknown — or, where the reader only
+    /// endorses, an exception a champion endorsed already) — the server's own reading, so the screen says why
+    /// instead of offering a button that answers 409. Empty for every other reader.
+    #[serde(default)]
+    pub reserved_issues: Vec<i64>,
+    /// The same for [`Self::rules`], by rule id.
+    #[serde(default)]
+    pub reserved_rules: Vec<i64>,
+    /// Whether the reader's approval of a developer's exception only endorses it — a security champion under
+    /// `four_eyes_champion_approves = developers_endorsed`: the screen says "Endorse", not "Approve".
+    #[serde(default)]
+    pub endorses: bool,
 }
 
 /// `POST /api/v1/exceptions/{issueId}/refuse`: why the request is turned down — optional, kept in the history.

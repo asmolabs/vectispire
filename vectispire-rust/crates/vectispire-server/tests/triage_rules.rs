@@ -258,10 +258,10 @@ fn cve_rule(repository: i64) -> Value {
 async fn four_eyes_on_approval_and_a_hidden_scope_answer_as_java_does() {
     let app = App::new("four_eyes").await;
     let (_, admin) = app.signed_in("admin", Role::Admin).await;
-    let (dev_id, dev) = app.signed_in("dev", Role::User).await;
+    let (dev_id, dev) = app.signed_in("dev", Role::Developer).await;
     let (champion_id, champion) = app.signed_in("champion", Role::SecurityChampion).await;
     let (_, auditor) = app.signed_in("auditor", Role::Auditor).await;
-    let (_, outsider) = app.signed_in("outsider", Role::User).await;
+    let (_, outsider) = app.signed_in("outsider", Role::Developer).await;
     let repository = app.repository("https://git.example.com/a.git").await;
     let hidden = app.repository("https://git.example.com/hidden.git").await;
     for account in [dev_id, champion_id] {
@@ -416,6 +416,160 @@ async fn four_eyes_on_approval_and_a_hidden_scope_answer_as_java_does() {
                 "TRIAGE_RULE_REFUSED | admin | Standing triage rule {own_id} refused: on repository {repository}, secret generic-api-key at src/test/** -> not_affected (component_not_present), review on 2026-08-01"
             ),
         ]
+    );
+}
+
+/// `four_eyes_champion_approves` on standing rules: a rule is an exception standing for every issue it will
+/// settle, so a champion held to developers' requests approves a developer's rule and no peer's — 409
+/// `approver-out-of-scope`, the rule still waiting, the queue naming it beforehand — and an administrator
+/// approves it. The refused approval satisfies every other condition: another person, no gesture between the
+/// two accounts, a review date ahead, a scope the champion sees.
+#[tokio::test]
+async fn a_champion_held_to_developers_requests_approves_no_peer_s_rule() {
+    let app = App::new("champion_scope").await;
+    let (_, admin) = app.signed_in("admin", Role::Admin).await;
+    let (dev_id, dev) = app.signed_in("dev", Role::Developer).await;
+    let (champion_id, champion) = app.signed_in("champion", Role::SecurityChampion).await;
+    let (peer_id, peer) = app.signed_in("peer", Role::SecurityChampion).await;
+    let repository = app.repository("https://git.example.com/a.git").await;
+    for account in [dev_id, champion_id, peer_id] {
+        fixtures::grant(&app.db, Some(account), None, "repository", repository)
+            .await
+            .expect("grant");
+    }
+    let rule_for = |identifier: &str| {
+        let mut rule = cve_rule(repository);
+        rule["identifier"] = json!(identifier);
+        rule
+    };
+    let waiting = |rule: Value| {
+        assert_eq!(rule["state"], "pending_approval", "{rule}");
+        rule["id"].as_i64().expect("id")
+    };
+
+    // No row: a peer's rule is the champion's to approve, as before the setting existed.
+    let before = waiting(app.propose(&peer, rule_for("CVE-2026-1")).await.1);
+    let (status, pending) = app.get(&champion, "/api/v1/exceptions/pending").await;
+    assert_eq!(
+        (status, &pending["reservedRules"]),
+        (StatusCode::OK, &json!([])),
+        "{pending}"
+    );
+    let (status, approved) = app.gesture(&champion, before, "approve").await;
+    assert_eq!(
+        (status, approved["state"].as_str()),
+        (StatusCode::OK, Some("active")),
+        "{approved}"
+    );
+
+    settings::put(&app.db, "four_eyes_champion_approves", "developers_only")
+        .await
+        .expect("scope");
+    let by_dev = waiting(app.propose(&dev, rule_for("CVE-2026-2")).await.1);
+    let by_peer = waiting(app.propose(&peer, rule_for("CVE-2026-3")).await.1);
+
+    // Named beforehand, to the champion alone.
+    let (_, pending) = app.get(&champion, "/api/v1/exceptions/pending").await;
+    assert_eq!(
+        pending["rules"].as_array().map(Vec::len),
+        Some(2),
+        "{pending}"
+    );
+    assert_eq!(pending["reservedRules"], json!([by_peer]), "{pending}");
+    let (_, pending) = app.get(&admin, "/api/v1/exceptions/pending").await;
+    assert_eq!(pending["reservedRules"], json!([]), "{pending}");
+
+    let (status, problem) = app.gesture(&champion, by_peer, "approve").await;
+    assert_eq!(
+        (status, problem["code"].as_str()),
+        (StatusCode::CONFLICT, Some("approver-out-of-scope")),
+        "{problem}"
+    );
+    assert!(
+        problem["detail"]
+            .as_str()
+            .is_some_and(|d| d.contains("asked by peer, whose account is not a developer's")),
+        "{problem}"
+    );
+    assert_eq!(
+        app.count(&format!(
+            "select count(*) from t_triage_rule where id = {by_peer} and state = 'pending_approval' and approved_by is null"
+        ))
+        .await,
+        1
+    );
+    // The developer's rule, and the peer's by somebody above.
+    let (status, approved) = app.gesture(&champion, by_dev, "approve").await;
+    assert_eq!(
+        (status, approved["approvedBy"].as_str()),
+        (StatusCode::OK, Some("champion")),
+        "{approved}"
+    );
+    let (status, approved) = app.gesture(&admin, by_peer, "approve").await;
+    assert_eq!(
+        (status, approved["approvedBy"].as_str()),
+        (StatusCode::OK, Some("admin")),
+        "{approved}"
+    );
+
+    // A proposer whose account is gone is nobody's developer; turning the rule down stays the champion's.
+    let (gone_id, gone) = app.signed_in("gone", Role::Developer).await;
+    fixtures::grant(&app.db, Some(gone_id), None, "repository", repository)
+        .await
+        .expect("grant");
+    let by_gone = waiting(app.propose(&gone, rule_for("CVE-2026-4")).await.1);
+    fixtures::execute(&app.db, "delete from t_user where username = 'gone'")
+        .await
+        .expect("deleted");
+    let (status, problem) = app.gesture(&champion, by_gone, "approve").await;
+    assert_eq!(
+        (status, problem["code"].as_str()),
+        (StatusCode::CONFLICT, Some("approver-out-of-scope")),
+        "{problem}"
+    );
+    assert!(
+        problem["detail"]
+            .as_str()
+            .is_some_and(|d| d.contains("which is no account today")),
+        "{problem}"
+    );
+    let (status, refused) = app.gesture(&champion, by_gone, "refuse").await;
+    assert_eq!(
+        (status, refused["state"].as_str()),
+        (StatusCode::OK, Some("refused")),
+        "{refused}"
+    );
+
+    // Endorsing: a rule is an exception granted ahead, so no champion approves one — a developer's included —
+    // and the queue says so beforehand; the administrator approves it.
+    settings::put(
+        &app.db,
+        "four_eyes_champion_approves",
+        "developers_endorsed",
+    )
+    .await
+    .expect("scope");
+    let by_dev = waiting(app.propose(&dev, rule_for("CVE-2026-6")).await.1);
+    let (_, pending) = app.get(&champion, "/api/v1/exceptions/pending").await;
+    assert_eq!(pending["reservedRules"], json!([by_dev]), "{pending}");
+    assert_eq!(pending["endorses"], true, "{pending}");
+    let (status, problem) = app.gesture(&champion, by_dev, "approve").await;
+    assert_eq!(
+        (status, problem["code"].as_str()),
+        (StatusCode::CONFLICT, Some("approver-out-of-scope")),
+        "{problem}"
+    );
+    assert!(
+        problem["detail"]
+            .as_str()
+            .is_some_and(|d| d.starts_with("Four-eyes approval: a security champion endorses")),
+        "{problem}"
+    );
+    let (status, approved) = app.gesture(&admin, by_dev, "approve").await;
+    assert_eq!(
+        (status, approved["approvedBy"].as_str()),
+        (StatusCode::OK, Some("admin")),
+        "{approved}"
     );
 }
 

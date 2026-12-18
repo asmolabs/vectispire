@@ -531,7 +531,8 @@ mod tests {
         );
         for role in Role::ALL.iter().copied() {
             let found = Candidate { role, ..plain() };
-            let expected = if role == Role::User {
+            // The developer beside the plain account: nothing a developer decides settles alone.
+            let expected = if matches!(role, Role::User | Role::Developer) {
                 Ok(Link::New)
             } else {
                 Err(SignOnRefused::Privileged)
@@ -568,7 +569,8 @@ mod tests {
         for role in Role::ALL.iter().copied() {
             let found = Candidate { role, ..plain() };
             assert_eq!(found.admits(Assurance::SecondFactor), Ok(()), "{role}");
-            let expected = if role != Role::User {
+            // The developer beside the plain account: what it decides waits for an approver.
+            let expected = if !matches!(role, Role::User | Role::Developer) {
                 Err(SignOnRefused::PrivilegedWithoutSecondFactor)
             } else {
                 Ok(())

@@ -33,6 +33,10 @@ wire_enum! {
         Review => "review",
         /// A resolved issue was found again and reopened. **Not a decision**: the actor is null.
         Reopening => "reopen",
+        /// A standing triage rule settled a new issue (`vectispire_domain_assessment::triage::TriageOrigin`).
+        Rule => "rule",
+        /// A champion endorsed a developer's exception, which keeps waiting (same enum).
+        Endorsement => "endorsement",
     }
 }
 

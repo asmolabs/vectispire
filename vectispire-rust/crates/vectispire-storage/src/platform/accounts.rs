@@ -15,7 +15,7 @@ use crate::eviction::rerun_on_eviction;
 use crate::{Database, Engine, InTransaction, Result, StorageError, flag, on, within};
 use vectispire_domain::account::Username;
 use vectispire_domain::account_admin::{
-    AccountGesture, AdministeredAccount, DecidedChange, Email, EmailOutcome,
+    self, AccountGesture, AdministeredAccount, DecidedChange, Email, EmailOutcome, Remaining,
 };
 use vectispire_domain::erasure::Person;
 use vectispire_domain::grants::{Grant, GrantKind};
@@ -96,6 +96,57 @@ fn administrative_roles() -> String {
         .map(|role| format!("'{}'", role.wire_name()))
         .collect::<Vec<_>>()
         .join(", ")
+}
+
+/// The roles the lock covers: the administrative ones, whose last active holder is kept, and those that
+/// approve what a narrower champion scope withholds from a champion (an administrator, a CISO), whose last
+/// active holder is kept while that scope holds. Constants, never input.
+fn guarded_roles() -> String {
+    Role::ALL
+        .iter()
+        .filter(|role| role.is_administrative() || account_admin::approves_above_champions(**role))
+        .map(|role| format!("'{}'", role.wire_name()))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// Locks the guarded rows — in id order, so two of these never deadlock — and counts who would remain once
+/// account `id` changes or goes, with the champion scope as this transaction reads it. Two CISOs demoting
+/// each other at once are ordered by the lock, and the second sees the first one's demotion.
+pub(crate) async fn lock_remaining(tx: &mut InTransaction<'_, '_>, id: i64) -> Result<Remaining> {
+    let guarded: Vec<(i64, i64, String)> = within!(tx, |connection, engine| {
+        sqlx::query_as(&engine.sql(&format!(
+            "select id, {}, role from t_user where role in ({}) order by id for update",
+            engine.flag("is_active"),
+            guarded_roles()
+        )))
+        .fetch_all(&mut *connection)
+        .await?
+    });
+    let scope: Option<Option<String>> = within!(tx, |connection, engine| {
+        sqlx::query_scalar(&engine.sql("select value from t_setting where `key` = ?"))
+            .bind(vectispire_domain::triage::CHAMPION_APPROVES)
+            .fetch_optional(&mut *connection)
+            .await?
+    });
+    let others = |held: fn(Role) -> bool| {
+        let count = guarded
+            .iter()
+            .filter(|(account, active, role)| {
+                *account != id && flag(*active) && Role::from_wire(role).is_some_and(held)
+            })
+            .count();
+        i64::try_from(count).unwrap_or(i64::MAX)
+    };
+    // A blank row reads as the approval reads it: a value no save accepts, so the narrowest scope.
+    let scope = vectispire_domain::triage::ChampionScope::from_setting(
+        scope.map(Option::unwrap_or_default).as_deref(),
+    );
+    Ok(Remaining {
+        administrators: others(Role::is_administrative),
+        senior_approvers: others(account_admin::approves_above_champions),
+        seniors_required: scope != vectispire_domain::triage::ChampionScope::AnyRequest,
+    })
 }
 
 /// Every account by username — the order a page is cut from — with its live sessions, counted on their
@@ -398,7 +449,7 @@ pub async fn change<E>(
     id: i64,
     acting: i64,
     now: Instant,
-    decide: impl Fn(&AdministeredAccount, i64) -> Result<DecidedChange, E>,
+    decide: impl Fn(&AdministeredAccount, Remaining) -> Result<DecidedChange, E>,
 ) -> Result<Locked<Changed, E>> {
     rerun_on_eviction(|| change_once(db, id, acting, now, &decide)).await
 }
@@ -408,7 +459,7 @@ async fn change_once<E>(
     id: i64,
     acting: i64,
     now: Instant,
-    decide: &impl Fn(&AdministeredAccount, i64) -> Result<DecidedChange, E>,
+    decide: &impl Fn(&AdministeredAccount, Remaining) -> Result<DecidedChange, E>,
 ) -> Result<Locked<Changed, E>> {
     on!(db, |pool, _engine| {
         let mut transaction = pool.begin().await?;
@@ -426,21 +477,13 @@ async fn change_once<E>(
     })
 }
 
-/// Locks the administrative rows (in id order, so two of these never deadlock) and the account's, and
-/// answers the account and how many **other active** administrators there are — or `None`, no account.
+/// Locks the guarded rows ([`lock_remaining`]) and the account's, and answers the account and who would
+/// remain besides it — or `None`, no account.
 pub(crate) async fn lock_account(
     tx: &mut InTransaction<'_, '_>,
     id: i64,
-) -> Result<Option<(AdministeredAccount, i64)>> {
-    let administrators: Vec<(i64, i64)> = within!(tx, |connection, engine| {
-        sqlx::query_as(&engine.sql(&format!(
-            "select id, {} from t_user where role in ({}) order by id for update",
-            engine.flag("is_active"),
-            administrative_roles()
-        )))
-        .fetch_all(&mut *connection)
-        .await?
-    });
+) -> Result<Option<(AdministeredAccount, Remaining)>> {
+    let remaining = lock_remaining(tx, id).await?;
     let row: Option<Row> = within!(tx, |connection, engine| {
         sqlx::query_as::<_, Row>(&select(engine, "where id = ? for update"))
             .bind(id)
@@ -450,11 +493,7 @@ pub(crate) async fn lock_account(
     let Some(account) = row.map(AdministeredAccount::try_from).transpose()? else {
         return Ok(None);
     };
-    let others = administrators
-        .iter()
-        .filter(|(admin, active)| *admin != id && flag(*active))
-        .count();
-    Ok(Some((account, i64::try_from(others).unwrap_or(i64::MAX))))
+    Ok(Some((account, remaining)))
 }
 
 /// Writes a decided change over the account as it was locked, in the caller's transaction: the row, a
@@ -604,7 +643,7 @@ pub async fn delete<E>(
     db: &Database,
     id: i64,
     removal: Removal,
-    check: impl Fn(&AdministeredAccount, i64) -> Result<(), E>,
+    check: impl Fn(&AdministeredAccount, Remaining) -> Result<(), E>,
 ) -> Result<Locked<Deleted, E>> {
     rerun_on_eviction(|| delete_once(db, id, removal, &check)).await
 }
@@ -613,17 +652,14 @@ async fn delete_once<E>(
     db: &Database,
     id: i64,
     removal: Removal,
-    check: &impl Fn(&AdministeredAccount, i64) -> Result<(), E>,
+    check: &impl Fn(&AdministeredAccount, Remaining) -> Result<(), E>,
 ) -> Result<Locked<Deleted, E>> {
     on!(db, |pool, engine| {
         let mut transaction = pool.begin().await?;
-        let administrators: Vec<(i64, i64)> = sqlx::query_as(&engine.sql(&format!(
-            "select id, {} from t_user where role in ({}) order by id for update",
-            engine.flag("is_active"),
-            administrative_roles()
-        )))
-        .fetch_all(&mut *transaction)
-        .await?;
+        let remaining = {
+            let mut tx: InTransaction<'_, '_> = (&mut transaction).into();
+            lock_remaining(&mut tx, id).await?
+        };
         let row: Option<Row> = sqlx::query_as::<_, Row>(&select(engine, "where id = ? for update"))
             .bind(id)
             .fetch_optional(&mut *transaction)
@@ -631,11 +667,7 @@ async fn delete_once<E>(
         let Some(account) = row.map(AdministeredAccount::try_from).transpose()? else {
             return Ok(Locked::Missing);
         };
-        let others = administrators
-            .iter()
-            .filter(|(admin, active)| *admin != id && flag(*active))
-            .count();
-        if let Err(refusal) = check(&account, i64::try_from(others).unwrap_or(i64::MAX)) {
+        if let Err(refusal) = check(&account, remaining) {
             return Ok(Locked::Refused(refusal));
         }
         // What names the account goes first, explicitly, though every key cascades (V19, V37, V100):

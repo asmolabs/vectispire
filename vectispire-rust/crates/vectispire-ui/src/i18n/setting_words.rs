@@ -145,6 +145,10 @@ pub const fn label(lang: Lang, setting: Setting) -> &'static str {
         (Setting::FourEyesIndependenceDays, Lang::Fr) => {
             "Fenêtre d'indépendance de l'approbateur (jours)"
         }
+        (Setting::FourEyesChampionApproves, Lang::En) => "Requests a security champion may approve",
+        (Setting::FourEyesChampionApproves, Lang::Fr) => {
+            "Demandes qu'un champion sécurité peut approuver"
+        }
         (Setting::ChecklistAutoAnswer, Lang::En) => "Answer measured checklist lines automatically",
         (Setting::ChecklistAutoAnswer, Lang::Fr) => {
             "Répondre automatiquement aux lignes mesurées des checklists"
@@ -473,16 +477,22 @@ pub const fn help(lang: Lang, setting: Setting) -> &'static str {
             "Délai maximal indicatif pour corriger une vulnérabilité faible."
         }
         (Setting::TriageFourEyesRequired, Lang::En) => {
-            "When enabled, an issue marked fixed by somebody who may not approve (a developer, say) waits for a security champion, a CISO or an administrator to approve it. An exemption — not affected, will not fix — always waits for a second person, whatever this setting: nobody accepts a risk alone, a champion included. When disabled, anybody who may triage marks an issue fixed directly."
+            "Governs \"fixed\" only. When enabled, a developer marking an issue as fixed creates a request that an administrator, a CISO or a security champion approves; when disabled, anybody who may triage settles \"fixed\" directly. An exception — not affected, or a risk accepted — waits for a second person whatever this says, an approver's own included: nobody accepts a risk alone."
         }
         (Setting::TriageFourEyesRequired, Lang::Fr) => {
-            "Activé, une issue marquée corrigée par quelqu'un qui ne peut pas approuver (un développeur, par exemple) attend l'approbation d'un champion sécurité, d'un RSSI ou d'un administrateur. Une dérogation — non affecté, ne sera pas corrigé — attend toujours une deuxième personne, quel que soit ce réglage : personne n'accepte un risque seul, champion compris. Désactivé, qui peut trier marque une issue corrigée directement."
+            "Ne régit que « corrigé ». Activé, un développeur qui marque une vulnérabilité comme corrigée crée une demande qu'un administrateur, un RSSI ou un champion sécurité approuve ; désactivé, toute personne autorisée à trier tranche « corrigé » directement. Une exception — non affecté, ou risque accepté — attend une seconde personne quel que soit ce réglage, y compris quand un approbateur la demande : personne n'accepte un risque seul."
         }
         (Setting::FourEyesIndependenceDays, Lang::En) => {
             "With four-eyes on, an approval is refused when the person who asked for it created the approver's account, reset its password or changed its role within this many days: the second pair of eyes would otherwise be an account the first one made, or whose password it typed. Applies to triage approvals and to account changes waiting for a second administrator. Zero switches the check off; at most 3650."
         }
         (Setting::FourEyesIndependenceDays, Lang::Fr) => {
             "Double validation activée, une approbation est refusée quand la personne qui l'a demandée a créé le compte de l'approbateur, réinitialisé son mot de passe ou changé son rôle depuis moins de ce nombre de jours : la seconde paire d'yeux serait sinon un compte que la première a fabriqué, ou dont elle a saisi le mot de passe. S'applique aux approbations de triage et aux modifications de comptes qui attendent un second administrateur. Zéro désactive le contrôle ; 3650 au plus."
+        }
+        (Setting::FourEyesChampionApproves, Lang::En) => {
+            "\"Any request\" — the default, and what an upgrade keeps: a security champion approves any request but their own, so an organisation without a CISO is never blocked. \"Developers' requests only\": a champion approves only what an account holding the developer role (DEVELOPER) asked for; a request raised by a champion, a CISO or an administrator, by a tracker, or by an account that no longer exists waits for a CISO or an administrator — two champions can no longer approve each other's exceptions. \"Developers' requests, endorsed\": the same, and a champion's approval of a developer's exception (not affected, risk accepted) only endorses it — the request keeps waiting until a CISO or an administrator grants it, who may also grant it without an endorsement; a developer's \"fixed\" is still the champion's to settle, and standing triage rules are approved by a CISO or an administrator only. Applies to the requests waiting on an issue and to standing triage rules. The requester's role is the one held when the approval is given. A champion may still turn any request down, and still settles \"fixed\" alone as every approver does. Refused while no administrator or CISO is active, and while it holds the last active administrator or CISO cannot be demoted, deactivated or deleted."
+        }
+        (Setting::FourEyesChampionApproves, Lang::Fr) => {
+            "« Toute demande » — la valeur par défaut, conservée par une mise à niveau : un champion sécurité approuve toute demande sauf la sienne, pour qu'une organisation sans RSSI ne soit jamais bloquée. « Demandes des développeurs seulement » : un champion n'approuve que ce qu'a demandé un compte au rôle développeur (DEVELOPER) ; une demande déposée par un champion, un RSSI ou un administrateur, par un outil de tickets, ou par un compte qui n'existe plus attend un RSSI ou un administrateur — deux champions ne peuvent plus approuver les exceptions l'un de l'autre. « Demandes des développeurs, visées » : de même, et l'approbation par un champion d'une exception d'un développeur (non affecté, risque accepté) ne fait que la viser — la demande attend encore qu'un RSSI ou un administrateur l'accorde, lequel peut aussi l'accorder sans visa ; le « corrigé » d'un développeur reste tranché par le champion, et les règles de triage permanentes ne sont approuvées que par un RSSI ou un administrateur. S'applique aux demandes en attente sur une vulnérabilité et aux règles de triage permanentes. Le rôle du demandeur est celui qu'il détient au moment de l'approbation. Un champion peut toujours refuser une demande, et tranche toujours « corrigé » seul, comme tout approbateur. Refusé tant qu'aucun administrateur ni RSSI n'est actif, et tant qu'il s'applique le dernier administrateur ou RSSI actif ne peut être ni rétrogradé, ni désactivé, ni supprimé."
         }
         (Setting::ChecklistAutoAnswer, Lang::En) => {
             "When a scan or an import completes, and when a checklist is opened or moved to another version, Vectispire answers every line bound to a rule in a draft checklist: yes when it passes, no with the measurement as its comment when it fails, nothing when there is no data. The answers are marked as Vectispire's, never replace a person's, and a person still submits and signs off. Switched off, existing answers stay and nothing new is written automatically; answering as measured in one click remains."
@@ -502,5 +512,28 @@ pub const fn help(lang: Lang, setting: Setting) -> &'static str {
         (Setting::ChecklistSuggestionRetentionDays, Lang::Fr) => {
             "Un échange avec le modèle — les extraits de code envoyés et la réponse brute — derrière une réponse d'une révision approuvée est conservé aussi longtemps qu'elle. Celui sur lequel rien ne repose est supprimé après ce nombre de jours."
         }
+    }
+}
+
+/// One of a setting's few values ([`Setting::choices`]), in words — the list the screen offers. A value the
+/// catalogue does not offer is shown as stored: the screen must not rename what it cannot explain.
+#[must_use]
+pub fn choice(lang: Lang, setting: Setting, value: &str) -> &str {
+    match (setting, value, lang) {
+        (Setting::FourEyesChampionApproves, "any_request", Lang::En) => "Any request",
+        (Setting::FourEyesChampionApproves, "any_request", Lang::Fr) => "Toute demande",
+        (Setting::FourEyesChampionApproves, "developers_only", Lang::En) => {
+            "Developers' requests only"
+        }
+        (Setting::FourEyesChampionApproves, "developers_only", Lang::Fr) => {
+            "Demandes des développeurs seulement"
+        }
+        (Setting::FourEyesChampionApproves, "developers_endorsed", Lang::En) => {
+            "Developers' requests, endorsed — a CISO or an administrator grants exceptions"
+        }
+        (Setting::FourEyesChampionApproves, "developers_endorsed", Lang::Fr) => {
+            "Demandes des développeurs, visées — un RSSI ou un administrateur accorde les exceptions"
+        }
+        _ => value,
     }
 }

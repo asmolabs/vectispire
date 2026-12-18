@@ -285,7 +285,7 @@ async fn migrate_command(arguments: impl Iterator<Item = String>) -> u8 {
         let keys = custody(keys, vault, &guard)
             .await
             .map_err(|refused| migration::MigrationError::Refused(refused.to_string()))?;
-        migration::run(&from, &to, keys, &mut log).await
+        migration::run(&from, &to, keys, arguments.options, &mut log).await
     }
     .await;
     match outcome {

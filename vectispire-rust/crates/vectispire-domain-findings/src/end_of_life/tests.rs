@@ -77,6 +77,41 @@ fn matches_nothing_rather_than_the_nearest_thing() {
     assert_eq!(cycle(&p, "10.2"), None);
 }
 
+/// A version in another script's digits finds its cycle, as it did on Java: read as no number, it
+/// matched none, the finding was missing from a pass that succeeded, and its issue resolved.
+#[test]
+fn a_version_in_another_scripts_digits_finds_its_cycle() {
+    let p = product(vec![
+        release("3.9", Some("2025-10-01"), Some(false), Some(false)),
+        release("3", None, Some(false), Some(true)),
+    ]);
+    // Arabic-Indic, fullwidth, Devanagari — and a mix, which `parseInt` reads too.
+    for version in ["٣.٩.١", "３.９", "३.९", "3.٩"] {
+        assert_eq!(cycle(&p, version).as_deref(), Some("3.9"), "{version}");
+    }
+    // What Java does not call a digit stops the version there: a superscript, a Roman numeral, and a
+    // digit beyond the Basic Multilingual Plane, which `charAt` sees as two surrogates.
+    for (version, parts) in [("3.²", vec![3]), ("Ⅲ.9", vec![]), ("3.𝟗", vec![3])] {
+        assert_eq!(
+            Version::parse(Some(version)).map(|v| v.0),
+            Ok(parts),
+            "{version}"
+        );
+    }
+    assert!(Version::parse(Some("٢١٤٧٤٨٣٦٤٨")).is_err(), "beyond an int");
+    // Every run is ten characters Rust also calls numeric, and no two overlap.
+    for pair in JAVA_DIGIT_ZEROS.windows(2) {
+        assert!(pair[0] + 10 <= pair[1], "{pair:x?}");
+    }
+    for zero in JAVA_DIGIT_ZEROS {
+        for value in 0..10 {
+            let c = char::from_u32(zero + value).expect("a character");
+            assert!(c.is_numeric(), "{c}");
+            assert_eq!(java_digit(c), Some(value));
+        }
+    }
+}
+
 #[test]
 fn a_component_beyond_an_int_makes_the_pass_unreadable() {
     // `Integer.parseInt` throws, in the candidate's version as in a cycle's name, and the Java pass is

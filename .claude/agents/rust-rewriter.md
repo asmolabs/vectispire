@@ -127,6 +127,24 @@ corrected rather than reproduced. **Record each deliberate difference** in `ARCH
 - **The fingerprint, the audit chain hash, the sealing format, session token hashing, the Argon2id PHC
   string, `Instant.toString()` in an external answer** — byte for byte. A divergence in the fingerprint
   resolves and recreates the backlog, triage lost, and fails nowhere.
+- **A check that compares the target with the source proves the copy, not the reading.** Both sides are
+  read by the same code, so a wrong reading — dates taken as UTC that Java wrote in local time — gives
+  two equal verdicts and a conversion that succeeds. Where the source carries a witness of its own (an
+  audit entry's hash covers its instant), hold the source to it *before* writing, and refuse
+  (`migration::source_chain`); a break already on the source is a refusal the person lifts in words,
+  never a log line.
+- **`if let Ok(x) = check()` is a check that can stop running.** The conversion compared the sealed values
+  that way; the day V13 gave the census two tables a Java database lacks, the source's read failed and
+  the comparison was skipped on every conversion, green. A verification's failure to read is an error or
+  a line on the log, never the `else` nobody wrote — and a comparison of two counts proves nothing when
+  both are "unreadable" (no key): refuse the empty proof.
+- **A scanner image's digest is part of the fingerprint's contract.** The purl, the vulnerability id, the
+  rule id and the path are hashed as the tool writes them, so a pin moved in
+  `vectispire-scanning/src/images.rs` can change them with no line of ours changed (found 17/12/2026: four
+  pins had moved with no test of what the new versions wrote). Run `scripts/test-docker.sh scanning`:
+  `the_pinned_scanners_fingerprint_as_java_s_did` scans a witness repository and image with Java 1.0's
+  images and with the pinned ones. A line that differs is never fixed by regenerating
+  `fixtures/fingerprints.java-images.txt` — keep the old image, or convert the stored fingerprints.
 - **Proven by values the JVM computed, never by re-writing the formula in the test.** Add the case to
   `vectispire-rust/parity/Golden.java` (JDK only — no classpath), run `java parity/Golden.java`, paste
   the output into a `tests/java_parity.rs`, saying where it came from. A driver that needs Java's sources runs
@@ -157,6 +175,25 @@ corrected rather than reproduced. **Record each deliberate difference** in `ARCH
   `#[derive(sqlx::FromRow)]` structs (`#[sqlx(try_from = "time::OffsetDateTime")]` for an `Instant`),
   a boolean as `engine.flag(col)`, an integer expression as `engine.as_bigint(expr)`. Write a difference
   out per engine only where the SQL really differs, with the reason beside it.
+- **Two engines proven each against its own oracle are not proven equal.** The baseline was held to
+  Flyway's database engine by engine and nothing compared MySQL with PostgreSQL after it, so a migration
+  written twice (`mysql/V13`, `postgresql/V13`) could diverge with every suite green. `crates/vectispire-storage/catalogue/`
+  holds each engine's catalogue, `tests/engine_parity.rs` compares them without a server, and a
+  difference is a named line of `admitted-differences.txt` with its reason, or a failure.
+- **A migration file is written in one commit and never edited in a later one, even on a branch not
+  yet merged.** Pull requests are rebase-merged: every commit of the branch lands on `rust-2`, and
+  `upgrade-drill.sh` starts from the parent of the newest commit that touched `schema/`. If that commit
+  edits a migration an earlier commit of the same branch created, the drill starts from a build that
+  recorded the first text and upgrades to one holding the second — "was changed after it was applied",
+  both engines red on `rust-2`, while the pull request's own run (which starts from `rust-2`'s head) was
+  green. `V16` was written in two commits (18/12/2026). A second thought goes in the next migration, or
+  the branch is squash-merged.
+- **A `create table` in `schema/common/` writes no MySQL option, and must not need one.** The file runs on
+  PostgreSQL too, so it cannot say `charset`; left alone, MySQL gives the table the *database's*
+  character set and collation — `latin1` in a database created that way, where five tables lost what the
+  baseline's keep. The migrator appends ours (`script::with_table_options`); a migration that creates a
+  table by another road (`create table … as select`, a procedure) states the options itself, in a
+  per-engine file. A column added to an existing table takes the table's and needs nothing.
 - **Java's Flyway migrations are frozen in `vectispire-storage/java-flyway/`**, byte for byte Java 1.0's,
   every file's checksum pinned (`java-flyway/CHECKSUMS`): **never edit a file there** — every Java
   installation's history recorded those checksums. The migrator writes Flyway's history and checksum to

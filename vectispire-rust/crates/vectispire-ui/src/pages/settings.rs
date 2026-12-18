@@ -219,7 +219,29 @@ fn SettingRow(
         (_, Some(v)) if !writable && v.is_empty() => {
             rsx! { span { id: "{id}", class: "value-pill empty", "—" } }
         }
+        // One of a few words, read only: the word, as the list would have said it.
+        (_, Some(_)) if key.choices().is_some() && !writable => rsx! {
+            span { id: "{id}", class: "value-pill", {setting_words::choice(l, key, &shown)} }
+        },
         (_, Some(_)) if !writable => rsx! { span { id: "{id}", class: "value-pill", "{shown}" } },
+        // One of a few words: a list, so that nobody types a value the save refuses. A stored value the
+        // catalogue no longer offers stays listed, as stored, rather than silently becoming the first.
+        (_, Some(_)) if key.choices().is_some() => {
+            let offered = key.choices().unwrap_or_default();
+            let stranger = (!offered.contains(&shown.as_str())).then(|| shown.clone());
+            rsx! {
+                select { id: "{id}", value: "{shown}",
+                    onchange: move |e| on_edit.call((key, e.value())),
+                    for choice in offered.iter().copied() {
+                        option { value: "{choice}", selected: shown == choice,
+                            {setting_words::choice(l, key, choice)} }
+                    }
+                    if let Some(stored) = stranger {
+                        option { value: "{stored}", selected: true, "{stored}" }
+                    }
+                }
+            }
+        }
         (SettingType::Boolean, Some(v)) => rsx! {
             input { id: "{id}", r#type: "checkbox", checked: v == "true",
                 onchange: move |e| on_edit.call((key, if e.checked() { "true".to_owned() } else { "false".to_owned() })) }

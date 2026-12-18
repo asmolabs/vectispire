@@ -68,6 +68,8 @@ impl From<RuleRefusal> for ApiError {
             | RuleRefusal::ChangedMeanwhile
             | RuleRefusal::NotIndependent { .. }
             | RuleRefusal::AdministeredTheProposer { .. }
+            | RuleRefusal::ApproverOutOfScope { .. }
+            | RuleRefusal::RuleReservedToSeniors
             | RuleRefusal::IssueChangedMeanwhile => Self {
                 code: refusal.code().to_owned(),
                 ..Self::new(
@@ -220,7 +222,9 @@ pub(in crate::routes) async fn propose(
 /// `POST /api/v1/triage-rules/{id}/approve`: grants a waiting rule as proposed — active from now on. Takes a
 /// role that approves triage (403 otherwise); never the proposer (400); under four-eyes — and for a secret
 /// rule whatever the setting — never an account the proposer administered within the independence window
-/// (409, `approver-not-independent`); for a secret rule, never one that administered the proposer either.
+/// (409, `approver-not-independent`); for a secret rule, never one that administered the proposer either; and,
+/// where `four_eyes_champion_approves` keeps the security champions to developers' requests, never a champion
+/// for a rule somebody else than a developer proposed (409, `approver-out-of-scope`).
 pub(in crate::routes) async fn approve(
     State(state): State<AppState>,
     caller: Caller<Writer>,
@@ -247,6 +251,7 @@ pub(in crate::routes) async fn approve(
         )))
         .into());
     }
+    require_within_scope(&state, &rule, &caller).await?;
     require_independent(&state, &rule, &caller, now).await?;
     if rule.view.expires_at <= now {
         return Err(RuleRefusal::State(
@@ -590,6 +595,52 @@ fn is_proposer<R: crate::auth::Requirement>(rule: &Rule, caller: &Caller<R>) -> 
         vectispire_kernel::text::java_trim(&rule.view.proposed_by),
         vectispire_kernel::text::java_trim(&caller.account.username),
     )
+}
+
+/// The role the rule's proposer holds now, for the champion's scope: by the account the row names, and by
+/// name for a row older than that column — as a triage request's requester is read. `None`: no such account.
+pub(in crate::routes) async fn proposer_role(
+    state: &AppState,
+    rule: &Rule,
+) -> ApiResult<Option<vectispire_domain::role::Role>> {
+    Ok(match rule.proposed_by_id {
+        Some(id) => vectispire_storage::triage::role_of(&state.db, id).await?,
+        None => {
+            let name = rule.view.proposed_by.as_str();
+            vectispire_storage::triage::requester_roles(&state.db, &[name])
+                .await?
+                .remove(name)
+                .flatten()
+        }
+    })
+}
+
+/// The champion's scope (`four_eyes_champion_approves`), as a triage approval asks it: a rule is an exception
+/// standing for every issue it will settle, so two champions approving each other's rules would be the same
+/// peer approval by another door. The proposer's role is read only for an approver the scope can hold back.
+async fn require_within_scope(
+    state: &AppState,
+    rule: &Rule,
+    caller: &Caller<Writer>,
+) -> ApiResult<()> {
+    let scope = vectispire_storage::triage::four_eyes(&state.db)
+        .await?
+        .champion_approves;
+    if scope.endorses(caller.account.role) {
+        return Err(RuleRefusal::RuleReservedToSeniors.into());
+    }
+    if scope.admits(caller.account.role, None) {
+        return Ok(());
+    }
+    let role = proposer_role(state, rule).await?;
+    if scope.admits(caller.account.role, role) {
+        return Ok(());
+    }
+    Err(RuleRefusal::ApproverOutOfScope {
+        requester: rule.view.proposed_by.clone(),
+        known: role.is_some(),
+    }
+    .into())
 }
 
 /// `ApproverIndependence`: under four-eyes, an approver the proposer administered within the window is

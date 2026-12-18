@@ -118,12 +118,31 @@ struct Version(Vec<i32>);
 #[error("the version {0:?} has a component beyond an int")]
 pub struct UnreadableVersion(String);
 
+/// The zero of each run of ten decimal digits `Character.isDigit(char)` reads — every `Nd` character of
+/// the Basic Multilingual Plane, as JDK 25 lists them (a digit beyond it is a surrogate pair to `charAt`,
+/// and no digit). Written from the JVM's own answer, and held to it by `versions.jsonl`.
+const JAVA_DIGIT_ZEROS: [u32; 37] = [
+    0x0030, 0x0660, 0x06F0, 0x07C0, 0x0966, 0x09E6, 0x0A66, 0x0AE6, 0x0B66, 0x0BE6, 0x0C66, 0x0CE6,
+    0x0D66, 0x0DE6, 0x0E50, 0x0ED0, 0x0F20, 0x1040, 0x1090, 0x17E0, 0x1810, 0x1946, 0x19D0, 0x1A80,
+    0x1A90, 0x1B50, 0x1BB0, 0x1C40, 0x1C50, 0xA620, 0xA8D0, 0xA900, 0xA9D0, 0xA9F0, 0xAA50, 0xABF0,
+    0xFF10,
+];
+
+/// `Character.digit(c, 10)` for a `char` Java calls a digit, `None` for any other.
+fn java_digit(c: char) -> Option<u32> {
+    let code = u32::from(c);
+    JAVA_DIGIT_ZEROS
+        .iter()
+        .find_map(|zero| code.checked_sub(*zero).filter(|value| *value < 10))
+}
+
 impl Version {
     /// `Version.parse`: the first word, cut on dots; each chunk's leading digits, stopping at the first
     /// chunk with none — after it the numbers no longer line up with the cycle's.
     ///
-    /// Digits are ASCII here, where Java's `Character.isDigit` also reads other scripts' (`٣.٩`): such a
-    /// version stops at its first component and matches no cycle.
+    /// **Digits are Java's, other scripts' included** (`٣.٩` is 3.9): everywhere else an id or a port in
+    /// another script is refused, loudly, but here ASCII alone was silent — the version matched no cycle,
+    /// the finding was absent from a pass that succeeded, and the issue Java had opened for it resolved.
     fn parse(version: Option<&str>) -> Result<Self, UnreadableVersion> {
         let cleaned = java_trim(version.unwrap_or_default())
             .split(' ')
@@ -131,15 +150,19 @@ impl Version {
             .unwrap_or_default();
         let mut parts = Vec::new();
         for chunk in cleaned.split('.') {
-            let digits = chunk.bytes().take_while(u8::is_ascii_digit).count();
-            if digits == 0 {
+            let digits: Vec<u32> = chunk.chars().map_while(java_digit).collect();
+            if digits.is_empty() {
                 break;
             }
-            parts.push(
-                chunk[..digits]
-                    .parse::<i32>()
-                    .map_err(|_| UnreadableVersion(cleaned.to_owned()))?,
-            );
+            // `Integer.parseInt`: beyond an `int` is thrown, never wrapped.
+            let part = digits
+                .iter()
+                .try_fold(0_i32, |part, &digit| {
+                    part.checked_mul(10)?
+                        .checked_add(i32::try_from(digit).ok()?)
+                })
+                .ok_or_else(|| UnreadableVersion(cleaned.to_owned()))?;
+            parts.push(part);
         }
         Ok(Self(parts))
     }

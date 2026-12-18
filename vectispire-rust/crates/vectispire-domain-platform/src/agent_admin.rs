@@ -179,9 +179,64 @@ pub fn is_online(last_seen_at: Option<Instant>, as_of: Instant) -> bool {
     last_seen_at.is_some_and(|seen| as_of - seen < ONLINE_TTL)
 }
 
+/// The architecture an agent said it runs on — `arm64` of `linux/arm64` — or `None`: an agent that
+/// never announced, or one from before agents said it (`linux` alone).
+#[must_use]
+pub fn architecture(platform: Option<&str>) -> Option<&str> {
+    let (_, architecture) = platform?.split_once('/')?;
+    let architecture = architecture.trim();
+    (!architecture.is_empty()).then_some(architecture)
+}
+
+/// **The architectures the enabled agents would each scan an image for**, when there is more than
+/// one and nothing says which to pull — empty otherwise.
+///
+/// A package's purl carries the architecture of the variant scanned (`?arch=aarch64`), and the purl
+/// enters `Issue::fingerprint`: with no `VECTISPIRE_IMAGE_SCAN_PLATFORM`, each agent pulls its own
+/// machine's variant, and one image scanned by an amd64 agent then an arm64 one holds every system
+/// package's vulnerability twice, the triage staying on the one the other agent found. Java did the
+/// same. The fingerprint is a data contract and is not touched: the fleet is named instead, so that
+/// the setting is made before the second agent scans. An agent that never said its architecture
+/// counts for none — unknown is not different.
+#[must_use]
+pub fn unpinned_architectures<'a>(
+    image_platform: Option<&str>,
+    enabled_platforms: impl IntoIterator<Item = &'a str>,
+) -> Vec<&'a str> {
+    if image_platform.is_some_and(|set| !set.trim().is_empty()) {
+        return Vec::new();
+    }
+    let found: std::collections::BTreeSet<&str> = enabled_platforms
+        .into_iter()
+        .filter_map(|platform| architecture(Some(platform)))
+        .collect();
+    if found.len() < 2 {
+        return Vec::new();
+    }
+    found.into_iter().collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_fleet_of_two_architectures_is_named_until_the_platform_to_pull_is_set() {
+        let mixed = ["linux/amd64", "linux/arm64", "linux/amd64"];
+        assert_eq!(unpinned_architectures(None, mixed), ["amd64", "arm64"]);
+        assert_eq!(
+            unpinned_architectures(Some("  "), mixed),
+            ["amd64", "arm64"]
+        );
+        assert!(unpinned_architectures(Some("linux/amd64"), mixed).is_empty());
+        assert!(unpinned_architectures(None, ["linux/arm64", "linux/arm64"]).is_empty());
+        // An agent of the previous version says `linux`: unknown, and unknown is not a second one.
+        assert!(unpinned_architectures(None, ["linux", "linux/arm64", "linux/"]).is_empty());
+        assert!(unpinned_architectures(None, []).is_empty());
+        assert_eq!(architecture(Some("linux/arm64")), Some("arm64"));
+        assert_eq!(architecture(Some("linux")), None);
+        assert_eq!(architecture(None), None);
+    }
 
     fn declare(json: serde_json::Value) -> Result<Declaration, AgentInputError> {
         Declaration::try_from(&serde_json::from_value::<DeclareRequest>(json).unwrap())

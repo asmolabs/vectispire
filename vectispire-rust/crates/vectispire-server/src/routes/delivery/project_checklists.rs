@@ -10,7 +10,7 @@
 //! **The whole project, or nothing.** Every route names a project and refuses it first: a project that
 //! does not exist, one the caller sees nothing of and one it sees only part of are all "Project not
 //! found." (404, never 403) — the tree's `checklistsVisible`, `Reader::sees_whole_project`. Reading is
-//! `Caller<AnyAccount>` (the auditor reads); writing `Caller<Writer>`; signing off is further an
+//! `Caller<AnyAccount>` (the auditor reads); writing `Caller<ChecklistWriter>`; signing off is further an
 //! approver's (`can_approve_triage`), refused 403 before anything is read.
 //!
 //! **What a person has read is what is changed.** Every write names the edition its writer read: absent
@@ -25,7 +25,7 @@
 //! after a revision is opened, moved or reopened (`crate::checklists::answer_automatically`).
 //! A screen's routes: camelCase, `ListWindow`, a refusal told by its `code`.
 
-use crate::auth::{Actor, AnyAccount, Caller, Requirement, Writer};
+use crate::auth::{Actor, AnyAccount, Caller, ChecklistWriter, Requirement};
 use crate::checklists::service::{self, Context, FileProof, Project};
 use crate::checklists::suggestions;
 use crate::error::ApiResult;
@@ -208,7 +208,7 @@ pub(in crate::routes) async fn measurements(
 /// a published version — its first, or the next revision with its answers carried.
 pub(in crate::routes) async fn open(
     State(state): State<AppState>,
-    caller: Caller<Writer>,
+    caller: Caller<ChecklistWriter>,
     Path(raw): Path<String>,
     Body(request): Body<OpenRequest>,
 ) -> ApiResult<(StatusCode, Json<ChecklistView>)> {
@@ -221,7 +221,7 @@ pub(in crate::routes) async fn open(
 /// version, every answer and proof carried as current. The signed revision is never modified.
 pub(in crate::routes) async fn reopen(
     State(state): State<AppState>,
-    caller: Caller<Writer>,
+    caller: Caller<ChecklistWriter>,
     Path((raw, number)): Path<(String, String)>,
     Body(request): Body<EditionRequest>,
 ) -> ApiResult<(StatusCode, Json<ChecklistView>)> {
@@ -236,7 +236,7 @@ pub(in crate::routes) async fn reopen(
 /// its author — resting on the line's measurement when the person names the one they read.
 pub(in crate::routes) async fn answer(
     State(state): State<AppState>,
-    caller: Caller<Writer>,
+    caller: Caller<ChecklistWriter>,
     Path((raw, number, item)): Path<(String, String, String)>,
     Body(request): Body<AnswerRequest>,
 ) -> ApiResult<(StatusCode, Json<ChecklistView>)> {
@@ -249,7 +249,7 @@ pub(in crate::routes) async fn answer(
 /// was shown answered "yes" as measured, in one act.
 pub(in crate::routes) async fn answer_as_measured(
     State(state): State<AppState>,
-    caller: Caller<Writer>,
+    caller: Caller<ChecklistWriter>,
     Path((raw, number)): Path<(String, String)>,
     Body(request): Body<AsMeasuredRequest>,
 ) -> ApiResult<Json<AsMeasuredView>> {
@@ -263,7 +263,7 @@ pub(in crate::routes) async fn answer_as_measured(
 /// that changed, stated to still hold.
 pub(in crate::routes) async fn confirm(
     State(state): State<AppState>,
-    caller: Caller<Writer>,
+    caller: Caller<ChecklistWriter>,
     Path((raw, number, item)): Path<(String, String, String)>,
     Body(request): Body<EditionRequest>,
 ) -> ApiResult<(StatusCode, Json<ChecklistView>)> {
@@ -275,7 +275,7 @@ pub(in crate::routes) async fn confirm(
 /// `POST …/checklists/{revision}/items/{item_id}/evidence/links` `{link, performedOn, edition}`.
 pub(in crate::routes) async fn attach_link(
     State(state): State<AppState>,
-    caller: Caller<Writer>,
+    caller: Caller<ChecklistWriter>,
     Path((raw, number, item)): Path<(String, String, String)>,
     Body(request): Body<LinkRequest>,
 ) -> ApiResult<(StatusCode, Json<ChecklistView>)> {
@@ -290,7 +290,7 @@ pub(in crate::routes) async fn attach_link(
 /// reads the bytes, and the file is attached only once it has screened them (ASVS V5.4.3).
 pub(in crate::routes) async fn attach_file(
     State(state): State<AppState>,
-    caller: Caller<Writer>,
+    caller: Caller<ChecklistWriter>,
     Path((raw, number, item)): Path<(String, String, String)>,
     Params(query): Params<FileQuery>,
     headers: HeaderMap,
@@ -329,7 +329,7 @@ pub(in crate::routes) async fn attach_file(
 /// draft's line — the row stays, dated and attributed.
 pub(in crate::routes) async fn withdraw(
     State(state): State<AppState>,
-    caller: Caller<Writer>,
+    caller: Caller<ChecklistWriter>,
     Path((raw, number, evidence_id)): Path<(String, String, String)>,
     Body(request): Body<EditionRequest>,
 ) -> ApiResult<Json<ChecklistView>> {
@@ -345,7 +345,7 @@ pub(in crate::routes) async fn withdraw(
 /// incomplete or a "yes" is contradicted by its measurement; the measurements stored with it.
 pub(in crate::routes) async fn submit(
     State(state): State<AppState>,
-    caller: Caller<Writer>,
+    caller: Caller<ChecklistWriter>,
     Path((raw, number)): Path<(String, String)>,
     Body(request): Body<EditionRequest>,
 ) -> ApiResult<Json<ChecklistView>> {
@@ -359,7 +359,7 @@ pub(in crate::routes) async fn submit(
 /// with the reason — a draft again.
 pub(in crate::routes) async fn return_to_authors(
     State(state): State<AppState>,
-    caller: Caller<Writer>,
+    caller: Caller<ChecklistWriter>,
     Path((raw, number)): Path<(String, String)>,
     Body(request): Body<ReturnRequest>,
 ) -> ApiResult<Json<ChecklistView>> {
@@ -373,7 +373,7 @@ pub(in crate::routes) async fn return_to_authors(
 /// the role before the project is read, so the answer depends on nothing but the role.
 pub(in crate::routes) async fn sign_off(
     State(state): State<AppState>,
-    caller: Caller<Writer>,
+    caller: Caller<ChecklistWriter>,
     Path((raw, number)): Path<(String, String)>,
     Body(request): Body<EditionRequest>,
 ) -> ApiResult<Json<ChecklistView>> {
@@ -413,7 +413,7 @@ pub(in crate::routes) async fn excerpts(
 /// `PUT …/checklists/excerpts` `{enabled}`: the project's next scans read source excerpts for a model, or stop.
 pub(in crate::routes) async fn set_excerpts(
     State(state): State<AppState>,
-    caller: Caller<Writer>,
+    caller: Caller<ChecklistWriter>,
     Path(raw): Path<String>,
     Body(request): Body<ExcerptsRequest>,
 ) -> ApiResult<Json<ExcerptsView>> {
@@ -438,7 +438,7 @@ pub(in crate::routes) async fn suggestions_of(
 /// chapters of a draft — 202, the run continuing in the background.
 pub(in crate::routes) async fn request_suggestions(
     State(state): State<AppState>,
-    caller: Caller<Writer>,
+    caller: Caller<ChecklistWriter>,
     Path((raw, number)): Path<(String, String)>,
     Body(request): Body<SuggestRequest>,
 ) -> ApiResult<(StatusCode, Json<RequestView>)> {
@@ -451,7 +451,7 @@ pub(in crate::routes) async fn request_suggestions(
 /// attributed.
 pub(in crate::routes) async fn dismiss_suggestion(
     State(state): State<AppState>,
-    caller: Caller<Writer>,
+    caller: Caller<ChecklistWriter>,
     Path((raw, number, suggestion)): Path<(String, String, String)>,
 ) -> ApiResult<Json<SuggestionsView>> {
     let (_, actor, project) = guarded(&state, &caller, &raw).await?;
@@ -533,7 +533,7 @@ pub(in crate::routes) async fn contacts(
 /// `GET …/checklists/contacts/candidates`: the active accounts that may fill the checklist in.
 pub(in crate::routes) async fn contact_candidates(
     State(state): State<AppState>,
-    caller: Caller<Writer>,
+    caller: Caller<ChecklistWriter>,
     Path(raw): Path<String>,
     Params(query): Params<ListQuery>,
 ) -> ApiResult<Json<Vec<Candidate>>> {
@@ -545,7 +545,7 @@ pub(in crate::routes) async fn contact_candidates(
 /// `PUT …/checklists/contacts/{profile}` `{accountId}`: a profile linked to a candidate account.
 pub(in crate::routes) async fn link_contact(
     State(state): State<AppState>,
-    caller: Caller<Writer>,
+    caller: Caller<ChecklistWriter>,
     Path((raw, profile)): Path<(String, String)>,
     Body(request): Body<ContactRequest>,
 ) -> ApiResult<Json<ContactsView>> {
@@ -558,7 +558,7 @@ pub(in crate::routes) async fn link_contact(
 /// `DELETE …/checklists/contacts/{profile}`: the link removed.
 pub(in crate::routes) async fn unlink_contact(
     State(state): State<AppState>,
-    caller: Caller<Writer>,
+    caller: Caller<ChecklistWriter>,
     Path((raw, profile)): Path<(String, String)>,
 ) -> ApiResult<Json<ContactsView>> {
     let (ctx, actor, project) = guarded(&state, &caller, &raw).await?;

@@ -98,6 +98,9 @@ problems! {
     ReportPluginFourEyes => "report-plugin-four-eyes", "Double validation : vous avez enregistré ce manifeste, quelqu'un d'autre doit l'approuver.";
     ReportPluginWithdrawn => "report-plugin-withdrawn", "Ce manifeste a été retiré : il ne s'exécute plus jamais, et une image corrigée est un nouveau manifeste.";
     ReportPluginNotApproved => "report-plugin-not-approved", "Ce plugin de rapport n'a pas de manifeste approuvé : il ne peut pas être activé.";
+    ApproverOutOfScope => "approver-out-of-scope", "Vous ne pouvez pas approuver cette demande : un champion sécurité n'approuve que ce qu'un développeur a demandé (réglage « Demandes qu'un champion sécurité peut approuver »). Un RSSI ou un administrateur doit l'approuver ; vous pouvez toujours la refuser. Le serveur précise : {{detail}}";
+    AlreadyEndorsed => "exception-already-endorsed", "Cette demande est déjà visée par un champion sécurité : un RSSI ou un administrateur l'accorde maintenant (réglage « Demandes qu'un champion sécurité peut approuver »). Vous pouvez toujours la refuser. Le serveur précise : {{detail}}";
+    LastSeniorApprover => "last-senior-approver", "C'est le dernier administrateur ou RSSI actif, et le réglage « Demandes qu'un champion sécurité peut approuver » leur réserve des approbations : sans eux, ces demandes n'attendraient personne. Donnez d'abord le rôle à un autre compte, ou faites remettre ce réglage à « Toute demande ». Le serveur précise : {{detail}}";
     ApproverNotIndependent => "approver-not-independent", "Vous ne pouvez pas approuver cette demande : son auteur a administré votre compte récemment (création, réinitialisation du mot de passe ou changement de rôle). Une autre personne doit l'approuver. Le serveur précise : {{detail}}";
     /// Read by the SBOM comparison, which words it itself.
     SbomUnreadable => "sbom-unreadable";

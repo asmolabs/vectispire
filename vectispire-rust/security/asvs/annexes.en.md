@@ -121,7 +121,8 @@ to these rules at its next change.
 | `OwnAccount` | all, including an account that owes a password change | `me`, sign-out, password change |
 | `Personal` | all | the account's own sessions, its second factor's removal and replacement |
 | `AnyAccount` | all but AUDIT_READER | the reading routes — backlog, targets, scans, inventory, posture, exports, compliance figures — each narrowed by the caller's visibility |
-| `Writer` | ADMIN, CISO, SECURITY_CHAMPION, USER | gate verdict, triage, imports, tickets, checklist answers, model reviews |
+| `Writer` | ADMIN, CISO, SECURITY_CHAMPION, DEVELOPER | gate verdict, triage, imports, tickets, model reviews |
+| `ChecklistWriter` | ADMIN, CISO, SECURITY_CHAMPION, DEVELOPER, USER | a project checklist opened, answered, proved, confirmed, submitted — the plain account's one write |
 | `AuditLogReader` | SUPERUSER, ADMIN, CISO, AUDITOR, AUDIT_READER | audit log, its operation types, its verification, and `GET /api/v1/audit-log/dossier.zip` |
 | `CoverageReader` | all (including AUDIT_READER) | `/api/v1/scan-coverage`, `/api/v1/scan-coverage.csv`, `/api/v1/targets/{kind}/{id}/scan-coverage` (narrowed by visibility; AUDIT_READER sees every target's coverage dates and names, no findings) |
 | `EstateInventoryReader` | SUPERUSER, ADMIN, CISO, AUDITOR, AUDIT_READER | `/api/v1/scan-coverage/forges`, `/api/v1/scan-coverage/forges.csv` (forge inventory against declared targets) |
@@ -329,7 +330,7 @@ or a 409 when the state of a stored thing decides it.
 | OWASP weekly coverage | `from` not after `to`, and the span at most 52 weeks |
 | Gate verdict | exactly one of `repository_id` or `container_id` |
 | Triage decision | `not_affected` requires a VEX justification; a risk accepted (`will_not_fix`) carries none and requires a review date; the review delay within 1 to 3650 days |
-| Triage under four-eyes | the approver is not the requester, nor administered by the requester within the independence window; an approval grants the status requested or is refused (`triage-approval-differs`); a tracker never approves; the issue unchanged since it was read, or nothing is recorded |
+| Triage under four-eyes | the approver is not the requester, nor administered by the requester within the independence window; an approval grants the status requested or is refused (`triage-approval-differs`); where `four_eyes_champion_approves` is `developers_only`, a security champion approves only what an account that is a developer today asked for — on an issue or as a standing rule — and an unknown requester is refused (`approver-out-of-scope`); a tracker never approves; the issue unchanged since it was read, or nothing is recorded |
 | Standing triage rule | one scope, a repository **or** a project, that the proposer sees whole (404 otherwise); `not_affected` or `will_not_fix`, never `fixed`; a review date within 365 days; a secret rule names one rule id exactly and a directory in its path, is reviewed within 90 days and always takes two people; the approver approves triage, is not the proposer, and — under four-eyes, and for a secret rule always — was not administered by the proposer within the independence window (a secret rule: nor administered them); it applies only to the issues a scan or an import creates, and a revocation that finds one of its issues changed meanwhile revokes nothing |
 | Exception review | `EXTENDED` requires a date, in the future and at most 3650 days away |
 | Repository | an SSH key **or** an HTTPS token, not both; a token only with an `https://` URL and only to the host it was issued for; an SSH key not over HTTPS; a manual-only schedule takes neither an interval nor a cron expression |

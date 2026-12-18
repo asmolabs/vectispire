@@ -310,6 +310,19 @@ pub fn plan(
                 ));
             }
         }
+        // Either narrower scope hands every request a champion raises — and, endorsing, every developer's
+        // exception — to a CISO or an administrator: with neither, those requests wait for nobody. One is
+        // enough — whoever it is asks a champion or a developer to raise what they would otherwise ask for.
+        if setting == Setting::FourEyesChampionApproves
+            && vectispire_contracts::triage::ChampionScope::from_setting(Some(value.as_str()))
+                != vectispire_contracts::triage::ChampionScope::AnyRequest
+            && snapshot.senior_approvers == 0
+        {
+            return Err(SaveRefusal::Invalid(
+                "No active account is an administrator or a CISO: keeping the security champions to developers' requests would leave every other request — a champion's own first — in a queue nobody can empty. Create an administrator or a CISO first."
+                    .to_owned(),
+            ));
+        }
         // A credential has one door, and this is not it: it would be stored in the clear.
         if setting.is_encrypted() {
             return Err(SaveRefusal::Invalid(format!(

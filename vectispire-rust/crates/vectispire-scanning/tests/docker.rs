@@ -1387,3 +1387,367 @@ async fn a_produced_report_s_package_verifies_with_cosign() {
     assert_eq!(verified.exit_code, 0, "{}", verified.stderr);
     assert_ne!(tampered.exit_code, 0, "the statement names another file");
 }
+
+// ------------------------------------------------------------------------- the scanners and the fingerprint
+
+/// The scanner images of **Java 1.0 final** (`ScannerImages.java:62-66` at `d0d24f642`), kept here for
+/// one purpose: what they emit is what every stored issue was fingerprinted from. gitleaks' is the one
+/// [`ScannerImages::pinned`] still carries.
+fn java_images() -> ScannerImages {
+    ScannerImages {
+        syft: "anchore/syft@sha256:1288ea4c8b38767b4e620c1e312c8cb26b6e887a99b4f07ab6cd19fc6f225026"
+            .to_owned(),
+        grype: "anchore/grype@sha256:1e71065c0a4cff3e6bd3b8add525ffac4343eb4971694eb90a31cf6d4d3e85db"
+            .to_owned(),
+        gitleaks:
+            "zricethezav/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f"
+                .to_owned(),
+        checkov:
+            "bridgecrew/checkov@sha256:12a62da01af22654883aee3b9da18ba4297f123f5122663bf65235db37934144"
+                .to_owned(),
+        semgrep:
+            "semgrep/semgrep@sha256:bdf7013b2c3634a487671158da77c554f531742326b543a9464d2adf6c433ac8"
+                .to_owned(),
+    }
+}
+
+/// alpine 3.18.0 by index digest: an image whose packages carry the qualifiers a purl is spelled with
+/// (`?arch=…&distro=alpine-3.18.0`), which a repository's packages do not.
+const WITNESS_IMAGE: &str =
+    "alpine@sha256:02bb6f428431fbc2809c5d1b41eab5a68350194fb508869a33cb1af4444c9b11";
+
+/// The witness repository: one package per ecosystem a purl is spelled differently for — a scoped npm
+/// name among them, whose `@` is percent-encoded or not at the cataloguer's choice — and a secret, an
+/// `eval` and a misconfiguration both at the root and under a sub-directory. **Frozen**: a change here
+/// changes the reference, and the reference is only ever written with Java's images.
+fn witness_repository(into: &Path) {
+    let key = format!("{}{}", "AKIA", "Z7QW3RTYUIOPLKJH");
+    let write = |path: &str, content: &str| {
+        let file = into.join(path);
+        std::fs::create_dir_all(file.parent().expect("a parent")).expect("directory");
+        std::fs::write(file, content).expect("witness file");
+    };
+    write(
+        "app/config.py",
+        &format!(
+            "import os\n\nAWS_ACCESS_KEY_ID = \"{key}\"\n\n\ndef run(expression):\n    return eval(expression)\n"
+        ),
+    );
+    write(
+        "services/api/src/handler.py",
+        &format!(
+            "AWS_ACCESS_KEY_ID = \"{key}\"\n\n\ndef handle(event):\n    return eval(event[\"body\"])\n"
+        ),
+    );
+    write(
+        "requirements.txt",
+        "django==1.11.0\nrequests==2.19.0\nPyYAML==5.3\n",
+    );
+    write(
+        "web/package-lock.json",
+        r#"{
+  "name": "shop-web",
+  "version": "1.0.0",
+  "lockfileVersion": 3,
+  "requires": true,
+  "packages": {
+    "": { "name": "shop-web", "version": "1.0.0", "dependencies": { "@babel/traverse": "7.20.0", "lodash": "4.17.15" } },
+    "node_modules/@babel/traverse": {
+      "version": "7.20.0",
+      "resolved": "https://registry.npmjs.org/@babel/traverse/-/traverse-7.20.0.tgz",
+      "integrity": "sha512-5+cAXQNARgjRUK0JWu2UBwja4JLSO/rBMPJzpsKb+oBF5xlUuCfljQepS4XypBQoiigL0VQjTZy6WiONtUdScQ=="
+    },
+    "node_modules/lodash": {
+      "version": "4.17.15",
+      "resolved": "https://registry.npmjs.org/lodash/-/lodash-4.17.15.tgz",
+      "integrity": "sha512-8xOcRHvCjnocdS5cpwXQXVzmmh5e5+saE2QGoeQmbKmRS6J3VQppPOIt0MnmE+4xlZoumy0GPG0D0MVIQbNA1A=="
+    }
+  }
+}
+"#,
+    );
+    write(
+        "java/pom.xml",
+        r#"<project xmlns="http://maven.apache.org/POM/4.0.0">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>org.example</groupId>
+  <artifactId>shop-batch</artifactId>
+  <version>1.0.0</version>
+  <dependencies>
+    <dependency>
+      <groupId>org.apache.logging.log4j</groupId>
+      <artifactId>log4j-core</artifactId>
+      <version>2.14.1</version>
+    </dependency>
+    <dependency>
+      <groupId>com.fasterxml.jackson.core</groupId>
+      <artifactId>jackson-databind</artifactId>
+      <version>2.9.8</version>
+    </dependency>
+  </dependencies>
+</project>
+"#,
+    );
+    write(
+        "go/go.mod",
+        "module example.org/shop\n\ngo 1.20\n\nrequire (\n\tgolang.org/x/text v0.3.0\n\tgithub.com/gin-gonic/gin v1.6.0\n)\n",
+    );
+    write(
+        "Gemfile.lock",
+        "GEM\n  remote: https://rubygems.org/\n  specs:\n    rack (2.0.1)\n\nPLATFORMS\n  ruby\n\nDEPENDENCIES\n  rack (= 2.0.1)\n",
+    );
+    write(
+        "infra/main.tf",
+        "resource \"aws_s3_bucket\" \"data\" {\n  bucket = \"shop-data\"\n  acl    = \"public-read\"\n}\n",
+    );
+    write(
+        "services/api/Dockerfile",
+        "FROM alpine:3.18.0\nADD https://example.org/tool.tgz /opt/\nCMD [\"/bin/sh\"]\n",
+    );
+    write(
+        "deploy/k8s/deployment.yaml",
+        "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: shop\nspec:\n  replicas: 1\n  selector:\n    matchLabels:\n      app: shop\n  template:\n    metadata:\n      labels:\n        app: shop\n    spec:\n      containers:\n        - name: shop\n          image: shop:latest\n          securityContext:\n            privileged: true\n",
+    );
+    write(
+        "pyproject.toml",
+        "[project]\nname = \"shop\"\nversion = \"4.2.0\"\n",
+    );
+}
+
+/// One line per distinct identity: what is hashed, readable, then the hash. A package's line is its
+/// purl when it has one, as the fingerprint takes it.
+fn identity_lines(
+    target: vectispire_domain::target::ScanTarget,
+    artifacts: &vectispire_domain::scan_artifacts::ScanArtifacts,
+) -> BTreeSet<String> {
+    let observed = vectispire_domain::ingest::observe(1, target, artifacts, None);
+    observed
+        .observation
+        .findings
+        .iter()
+        .map(|finding| {
+            let fingerprint = vectispire_domain::backlog::fingerprint_of(target, finding)
+                .expect("no tool-scoped finding here");
+            let package = finding
+                .purl
+                .as_deref()
+                .filter(|purl| !purl.is_empty())
+                .or(finding.package_name.as_deref())
+                .unwrap_or("-");
+            format!(
+                "{}\t{}\t{}\t{}\t{}",
+                finding.kind.wire_name(),
+                finding.identifier.as_deref().unwrap_or("-"),
+                package,
+                finding.file_path.as_deref().unwrap_or("-"),
+                fingerprint.as_str()
+            )
+        })
+        .collect()
+}
+
+/// The catalogue's packages as the licence and end-of-life findings name them: `type`, `name`, `purl`.
+/// The purl's `arch` is the scanning host's — the reference is written on one machine and read on
+/// another — so it is replaced by `*`; the qualifier's presence and place are still compared.
+fn component_lines(
+    artifacts: &vectispire_domain::scan_artifacts::ScanArtifacts,
+) -> BTreeSet<String> {
+    let sbom = artifacts.sbom.as_ref().expect("an SBOM");
+    let document: serde_json::Value =
+        serde_json::from_str(&sbom.column()).expect("the SBOM is JSON");
+    let text = |artifact: &serde_json::Value, key: &str| {
+        artifact
+            .get(key)
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("-")
+            .to_owned()
+    };
+    document
+        .get("artifacts")
+        .and_then(serde_json::Value::as_array)
+        .expect("a catalogue")
+        .iter()
+        .map(|artifact| {
+            format!(
+                "component\t{}\t{}\t{}",
+                text(artifact, "type"),
+                text(artifact, "name"),
+                host_free(&text(artifact, "purl"))
+            )
+        })
+        .collect()
+}
+
+/// `arch=aarch64` → `arch=*`.
+fn host_free(purl: &str) -> String {
+    let Some(start) = purl.find("arch=") else {
+        return purl.to_owned();
+    };
+    let value = start + "arch=".len();
+    let end = purl[value..].find('&').map_or(purl.len(), |at| value + at);
+    format!("{}*{}", &purl[..value], &purl[end..])
+}
+
+/// The witness repository and the witness image, scanned with `images`: the repository's artifacts, then
+/// the image's.
+async fn scan_witnesses(
+    images: ScannerImages,
+) -> (
+    vectispire_domain::scan_artifacts::ScanArtifacts,
+    vectispire_domain::scan_artifacts::ScanArtifacts,
+) {
+    use vectispire_domain::task::ImageReference;
+    let daemon = GitDaemon::start(witness_repository);
+    let executor = ContainerExecutor::new("docker", docker(), settings(images));
+    let repository = executor
+        .run(
+            &assignment(
+                &daemon.url,
+                &[Step::Dependencies, Step::Secrets, Step::Iac, Step::Sast],
+            ),
+            &supplies(),
+        )
+        .await
+        .expect("the repository scan ran");
+    assert_eq!(repository.failures, Vec::new(), "no step failed");
+    let (name, digest) = WITNESS_IMAGE.split_once('@').expect("pinned by digest");
+    let image = executor
+        .run(
+            &Assignment {
+                scan_id: 2,
+                attempt: 1,
+                task: ScanTask::image(
+                    ImageReference {
+                        registry: None,
+                        image_name: name.to_owned(),
+                        tag: digest.to_owned(),
+                    },
+                    Some(daemon_platform()),
+                ),
+                credentials: Credentials::default(),
+            },
+            &supplies(),
+        )
+        .await
+        .expect("the image scan ran");
+    assert_eq!(image.failures, Vec::new(), "no step failed");
+    (repository, image)
+}
+
+/// What does not depend on the day: the packages as the cataloguer spells them, and every finding but a
+/// vulnerability — the matcher's database is today's, and tomorrow's knows more.
+fn stable_lines(
+    repository: &vectispire_domain::scan_artifacts::ScanArtifacts,
+    image: &vectispire_domain::scan_artifacts::ScanArtifacts,
+) -> String {
+    use vectispire_domain::target::ScanTarget;
+    use vectispire_kernel::ids::{ContainerId, RepositoryId};
+    let mut out = String::new();
+    let mut section = |title: &str, lines: BTreeSet<String>| {
+        out.push_str("== ");
+        out.push_str(title);
+        out.push('\n');
+        for line in lines
+            .iter()
+            .filter(|line| !line.starts_with("vulnerability\t"))
+        {
+            out.push_str(line);
+            out.push('\n');
+        }
+    };
+    section("repository components", component_lines(repository));
+    section(
+        "repository findings",
+        identity_lines(ScanTarget::Repository(RepositoryId(1)), repository),
+    );
+    section("image components", component_lines(image));
+    section(
+        "image findings",
+        identity_lines(ScanTarget::Container(ContainerId(1)), image),
+    );
+    out
+}
+
+fn vulnerability_lines(
+    repository: &vectispire_domain::scan_artifacts::ScanArtifacts,
+    image: &vectispire_domain::scan_artifacts::ScanArtifacts,
+) -> BTreeSet<String> {
+    use vectispire_domain::target::ScanTarget;
+    use vectispire_kernel::ids::{ContainerId, RepositoryId};
+    identity_lines(ScanTarget::Repository(RepositoryId(1)), repository)
+        .into_iter()
+        .chain(identity_lines(ScanTarget::Container(ContainerId(1)), image))
+        .filter(|line| line.starts_with("vulnerability\t"))
+        .collect()
+}
+
+fn fingerprint_reference() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/fingerprints.java-images.txt")
+}
+
+/// **A scanner image is a data contract.** What syft, grype, gitleaks, checkov and semgrep write — a purl
+/// with its qualifiers, a vulnerability's id, a rule's id, a path — is hashed as written into every
+/// issue's fingerprint. The code reading it is held to Java's by `scanners_regression.rs`, on output
+/// recorded once; nothing held the *tools* to what they wrote under Java 1.0, and a pin moved to a version
+/// that spells one value differently resolves every issue it touches and files it again, triage lost,
+/// with no error anywhere.
+///
+/// Two halves, since a vulnerability depends on the day's database and nothing else does:
+/// - **the packages and every other finding** are compared with `fixtures/fingerprints.java-images.txt`,
+///   written by this test from Java's images (`VECTISPIRE_WRITE_FINGERPRINT_REFERENCE=1`, and only then);
+/// - **the vulnerabilities** are matched twice, by Java's images and by the pinned ones, against the same
+///   day's database, and must fingerprint alike.
+///
+/// A difference names each line that left and each that arrived. Moving a pin past one is a decision —
+/// keep the old image, or convert the stored fingerprints (`java_import::CONVERSIONS`) — never a
+/// regenerated file.
+#[tokio::test]
+async fn the_pinned_scanners_fingerprint_as_java_s_did() {
+    let (java_repository, java_image) = scan_witnesses(java_images()).await;
+    let reference = fingerprint_reference();
+    if std::env::var("VECTISPIRE_WRITE_FINGERPRINT_REFERENCE").as_deref() == Ok("1") {
+        std::fs::write(&reference, stable_lines(&java_repository, &java_image))
+            .expect("the reference is written");
+    }
+    let expected =
+        std::fs::read_to_string(&reference).expect("the reference written from Java's images");
+    assert_eq!(
+        stable_lines(&java_repository, &java_image),
+        expected,
+        "Java's own images no longer give the reference: the witness changed, or an image did under its digest"
+    );
+
+    let (repository, image) = scan_witnesses(ScannerImages::pinned()).await;
+    let now = stable_lines(&repository, &image);
+    let (was, is): (BTreeSet<&str>, BTreeSet<&str>) =
+        (expected.lines().collect(), now.lines().collect());
+    assert!(
+        was == is,
+        "the pinned scanners no longer write what Java's wrote.\nonly under Java's images:\n{}\nonly under the pinned images:\n{}",
+        was.difference(&is).copied().collect::<Vec<_>>().join("\n"),
+        is.difference(&was).copied().collect::<Vec<_>>().join("\n"),
+    );
+
+    let (before, after) = (
+        vulnerability_lines(&java_repository, &java_image),
+        vulnerability_lines(&repository, &image),
+    );
+    assert!(
+        !before.is_empty(),
+        "the witnesses hold known vulnerabilities"
+    );
+    assert!(
+        before == after,
+        "the pinned matcher no longer names the vulnerabilities as Java's did.\nonly under Java's images:\n{}\nonly under the pinned images:\n{}",
+        before
+            .difference(&after)
+            .cloned()
+            .collect::<Vec<_>>()
+            .join("\n"),
+        after
+            .difference(&before)
+            .cloned()
+            .collect::<Vec<_>>()
+            .join("\n"),
+    );
+}

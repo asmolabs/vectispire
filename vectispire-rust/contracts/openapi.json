@@ -9657,7 +9657,7 @@
             "session": []
           }
         ],
-        "x-vectispire-requirement": "Writer"
+        "x-vectispire-requirement": "ChecklistWriter"
       }
     },
     "/api/v1/projects/{id}/checklists/contacts": {
@@ -9776,7 +9776,7 @@
             "session": []
           }
         ],
-        "x-vectispire-requirement": "Writer"
+        "x-vectispire-requirement": "ChecklistWriter"
       }
     },
     "/api/v1/projects/{id}/checklists/contacts/{profile}": {
@@ -9830,7 +9830,7 @@
             "session": []
           }
         ],
-        "x-vectispire-requirement": "Writer"
+        "x-vectispire-requirement": "ChecklistWriter"
       },
       "put": {
         "operationId": "project_checklists_link_contact",
@@ -9892,7 +9892,7 @@
             "session": []
           }
         ],
-        "x-vectispire-requirement": "Writer"
+        "x-vectispire-requirement": "ChecklistWriter"
       }
     },
     "/api/v1/projects/{id}/checklists/context": {
@@ -10049,7 +10049,7 @@
             "session": []
           }
         ],
-        "x-vectispire-requirement": "Writer"
+        "x-vectispire-requirement": "ChecklistWriter"
       }
     },
     "/api/v1/projects/{id}/checklists/offered": {
@@ -10284,7 +10284,7 @@
             "session": []
           }
         ],
-        "x-vectispire-requirement": "Writer"
+        "x-vectispire-requirement": "ChecklistWriter"
       }
     },
     "/api/v1/projects/{id}/checklists/{revision}/bundle": {
@@ -10538,7 +10538,7 @@
             "session": []
           }
         ],
-        "x-vectispire-requirement": "Writer"
+        "x-vectispire-requirement": "ChecklistWriter"
       }
     },
     "/api/v1/projects/{id}/checklists/{revision}/items/{item_id}/answers": {
@@ -10610,7 +10610,7 @@
             "session": []
           }
         ],
-        "x-vectispire-requirement": "Writer"
+        "x-vectispire-requirement": "ChecklistWriter"
       }
     },
     "/api/v1/projects/{id}/checklists/{revision}/items/{item_id}/confirmation": {
@@ -10682,7 +10682,7 @@
             "session": []
           }
         ],
-        "x-vectispire-requirement": "Writer"
+        "x-vectispire-requirement": "ChecklistWriter"
       }
     },
     "/api/v1/projects/{id}/checklists/{revision}/items/{item_id}/evidence/files": {
@@ -10788,7 +10788,7 @@
             "session": []
           }
         ],
-        "x-vectispire-requirement": "Writer",
+        "x-vectispire-requirement": "ChecklistWriter",
         "x-vectispire-max-body-bytes": 26214400
       }
     },
@@ -10861,7 +10861,7 @@
             "session": []
           }
         ],
-        "x-vectispire-requirement": "Writer"
+        "x-vectispire-requirement": "ChecklistWriter"
       }
     },
     "/api/v1/projects/{id}/checklists/{revision}/items/{item_id}/history": {
@@ -11041,7 +11041,7 @@
             "session": []
           }
         ],
-        "x-vectispire-requirement": "Writer"
+        "x-vectispire-requirement": "ChecklistWriter"
       }
     },
     "/api/v1/projects/{id}/checklists/{revision}/return": {
@@ -11105,7 +11105,7 @@
             "session": []
           }
         ],
-        "x-vectispire-requirement": "Writer"
+        "x-vectispire-requirement": "ChecklistWriter"
       }
     },
     "/api/v1/projects/{id}/checklists/{revision}/sign-off": {
@@ -11169,7 +11169,7 @@
             "session": []
           }
         ],
-        "x-vectispire-requirement": "Writer"
+        "x-vectispire-requirement": "ChecklistWriter"
       }
     },
     "/api/v1/projects/{id}/checklists/{revision}/submission": {
@@ -11233,7 +11233,7 @@
             "session": []
           }
         ],
-        "x-vectispire-requirement": "Writer"
+        "x-vectispire-requirement": "ChecklistWriter"
       }
     },
     "/api/v1/projects/{id}/checklists/{revision}/suggestion-requests": {
@@ -11297,7 +11297,7 @@
             "session": []
           }
         ],
-        "x-vectispire-requirement": "Writer"
+        "x-vectispire-requirement": "ChecklistWriter"
       }
     },
     "/api/v1/projects/{id}/checklists/{revision}/suggestion-requests/{request_id}/exchange": {
@@ -11474,7 +11474,7 @@
             "session": []
           }
         ],
-        "x-vectispire-requirement": "Writer"
+        "x-vectispire-requirement": "ChecklistWriter"
       }
     },
     "/api/v1/projects/{id}/compliance": {
@@ -20851,6 +20851,11 @@
               "null"
             ]
           },
+          "scansAnotherVariant": {
+            "type": "boolean",
+            "description": "No platform is set for image scans (`VECTISPIRE_IMAGE_SCAN_PLATFORM`) and another enabled agent\nruns on another architecture than this one: each pulls its own variant of an image, whose\npackages are then fingerprinted once per architecture, the triage staying on one of them.",
+            "default": false
+          },
           "version": {
             "type": [
               "string",
@@ -20908,6 +20913,7 @@
           "maxConcurrent",
           "hostname",
           "platform",
+          "scansAnotherVariant",
           "version",
           "contractVersion",
           "lastSeenAt",
@@ -26588,6 +26594,14 @@
             ],
             "description": "`four_eyes`: approved by somebody other than its author, both named. `legacy`: granted before 2.1\nrecorded approvals — one person may have decided alone, and no second person is named. `None` while it\nwaits, and on an issue a standing rule settled (the rule carries its own approval).",
             "default": null
+          },
+          "endorsedBy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The security champion who endorsed the request it waits for, since that request; a CISO or an\nadministrator grants it (`four_eyes_champion_approves = developers_endorsed`). `None` otherwise.",
+            "default": null
           }
         },
         "required": [
@@ -26613,7 +26627,8 @@
           "requestedAt",
           "approvedBy",
           "approvedAt",
-          "approval"
+          "approval",
+          "endorsedBy"
         ]
       },
       "ExcerptsRequest": {
@@ -33160,12 +33175,38 @@
           "truncated": {
             "type": "boolean",
             "description": "More issues wait than the page holds: the oldest are not listed."
+          },
+          "reservedIssues": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "The issues of [`Self::issues`] whose request the **reader** may not approve because it is reserved to a\nCISO or an administrator (`four_eyes_champion_approves` = `developers_only` or `developers_endorsed`,\nthe reader a security champion, the requester not a developer or unknown — or, where the reader only\nendorses, an exception a champion endorsed already) — the server's own reading, so the screen says why\ninstead of offering a button that answers 409. Empty for every other reader.",
+            "default": []
+          },
+          "reservedRules": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "The same for [`Self::rules`], by rule id.",
+            "default": []
+          },
+          "endorses": {
+            "type": "boolean",
+            "description": "Whether the reader's approval of a developer's exception only endorses it — a security champion under\n`four_eyes_champion_approves = developers_endorsed`: the screen says \"Endorse\", not \"Approve\".",
+            "default": false
           }
         },
         "required": [
           "issues",
           "rules",
-          "truncated"
+          "truncated",
+          "reservedIssues",
+          "reservedRules",
+          "endorses"
         ],
         "description": "`GET /api/v1/exceptions/pending`: the four-eyes queue the reader sees — the exceptions waiting on an issue,\nand the standing rules waiting for their second person. Nothing in it hides anything yet."
       },
@@ -36700,8 +36741,7 @@
             "enum": [
               "ADMIN",
               "CISO",
-              "SECURITY_CHAMPION",
-              "USER"
+              "SECURITY_CHAMPION"
             ]
           },
           {
@@ -36713,6 +36753,16 @@
             "type": "string",
             "const": "AUDITOR",
             "description": "Comes to look: reads governance, causes nothing."
+          },
+          {
+            "type": "string",
+            "const": "DEVELOPER",
+            "description": "Works on the code the findings are about: triages, opens tickets, proposes standing rules — and\nsettles nothing alone, since no decision of its own is an approval. Vectispire 2's own\n(18/12/2026): Java's `USER` did all of this, which left no role for somebody who only reads."
+          },
+          {
+            "type": "string",
+            "const": "USER",
+            "description": "Reads what it is granted, and fills project checklists in ([`Role::can_fill_checklists`]) —\nnothing else. The role of a new account, and of every account that held it before\n[`Role::Developer`] existed: an upgrade hands nobody a right, an administrator does."
           },
           {
             "type": "string",
@@ -39147,6 +39197,7 @@
           "sla_low_days",
           "triage_four_eyes_required",
           "four_eyes_independence_days",
+          "four_eyes_champion_approves",
           "checklist_auto_answer",
           "checklist_ai_suggestions",
           "checklist_suggestion_retention_days"

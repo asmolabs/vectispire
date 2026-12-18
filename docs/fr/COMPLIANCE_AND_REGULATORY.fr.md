@@ -269,7 +269,7 @@ détail nomme le réglage à changer. Plusieurs plafonds sur un même contrôle 
 | Aucun fournisseur d'identité (`VECTISPIRE_OIDC_ISSUER`), et un compte actif doté d'un mot de passe local n'a pas de second facteur TOTP : le nom porté par une entrée d'audit ne vaut que ce mot de passe. Le détail les compte | 65 | ⑦ audit : les trois mêmes contrôles |
 | Aucun fournisseur d'identité, et chaque compte actif doté d'un mot de passe local a enrôlé un TOTP : chaque compte le choisit, rien ne l'exige donc du compte suivant ni n'empêche un compte de le retirer | 85 | ⑦ audit : les trois mêmes contrôles |
 | Un fournisseur d'identité est configuré et la connexion par mot de passe local reste ouverte à côté (`VECTISPIRE_PASSWORD_LOGIN` différent de `false`) : le second facteur du royaume peut être contourné | 85 | ⑦ audit : les trois mêmes contrôles |
-| Approbation à quatre yeux désactivée (`triage_four_eyes_required`) : qui peut trier marque seul une issue corrigée — une dérogation attend toujours une deuxième personne | 75 | ⑥ gouvernance : `NIS2-ART21-GOV` |
+| Approbation à quatre yeux désactivée (`triage_four_eyes_required`) : qui marque une vulnérabilité `fixed` la règle seul, jusqu'à ce qu'une analyse le contredise. Une dérogation exige toujours une seconde personne (§7) | 75 | ⑥ gouvernance : `NIS2-ART21-GOV` |
 
 Le fait que la garde des clés soit externe (Vault Transit) est relevé mais ne plafonne rien.
 
@@ -410,14 +410,17 @@ d'investigation. CycloneDX reçoit son propre vocabulaire de justification (`cod
 ## 7. Approbation des dérogations à quatre yeux
 
 Les dérogations et acceptations de risque — la partie de DORA (art. 9/13), NIS 2 et ISO 27001 (A.8.8)
-que ce circuit concerne — suivent toujours une règle à quatre yeux : `not_affected` et `will_not_fix` ne se règlent
-que par l'approbation de quelqu'un d'autre, quel que soit le réglage et quel que soit le demandeur, champion compris.
-`triage_four_eyes_required` (activé par défaut) étend la règle à `fixed` : désactivé, qui peut trier marque seul une
-issue corrigée, puisque le scan suivant contredit une correction qui n'en était pas une.
+que ce circuit concerne — exigent **toujours** deux personnes : `not_affected` et `will_not_fix`
+attendent une seconde personne quel que soit le demandeur, approbateur compris, et quels que soient les
+réglages. `triage_four_eyes_required` (activé par défaut) ne régit que `fixed` : activé, le `fixed` d'un
+développeur attend un approbateur ; désactivé, toute personne autorisée à trier le règle.
 
 1. **Rôle `SECURITY_CHAMPION`** :
    - Délégué sécurité au sein des équipes de développement (`administrative = false`, `globalSecurityScope = false`).
    - Habilité à valider et approuver les dérogations techniques (`canApproveTriage = true`).
+
+   - Les rôles en dessous : `DEVELOPER` trie et n'approuve rien, chacune de ses décisions qui règlent attend donc ;
+     `USER` lit et n'écrit que les checklists de projet — un compte qui ne fait que lire ne dépose aucune demande.
 
 2. **Statut `PENDING_APPROVAL` (En attente d'approbation)** :
       - Toute demande d'un statut qui règle le problème — `not_affected` (une levée), `will_not_fix` (un risque accepté, qui exige une date de réexamen et ne porte aucune justification VEX) ou `fixed` — formulée par quelqu'un qui ne peut pas approuver bascule automatiquement en `PENDING_APPROVAL` ; une dérogation y bascule même quand un approbateur la pose. De même pour toute décision venue du webhook d'un traqueur, quel que soit le réglage : un traqueur n'est pas un approbateur.
@@ -429,6 +432,17 @@ issue corrigée, puisque le scan suivant contredit une correction qui n'en étai
 
 4. **Double Validation & Piste d'Audit** :
    - L'approbation par un `SECURITY_CHAMPION`, `CISO` ou `ADMIN` consigne une entrée d'audit avec l'origine `"approval"`.
+
+5. **Ce qu'un champion sécurité peut approuver** (`four_eyes_champion_approves`, Réglages › Triage, réservé au gouverneur de la plateforme) :
+   - `any_request` — la valeur par défaut, conservée par une mise à niveau : un champion approuve toute demande sauf la sienne. Une organisation sans RSSI n'est jamais bloquée, et deux champions peuvent approuver les dérogations l'un de l'autre.
+   - `developers_only` : un champion n'approuve qu'une demande dont le demandeur détient le rôle développeur (`DEVELOPER`). Une demande déposée par un champion, un RSSI ou un administrateur attend alors un **RSSI ou un administrateur** — l'approbation entre pairs champions est fermée. L'approbation est refusée par un **409 `approver-out-of-scope`**, rien n'est enregistré ; l'écran des approbations en attente le dit à la place du bouton.
+   - `developers_endorsed` — **développeur → champion → RSSI ou administrateur** : comme `developers_only`, et l'approbation par un champion d'une **dérogation** d'un développeur (`not_affected`, `will_not_fix`) ne fait que la **viser**. La demande reste en attente, l'historique consigne une entrée d'origine `endorsement` nommant le champion (de `pending_approval` à `pending_approval`), et un RSSI ou un administrateur l'accorde — ou l'accorde sans visa. Un second visa est refusé par un **409 `exception-already-endorsed`**. Le `fixed` d'un développeur reste tranché par le champion (la prochaine analyse contredit une correction qui n'en était pas une), et **les règles de triage permanentes ne sont approuvées que par un RSSI ou un administrateur** : une règle est une dérogation accordée d'avance pour toutes les vulnérabilités qu'elle rencontrera. L'écran des approbations en attente propose **Viser** au lieu d'**Approuver**, nomme l'auteur du visa et dit quand une demande est déjà visée.
+   - **Un demandeur inconnu est refusé à un champion** (fermé par défaut) : une demande dont l'historique ne nomme personne, un compte supprimé depuis, le webhook d'un traqueur (`JIRA_webhook`…) — aucun compte n'atteste qu'un développeur a demandé.
+   - **Le rôle du demandeur est celui qu'il détient au moment de l'approbation**, non celui du dépôt de la demande : rien n'enregistrait ce dernier, et toute demande plus ancienne serait donc inconnue ; un développeur promu depuis est refusé (la lecture la plus étroite), et un champion redevenu développeur depuis l'a été par un administrateur — qui aurait pu approuver la demande lui-même, et dont le geste figure au journal d'audit.
+   - La règle vaut de la même façon pour les demandes en attente sur une vulnérabilité (`not_affected`, `will_not_fix`, `fixed`) et pour les règles de triage permanentes qui attendent leur seconde personne, y compris quand `triage_four_eyes_required` est désactivé.
+   - Elle ne limite que les approbations. Un champion peut toujours **refuser** une demande, et règle toujours un `fixed` de sa propre décision, comme tout rôle qui approuve — pour `fixed` la portée est une question de cohérence, le contrôle porte sur les dérogations.
+   - Une valeur enregistrée que le catalogue ne propose pas est lue comme `developers_endorsed`, la plus étroite.
+   - Le passage à `developers_only` ou à `developers_endorsed` est refusé tant qu'aucun compte administrateur ou RSSI n'est actif — et tant que l'une de ces valeurs s'applique, **le dernier administrateur ou RSSI actif ne peut être ni rétrogradé, ni désactivé, ni supprimé**, depuis les écrans des comptes, par une demande de compte ou par l'annuaire SCIM : **409 `last-senior-approver`**, rien n'est écrit. Donnez d'abord le rôle à un autre compte, ou remettez la portée à `any_request`. Avec un seul, les dérogations de cette personne n'ont personne au-dessus pour les approuver : elle demande à un champion ou à un développeur de déposer la demande.
 
 ---
 

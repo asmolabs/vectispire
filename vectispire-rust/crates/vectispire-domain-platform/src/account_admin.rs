@@ -48,7 +48,7 @@ pub enum AccountInputError {
     DisplayNameTooLong,
 }
 
-pub use vectispire_contracts::account_admin::AccountRefusal;
+pub use vectispire_contracts::account_admin::{AccountRefusal, LAST_SENIOR_APPROVER};
 
 /// An e-mail address: trimmed, at most 255 units, shaped like one.
 ///
@@ -288,6 +288,49 @@ pub struct Lockout {
     pub other_active_administrators: i64,
 }
 
+/// Who would be left once an account changes or goes — counted under the administrators' lock
+/// (`vectispire_storage::accounts`), this account excluded.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Remaining {
+    /// Active administrators (`SUPERUSER`, `ADMIN`) other than this account.
+    pub administrators: i64,
+    /// Active administrators and CISOs other than this account: who approves what a security champion may
+    /// not ([`approves_above_champions`]).
+    pub senior_approvers: i64,
+    /// Whether `four_eyes_champion_approves` reserves approvals to them — any value but `any_request`, a value
+    /// no save accepts included, as the approval reads it.
+    pub seniors_required: bool,
+}
+
+/// A role that approves what `four_eyes_champion_approves` withholds from a champion: an administrator or a
+/// CISO. Asked of the scope itself, so the guard and the approval never disagree on who that is.
+#[must_use]
+pub fn approves_above_champions(role: Role) -> bool {
+    role.can_approve_triage()
+        && vectispire_contracts::triage::ChampionScope::DevelopersEndorsed.admits(role, None)
+}
+
+/// The other end of the setting's own save rule: switching to a narrower scope is refused with no active
+/// administrator or CISO, and so is the change — a demotion, a deactivation, a deletion — that would take
+/// the last one away while it holds. Without this, the queue keeps every reserved request waiting for nobody
+/// until the governor switches the setting back. `before` and `after` are the role and the activation on
+/// each side of the change; a deletion is `after` inactive.
+pub fn refuse_stranding(
+    before: (Role, bool),
+    after: (Role, bool),
+    remaining: Remaining,
+) -> Result<(), AccountRefusal> {
+    let senior = |(role, active): (Role, bool)| active && approves_above_champions(role);
+    if remaining.seniors_required
+        && senior(before)
+        && !senior(after)
+        && remaining.senior_approvers == 0
+    {
+        return Err(AccountRefusal::LastSeniorApprover);
+    }
+    Ok(())
+}
+
 /// `AccountRules.refuseSelfLockout`.
 pub fn refuse_lockout(change: Lockout) -> Result<(), AccountRefusal> {
     if change.is_self && !change.will_be_active {
@@ -318,19 +361,23 @@ pub fn refuse_own_role_change(
     }
 }
 
-/// `AccountRules.refuseDeletion`.
+/// `AccountRules.refuseDeletion`, and the last administrator or CISO a narrower champion scope needs.
 pub fn refuse_deletion(
     is_self: bool,
-    administers: bool,
-    other_active_administrators: i64,
+    account: &AdministeredAccount,
+    remaining: Remaining,
 ) -> Result<(), AccountRefusal> {
     if is_self {
-        Err(AccountRefusal::OwnDeletion)
-    } else if administers && other_active_administrators == 0 {
-        Err(AccountRefusal::LastAdministratorDeleted)
-    } else {
-        Ok(())
+        return Err(AccountRefusal::OwnDeletion);
     }
+    if account.administers() && remaining.administrators == 0 {
+        return Err(AccountRefusal::LastAdministratorDeleted);
+    }
+    refuse_stranding(
+        (account.role, account.active),
+        (account.role, false),
+        remaining,
+    )
 }
 
 /// What a change does to the address, decided against the account (`emailChange`): resending the one
@@ -458,7 +505,7 @@ pub struct Asked {
 /// approver who applies it, each acting in turn.
 pub fn decide(
     before: &AdministeredAccount,
-    other_active_administrators: i64,
+    remaining: Remaining,
     acting: Acting,
     asked: Asked,
 ) -> Result<DecidedChange, AccountRefusal> {
@@ -471,9 +518,14 @@ pub fn decide(
         was_administrator: before.administers(),
         will_administer: next_role.is_administrative(),
         will_be_active: next_active,
-        other_active_administrators,
+        other_active_administrators: remaining.administrators,
     })?;
     refuse_own_role_change(is_self, before.role, next_role)?;
+    refuse_stranding(
+        (before.role, before.active),
+        (next_role, next_active),
+        remaining,
+    )?;
     Ok(DecidedChange {
         role: next_role,
         role_sent: asked.role.is_some(),
@@ -597,17 +649,142 @@ mod tests {
         );
     }
 
+    fn held(role: Role, active: bool) -> AdministeredAccount {
+        AdministeredAccount {
+            id: 7,
+            username: "carol".into(),
+            email: None,
+            display_name: None,
+            role,
+            active,
+            must_change_password: false,
+            mfa_enabled: false,
+            federated: false,
+            scim_managed: false,
+            scim_lowered_from: None,
+            has_password: true,
+            created_at: Instant::utc(2026, 1, 1, 0, 0, 0).expect("instant"),
+        }
+    }
+
+    fn remaining(administrators: i64, senior_approvers: i64, required: bool) -> Remaining {
+        Remaining {
+            administrators,
+            senior_approvers,
+            seniors_required: required,
+        }
+    }
+
     #[test]
     fn deletion() {
+        let admin = held(Role::Admin, true);
         assert_eq!(
-            refuse_deletion(true, true, 5),
+            refuse_deletion(true, &admin, remaining(5, 5, false)),
             Err(AccountRefusal::OwnDeletion)
         );
         assert_eq!(
-            refuse_deletion(false, true, 0),
+            refuse_deletion(false, &admin, remaining(0, 3, false)),
             Err(AccountRefusal::LastAdministratorDeleted)
         );
-        assert_eq!(refuse_deletion(false, false, 0), Ok(()));
+        assert_eq!(
+            refuse_deletion(false, &held(Role::User, true), remaining(0, 0, true)),
+            Ok(())
+        );
+        // The last CISO while a narrower champion scope holds; the same with the scope at any request.
+        let ciso = held(Role::Ciso, true);
+        assert_eq!(
+            refuse_deletion(false, &ciso, remaining(1, 0, true)),
+            Err(AccountRefusal::LastSeniorApprover)
+        );
+        assert_eq!(
+            refuse_deletion(false, &ciso, remaining(1, 0, false)),
+            Ok(())
+        );
+        assert_eq!(
+            refuse_deletion(false, &held(Role::Ciso, false), remaining(1, 0, true)),
+            Ok(())
+        );
+    }
+
+    /// Who approves above a champion is read off the scope: the administrator and the CISO — not the
+    /// governor, who approves no triage, nor the champion it holds back.
+    #[test]
+    fn the_last_administrator_or_ciso_stays_while_a_narrower_scope_holds() {
+        let seniors: Vec<Role> = Role::ALL
+            .iter()
+            .copied()
+            .filter(|role| approves_above_champions(*role))
+            .collect();
+        assert_eq!(seniors, vec![Role::Admin, Role::Ciso]);
+        let last = remaining(3, 0, true);
+        // Every way out: demoted to anything below, deactivated, both.
+        for (role, active) in [
+            (Role::SecurityChampion, true),
+            (Role::Developer, true),
+            (Role::Auditor, true),
+            (Role::Superuser, true),
+            (Role::Ciso, false),
+        ] {
+            assert_eq!(
+                refuse_stranding((Role::Ciso, true), (role, active), last),
+                Err(AccountRefusal::LastSeniorApprover),
+                "{role:?} {active}"
+            );
+        }
+        // Staying a senior — CISO to administrator — or another one left, or the scope at any request.
+        assert_eq!(
+            refuse_stranding((Role::Ciso, true), (Role::Admin, true), last),
+            Ok(())
+        );
+        assert_eq!(
+            refuse_stranding(
+                (Role::Ciso, true),
+                (Role::Developer, true),
+                remaining(3, 1, true)
+            ),
+            Ok(())
+        );
+        assert_eq!(
+            refuse_stranding(
+                (Role::Ciso, true),
+                (Role::Developer, true),
+                remaining(3, 0, false)
+            ),
+            Ok(())
+        );
+        // Nothing to lose: an inactive CISO, a champion, a reactivation.
+        assert_eq!(
+            refuse_stranding((Role::Ciso, false), (Role::Developer, false), last),
+            Ok(())
+        );
+        assert_eq!(
+            refuse_stranding(
+                (Role::SecurityChampion, true),
+                (Role::Developer, true),
+                last
+            ),
+            Ok(())
+        );
+        // The change itself is refused: the administrator demoting the last CISO, through `decide`.
+        let refused = decide(
+            &held(Role::Ciso, true),
+            last,
+            Acting {
+                id: 1,
+                role: Role::Admin,
+            },
+            Asked {
+                email: EmailRequest::Untouched,
+                role: Some(Role::Developer),
+                active: None,
+                password_hash: None,
+            },
+        );
+        assert_eq!(refused, Err(AccountRefusal::LastSeniorApprover));
+        assert_eq!(
+            vectispire_contracts::account_admin::LAST_SENIOR_APPROVER,
+            "last-senior-approver"
+        );
     }
 
     #[test]

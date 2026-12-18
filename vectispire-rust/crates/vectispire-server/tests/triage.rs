@@ -371,7 +371,7 @@ async fn each_refusal_falls_on_the_guard_it_names() {
     let (_, admin) = app.signed_in("admin", Role::Admin).await;
     let (_, auditor) = app.signed_in("auditor", Role::Auditor).await;
     let (_, governor) = app.signed_in("governor", Role::Superuser).await;
-    let (dev_id, dev) = app.signed_in("dev", Role::User).await;
+    let (dev_id, dev) = app.signed_in("dev", Role::Developer).await;
     let granted = app.repository("https://git.example.com/granted.git").await;
     let hidden = app.repository("https://git.example.com/hidden.git").await;
     fixtures::grant(&app.db, Some(dev_id), None, "repository", granted)
@@ -515,7 +515,7 @@ async fn each_refusal_falls_on_the_guard_it_names() {
 async fn a_bulk_decision_is_all_or_nothing_and_one_audit_entry() {
     let app = App::new("bulk").await;
     let (_, admin) = app.signed_in("admin", Role::Admin).await;
-    let (dev_id, dev) = app.signed_in("dev", Role::User).await;
+    let (dev_id, dev) = app.signed_in("dev", Role::Developer).await;
     let granted = app.repository("https://git.example.com/granted.git").await;
     let hidden = app.repository("https://git.example.com/hidden.git").await;
     fixtures::grant(&app.db, Some(dev_id), None, "repository", granted)
@@ -638,7 +638,7 @@ async fn four_eyes_queues_a_settlement_and_an_approval_grants_what_was_asked() {
     let (_, admin) = app.signed_in("admin", Role::Admin).await;
     let (_, ciso) = app.signed_in("ciso", Role::Ciso).await;
     let (champion_id, champion) = app.signed_in("champion", Role::SecurityChampion).await;
-    let (dev_id, dev) = app.signed_in("dev", Role::User).await;
+    let (dev_id, dev) = app.signed_in("dev", Role::Developer).await;
     let repository = app.repository("https://git.example.com/a.git").await;
     for account in [dev_id, champion_id] {
         fixtures::grant(&app.db, Some(account), None, "repository", repository)
