@@ -12,16 +12,16 @@ python3 vectispire-rust/scripts/dashboard.py --record   # et ajoute le commit co
 ## En bref _(généré)_
 
 <!-- generated:overview -->
-État au 19/12/2026, `8248f4c1b` sur `feat/security-roles-pages` + 27 fichier(s) non commités.
+État au 20/12/2026, `e495e75be` sur `feat/checklist-cards-3` + 7 fichier(s) non commités.
 
 | Indicateur | Valeur | Progression |
 |---|---|---|
-| Routes servies par Rust (OpenAPI) | 381 / 383 | ████████████████████ 99 % |
+| Routes servies par Rust (OpenAPI) | 382 / 384 | ████████████████████ 99 % |
 | Contrats externes (agent, CI/CD, entrants) | 70 / 70 | ████████████████████ 100 % |
 | Exigences ASVS niveau 2 implémentées | 178 / 201 applicables | ██████████████████░░ 89 % |
 | Exigences ASVS partielles / à faire | 16 / 0 | |
-| Tests (déclarés) | 3000 | |
-| Lignes de Rust (`src/`) | 306168 | |
+| Tests (déclarés) | 3011 | |
+| Lignes de Rust (`src/`) | 306579 | |
 <!-- /generated:overview -->
 
 ## Décisions en attente
@@ -262,7 +262,7 @@ Le registre complet: [`ASVS_RUST.fr.md`](../docs/architecture/security/fr/ASVS_R
 | Crate | Tests | Lignes (`src/`) |
 |---|---|---|
 | `agent` | 48 | 2711 |
-| `contracts` | 38 | 17237 |
+| `contracts` | 40 | 17323 |
 | `crypto` | 73 | 5134 |
 | `domain` | 139 | 47 |
 | `domain-assessment` | 223 | 22432 |
@@ -271,9 +271,9 @@ Le registre complet: [`ASVS_RUST.fr.md`](../docs/architecture/security/fr/ASVS_R
 | `domain-platform` | 265 | 20912 |
 | `kernel` | 19 | 1516 |
 | `scanning` | 165 | 15065 |
-| `server` | 833 | 61512 |
-| `storage` | 161 | 42424 |
-| `ui` | 418 | 54483 |
+| `server` | 835 | 61546 |
+| `storage` | 161 | 42459 |
+| `ui` | 425 | 54739 |
 | `verify` | 20 | 1088 |
 
 _Déclarés, pas exécutés: les suites base de données tournent par `scripts/test-databases.sh` sur MySQL 9.4, PostgreSQL 17.6 et 19.0._
@@ -357,6 +357,7 @@ Un relevé par commit, ajouté par `--record`; l'écart avec le relevé précéd
 | 2026-12-19 | `d11f06e11+` | 380 (+0) | 70 (+0) | 178 / 16 / 0 | 2990 (+9) | 305132 (+682) |
 | 2026-12-19 | `c0b932a9d+` | 380 (+0) | 70 (+0) | 178 / 16 / 0 | 2997 (+7) | 305772 (+640) |
 | 2026-12-19 | `8248f4c1b+` | 381 (+1) | 70 (+0) | 178 / 16 / 0 | 3000 (+3) | 306168 (+396) |
+| 2026-12-20 | `e495e75be+` | 382 (+1) | 70 (+0) | 178 / 16 / 0 | 3011 (+11) | 306579 (+411) |
 <!-- /generated:history -->
 
 ## Commits _(généré)_
@@ -364,19 +365,24 @@ Un relevé par commit, ajouté par `--record`; l'écart avec le relevé précéd
 <!-- generated:commits -->
 | Date | Commit | Sujet |
 |---|---|---|
-| 2026-12-19 | `8248f4c1b` | feat(ui): "State of security" and "One decision at a time" for the security roles |
-| 2026-12-19 | `c0b932a9d` | feat(ui): "One question at a time" and "My project in one page" in the simplified view |
-| 2026-12-19 | `d11f06e11` | feat(ui): "One update, many fixes" — the remediation page in the simplified view |
-| 2026-12-19 | `d51425ccf` | feat(ui): "Can I release?", the rules behind it, whether the scan worked, and "My findings" |
-| 2026-12-19 | `ad56663a3` | feat(ui): "My work" home, a glossary and whom to ask, in the simplified view |
-| 2026-12-19 | `b351ea4f5` | Merge remote-tracking branch 'github/rust-2' into feat/simplified-view |
+| 2026-12-19 | `e495e75be` | test: the language route is the audit reader's too, and the catalogue counts 58 settings |
+| 2026-12-19 | `fb4bc35d8` | fix(ui): the account's language is kept in the browser too, for the next sign-in page |
+| 2026-12-19 | `94ae2ca3a` | feat: a default interface language for everyone, and each account's last choice kept |
+| 2026-12-19 | `9bca564fa` | fix(ui): the refusal recorded in the audit log reads in French |
+| 2026-12-19 | `a845660da` | feat: "Is this being used?" — adoption counted by role, never named |
+| 2026-12-19 | `5b59210db` | feat(ui): "State of security" and "One decision at a time" for the security roles |
+| 2026-12-19 | `5bc79aed0` | test(e2e): the report test chooses the normal view, where a project's reports are |
+| 2026-12-19 | `a0f41f5fa` | feat(ui): "One question at a time" and "My project in one page" in the simplified view |
+| 2026-12-19 | `3cbc477be` | feat(ui): "One update, many fixes" — the remediation page in the simplified view |
+| 2026-12-19 | `164950dd4` | feat(ui): "Can I release?", the rules behind it, whether the scan worked, and "My findings" |
+| 2026-12-19 | `827f0fee4` | feat(ui): "My work" home, a glossary and whom to ask, in the simplified view |
+| 2026-12-18 | `b4d4afe6b` | fix(ui): what the review of the view switch found — phone and folded menu, a developer's approvals, a tolerant stored view |
+| 2026-12-18 | `66a05c3e1` | feat(ui): a simplified or normal view, chosen on the top bar and kept with the account |
 | 2026-12-18 | `cac4bb851` | feat(ui): a list opens at the page size last picked in this browser |
 | 2026-12-18 | `417c09ce5` | fix(ui): the compliance controls read in French, their score beside a long title |
 | 2026-12-18 | `44ba72028` | fix(ui): what the server writes in English reads in French on the screen |
 | 2026-12-18 | `1e8fed11c` | fix(ui): the visibility rule reads in words to whoever may not change it |
-| 2026-12-18 | `2985f4618` | fix(ui): what the review of the view switch found — phone and folded menu, a developer's approvals, a tolerant stored view |
 | 2026-12-18 | `6430f568e` | test(checklists): prove a suggestion request read as ended is followed at once; free the queue slot with it |
-| 2026-12-18 | `03d72679b` | feat(ui): a simplified or normal view, chosen on the top bar and kept with the account |
 | 2026-12-18 | `1377f0fd5` | Merge pull request #274 from asmolabs/feat/quality-screen-layout |
 | 2026-12-18 | `345aa54bc` | fix(storage): a retry that gives up on MySQL 1615 says how many attempts it made, and how long |
 | 2026-12-18 | `d1a658dd0` | Merge rust-2 into feat/quality-screen-layout: the DEVELOPER role, the champion's endorsement and the data-integrity review |
@@ -389,9 +395,4 @@ Un relevé par commit, ajouté par `--record`; l'écart avec le relevé précéd
 | 2026-12-18 | `7a2830a35` | fix(ui): the focus comes back to a row menu's summary, and the browser suite opens the menus |
 | 2026-12-18 | `905e832e3` | Data integrity: review of migrate, the fingerprint and schema parity, and seventeen fixes (#277) |
 | 2026-12-18 | `a792b84e2` | fix: a framed table scrolls once, a suggestion run frees its project when it ends, the module's budget follows the screens |
-| 2026-12-18 | `5031ecebe` | feat(ui): the compliance matrix's "Measured on" is a day and one short line |
-| 2026-12-18 | `5fdc5aa28` | fix: keep what rust-2 brought that the branch's replay over it set aside |
-| 2026-12-18 | `56e454ab5` | fix(ui): a server-paged list scrolls with the page even when it fits one page |
-| 2026-12-18 | `fdc65ccfc` | feat(ui): a paged list is turned above and under its rows, and scrolls with the page |
-| 2026-12-18 | `b308115d4` | fix(ui): what the CISO's pass found — month table, settings buttons, branches, statement, project links |
 <!-- /generated:commits -->

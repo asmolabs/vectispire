@@ -56,7 +56,11 @@ plutôt que d'en ouvrir une seconde. Un autre modèle s'ouvre à côté : voir
 ## 2. Répondre aux lignes
 
 Les lignes sont groupées comme le modèle les groupe : par domaine, puis par objectif, dans l'ordre de
-la feuille. Chacune montre son contrôle, son contact et son KPI dans les mots du modèle, la preuve
+la feuille. Chaque domaine est un **chapitre** repliable : sa barre dit combien de ses lignes ont leur
+réponse — une réponse reportée encore en attente de confirmation n'est pas comptée — et la page s'ouvre
+sur le premier chapitre où une ligne reste à remplir. Chaque ligne est une carte : son contrôle comme
+question, à qui elle est **demandée** (une étiquette par profil, comme la carte
+[Contacts](#contacts-et-rappels-hebdomadaires) découpe la cellule), sur quoi elle est **jugée** (le KPI du modèle), la preuve
 qu'un « oui » demande, et ce qui l'empêche encore d'être soumise :
 
 | Affiché sur la ligne | Que faire |
@@ -72,6 +76,11 @@ un mot — *non applicable* ; le mot du modèle est montré à côté de chacun.
 applicable* demande un commentaire** (4 000 caractères au plus) : le lecteur de la checklist a besoin
 de la raison précisément sur ces lignes-là. L'écran refuse une réponse sans commentaire avant de rien
 envoyer.
+
+Une ligne encore sans réponse se remplit **sur sa carte** : *oui* est envoyé aussitôt, *non* et *non
+applicable* ouvrent le formulaire pour leur commentaire. La carte dit alors **Enregistré**, jusqu'à
+votre prochaine écriture. Une réponse déjà donnée se change derrière **Changer la réponse**, jamais
+d'un clic sur la carte.
 
 Répondre ne réécrit jamais une réponse : cela ajoute une ligne à l'**historique** de la ligne, sous
 votre nom — le compte connecté, jamais un nom saisi quelque part — et la plus récente est la réponse
