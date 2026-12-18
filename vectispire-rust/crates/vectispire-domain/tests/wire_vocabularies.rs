@@ -114,7 +114,7 @@ fn a_key_an_agent_and_a_policy_answer_the_bytes_they_answered_as_strings() {
     }
     for mode in ["delegated", "local", "LOCAL"] {
         unchanged::<AgentSummary>(&format!(
-            r#"{{"id":"6f1c1a52-6a0e-4a35-9a43-0d3c2b1a0001","name":"edge-7","description":null,"kind":"remote","enabled":true,"credentialsMode":"{mode}","labels":"gpu","sealsCredentials":false,"signsResults":true,"maxConcurrent":2,"hostname":"runner-7","platform":null,"version":null,"contractVersion":"1","lastSeenAt":"2026-06-01T12:00:00Z","online":true,"runningScans":1,"executors":null,"executorsReportedAt":null}}"#
+            r#"{{"id":"6f1c1a52-6a0e-4a35-9a43-0d3c2b1a0001","name":"edge-7","description":null,"kind":"remote","enabled":true,"credentialsMode":"{mode}","labels":"gpu","sealsCredentials":false,"signsResults":true,"maxConcurrent":2,"hostname":"runner-7","platform":null,"scansAnotherVariant":false,"version":null,"contractVersion":"1","lastSeenAt":"2026-06-01T12:00:00Z","online":true,"runningScans":1,"executors":null,"executorsReportedAt":null}}"#
         ));
     }
     for kind in ["built_in", "global", "repository", "container"] {
