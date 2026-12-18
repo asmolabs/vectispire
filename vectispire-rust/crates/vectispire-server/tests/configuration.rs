@@ -276,7 +276,7 @@ mod settings_routes {
 
         let read = app.get("/api/v1/settings", &user).await;
         assert_eq!(read.status, StatusCode::OK, "{}", read.text);
-        assert_eq!(read.body["settings"].as_array().map(Vec::len), Some(56));
+        assert_eq!(read.body["settings"].as_array().map(Vec::len), Some(57));
         let url = entry(&read.body, "notification_webhook_url");
         assert_eq!(url["value"], Value::Null);
         assert_eq!(url["configured"], true);
@@ -585,6 +585,82 @@ mod settings_routes {
             )
             .await,
             2
+        );
+    }
+
+    #[tokio::test]
+    async fn the_champion_s_scope_is_the_governor_s_and_needs_a_ciso_or_an_administrator() {
+        let app = App::new("settings_champion_scope").await;
+        let governor = app.token("governor", Role::Superuser).await;
+        let champion = app.token("champion", Role::SecurityChampion).await;
+        let narrow = json!({"four_eyes_champion_approves": "developers_only"});
+
+        // Filed under triage, any request until somebody decides otherwise, and a rule: the governor's.
+        let read = app.get("/api/v1/settings", &champion).await;
+        let scope = entry(&read.body, "four_eyes_champion_approves");
+        assert_eq!(
+            (
+                scope["section"].as_str(),
+                scope["value"].as_str(),
+                scope["default"].as_str()
+            ),
+            (Some("triage"), Some("any_request"), Some("any_request")),
+            "{scope}"
+        );
+        assert_eq!(
+            (&scope["configured"], &scope["governorOnly"]),
+            (&json!(false), &json!(true))
+        );
+
+        // Champions alone, however many: every request one of them raised would wait for nobody.
+        let stranded = app.put("/api/v1/settings", &governor, narrow.clone()).await;
+        assert_eq!(
+            stranded.status,
+            StatusCode::BAD_REQUEST,
+            "{}",
+            stranded.text
+        );
+        assert!(
+            stranded
+                .detail()
+                .starts_with("No active account is an administrator or a CISO"),
+            "{}",
+            stranded.text
+        );
+        assert_eq!(app.stored("four_eyes_champion_approves").await, None);
+
+        // With a CISO it is the governor's to switch — and nobody else's, the CISO included.
+        let ciso = app.token("ciso", Role::Ciso).await;
+        for token in [&ciso, &champion] {
+            let refused = app.put("/api/v1/settings", token, narrow.clone()).await;
+            assert_eq!(refused.status, StatusCode::FORBIDDEN, "{}", refused.text);
+        }
+        let unknown = app
+            .put(
+                "/api/v1/settings",
+                &governor,
+                json!({"four_eyes_champion_approves": "champions_too"}),
+            )
+            .await;
+        assert_eq!(unknown.status, StatusCode::BAD_REQUEST, "{}", unknown.text);
+        assert_eq!(
+            unknown.detail(),
+            "Requests a security champion may approve — Expected value: any_request or developers_only."
+        );
+        assert_eq!(app.stored("four_eyes_champion_approves").await, None);
+        let saved = app.put("/api/v1/settings", &governor, narrow).await;
+        assert_eq!(saved.status, StatusCode::OK, "{}", saved.text);
+        assert_eq!(
+            app.stored("four_eyes_champion_approves").await.as_deref(),
+            Some("developers_only")
+        );
+        // Audited under the governor's name, like every rule the governor changes.
+        assert_eq!(
+            app.count(
+                "select count(*) from t_audit_log where operation_type = 'SETTING_UPDATED' and user_id = 'governor'"
+            )
+            .await,
+            1
         );
     }
 

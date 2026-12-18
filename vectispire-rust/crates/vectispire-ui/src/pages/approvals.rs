@@ -5,6 +5,12 @@
 //! **What a person may do is the server's rule, said once here**: approving takes a role that approves triage
 //! (`Role::can_approve_triage`) and somebody other than the author — the author is offered to withdraw instead;
 //! turning down takes an approver or the author. The server refuses the rest whatever is shown.
+//!
+//! **What a champion may not approve is the server's reading, not the screen's**: where the settings keep the
+//! security champions to developers' requests, the queue names the requests reserved to a CISO or an
+//! administrator (`PendingApprovals::reserved_issues`, `reserved_rules`) — the screen knows nobody's role but
+//! its reader's. Such a request says why instead of offering a button that would answer 409; turning it down
+//! stays offered, since a refusal approves nothing.
 
 use super::project_checklist::save_href;
 use super::scan_evidence::EvidenceSave;
@@ -110,7 +116,8 @@ pub fn PendingTable(
                             td { {when(entry.requested_at.or(entry.decided_at))} }
                             td { {when(entry.expires_at)} }
                             td {
-                                {gestures(l, Awaiting::Issue(entry.issue_id), entry.requested_by.as_deref(), &me, approves, on_approve, on_refuse)}
+                                {gestures(l, Awaiting::Issue(entry.issue_id), entry.requested_by.as_deref(), &me, approves,
+                                    pending.reserved_issues.contains(&entry.issue_id), on_approve, on_refuse)}
                             }
                         }
                     }
@@ -137,7 +144,8 @@ pub fn PendingTable(
                             td { {when(Some(rule.proposed_at))} }
                             td { {when(Some(rule.expires_at))} }
                             td {
-                                {gestures(l, Awaiting::Rule(rule.id), Some(rule.proposed_by.as_str()), &me, approves, on_approve, on_refuse)}
+                                {gestures(l, Awaiting::Rule(rule.id), Some(rule.proposed_by.as_str()), &me, approves,
+                                    pending.reserved_rules.contains(&rule.id), on_approve, on_refuse)}
                             }
                         }
                     }
@@ -148,21 +156,28 @@ pub fn PendingTable(
     }
 }
 
-/// The buttons one request offers its reader: approve to an approver who did not ask; withdraw to its author;
-/// turn down to an approver. The author is told why they may not approve.
+/// The buttons one request offers its reader: approve to an approver who did not ask and whom the request is
+/// not `reserved` from; withdraw to its author; turn down to an approver. The author is told why they may not
+/// approve, and so is a champion reading a request reserved to a CISO or an administrator.
+#[allow(clippy::too_many_arguments)]
 fn gestures(
     l: Lang,
     item: Awaiting,
     author: Option<&str>,
     me: &str,
     approves: bool,
+    reserved: bool,
     on_approve: EventHandler<Awaiting>,
     on_refuse: EventHandler<Awaiting>,
 ) -> Element {
     let own = author.is_some_and(|a| same_person(a, me));
     rsx! {
-        if approves && !own {
+        if approves && !own && !reserved {
             button { r#type: "button", onclick: move |_| on_approve.call(item), {Words::Approve.get(l)} }
+        }
+        // Their own request says so already; one reason is enough.
+        if approves && !own && reserved {
+            span { class: "hint", {Words::Reserved.get(l)} " " }
         }
         if own {
             span { class: "hint", {Words::OwnRequest.get(l)} " " }

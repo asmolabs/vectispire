@@ -41,6 +41,7 @@ impl From<Refusal> for ApiError {
             // A 409 naming its cause, so a screen offers what the server accepts rather than parse a
             // sentence: the request is well formed, and the same body succeeds elsewhere or later.
             Refusal::NotIndependent { .. }
+            | Refusal::ApproverOutOfScope { .. }
             | Refusal::ApprovalDiffers { .. }
             | Refusal::ChangedMeanwhile => Self {
                 code: refusal.code().to_owned(),
@@ -137,6 +138,7 @@ async fn written(
     let approver = Approver {
         id: caller.account.id,
         username: &caller.account.username,
+        role: caller.account.role,
     };
     Ok(store::decide(
         &state.db, ids, &visible, &decision, authority, approver, four_eyes,

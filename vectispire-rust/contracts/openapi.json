@@ -32976,12 +32976,32 @@
           "truncated": {
             "type": "boolean",
             "description": "More issues wait than the page holds: the oldest are not listed."
+          },
+          "reservedIssues": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "The issues of [`Self::issues`] whose request the **reader** may not approve because it is reserved to a\nCISO or an administrator (`four_eyes_champion_approves` = `developers_only`, the reader a security\nchampion, the requester not a developer or unknown) — the server's own reading, so the screen says why\ninstead of offering a button that answers 409 `approver-out-of-scope`. Empty for every other reader.",
+            "default": []
+          },
+          "reservedRules": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "The same for [`Self::rules`], by rule id.",
+            "default": []
           }
         },
         "required": [
           "issues",
           "rules",
-          "truncated"
+          "truncated",
+          "reservedIssues",
+          "reservedRules"
         ],
         "description": "`GET /api/v1/exceptions/pending`: the four-eyes queue the reader sees — the exceptions waiting on an issue,\nand the standing rules waiting for their second person. Nothing in it hides anything yet."
       },
@@ -38956,6 +38976,7 @@
           "sla_low_days",
           "triage_four_eyes_required",
           "four_eyes_independence_days",
+          "four_eyes_champion_approves",
           "checklist_auto_answer",
           "checklist_ai_suggestions",
           "checklist_suggestion_retention_days"

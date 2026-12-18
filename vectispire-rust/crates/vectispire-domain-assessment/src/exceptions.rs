@@ -29,6 +29,18 @@ pub use vectispire_contracts::exceptions::{
     ReviewRequest, RuleException,
 };
 
+/// Who asked for what an issue waits for: the last actor the history shows putting it into the queue —
+/// **the requester an approval is checked against** (`vectispire_storage::triage`), which the issue's own
+/// `triage_requested_by` only repeats since 2.1. `None`: no such entry, or one that names nobody.
+#[must_use]
+pub fn requester_of(history: &[HistoryEntry]) -> Option<&str> {
+    history
+        .iter()
+        .rev()
+        .find(|entry| entry.to_status == TriageStatus::PendingApproval.wire_name())
+        .and_then(|entry| entry.actor.as_deref())
+}
+
 /// One history entry of an excepted issue, oldest first.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HistoryEntry {

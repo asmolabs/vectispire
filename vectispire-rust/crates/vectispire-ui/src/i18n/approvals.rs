@@ -26,6 +26,8 @@ words! {
         Withdraw => "Withdraw", "Retirer";
         ReasonLabel => "Reason for turning it down (kept in the history)", "Motif du refus (conservé dans l’historique)";
         OwnRequest => "Your own request: somebody else approves it.", "Votre propre demande : une autre personne l’approuve.";
+        Reserved => "Reserved to a CISO or an administrator: a security champion approves only what a developer asked for.",
+            "Réservée à un RSSI ou à un administrateur : un champion sécurité n’approuve que ce qu’un développeur a demandé.";
         Approved => "Approved: the exception now applies.", "Approuvée : l’exception s’applique désormais.";
         Refused => "Turned down: the issue is back under review.", "Refusée : la vulnérabilité est de nouveau à revoir.";
         ApprovedRule => "Rule approved: it settles the new issues it matches from now on.", "Règle approuvée : elle tranche désormais les nouvelles vulnérabilités qu’elle reconnaît.";

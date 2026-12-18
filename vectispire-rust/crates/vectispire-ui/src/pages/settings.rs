@@ -69,6 +69,24 @@ fn SettingRow(
     let control = match (view.setting_type, &value) {
         // Withheld from this reader: nothing to show, nothing to send back.
         (_, None) => rsx! { em { {Words::SettingsWithheld.get(l)} } },
+        // One of a few words: a list, so that nobody types a value the save refuses. A stored value the
+        // catalogue no longer offers stays listed, as stored, rather than silently becoming the first.
+        (_, Some(_)) if key.choices().is_some() => {
+            let offered = key.choices().unwrap_or_default();
+            let stranger = (!offered.contains(&shown.as_str())).then(|| shown.clone());
+            rsx! {
+                select { id: "{id}", value: "{shown}", disabled: !writable,
+                    onchange: move |e| on_edit.call((key, e.value())),
+                    for choice in offered.iter().copied() {
+                        option { value: "{choice}", selected: shown == choice,
+                            {setting_words::choice(l, key, choice)} }
+                    }
+                    if let Some(stored) = stranger {
+                        option { value: "{stored}", selected: true, "{stored}" }
+                    }
+                }
+            }
+        }
         (SettingType::Boolean, Some(v)) => rsx! {
             input { id: "{id}", r#type: "checkbox", checked: v == "true", disabled: !writable,
                 onchange: move |e| on_edit.call((key, if e.checked() { "true".to_owned() } else { "false".to_owned() })) }

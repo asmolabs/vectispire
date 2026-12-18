@@ -55,14 +55,21 @@ struct QueueProps {
     lang: Lang,
     me: String,
     approves: bool,
+    #[props(default)]
+    reserved: bool,
 }
 
 #[allow(non_snake_case)]
 fn QueueHost(props: QueueProps) -> Element {
+    let issue = excepted("pending_approval", Some("alice"), None);
     let pending = PendingApprovals {
-        issues: vec![excepted("pending_approval", Some("alice"), None)],
-        rules: Vec::new(),
-        truncated: false,
+        reserved_issues: if props.reserved {
+            vec![issue.issue_id]
+        } else {
+            Vec::new()
+        },
+        issues: vec![issue],
+        ..PendingApprovals::default()
     };
     rsx! {
         PendingTable { lang: props.lang, pending, me: props.me, approves: props.approves,
@@ -71,16 +78,57 @@ fn QueueHost(props: QueueProps) -> Element {
 }
 
 fn queue(lang: Lang, me: &str, approves: bool) -> String {
+    queue_with(lang, me, approves, false)
+}
+
+fn queue_with(lang: Lang, me: &str, approves: bool, reserved: bool) -> String {
     let mut dom = VirtualDom::new_with_props(
         QueueHost,
         QueueProps {
             lang,
             me: me.to_owned(),
             approves,
+            reserved,
         },
     );
     dom.rebuild_in_place();
     dioxus_ssr::render(&dom)
+}
+
+#[test]
+fn a_request_reserved_to_a_ciso_says_why_and_offers_no_approval() {
+    // What the server reserves from this reader: no button that would answer 409, the reason instead, and
+    // the refusal still offered — turning a request down approves nothing.
+    let champion = queue_with(Lang::En, "bob", true, true);
+    assert!(!champion.contains(">Approve<"), "{champion}");
+    assert!(
+        champion.contains("Reserved to a CISO or an administrator"),
+        "{champion}"
+    );
+    assert!(champion.contains("Turn down"), "{champion}");
+    let en_francais = queue_with(Lang::Fr, "bob", true, true);
+    assert!(!en_francais.contains(">Approuver<"), "{en_francais}");
+    assert!(
+        en_francais.contains("Réservée à un RSSI ou à un administrateur"),
+        "{en_francais}"
+    );
+    // Not reserved: the button, and no such sentence.
+    let free = queue_with(Lang::En, "bob", true, false);
+    assert!(
+        free.contains(">Approve<") && !free.contains("Reserved to"),
+        "{free}"
+    );
+    // The author reads their own reason, once; a reader who approves nothing reads neither.
+    let own = queue_with(Lang::En, "alice", true, true);
+    assert!(
+        own.contains("Your own request") && !own.contains("Reserved to"),
+        "{own}"
+    );
+    let reader = queue_with(Lang::En, "carol", false, true);
+    assert!(
+        !reader.contains("Reserved to") && !reader.contains(">Approve<"),
+        "{reader}"
+    );
 }
 
 #[test]
@@ -104,7 +152,7 @@ fn the_author_of_a_request_may_withdraw_it_and_never_approve_it() {
 fn an_empty_queue_says_so_in_both_languages() {
     let mut dom = VirtualDom::new(|| {
         rsx! {
-            PendingTable { lang: Lang::Fr, pending: PendingApprovals { issues: Vec::new(), rules: Vec::new(), truncated: false },
+            PendingTable { lang: Lang::Fr, pending: PendingApprovals::default(),
                 me: "bob", approves: true, on_approve: |_| {}, on_refuse: |_| {} }
         }
     });

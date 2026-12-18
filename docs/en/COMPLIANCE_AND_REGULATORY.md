@@ -263,7 +263,7 @@ setting to change. Several caps on one control keep the lowest ceiling.
 | No identity provider (`VECTISPIRE_OIDC_ISSUER`), and an active account holding a local password has no TOTP second factor: the name on an audit entry is only as good as that password. The detail counts them | 65 | ⑦ audit: same three controls |
 | No identity provider, and every active account holding a local password has enrolled TOTP: each account chooses it, so nothing requires it of the next account or keeps one from switching it off | 85 | ⑦ audit: same three controls |
 | An identity provider is configured and local password sign-in is still open beside it (`VECTISPIRE_PASSWORD_LOGIN` not `false`): the realm's second factor can be walked around | 85 | ⑦ audit: same three controls |
-| Four-eyes approval off (`triage_four_eyes_required`): whoever raises an exemption can grant it | 75 | ⑥ governance: `NIS2-ART21-GOV` |
+| Four-eyes approval off (`triage_four_eyes_required`): whoever marks an issue `fixed` settles it alone, until a scan contradicts it. An exemption still takes a second person (§7) | 75 | ⑥ governance: `NIS2-ART21-GOV` |
 
 Whether key custody is external (Vault Transit) is recorded but caps nothing.
 
@@ -397,7 +397,10 @@ receives its own justification vocabulary (`code_not_present`, `code_not_reachab
 ## 7. Four-eyes approval of exemptions
 
 Exemptions and risk acceptances — the part of DORA (Art. 9/13), NIS 2 and ISO 27001 (A.8.8) this
-workflow bears on — follow a four-eyes rule while `triage_four_eyes_required` is on (the default):
+workflow bears on — **always** take two people: `not_affected` and `will_not_fix` wait for a second
+person whoever asks, an approver included, and whatever the settings say. `triage_four_eyes_required`
+(on by default) governs `fixed` alone: on, a developer's `fixed` waits for an approver; off, whoever may
+triage settles it.
 
 1. **`SECURITY_CHAMPION` role**:
    - A security delegate inside the development teams (`administrative = false`, `globalSecurityScope = false`).
@@ -413,6 +416,15 @@ workflow bears on — follow a four-eyes rule while `triage_four_eyes_required` 
 
 4. **Dual authorisation & audit trail**:
    - Approval by a `SECURITY_CHAMPION`, `CISO` or `ADMIN` records an audit entry with origin `"approval"`.
+
+5. **What a security champion may approve** (`four_eyes_champion_approves`, Settings › Triage, the platform governor's):
+   - `any_request` — the default, and what an upgrade keeps: a champion approves any request but their own. An organisation with no CISO is never blocked, and two champions can approve each other's exemptions.
+   - `developers_only`: a champion approves only a request whose requester holds the developer role (`USER`). A request raised by a champion, a CISO or an administrator then waits for a **CISO or an administrator** — peer approval between champions is closed. The approval is refused **409 `approver-out-of-scope`**, nothing recorded; the pending approvals screen says so in place of the button.
+   - **An unknown requester is refused to a champion** (fail closed): a request whose history names nobody, an account deleted since, a tracker's webhook (`JIRA_webhook`…) — no account vouches that a developer asked.
+   - **The requester's role is the one held when the approval is given**, not when the request was raised: nothing recorded the earlier one, so every older request would be unknown; a developer promoted since is refused (the narrower reading), and a champion demoted to developer since was demoted by an administrator — who could have approved the request in person, and whose gesture is in the audit log.
+   - It applies alike to the requests waiting on an issue (`not_affected`, `will_not_fix`, `fixed`) and to the standing triage rules waiting for their second person, and with `triage_four_eyes_required` off too.
+   - It limits approvals only. A champion may still **turn down** any request, and still settles a `fixed` on their own decision as every approving role does — for `fixed` the scope is consistency, the control is on exemptions.
+   - Switching to `developers_only` is refused while no administrator or CISO account is active. With a single one, that person's own exemptions have nobody above to approve them: they ask a champion or a developer to raise the request.
 
 ---
 

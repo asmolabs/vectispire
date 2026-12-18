@@ -57,6 +57,13 @@ impl SettingExt for Setting {
         {
             return Err("the API root carries a query or a fragment (\"?\" or \"#\"): type the address alone, the path of each call is appended to it.".to_owned());
         }
+        // One of a few words: any other would be read as the narrower scope by the approval and shown as
+        // neither by the screen.
+        if let Some(choices) = self.choices()
+            && !choices.contains(&value)
+        {
+            return Err(format!("Expected value: {}.", choices.join(" or ")));
+        }
         self.setting_type().validate(value)
     }
 }
