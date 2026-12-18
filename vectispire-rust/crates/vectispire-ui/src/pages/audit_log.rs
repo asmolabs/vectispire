@@ -5,7 +5,7 @@
 //! `GET /api/v1/audit-log`. **The chain's verification is not filtered**: it is the whole log's, read once, so a
 //! filter that leaves three entries on screen never reads as "three entries verified".
 
-use super::table::{Direction, ServerSortHeader};
+use super::table::{Direction, ServerPager, ServerSortHeader};
 use super::{Loaded, use_api};
 use crate::api::AuditFilter;
 use crate::app::use_lang;
@@ -124,10 +124,11 @@ pub fn AuditFilters(
 pub fn AuditLog() -> Element {
     let l = use_lang()();
     let mut offset = use_signal(|| 0_u32);
+    let mut size = use_signal(|| PAGE);
     let mut applied = use_signal(AuditFilter::default);
     let page = use_api(move |api, token| {
-        let (at, filter) = (offset(), applied());
-        async move { api.audit_page(&token, &filter, PAGE, at).await }
+        let (at, filter, size) = (offset(), applied(), size());
+        async move { api.audit_page(&token, &filter, size, at).await }
     });
     let verification = use_api(|api, token| async move { api.verify_audit(&token).await });
     // The operations only fill one filter: while they are read the select offers "all operations", and their
@@ -165,12 +166,17 @@ pub fn AuditLog() -> Element {
                         let empty = if applied().narrows() { Gov::AuditNoMatch.get(l) } else { Text::AuditLogEmpty.get(l) };
                         return rsx! { p { class: "empty", {empty} } };
                     }
-                    let (from, to, total) = (entries.offset + 1, entries.offset + entries.items.len() as u32, entries.total);
-                    let more = u64::from(to) < total;
+                    let (shown, total) = (entries.items.len(), entries.total);
+                    let pager = move || rsx! {
+                        ServerPager { lang: l, offset: offset(), size: size(), shown, total: Some(total),
+                            on_offset: move |at| offset.set(at),
+                            on_size: move |n| { size.set(n); offset.set(0); } }
+                    };
                     rsx! {
                         if applied().narrows() {
                             p { role: "status", class: "hint", {fill(Gov::AuditFiltered.get(l), &[("total", &total.to_string())])} }
                         }
+                        {pager()}
                         div { class: "table-scroll",
                         table {
                             thead { tr {
@@ -202,13 +208,7 @@ pub fn AuditLog() -> Element {
                             }
                         }
                         }
-                        nav { class: "pager",
-                            button { r#type: "button", disabled: offset() == 0,
-                                onclick: move |_| offset.set(offset().saturating_sub(PAGE)), {Text::CommonPrevious.get(l)} }
-                            span { {fill(Text::CommonPageRange.get(l), &[("from", &from.to_string()), ("to", &to.to_string()), ("total", &total.to_string())])} }
-                            button { r#type: "button", disabled: !more,
-                                onclick: move |_| offset.set(offset() + PAGE), {Text::CommonNext.get(l)} }
-                        }
+                        {pager()}
                     }
                 })}
         }

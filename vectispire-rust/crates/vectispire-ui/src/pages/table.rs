@@ -244,6 +244,69 @@ pub fn TablePager(lang: Lang, table: Table, total: usize) -> Element {
     }
 }
 
+/// The pager of a list the server pages, shown above the list and under it: the rows shown — against the total
+/// when the server counts it —, the size, the way back and on. A long list once had its pager under a frame of its
+/// own height that scrolled apart from the page: two scrollbars, and the way on out of sight.
+///
+/// With no total, a page shorter than asked is the last: the routes never answer less than they were asked.
+#[component]
+pub fn ServerPager(
+    lang: Lang,
+    offset: u32,
+    size: u32,
+    shown: usize,
+    #[props(default)] total: Option<u64>,
+    on_offset: EventHandler<u32>,
+    #[props(default)] on_size: Option<EventHandler<u32>>,
+) -> Element {
+    let l = lang;
+    let shown_u32 = u32::try_from(shown).unwrap_or(u32::MAX);
+    let from = offset + 1;
+    let to = offset.saturating_add(shown_u32);
+    let more = match total {
+        Some(total) => u64::from(to) < total,
+        None => shown_u32 >= size,
+    };
+    // A list that fits on its first page has nothing to turn, above it or under it.
+    if offset == 0 && !more {
+        return rsx! {};
+    }
+    let range = match total {
+        Some(total) => fill(
+            Text::CommonPageRange.get(l),
+            &[
+                ("from", &from.to_string()),
+                ("to", &to.to_string()),
+                ("total", &total.to_string()),
+            ],
+        ),
+        None => fill(
+            Text::CommonPageShown.get(l),
+            &[("from", &from.to_string()), ("to", &to.to_string())],
+        ),
+    };
+    rsx! {
+        nav { class: "pager",
+            span { class: "muted", "{range}" }
+            if let Some(on_size) = on_size {
+                select { aria_label: Text::CommonPageSize.get(l),
+                    onchange: move |e| {
+                        if let Ok(n) = e.value().parse::<u32>() { on_size.call(n); }
+                    },
+                    for n in PAGE_SIZES.iter().copied() {
+                        option { key: "{n}", value: "{n}", selected: n as u32 == size,
+                            {fill(Text::CommonPerPage.get(l), &[("count", &n.to_string())])} }
+                    }
+                }
+            }
+            button { r#type: "button", disabled: offset == 0,
+                onclick: move |_| on_offset.call(offset.saturating_sub(size)), {Text::CommonPrevious.get(l)} }
+            button { r#type: "button", disabled: !more,
+                onclick: move |_| on_offset.call(offset + size), {Text::CommonNext.get(l)} }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{Direction, SortKey};

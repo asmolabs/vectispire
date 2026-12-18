@@ -305,6 +305,7 @@ words! {
         CommonPerPage => "{{count}} per page", "{{count}} par page";
         /// `common.page_range`
         CommonPageRange => "{{from}}–{{to}} of {{total}}", "{{from}}–{{to}} sur {{total}}";
+        CommonPageShown => "{{from}}–{{to}}", "{{from}} à {{to}}";
         /// `repositories.title`
         RepositoriesTitle => "Repositories", "Dépôts Git";
         RepositoriesSubtitle => "The Git repositories scanned, when each is scanned again, and how its last scan went.", "Les dépôts Git analysés, quand chacun l'est à nouveau, et comment s'est passée sa dernière analyse.";
