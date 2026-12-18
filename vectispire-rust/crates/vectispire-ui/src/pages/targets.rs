@@ -274,7 +274,7 @@ pub fn RepositoryTable(
                             td { class: "muted", {credential(row)} }
                             td { class: "last-scan",
                                 {last_scan(l, row.last_scan.as_ref())}
-                                if let Some(scan) = &row.last_scan { small { class: "muted", {scan.created_at.display_seconds()} } }
+                                if let Some(scan) = &row.last_scan { small { class: "muted", title: "{scan.created_at.display_seconds()}", {super::words::minute(scan.created_at)} } }
                             }
                             // The target's own backlog: what "n outstanding" counts.
                             td { class: "num",

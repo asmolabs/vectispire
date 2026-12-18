@@ -271,7 +271,7 @@ pub fn Repositories() -> Element {
         section { class: "repositories-page",
             // The page's two gestures in its head, as on every other list: they sat under the title, left-aligned.
             div { class: "page-head with-action",
-                div { h1 { {Text::RepositoriesTitle.get(l)} } }
+                div { h1 { {Text::RepositoriesTitle.get(l)} } p { class: "subtitle", {Text::RepositoriesSubtitle.get(l)} } }
                 if administers {
                     div { class: "head-actions",
                         if !rows.is_empty() {

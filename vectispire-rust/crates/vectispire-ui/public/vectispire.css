@@ -5240,9 +5240,11 @@ form.target-form,
   font-size: var(--text-xs);
 }
 
+/* Six frameworks: three and three, or six on a wide screen — auto-fit put five on a line and the sixth alone
+   beneath. */
 .frameworks {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(17.5rem, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: var(--space-3);
   margin: 0 0 var(--space-5);
 }
@@ -8323,6 +8325,39 @@ table.backlog td.triage .ticket > .icon {
 
 @media (max-width: 1000px) {
   .inventory-overview {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* The licence matrix: the kinds of release down the side, the categories across, a tag a cell. */
+table.license-matrix th[scope="row"] {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+table.license-matrix td {
+  white-space: nowrap;
+}
+
+.integration-name {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+@media (min-width: 1800px) {
+  .frameworks {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 900px) {
+  .frameworks {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 560px) {
+  .frameworks {
     grid-template-columns: minmax(0, 1fr);
   }
 }

@@ -30,6 +30,12 @@ fn when(at: Option<Instant>) -> String {
     at.map_or_else(|| "—".to_owned(), Instant::display_seconds)
 }
 
+/// The day alone in a register's column, the second on hover: an expiry is a date, and a column of
+/// `10:19:47` read as noise beside the decisions.
+fn on_day(at: Option<Instant>) -> String {
+    at.map_or_else(|| "—".to_owned(), super::words::day)
+}
+
 // -------------------------------------------------------------------------------------- threat feeds
 
 /// A feed's state as a tag, tinted as a scan's would be.
@@ -555,9 +561,9 @@ pub fn ExceptionTable(
                             td { {entry.rule_id.map_or_else(|| rsx! { {super::acceptance_line(l, entry).unwrap_or_default()} },
                                 |rule| rsx! { super::RouteLink { to: Route::TriageRuleDetail { id: rule },
                                     {fill(RuleWords::ByRule.get(l), &[("id", &rule.to_string())])} } })} }
-                            td { class: "when", {when(entry.expires_at)} if entry.lapsed { " " span { class: "tag severity-critical", {Words::Lapsed.get(l)} } } }
+                            td { class: "when", title: "{when(entry.expires_at)}", {on_day(entry.expires_at)} if entry.lapsed { " " span { class: "tag severity-critical", {Words::Lapsed.get(l)} } } }
                             td { class: if entry.last_reviewed_at.is_none() { "when muted" } else { "when" },
-                                {entry.last_reviewed_at.map_or_else(|| Words::NeverReviewed.get(l).to_owned(), Instant::display_seconds)} }
+                                {entry.last_reviewed_at.map_or_else(|| Words::NeverReviewed.get(l).to_owned(), super::words::day)} }
                             if reviews {
                                 td { class: "actions",
                                     for (outcome, word) in [("CONFIRMED", Words::ReviewConfirm), ("EXTENDED", Words::ReviewExtend), ("REVOKED", Words::ReviewRevoke)] {
@@ -602,7 +608,7 @@ pub fn ExceptionTable(
                             td { class: "num", "{rule.issues}" }
                             td { "{rule.proposed_by} · {rule.approved_by.clone().unwrap_or_else(|| RuleWords::NotApproved.get(l).to_owned())}"
                                 if rule.approval.as_deref() == Some("legacy") { " (" {crate::i18n::approvals::Words::LegacyShort.get(l)} ")" } }
-                            td { {when(Some(rule.expires_at))} }
+                            td { class: "when", title: "{when(Some(rule.expires_at))}", {on_day(Some(rule.expires_at))} }
                         }
                     }
                 }

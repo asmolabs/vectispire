@@ -280,7 +280,7 @@ pub fn menu(lang: Lang, role: Option<Role>) -> Vec<MenuGroup> {
                 vec![
                     (
                         Route::Settings {
-                            section: String::new(),
+                            query: crate::pages::SettingsQuery::default(),
                         },
                         ConfigurationWords::MenuSettings.get(l),
                     ),
