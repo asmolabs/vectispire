@@ -23,9 +23,9 @@ mod words;
 pub use crate::download::{DownloadHref, save_href};
 pub use contacts::{ContactsPanel, my_profiles, profile_options};
 pub use lines::{
-    AnswerDraft, AnswerForm, AsMeasuredSummary, HistoryView, LineAct, LineCard, LineFilter,
-    LineFilterBar, MeasurementBox, MeasurementsLine, Resting, by_domain, changed_since_submission,
-    filter_lines, still_to_fill,
+    AnswerDraft, AnswerForm, AsMeasuredSummary, ChapterSummary, HistoryView, LineAct, LineCard,
+    LineFilter, LineFilterBar, MeasurementBox, MeasurementsLine, Resting, by_domain,
+    changed_since_submission, chapter_progress, filter_lines, first_unfinished, still_to_fill,
 };
 pub use proofs::{Proof, ProofForm, ProofItem, performed_day};
 pub use revisions::{
@@ -77,6 +77,8 @@ struct Desk {
     notice: Signal<Option<String>>,
     refusal: Signal<Option<(Refused, Option<i64>)>>,
     busy: Signal<bool>,
+    /// The line the last accepted write was on: its card says "Saved", until the next write is sent.
+    written: Signal<Option<i64>>,
     saved: Signal<Option<(String, DownloadHref)>>,
     open: Signal<Option<Open>>,
     context: Load<ProjectContext, Box<Refused>>,
@@ -120,8 +122,10 @@ impl Desk {
         let (mut busy, mut notice, mut refusal, mut chosen) =
             (self.busy, self.notice, self.refusal, self.chosen);
         busy.set(false);
+        let mut saved_line = self.written;
         match result {
             Ok(written) => {
+                saved_line.set(item);
                 refusal.set(None);
                 notice.set(said);
                 // A move or a reopen answers a new revision: it is the one shown.
@@ -145,8 +149,9 @@ impl Desk {
         write: impl Future<Output = (Checked<ChecklistView>, Option<String>)> + 'static,
         item: Option<i64>,
     ) {
-        let mut busy = self.busy;
+        let (mut busy, mut written) = (self.busy, self.written);
         busy.set(true);
+        written.set(None);
         spawn(async move {
             let (result, said) = write.await;
             self.settle(result, said, item);
@@ -247,6 +252,7 @@ pub fn ProjectChecklist(id: i64) -> Element {
     let notice = use_signal(|| None::<String>);
     let refusal = use_signal(|| None::<(Refused, Option<i64>)>);
     let busy = use_signal(|| false);
+    let written = use_signal(|| None::<i64>);
     let open = use_signal(|| None::<Open>);
     let filter = use_signal(LineFilter::default);
     let mut saved = use_signal(|| None::<(String, DownloadHref)>);
@@ -279,6 +285,7 @@ pub fn ProjectChecklist(id: i64) -> Element {
         notice,
         refusal,
         busy,
+        written,
         saved,
         open,
         context,

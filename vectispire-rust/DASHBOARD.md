@@ -12,16 +12,16 @@ python3 vectispire-rust/scripts/dashboard.py --record   # et ajoute le commit co
 ## En bref _(généré)_
 
 <!-- generated:overview -->
-État au 18/12/2026, `81a4a64de` sur `fix/asvs-l2-audit-2026-12` + 18 fichier(s) non commités.
+État au 18/12/2026, `1377f0fd5` sur `feat/checklist-cards-2` + 7 fichier(s) non commités.
 
 | Indicateur | Valeur | Progression |
 |---|---|---|
-| Routes servies par Rust (OpenAPI) | 375 / 377 | ████████████████████ 99 % |
+| Routes servies par Rust (OpenAPI) | 376 / 378 | ████████████████████ 99 % |
 | Contrats externes (agent, CI/CD, entrants) | 70 / 70 | ████████████████████ 100 % |
 | Exigences ASVS niveau 2 implémentées | 178 / 201 applicables | ██████████████████░░ 89 % |
 | Exigences ASVS partielles / à faire | 16 / 0 | |
-| Tests (déclarés) | 2859 | |
-| Lignes de Rust (`src/`) | 290105 | |
+| Tests (déclarés) | 2954 | |
+| Lignes de Rust (`src/`) | 301380 | |
 <!-- /generated:overview -->
 
 ## Décisions en attente
@@ -183,7 +183,7 @@ intégrations — et qui doit répondre exactement comme Java.
 <!-- generated:modules -->
 | Module Java | État | Détail |
 |---|---|---|
-| schema | ✅ done, both engines | the baseline equal to the schema the real Flyway 12.4.0 builds from Java's files, seeded rows included, on MySQL 9.4 and 8.4 and PostgreSQL 17 and 19, followed by Rust migrations V2–V15 (including V14 `t_gate_policy` active-row uniqueness via `NULL` + `uq_gate_policy_active` / `uq_gate_policy_version` and per-template `t_checklist_contact`, and V15 `cwes` / `asvs_refs` on `t_finding` / `t_issue` plus `t_project_asvs_config` / `t_project_asvs_entry`); Java's files replayed with a Flyway history identical to Flyway's (how the tests build Java databases); a Java database refused in place, naming the conversion |
+| schema | ✅ done, both engines | the baseline equal to the schema the real Flyway 12.4.0 builds from Java's files, seeded rows included, on MySQL 9.4 and 8.4 and PostgreSQL 17 and 19, followed by Rust migrations V2–V16 (including V14 `t_gate_policy` active-row uniqueness via `NULL` + `uq_gate_policy_active` / `uq_gate_policy_version` and per-template `t_checklist_contact`, and V15 `cwes` / `asvs_refs` on `t_finding` / `t_issue` plus `t_project_asvs_config` / `t_project_asvs_entry`); Java's files replayed with a Flyway history identical to Flyway's (how the tests build Java databases); a Java database refused in place, naming the conversion |
 | the switch, Java → Rust (`vectispire migrate`) | ✅ done, all four servers and MySQL ↔ PostgreSQL | — see "The switch" |
 | access — sign-in, sessions, password change, the second factor, roles, visibility, integration API keys, SCIM provisioning, the account requests of four-eyes | 🟡 failed`, the hand-off in the one-time `zs_handoff` cookie. `VECTISPIRE_PASSWORD_LOGIN=false` closes the password door behind a provider (403, `LOGIN_BLOCKED`), refused loudly without one; `GET /auth/methods` and the compliance platform read the same `SignInMethods` (`tests/single_sign_on.rs` against a fake provider, `storage/tests/sign_on.rs` for the transaction and the races). **The single sign-on hand-off** (`POST /api/v1/auth/session/exchange`): the `zs_handoff` cookie traded once for a session of its own, sixty seconds, the account active, the cookie cleared. **The per-address sign-in bucket** (`sign_in_bucket`, Java's `LoginRateLimitFilter`): ten attempts a minute per address (its /64 in IPv6), refilled continuously, ten thousand addresses at most, on the password, the second factor's code and removal, the password change and the hand-off's exchange — 429 with Java's sentence, `Retry-After` and `X-Rate-Limit-Retry-After-Seconds` (`VECTISPIRE_SECURITY_LOGIN_ATTEMPTS_PER_WINDOW`, `…_LOGIN_ATTEMPT_WINDOW`). **Four-eyes on accounts** (`/api/v1/account-requests`, list, approve, reject): a creation with an approving role, a raise to one, a reset of an approver's password filed (202) — refused when one already waits, or when the requester created the account or reset its password within the window (`password-known-to-administrator`), its activation and address applied at once in the same transaction; approved by another administrator (`own-account-request`), not on their own account, while its requester still administers, not by an approver either administered within the window (`approver-not-independent`, both ways), not over a role that moved since, the change judged again with the approver acting, both recorded in `t_account_administration`, the request's hash dropped; rejected or withdrawn by any administrator; `ACCOUNT_REQUEST_FILED`/`APPROVED`/`REJECTED` with Java's sentences. **A team's own channel** (`PUT /api/v1/teams/{id}/webhook`): set under the `notification.webhook` switch held for share (409 `integration-disabled` before anything is resolved), the URL held to the global webhook's outbound policy (422 `unsafe-url`), never answered nor audited; cleared whatever the switch. **Integration API keys** (decision 0024): `Authorization: Bearer` or `X-API-Key`, one resolution shared with the agent protocol (prefix, Argon2id, expiry, `last_used_at`); the key acts for its active owner, its restriction intersected with the owner's visibility; Java's order of refusals — 401 when the key is nobody (unknown, expired, no owner, owner deactivated), 403 `password-change-required`, 403 `credential-not-accepted` (an agent's key, a route that names no scope, a missing scope), 429 past `VECTISPIRE_API_KEY_REQUESTS_PER_MINUTE` requests a minute (600 unless set), 403 `forbidden` and `ACCESS_DENIED` audited under `user (API key name)`. **Administration** (`routes::accounts`, `teams`, `api_keys`, `sarif_sources`): accounts (list, create, change, deactivate, delete, lift the password requirement, reset the second factor, grants — a deactivation, a reset and a role change close the sessions in the same transaction, a reset revokes the keys), teams (members, grants, read with the account's own by the visibility), integration keys (issued with their secret shown once, restricted, revoked; an agent's key is not this screen's), SARIF sources (the platform governor's) — Java's rules, refusals and audit sentences. **SCIM 2.0** (`scim_auth::ScimClient`, `routes::scim`, `storage::scim`; external contracts): `/scim/v2/Users` and `/Groups` — list (the two filters, any other `400 invalidFilter`; RFC 7644 paging, read and never refused), read, create (201, `Location`), replace, patch, delete (idempotent) — with Java's bodies, statuses, SCIM error documents (`status` a string, `scimType` `uniqueness`/`invalidFilter`) and sentences, Spring's 415 and 406 before the route, and Java's audit (`USER_CREATED`/`USER_UPDATED`/`USER_DELETED`, `TEAM_UPDATED` under the team's name, the actor `SCIM provisioning`); the token (`VECTISPIRE_SCIM_ENABLED`, `VECTISPIRE_SCIM_TOKEN[_FILE]`, 32 characters at least or no start) compared in constant time and recognised by the SCIM routes' extractor alone — a session, a key or an agent on `/scim` is 403 audited `ACCESS_DENIED`; an administrative account is not the directory's (403), the directory grants only the scoped roles, an absent role keeps the role, `externalId` bound once and never to a privileged, second-factor or just-lowered account (`VECTISPIRE_OIDC_LINK_PRIVILEGED_ACCOUNTS`), a role change and a deactivation close the sessions in the write's transaction, decided under the row's lock; memberships marked `scim`, a group's write one transaction, a refused step rolling back the steps before it. The string rules proven by the JVM (`parity/Scim.java`, Jackson 3.1.5 measured for the bodies). **The ceiling on refused bearer tokens** (`bearer_ceiling`, Java's `BearerRateLimitFilter`): 60 in 5 minutes per address (`VECTISPIRE_BEARER_FAILURES_PER_WINDOW`, `_WINDOW`), only failures, only credentialed requests — the extractors say whether the credential was somebody, a route none ran on resolves it after — then 429 for every credentialed request from the address, the emptying audited `ACCESS_DENIED` and signalled `BEARER_TOKEN_THROTTLED`. Both engines (`tests/scim.rs`). **The password throttle in the database** (`throttle`, `storage::login_attempts`, `domain::login_throttle`; Java's `AuthService.reserve`, `LoginThrottle`, `SignInLimits`): every failure a row of `t_login_attempt` under Java's keys (JVM-proven, the typed name folded as the collation folds it), written and committed before it is counted — attempts sent together admit at most the ceiling — so every instance counts the same failures; the ceilings `VECTISPIRE_SIGN_IN_FAILURES_*`; the account's ceiling from everywhere a budget: a client that signed in within `VECTISPIRE_SIGN_IN_KNOWN_CLIENT_RETENTION` (`t_sign_in_client`, remembered at every session opened) goes on to the password, any other is refused `account-throttled` before any derivation unless it sends `mfa_code` with the password — verified on the second factor's budget, answered at a one-second deadline whatever was wrong; the change of password and the enrolment on `reservePassword`; the second factor's budget in the same table (`tests/deployment_controls.rs`). **The client behind a proxy** (`client_address`, `domain::client_address`; Java's `TrustedProxies`, `ClientAddressFilter`): `VECTISPIRE_TRUSTED_PROXIES` read as Spring's `IpAddressMatcher` reads it (a malformed entry stops the start), the client resolved once at the head of the chain from every `X-Forwarded-For` line, read by every throttle and every audit entry (JVM- and Spring-jar-proven, `tests/regression_client_address.rs`). Missing: a pinned CA for a realm on a private authority. The sign-in bucket, the bearer ceiling, a key's budget and the pending sign-ons are per process, as Java's are |  |
 | audit | ✅ done | append under the chain lock, list, operation types, verify; the mirror (`VECTISPIRE_AUDIT_MIRROR`, Java's `FileAuditMirror`): every entry appended as one JSON line, opened at each append, its directory created, a failure logged and never the entry's; the verification compares the mirror's entry hashes with the table's as a multiset — `intact` false and the SIEM told when the mirror holds an entry the table lost (`tests/deployment_controls.rs`) |
@@ -261,19 +261,19 @@ Le registre complet: [`ASVS_RUST.fr.md`](../docs/architecture/security/fr/ASVS_R
 <!-- generated:tests -->
 | Crate | Tests | Lignes (`src/`) |
 |---|---|---|
-| `agent` | 48 | 2698 |
-| `contracts` | 37 | 16763 |
+| `agent` | 48 | 2711 |
+| `contracts` | 37 | 16986 |
 | `crypto` | 73 | 5134 |
-| `domain` | 135 | 47 |
-| `domain-assessment` | 208 | 21687 |
+| `domain` | 139 | 47 |
+| `domain-assessment` | 223 | 22411 |
 | `domain-delivery` | 166 | 27308 |
-| `domain-findings` | 421 | 33735 |
-| `domain-platform` | 260 | 20425 |
+| `domain-findings` | 432 | 34299 |
+| `domain-platform` | 264 | 20816 |
 | `kernel` | 19 | 1516 |
-| `scanning` | 164 | 15058 |
-| `server` | 808 | 60357 |
-| `storage` | 149 | 41272 |
-| `ui` | 351 | 43017 |
+| `scanning` | 165 | 15065 |
+| `server` | 828 | 61172 |
+| `storage` | 161 | 42308 |
+| `ui` | 379 | 50519 |
 | `verify` | 20 | 1088 |
 
 _Déclarés, pas exécutés: les suites base de données tournent par `scripts/test-databases.sh` sur MySQL 9.4, PostgreSQL 17.6 et 19.0._
@@ -349,6 +349,7 @@ Un relevé par commit, ajouté par `--record`; l'écart avec le relevé précéd
 | 2026-12-17 | `609363c45+` | 375 (+0) | 70 (+0) | 178 / 16 / 0 | 2853 (+1) | 289601 (+28) |
 | 2026-12-17 | `6b7876c74+` | 375 (+0) | 70 (+0) | 178 / 16 / 0 | 2856 (+3) | 289891 (+290) |
 | 2026-12-18 | `81a4a64de+` | 375 (+0) | 70 (+0) | 178 / 16 / 0 | 2859 (+3) | 290105 (+214) |
+| 2026-12-18 | `1377f0fd5+` | 376 (+1) | 70 (+0) | 178 / 16 / 0 | 2954 (+95) | 301380 (+11275) |
 <!-- /generated:history -->
 
 ## Commits _(généré)_
@@ -356,34 +357,34 @@ Un relevé par commit, ajouté par `--record`; l'écart avec le relevé précéd
 <!-- generated:commits -->
 | Date | Commit | Sujet |
 |---|---|---|
-| 2026-12-17 | `81a4a64de` | fix(crypto): an HTTPS token is sealed for its row and its host |
-| 2026-12-17 | `6b7876c74` | test(server): the antivirus suite's accounts prove their second factor |
-| 2026-12-17 | `6588b721a` | fix(auth): an account bound to the provider signs in through the provider only |
-| 2026-12-17 | `609363c45` | fix(auth): every role but a plain account's signs in with a second factor |
-| 2026-12-17 | `cd7659062` | fix(audit): an account's deletion seals the entries it erased |
-| 2026-12-17 | `b8954b387` | docs(asvs): record the controls the audit's fixes carry, and correct V3.5.3 |
-| 2026-12-17 | `6670c8b51` | fix(deploy,outbound): narrow the control plane's container, reserve clamd, pin the plugin bases |
-| 2026-12-17 | `f3219e451` | test(server,ui): read the visibility guard per handler, and refuse an inline style |
-| 2026-12-17 | `a10538729` | fix(server): refuse a credential stored in the clear instead of using it |
-| 2026-12-17 | `b0c1974f1` | fix(scim): the directory makes plain accounts only, no approver |
-| 2026-12-17 | `ef72f38e8` | fix(storage): drop an account's pending second-factor challenges with its password |
-| 2026-12-17 | `a94c2bf1f` | refactor(domain,scanning,storage): type public string errors with thiserror and adopt ID newtypes |
-| 2026-12-17 | `c4ccc21d6` | refactor(storage,server): organize flat source trees into domain-aligned subdirectories |
-| 2026-12-17 | `0cc559866` | refactor(rust): enforce workspace unreachable_pub and mod_module_files lints, drop static tracker state |
-| 2026-12-17 | `11a3a097a` | docs(arch): update architecture, C4 diagrams, and STRIDE threat model for V15 and ASVS 5.0 |
-| 2026-12-17 | `b751b96e3` | chore(rust): remove parity/*.java drivers and java-openapi.json, rename regression tests |
-| 2026-12-17 | `4a4256422` | feat(asvs): dedicated deterministic OWASP ASVS 5.0 project assessment without AI |
-| 2026-12-17 | `82baf8d08` | docs(ui): add OWASP, SARIF, and scanner handoff note for UI branch |
-| 2026-12-17 | `4d15ba0b7` | feat(owasp,scanners): deterministic OWASP SARIF coverage, curated Semgrep pack, scanner pin PRs, and Rust/C# discovery |
-| 2026-12-16 | `c0bb7cb28` | fix(storage): retry login_attempts, sessions, and users queries on MySQL 1615 eviction |
-| 2026-12-16 | `59d53dcab` | fix(ci): keep has_sql_comment compiled in release and ignore test fixtures in gitleaks |
-| 2026-12-16 | `4c375e63a` | test(e2e): match blob download URLs and enforce topbar control alignment |
-| 2026-12-16 | `705185aa2` | feat(ui): fix topbar/layout alignments and add SVG motion design |
-| 2026-12-16 | `1c39f6bd0` | chore(rust-2): remove Java/Angular trees, update architecture/STRIDE/C4 docs, and validate all checks |
-| 2026-12-16 | `233ef28a8` | docs: merge Rust 2.0.0 core architecture chapters and C4 updates |
-| 2026-12-16 | `68ee5bcec` | docs(architecture): update architecture chapters, C4 Rust model, and ARCHITECTURE.md for Rust 2.0.0 |
-| 2026-12-16 | `e4cfdf953` | docs(security): update STRIDE threat model and ASVS annexes for Rust 2.0.0 |
-| 2026-12-16 | `8f639b745` | Merge refactor/wave7-server-ui (Wave 7) into rust-2 |
-| 2026-12-16 | `83cce6539` | Merge refactor/wave7-domain-storage (Wave 7) into rust-2 |
-| 2026-12-16 | `9f2d07bed` | refactor(rust): split domain/storage monoliths, deduplicate SQL helpers, and warn on unreachable_pub |
+| 2026-12-18 | `1377f0fd5` | Merge pull request #274 from asmolabs/feat/quality-screen-layout |
+| 2026-12-18 | `345aa54bc` | fix(storage): a retry that gives up on MySQL 1615 says how many attempts it made, and how long |
+| 2026-12-18 | `d1a658dd0` | Merge rust-2 into feat/quality-screen-layout: the DEVELOPER role, the champion's endorsement and the data-integrity review |
+| 2026-12-18 | `9b96a2da3` | test(server): the checklist writer is a caller the visibility guard reads |
+| 2026-12-18 | `756644acb` | fix(roles): DEVELOPER beside USER in the rules rust-2 added meanwhile |
+| 2026-12-18 | `9fb00617d` | feat(accounts): keep the last administrator or CISO while champions are held back |
+| 2026-12-18 | `67af81dee` | feat(triage): a champion endorses a developer's exception, a CISO or an administrator grants it |
+| 2026-12-18 | `802218a8e` | feat(roles): DEVELOPER triages and acts, USER reads and fills checklists in |
+| 2026-12-18 | `b66f0f850` | feat(triage): a setting keeps security champions to developers' requests |
+| 2026-12-18 | `7a2830a35` | fix(ui): the focus comes back to a row menu's summary, and the browser suite opens the menus |
+| 2026-12-18 | `905e832e3` | Data integrity: review of migrate, the fingerprint and schema parity, and seventeen fixes (#277) |
+| 2026-12-18 | `a792b84e2` | fix: a framed table scrolls once, a suggestion run frees its project when it ends, the module's budget follows the screens |
+| 2026-12-18 | `5031ecebe` | feat(ui): the compliance matrix's "Measured on" is a day and one short line |
+| 2026-12-18 | `5fdc5aa28` | fix: keep what rust-2 brought that the branch's replay over it set aside |
+| 2026-12-18 | `56e454ab5` | fix(ui): a server-paged list scrolls with the page even when it fits one page |
+| 2026-12-18 | `fdc65ccfc` | feat(ui): a paged list is turned above and under its rows, and scrolls with the page |
+| 2026-12-18 | `b308115d4` | fix(ui): what the CISO's pass found — month table, settings buttons, branches, statement, project links |
+| 2026-12-18 | `a9ac5da66` | fix(ui): the licence policy's Save offered to those who may only read it |
+| 2026-12-18 | `9d4d83aa7` | fix(ui,docs): four-eyes says what the code does — champions approve, exemptions always wait |
+| 2026-12-18 | `b29b2b87e` | fix(ui): a plugin's state tag capitalised, as every other tag |
+| 2026-12-18 | `4c7ef3b7a` | fix(ui): the licence policy's categories in words, the licence tags capitalised |
+| 2026-12-18 | `fe8f8fdd6` | fix(ui): the pass over every screen — licence matrix, integrations' names, dates, casing |
+| 2026-12-18 | `fd30fb03c` | fix(ui): project cards line up across a row, their targets behind glyphs of one width |
+| 2026-12-18 | `90db97560` | fix(ui): a read-only setting left empty shows a dash, a switch its word capitalised |
+| 2026-12-18 | `0685b6431` | feat(ui): settings show one section at a time, each rule on a line with its value |
+| 2026-12-18 | `b8df4ab12` | fix(ui): the download test compiles for wasm again |
+| 2026-12-18 | `6b05954c5` | fix(ui): the scan comparison offers its two ways in one above the other |
+| 2026-12-17 | `d8c7eeb4f` | feat: the inventory opens on the estate's figures and its most widespread components |
+| 2026-12-17 | `9a9642a36` | feat(ui): a linked ticket is an icon in the backlog, its reference its name |
+| 2026-12-17 | `650df93a0` | feat(ui): clone credentials and forge connections keep each row to its line |
 <!-- /generated:commits -->
