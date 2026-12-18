@@ -119,11 +119,15 @@ test.describe('the keyboard', () => {
         await expect(search).toHaveValue('');
         await expect(page.locator('main#content')).toBeFocused();
 
-        // A question: opened by Enter, the focus inside it, Tab and Shift+Tab going round and never out, Escape
-        // closing it and the focus back on the button that asked.
+        // A question: asked from a row's "⋯" menu, opened by Enter, the focus inside it, Tab and Shift+Tab going
+        // round and never out, Escape closing it — and the focus back on the menu's summary, since the menu closed
+        // on the choice and the item that asked is hidden in it.
         await navigate(page, '/repositories');
-        const opener = page.getByRole('button', { name: /^Delete/ }).first();
+        const opener = page.locator('details.row-menu > summary').first();
         await opener.focus();
+        await page.keyboard.press('Enter');
+        const remove = page.locator('details.row-menu[open]').getByRole('button', { name: /^Delete/ });
+        await remove.focus();
         await page.keyboard.press('Enter');
         const dialog = page.getByRole('alertdialog');
         await expect(dialog).toBeVisible();

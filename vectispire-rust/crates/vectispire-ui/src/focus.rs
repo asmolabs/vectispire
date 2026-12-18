@@ -134,11 +134,27 @@ mod browser {
         /// the row — and the button that asked — only when the server has answered. Given back to a button about
         /// to vanish, the focus would fall to `<body>` a moment later (seen in Chromium), so the opener is
         /// watched until it leaves.
+        ///
+        /// **The opener may be hidden**: a gesture chosen in a row's `⋯` menu closes the menu (`row_menus`), and
+        /// the item that asked is then under a closed `details`, where it cannot take the focus — which fell to
+        /// `<body>`. The focus goes to the menu's summary, the control the reader used to reach the gesture.
         pub fn closed(&self) {
             match self.opener.clone().filter(|o| o.is_connected()) {
                 Some(opener) => {
-                    let _ = opener.focus();
-                    watch(opener);
+                    // Asked of the menu, not of the layout: Chromium lays out a closed `details`' content (hidden
+                    // by `content-visibility`), so the item still has boxes and yet cannot take the focus.
+                    let closed_menu = opener.closest("details:not([open])").ok().flatten();
+                    let target = match closed_menu {
+                        None => opener,
+                        Some(menu) => menu
+                            .query_selector(":scope > summary")
+                            .ok()
+                            .flatten()
+                            .and_then(|summary| summary.dyn_into::<HtmlElement>().ok())
+                            .unwrap_or(opener),
+                    };
+                    let _ = target.focus();
+                    watch(target);
                 }
                 None => focus_content(),
             }

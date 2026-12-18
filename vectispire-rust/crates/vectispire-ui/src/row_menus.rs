@@ -32,6 +32,19 @@ mod browser {
             if let Ok(Some(item)) = target.closest(".menu-list .menu-item")
                 && let Ok(Some(menu)) = item.closest("details[open]")
             {
+                // The item held the focus; closed, the menu hides it and the browser drops the focus to <body> —
+                // before the dialog the gesture opens records what to give it back to. Moved to the summary first,
+                // the focus has somewhere to come back to.
+                let focused = web_sys::window()
+                    .and_then(|w| w.document())
+                    .and_then(|d| d.active_element())
+                    .is_some_and(|active| item.contains(Some(&active)));
+                if focused
+                    && let Ok(Some(summary)) = menu.query_selector(":scope > summary")
+                    && let Ok(summary) = summary.dyn_into::<web_sys::HtmlElement>()
+                {
+                    let _ = summary.focus();
+                }
                 let _ = menu.remove_attribute("open");
             }
         });

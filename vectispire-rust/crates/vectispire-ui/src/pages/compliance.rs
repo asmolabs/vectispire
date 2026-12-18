@@ -401,7 +401,7 @@ pub fn ComplianceExports(lang: Lang, target: Option<String>) -> Element {
         // A menu in the page's head: the documents are a gesture now and then, not the page's first content.
         details { class: "row-menu head-menu exports-menu",
             summary { {EvidenceWords::ExportsTitle.get(l)} " \u{25be}" }
-            div { class: "menu-list",
+            div { class: "menu-list", role: "region", aria_label: EvidenceWords::ExportsTitle.get(l),
                 p { class: "menu-hint", {EvidenceWords::ExportsHint.get(l)} }
                 if bundle { p { class: "menu-hint", {EvidenceWords::BundleHint.get(l)} } }
                 Downloads { lang: l, offers, class: "menu-downloads" }

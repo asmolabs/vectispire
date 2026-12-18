@@ -106,7 +106,7 @@ pub fn ProvenanceCard(lang: Lang, provenance: ScanProvenance) -> Element {
             p { class: "notice", {Words::NoTool.get(l)} }
         } else {
             RunTimeline { lang: l, tools: provenance.tools.clone() }
-            div { class: "table-scroll",
+            div { class: "table-scroll", tabindex: "0", role: "region", aria_label: Words::Title.get(l),
             table {
                 thead { tr {
                     th { {Words::ColTool.get(l)} }
