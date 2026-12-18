@@ -8150,6 +8150,15 @@ ul.scan-chips {
   white-space: nowrap;
 }
 
+.value-pill.switch::first-letter {
+  text-transform: uppercase;
+}
+
+.value-pill.empty {
+  color: var(--text-muted);
+  font-weight: 400;
+}
+
 .value-pill.on {
   background: var(--success-soft);
   color: var(--success-ink);
