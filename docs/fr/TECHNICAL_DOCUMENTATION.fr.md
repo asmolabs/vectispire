@@ -36,7 +36,7 @@ flowchart TB
     end
 
     subgraph storage["vectispire-storage — seule crate sqlx 0.9"]
-        Per["requêtes typées · Engine::sql · migrations V1–V15"]
+        Per["requêtes typées · Engine::sql · migrations V1–V16"]
     end
 
     subgraph domain["vectispire-domain — 4 crates ordonnées par domaine"]

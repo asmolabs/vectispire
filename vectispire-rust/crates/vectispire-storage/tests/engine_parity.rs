@@ -104,7 +104,11 @@ fn kind(mysql: bool, raw: &str) -> Option<String> {
 /// A default in the vocabulary both are compared in.
 fn default(mysql: bool, boolean: bool, raw: &str) -> String {
     let raw = raw.trim();
-    if raw.eq_ignore_ascii_case("current_timestamp") || raw == "now()" {
+    // `(6)` is MySQL asking for the microseconds PostgreSQL's `now()` always has.
+    if raw.eq_ignore_ascii_case("current_timestamp")
+        || raw.eq_ignore_ascii_case("current_timestamp(6)")
+        || raw == "now()"
+    {
         return "now".to_owned();
     }
     if boolean {

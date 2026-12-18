@@ -20,14 +20,14 @@ rien signaler : la conversion `vectispire migrate` d'une base Java 1.0 (V106), l
 | M-3 | moyenne à faible, **corrigé** | migrate | Dernière modification faite côté Java pendant la copie |
 | M-4 | moyenne (croisée), **annoncé** | migrate | MySQL → PostgreSQL : connexion et rattachements par nom sensibles à la casse |
 | S-1 | moyenne, **corrigé** | schéma | Mode strict MySQL non imposé (Java l'imposait) : troncature silencieuse, secrets scellés illisibles |
-| S-2 | moyenne | schéma | 21 colonnes `text` à 64 Kio sur MySQL, illimitées sur PostgreSQL ; cinq sans borne vérifiée |
-| S-3 | moyenne à faible | schéma | Cinq tables Rust héritent du jeu de caractères de la base MySQL |
+| S-2 | moyenne, **corrigé** (seize colonnes sur 21) | schéma | 21 colonnes `text` à 64 Kio sur MySQL, illimitées sur PostgreSQL ; cinq sans borne vérifiée |
+| S-3 | moyenne à faible, **corrigé** | schéma | Cinq tables Rust héritent du jeu de caractères de la base MySQL |
 | S-4 | moyenne à faible | schéma | Unicité et égalité insensibles à la casse et aux accents sur MySQL seulement |
 | E-2 | moyenne, **en partie fait** | empreinte | Dix entrées de l'empreinte identiques à Java aujourd'hui mais tenues par aucune valeur produite par Java |
 | M-5 | moyenne, **corrigé** | migrate | Le contrôle des valeurs scellées peut être sauté sans le dire |
 | M-6 | faible, **corrigé** | migrate | Politique de barrière active choisie en silence ; doublon de version bloquant après la copie |
 | M-7 | faible, **couvert** | migrate | Transformations voulues (V5, V8, V9, V12, V13) jamais jouées sur un jeu Java |
-| S-5 | faible | schéma | Cinq horodatages à la seconde sur MySQL, `on update` sur un seul moteur |
+| S-5 | faible, **corrigé** | schéma | Cinq horodatages à la seconde sur MySQL, `on update` sur un seul moteur |
 | S-6 | faible, **fait** | schéma | Aucun test ne compare les deux moteurs après `V2`–`V15` |
 | E-3 | faible | empreinte | Deux cas limites non ASCII (chiffres de version, échappement `%` SARIF) |
 
@@ -409,7 +409,7 @@ Identiques des deux côtés : 84 tables, colonnes et ordre, `not null`, clés pr
   d'une connexion et exige le refus ; sans le correctif il échoue. Non fait : la ligne de journal au
   démarrage — l'imposition la rend inutile.
 
-### S-2 — `text` de MySQL (64 Kio) contre `text` illimité de PostgreSQL (moyenne)
+### S-2 — `text` de MySQL (64 Kio) contre `text` illimité de PostgreSQL (moyenne → **corrigé**, sauf `t_issue` et `t_finding`)
 
 - **Où** : `schema/mysql/V1__baseline.sql` — 21 colonnes en `text` simple, là où PostgreSQL n'a pas
   de borne : `t_issue.description`, `.triage_comment` (`:755`), `.reachable_symbols` ;
@@ -436,8 +436,16 @@ Identiques des deux côtés : 84 tables, colonnes et ordre, `not null`, clés pr
   recensé fait échouer le test.
 - **Correctif proposé** : borner dans le domaine les cinq colonnes non vérifiées, ou les passer en
   `longtext` par une migration MySQL (`V16`), au choix colonne par colonne.
+- **Fait (18/12)** : `schema/mysql/V16__one_schema_on_both_engines.sql` passe seize colonnes en
+  `longtext`, dont les cinq non vérifiées. Restent en `text` les cinq colonnes de `t_issue` et
+  `t_finding` : le domaine borne description et commentaire de triage à 16 000 unités
+  (`TEXT_MAX`), plus rien n'écrit `reachable_symbols`, et changer le type copie la table — les deux
+  plus grosses d'une installation. Elles restent cinq lignes nommées de
+  `catalogue/admitted-differences.txt`. **Non fait** : le test paramétré par colonne (écrire
+  70 000 octets par chaque fonction de stockage) ; la parité des types est tenue par `engine_parity`,
+  pas le comportement de chaque écriture.
 
-### S-3 — Tables créées par les migrations communes : jeu de caractères et collation hérités (moyenne à faible)
+### S-3 — Tables créées par les migrations communes : jeu de caractères et collation hérités (moyenne à faible → **corrigé**)
 
 - **Où** : `schema/common/V2__schema_milestones.sql:7`, `V4__administrator_removals.sql:13`,
   `V11__audit_anchors.sql:9`, `V15__asvs_assessment_and_issue_refs.sql:13,21` ; substitutions
@@ -457,6 +465,17 @@ Identiques des deux côtés : 84 tables, colonnes et ordre, `not null`, clés pr
 - **Correctif proposé** : faire ajouter le suffixe par le migrateur à tout `create table` commun sur
   MySQL (un placeholder `${table_options}` ou un contrôle qui refuse un `create table` commun sans
   lui) ; pour les cinq tables existantes, une `V16` MySQL `convert to character set`.
+- **Fait (18/12)** : le migrateur ajoute `default charset=utf8mb4 collate=utf8mb4_0900_ai_ci` à tout
+  `create table` de Rust qui n'en écrit pas (`script::with_table_options`, table d'historique
+  comprise) — sans toucher au texte des fichiers, donc sans changer leur somme de contrôle — et `V16`
+  convertit les cinq tables déjà créées. Deux tests sur serveur :
+  `a_table_is_in_our_character_set_whatever_the_database_was_created_with` (migration dans une base
+  `latin1`, puis un commentaire en japonais relu) et
+  `v16_converts_the_tables_an_earlier_migrator_left_in_the_databases_character_set` (tables remises
+  en `latin1`, une ligne accentuée, `V16` rejouée, la ligne relue). Les deux échouent quand on retire
+  le correctif. **Reste** : la table `vectispire_schema_history` d'une installation existante n'est
+  pas convertie (elle ne porte que de l'ASCII, et la convertir pendant que le migrateur y écrit n'en
+  vaut pas le risque).
 
 ### S-4 — Casse et accents : unicité et égalité ne veulent pas dire la même chose (moyenne à faible)
 
@@ -483,7 +502,7 @@ Identiques des deux côtés : 84 tables, colonnes et ordre, `not null`, clés pr
   sensible à la casse (branche, clé de réglage, identifiants de forge), une collation `utf8mb4_bin`
   côté MySQL ; pour les noms saisis par des personnes, un index unique `lower(...)` côté PostgreSQL.
 
-### S-5 — Horodatages : cinq colonnes à la seconde sur MySQL (faible)
+### S-5 — Horodatages : cinq colonnes à la seconde sur MySQL (faible → **corrigé**)
 
 - **Où** : `schema/mysql/V1__baseline.sql:840` (`t_license_policy.updated_at`), `:1230-1231`
   (`t_siem_config.created_at`, `.updated_at`), `:1330` (`t_threat_intel_feed.updated_at`, et
@@ -499,6 +518,12 @@ Identiques des deux côtés : 84 tables, colonnes et ordre, `not null`, clés pr
   moteurs ; le test fixe l'écart admis (ou échoue).
 - **Correctif proposé** : `V16` MySQL passant ces colonnes en `datetime(6)` et retirant
   `on update` ; à défaut, l'écart consigné dans `ARCHITECTURE.md` « Two engines ».
+- **Fait (18/12)** : `V16` MySQL passe les six colonnes en `datetime(6)`, retire `on update` et les
+  deux valeurs par défaut que PostgreSQL n'a pas (le stockage écrit chacune de ces colonnes lui-même,
+  sur les deux moteurs). Reste nommé : `t_siem_config.created_at` et `.updated_at` sont sans fuseau
+  sur PostgreSQL ; le stockage les lit et les écrit en UTC, et leur donner un fuseau changerait ce
+  que lit une instance de la version précédente pendant une mise à niveau. **Non fait** : le test
+  d'aller-retour à la microseconde, colonne par colonne.
 
 ### S-6 — Aucun test ne tient les deux moteurs égaux après `V2`–`V15` (faible, mais c'est le filet → **fait**)
 
@@ -516,7 +541,7 @@ Identiques des deux côtés : 84 tables, colonnes et ordre, `not null`, clés pr
   et de valeurs par défaut, et échoue sur tout écart qui n'est pas une ligne de
   `catalogue/admitted-differences.txt` — et sur toute ligne de cette liste qui n'est plus un
   écart. Une seule règle générale : l'index qu'InnoDB crée sous chaque clé étrangère.
-- **Ce que la comparaison a trouvé** : 31 écarts, **exactement ceux de cette revue, aucun autre** —
+- **Ce que la comparaison a trouvé** : 31 écarts (8 depuis `V16` : voir S-2, S-3 et S-5), **exactement ceux de cette revue, aucun autre** —
   la collation (une ligne pour tout le schéma, S-4), 21 colonnes `text` (S-2), six horodatages à la
   seconde et trois valeurs écrites par le serveur MySQL seul (S-5). `V5`, `V13` et `V14`, écrits deux
   fois à la main, concordent : la lecture est maintenant un test. Chaque écart est consigné avec sa
@@ -543,7 +568,7 @@ Identiques des deux côtés : 84 tables, colonnes et ordre, `not null`, clés pr
 4. ~~**M-7**~~ fait le 17/12 ; ~~**E-2**~~ fait pour les règles du domaine, reste les analyseurs de scanner.
 5. ~~**M-3**~~, ~~**M-5**~~ et ~~**M-6**~~ (corrigés le 17/12) : durcir la conversion (second condensé de la source, refus au lieu de
    journal).
-6. ~~**S-6**~~ fait le 18/12 ; **S-2** à **S-5** à décider colonne par colonne,
-   `catalogue/admitted-differences.txt` servant de registre des écarts admis.
+6. ~~**S-6**~~, ~~**S-2**~~, ~~**S-3**~~ et ~~**S-5**~~ faits le 18/12 (`V16`) : il reste 8 écarts admis entre
+   les moteurs au lieu de 31. **S-4** (casse et accents) reste à décider colonne par colonne.
 
-Restent à l'état de proposition, chacun attendant un accord : S-2 à S-5, E-3, E-4, et la suite d'E-2.
+Restent à l'état de proposition, chacun attendant une décision : S-4, E-3, E-4, et la suite d'E-2.

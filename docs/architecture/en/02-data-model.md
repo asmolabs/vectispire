@@ -89,7 +89,7 @@ approves them, recording `triage_requested_by`, `triage_requested_at`, `triage_a
 `triage_approved_at`, and `triage_approval = 'four_eyes'` (pre-existing acceptances carry
 `'legacy'`).
 
-## Rust schema (V1–V15) and cross-engine SQL
+## Rust schema (V1–V16) and cross-engine SQL
 
 Vectispire 2.0.0 owns its own hand-written native SQL schema under
 `vectispire-rust/crates/vectispire-storage/schema/`, tracked in `vectispire_schema_history` by
@@ -116,6 +116,7 @@ SHA-256 checksums over normalised lines (`storage::migrate`). It targets **two d
 | `V13__checklist_suggestions_and_progress.sql` | `mysql/`, `postgresql/` | Per-template open checklists (`template_id` in `uq_checklist_open_slot`), `t_project.asvs_excerpts`, `t_scan_asvs_excerpts`, `t_checklist_suggestion*` tables, and `t_checklist_answer.suggestion_id` |
 | `V14__gate_policy_and_checklist_contacts.sql` | `mysql/`, `postgresql/` | `t_gate_policy` active-row uniqueness per scope via `NULL` when inactive (`uq_gate_policy_active`, `uq_gate_policy_version`) and per-template `t_checklist_contact` |
 | `V15__asvs_assessment_and_issue_refs.sql` | `common/` | `cwes` and `asvs_refs` columns on `t_finding` and `t_issue`, plus `t_project_asvs_config` and `t_project_asvs_entry` for deterministic OWASP ASVS 5.0 project assessments without AI |
+| `V16__one_schema_on_both_engines.sql` | `mysql/`, `postgresql/` | MySQL only: the five tables the common migrations created are converted to `utf8mb4` / `utf8mb4_0900_ai_ci`, sixteen `text` columns become `longtext`, six `timestamp` columns become `datetime(6)` without the defaults and `on update` PostgreSQL never had. Nothing to change on PostgreSQL. |
 
 ### Cross-engine rules in `vectispire-storage`
 
@@ -141,7 +142,7 @@ points to `vectispire migrate`. Instead, two dedicated subcommands manage schema
    history (up to V106), opens an unfinished import record on the empty target, replays Java's
    embedded migrations (`java-flyway/`) if the source predates V106, copies every table in
    foreign-key order (handling cycles), verifies row counts and per-table digests, resets identity
-   sequences, applies Rust migrations V2–V15, verifies the audit chain and encrypted stores, and only
+   sequences, applies Rust migrations V2–V16, verifies the audit chain and encrypted stores, and only
    then marks the import finished. Supports cross-engine migration (MySQL ↔ PostgreSQL).
 2. **`vectispire upgrade-schema`**: applies pending Rust migrations under a dedicated schema-owner
    account without starting the HTTP listener or holding `ENCRYPTION_KEY`, so the serving account

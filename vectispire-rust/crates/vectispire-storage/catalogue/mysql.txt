@@ -54,9 +54,9 @@ column t_ai_review_result.evidence_identifiers 12 longtext null collation=utf8mb
 column t_ai_review_result.id 1 bigint not null extra=auto_increment
 column t_ai_review_result.inputs 9 longtext null collation=utf8mb4_0900_ai_ci
 column t_ai_review_result.model 3 varchar(255) not null collation=utf8mb4_0900_ai_ci
-column t_ai_review_result.prompt 4 text not null collation=utf8mb4_0900_ai_ci
+column t_ai_review_result.prompt 4 longtext not null collation=utf8mb4_0900_ai_ci
 column t_ai_review_result.repo_id 11 bigint null
-column t_ai_review_result.response 5 text null collation=utf8mb4_0900_ai_ci
+column t_ai_review_result.response 5 longtext null collation=utf8mb4_0900_ai_ci
 column t_ai_review_result.scan_id 2 bigint not null
 column t_ai_review_result.status 6 varchar(50) not null collation=utf8mb4_0900_ai_ci
 column t_api_contract.contract_path 4 varchar(1000) not null collation=utf8mb4_0900_ai_ci
@@ -369,11 +369,11 @@ column t_control_declaration.control_owner 9 varchar(255) null collation=utf8mb4
 column t_control_declaration.decided_at 11 datetime(6) not null
 column t_control_declaration.decided_by 10 varchar(255) null collation=utf8mb4_0900_ai_ci
 column t_control_declaration.evidence_source 7 varchar(16) not null collation=utf8mb4_0900_ai_ci
-column t_control_declaration.external_evidence 8 text null collation=utf8mb4_0900_ai_ci
+column t_control_declaration.external_evidence 8 longtext null collation=utf8mb4_0900_ai_ci
 column t_control_declaration.framework 2 varchar(32) not null collation=utf8mb4_0900_ai_ci
 column t_control_declaration.id 1 char(36) not null collation=utf8mb4_0900_ai_ci
 column t_control_declaration.implementation 6 varchar(32) null collation=utf8mb4_0900_ai_ci
-column t_control_declaration.justification 5 text null collation=utf8mb4_0900_ai_ci
+column t_control_declaration.justification 5 longtext null collation=utf8mb4_0900_ai_ci
 column t_control_declaration.review_due_at 13 datetime(6) null
 column t_control_declaration.reviewed_at 12 datetime(6) null
 column t_coverage_import.api_key_id 16 char(36) not null collation=utf8mb4_0900_ai_ci
@@ -535,7 +535,7 @@ column t_gate_policy.include_ai_review 10 bit(1) not null
 column t_gate_policy.include_plugins 15 bit(1) not null default=b'0'
 column t_gate_policy.include_triaged 9 bit(1) not null
 column t_gate_policy.is_active 5 bit(1) null
-column t_gate_policy.note 11 text null collation=utf8mb4_0900_ai_ci
+column t_gate_policy.note 11 longtext null collation=utf8mb4_0900_ai_ci
 column t_gate_policy.target_id 3 bigint not null
 column t_gate_policy.target_kind 2 varchar(20) not null collation=utf8mb4_0900_ai_ci
 column t_gate_policy.version 4 int not null
@@ -560,7 +560,7 @@ column t_git_token.created_at 6 datetime(6) not null
 column t_git_token.host 3 varchar(255) not null collation=utf8mb4_0900_ai_ci
 column t_git_token.id 1 char(36) not null collation=utf8mb4_0900_ai_ci
 column t_git_token.name 2 varchar(255) not null collation=utf8mb4_0900_ai_ci
-column t_git_token.token 5 text not null collation=utf8mb4_0900_ai_ci
+column t_git_token.token 5 longtext not null collation=utf8mb4_0900_ai_ci
 column t_git_token.username 4 varchar(255) null collation=utf8mb4_0900_ai_ci
 column t_integration.enabled 2 bit(1) not null
 column t_integration.integration_key 1 varchar(64) not null collation=utf8mb4_0900_ai_ci
@@ -654,11 +654,11 @@ column t_leader_lease.expires_at 4 datetime(6) null
 column t_leader_lease.holder 2 varchar(64) null collation=utf8mb4_0900_ai_ci
 column t_leader_lease.name 1 varchar(64) not null collation=utf8mb4_0900_ai_ci
 column t_leader_lease.updated_at 5 datetime(6) not null
-column t_license_policy.allowed_licenses 3 text null collation=utf8mb4_0900_ai_ci
+column t_license_policy.allowed_licenses 3 longtext null collation=utf8mb4_0900_ai_ci
 column t_license_policy.disallowed_categories 2 varchar(255) not null default=STRONG_COPYLEFT,FORBIDDEN collation=utf8mb4_0900_ai_ci
-column t_license_policy.disallowed_licenses 4 text null collation=utf8mb4_0900_ai_ci
+column t_license_policy.disallowed_licenses 4 longtext null collation=utf8mb4_0900_ai_ci
 column t_license_policy.id 1 bigint not null
-column t_license_policy.updated_at 5 timestamp not null default=CURRENT_TIMESTAMP extra=DEFAULT_GENERATED
+column t_license_policy.updated_at 5 datetime(6) not null
 column t_login_attempt.counter_key 2 varchar(255) not null collation=utf8mb4_0900_ai_ci
 column t_login_attempt.id 1 char(36) not null collation=utf8mb4_0900_ai_ci
 column t_login_attempt.occurred_at 3 datetime(6) not null
@@ -673,7 +673,7 @@ column t_one_shot_job.ran_at 2 datetime(6) not null
 column t_outbox_message.attempts 5 int not null
 column t_outbox_message.created_at 8 datetime(6) not null
 column t_outbox_message.id 1 char(36) not null collation=utf8mb4_0900_ai_ci
-column t_outbox_message.last_error 7 text null collation=utf8mb4_0900_ai_ci
+column t_outbox_message.last_error 7 longtext null collation=utf8mb4_0900_ai_ci
 column t_outbox_message.message_type 2 varchar(50) not null collation=utf8mb4_0900_ai_ci
 column t_outbox_message.next_attempt_at 6 datetime(6) null
 column t_outbox_message.payload 3 longtext not null collation=utf8mb4_0900_ai_ci
@@ -858,7 +858,7 @@ column t_scan.created_at 13 datetime(6) not null
 column t_scan.cves 6 longtext null collation=utf8mb4_0900_ai_ci
 column t_scan.detected_languages 26 varchar(512) null collation=utf8mb4_0900_ai_ci
 column t_scan.duration_ms 8 bigint null
-column t_scan.error 12 text null collation=utf8mb4_0900_ai_ci
+column t_scan.error 12 longtext null collation=utf8mb4_0900_ai_ci
 column t_scan.evidence_reported 31 bit(1) not null default=b'0'
 column t_scan.examined_types 25 varchar(255) null collation=utf8mb4_0900_ai_ci
 column t_scan.findings_count 9 int not null default=0
@@ -904,7 +904,7 @@ column t_scan_evidence.tool 3 varchar(32) not null collation=utf8mb4_0900_ai_ci
 column t_scan_evidence.tool_version 6 varchar(128) null collation=utf8mb4_0900_ai_ci
 column t_schema_milestone.name 1 varchar(64) not null collation=utf8mb4_0900_ai_ci
 column t_schema_milestone.reached_at 2 datetime(6) not null
-column t_semgrep_rule_set.activation_note 11 text null collation=utf8mb4_0900_ai_ci
+column t_semgrep_rule_set.activation_note 11 longtext null collation=utf8mb4_0900_ai_ci
 column t_semgrep_rule_set.content_hash 4 varchar(64) not null collation=utf8mb4_0900_ai_ci
 column t_semgrep_rule_set.file_count 6 int not null
 column t_semgrep_rule_set.files 3 longtext not null collation=utf8mb4_0900_ai_ci
@@ -925,16 +925,16 @@ column t_session.token_hash 1 varchar(64) not null collation=utf8mb4_0900_ai_ci
 column t_session.user_agent 6 varchar(255) null collation=utf8mb4_0900_ai_ci
 column t_session.user_id 2 bigint not null
 column t_setting.key 1 varchar(255) not null collation=utf8mb4_0900_ai_ci
-column t_setting.value 2 text null collation=utf8mb4_0900_ai_ci
+column t_setting.value 2 longtext null collation=utf8mb4_0900_ai_ci
 column t_siem_config.auth_header 5 varchar(2048) null collation=utf8mb4_0900_ai_ci
-column t_siem_config.created_at 7 timestamp not null default=CURRENT_TIMESTAMP extra=DEFAULT_GENERATED
+column t_siem_config.created_at 7 datetime(6) not null default=CURRENT_TIMESTAMP(6) extra=DEFAULT_GENERATED
 column t_siem_config.enabled 2 tinyint(1) not null default=0
 column t_siem_config.endpoint 4 varchar(1024) null collation=utf8mb4_0900_ai_ci
 column t_siem_config.id 1 bigint not null
 column t_siem_config.min_severity 6 varchar(32) not null default=HIGH collation=utf8mb4_0900_ai_ci
 column t_siem_config.protocol 3 varchar(16) not null default=WEBHOOK collation=utf8mb4_0900_ai_ci
 column t_siem_config.tls_ca_pem 9 longtext null collation=utf8mb4_0900_ai_ci
-column t_siem_config.updated_at 8 timestamp not null default=CURRENT_TIMESTAMP extra=DEFAULT_GENERATED on update CURRENT_TIMESTAMP
+column t_siem_config.updated_at 8 datetime(6) not null default=CURRENT_TIMESTAMP(6) extra=DEFAULT_GENERATED
 column t_sign_in_client.account_id 2 bigint not null
 column t_sign_in_client.client_key 1 varchar(64) not null collation=utf8mb4_0900_ai_ci
 column t_sign_in_client.last_signed_in_at 3 datetime(6) not null
@@ -945,8 +945,8 @@ column t_solution.name 2 varchar(100) not null collation=utf8mb4_0900_ai_ci
 column t_ssh_key.created_at 5 datetime(6) not null
 column t_ssh_key.id 1 char(36) not null collation=utf8mb4_0900_ai_ci
 column t_ssh_key.name 2 varchar(255) not null collation=utf8mb4_0900_ai_ci
-column t_ssh_key.private_key 3 text not null collation=utf8mb4_0900_ai_ci
-column t_ssh_key.public_key 4 text null collation=utf8mb4_0900_ai_ci
+column t_ssh_key.private_key 3 longtext not null collation=utf8mb4_0900_ai_ci
+column t_ssh_key.public_key 4 longtext null collation=utf8mb4_0900_ai_ci
 column t_team.created_at 4 datetime(6) not null
 column t_team.description 3 varchar(255) null collation=utf8mb4_0900_ai_ci
 column t_team.id 1 bigint not null extra=auto_increment
@@ -984,9 +984,9 @@ column t_test_suite_result.name 3 varchar(500) not null collation=utf8mb4_0900_a
 column t_test_suite_result.skipped_count 7 int not null
 column t_test_suite_result.tests_count 4 int not null
 column t_threat_intel_feed.cve_id 1 varchar(64) not null collation=utf8mb4_0900_ai_ci
-column t_threat_intel_feed.date_added 3 timestamp null
+column t_threat_intel_feed.date_added 3 datetime(6) null
 column t_threat_intel_feed.is_kev 2 tinyint(1) not null default=0
-column t_threat_intel_feed.updated_at 4 timestamp not null default=CURRENT_TIMESTAMP extra=DEFAULT_GENERATED
+column t_threat_intel_feed.updated_at 4 datetime(6) not null
 column t_threat_intel_sync.cve_count 3 bigint not null default=0
 column t_threat_intel_sync.epss_attempt_at 16 datetime(6) null
 column t_threat_intel_sync.epss_claim 18 bigint null
@@ -1005,7 +1005,7 @@ column t_threat_intel_sync.kev_count 4 bigint not null default=0
 column t_threat_intel_sync.kev_released_at 7 datetime(6) null
 column t_threat_intel_sync.last_attempt_at 8 datetime(6) null
 column t_threat_intel_sync.last_error 9 varchar(500) null collation=utf8mb4_0900_ai_ci
-column t_threat_intel_sync.last_synced_at 2 timestamp null
+column t_threat_intel_sync.last_synced_at 2 datetime(6) null
 column t_threat_intel_sync.status 5 varchar(32) not null default=SYNCED collation=utf8mb4_0900_ai_ci
 column t_triage_rule.approval 22 varchar(16) null collation=utf8mb4_0900_ai_ci
 column t_triage_rule.approved_at 17 datetime(6) null
@@ -1037,7 +1037,7 @@ column t_user.github_id 9 varchar(255) null collation=utf8mb4_0900_ai_ci
 column t_user.id 1 bigint not null extra=auto_increment
 column t_user.is_active 8 bit(1) not null
 column t_user.keycloak_id 10 varchar(255) null collation=utf8mb4_0900_ai_ci
-column t_user.mfa_backup_codes 16 text null collation=utf8mb4_0900_ai_ci
+column t_user.mfa_backup_codes 16 longtext null collation=utf8mb4_0900_ai_ci
 column t_user.mfa_enabled 14 tinyint(1) not null default=0
 column t_user.must_change_password 13 bit(1) not null
 column t_user.password 4 varchar(255) null collation=utf8mb4_0900_ai_ci
@@ -1045,7 +1045,7 @@ column t_user.role 7 varchar(255) not null collation=utf8mb4_0900_ai_ci
 column t_user.scim_lowered_from 18 varchar(32) null collation=utf8mb4_0900_ai_ci
 column t_user.scim_managed 19 bit(1) not null default=b'0'
 column t_user.totp_last_step 17 bigint null
-column t_user.totp_secret 15 text null collation=utf8mb4_0900_ai_ci
+column t_user.totp_secret 15 longtext null collation=utf8mb4_0900_ai_ci
 column t_user.updated_at 12 datetime(6) not null
 column t_user.username 2 varchar(255) not null collation=utf8mb4_0900_ai_ci
 column t_user_target.target_id 3 bigint not null

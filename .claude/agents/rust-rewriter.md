@@ -180,6 +180,12 @@ corrected rather than reproduced. **Record each deliberate difference** in `ARCH
   written twice (`mysql/V13`, `postgresql/V13`) could diverge with every suite green. `crates/vectispire-storage/catalogue/`
   holds each engine's catalogue, `tests/engine_parity.rs` compares them without a server, and a
   difference is a named line of `admitted-differences.txt` with its reason, or a failure.
+- **A `create table` in `schema/common/` writes no MySQL option, and must not need one.** The file runs on
+  PostgreSQL too, so it cannot say `charset`; left alone, MySQL gives the table the *database's*
+  character set and collation — `latin1` in a database created that way, where five tables lost what the
+  baseline's keep. The migrator appends ours (`script::with_table_options`); a migration that creates a
+  table by another road (`create table … as select`, a procedure) states the options itself, in a
+  per-engine file. A column added to an existing table takes the table's and needs nothing.
 - **Java's Flyway migrations are frozen in `vectispire-storage/java-flyway/`**, byte for byte Java 1.0's,
   every file's checksum pinned (`java-flyway/CHECKSUMS`): **never edit a file there** — every Java
   installation's history recorded those checksums. The migrator writes Flyway's history and checksum to

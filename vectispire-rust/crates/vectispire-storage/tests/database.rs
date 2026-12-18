@@ -294,6 +294,140 @@ async fn the_catalogue_is_the_one_the_repository_holds() {
     assert_eq!(found.len(), held.len(), "a line held twice");
 }
 
+/// Every table and text column that is not in MySQL's `utf8mb4` / `utf8mb4_0900_ai_ci`, as
+/// `table[.column] collation`. PostgreSQL has no character set per table: the database's is the only
+/// one, and it is asked for instead.
+async fn outside_our_character_set(db: &Database) -> Vec<String> {
+    match db.engine() {
+        Engine::MySql => fixtures::texts(
+            db,
+            &format!(
+                "select {} from information_schema.tables
+                 where table_schema = database() and table_collation <> 'utf8mb4_0900_ai_ci'
+                 union all
+                 select {} from information_schema.columns
+                 where table_schema = database() and collation_name <> 'utf8mb4_0900_ai_ci'
+                 order by 1",
+                text(Engine::MySql, "concat(table_name, ' ', table_collation)"),
+                text(
+                    Engine::MySql,
+                    "concat(table_name, '.', column_name, ' ', collation_name)"
+                ),
+            ),
+        )
+        .await
+        .expect("read"),
+        Engine::Postgres => fixtures::texts(
+            db,
+            "select 'database ' || pg_encoding_to_char(encoding) from pg_database
+             where datname = current_database() and pg_encoding_to_char(encoding) <> 'UTF8'",
+        )
+        .await
+        .expect("read"),
+    }
+}
+
+/// **No table takes the database's character set**: the common migrations' `create table` write no
+/// MySQL option, and in a database created as `latin1` — or under any collation but ours — MySQL gave
+/// those tables the database's. An ASVS decision's comment then refused what a triage comment keeps,
+/// and a join between a table of each kind was an "illegal mix of collations". The migrator writes the
+/// options itself; this migrates into the database such an installation has.
+#[tokio::test]
+async fn a_table_is_in_our_character_set_whatever_the_database_was_created_with() {
+    let db = fresh("foreign_charset").await;
+    if db.engine() == Engine::MySql {
+        let name = fixtures::texts(&db, "select database()")
+            .await
+            .expect("name");
+        fixtures::execute(
+            &db,
+            &format!(
+                "alter database `{}` character set latin1 collate latin1_swedish_ci",
+                name[0]
+            ),
+        )
+        .await
+        .expect("the database's defaults changed");
+    }
+    migrate::migrate(&db).await.expect("migrations apply");
+    assert_eq!(outside_our_character_set(&db).await, Vec::<String>::new());
+
+    // What a character set is for, on both engines: a decision's comment outside Latin-1 comes back.
+    fixtures::execute(
+        &db,
+        "insert into t_project_asvs_entry (project_id, req_id, status, comment, decided_by, decided_at)
+         values (1, 'V1.2.4', 'PASS', 'vérifié — 検証済み', 'Zoë', current_timestamp)",
+    )
+    .await
+    .expect("kept");
+    assert_eq!(
+        fixtures::texts(&db, "select comment from t_project_asvs_entry")
+            .await
+            .expect("read"),
+        ["vérifié — 検証済み"]
+    );
+}
+
+/// **An installation migrated before that is brought back by `V16`**, its rows kept: the five tables
+/// the common migrations had created in the database's character set are converted, what they hold
+/// read as the characters it was, not as its bytes.
+#[tokio::test]
+async fn v16_converts_the_tables_an_earlier_migrator_left_in_the_databases_character_set() {
+    let db = fresh("charset_repair").await;
+    migrate::migrate(&db).await.expect("migrations apply");
+    if db.engine() == Engine::MySql {
+        // As the migrator left them before it wrote the options, in a `latin1` database.
+        for table in [
+            "t_schema_milestone",
+            "t_administrator_removal",
+            "t_audit_anchor",
+            "t_project_asvs_config",
+            "t_project_asvs_entry",
+        ] {
+            fixtures::execute(
+                &db,
+                &format!("alter table {table} convert to character set latin1"),
+            )
+            .await
+            .expect("as it was");
+        }
+        let left = outside_our_character_set(&db).await;
+        assert!(
+            left.contains(&"t_project_asvs_entry latin1_swedish_ci".to_owned())
+                && left.contains(&"t_project_asvs_entry.comment latin1_swedish_ci".to_owned()),
+            "{left:#?}"
+        );
+    }
+    fixtures::execute(
+        &db,
+        "insert into t_project_asvs_entry (project_id, req_id, status, comment, decided_by, decided_at)
+         values (1, 'V1.2.4', 'PASS', 'vérifié à la main', 'Zoë', current_timestamp)",
+    )
+    .await
+    .expect("Latin-1 holds this one");
+    assert_eq!(
+        fixtures::execute(
+            &db,
+            "delete from vectispire_schema_history where version = 16"
+        )
+        .await
+        .expect("history"),
+        1
+    );
+
+    assert_eq!(
+        migrate::migrate(&db).await.expect("V16 applies").applied,
+        [16]
+    );
+    assert_eq!(outside_our_character_set(&db).await, Vec::<String>::new());
+    assert_eq!(
+        fixtures::pairs(&db, "select comment, decided_by from t_project_asvs_entry")
+            .await
+            .expect("read"),
+        [("vérifié à la main".to_owned(), "Zoë".to_owned())]
+    );
+}
+
 #[tokio::test]
 async fn rusts_history_is_its_own_and_a_second_start_applies_nothing() {
     let db = fresh("rust_history").await;
