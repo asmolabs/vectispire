@@ -7,6 +7,7 @@
 //! success — and never ran. A cell says which in words, its tint only repeating them. A forge whose listing failed
 //! says *unknown*, never an empty list: the server answers no list for it, and the screen draws none.
 
+use super::table::ServerPager;
 use super::words::{day, minute};
 use super::{Downloads, Loaded, Offer, use_api, use_api_when};
 use crate::api::{COVERAGE_PAGE, CoverageQuery, forges_csv};
@@ -159,28 +160,14 @@ pub fn ScanCoverage() -> Element {
             {Loaded::of(l, report).lead(Words::LoadFailed.get(l)).show(|page| {
                 let page = page.clone();
                 let from = page.offset;
-                let shown = u32::try_from(page.items.len()).unwrap_or(u32::MAX);
                 let total = u32::try_from(page.total).unwrap_or(u32::MAX);
                 rsx! {
                     CoverageFigures { lang: l, counts: page.counts }
+                    ServerPager { lang: l, offset: from, size: COVERAGE_PAGE, shown: page.items.len(), total: Some(u64::from(total)),
+                        on_offset: move |at| query.with_mut(|q| q.offset = at) }
                     CoverageTable { lang: l, items: page.items.clone() }
-                    if total > 0 {
-                        div { class: "pager",
-                            p { class: "muted",
-                                {fill(Words::Page.get(l), &[
-                                    ("from", &(from + 1).to_string()),
-                                    ("to", &(from + shown).to_string()),
-                                    ("total", &total.to_string()),
-                                ])}
-                            }
-                            button { r#type: "button", disabled: from == 0,
-                                onclick: move |_| query.with_mut(|q| q.offset = q.offset.saturating_sub(COVERAGE_PAGE)),
-                                {Words::Previous.get(l)} }
-                            button { r#type: "button", disabled: from + shown >= total,
-                                onclick: move |_| query.with_mut(|q| q.offset += COVERAGE_PAGE),
-                                {Words::Next.get(l)} }
-                        }
-                    }
+                    ServerPager { lang: l, offset: from, size: COVERAGE_PAGE, shown: page.items.len(), total: Some(u64::from(total)),
+                        on_offset: move |at| query.with_mut(|q| q.offset = at) }
                 }
             })}
             p { class: "hint", {Words::Footnote.get(l)} }

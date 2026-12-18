@@ -77,10 +77,10 @@ fn the_history_lists_each_run_with_its_outcome() {
         assert!(main.contains(expected), "{expected}: {main}");
     }
     assert_eq!(screen.links(), ["/scans/812", "/scans/813", "/scans/814"]);
-    // Three runs are less than a page: there is no next one, and no previous from the first.
+    // Three runs are less than a page: nothing to turn, so no pager, above the list or under it.
     let html = screen.main();
     assert!(
-        html.contains("disabled=true>Previous") && html.contains("disabled=true>Next"),
+        !html.contains(">Previous<") && !html.contains(">Next<"),
         "{html}"
     );
 }

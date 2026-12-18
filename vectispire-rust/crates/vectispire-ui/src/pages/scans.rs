@@ -3,7 +3,9 @@
 //! reports what it saw that day, what it examined, and what each plugin did.
 
 use super::BacklogLink;
-use super::table::{Direction, ServerSortHeader, SortHeader, SortKey, TablePager, use_table};
+use super::table::{
+    Direction, ServerPager, ServerSortHeader, SortHeader, SortKey, TablePager, use_table,
+};
 use super::words::{finding_type, minute, scan_status, severity};
 use super::{Downloads, Loaded, LoadedValue, Offer, ScanEvidence, use_api};
 use crate::api::ScanExport;
@@ -340,6 +342,7 @@ pub fn Scans(query: ScanFilter) -> Element {
     let navigator = use_navigator();
     let mut filter = use_signal(|| query.clone());
     let mut offset = use_signal(|| 0_u32);
+    let mut size = use_signal(|| PAGE);
     // The address changed — a filter chosen, a link followed, the way back: the list starts again at its first
     // page, under the filter the address now says.
     use_effect(use_reactive!(|query| {
@@ -349,8 +352,8 @@ pub fn Scans(query: ScanFilter) -> Element {
         }
     }));
     let history = use_api(move |api, token| {
-        let (filter, offset) = (filter(), offset());
-        async move { api.scans(&token, &filter, PAGE, offset).await }
+        let (filter, offset, size) = (filter(), offset(), size());
+        async move { api.scans(&token, &filter, size, offset).await }
     });
     // The targets only fill the select: while they are read, or when they cannot be, the history is still shown
     // and still narrowed by the other fields.
@@ -378,6 +381,9 @@ pub fn Scans(query: ScanFilter) -> Element {
                 let narrows = current.narrows();
                 let sorted = current.clone();
                 rsx! {
+                    ServerPager { lang: l, offset: offset(), size: size(), shown: rows.len(),
+                        on_offset: move |at| offset.set(at),
+                        on_size: move |n| { size.set(n); offset.set(0); } }
                     if rows.is_empty() && narrows {
                         p { class: "empty", {Text::ScansNoMatch.get(l)} }
                     } else {
@@ -385,19 +391,9 @@ pub fn Scans(query: ScanFilter) -> Element {
                             on_open: move |id| { navigator.push(Route::ScanDetail { id }); },
                             on_sort: move |next| go(ScanFilter { sort: next, ..sorted.clone() }) }
                     }
-                    if !rows.is_empty() || offset() > 0 {
-                        div { class: "pager",
-                            span { class: "muted", {fill(Text::ScansShowing.get(l), &[
-                                ("from", &(offset() + 1).to_string()),
-                                ("to", &(offset() as usize + rows.len()).to_string()),
-                            ])} }
-                            button { r#type: "button", disabled: offset() == 0,
-                                onclick: move |_| offset.set(offset().saturating_sub(PAGE)), {Text::CommonPrevious.get(l)} }
-                            // A short page is the end of the history: the route never answers less than it was asked.
-                            button { r#type: "button", disabled: rows.len() < PAGE as usize,
-                                onclick: move |_| offset.set(offset() + PAGE), {Text::CommonNext.get(l)} }
-                        }
-                    }
+                    ServerPager { lang: l, offset: offset(), size: size(), shown: rows.len(),
+                        on_offset: move |at| offset.set(at),
+                        on_size: move |n| { size.set(n); offset.set(0); } }
                 }
             })}
         }

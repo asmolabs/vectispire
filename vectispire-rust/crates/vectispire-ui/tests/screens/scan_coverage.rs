@@ -82,7 +82,6 @@ fn coverage_says_each_scanner_s_last_outcome_per_target() {
         "web:1.4 Image · registry.example/web:1.4 2026-12-01 10:00 covered current 2026-12-01 \
          last success 2026-12-01 current 2026-12-01 last success 2026-12-01 — not applicable — not applicable — not applicable",
         "team/ledger Repository · git@example.com:team/ledger.git never never scanned never ran — no success",
-        "Targets 1–3 of 3",
         // The forges' repositories no target files.
         "corp complete https://gitlab.example · listed 2026-12-01 11:00 · 12 repositories listed",
         "1 repositories filed by no target: acme/legacy-billing",
@@ -94,9 +93,8 @@ fn coverage_says_each_scanner_s_last_outcome_per_target() {
         [
             "Export the coverage (CSV)",
             "Export the inventory (CSV)",
-            "Apply",
-            "Previous page",
-            "Next page"
+            // Three targets fit on the first page: no pager.
+            "Apply"
         ]
     );
 }
@@ -133,7 +131,6 @@ fn coverage_reads_in_french() {
         "Couverture des scans",
         "dernière tentative en échec 2026-12-01",
         "sans objet",
-        "Cibles 1 à 3 sur 3",
         "1 dépôts suivis par aucune cible : acme/legacy-billing",
     ] {
         assert!(main.contains(expected), "{expected}: {main}");

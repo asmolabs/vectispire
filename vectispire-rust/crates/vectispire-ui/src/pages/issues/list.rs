@@ -1,6 +1,6 @@
 //! The backlog list, side preview, bulk selection and main [`Issues`] screen.
 
-use super::super::table::{Direction, ServerSortHeader};
+use super::super::table::{Direction, ServerPager, ServerSortHeader};
 use super::super::words::{day, finding_type, severity, triage_status};
 use super::super::{
     Dialog, LoadFailed, Loaded, LoadedValue, load_failure, restart_if_failed, use_api,
@@ -337,6 +337,7 @@ pub fn Issues(query: BacklogFilter) -> Element {
     let query = query.normalized();
     let mut filter = use_signal(|| query.clone());
     let mut offset = use_signal(|| 0_u32);
+    let mut size = use_signal(|| PAGE);
     let mut selected = use_signal(Vec::<i64>::new);
     let mut deciding = use_signal(|| None::<Deciding>);
     let mut previewing = use_signal(|| None::<i64>);
@@ -350,8 +351,8 @@ pub fn Issues(query: BacklogFilter) -> Element {
         }
     }));
     let mut page = use_api(move |api, token| {
-        let (filter, offset) = (filter(), offset());
-        async move { api.issues(&token, &filter, PAGE, offset).await }
+        let (filter, offset, size) = (filter(), offset(), size());
+        async move { api.issues(&token, &filter, size, offset).await }
     });
     // Each counted tab's size within the scope, read again only when the scope changes or a decision lands: four
     // one-row pages, the total being all they are asked for. Resolved and All are left uncounted — a history,
@@ -505,12 +506,16 @@ pub fn Issues(query: BacklogFilter) -> Element {
     } else {
         Text::IssuesTriageRequest
     };
-    let first = if total == 0 {
-        0
-    } else {
-        i64::from(offset()) + 1
+    // A page turned or resized leaves the rows it showed: what was ticked or open beside the list goes with them.
+    let shown = rows.len();
+    let listed = u64::try_from(total).unwrap_or(0);
+    let pager = move || {
+        rsx! {
+            ServerPager { lang: l, offset: offset(), size: size(), shown, total: Some(listed),
+                on_offset: move |at| { selected.set(Vec::new()); previewing.set(None); offset.set(at); },
+                on_size: move |n| { selected.set(Vec::new()); previewing.set(None); size.set(n); offset.set(0); } }
+        }
     };
-    let last = (i64::from(offset()) + i64::try_from(rows.len()).unwrap_or(0)).min(total);
 
     let view = View::of(&filter());
     let scope = filter().scope();
@@ -577,17 +582,10 @@ pub fn Issues(query: BacklogFilter) -> Element {
             div { class: if preview.is_some() { "issues-layout with-preview" } else { "issues-layout" },
                 div { class: "issues-main",
                     {Loaded::of(l, page).show(|_| rsx! {
+                        {pager()}
                         IssueTable { lang: l, rows: rows.clone(), selected: selected(), can_triage, can_approve,
                             on_action: act.clone(), previewed: previewing(), sort: filter().sort }
-                        div { class: "pager",
-                            span { {fill(Text::CommonPageRange.get(l), &[("from", &first.to_string()), ("to", &last.to_string()), ("total", &total.to_string())])} }
-                            button { r#type: "button", disabled: offset() == 0,
-                                onclick: move |_| { selected.set(Vec::new()); previewing.set(None); offset.set(offset().saturating_sub(PAGE)); },
-                                {Text::CommonPrevious.get(l)} }
-                            button { r#type: "button", disabled: i64::from(offset() + PAGE) >= total,
-                                onclick: move |_| { selected.set(Vec::new()); previewing.set(None); offset.set(offset() + PAGE); },
-                                {Text::CommonNext.get(l)} }
-                        }
+                        {pager()}
                     })}
                 }
                 if let Some(entry) = preview.clone() {

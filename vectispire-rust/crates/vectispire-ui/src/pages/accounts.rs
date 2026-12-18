@@ -14,6 +14,7 @@
 use super::account_requests::PendingRequests;
 use super::admin::{Confirm, Dialog, Grantee, GrantsPanel, role_label};
 use super::failure_text;
+use super::table::ServerPager;
 use super::words::day;
 use super::{Loaded, use_api};
 use crate::api::{AccountOutcome, Api, ApiFailure};
@@ -232,9 +233,10 @@ pub fn Accounts() -> Element {
     let token = move || Bearer::of(&session());
     let caller = session().map(|s| s.role());
     let mut offset = use_signal(|| 0_u32);
+    let mut size = use_signal(|| PAGE);
     let listing = use_api(move |api, token| {
-        let at = offset();
-        async move { api.accounts(&token, PAGE, at).await }
+        let (at, size) = (offset(), size());
+        async move { api.accounts(&token, size, at).await }
     });
     let error = use_signal(|| None::<String>);
     // Said when a gesture was filed rather than applied: nothing changed yet.
@@ -484,22 +486,18 @@ pub fn Accounts() -> Element {
             {confirmation}
             {side}
             {Loaded::of(l, listing).worded(|failure| refused(l, Text::UsersErrorLoad, failure)).show(|page| {
-                    let from = offset() + 1;
-                    let to = offset() + page.accounts.len() as u32;
-                    let more = u64::from(to) < page.total;
+                    let (shown, total) = (page.accounts.len(), page.total);
+                    let pager = move || rsx! {
+                        ServerPager { lang: l, offset: offset(), size: size(), shown, total: Some(total),
+                            on_offset: move |at| offset.set(at),
+                            on_size: move |n| { size.set(n); offset.set(0); } }
+                    };
                     rsx! {
                         PendingRequests { lang: l, own_id: page.current_account_id, generation: filed(),
                             on_decided: move |()| settle(Ok(())) }
+                        {pager()}
                         AccountTable { lang: l, listing: page.clone(), caller, on_action: act.clone() }
-                        if page.total > u64::from(PAGE) {
-                            nav { class: "pager",
-                                button { r#type: "button", disabled: offset() == 0,
-                                    onclick: move |_| offset.set(offset().saturating_sub(PAGE)), {Text::CommonPrevious.get(l)} }
-                                span { {fill(Text::CommonPageRange.get(l), &[("from", &from.to_string()), ("to", &to.to_string()), ("total", &page.total.to_string())])} }
-                                button { r#type: "button", disabled: !more,
-                                    onclick: move |_| offset.set(offset() + PAGE), {Text::CommonNext.get(l)} }
-                            }
-                        }
+                        {pager()}
                     }
                 })}
             if creating() {

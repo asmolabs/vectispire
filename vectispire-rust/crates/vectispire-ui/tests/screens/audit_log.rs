@@ -63,6 +63,9 @@ fn the_log_says_its_chain_then_each_entry() {
         [
             "Download the dossier",
             "Filter",
+            // A log longer than a page is turned above its rows and under them.
+            "Previous",
+            "Next",
             "Timestamp",
             "Previous",
             "Next"
