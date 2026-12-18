@@ -38,10 +38,25 @@ pub(crate) async fn rerun_on_eviction<T, F>(once: impl FnMut() -> F) -> Result<T
 where
     F: Future<Output = Result<T>>,
 {
-    rerun_while(once, needs_preparing_again, |pause| {
-        tokio::time::sleep(pause)
-    })
+    rerun_while(
+        once,
+        needs_preparing_again,
+        |pause| tokio::time::sleep(pause),
+        say_gave_up,
+    )
     .await
+}
+
+/// Said when every attempt met the eviction and the 1615 is answered — the caller's 500. The error alone
+/// does not tell an exhausted retry from a statement nobody retried, nor a burst a little longer than the
+/// pauses from a server that never stops evicting: on 18/12/2026 a password change failed so on MySQL 8.4,
+/// once, and nothing in the run said which it was. The attempts and the time they took do.
+fn say_gave_up(attempts: u32, elapsed: Duration) {
+    tracing::warn!(
+        attempts,
+        elapsed_ms = u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX),
+        "MySQL 1615 (statement needs to be re-prepared) outlasted every attempt: the table-definition cache is smaller than the schemas this server holds open"
+    );
 }
 
 /// Runs `once` and retries on MySQL 1615 when `storage_error` extracts a [`StorageError`] from `E`.
@@ -52,6 +67,7 @@ pub(crate) async fn rerun_on_eviction_err<T, E, F>(
 where
     F: Future<Output = std::result::Result<T, E>>,
 {
+    let started = std::time::Instant::now();
     let mut attempt = 1;
     loop {
         match once().await {
@@ -62,7 +78,14 @@ where
                 tokio::time::sleep(pause_after(attempt, jitter())).await;
                 attempt += 1;
             }
-            outcome => return outcome,
+            outcome => {
+                if let Err(error) = &outcome
+                    && storage_error(error).is_some_and(needs_preparing_again)
+                {
+                    say_gave_up(attempt, started.elapsed());
+                }
+                return outcome;
+            }
         }
     }
 }
@@ -73,11 +96,13 @@ async fn rerun_while<T, F, P>(
     mut once: impl FnMut() -> F,
     evicted: impl Fn(&StorageError) -> bool,
     mut wait: impl FnMut(Duration) -> P,
+    mut gave_up: impl FnMut(u32, Duration),
 ) -> Result<T>
 where
     F: Future<Output = Result<T>>,
     P: Future<Output = ()>,
 {
+    let started = std::time::Instant::now();
     let mut attempt = 1;
     loop {
         match once().await {
@@ -85,7 +110,12 @@ where
                 wait(pause_after(attempt, jitter())).await;
                 attempt += 1;
             }
-            outcome => return outcome,
+            outcome => {
+                if outcome.as_ref().is_err_and(&evicted) {
+                    gave_up(attempt, started.elapsed());
+                }
+                return outcome;
+            }
         }
     }
 }
@@ -155,6 +185,7 @@ mod tests {
                 waited.borrow_mut().push(pause);
                 async {}
             },
+            |_, _| panic!("an eviction waited out is not given up on"),
         )
         .await;
         assert_eq!(outcome.unwrap(), 5);
@@ -173,6 +204,7 @@ mod tests {
     #[tokio::test]
     async fn an_eviction_that_never_ends_is_answered_after_every_attempt() {
         let calls = Cell::new(0);
+        let said = Cell::new(None);
         let outcome: Result<()> = rerun_while(
             || {
                 calls.set(calls.get() + 1);
@@ -180,10 +212,37 @@ mod tests {
             },
             is_evicted,
             |_| async {},
+            |attempts, _| said.set(Some(attempts)),
         )
         .await;
         assert!(outcome.as_ref().is_err_and(is_evicted));
         assert_eq!(calls.get(), ATTEMPTS);
+        assert_eq!(said.get(), Some(ATTEMPTS), "said once, with every attempt");
+    }
+
+    /// Another error ends the attempts, and is not the eviction's to report.
+    #[tokio::test]
+    async fn another_error_after_an_eviction_is_not_reported_as_one() {
+        let calls = Cell::new(0);
+        let outcome: Result<()> = rerun_while(
+            || {
+                calls.set(calls.get() + 1);
+                let n = calls.get();
+                async move {
+                    Err(if n < 2 {
+                        evicted()
+                    } else {
+                        StorageError::Corrupt("no".into())
+                    })
+                }
+            },
+            is_evicted,
+            |_| async {},
+            |_, _| panic!("not an eviction"),
+        )
+        .await;
+        assert!(outcome.is_err());
+        assert_eq!(calls.get(), 2);
     }
 
     #[test]
