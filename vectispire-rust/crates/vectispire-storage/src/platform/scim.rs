@@ -16,6 +16,7 @@ use crate::eviction::rerun_on_eviction;
 use crate::{Database, Engine, InTransaction, Result, StorageError, flag, on, within};
 use sqlx::FromRow;
 use vectispire_domain::account::Username;
+use vectispire_domain::account_admin::Remaining;
 use vectispire_domain::role::Role;
 use vectispire_domain::scim::{
     GroupMember, GroupName, GroupStep, MemberRef, NewProvisionedAccount, Patched,
@@ -202,7 +203,7 @@ pub async fn change<E>(
     db: &Database,
     id: i64,
     now: Instant,
-    decide: impl Fn(&ProvisionedAccount) -> std::result::Result<AccountWrite, E>,
+    decide: impl Fn(&ProvisionedAccount, Remaining) -> std::result::Result<AccountWrite, E>,
 ) -> Result<Locked<(AccountWrite, ProvisionedAccount, ProvisionedAccount), E>> {
     rerun_on_eviction(|| change_once(db, id, now, &decide)).await
 }
@@ -211,10 +212,16 @@ async fn change_once<E>(
     db: &Database,
     id: i64,
     now: Instant,
-    decide: &impl Fn(&ProvisionedAccount) -> std::result::Result<AccountWrite, E>,
+    decide: &impl Fn(&ProvisionedAccount, Remaining) -> std::result::Result<AccountWrite, E>,
 ) -> Result<Locked<(AccountWrite, ProvisionedAccount, ProvisionedAccount), E>> {
     on!(db, |pool, engine| {
         let mut transaction = pool.begin().await?;
+        // The account screens' lock first, in the same order, so a directory deactivating one CISO and an
+        // administrator demoting the other are ordered — and never deadlock.
+        let remaining = {
+            let mut tx = InTransaction::from(&mut transaction);
+            crate::accounts::lock_remaining(&mut tx, id).await?
+        };
         let row: Option<AccountRow> =
             sqlx::query_as::<_, AccountRow>(&select_accounts(engine, "where id = ? for update"))
                 .bind(id)
@@ -223,7 +230,7 @@ async fn change_once<E>(
         let Some(before) = row.map(ProvisionedAccount::try_from).transpose()? else {
             return Ok(Locked::Missing);
         };
-        let write = match decide(&before) {
+        let write = match decide(&before, remaining) {
             Ok(write) => write,
             Err(refusal) => return Ok(Locked::Refused(refusal)),
         };

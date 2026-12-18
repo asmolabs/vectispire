@@ -442,7 +442,7 @@ développeur attend un approbateur ; désactivé, toute personne autorisée à t
    - La règle vaut de la même façon pour les demandes en attente sur une vulnérabilité (`not_affected`, `will_not_fix`, `fixed`) et pour les règles de triage permanentes qui attendent leur seconde personne, y compris quand `triage_four_eyes_required` est désactivé.
    - Elle ne limite que les approbations. Un champion peut toujours **refuser** une demande, et règle toujours un `fixed` de sa propre décision, comme tout rôle qui approuve — pour `fixed` la portée est une question de cohérence, le contrôle porte sur les dérogations.
    - Une valeur enregistrée que le catalogue ne propose pas est lue comme `developers_endorsed`, la plus étroite.
-   - Le passage à `developers_only` ou à `developers_endorsed` est refusé tant qu'aucun compte administrateur ou RSSI n'est actif. Avec un seul, les dérogations de cette personne n'ont personne au-dessus pour les approuver : elle demande à un champion ou à un développeur de déposer la demande.
+   - Le passage à `developers_only` ou à `developers_endorsed` est refusé tant qu'aucun compte administrateur ou RSSI n'est actif — et tant que l'une de ces valeurs s'applique, **le dernier administrateur ou RSSI actif ne peut être ni rétrogradé, ni désactivé, ni supprimé**, depuis les écrans des comptes, par une demande de compte ou par l'annuaire SCIM : **409 `last-senior-approver`**, rien n'est écrit. Donnez d'abord le rôle à un autre compte, ou remettez la portée à `any_request`. Avec un seul, les dérogations de cette personne n'ont personne au-dessus pour les approuver : elle demande à un champion ou à un développeur de déposer la demande.
 
 ---
 

@@ -42,7 +42,19 @@ impl From<AccountInputError> for ApiError {
 
 impl From<AccountRefusal> for ApiError {
     fn from(error: AccountRefusal) -> Self {
-        Self::bad_request(error.to_string())
+        match error {
+            // A 409 naming its cause: the change is well formed, and succeeds once another administrator
+            // or CISO is active — or once the champion scope is back to any request.
+            AccountRefusal::LastSeniorApprover => Self {
+                code: account_admin::LAST_SENIOR_APPROVER.to_owned(),
+                ..Self::new(
+                    StatusCode::CONFLICT,
+                    ProblemCode::Conflict,
+                    error.to_string(),
+                )
+            },
+            _ => Self::bad_request(error.to_string()),
+        }
     }
 }
 
@@ -427,7 +439,7 @@ pub(crate) async fn remove(
     };
     let deleted = accounts::delete(&state.db, id, removal, |account, others| {
         account_admin::refuse_governor_administration(acting.1, Some(account.role), None)?;
-        account_admin::refuse_deletion(acting.0 == account.id, account.administers(), others)
+        account_admin::refuse_deletion(acting.0 == account.id, account, others)
     })
     .await?;
     let deleted = match deleted {
