@@ -5296,7 +5296,15 @@ form.target-form,
   gap: var(--space-2);
 }
 
+.framework-head strong {
+  min-width: 0;
+}
+
+/* The score keeps to its line beside a long title (the CRA's wraps in a narrow card): pushed under it, a
+   lone "25 %" read as a second line of the name. */
 .framework-score {
+  flex: none;
+  white-space: nowrap;
   font-weight: 700;
   font-size: var(--text-lg);
   font-variant-numeric: tabular-nums;
