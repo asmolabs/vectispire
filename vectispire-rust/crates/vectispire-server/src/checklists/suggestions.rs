@@ -413,7 +413,7 @@ pub async fn request(
         ),
         chapters,
         sources: opened,
-        _project_guard,
+        project_guard: Some(_project_guard),
         _slot,
     };
     state.work.tasks.spawn(run.go());
@@ -465,13 +465,15 @@ struct Run {
     description: String,
     chapters: Vec<Chapter>,
     sources: Vec<(SourceRef, AsvsExcerpts)>,
-    _project_guard: ProjectGuard,
+    /// Released the moment the request is recorded as ended, not when the run's audit entry is written after it:
+    /// held past the recorded end, a client that read "completed" and asked again was refused as still running.
+    project_guard: Option<ProjectGuard>,
     _slot: OwnedSemaphorePermit,
 }
 
 impl Run {
     /// **Never fails**: a spawned task's error would vanish, so every outcome is recorded in the request.
-    async fn go(self) {
+    async fn go(mut self) {
         let _lane = self.state.work.owasp_reports.lane().await;
         let mut outcomes: BTreeMap<String, ChapterResult> = BTreeMap::new();
         let mut identity: Option<String> = None;
@@ -499,6 +501,7 @@ impl Run {
         {
             tracing::warn!(request = self.request, error = %failed, "a suggestion request could not be completed");
         }
+        drop(self.project_guard.take());
         let told = outcomes
             .iter()
             .map(|(c, r)| {

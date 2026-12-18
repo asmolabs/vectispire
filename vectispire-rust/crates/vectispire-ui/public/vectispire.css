@@ -4902,6 +4902,13 @@ table.sheet th {
     max-width: 100%;
   }
 
+  /* A table already in its frame scrolls with the frame: scrolling it too gave two bars, one above the other. */
+  main .table-scroll > table {
+    display: table;
+    overflow-x: visible;
+    max-width: none;
+  }
+
   main table thead th {
     top: 0;
   }
