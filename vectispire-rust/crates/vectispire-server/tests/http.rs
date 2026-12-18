@@ -5163,7 +5163,7 @@ fn caller_of(signature: &str) -> Option<(&str, &str)> {
 }
 
 /// Whether a caller admitted under `marker` may be one that does not see every target: an account of any
-/// role, a writer, a coverage reader — or **a key**, whatever role the route asks of its owner. A key
+/// role, a writer, a checklist writer, a coverage reader — or **a key**, whatever role the route asks of its owner. A key
 /// restricted to one target keeps its owner's role: an administrator's restricted key once triggered a
 /// scan of every repository through a route "for administrators".
 fn may_be_restricted(marker: &str) -> bool {
@@ -5176,7 +5176,10 @@ fn may_be_restricted(marker: &str) -> bool {
         .unwrap_or_default()
         .trim();
     let takes_a_key = marker.contains(',');
-    matches!(role, "AnyAccount" | "Writer" | "CoverageReader") || takes_a_key
+    matches!(
+        role,
+        "AnyAccount" | "Writer" | "ChecklistWriter" | "CoverageReader"
+    ) || takes_a_key
 }
 
 fn word_in(text: &str, word: &str) -> bool {
