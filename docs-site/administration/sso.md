@@ -38,7 +38,7 @@ held to four rules:
   collation finds `admin` for `ádmin`; that is a different identity, and it is refused.
 - **An email is used only if the provider verified it** (`email_verified`), and only when no
   `preferred_username` came.
-- **A privileged account is not bound by name** — every role but USER: SUPERUSER, ADMIN, CISO,
+- **A privileged account is not bound by name** — every role but USER and DEVELOPER: SUPERUSER, ADMIN, CISO,
   AUDITOR, AUDIT_READER and SECURITY_CHAMPION, since each administers, governs, reads the whole
   estate's security or every account's actions, or approves triage. In a realm with self-registration, anyone can register `admin`. Such an
   account keeps signing in with its password, where password sign-in is on; to give a person that role through the provider, have
@@ -93,7 +93,7 @@ token lives in the provider's configuration, so what it may do is deliberately b
   changed as the resource.
 - **Administrative accounts are not the directory's to change.** Replacing, patching or deleting an
   administrator or a superuser answers `403`; they are administered in Vectispire.
-- **The directory makes plain accounts only — the User role.** A `roles` value of
+- **The directory makes plain accounts only — the User and Developer roles.** A developer triages, but every decision it would settle waits for a champion, a CISO or an administrator, so two accounts the directory controls still cannot request and approve an exemption between them. A `roles` value of
   `ADMIN`, `SUPERUSER`, `CISO`, `AUDITOR`, `AUDIT_READER` or `SECURITY_CHAMPION` — a role that
   administers, sees the whole estate, reads every account's actions or approves triage decisions —
   answers `400`: those are granted in Vectispire, by its administrators, and a role that approves
@@ -105,7 +105,7 @@ token lives in the provider's configuration, so what it may do is deliberately b
 - **`externalId` is bound once.** Changing it on an account that already has one answers `400`: a
   new subject means a new account.
 - **An existing account that holds a privileged role or a local second factor is not bound by the
-  directory.** Setting `externalId` on a CISO, an auditor, a security champion — any role but User —
+  directory.** Setting `externalId` on a CISO, an auditor, a security champion — any role but User and Developer —
   or on an account with its own TOTP, while it has none, answers `400`: binding it would let a sign-on
   of the directory's choosing skip that account's password and second factor. Vectispire has no
   route that binds a subject to an existing account either: provision a new account and grant it the

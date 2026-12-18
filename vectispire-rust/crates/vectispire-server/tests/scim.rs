@@ -752,7 +752,8 @@ async fn what_the_directory_may_not_do() {
             )
             .await
             .status;
-        let scoped = *role == Role::User;
+        // The developer with the plain account: it approves nothing, so the directory may make one.
+        let scoped = matches!(role, Role::User | Role::Developer);
         assert_eq!(
             status,
             if scoped {

@@ -248,7 +248,13 @@ fn the_directory_grants_no_privileged_role() {
         let granted = grantable(Some(role.wire_name()), Role::User);
         // Written out, not `!role.is_privileged()`: the rule is that the directory makes plain accounts
         // only, and a role added later must be put on one side here by hand.
-        assert_eq!(granted.is_ok(), *role == Role::User, "{role}");
+        // The developer is put with the plain account: it raises requests and approves none, so two
+        // accounts the directory controls still cannot request and approve an exception between them.
+        assert_eq!(
+            granted.is_ok(),
+            matches!(role, Role::User | Role::Developer),
+            "{role}"
+        );
     }
     // An approver is not the directory's to make: four-eyes holds that grant for a second administrator.
     assert_eq!(

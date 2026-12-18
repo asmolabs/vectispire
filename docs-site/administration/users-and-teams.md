@@ -104,7 +104,7 @@ and a request whose account changed role in the meantime is refused as stale. Th
 typed with the request is kept only as a hash until the approval sets it, and the account must change
 it at its next sign-in, as after any reset.
 
-Activating, deactivating, granting targets and giving a role that approves nothing — User, Auditor, Audit
+Activating, deactivating, granting targets and giving a role that approves nothing — User, Developer, Auditor, Audit
 log reader — apply at once, as before: taking a privilege away must stay easy. A deactivation sent together with a
 filed change applies at once too.
 
@@ -144,7 +144,8 @@ Administrator and Superuser.
 
 | Role | What it can do |
 |---|---|
-| **User** | Sees and triages the findings of its own targets. Cannot single-handedly approve a decision that settles an issue while four-eyes approval is on. |
+| **User** | Reads the findings of its own targets, exports them, and **fills in project checklists** — nothing else: no triage, no ticket, no rule. The role of a new account, and of every account that held it before Developer existed. |
+| **Developer** | Sees and triages the findings of its own targets, opens tickets, proposes standing triage rules. Settles nothing alone: an exemption always waits for a champion, a CISO or an administrator, and a *fixed* too while four-eyes approval is on. Give it to whoever triages — an upgrade leaves those accounts User. |
 | **Security Champion** | As above, and may approve a triage — but only within the scope its teams grant. |
 | **Auditor** | Sees the whole estate and **changes nothing**, anywhere. Reads the audit log, the compliance evidence, the gate policy, the rule sets and the SIEM configuration. Approves no triage. |
 | **CISO / Security Lead** | Sees the whole estate, approves triages, and **writes** governance: gate policies, rule sets, SIEM destination, licence policy, settings. Does not administer accounts. |
@@ -160,7 +161,7 @@ customer or an internal function, that is the role — not CISO.
 **The audit log reader goes one step further.** The auditor sees the whole estate; checking what the
 administrators did does not require that. Give this role to whoever reviews the audit trail — an internal
 control function, a SOC analyst — when the estate's findings are none of their business. It is a
-Vectispire 2 role: a Java installation has no account holding it. Like every role but User, single sign-on
+Vectispire 2 role: a Java installation has no account holding it. Like every role but User and Developer, single sign-on
 does not bind it by name and the directory (SCIM) cannot grant it.
 
 Hand out administrative roles sparingly: the audit log is only as meaningful as the number of
