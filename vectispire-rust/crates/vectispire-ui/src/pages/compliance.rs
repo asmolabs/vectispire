@@ -659,8 +659,12 @@ pub fn StatementOfApplicability() -> Element {
                                 ul {
                                     for line in overdue.iter() {
                                         li { key: "{line.framework}-{line.control_id}",
-                                            span { class: "tag", "{line.framework}" } " " strong { "{line.control_id}" } " — " {Text::SoaOverdueSince.get(l)} " "
-                                            {line.review_due_at.map(|at| at.display_seconds()).unwrap_or_default()}
+                                            // The framework by the name its card carries, not the server's token (ISO_27001).
+                                            span { class: "tag", {all.iter().find(|s| s.framework.wire_name() == line.framework).map_or_else(|| line.framework.clone(), |s| s.title.clone())} }
+                                            " " strong { "{line.control_id}" } " — " {Text::SoaOverdueSince.get(l)} " "
+                                            if let Some(at) = line.review_due_at {
+                                                span { title: "{at.display_seconds()}", {super::words::day(at)} }
+                                            }
                                         }
                                     }
                                 }

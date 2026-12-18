@@ -109,13 +109,13 @@ words! {
         /// `soa.column.action`
         SoaColumnAction => "Action", "Action";
         /// `soa.declared`
-        SoaDeclared => "controls addressed", "contrôles traités";
+        SoaDeclared => "Controls addressed", "Contrôles traités";
         /// `soa.findings`
-        SoaFindings => "findings", "constats";
+        SoaFindings => "Findings", "Constats";
         /// `soa.reviews_overdue`
-        SoaReviewsOverdue => "reviews lapsed", "revues périmées";
+        SoaReviewsOverdue => "Reviews lapsed", "Revues périmées";
         /// `soa.complete`
-        SoaComplete => "every control addressed", "chaque contrôle traité";
+        SoaComplete => "Every control addressed", "Chaque contrôle traité";
         /// `soa.complete_yes`
         SoaCompleteYes => "Yes", "Oui";
         /// `soa.complete_no`

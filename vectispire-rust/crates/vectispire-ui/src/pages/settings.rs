@@ -494,19 +494,24 @@ pub fn Settings(
                 let first = shown_sections(&read.settings).first().copied().map_or(Pane::Credentials, Pane::Section);
                 match named.unwrap_or(first) {
                     Pane::Credentials => rsx! {},
-                    Pane::Section(current) => rsx! {
+                    Pane::Section(current) => {
+                    // A section whose rules this reader may only read offers no Save; the model's test belongs
+                    // to the model's section — under Access it read as if access depended on a model.
+                    let saves = tests_model && read.settings.iter().any(|v| v.section == current && role.is_some_and(|r| v.key.writable_by(r)));
+                    let tries_model = tests_model && current == Section::ModelReview;
+                    rsx! {
                         SettingsCatalogue { lang: l, settings: read.settings.clone(), draft: draft(), role,
                             only: Some(current),
                             on_edit: move |(key, value): (Setting, String)| { draft.write().insert(key, value); } }
                         // Only to whom the server lets save (`SecurityLead`): offered to an auditor, it answered 403.
                         // The draft is the page's: a change in one section is kept while another is shown.
-                        if tests_model {
+                        if saves || tries_model {
                             div { class: "settings-actions",
-                                button { r#type: "button", onclick: save.clone(), {Words::SettingsSave.get(l)} }
-                                button { r#type: "button", class: "secondary", onclick: test_model.clone(), {Words::SettingsTestModel.get(l)} }
+                                if saves { button { r#type: "button", onclick: save.clone(), {Words::SettingsSave.get(l)} } }
+                                if tries_model { button { r#type: "button", class: "secondary", onclick: test_model.clone(), {Words::SettingsTestModel.get(l)} } }
                             }
                         }
-                    },
+                    }},
                 }
             })}
             if named == Some(Pane::Credentials) {
