@@ -254,7 +254,7 @@ async fn the_baseline_is_the_schema_java_builds() {
 }
 
 /// **The catalogue the repository holds is the one the migrations build**, on every server:
-/// `schema/catalogue/<engine>.txt` is what `tests/engine_parity.rs` compares between the engines, and a
+/// `catalogue/<engine>.txt` is what `tests/engine_parity.rs` compares between the engines, and a
 /// file nothing held to a server would compare two descriptions, not two schemas.
 ///
 /// `VECTISPIRE_WRITE_CATALOGUE=1` rewrites the file after a migration is added — on both engines, then
@@ -267,7 +267,6 @@ async fn the_catalogue_is_the_one_the_repository_holds() {
         .await
         .expect("read");
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("schema")
         .join("catalogue")
         .join(format!("{}.txt", db.engine().vendor()));
     if std::env::var("VECTISPIRE_WRITE_CATALOGUE").as_deref() == Ok("1") {

@@ -1,8 +1,8 @@
-//! **The two engines hold the same schema**, checked without a server: `schema/catalogue/mysql.txt` and
-//! `schema/catalogue/postgresql.txt` are the catalogue each engine builds from the baseline and every
+//! **The two engines hold the same schema**, checked without a server: `catalogue/mysql.txt` and
+//! `catalogue/postgresql.txt` are the catalogue each engine builds from the baseline and every
 //! migration after it (`schema_dump::catalogue`), and `tests/database.rs` holds each file to a real server
 //! on all four (`the_catalogue_is_the_one_the_repository_holds`). Here the two are read through one
-//! vocabulary and every difference must be in `schema/catalogue/admitted-differences.txt`, with its reason.
+//! vocabulary and every difference must be in `catalogue/admitted-differences.txt`, with its reason.
 //!
 //! Before this, each engine's baseline was proven against Flyway's database on that engine, and nothing
 //! compared one engine with the other after `V1`: a migration written twice by hand could give MySQL a
@@ -146,7 +146,7 @@ fn attribute<'a>(rest: &'a str, name: &str) -> Option<&'a str> {
 fn read(engine: &str) -> Catalogue {
     let mysql = engine == "mysql";
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("schema/catalogue")
+        .join("catalogue")
         .join(format!("{engine}.txt"));
     let text = std::fs::read_to_string(&path).expect("the catalogue file exists");
     let mut out = Catalogue::default();
@@ -359,8 +359,8 @@ fn the_two_engines_differ_only_where_it_is_written() {
         );
     }
     let found = differences(&mysql, &postgres);
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("schema/catalogue/admitted-differences.txt");
+    let path =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("catalogue/admitted-differences.txt");
     let admitted = std::fs::read_to_string(&path).expect("the list exists");
     let admitted: BTreeSet<String> = admitted
         .lines()

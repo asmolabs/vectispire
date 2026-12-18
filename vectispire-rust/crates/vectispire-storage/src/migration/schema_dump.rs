@@ -425,7 +425,7 @@ async fn identities(db: &Database) -> Result<String> {
     Ok(out)
 }
 
-/// **The catalogue after every migration, one fact a line** — what `schema/catalogue/<engine>.txt` holds
+/// **The catalogue after every migration, one fact a line** — what `catalogue/<engine>.txt` holds
 /// and `tests/engine_parity.rs` compares between the engines without a server.
 ///
 /// The baseline is proven against Flyway's database engine by engine, and nothing compared one engine with

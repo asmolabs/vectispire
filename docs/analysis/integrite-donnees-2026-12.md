@@ -508,13 +508,13 @@ Identiques des deux côtés : 84 tables, colonnes et ordre, `not null`, clés pr
   nullabilité, index, clés uniques ; `V14` garde la politique de plus grand `id` des deux côtés ;
   `V5` tire 128 bits aléatoires sur MySQL, 122 sur PostgreSQL). Mais c'est une lecture : la prochaine
   migration écrite deux fois peut diverger sans qu'aucun test ne rougisse.
-- **Fait (avec accord, 18/12)** : `schema/catalogue/mysql.txt` et `postgresql.txt` — le catalogue que
+- **Fait (avec accord, 18/12)** : `crates/vectispire-storage/catalogue/mysql.txt` et `postgresql.txt` — le catalogue que
   chaque moteur construit après toutes les migrations, un fait par ligne, dans les mots du moteur
   (`schema_dump::catalogue`). `the_catalogue_is_the_one_the_repository_holds`
   (`storage/tests/database.rs`) tient chaque fichier égal à un vrai serveur ;
   `tests/engine_parity.rs` compare les deux **sans serveur**, à travers un vocabulaire commun de types
   et de valeurs par défaut, et échoue sur tout écart qui n'est pas une ligne de
-  `schema/catalogue/admitted-differences.txt` — et sur toute ligne de cette liste qui n'est plus un
+  `catalogue/admitted-differences.txt` — et sur toute ligne de cette liste qui n'est plus un
   écart. Une seule règle générale : l'index qu'InnoDB crée sous chaque clé étrangère.
 - **Ce que la comparaison a trouvé** : 31 écarts, **exactement ceux de cette revue, aucun autre** —
   la collation (une ligne pour tout le schéma, S-4), 21 colonnes `text` (S-2), six horodatages à la
@@ -544,6 +544,6 @@ Identiques des deux côtés : 84 tables, colonnes et ordre, `not null`, clés pr
 5. ~~**M-3**~~, ~~**M-5**~~ et ~~**M-6**~~ (corrigés le 17/12) : durcir la conversion (second condensé de la source, refus au lieu de
    journal).
 6. ~~**S-6**~~ fait le 18/12 ; **S-2** à **S-5** à décider colonne par colonne,
-   `schema/catalogue/admitted-differences.txt` servant de registre des écarts admis.
+   `catalogue/admitted-differences.txt` servant de registre des écarts admis.
 
 Restent à l'état de proposition, chacun attendant un accord : S-2 à S-5, E-3, E-4, et la suite d'E-2.

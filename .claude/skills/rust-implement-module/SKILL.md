@@ -96,7 +96,7 @@ image, which sets no locale, writes `2.3`. And compare as JSON values, not bytes
   `VECTISPIRE_WRITE_CATALOGUE=1 scripts/test-databases.sh mysql -p vectispire-storage --test database
   the_catalogue_is`, the same on `postgres17`, then `cargo test -p vectispire-storage --test
   engine_parity`. A difference it names is fixed in the migration; it enters
-  `schema/catalogue/admitted-differences.txt` only with its reason and what the storage does about it —
+  `catalogue/admitted-differences.txt` only with its reason and what the storage does about it —
   never to turn the test green. A new column type is taught to the test (`kind`), not waved through.
 - Test in `tests/database.rs` (`--features db-tests`) on **MySQL 9.4 and 8.4, PostgreSQL 17.6 and 19.0**: the
   query's answer on real rows, the race where Java has a concurrency test, the 70 000-identifier case
