@@ -325,8 +325,8 @@ fn four_eyes_reads_its_settings_as_java_does() {
         0
     );
     let on = FourEyes::from_settings(None, None, None);
-    assert!(on.can_approve(Role::SecurityChampion) && !on.can_approve(Role::User));
-    assert!(FourEyes::from_settings(Some("false"), None, None).can_approve(Role::User));
+    assert!(on.can_approve(Role::SecurityChampion) && !on.can_approve(Role::Developer));
+    assert!(FourEyes::from_settings(Some("false"), None, None).can_approve(Role::Developer));
     assert_eq!(on.independence_window(), Some(Duration::days(30)));
     assert_eq!(
         FourEyes::from_settings(None, Some("0"), None).independence_window(),
@@ -531,7 +531,7 @@ fn the_champion_s_scope_reads_no_row_as_any_request_and_a_stranger_as_the_narrow
 fn any_request_leaves_every_approver_as_it_was() {
     let requesters = [
         None,
-        Some(Role::User),
+        Some(Role::Developer),
         Some(Role::SecurityChampion),
         Some(Role::Ciso),
         Some(Role::Admin),
@@ -552,11 +552,12 @@ fn developers_only_keeps_a_champion_to_what_a_developer_asked_for() {
     let scope = ChampionScope::DevelopersOnly;
     let champion = Role::SecurityChampion;
     assert_eq!(
-        require_within_scope(scope, champion, Some("dev"), Some(Role::User)),
+        require_within_scope(scope, champion, Some("dev"), Some(Role::Developer)),
         Ok(())
     );
-    // Every other role the requester may hold today — a peer first — is somebody else's to approve.
-    for requester in Role::ALL.iter().copied().filter(|r| *r != Role::User) {
+    // Every other role the requester may hold today — a peer first, and the plain account, which asks for
+    // nothing through triage — is somebody else's to approve.
+    for requester in Role::ALL.iter().copied().filter(|r| *r != Role::Developer) {
         assert_eq!(
             require_within_scope(scope, champion, Some("bob"), Some(requester)),
             Err(Refusal::ApproverOutOfScope {
@@ -585,7 +586,7 @@ fn developers_only_keeps_a_champion_to_what_a_developer_asked_for() {
     for senior in [Role::Ciso, Role::Admin] {
         for requester in [
             None,
-            Some(Role::User),
+            Some(Role::Developer),
             Some(Role::SecurityChampion),
             Some(Role::Admin),
         ] {

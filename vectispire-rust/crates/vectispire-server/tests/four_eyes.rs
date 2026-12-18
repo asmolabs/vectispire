@@ -220,7 +220,7 @@ fn accept() -> Value {
 #[tokio::test]
 async fn an_exception_waits_for_a_second_person_and_hides_nothing_meanwhile() {
     let app = App::new("waits").await;
-    let (dev_id, dev) = app.signed_in("dev", Role::User).await;
+    let (dev_id, dev) = app.signed_in("dev", Role::Developer).await;
     let (_, ciso) = app.signed_in("ciso", Role::Ciso).await;
     let (_, auditor) = app.signed_in("auditor", Role::Auditor).await;
     let granted = app.repository("https://git.example.com/granted.git").await;
@@ -406,9 +406,9 @@ async fn a_champion_held_to_developers_requests_approves_nobody_else_s() {
     let app = App::new("champion_scope").await;
     let (champion_id, champion) = app.signed_in("champion", Role::SecurityChampion).await;
     let (peer_id, peer) = app.signed_in("peer", Role::SecurityChampion).await;
-    let (dev_id, dev) = app.signed_in("dev", Role::User).await;
-    let (gone_id, gone) = app.signed_in("gone", Role::User).await;
-    let (promoted_id, promoted) = app.signed_in("promoted", Role::User).await;
+    let (dev_id, dev) = app.signed_in("dev", Role::Developer).await;
+    let (gone_id, gone) = app.signed_in("gone", Role::Developer).await;
+    let (promoted_id, promoted) = app.signed_in("promoted", Role::Developer).await;
     let (demoted_id, demoted) = app.signed_in("demoted", Role::SecurityChampion).await;
     let (_, ciso) = app.signed_in("ciso", Role::Ciso).await;
     let repository = app.repository("https://git.example.com/a.git").await;
@@ -497,10 +497,11 @@ async fn a_champion_held_to_developers_requests_approves_nobody_else_s() {
         Some(vectispire_domain::issue::TriageStatus::Fixed)
     );
     // Since they asked: one account deleted, one promoted to champion, one champion brought back to developer.
+    // (A plain USER account raises no request: it cannot triage at all.)
     for statement in [
         "delete from t_user where username = 'gone'",
         "update t_user set role = 'SECURITY_CHAMPION' where username = 'promoted'",
-        "update t_user set role = 'USER' where username = 'demoted'",
+        "update t_user set role = 'DEVELOPER' where username = 'demoted'",
     ] {
         fixtures::execute(&app.db, statement)
             .await
@@ -637,8 +638,8 @@ async fn a_champion_held_to_developers_requests_approves_nobody_else_s() {
 #[tokio::test]
 async fn a_request_turned_down_or_withdrawn_returns_under_review_with_its_reason() {
     let app = App::new("refused").await;
-    let (dev_id, dev) = app.signed_in("dev", Role::User).await;
-    let (other_id, other) = app.signed_in("other", Role::User).await;
+    let (dev_id, dev) = app.signed_in("dev", Role::Developer).await;
+    let (other_id, other) = app.signed_in("other", Role::Developer).await;
     let (_, ciso) = app.signed_in("ciso", Role::Ciso).await;
     let repository = app.repository("https://git.example.com/a.git").await;
     for id in [dev_id, other_id] {

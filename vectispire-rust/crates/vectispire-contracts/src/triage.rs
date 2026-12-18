@@ -56,7 +56,7 @@ wire_enum! {
         /// Any request but the champion's own — the rule before this setting existed, and the catalogue's
         /// default: an organisation with no CISO must not find its queue stranded by an upgrade.
         AnyRequest => "any_request",
-        /// Only what a developer (`USER`) asked for. Two champions can then no longer approve each other's
+        /// Only what a developer (`DEVELOPER`) asked for. Two champions can then no longer approve each other's
         /// exceptions: a champion's request, like anybody else's, waits for a CISO or an administrator.
         DevelopersOnly => "developers_only",
     }
@@ -82,7 +82,7 @@ impl ChampionScope {
     pub fn admits(self, approver: crate::role::Role, requester: Option<crate::role::Role>) -> bool {
         use crate::role::Role;
         match (self, approver) {
-            (Self::DevelopersOnly, Role::SecurityChampion) => requester == Some(Role::User),
+            (Self::DevelopersOnly, Role::SecurityChampion) => requester == Some(Role::Developer),
             _ => true,
         }
     }

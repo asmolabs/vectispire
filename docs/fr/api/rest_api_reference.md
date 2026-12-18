@@ -49,6 +49,16 @@ nature qui décide de qui est l'appelant.
 * **Utilisation** : Pipelines CI/CD (GitHub Actions, GitLab CI), intégrations SIEM et scripts d'automatisation.
   Une clé n'atteint que les routes qui acceptent sa portée — les mentions « clé … » du tableau ci-dessous.
 
+### Rôles et colonne `Auth`
+
+`Compte (écriture)` et `Écriture` admettent les rôles qui agissent : `ADMIN`, `CISO`, `SECURITY_CHAMPION` et
+`DEVELOPER`. `DEVELOPER` (depuis la 2.0.0) trie, ouvre des tickets et propose des règles permanentes ; il
+n'approuve rien, donc ses décisions qui règlent attendent une seconde personne. `USER` lit ce qui lui est
+attribué et n'écrit rien **sauf les checklists de projet** — ouvrir, répondre, prouver, confirmer, soumettre
+(`ChecklistWriter`, l'`x-vectispire-requirement` de ces routes dans `openapi.json`) ; partout ailleurs il
+reçoit un 403. Un compte `USER` d'une version antérieure garde `USER` : un administrateur donne `DEVELOPER` à
+qui trie.
+
 ---
 
 ## 🧭 Résumé des Endpoints

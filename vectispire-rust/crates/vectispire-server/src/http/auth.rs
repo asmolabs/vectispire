@@ -136,6 +136,11 @@ requirement!(
     Writer, |role| role.can_cause_effects()
 );
 requirement!(
+    /// A project checklist's gestures — open, answer, prove, confirm, submit: whoever causes effects, and the
+    /// plain account, which writes nothing else ([`Role::can_fill_checklists`]).
+    ChecklistWriter, |role| role.can_fill_checklists()
+);
+requirement!(
     /// `@RequiresPlatformGovernor`.
     PlatformGovernor, |role| role.governs_platform()
 );

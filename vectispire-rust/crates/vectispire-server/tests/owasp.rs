@@ -715,7 +715,7 @@ async fn a_report_is_refused_before_anything_is_stored() {
     app.partitioned().await;
     let (_, admin) = app.account("admin", Role::Admin).await;
     let (_, auditor) = app.account("auditor", Role::Auditor).await;
-    let (_, user) = app.account("user", Role::User).await;
+    let (_, user) = app.account("user", Role::Developer).await;
     let repository = app.repository("repo").await;
     let path = format!("/api/v1/repositories/{repository}/owasp-review");
 

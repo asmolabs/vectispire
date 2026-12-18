@@ -16,7 +16,7 @@ use vectispire_domain::role::Role;
 use vectispire_domain::solution_tree::Reader;
 use vectispire_storage::checklists as store;
 
-/// Which of these accounts may fill the project's checklist in: a role that causes effects, and the whole
+/// Which of these accounts may fill the project's checklist in: a role that fills checklists in, and the whole
 /// project visible to it — every allowance read together, in a few statements whatever their number.
 async fn who_can_fill(
     ctx: &Context<'_>,
@@ -26,7 +26,7 @@ async fn who_can_fill(
     let effective: Vec<(i64, Role)> = accounts
         .iter()
         .copied()
-        .filter(|(_, role)| role.can_cause_effects())
+        .filter(|(_, role)| role.can_fill_checklists())
         .collect();
     let allowances = vectispire_storage::visibility::allowances(ctx.db, &effective).await?;
     Ok(allowances
@@ -172,7 +172,7 @@ pub async fn contacts(
     actor: &Actor,
     project: &Project,
 ) -> Outcome<ContactsView> {
-    view(ctx, project, actor.role.can_cause_effects(), actor.id).await
+    view(ctx, project, actor.role.can_fill_checklists(), actor.id).await
 }
 
 /// The active accounts that may fill the checklist in, by username — filtered before the page is cut, so a

@@ -419,6 +419,9 @@ développeur attend un approbateur ; désactivé, toute personne autorisée à t
    - Délégué sécurité au sein des équipes de développement (`administrative = false`, `globalSecurityScope = false`).
    - Habilité à valider et approuver les dérogations techniques (`canApproveTriage = true`).
 
+   - Les rôles en dessous : `DEVELOPER` trie et n'approuve rien, chacune de ses décisions qui règlent attend donc ;
+     `USER` lit et n'écrit que les checklists de projet — un compte qui ne fait que lire ne dépose aucune demande.
+
 2. **Statut `PENDING_APPROVAL` (En attente d'approbation)** :
       - Toute demande d'un statut qui règle le problème — `not_affected` (une levée), `will_not_fix` (un risque accepté, qui exige une date de réexamen et ne porte aucune justification VEX) ou `fixed` — formulée par quelqu'un qui ne peut pas approuver bascule automatiquement en `PENDING_APPROVAL`. De même pour toute décision venue du webhook d'un traqueur, quel que soit le réglage : un traqueur n'est pas un approbateur.
    - **Tant que la demande n'est pas approuvée, la Gate de déploiement CI/CD reste bloquante** (`isSettled() == false`), et les documents VEX déclarent le problème en cours d'investigation.
@@ -432,7 +435,7 @@ développeur attend un approbateur ; désactivé, toute personne autorisée à t
 
 5. **Ce qu'un champion sécurité peut approuver** (`four_eyes_champion_approves`, Réglages › Triage, réservé au gouverneur de la plateforme) :
    - `any_request` — la valeur par défaut, conservée par une mise à niveau : un champion approuve toute demande sauf la sienne. Une organisation sans RSSI n'est jamais bloquée, et deux champions peuvent approuver les dérogations l'un de l'autre.
-   - `developers_only` : un champion n'approuve qu'une demande dont le demandeur détient le rôle développeur (`USER`). Une demande déposée par un champion, un RSSI ou un administrateur attend alors un **RSSI ou un administrateur** — l'approbation entre pairs champions est fermée. L'approbation est refusée par un **409 `approver-out-of-scope`**, rien n'est enregistré ; l'écran des approbations en attente le dit à la place du bouton.
+   - `developers_only` : un champion n'approuve qu'une demande dont le demandeur détient le rôle développeur (`DEVELOPER`). Une demande déposée par un champion, un RSSI ou un administrateur attend alors un **RSSI ou un administrateur** — l'approbation entre pairs champions est fermée. L'approbation est refusée par un **409 `approver-out-of-scope`**, rien n'est enregistré ; l'écran des approbations en attente le dit à la place du bouton.
    - **Un demandeur inconnu est refusé à un champion** (fermé par défaut) : une demande dont l'historique ne nomme personne, un compte supprimé depuis, le webhook d'un traqueur (`JIRA_webhook`…) — aucun compte n'atteste qu'un développeur a demandé.
    - **Le rôle du demandeur est celui qu'il détient au moment de l'approbation**, non celui du dépôt de la demande : rien n'enregistrait ce dernier, et toute demande plus ancienne serait donc inconnue ; un développeur promu depuis est refusé (la lecture la plus étroite), et un champion redevenu développeur depuis l'a été par un administrateur — qui aurait pu approuver la demande lui-même, et dont le geste figure au journal d'audit.
    - La règle vaut de la même façon pour les demandes en attente sur une vulnérabilité (`not_affected`, `will_not_fix`, `fixed`) et pour les règles de triage permanentes qui attendent leur seconde personne, y compris quand `triage_four_eyes_required` est désactivé.

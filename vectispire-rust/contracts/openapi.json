@@ -9597,7 +9597,7 @@
             "session": []
           }
         ],
-        "x-vectispire-requirement": "Writer"
+        "x-vectispire-requirement": "ChecklistWriter"
       }
     },
     "/api/v1/projects/{id}/checklists/contacts": {
@@ -9716,7 +9716,7 @@
             "session": []
           }
         ],
-        "x-vectispire-requirement": "Writer"
+        "x-vectispire-requirement": "ChecklistWriter"
       }
     },
     "/api/v1/projects/{id}/checklists/contacts/{profile}": {
@@ -9770,7 +9770,7 @@
             "session": []
           }
         ],
-        "x-vectispire-requirement": "Writer"
+        "x-vectispire-requirement": "ChecklistWriter"
       },
       "put": {
         "operationId": "project_checklists_link_contact",
@@ -9832,7 +9832,7 @@
             "session": []
           }
         ],
-        "x-vectispire-requirement": "Writer"
+        "x-vectispire-requirement": "ChecklistWriter"
       }
     },
     "/api/v1/projects/{id}/checklists/context": {
@@ -9989,7 +9989,7 @@
             "session": []
           }
         ],
-        "x-vectispire-requirement": "Writer"
+        "x-vectispire-requirement": "ChecklistWriter"
       }
     },
     "/api/v1/projects/{id}/checklists/offered": {
@@ -10224,7 +10224,7 @@
             "session": []
           }
         ],
-        "x-vectispire-requirement": "Writer"
+        "x-vectispire-requirement": "ChecklistWriter"
       }
     },
     "/api/v1/projects/{id}/checklists/{revision}/bundle": {
@@ -10478,7 +10478,7 @@
             "session": []
           }
         ],
-        "x-vectispire-requirement": "Writer"
+        "x-vectispire-requirement": "ChecklistWriter"
       }
     },
     "/api/v1/projects/{id}/checklists/{revision}/items/{item_id}/answers": {
@@ -10550,7 +10550,7 @@
             "session": []
           }
         ],
-        "x-vectispire-requirement": "Writer"
+        "x-vectispire-requirement": "ChecklistWriter"
       }
     },
     "/api/v1/projects/{id}/checklists/{revision}/items/{item_id}/confirmation": {
@@ -10622,7 +10622,7 @@
             "session": []
           }
         ],
-        "x-vectispire-requirement": "Writer"
+        "x-vectispire-requirement": "ChecklistWriter"
       }
     },
     "/api/v1/projects/{id}/checklists/{revision}/items/{item_id}/evidence/files": {
@@ -10728,7 +10728,7 @@
             "session": []
           }
         ],
-        "x-vectispire-requirement": "Writer",
+        "x-vectispire-requirement": "ChecklistWriter",
         "x-vectispire-max-body-bytes": 26214400
       }
     },
@@ -10801,7 +10801,7 @@
             "session": []
           }
         ],
-        "x-vectispire-requirement": "Writer"
+        "x-vectispire-requirement": "ChecklistWriter"
       }
     },
     "/api/v1/projects/{id}/checklists/{revision}/items/{item_id}/history": {
@@ -10981,7 +10981,7 @@
             "session": []
           }
         ],
-        "x-vectispire-requirement": "Writer"
+        "x-vectispire-requirement": "ChecklistWriter"
       }
     },
     "/api/v1/projects/{id}/checklists/{revision}/return": {
@@ -11045,7 +11045,7 @@
             "session": []
           }
         ],
-        "x-vectispire-requirement": "Writer"
+        "x-vectispire-requirement": "ChecklistWriter"
       }
     },
     "/api/v1/projects/{id}/checklists/{revision}/sign-off": {
@@ -11109,7 +11109,7 @@
             "session": []
           }
         ],
-        "x-vectispire-requirement": "Writer"
+        "x-vectispire-requirement": "ChecklistWriter"
       }
     },
     "/api/v1/projects/{id}/checklists/{revision}/submission": {
@@ -11173,7 +11173,7 @@
             "session": []
           }
         ],
-        "x-vectispire-requirement": "Writer"
+        "x-vectispire-requirement": "ChecklistWriter"
       }
     },
     "/api/v1/projects/{id}/checklists/{revision}/suggestion-requests": {
@@ -11237,7 +11237,7 @@
             "session": []
           }
         ],
-        "x-vectispire-requirement": "Writer"
+        "x-vectispire-requirement": "ChecklistWriter"
       }
     },
     "/api/v1/projects/{id}/checklists/{revision}/suggestion-requests/{request_id}/exchange": {
@@ -11414,7 +11414,7 @@
             "session": []
           }
         ],
-        "x-vectispire-requirement": "Writer"
+        "x-vectispire-requirement": "ChecklistWriter"
       }
     },
     "/api/v1/projects/{id}/compliance": {
@@ -36529,8 +36529,7 @@
             "enum": [
               "ADMIN",
               "CISO",
-              "SECURITY_CHAMPION",
-              "USER"
+              "SECURITY_CHAMPION"
             ]
           },
           {
@@ -36542,6 +36541,16 @@
             "type": "string",
             "const": "AUDITOR",
             "description": "Comes to look: reads governance, causes nothing."
+          },
+          {
+            "type": "string",
+            "const": "DEVELOPER",
+            "description": "Works on the code the findings are about: triages, opens tickets, proposes standing rules — and\nsettles nothing alone, since no decision of its own is an approval. Vectispire 2's own\n(18/12/2026): Java's `USER` did all of this, which left no role for somebody who only reads."
+          },
+          {
+            "type": "string",
+            "const": "USER",
+            "description": "Reads what it is granted, and fills project checklists in ([`Role::can_fill_checklists`]) —\nnothing else. The role of a new account, and of every account that held it before\n[`Role::Developer`] existed: an upgrade hands nobody a right, an administrator does."
           },
           {
             "type": "string",

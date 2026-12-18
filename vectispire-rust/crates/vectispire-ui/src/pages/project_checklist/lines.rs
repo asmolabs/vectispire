@@ -561,7 +561,7 @@ pub(super) fn ChecklistLines(checklist: ChecklistView, is_latest: bool) -> Eleme
     let l = use_lang()();
     let desk = use_context::<Desk>();
     let api = use_context::<Api>();
-    let writes = use_session()().is_some_and(|s| s.can_triage());
+    let writes = use_session()().is_some_and(|s| s.can_fill_checklists());
     let mut as_measured = use_signal(|| None::<AsMeasuredView>);
     let mut open = desk.open;
     let history = use_api_when(move |api, token| {
