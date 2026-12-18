@@ -122,6 +122,19 @@ pub async fn list(db: &Database, window: ListWindow) -> Result<Vec<Listed>> {
     rows.into_iter().map(Listed::try_from).collect()
 }
 
+/// What each enabled agent said it runs on, one text per agent that said anything — for
+/// `agent_admin::unpinned_architectures`. A disabled agent scans nothing and is left out.
+pub async fn enabled_platforms(db: &Database) -> Result<Vec<String>> {
+    on!(db, |pool, engine| {
+        Ok(sqlx::query_scalar(&engine.sql(&format!(
+            "select platform from t_agent where {} = 1 and platform is not null order by platform",
+            engine.flag("enabled")
+        )))
+        .fetch_all(pool)
+        .await?)
+    })
+}
+
 pub async fn find(db: &Database, id: AgentId) -> Result<Option<Listed>> {
     let row: Option<Row> = on!(db, |pool, engine| {
         sqlx::query_as::<_, Row>(&select(engine, "where a.id = ?"))

@@ -14,7 +14,7 @@ rien signaler : la conversion `vectispire migrate` d'une base Java 1.0 (V106), l
 | Id | Gravité | Zone | Ce qui serait perdu ou altéré, en une ligne |
 |---|---|---|---|
 | E-1 | élevée, **tenu depuis** | empreinte | Quatre images de scanner re-épinglées le 17/12 sans test de ce qu'elles émettent. Mesuré : aucun écart sur un dépôt et une image témoins ; un test le tient désormais |
-| E-4 | moyenne | empreinte | Le purl d'un paquet d'image porte l'architecture de l'agent : deux agents d'architectures différentes donnent deux empreintes (voir E-1, « relevé en passant ») |
+| E-4 | moyenne, **signalé** | empreinte | Le purl d'un paquet d'image porte l'architecture de l'agent : deux agents d'architectures différentes donnent deux empreintes (voir E-1, « relevé en passant ») |
 | M-1 | moyenne, **corrigé** | migrate | Liens profil → compte des checklists rattachés au mauvais modèle : en base, mais plus lus |
 | M-2 | moyenne, **corrigé** | migrate | Toutes les dates décalées si le conteneur Java n'était pas en UTC ; la conversion réussit |
 | M-3 | moyenne à faible, **corrigé** | migrate | Dernière modification faite côté Java pendant la copie |
@@ -370,7 +370,7 @@ de checkov) créent des constats que Java ne voyait pas ; ils ne changent aucune
   (`SarifPaths.java:151-152`), Rust refuse le document (`imports/sarif_paths.rs:118-125`) — un refus
   ne résout rien.
 
-### E-4 — Le purl d'un paquet d'image porte l'architecture de la variante analysée (moyenne → **mesuré**, à décider)
+### E-4 — Le purl d'un paquet d'image porte l'architecture de la variante analysée (moyenne → **signalé**, empreinte non touchée)
 
 - **Où** : `Issue::fingerprint` hache le purl entier ; l'agent tire la variante que désigne
   `VECTISPIRE_IMAGE_SCAN_PLATFORM` (`crates/vectispire-server/src/config.rs:262`,
@@ -402,6 +402,17 @@ de checkov) créent des constats que Java ne voyait pas ; ils ne changent aucune
      données — il faut recalculer l'empreinte de chaque issue d'image par une migration et fusionner
      celles qui deviennent égales, et deux variantes d'une image partageraient alors leur triage
      alors qu'une vulnérabilité peut n'en toucher qu'une.
+
+- **Fait (avec accord, 18/12)** : le choix 1. L'agent n'annonçait que son système (`linux`) : il
+  annonce maintenant `linux/arm64` (`vectispire-agent/src/main.rs`, champ libre du protocole, sans
+  changement de version). `agent_admin::unpinned_architectures` nomme un parc d'agents activés de
+  plusieurs architectures quand le réglage est vide ; chaque agent concerné porte
+  `scansAnotherVariant` dans `GET /api/v1/admin/agents`, l'écran des agents affiche un bandeau, et
+  le plan de contrôle l'écrit au journal quand l'agent s'annonce. Test
+  `agents_of_two_architectures_are_named_until_the_image_platform_is_set` (MySQL et PostgreSQL) :
+  il échoue si la route ignore le réglage. **Limites** : un agent de la version précédente ne dit
+  pas son architecture et compte pour inconnu ; l'état de santé n'est pas touché ; l'empreinte reste
+  celle de Java, donc un parc déjà mixte garde ses doublons.
 
 ---
 
@@ -604,4 +615,4 @@ Identiques des deux côtés : 84 tables, colonnes et ordre, `not null`, clés pr
 6. ~~**S-6**~~, ~~**S-2**~~, ~~**S-3**~~ et ~~**S-5**~~ faits le 18/12 (`V16`) : il reste 8 écarts admis entre
    les moteurs au lieu de 31. **S-4** (casse et accents) reste à décider colonne par colonne.
 
-Restent à l'état de proposition, chacun attendant une décision : S-4, E-3, E-4 (mesuré, deux choix), et la suite d'E-2.
+Restent à l'état de proposition, chacun attendant une décision : S-4, E-3 et la suite d'E-2.

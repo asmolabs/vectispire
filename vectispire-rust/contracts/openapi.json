@@ -20719,6 +20719,11 @@
               "null"
             ]
           },
+          "scansAnotherVariant": {
+            "type": "boolean",
+            "description": "No platform is set for image scans (`VECTISPIRE_IMAGE_SCAN_PLATFORM`) and another enabled agent\nruns on another architecture than this one: each pulls its own variant of an image, whose\npackages are then fingerprinted once per architecture, the triage staying on one of them.",
+            "default": false
+          },
           "version": {
             "type": [
               "string",
@@ -20776,6 +20781,7 @@
           "maxConcurrent",
           "hostname",
           "platform",
+          "scansAnotherVariant",
           "version",
           "contractVersion",
           "lastSeenAt",
