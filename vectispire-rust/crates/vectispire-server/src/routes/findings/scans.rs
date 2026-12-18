@@ -65,7 +65,7 @@ pub(in crate::routes) struct HistoryQuery {
 }
 
 /// `GET /api/v1/scans`: newest first unless sorted otherwise, among the targets the caller sees.
-pub(super) async fn history(
+pub(in crate::routes) async fn history(
     State(state): State<AppState>,
     caller: Caller<AnyAccount, ReadScope>,
     Params(query): Params<HistoryQuery>,

@@ -58,6 +58,33 @@ fn gate_word(lang: Lang, value: &str) -> String {
     }
 }
 
+/// What the row is measured on: the last successful scan within the window, and — beside it, never hidden
+/// behind it — a later attempt that failed or has not finished. A target measured on nothing says why.
+fn observation_word(lang: Lang, row: &TargetCompliance) -> String {
+    let Some(success) = row.last_success_at else {
+        return Text::ComplianceObservedNothing.get(lang).to_owned();
+    };
+    let at = minute(success);
+    if !row.observed {
+        return fill(
+            Text::ComplianceObservedOutsideWindow.get(lang),
+            &[("at", &at)],
+        );
+    }
+    // The newest scan's status says whether anything followed the success: completed, it is the success.
+    match (row.last_scan_status, row.last_scan_at) {
+        (Some(ScanStatus::Failed), Some(failed)) => fill(
+            Text::ComplianceObservedThenFailed.get(lang),
+            &[("at", &at), ("failed", &minute(failed))],
+        ),
+        (Some(status), Some(started)) if status.is_in_flight() => fill(
+            Text::ComplianceObservedThenRunning.get(lang),
+            &[("at", &at), ("started", &minute(started))],
+        ),
+        _ => fill(Text::ComplianceObservedOn.get(lang), &[("at", &at)]),
+    }
+}
+
 /// A status as a tag: compliant green, partial amber, non-compliant red, no data grey.
 pub(crate) fn status_tag(lang: Lang, status: Status) -> Element {
     rsx! { span { class: "tag compliance-{status.wire_name()}", {status_word(lang, status)} } }
@@ -205,6 +232,7 @@ pub fn ComplianceMatrix(
             thead { tr {
                 th { {Text::ComplianceTarget.get(l)} }
                 th { {Text::ComplianceGate.get(l)} }
+                th { {Text::ComplianceObservation.get(l)} }
                 th { class: "num", {Text::ComplianceOpenIssues.get(l)} }
                 th { class: "num", {Text::ComplianceOverdueFindings.get(l)} }
                 for framework in Framework::ALL.iter() {
@@ -218,6 +246,7 @@ pub fn ComplianceMatrix(
                     tr { key: "{row.target_id}",
                         td { class: "what", title: "{row.name}", strong { {super::targets::short_image(&row.name)} } small { class: "muted", {kind_word(l, &row.kind)} } }
                         td { span { class: "tag {gate_tag(&row.gate_status)}", {gate_word(l, &row.gate_status)} } }
+                        td { class: "observed", small { {observation_word(l, row)} } }
                         td { class: "num", "{row.open_issues_count}" }
                         td { class: if row.overdue_count > 0 { "num danger-ink" } else { "num" }, "{row.overdue_count}" }
                         for framework in Framework::ALL.iter() {
