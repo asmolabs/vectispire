@@ -22,7 +22,7 @@ rien signaler : la conversion `vectispire migrate` d'une base Java 1.0 (V106), l
 | S-1 | moyenne, **corrigé** | schéma | Mode strict MySQL non imposé (Java l'imposait) : troncature silencieuse, secrets scellés illisibles |
 | S-2 | moyenne, **corrigé** (seize colonnes sur 21) | schéma | 21 colonnes `text` à 64 Kio sur MySQL, illimitées sur PostgreSQL ; cinq sans borne vérifiée |
 | S-3 | moyenne à faible, **corrigé** | schéma | Cinq tables Rust héritent du jeu de caractères de la base MySQL |
-| S-4 | moyenne à faible | schéma | Unicité et égalité insensibles à la casse et aux accents sur MySQL seulement |
+| S-4 | moyenne à faible, **en partie** | schéma | Unicité et égalité insensibles à la casse et aux accents sur MySQL seulement |
 | E-2 | moyenne, **en partie fait** | empreinte | Dix entrées de l'empreinte identiques à Java aujourd'hui mais tenues par aucune valeur produite par Java |
 | M-5 | moyenne, **corrigé** | migrate | Le contrôle des valeurs scellées peut être sauté sans le dire |
 | M-6 | faible, **corrigé** | migrate | Politique de barrière active choisie en silence ; doublon de version bloquant après la copie |
@@ -521,7 +521,7 @@ Identiques des deux côtés : 84 tables, colonnes et ordre, `not null`, clés pr
   pas convertie (elle ne porte que de l'ASCII, et la convertir pendant que le migrateur y écrit n'en
   vaut pas le risque).
 
-### S-4 — Casse et accents : unicité et égalité ne veulent pas dire la même chose (moyenne à faible)
+### S-4 — Casse et accents : unicité et égalité ne veulent pas dire la même chose (moyenne à faible → **branche corrigée**, noms à décider)
 
 - **Où** : toutes les tables MySQL (`collate=utf8mb4_0900_ai_ci`), aucune colonne n'a de collation
   propre. Clés uniques où les moteurs sont en désaccord : `t_forge_review_reading
@@ -545,6 +545,34 @@ Identiques des deux côtés : 84 tables, colonnes et ordre, `not null`, clés pr
 - **Correctif proposé** : décider par colonne ; pour celles qui portent une identité externe
   sensible à la casse (branche, clé de réglage, identifiants de forge), une collation `utf8mb4_bin`
   côté MySQL ; pour les noms saisis par des personnes, un index unique `lower(...)` côté PostgreSQL.
+
+- **Recensé (18/12)** : les 58 clés primaires ou uniques qui contiennent une colonne texte
+  (`catalogue/mysql.txt`), en trois familles.
+  1. *Valeurs que le code produit sous une seule forme* — identifiants (`char(36)`), condensés,
+     jetons, vocabulaires fixes (`target_kind`, `framework`, clés de réglage et d'intégration), slugs
+     que le domaine n'accepte qu'en minuscules (`checklists/template.rs:475`,
+     `sarif_sources.rs:29`), CVE lues par `lower()`. Les deux moteurs y répondent pareil : rien à faire.
+  2. *Identité externe sensible à la casse, comparée en SQL* — une seule :
+     `t_forge_review_reading (repository_id, wanted_branch)`. `forge_reviews::row` cherche la ligne
+     par égalité : sur MySQL, la lecture de `Release` était trouvée pour `release`, et une checklist
+     prenait les revues d'une branche pour preuve d'une autre. L'identité d'un dépôt, elle, passe par
+     un condensé calculé en Rust (`identity_guard`) et n'est pas touchée.
+  3. *Noms saisis par des personnes* — `t_team.name` et `t_user.email` : le stockage replie déjà la
+     casse (`teams.rs:81`, `accounts.rs:176`), les moteurs s'accordent sauf sur les accents.
+     `t_project (solution_id, name)`, `t_solution.name`, `t_forge_connection.name`,
+     `t_user.username` : comparés tels quels — un seul « Api » sur MySQL, « Api » et « api » sur
+     PostgreSQL ; et `Alice` ouvre la session d'`alice` sur MySQL seulement (c'est M-4).
+- **Fait (18/12)** : famille 2. `V16` MySQL passe `wanted_branch` en `utf8mb4_bin` ; aucune ligne ne
+  peut entrer en collision, une comparaison plus fine ne rend jamais deux valeurs égales. Test
+  `two_branches_that_differ_by_case_or_accent_have_each_their_reading` sur les deux moteurs (cinq
+  branches, cinq lectures) ; il échoue sans la ligne de `V16`. `engine_parity` tient `utf8mb4_bin`
+  pour égal à PostgreSQL et refuse toute autre collation.
+- **À décider** : famille 3. Recommandation : garder la règle que MySQL — seul moteur promis en 1.0 —
+  applique déjà, « un nom est unique sans égard à la casse », et la faire tenir par le stockage sur
+  les quatre clés restantes comme il le fait pour les équipes et les courriels (aucune migration ;
+  une base PostgreSQL qui a déjà deux noms homonymes les garde). Les accents resteraient le seul
+  écart : `Réseau` et `Reseau` sont un nom sur MySQL, deux sur PostgreSQL. Le nom de connexion
+  (`username`) dépend de la décision de M-4.
 
 ### S-5 — Horodatages : cinq colonnes à la seconde sur MySQL (faible → **corrigé**)
 
@@ -613,6 +641,6 @@ Identiques des deux côtés : 84 tables, colonnes et ordre, `not null`, clés pr
 5. ~~**M-3**~~, ~~**M-5**~~ et ~~**M-6**~~ (corrigés le 17/12) : durcir la conversion (second condensé de la source, refus au lieu de
    journal).
 6. ~~**S-6**~~, ~~**S-2**~~, ~~**S-3**~~ et ~~**S-5**~~ faits le 18/12 (`V16`) : il reste 8 écarts admis entre
-   les moteurs au lieu de 31. **S-4** (casse et accents) reste à décider colonne par colonne.
+   les moteurs au lieu de 31. **S-4** : la branche est corrigée, les noms saisis restent à décider.
 
 Restent à l'état de proposition, chacun attendant une décision : S-4, E-3 et la suite d'E-2.

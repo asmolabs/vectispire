@@ -1115,7 +1115,8 @@ server, through one vocabulary of types and defaults, and fails on a difference 
 `catalogue/admitted-differences.txt` — and on a line there that is no longer a difference. The list
 held 31 at first; `V16` closed 23 of them on MySQL — sixteen `text` columns made `longtext`, six instants
 brought from the second to the microsecond, the defaults and the `on update` MySQL alone had — and it holds
-8: MySQL's collation (one line for the schema), the five `text` columns of `t_issue` and `t_finding`, which
+8: MySQL's collation (one line for the schema; one column, a Git branch, is `utf8mb4_bin` and compares as
+PostgreSQL does), the five `text` columns of `t_issue` and `t_finding`, which
 the domain bounds before the write and whose change would copy the two largest tables, and
 `t_siem_config`'s two instants, without a zone on PostgreSQL as Java declared them.
 

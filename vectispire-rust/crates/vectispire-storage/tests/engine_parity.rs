@@ -20,6 +20,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+/// The collation of a MySQL column that must tell `Release` from `release`, as PostgreSQL does.
+const MYSQL_EXACT: &str = "utf8mb4_bin";
+
 /// The collation every MySQL table and text column must carry: the one the baseline writes.
 const MYSQL_COLLATION: &str = "utf8mb4_0900_ai_ci";
 
@@ -340,6 +343,11 @@ fn differences(mysql: &Catalogue, postgres: &Catalogue) -> BTreeSet<String> {
     // One line for the whole schema while every table and text column carries the baseline's collation;
     // any other one is a line of its own, and a new difference.
     for collation in &mysql.collations {
+        // A column in `utf8mb4_bin` compares its bytes, which is what PostgreSQL does: the engines
+        // agree there, and that is why the column was given it (a Git branch, `V16`).
+        if collation == MYSQL_EXACT {
+            continue;
+        }
         out.push(if collation == MYSQL_COLLATION {
             format!("comparison: mysql compares every text without case or accent ({collation}) | postgresql exactly")
         } else {

@@ -121,7 +121,7 @@ données (MySQL 8.4 LTS / 9.x et PostgreSQL 17 / 19)** depuis une seule couche d
 | `V13__checklist_suggestions_and_progress.sql` | `mysql/`, `postgresql/` | Checklists ouvertes par modèle (`template_id` dans `uq_checklist_open_slot`), `t_project.asvs_excerpts`, `t_scan_asvs_excerpts`, tables `t_checklist_suggestion*` et `t_checklist_answer.suggestion_id` |
 | `V14__gate_policy_and_checklist_contacts.sql` | `mysql/`, `postgresql/` | Unicité d'une politique de gate active par périmètre via `NULL` lorsqu'inactive (`uq_gate_policy_active`, `uq_gate_policy_version`) et `t_checklist_contact` par modèle |
 | `V15__asvs_assessment_and_issue_refs.sql` | `common/` | Colonnes `cwes` et `asvs_refs` sur `t_finding` et `t_issue`, plus `t_project_asvs_config` et `t_project_asvs_entry` pour l'évaluation OWASP ASVS 5.0 déterministe par projet sans IA |
-| `V16__one_schema_on_both_engines.sql` | `mysql/`, `postgresql/` | MySQL seulement : les cinq tables créées par les migrations communes sont converties en `utf8mb4` / `utf8mb4_0900_ai_ci`, seize colonnes `text` deviennent `longtext`, six colonnes `timestamp` deviennent `datetime(6)` sans les valeurs par défaut ni le `on update` que PostgreSQL n'a jamais eus. Rien à changer sur PostgreSQL. |
+| `V16__one_schema_on_both_engines.sql` | `mysql/`, `postgresql/` | MySQL seulement : les cinq tables créées par les migrations communes sont converties en `utf8mb4` / `utf8mb4_0900_ai_ci`, seize colonnes `text` deviennent `longtext`, six colonnes `timestamp` deviennent `datetime(6)` sans les valeurs par défaut ni le `on update` que PostgreSQL n'a jamais eus, et la branche d'une lecture de revue est comparée octet pour octet. Rien à changer sur PostgreSQL. |
 
 ### Règles multi-moteurs dans `vectispire-storage`
 

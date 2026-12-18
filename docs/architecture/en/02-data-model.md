@@ -116,7 +116,7 @@ SHA-256 checksums over normalised lines (`storage::migrate`). It targets **two d
 | `V13__checklist_suggestions_and_progress.sql` | `mysql/`, `postgresql/` | Per-template open checklists (`template_id` in `uq_checklist_open_slot`), `t_project.asvs_excerpts`, `t_scan_asvs_excerpts`, `t_checklist_suggestion*` tables, and `t_checklist_answer.suggestion_id` |
 | `V14__gate_policy_and_checklist_contacts.sql` | `mysql/`, `postgresql/` | `t_gate_policy` active-row uniqueness per scope via `NULL` when inactive (`uq_gate_policy_active`, `uq_gate_policy_version`) and per-template `t_checklist_contact` |
 | `V15__asvs_assessment_and_issue_refs.sql` | `common/` | `cwes` and `asvs_refs` columns on `t_finding` and `t_issue`, plus `t_project_asvs_config` and `t_project_asvs_entry` for deterministic OWASP ASVS 5.0 project assessments without AI |
-| `V16__one_schema_on_both_engines.sql` | `mysql/`, `postgresql/` | MySQL only: the five tables the common migrations created are converted to `utf8mb4` / `utf8mb4_0900_ai_ci`, sixteen `text` columns become `longtext`, six `timestamp` columns become `datetime(6)` without the defaults and `on update` PostgreSQL never had. Nothing to change on PostgreSQL. |
+| `V16__one_schema_on_both_engines.sql` | `mysql/`, `postgresql/` | MySQL only: the five tables the common migrations created are converted to `utf8mb4` / `utf8mb4_0900_ai_ci`, sixteen `text` columns become `longtext`, six `timestamp` columns become `datetime(6)` without the defaults and `on update` PostgreSQL never had, and a change-review reading's branch is compared by its bytes. Nothing to change on PostgreSQL. |
 
 ### Cross-engine rules in `vectispire-storage`
 

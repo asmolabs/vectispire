@@ -1,4 +1,4 @@
--- Three places where MySQL held less than PostgreSQL does, or held it differently, closed so that a
+-- Four places where MySQL held less than PostgreSQL does, or held it differently, closed so that a
 -- value one engine keeps is a value the other keeps (`catalogue/admitted-differences.txt` named each).
 --
 -- 1. The five tables the common migrations created took **the database's** character set and collation:
@@ -44,3 +44,10 @@ alter table t_siem_config
     modify updated_at datetime(6) not null default current_timestamp(6);
 alter table t_threat_intel_feed modify date_added datetime(6), modify updated_at datetime(6) not null;
 alter table t_threat_intel_sync modify last_synced_at datetime(6);
+
+-- 4. A Git branch is its bytes: `Release` and `release` are two branches, of two histories. Under the
+--    table's collation they were one key, so the change-review reading of one was found — and served as
+--    evidence — for the other. `utf8mb4_bin` compares as PostgreSQL does. No row can collide: a
+--    comparison that tells more values apart never makes two rows equal.
+alter table t_forge_review_reading
+    modify wanted_branch varchar(255) character set utf8mb4 collate utf8mb4_bin not null;

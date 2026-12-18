@@ -13,7 +13,8 @@
 # `Reseau` are one value for a unique key, an equality and a `group by` on MySQL, and two on PostgreSQL.
 # The storage folds case itself where a rule depends on it (`users::find_by_username`); elsewhere the
 # engines disagree, and `vectispire migrate` names what a conversion from MySQL to PostgreSQL changes.
-# One line for the whole schema: a table or column in any other collation is a difference of its own.
+# One line for the whole schema: a table or column in any other collation is a difference of its own —
+# but `utf8mb4_bin`, which compares as PostgreSQL does: `t_forge_review_reading.wanted_branch` since `V16`.
 comparison: mysql compares every text without case or accent (utf8mb4_0900_ai_ci) | postgresql exactly
 
 # --- Capacity ---------------------------------------------------------------------------------------

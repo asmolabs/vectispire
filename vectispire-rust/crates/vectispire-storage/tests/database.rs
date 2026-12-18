@@ -294,7 +294,8 @@ async fn the_catalogue_is_the_one_the_repository_holds() {
     assert_eq!(found.len(), held.len(), "a line held twice");
 }
 
-/// Every table and text column that is not in MySQL's `utf8mb4` / `utf8mb4_0900_ai_ci`, as
+/// Every table and text column that is not in MySQL's `utf8mb4` / `utf8mb4_0900_ai_ci` — but the one
+/// column that is `utf8mb4_bin` on purpose — as
 /// `table[.column] collation`. PostgreSQL has no character set per table: the database's is the only
 /// one, and it is asked for instead.
 async fn outside_our_character_set(db: &Database) -> Vec<String> {
@@ -316,7 +317,11 @@ async fn outside_our_character_set(db: &Database) -> Vec<String> {
             ),
         )
         .await
-        .expect("read"),
+        .expect("read")
+        .into_iter()
+        // The one column compared by its bytes, on purpose: a Git branch (`V16`).
+        .filter(|line| line != "t_forge_review_reading.wanted_branch utf8mb4_bin")
+        .collect(),
         Engine::Postgres => fixtures::texts(
             db,
             "select 'database ' || pg_encoding_to_char(encoding) from pg_database
@@ -2017,6 +2022,41 @@ async fn a_lease_renewed_meanwhile_is_not_reclaimed() {
 
 /// The change-review reading's claim (`ForgeReviewReadingRepository.claim`): the condition the statement holds is
 /// what keeps two instances from reading one forge project at once, and a fresh reading from being read again.
+/// **A branch is its bytes, on both engines**: `Release` and `release` are two branches of a
+/// repository, and each has its own change-review reading. Under MySQL's table collation they were one
+/// key — the reading of one was found for the other, and a checklist took the reviews of a branch as
+/// evidence about another. Accents too: the collation ignored them.
+#[tokio::test]
+async fn two_branches_that_differ_by_case_or_accent_have_each_their_reading() {
+    use vectispire_storage::forge_reviews as store;
+    let db = migrated("forge_review_branch_case").await;
+    let mut ids = std::collections::BTreeSet::new();
+    for branch in ["release", "Release", "RELEASE", "réseau", "reseau"] {
+        let id = store::row(&db, 7, branch, 30)
+            .await
+            .expect("row")
+            .expect("created");
+        assert_eq!(
+            store::row(&db, 7, branch, 30).await.expect("row"),
+            Some(id),
+            "{branch} finds its own row again"
+        );
+        assert!(
+            ids.insert(id),
+            "{branch} was given another branch's reading"
+        );
+    }
+    assert_eq!(
+        fixtures::texts(
+            &db,
+            "select wanted_branch from t_forge_review_reading where repository_id = 7 order by id"
+        )
+        .await
+        .expect("read"),
+        ["release", "Release", "RELEASE", "réseau", "reseau"]
+    );
+}
+
 #[tokio::test]
 async fn a_change_review_reading_is_claimed_once_while_held_and_only_when_due() {
     use vectispire_domain::forges::reviews::ReviewState;

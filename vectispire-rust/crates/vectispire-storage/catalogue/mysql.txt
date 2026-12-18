@@ -522,7 +522,7 @@ column t_forge_review_reading.read_at 8 datetime(6) null
 column t_forge_review_reading.reason 9 varchar(1000) null collation=utf8mb4_0900_ai_ci
 column t_forge_review_reading.repository_id 2 bigint not null
 column t_forge_review_reading.state 4 varchar(20) not null collation=utf8mb4_0900_ai_ci
-column t_forge_review_reading.wanted_branch 3 varchar(255) not null collation=utf8mb4_0900_ai_ci
+column t_forge_review_reading.wanted_branch 3 varchar(255) not null collation=utf8mb4_bin
 column t_forge_review_reading.window_days 7 int not null
 column t_gate_policy.created_at 13 datetime(6) not null
 column t_gate_policy.created_by 12 varchar(255) null collation=utf8mb4_0900_ai_ci
