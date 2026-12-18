@@ -66,6 +66,30 @@ pub fn by_domain(lines: &[LineView]) -> Vec<(String, Objectives)> {
     groups
 }
 
+/// A chapter's progress: its lines that have their answer, of all its lines. "Has its answer" is the contacts'
+/// and the reminders' own rule ([`still_to_fill`]): a carried answer awaiting its confirmation is not one yet,
+/// or the bar would read full on a chapter the submission still refuses.
+#[must_use]
+pub fn chapter_progress(objectives: &[(String, Vec<LineView>)]) -> (usize, usize) {
+    let lines = objectives.iter().flat_map(|(_, lines)| lines.iter());
+    lines.fold((0, 0), |(done, total), line| {
+        (done + usize::from(!still_to_fill(line)), total + 1)
+    })
+}
+
+/// The chapter shown unfolded: the first with a line still to fill in — where the work is —, the first of all
+/// once none has, so a finished checklist does not open as a column of closed bars.
+#[must_use]
+pub fn first_unfinished(chapters: &[(String, Objectives)]) -> usize {
+    chapters
+        .iter()
+        .position(|(_, objectives)| {
+            let (done, total) = chapter_progress(objectives);
+            done < total
+        })
+        .unwrap_or(0)
+}
+
 /// What the lines are narrowed to: profiles (none for every line), and only those still to fill in. A view
 /// only — the header, the submission and the sign-off still weigh every line.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -156,6 +180,19 @@ pub struct AnswerDraft {
 }
 
 impl AnswerDraft {
+    /// The answer chosen on the line's card itself, nothing typed yet. A "yes" has no [`Self::problem`] and
+    /// is sent as it is; a "no" or a "not applicable" still owes its reason, so the form opens on it.
+    #[must_use]
+    pub const fn direct(item: i64, value: ChecklistAnswer) -> Self {
+        Self {
+            item,
+            value: Some(value),
+            comment: String::new(),
+            resting: None,
+            suggestion: None,
+        }
+    }
+
     /// What the form refuses before sending: no answer chosen, or a "no" or "not applicable" without its
     /// reason.
     #[must_use]
@@ -190,10 +227,15 @@ impl AnswerDraft {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LineAct {
     Answer,
+    /// The answer chosen on the card of an unanswered line, without opening the form first.
+    AnswerNow(ChecklistAnswer),
     Confirm,
     AddEvidence,
     Withdraw(i64),
-    Download { evidence: i64, name: String },
+    Download {
+        evidence: i64,
+        name: String,
+    },
     History,
 }
 
@@ -311,12 +353,20 @@ pub fn LineCard(
     busy: bool,
     refused: Vec<LineProblem>,
     conflict: Option<MeasuredLine>,
+    #[props(default)] offers_not_applicable: bool,
+    /// The last write the server accepted was on this line.
+    #[props(default)]
+    saved: bool,
     on_act: EventHandler<LineAct>,
     on_measured: EventHandler<Resting>,
     children: Element,
 ) -> Element {
     let l = lang;
     let position = line.position.to_string();
+    let mut direct = vec![ChecklistAnswer::Yes, ChecklistAnswer::No];
+    if offers_not_applicable {
+        direct.push(ChecklistAnswer::NotApplicable);
+    }
     let awaiting = line.problems.contains(&LineProblem::AwaitingConfirmation);
     let kind = EvidenceKind::from_wire(&line.evidence_kind).unwrap_or(EvidenceKind::None);
     let marked = !refused.is_empty() || conflict.is_some();
@@ -331,10 +381,19 @@ pub fn LineCard(
         article { class: if marked { "line refused" } else if awaiting { "line awaiting" } else { "line" },
             "data-line": "{line.position}",
             div { class: "line-head",
-                small { {fill(Words::PLinePosition.get(l), &[("position", &position)])} }
-                p { strong { "{line.control}" } }
-                if !line.kpi.is_empty() { p { strong { {Words::PLabelKpi.get(l)} } " {line.kpi}" } }
-                if !line.contact.is_empty() { p { strong { {Words::PLabelContact.get(l)} } " {line.contact}" } }
+                p { class: "line-asked",
+                    small { {fill(Words::PLinePosition.get(l), &[("position", &position)])} }
+                    // Whom the line is asked of, by the server's split of the contact cell — the one the filter
+                    // above and the reminders use. A cell naming no profile (`AUTO`) is shown as written.
+                    for profile in line.profiles.clone() {
+                        span { key: "{profile}", class: "tag asked", {fill(Words::PAskedOf.get(l), &[("who", &profile)])} }
+                    }
+                    if line.profiles.is_empty() && !line.contact.is_empty() {
+                        " " span { class: "muted", {Words::PLabelContact.get(l)} " {line.contact}" }
+                    }
+                }
+                p { class: "line-question", strong { "{line.control}" } }
+                if !line.kpi.is_empty() { p { class: "line-judged muted", {Words::PLabelJudgedOn.get(l)} " {line.kpi}" } }
                 if kind != EvidenceKind::None {
                     p { class: "muted", {match kind {
                             EvidenceKind::File => Words::PEvidenceKindFile,
@@ -387,6 +446,7 @@ pub fn LineCard(
                 } else {
                     span { class: "muted", {Words::PUnansweredValue.get(l)} }
                 }
+                if saved { " " span { class: "tag saved", role: "status", {Words::PSavedTag.get(l)} } }
             }
             if awaiting {
                 p { class: "warning", span { class: "tag", {Words::PAwaitingTag.get(l)} } " " {Words::PAwaitingExplain.get(l)}
@@ -409,10 +469,21 @@ pub fn LineCard(
             }
             if editable {
                 div { class: "line-acts",
-                    button { r#type: "button", disabled: busy,
-                        aria_label: fill(Words::PAriaAnswer.get(l), &[("position", &position)]),
-                        onclick: move |_| on_act.call(LineAct::Answer),
-                        {if line.answer.is_some() { Words::PChangeAnswerBtn.get(l) } else { Words::PAnswerBtn.get(l) }} }
+                    if line.answer.is_some() {
+                        button { r#type: "button", disabled: busy,
+                            aria_label: fill(Words::PAriaAnswer.get(l), &[("position", &position)]),
+                            onclick: move |_| on_act.call(LineAct::Answer),
+                            {Words::PChangeAnswerBtn.get(l)} }
+                    } else {
+                        // An unanswered line is answered on its card: one click less on every line of a
+                        // checklist of several hundred. Changing an answer given stays behind its own button.
+                        for value in direct {
+                            button { key: "{value.wire_name()}", r#type: "button", class: "answer-now", disabled: busy,
+                                aria_label: fill(Words::PAriaAnswerNow.get(l), &[("answer", &answer_words(l, &value.into(), &words)), ("position", &position)]),
+                                onclick: move |_| on_act.call(LineAct::AnswerNow(value)),
+                                {answer_words(l, &value.into(), &words)} }
+                        }
+                    }
                     button { r#type: "button", disabled: busy,
                         aria_label: fill(Words::PAriaAddEvidence.get(l), &[("position", &position)]),
                         onclick: move |_| on_act.call(LineAct::AddEvidence), {Words::PAddEvidenceBtn.get(l)} }
@@ -465,6 +536,22 @@ pub fn HistoryView(lang: Lang, history: LineHistory, words: AnswerWordsView) -> 
                 }
             }
         }
+    }
+}
+
+/// A chapter's bar: its name, and how many of its lines have their answer — as a figure and as a bar, so a
+/// folded chapter still says where it stands. A pure component.
+#[component]
+pub fn ChapterSummary(lang: Lang, name: String, done: usize, total: usize) -> Element {
+    let l = lang;
+    let said = fill(
+        Words::PAriaChapterProgress.get(l),
+        &[("done", &done.to_string()), ("total", &total.to_string())],
+    );
+    rsx! {
+        span { class: "chapter-name", {if name.is_empty() { Words::PNoDomain.get(l).to_owned() } else { name }} }
+        progress { class: "chapter-progress", max: "{total}", value: "{done}", aria_label: said }
+        span { class: "chapter-count", "{done} / {total}" }
     }
 }
 
@@ -624,9 +711,28 @@ pub(super) fn ChecklistLines(checklist: ChecklistView, is_latest: bool) -> Eleme
         })
         .unwrap_or_default();
 
+    let answer = {
+        let api = api.clone();
+        move |draft: AnswerDraft| {
+            let api = api.clone();
+            let token = desk.token();
+            let item = draft.item;
+            desk.send(
+                async move {
+                    let result = api
+                        .answer_line(&token, id, revision, item, &draft.request(edition))
+                        .await;
+                    (result, None)
+                },
+                Some(item),
+            );
+        }
+    };
+
     let line_act = {
         let api = api.clone();
         let lines = checklist.lines.clone();
+        let answer = answer.clone();
         move |item: i64, act: LineAct| {
             // A copy: the closure stays `Fn`, as every line's card holds one.
             let mut open = open;
@@ -647,6 +753,14 @@ pub(super) fn ChecklistLines(checklist: ChecklistView, is_latest: bool) -> Eleme
                         resting: None,
                         suggestion: None,
                     })));
+                }
+                LineAct::AnswerNow(value) => {
+                    let draft = AnswerDraft::direct(item, value);
+                    if draft.problem().is_none() {
+                        answer(draft);
+                    } else {
+                        open.set(Some(Open::Answer(draft)));
+                    }
                 }
                 LineAct::AddEvidence => open.set(Some(Open::Proof(item))),
                 LineAct::History => open.set(if open() == Some(Open::History(item)) {
@@ -676,24 +790,6 @@ pub(super) fn ChecklistLines(checklist: ChecklistView, is_latest: bool) -> Eleme
                     Some(item),
                 ),
             }
-        }
-    };
-
-    let answer = {
-        let api = api.clone();
-        move |draft: AnswerDraft| {
-            let api = api.clone();
-            let token = desk.token();
-            let item = draft.item;
-            desk.send(
-                async move {
-                    let result = api
-                        .answer_line(&token, id, revision, item, &draft.request(edition))
-                        .await;
-                    (result, None)
-                },
-                Some(item),
-            );
         }
     };
 
@@ -833,6 +929,8 @@ pub(super) fn ChecklistLines(checklist: ChecklistView, is_latest: bool) -> Eleme
     // filter keeps; the header above still counts every line.
     let mut filter = desk.filter;
     let groups = by_domain(&filter_lines(&checklist.lines, &filter()));
+    let unfolded = first_unfinished(&groups);
+    let written = (desk.written)();
     let words = checklist.answer_words.clone();
     rsx! {
         section { class: "card lines",
@@ -851,15 +949,13 @@ pub(super) fn ChecklistLines(checklist: ChecklistView, is_latest: bool) -> Eleme
                 on_change: move |next| filter.set(next) }
             for (index, (domain, objectives)) in groups.into_iter().enumerate() {
                 details { key: "{domain}", class: "chapter",
-                    // The first chapter open, every one where the filter narrows: seventy lines unfolded at once
-                    // were a page to scroll before reaching the second chapter.
-                    open: index == 0 || filter().active(),
+                    // The chapter where the work is open, every one where the filter narrows: seventy lines
+                    // unfolded at once were a page to scroll before reaching the second chapter.
+                    open: index == unfolded || filter().active(),
                     summary {
-                        span { class: "chapter-name", {if domain.is_empty() { Words::PNoDomain.get(l).to_owned() } else { domain.clone() }} }
                         {
-                            let all: Vec<&LineView> = objectives.iter().flat_map(|(_, lines)| lines.iter()).collect();
-                            let done = all.iter().filter(|line| line.answer.is_some()).count();
-                            rsx! { span { class: "chapter-count", "{done} / {all.len()}" } }
+                            let (done, total) = chapter_progress(&objectives);
+                            rsx! { ChapterSummary { lang: l, name: domain.clone(), done, total } }
                         }
                     }
                     for (objective, lines) in objectives {
@@ -894,6 +990,7 @@ pub(super) fn ChecklistLines(checklist: ChecklistView, is_latest: bool) -> Eleme
                                     div { key: "{item}",
                                         LineCard { lang: l, line: line.clone(), words: words.clone(), measured: measured_lines.get(&item).cloned(), live, editable, busy,
                                             refused: refused_lines.get(&item).cloned().unwrap_or_default(), conflict: conflicts.get(&item).cloned(),
+                                            offers_not_applicable: checklist.offers_not_applicable, saved: written == Some(item),
                                             on_act: move |act| line_act(item, act), on_measured: move |chosen| on_measured(item, chosen),
                                             if let Some((text, reload)) = line_refusal {
                                                 div { class: "error", role: "alert", p { "{text}" }

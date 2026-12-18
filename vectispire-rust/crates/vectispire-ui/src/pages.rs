@@ -167,12 +167,13 @@ pub use project::{
     ComponentTable, ProjectHeader, ProjectPage, TargetInventoryList, filtered, inventory_words,
 };
 pub use project_checklist::{
-    AnswerDraft, AnswerForm, AsMeasuredSummary, ContactsPanel, DownloadHref, HistoryView, LineAct,
-    LineCard, LineFilter, LineFilterBar, MeasurementBox, MeasurementsLine, ProjectChecklist, Proof,
-    ProofForm, ProofItem, Resting, RevisionHeader, RevisionsTable, SignOffBlock, VersionChoice,
-    answer_words, by_domain, changed_since_submission, checklist_refusal, checklist_status_words,
-    filter_lines, my_profiles, performed_day, problem_words, profile_options, reason_words,
-    save_href, sign_off_block, still_to_fill, version_option,
+    AnswerDraft, AnswerForm, AsMeasuredSummary, ChapterSummary, ContactsPanel, DownloadHref,
+    HistoryView, LineAct, LineCard, LineFilter, LineFilterBar, MeasurementBox, MeasurementsLine,
+    ProjectChecklist, Proof, ProofForm, ProofItem, Resting, RevisionHeader, RevisionsTable,
+    SignOffBlock, VersionChoice, answer_words, by_domain, changed_since_submission,
+    chapter_progress, checklist_refusal, checklist_status_words, filter_lines, first_unfinished,
+    my_profiles, performed_day, problem_words, profile_options, reason_words, save_href,
+    sign_off_block, still_to_fill, version_option,
 };
 pub use project_plugins::{Fit, ProjectPluginList, ProjectPlugins, fit};
 pub use project_reports::{
