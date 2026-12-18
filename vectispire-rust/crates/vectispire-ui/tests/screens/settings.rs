@@ -25,25 +25,51 @@ fn settings(reader: Role) -> Server {
         .ok("/api/v1/settings/ticket-webhook-secret", json!({"configured": false}))
 }
 
+/// The buttons that act — the contents' own buttons only choose what is shown.
+fn actions(screen: &crate::stand::Screen) -> Vec<String> {
+    screen
+        .buttons()
+        .into_iter()
+        .filter(|b| b.starts_with("Save") || b.starts_with("Test"))
+        .collect()
+}
+
 #[test]
 fn an_administrator_reads_and_changes_every_setting_and_credential() {
+    // One section at a time, named in the address: the first one when none is.
     let screen = render("/settings", Role::Admin, Lang::En, settings(Role::Admin));
     let main = text(screen.main());
     for expected in [
         "Settings What Vectispire looks at, what it keeps, and what it announces.",
-        // The catalogue's groups, each setting with its explanation and where its value comes from.
-        "Require double validation (Four-Eyes approval) for VEX triage",
-        "Critical: days to remediate",
-        "Raw payloads kept per target",
-        "Default value — never set.",
-        // A credential is said configured or not, never shown; the tracker token's expiry with it.
-        "Tracker access token — configured Expires on 2027-01-10",
-        "Webhook signing secret — configured",
-        "OpenAI API key — none",
-        "Inbound webhook secret — none",
+        // The contents, each section with how many settings it holds.
+        "Access 1 VEX Triage & Approval",
+        // A setting with the first sentence of its explanation, the rest behind "Details", and where its value
+        // comes from.
+        "What a non-administrator sees",
+        "Details",
+        "default",
     ] {
         assert!(main.contains(expected), "{expected}: {main}");
     }
+    assert!(!main.contains("Critical: days to remediate"), "{main}");
+    let main = text(
+        render(
+            "/settings?section=remediation",
+            Role::Admin,
+            Lang::En,
+            settings(Role::Admin),
+        )
+        .main(),
+    );
+    assert!(main.contains("Critical: days to remediate"), "{main}");
+    assert!(!main.contains("What a non-administrator sees"), "{main}");
+
+    let screen = render(
+        "/settings?section=notifications",
+        Role::Admin,
+        Lang::En,
+        settings(Role::Admin),
+    );
     // The stored value is in its field, for the administrator to change.
     assert!(
         screen
@@ -52,11 +78,27 @@ fn an_administrator_reads_and_changes_every_setting_and_credential() {
         "{}",
         screen.main()
     );
+    assert_eq!(actions(&screen), ["Save", "Test the model endpoint"]);
+
+    let screen = render(
+        "/settings?section=credentials",
+        Role::Admin,
+        Lang::En,
+        settings(Role::Admin),
+    );
+    let main = text(screen.main());
+    for expected in [
+        // A credential is said configured or not, never shown; the tracker token's expiry with it.
+        "Tracker access token — configured Expires on 2027-01-10",
+        "Webhook signing secret — configured",
+        "OpenAI API key — none",
+        "Inbound webhook secret — none",
+    ] {
+        assert!(main.contains(expected), "{expected}: {main}");
+    }
     assert_eq!(
-        screen.buttons(),
+        actions(&screen),
         [
-            "Save",
-            "Test the model endpoint",
             "Save — Tracker access token",
             "Save — Webhook signing secret",
             "Save — OpenAI API key",
@@ -68,13 +110,13 @@ fn an_administrator_reads_and_changes_every_setting_and_credential() {
 #[test]
 fn a_reader_sees_the_settings_withheld_values_aside_and_changes_nothing() {
     let screen = render(
-        "/settings",
+        "/settings?section=notifications",
         Role::Auditor,
         Lang::En,
         settings(Role::Auditor),
     );
     // Nothing to save, no credential to type: the server would refuse every one of them.
-    assert!(screen.buttons().is_empty(), "{:?}", screen.buttons());
+    assert!(actions(&screen).is_empty(), "{:?}", screen.buttons());
     assert!(
         !screen.main().contains(r#"type="password""#),
         "{}",
@@ -82,16 +124,34 @@ fn a_reader_sees_the_settings_withheld_values_aside_and_changes_nothing() {
     );
     let main = text(screen.main());
     assert!(
-        main.contains("Webhook URL Withheld: only an administrator reads it."),
+        main.contains("Webhook URL") && main.contains("Withheld: only an administrator reads it."),
         "{main}"
     );
     assert!(!main.contains("hooks.example"), "{main}");
-    assert!(main.contains("Tracker access token — configured"), "{main}");
+    // Read only, a value is said rather than offered greyed out.
+    assert!(main.contains("Read only"), "{main}");
+    let screen = render(
+        "/settings?section=credentials",
+        Role::Auditor,
+        Lang::En,
+        settings(Role::Auditor),
+    );
+    assert!(actions(&screen).is_empty(), "{:?}", screen.buttons());
+    assert!(!screen.main().contains(r#"type="password""#));
+    assert!(text(screen.main()).contains("Tracker access token — configured"));
 }
 
 #[test]
 fn the_settings_read_in_french() {
-    let main = text(render("/settings", Role::Admin, Lang::Fr, settings(Role::Admin)).main());
+    let main = text(
+        render(
+            "/settings?section=credentials",
+            Role::Admin,
+            Lang::Fr,
+            settings(Role::Admin),
+        )
+        .main(),
+    );
     for expected in ["Paramètres", "Identifiants", "configuré", "aucun"] {
         assert!(main.contains(expected), "{expected}: {main}");
     }
@@ -101,7 +161,12 @@ fn the_settings_read_in_french() {
 fn an_unreadable_credential_is_a_failure_never_none() {
     // "none" would invite an administrator to type over a secret that is there.
     let failing = settings(Role::Admin).refuses("/api/v1/settings/ai-openai-key", 403);
-    let screen = render("/settings", Role::Admin, Lang::En, failing);
+    let screen = render(
+        "/settings?section=credentials",
+        Role::Admin,
+        Lang::En,
+        failing,
+    );
     let main = text(screen.main());
     assert!(main.contains("Access denied."), "{main}");
     assert!(

@@ -19,7 +19,9 @@ words! {
         SettingsNothingChanged => "Nothing changed.", "Rien n'a changé.";
         SettingsErrorLoad => "Could not load the settings.", "Impossible de charger les paramètres.";
         SettingsErrorSave => "Saving failed.", "L'enregistrement a échoué.";
-        SettingsDefaultNeverSet => "Default value — never set.", "Valeur par défaut — jamais définie.";
+        SettingsByDefault => "default", "par défaut";
+        SettingsSet => "set", "modifié";
+        SettingsDetails => "Details", "Détails";
         SettingsGovernorOnly => "Only a platform governor may change this rule.", "Seul un gouverneur de la plateforme peut modifier cette règle.";
         SettingsReadOnlyGovernor => "Read only: only a platform governor may change these rules.", "Lecture seule : seul un gouverneur de la plateforme peut modifier ces règles.";
         SettingsReadOnlyAdministrator => "Read only: only an administrator may change these rules.", "Lecture seule : seul un administrateur peut modifier ces règles.";
