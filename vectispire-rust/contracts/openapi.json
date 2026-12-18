@@ -2136,6 +2136,52 @@
         "x-vectispire-requirement": "OwnAccount"
       }
     },
+    "/api/v1/auth/me/view": {
+      "put": {
+        "operationId": "auth_choose_view",
+        "tags": [
+          "auth"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ViewChoice"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserSummary"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "A refusal, as an RFC 9457 problem carrying its code.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-vectispire-requirement": "AnyAccount"
+      }
+    },
     "/api/v1/auth/methods": {
       "get": {
         "operationId": "auth_methods",
@@ -42265,6 +42311,10 @@
             "type": "boolean",
             "description": "An administrator signed in without a second factor: this session may enrol one and sign out,\nnothing else, until the person signs in again with it (ASVS V6.3.3).",
             "default": false
+          },
+          "view": {
+            "$ref": "#/components/schemas/ViewMode",
+            "description": "The view the interface opens in: the account's last choice, or its role's while it never chose."
           }
         },
         "required": [
@@ -42273,7 +42323,8 @@
           "role",
           "mustChangePassword",
           "mfaEnabled",
-          "secondFactorRequired"
+          "secondFactorRequired",
+          "view"
         ]
       },
       "VerdictRegister": {
@@ -42602,6 +42653,32 @@
           "justification",
           "impactStatement",
           "actionStatement"
+        ]
+      },
+      "ViewChoice": {
+        "type": "object",
+        "properties": {
+          "view": {
+            "$ref": "#/components/schemas/ViewMode"
+          }
+        },
+        "required": [
+          "view"
+        ],
+        "description": "What the account's own switch sends."
+      },
+      "ViewMode": {
+        "oneOf": [
+          {
+            "type": "string",
+            "const": "simplified",
+            "description": "The few screens somebody who is not a security specialist needs, in plain words."
+          },
+          {
+            "type": "string",
+            "const": "normal",
+            "description": "Every screen the role is offered."
+          }
         ]
       },
       "ViolationView": {

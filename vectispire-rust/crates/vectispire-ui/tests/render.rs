@@ -7,6 +7,7 @@
 
 use dioxus::prelude::*;
 use vectispire_domain::api::UserSummary;
+use vectispire_domain::view::ViewMode;
 use vectispire_ui::api::Api;
 use vectispire_ui::i18n::Lang;
 use vectispire_ui::pages::{ChangePassword, Login, RequiredSecondFactor};
@@ -30,6 +31,7 @@ fn Host(props: HostProps) -> Element {
             must_change_password: props.screen != "enrol",
             mfa_enabled: false,
             second_factor_required: props.screen == "enrol",
+            view: vectispire_domain::view::ViewMode::Normal,
         },
     });
     use_context_provider::<SessionSignal>(|| Signal::new(session));
@@ -44,6 +46,13 @@ fn Host(props: HostProps) -> Element {
     match props.screen {
         "login" | "expired" | "again" => rsx! { Login {} },
         "enrol" => rsx! { RequiredSecondFactor {} },
+        "view-simplified" | "view-normal" => rsx! {
+            vectispire_ui::app::ViewSwitch {
+                view: if props.screen == "view-simplified" { ViewMode::Simplified } else { ViewMode::Normal },
+                lang: props.lang,
+                token: vectispire_ui::session::Bearer::SignedOut,
+            }
+        },
         _ => rsx! { ChangePassword {} },
     }
 }
@@ -1663,4 +1672,33 @@ fn filing_says_where_the_target_is_and_offers_the_other_projects() {
         fr.contains("Classé dans Payments / API.") && fr.contains("Retirer de Payments / API"),
         "{fr}"
     );
+}
+
+/// The view's switch says both views and which one is on — two pressed-or-not buttons a screen reader announces
+/// as a group — in both languages, and that the choice is kept.
+#[test]
+fn the_view_switch_names_both_views_and_presses_the_current_one() {
+    let simplified = render(Lang::En, true, "view-simplified");
+    assert!(
+        simplified.contains(r#"role="group""#) && simplified.contains(r#"aria-label="View""#),
+        "{simplified}"
+    );
+    let pressed = |html: &str, word: &str| {
+        let button = html
+            .split("<button")
+            .find(|button| button.contains(&format!(">{word}<")))
+            .unwrap_or_else(|| panic!("no button says {word}: {html}"))
+            .to_owned();
+        button.contains(r#"aria-pressed="true""#)
+    };
+    assert!(pressed(&simplified, "Simplified") && !pressed(&simplified, "Normal"));
+    assert!(
+        simplified.contains("Kept for your next sign-in"),
+        "{simplified}"
+    );
+    let normal = render(Lang::Fr, true, "view-normal");
+    assert!(pressed(&normal, "Normale") && !pressed(&normal, "Simplifiée"));
+    assert!(normal.contains(r#"aria-label="Vue""#), "{normal}");
+    // Nothing failed: the reader is not told the choice was lost.
+    assert!(!normal.contains("n'a pas pu"), "{normal}");
 }

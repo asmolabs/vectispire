@@ -252,6 +252,10 @@ pub async fn java_installation(url: &str, name: &str) -> Installation {
     )
     .await
     .expect("lent");
+    // The sign-in reads the account's view (V17, `t_user.view_mode`): lent and taken back the same way.
+    fixtures::execute(&db, "alter table t_user add column view_mode varchar(16)")
+        .await
+        .expect("lent");
     let token = app.token("admin").await;
     let issued = app
         .as_admin(
@@ -368,6 +372,9 @@ pub async fn java_installation(url: &str, name: &str) -> Installation {
     )
     .await
     .expect("taken back");
+    fixtures::execute(&db, "alter table t_user drop column view_mode")
+        .await
+        .expect("taken back");
 
     // A standing triage rule (V106), active, whose decision the issue carries and whose history entry names it:
     // the conversion carries the rule, the issue's key onto it and the entry's.

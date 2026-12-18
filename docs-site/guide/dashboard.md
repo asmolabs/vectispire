@@ -17,6 +17,25 @@ The dashboard is the first entry of the navigation, which is grouped by what a r
 What a menu shows depends on the role; a page it does not offer to an account is a page the server
 would refuse it.
 
+## Simplified or normal view
+
+The top bar carries a **View** switch: **Simplified** or **Normal**.
+
+- **Simplified** keeps the few screens a person opens to do their own part: the dashboard, the issues,
+  the repositories, the solutions and their projects; for a developer also the remediation plan and
+  the scans; for an approver the approvals; for the roles that read governance the compliance matrix
+  and the gate verdicts; for an administrator the accounts. The menu says that it has been shortened.
+- **Normal** shows every screen the role is offered.
+
+An account with the `USER` or `DEVELOPER` role opens on the simplified view, every other role on the
+normal one. The choice is each person's own: it is kept with the account, so it is the same at the
+next sign-in and from another browser.
+
+**The view changes what is listed, never what is allowed.** The simplified menu only takes screens
+out of the role's own menu, a page left out still opens from its address or a link, and the server
+answers every request exactly as it does in the normal view. The account that only reads the audit
+log has two screens and no switch.
+
 The code-quality backlog has no menu entry: it is opened from this page, by the **Quality** count
 beside the backlog by severity, marked *never blocks*. It ranks quality findings by rule, file and
 repository, and none of it can fail a build — see [Code quality](quality.md).

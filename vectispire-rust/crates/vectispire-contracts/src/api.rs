@@ -34,6 +34,8 @@ pub struct UserSummary {
     /// nothing else, until the person signs in again with it (ASVS V6.3.3).
     #[serde(default)]
     pub second_factor_required: bool,
+    /// The view the interface opens in: the account's last choice, or its role's while it never chose.
+    pub view: crate::view::ViewMode,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -4,6 +4,7 @@ use crate::eviction::rerun_on_eviction;
 use crate::{Database, Engine, Result, StorageError, flag, on};
 use vectispire_domain::account::Username;
 use vectispire_domain::role::Role;
+use vectispire_domain::view::ViewMode;
 use vectispire_kernel::ids::UserId;
 use vectispire_kernel::instant::Instant;
 
@@ -21,6 +22,8 @@ pub struct Account {
     pub password_hash: Option<String>,
     /// Bound to an identity provider's subject (`t_user.keycloak_id`): it signs in through the provider.
     pub federated: bool,
+    /// The view the account last chose — `None` while it never chose, and its role decides (`ViewMode::of`).
+    pub view: Option<ViewMode>,
 }
 
 impl Account {
@@ -51,6 +54,19 @@ impl std::fmt::Debug for Account {
     }
 }
 
+/// The view `t_user.view_mode` holds. **A view nobody can name is corrupt data, said as such**: read as
+/// "never chose", it would put the account back on its role's view and hide that something wrote the column
+/// wrongly.
+pub(crate) fn stored_view(account: i64, stored: Option<&str>) -> Result<Option<ViewMode>> {
+    stored
+        .map(|stored| {
+            ViewMode::from_wire(stored).ok_or_else(|| {
+                StorageError::Corrupt(format!("account {account} has the unknown view {stored:?}"))
+            })
+        })
+        .transpose()
+}
+
 #[derive(sqlx::FromRow)]
 struct AccountRow {
     id: i64,
@@ -63,13 +79,16 @@ struct AccountRow {
     mfa_enabled: i64,
     password: Option<String>,
     federated: i64,
+    view_mode: Option<String>,
 }
 
 impl TryFrom<AccountRow> for Account {
     type Error = StorageError;
 
     fn try_from(row: AccountRow) -> Result<Self> {
+        let view = stored_view(row.id, row.view_mode.as_deref())?;
         Ok(Self {
+            view,
             // An unknown role is reported, never mapped to a default: a default role is an
             // authorization nobody granted.
             role: Role::from_wire(&row.role).ok_or_else(|| {
@@ -94,7 +113,7 @@ impl TryFrom<AccountRow> for Account {
 fn select(engine: Engine, condition: &str) -> crate::Sql<'static> {
     let sql = format!(
         "select id, username, email, display_name, role, {} as is_active, {} as must_change_password, \
-         {} as mfa_enabled, password, {} as federated from t_user where {condition}",
+         {} as mfa_enabled, password, {} as federated, view_mode from t_user where {condition}",
         engine.flag("is_active"),
         engine.flag("must_change_password"),
         engine.flag("mfa_enabled"),
@@ -157,6 +176,19 @@ pub async fn find_by_ids(db: &Database, ids: &[UserId]) -> Result<Vec<Account>> 
         }
     }
     Ok(found)
+}
+
+/// The account's own choice of view, kept for its next sign-in — whichever browser it signs in from.
+pub async fn set_view(db: &Database, id: UserId, view: ViewMode, now: Instant) -> Result<()> {
+    on!(db, |pool, engine| {
+        sqlx::query(&engine.sql("update t_user set view_mode = ?, updated_at = ? where id = ?"))
+            .bind(view.wire_name())
+            .bind(now.offset_date_time())
+            .bind(id.0)
+            .execute(pool)
+            .await?;
+        Ok(())
+    })
 }
 
 pub async fn count(db: &Database) -> Result<i64> {

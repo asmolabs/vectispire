@@ -5,7 +5,7 @@
 //! session, it answers `mfa_required` with a challenge's token, and `/mfa/verify` trades the token and a
 //! code for the session.
 
-use crate::auth::{Caller, Client, OwnAccount};
+use crate::auth::{AnyAccount, Caller, Client, OwnAccount};
 use crate::error::{ApiError, ApiResult};
 use crate::extract::Body;
 use crate::mfa_service::{self, Challenge, Verdict};
@@ -26,6 +26,8 @@ use vectispire_domain::password_policy::PasswordContext;
 use vectispire_domain::problem::ProblemCode;
 use vectispire_domain::session::{Assurance, HANDOFF_LIFETIME, Standing};
 use vectispire_domain::siem::SecurityEventType;
+use vectispire_domain::view::{ViewChoice, ViewMode};
+use vectispire_kernel::ids::UserId;
 use vectispire_kernel::secret::Secret;
 use vectispire_kernel::text::is_java_blank;
 use vectispire_storage::audit::Record;
@@ -42,6 +44,7 @@ pub(crate) fn summary(account: &Account, assurance: Assurance) -> UserSummary {
         mfa_enabled: account.mfa_enabled,
         second_factor_required: Standing::of(account.role, account.mfa_enabled, assurance)
             == Standing::EnrolmentRequired,
+        view: ViewMode::of(account.role, account.view),
     }
 }
 
@@ -525,6 +528,32 @@ pub(in crate::routes) async fn methods(State(state): State<AppState>) -> Json<Si
 
 pub(in crate::routes) async fn me(caller: Caller<OwnAccount>) -> Json<UserSummary> {
     Json(summary(&caller.account, caller.credential.assurance))
+}
+
+/// The account's own switch between the simplified view and everything, kept for its next sign-in.
+///
+/// **Nothing is authorized by it**: the answer is the account's summary with the view it now opens on, and no
+/// other route reads the column. Not audited for the same reason — the trail records who did what to the
+/// estate, and a person rearranging their own menu did nothing to it.
+///
+/// `AnyAccount`, not `OwnAccount`: a session that still owes a password change or a second factor is for
+/// that and for signing out, and the audit reader's two screens leave nothing to shorten — neither is shown
+/// the switch, and neither is given one more thing it may write.
+pub(in crate::routes) async fn choose_view(
+    State(state): State<AppState>,
+    caller: Caller<AnyAccount>,
+    Body(body): Body<ViewChoice>,
+) -> ApiResult<Json<UserSummary>> {
+    users::set_view(
+        &state.db,
+        UserId(caller.account.id),
+        body.view,
+        state.clock.now(),
+    )
+    .await?;
+    let mut account = caller.account.clone();
+    account.view = Some(body.view);
+    Ok(Json(summary(&account, caller.credential.assurance)))
 }
 
 /// The row disappears: signing out is real, a tab left open elsewhere included.

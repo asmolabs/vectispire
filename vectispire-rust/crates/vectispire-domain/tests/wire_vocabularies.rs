@@ -55,10 +55,12 @@ fn a_sighting_and_a_decision_answer_the_bytes_they_answered_as_strings() {
     );
 }
 
+/// `view` (the account's simplified or normal view, V17) is additive as the issue's acceptance fields are:
+/// appended, the bytes before it unchanged.
 #[test]
 fn the_signed_in_account_answers_the_bytes_it_answered_as_a_string() {
     unchanged::<vectispire_domain::api::UserSummary>(
-        r#"{"username":"ada","displayName":null,"role":"SECURITY_CHAMPION","mustChangePassword":false,"mfaEnabled":true,"secondFactorRequired":false}"#,
+        r#"{"username":"ada","displayName":null,"role":"SECURITY_CHAMPION","mustChangePassword":false,"mfaEnabled":true,"secondFactorRequired":false,"view":"normal"}"#,
     );
 }
 

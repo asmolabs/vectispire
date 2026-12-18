@@ -67,6 +67,7 @@ struct Row {
     password: Option<String>,
     keycloak_id: Option<String>,
     scim_lowered_from: Option<String>,
+    view_mode: Option<String>,
 }
 
 impl Row {
@@ -91,8 +92,9 @@ impl Row {
         }
     }
 
-    fn account(self, role: Role) -> Account {
-        Account {
+    fn account(self, role: Role) -> Result<Account> {
+        Ok(Account {
+            view: crate::users::stored_view(self.id, self.view_mode.as_deref())?,
             id: self.id,
             username: self.username,
             email: self.email,
@@ -104,14 +106,14 @@ impl Row {
             password_hash: self.password,
             // Read before the binding this very sign-on may write; whoever is signed on is bound by now.
             federated: true,
-        }
+        })
     }
 }
 
 fn locked(engine: Engine, condition: &str) -> crate::Sql<'static> {
     let sql = format!(
         "select id, username, email, display_name, role, {} as is_active, {} as must_change_password,
-                {} as mfa_enabled, password, keycloak_id, scim_lowered_from
+                {} as mfa_enabled, password, keycloak_id, scim_lowered_from, view_mode
            from t_user where {condition} for update",
         engine.flag("is_active"),
         engine.flag("must_change_password"),
@@ -290,6 +292,6 @@ async fn sign_on_once(
         .await?;
         transaction.commit().await?;
         let role = row.role()?;
-        Ok(Ok(row.account(role)))
+        Ok(Ok(row.account(role)?))
     })
 }

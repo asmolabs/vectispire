@@ -62,4 +62,5 @@ pub mod target_names;
 pub mod task;
 pub mod team;
 pub mod ticket_provider;
+pub mod view;
 pub mod visibility;

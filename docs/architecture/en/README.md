@@ -16,7 +16,7 @@ what breaks if you change it without knowing.
 | Document | The question it answers |
 |---|---|
 | [01 — Overview](01-overview.md) | What does Vectispire 2.0.0 do, what are its 14 crates, and what path does a scan take? |
-| [02 — Data model](02-data-model.md) | What is stored, why is a *finding* not an *issue*, and how do Rust's V1–V16 migrations work? |
+| [02 — Data model](02-data-model.md) | What is stored, why is a *finding* not an *issue*, and how do Rust's V1–V17 migrations work? |
 | [03 — Security](03-security.md) | What are the trust boundaries, how do the compiler and runtime enforce them, and what is open? |
 | [04 — Runtime and deployment](04-runtime-and-deployment.md) | Single binary, remote agents, load shedding, 21 supervised jobs, and graceful shutdown. |
 | [05 — Modularity and the 14-Crate Graph](05-modularity.md) | How the 14-crate DAG, `deny.toml`, `area_graph`, `module_graph`, and footprint tests enforce modularity at compile time. |
