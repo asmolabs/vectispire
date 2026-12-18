@@ -74,6 +74,12 @@ fn an_administrator_acts_on_others_never_on_itself_nor_on_a_governor() {
     assert_eq!(
         buttons,
         [
+            // The page's head opens the creation dialog.
+            "Create an account",
+            // The requests' headers, which sort the queue.
+            "Change",
+            "Requested by",
+            "Requested",
             "Approve",
             "Reject",
             "Change the e-mail address of ada",
@@ -87,7 +93,6 @@ fn an_administrator_acts_on_others_never_on_itself_nor_on_a_governor() {
             "Lift the password-change requirement of bob",
             "Reset the second factor of bob",
             "Delete bob",
-            "Create User Account",
         ]
     );
     // The platform's governor acts on the other governor as on anyone else.

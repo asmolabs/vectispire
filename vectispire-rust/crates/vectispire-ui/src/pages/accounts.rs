@@ -12,8 +12,9 @@
 //! waiting above the accounts, to approve, reject or withdraw ([`super::account_requests`]).
 
 use super::account_requests::PendingRequests;
-use super::admin::{Confirm, Grantee, GrantsPanel, role_label};
+use super::admin::{Confirm, Dialog, Grantee, GrantsPanel, role_label};
 use super::failure_text;
+use super::table::ServerPager;
 use super::words::day;
 use super::{Loaded, use_api};
 use crate::api::{AccountOutcome, Api, ApiFailure};
@@ -79,7 +80,8 @@ pub fn AccountTable(
         if listing.accounts.is_empty() {
             p { {Text::UsersEmpty.get(l)} }
         } else {
-            table {
+            div { class: "table-scroll card flush with-menus",
+            table { class: "accounts",
                 thead { tr {
                     th { {Text::UsersUsername.get(l)} }
                     th { {Text::UsersEmail.get(l)} }
@@ -87,7 +89,7 @@ pub fn AccountTable(
                     th { {Text::UsersColState.get(l)} }
                     th { {Text::UsersColSessions.get(l)} }
                     th { {Text::UsersColCreated.get(l)} }
-                    th { {Text::CommonActions.get(l)} }
+                    th { class: "row-actions", span { class: "visually-hidden", {Text::CommonActions.get(l)} } }
                 } }
                 tbody {
                     for account in listing.accounts.iter().cloned() {
@@ -104,12 +106,12 @@ pub fn AccountTable(
                                 tr { key: "{account.id}",
                                     td {
                                         strong { "{account.username}" }
-                                        if account.id == own { " (" {Text::UsersYou.get(l)} ")" }
+                                        if account.id == own { " " span { class: "tag verdict-passing", "(" {Text::UsersYou.get(l)} ")" } }
                                         if let Some(d) = &account.display_name { br {} small { "{d}" } }
                                     }
                                     td {
                                         {account.email.clone().unwrap_or_else(|| "—".to_owned())}
-                                        if account.scim_managed { br {} small { {Text::AdminScimManaged.get(l)} } }
+                                        if account.scim_managed { br {} span { class: "tag", {Text::AdminScimManaged.get(l)} } }
                                     }
                                     td {
                                         select {
@@ -129,56 +131,65 @@ pub fn AccountTable(
                                             }
                                         }
                                     }
-                                    td {
-                                        {if account.active { Text::CommonActive.get(l) } else { Text::CommonDisabled.get(l) }}
-                                        if account.must_change_password { br {} small { {Text::UsersMustChangeItsPassword.get(l)} } }
-                                        if account.federated { br {} small { {Text::AdminFederated.get(l)} } }
-                                        if account.mfa_enabled { br {} small { {Text::AdminSecondFactorEnrolled.get(l)} } }
+                                    td { class: "account-state",
+                                        span { class: if account.active { "tag verdict-passing" } else { "tag" }, {if account.active { Text::CommonActive.get(l) } else { Text::CommonDisabled.get(l) }} }
+                                        if account.must_change_password { " " span { class: "tag severity-medium", {Text::UsersMustChangeItsPassword.get(l)} } }
+                                        if account.federated { " " span { class: "tag", {Text::AdminFederated.get(l)} } }
+                                        if account.mfa_enabled { " " span { class: "tag severity-low", {Text::AdminSecondFactorEnrolled.get(l)} } }
                                     }
-                                    td { "{account.active_sessions}" }
+                                    td { class: "num", "{account.active_sessions}" }
                                     td { {day(account.created_at)} }
-                                    td { class: "actions",
-                                        button { r#type: "button",
-                                            aria_label: fill(Text::UsersAriaEditEmail.get(l), &[("name", &name)]),
-                                            disabled: account.scim_managed,
-                                            title: if account.scim_managed { Text::UsersEmailManagedByDirectory.get(l) } else { "" },
-                                            onclick: { let a = a.clone(); move |_| on_action.call(AccountAction::EditEmail(a.clone())) },
-                                            "@"
-                                        }
-                                        button { r#type: "button",
-                                            aria_label: format!("{} {name}", Text::UsersAccessFor.get(l)),
-                                            onclick: { let a = a.clone(); move |_| on_action.call(AccountAction::Grants(a.clone())) },
-                                            "◎"
-                                        }
-                                        if may {
-                                            button { r#type: "button",
-                                                aria_label: fill(if account.active { Text::UsersAriaDisable.get(l) } else { Text::UsersAriaReenable.get(l) }, &[("name", &name)]),
-                                                onclick: { let a = a.clone(); let on = !account.active; move |_| on_action.call(AccountAction::SetActive(a.clone(), on)) },
-                                                {if account.active { "⏸" } else { "▶" }}
-                                            }
-                                            button { r#type: "button",
-                                                aria_label: fill(Text::UsersAriaResetPassword.get(l), &[("name", &name)]),
-                                                onclick: { let a = a.clone(); move |_| on_action.call(AccountAction::ResetPassword(a.clone())) },
-                                                "⚿"
-                                            }
-                                            if account.must_change_password && account.federated {
-                                                button { r#type: "button",
-                                                    aria_label: fill(Text::UsersAriaLiftRequirement.get(l), &[("name", &name)]),
-                                                    onclick: { let a = a.clone(); move |_| on_action.call(AccountAction::LiftRequirement(a.clone())) },
-                                                    {Text::UsersLift.get(l)}
+                                    // One menu per row: six glyphs (@, ◎, ⏸, ⚿, 2FA ⟲, ✕) read as nothing to whoever
+                                    // had not learnt them; each gesture keeps its sentence for a screen reader.
+                                    td { class: "row-actions",
+                                        details { class: "row-menu",
+                                            summary { aria_label: fill(AccessWords::UsersMenuAria.get(l), &[("name", &name)]), "\u{22ef}" }
+                                            div { class: "menu-list",
+                                                button { r#type: "button", class: "menu-item",
+                                                    aria_label: fill(Text::UsersAriaEditEmail.get(l), &[("name", &name)]),
+                                                    disabled: account.scim_managed,
+                                                    title: if account.scim_managed { Text::UsersEmailManagedByDirectory.get(l) } else { "" },
+                                                    onclick: { let a = a.clone(); move |_| on_action.call(AccountAction::EditEmail(a.clone())) },
+                                                    {AccessWords::UsersMenuEmail.get(l)}
                                                 }
-                                            }
-                                            if account.mfa_enabled {
-                                                button { r#type: "button",
-                                                    aria_label: fill(Text::UsersAriaResetSecondFactor.get(l), &[("name", &name)]),
-                                                    onclick: { let a = a.clone(); move |_| on_action.call(AccountAction::ResetSecondFactor(a.clone())) },
-                                                    "2FA ⟲"
+                                                button { r#type: "button", class: "menu-item",
+                                                    aria_label: format!("{} {name}", Text::UsersAccessFor.get(l)),
+                                                    onclick: { let a = a.clone(); move |_| on_action.call(AccountAction::Grants(a.clone())) },
+                                                    {AccessWords::UsersMenuVisibility.get(l)}
                                                 }
-                                            }
-                                            button { r#type: "button", class: "danger",
-                                                aria_label: fill(Text::UsersAriaDelete.get(l), &[("name", &name)]),
-                                                onclick: { let a = a.clone(); move |_| on_action.call(AccountAction::Delete(a.clone())) },
-                                                "✕"
+                                                if may {
+                                                    hr {}
+                                                    button { r#type: "button", class: "menu-item",
+                                                        aria_label: fill(if account.active { Text::UsersAriaDisable.get(l) } else { Text::UsersAriaReenable.get(l) }, &[("name", &name)]),
+                                                        onclick: { let a = a.clone(); let on = !account.active; move |_| on_action.call(AccountAction::SetActive(a.clone(), on)) },
+                                                        {if account.active { AccessWords::UsersMenuDisable.get(l) } else { AccessWords::UsersMenuEnable.get(l) }}
+                                                    }
+                                                    button { r#type: "button", class: "menu-item",
+                                                        aria_label: fill(Text::UsersAriaResetPassword.get(l), &[("name", &name)]),
+                                                        onclick: { let a = a.clone(); move |_| on_action.call(AccountAction::ResetPassword(a.clone())) },
+                                                        {AccessWords::UsersMenuPassword.get(l)}
+                                                    }
+                                                    if account.must_change_password && account.federated {
+                                                        button { r#type: "button", class: "menu-item",
+                                                            aria_label: fill(Text::UsersAriaLiftRequirement.get(l), &[("name", &name)]),
+                                                            onclick: { let a = a.clone(); move |_| on_action.call(AccountAction::LiftRequirement(a.clone())) },
+                                                            {AccessWords::UsersMenuLift.get(l)}
+                                                        }
+                                                    }
+                                                    if account.mfa_enabled {
+                                                        button { r#type: "button", class: "menu-item",
+                                                            aria_label: fill(Text::UsersAriaResetSecondFactor.get(l), &[("name", &name)]),
+                                                            onclick: { let a = a.clone(); move |_| on_action.call(AccountAction::ResetSecondFactor(a.clone())) },
+                                                            {AccessWords::UsersMenuSecondFactor.get(l)}
+                                                        }
+                                                    }
+                                                    hr {}
+                                                    button { r#type: "button", class: "menu-item danger",
+                                                        aria_label: fill(Text::UsersAriaDelete.get(l), &[("name", &name)]),
+                                                        onclick: { let a = a.clone(); move |_| on_action.call(AccountAction::Delete(a.clone())) },
+                                                        {AccessWords::UsersMenuDelete.get(l)}
+                                                    }
+                                                }
                                             }
                                         }
                                     }
@@ -187,6 +198,7 @@ pub fn AccountTable(
                         }
                     }
                 }
+            }
             }
         }
     }
@@ -221,9 +233,10 @@ pub fn Accounts() -> Element {
     let token = move || Bearer::of(&session());
     let caller = session().map(|s| s.role());
     let mut offset = use_signal(|| 0_u32);
+    let mut size = use_signal(|| PAGE);
     let listing = use_api(move |api, token| {
-        let at = offset();
-        async move { api.accounts(&token, PAGE, at).await }
+        let (at, size) = (offset(), size());
+        async move { api.accounts(&token, size, at).await }
     });
     let error = use_signal(|| None::<String>);
     // Said when a gesture was filed rather than applied: nothing changed yet.
@@ -238,6 +251,7 @@ pub fn Accounts() -> Element {
     let mut role = use_signal(|| Role::User);
     let mut email = use_signal(String::new);
     let mut display_name = use_signal(String::new);
+    let mut creating = use_signal(|| false);
     let mut typed = use_signal(String::new);
 
     // Every outcome reads the list again: a refused role change must show the role the server kept.
@@ -271,6 +285,7 @@ pub fn Accounts() -> Element {
             spawn(async move {
                 match api.create_account(&token(), &request).await {
                     Ok(outcome) => {
+                        creating.set(false);
                         username.set(String::new());
                         password.set(String::new());
                         email.set(String::new());
@@ -452,9 +467,16 @@ pub fn Accounts() -> Element {
     });
 
     rsx! {
-        section {
-            h1 { {Text::UsersTitle.get(l)} }
-            p { class: "subtitle", {Text::UsersSubtitle.get(l)} }
+        section { class: "accounts-page",
+            div { class: "page-head with-action",
+                div {
+                    h1 { {Text::UsersTitle.get(l)} }
+                    p { class: "subtitle", {Text::UsersSubtitle.get(l)} }
+                }
+                div { class: "head-actions",
+                    button { r#type: "button", onclick: move |_| creating.set(true), {Text::UsersCreateHeader.get(l)} }
+                }
+            }
             if let Some(message) = error() {
                 p { class: "error", role: "alert", "{message}" }
             }
@@ -464,26 +486,26 @@ pub fn Accounts() -> Element {
             {confirmation}
             {side}
             {Loaded::of(l, listing).worded(|failure| refused(l, Text::UsersErrorLoad, failure)).show(|page| {
-                    let from = offset() + 1;
-                    let to = offset() + page.accounts.len() as u32;
-                    let more = u64::from(to) < page.total;
+                    let (shown, total) = (page.accounts.len(), page.total);
+                    let pager = move || rsx! {
+                        ServerPager { lang: l, offset: offset(), size: size(), shown, total: Some(total),
+                            on_offset: move |at| offset.set(at),
+                            on_size: move |n| { size.set(n); offset.set(0); } }
+                    };
                     rsx! {
                         PendingRequests { lang: l, own_id: page.current_account_id, generation: filed(),
                             on_decided: move |()| settle(Ok(())) }
+                        {pager()}
                         AccountTable { lang: l, listing: page.clone(), caller, on_action: act.clone() }
-                        if page.total > u64::from(PAGE) {
-                            nav { class: "pager",
-                                button { r#type: "button", disabled: offset() == 0,
-                                    onclick: move |_| offset.set(offset().saturating_sub(PAGE)), {Text::CommonPrevious.get(l)} }
-                                span { {fill(Text::CommonPageRange.get(l), &[("from", &from.to_string()), ("to", &to.to_string()), ("total", &page.total.to_string())])} }
-                                button { r#type: "button", disabled: !more,
-                                    onclick: move |_| offset.set(offset() + PAGE), {Text::CommonNext.get(l)} }
-                            }
-                        }
+                        {pager()}
                     }
                 })}
+            if creating() {
+            Dialog { label: Text::UsersCreateHeader.get(l).to_owned(), class: "form-dialog", on_cancel: move |()| creating.set(false),
             h2 { {Text::UsersCreateHeader.get(l)} }
-            form { onsubmit: create,
+            // Shown here too: the page's own line sits behind the dialog.
+            if let Some(message) = error() { p { class: "error", role: "alert", "{message}" } }
+            form { class: "stacked", onsubmit: create,
                 label { {Text::UsersUsername.get(l)}
                     input { value: "{username}", autocomplete: "off", required: true, oninput: move |e| username.set(e.value()) } }
                 label { {Text::UsersInitialPassword.get(l)}
@@ -500,7 +522,12 @@ pub fn Accounts() -> Element {
                     small { {Text::UsersEmailHint.get(l)} } }
                 label { {Text::UsersDisplayName.get(l)} " (" {Text::CommonOptional.get(l)} ")"
                     input { value: "{display_name}", oninput: move |e| display_name.set(e.value()) } }
-                button { r#type: "submit", {Text::UsersAddUser.get(l)} }
+                div { class: "actions",
+                    button { r#type: "button", class: "secondary", onclick: move |_| creating.set(false), {Text::CommonCancel.get(l)} }
+                    button { r#type: "submit", {Text::UsersAddUser.get(l)} }
+                }
+            }
+            }
             }
         }
     }

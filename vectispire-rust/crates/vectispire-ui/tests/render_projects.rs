@@ -139,16 +139,16 @@ fn Host(lang: Lang, screen: &'static str) -> Element {
                 may_change: true, busy: false, copied: Some(CopyOutcome::Done), on_publish: |()| {}, on_revoke: |()| {}, on_copy: |_| {} }
         },
         "cicd-idle" => rsx! {
-            CicdView { lang: l, repository: 7, name: "payments", tab: CiPlatform::GitLab, copied: None,
-                on_tab: |_| {}, on_copy: |_| {}, on_close: |()| {} }
+            CicdView { lang: l, repository: 7, tab: CiPlatform::GitLab, copied: None,
+                on_tab: |_| {}, on_copy: |_| {} }
         },
         "cicd-copied" => rsx! {
-            CicdView { lang: l, repository: 7, name: "payments", tab: CiPlatform::GitLab, copied: Some(CopyOutcome::Done),
-                on_tab: |_| {}, on_copy: |_| {}, on_close: |()| {} }
+            CicdView { lang: l, repository: 7, tab: CiPlatform::GitLab, copied: Some(CopyOutcome::Done),
+                on_tab: |_| {}, on_copy: |_| {} }
         },
         "cicd-refused" => rsx! {
-            CicdView { lang: l, repository: 7, name: "payments", tab: CiPlatform::GitLab, copied: Some(CopyOutcome::Refused),
-                on_tab: |_| {}, on_copy: |_| {}, on_close: |()| {} }
+            CicdView { lang: l, repository: 7, tab: CiPlatform::GitLab, copied: Some(CopyOutcome::Refused),
+                on_tab: |_| {}, on_copy: |_| {} }
         },
         "filter-none" => {
             let filter = EndpointFilter {

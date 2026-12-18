@@ -25,7 +25,7 @@ use vectispire_kernel::instant::Instant;
 use vectispire_ui::i18n::Lang;
 use vectispire_ui::pages::{
     BacklogBySeverity, CoverageNote, DistributionTable, FailingTargets, HistorySeries, KeyFigures,
-    PostureBanner, ScorecardPanel, TrendChart, recommendations,
+    MttrBySeverity, PostureBanner, Scoreboard, ScorecardPanel, TrendChart, recommendations,
 };
 
 fn card(score: Option<i64>, observed: usize, total: usize) -> SecurityScorecard {
@@ -162,6 +162,29 @@ fn Host(props: HostProps) -> Element {
                 KeyFigures { lang: l, overview: overview.clone(), trends: Some(trends.clone()), days: 30 }
                 BacklogBySeverity { lang: l, counts: overview.backlog_by_severity, quality: 0 }
                 TrendChart { lang: l, trends }
+            }
+        }
+        "maturity" => {
+            let rows: Vec<vectispire_domain::posture::analytics::TargetMaturityScore> =
+                serde_json::from_value(serde_json::json!([
+                    {"targetId": 3, "targetKind": "container", "targetName": "strong", "openCritical": 0, "openHigh": 1,
+                     "openMedium": 0, "openLow": 0, "totalResolved": 0, "targetMttrDays": null, "securityScore": 93,
+                     "maturityGrade": "A", "riskPoints": 4.0},
+                    {"targetId": 4, "targetKind": "repository", "targetName": "unseen", "openCritical": 0, "openHigh": 0,
+                     "openMedium": 0, "openLow": 0, "totalResolved": 0, "targetMttrDays": null, "securityScore": null,
+                     "maturityGrade": "NO_DATA", "riskPoints": null},
+                    {"targetId": 1, "targetKind": "repository", "targetName": "weak", "openCritical": 2, "openHigh": 2,
+                     "openMedium": 0, "openLow": 0, "totalResolved": 1, "targetMttrDays": 2.0, "securityScore": 42,
+                     "maturityGrade": "D", "riskPoints": 47.8}
+                ]))
+                .expect("rows");
+            let mttr = BTreeMap::from([
+                ("CRITICAL".to_owned(), None),
+                ("MEDIUM".to_owned(), Some(2.0)),
+            ]);
+            rsx! {
+                Scoreboard { lang: l, rows }
+                MttrBySeverity { lang: l, mttr }
             }
         }
         "card" => rsx! {
@@ -307,4 +330,42 @@ fn the_progression_says_what_moved_each_month_in_the_reader_s_language() {
         fr.contains("4 cible(s) de plus que le mois dernier"),
         "{fr}"
     );
+}
+
+#[test]
+fn each_recommendation_opens_the_issues_it_counts_on_the_card_s_scope() {
+    use vectispire_ui::pages::recommendation_links;
+    // A project's card with one critical and two overdue: the coverage line comes first and opens nothing —
+    // no filter lists targets never scanned —, the others open that project's critical and overdue issues.
+    let said = recommendation_links(Lang::En, &card(Some(50), 1, 2));
+    assert_eq!(said.len(), 3, "{said:?}");
+    assert!(said[0].1.is_none(), "{said:?}");
+    let critical = said[1].1.clone().expect("critical opens the backlog");
+    assert_eq!(critical.project_id, Some(1));
+    assert_eq!(critical.severity.as_deref(), Some("critical"));
+    let overdue = said[2].1.clone().expect("overdue opens the backlog");
+    assert_eq!(overdue.project_id, Some(1));
+    assert!(overdue.overdue && overdue.severity.is_none());
+    // A card of no scope opens nothing: its figures are no single filter's, and the estate's backlog is not them.
+    let mut estate = card(Some(50), 2, 2);
+    estate.target_id = None;
+    assert!(
+        recommendation_links(Lang::En, &estate)
+            .iter()
+            .all(|(_, filter)| filter.is_none())
+    );
+}
+
+#[test]
+fn the_ranking_reads_weakest_first_and_an_unresolved_severity_as_a_dash() {
+    let en = render(Lang::En, "maturity");
+    // The weakest grade leads, the strongest follows, a target with no score yet comes last.
+    let (weak, strong, unseen) = (en.find(">weak<"), en.find(">strong<"), en.find(">unseen<"));
+    assert!(weak.is_some() && weak < strong && strong < unseen, "{en}");
+    assert!(en.contains("2 critical") && en.contains("2 high"), "{en}");
+    assert!(en.contains("2.0 d"), "{en}");
+    // Nothing critical resolved is no speed: a dash, never a zero.
+    assert!(!en.contains(">0.0 d<"), "{en}");
+    let fr = render(Lang::Fr, "maturity");
+    assert!(fr.contains("2 critique(s)") && fr.contains("2.0 j"), "{fr}");
 }

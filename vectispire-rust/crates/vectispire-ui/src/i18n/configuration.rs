@@ -19,8 +19,13 @@ words! {
         SettingsNothingChanged => "Nothing changed.", "Rien n'a changé.";
         SettingsErrorLoad => "Could not load the settings.", "Impossible de charger les paramètres.";
         SettingsErrorSave => "Saving failed.", "L'enregistrement a échoué.";
-        SettingsDefaultNeverSet => "Default value — never set.", "Valeur par défaut — jamais définie.";
+        SettingsByDefault => "default", "par défaut";
+        SettingsSet => "set", "modifié";
+        SettingsDetails => "Details", "Détails";
         SettingsGovernorOnly => "Only a platform governor may change this rule.", "Seul un gouverneur de la plateforme peut modifier cette règle.";
+        SettingsReadOnlyGovernor => "Read only: only a platform governor may change these rules.", "Lecture seule : seul un gouverneur de la plateforme peut modifier ces règles.";
+        SettingsReadOnlyAdministrator => "Read only: only an administrator may change these rules.", "Lecture seule : seul un administrateur peut modifier ces règles.";
+        SettingsContents => "Settings sections", "Sections des paramètres";
         SettingsAdministratorOnly => "Only an administrator may change this setting.", "Seul un administrateur peut modifier ce paramètre.";
         SettingsWithheld => "Withheld: only an administrator reads it.", "Masqué : seul un administrateur le lit.";
         SettingsCredentialsTitle => "Credentials", "Identifiants";
@@ -107,8 +112,8 @@ words! {
         PluginsColLanguages => "Languages", "Langages";
         PluginsColSigner => "Signer", "Signataire";
         PluginsColState => "State", "État";
-        PluginsEnabled => "enabled", "activé";
-        PluginsDisabled => "disabled", "désactivé";
+        PluginsEnabled => "Enabled", "Activé";
+        PluginsDisabled => "Disabled", "Désactivé";
         PluginsEnable => "Enable", "Activer";
         PluginsDisable => "Disable", "Désactiver";
         PluginsUnsigned => "no signer declared", "aucun signataire déclaré";
@@ -156,8 +161,16 @@ words! {
         LicensesColLicense => "Licence", "Licence";
         LicensesColRisk => "Risk", "Risque";
         LicensesColTarget => "Target", "Cible";
-        LicensesCompliant => "allowed", "autorisée";
-        LicensesRefused => "refused", "refusée";
+        LicensesRiskPermissive => "Permissive", "Permissive";
+        LicensesRiskWeakCopyleft => "Weak copyleft", "Copyleft faible";
+        LicensesRiskStrongCopyleft => "Strong copyleft", "Copyleft fort";
+        LicensesRiskForbidden => "Forbidden", "Interdite";
+        LicensesRiskUnknown => "Unknown", "Inconnue";
+        LicensesKpiDependencies => "Dependencies", "Dépendances";
+        LicensesKpiLicences => "Distinct licences", "Licences distinctes";
+        LicensesKpiRefused => "Refused by the policy", "Refusées par la politique";
+        LicensesCompliant => "Allowed", "Autorisée";
+        LicensesRefused => "Refused", "Refusée";
         LicensesConflicts => "Conflicts with a proprietary release", "Conflits avec une diffusion propriétaire";
         LicensesNoConflict => "No conflict.", "Aucun conflit.";
         LicensesMatrix => "Compatibility matrix", "Matrice de compatibilité";
@@ -167,9 +180,6 @@ words! {
         LicensesPolicyDisallowed => "Refused by name (comma-separated SPDX identifiers)", "Refusées nommément (identifiants SPDX séparés par des virgules)";
         LicensesPolicySaved => "Policy saved.", "Politique enregistrée.";
         LicensesErrorLoad => "Could not load the licences.", "Impossible de charger les licences.";
-        LicensesPage => "Page {{page}}", "Page {{page}}";
-        LicensesPrevious => "Previous", "Précédente";
-        LicensesNext => "Next", "Suivante";
 
         CommonLoading => "Loading…", "Chargement…";
         CommonCancel => "Cancel", "Annuler";

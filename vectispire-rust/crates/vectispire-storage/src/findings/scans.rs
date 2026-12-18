@@ -5,6 +5,7 @@ use crate::narrowing::targets_in;
 use crate::{Database, Engine, InTransaction, Result, StorageError, flag, on};
 use vectispire_domain::paging::ListWindow;
 use vectispire_domain::scan::ScanStatus;
+use vectispire_domain::scan_history::ScanHistoryFilter;
 use vectispire_domain::scan_view::{FindingView, QueuedScan, ScanRecord};
 use vectispire_domain::target::ScanTarget;
 use vectispire_domain::visibility::Visibility;
@@ -79,26 +80,178 @@ fn has_sbom(engine: Engine) -> String {
     }
 }
 
-/// The scans `visible` permits, newest first (`created_at`, then id), optionally of one repository or
-/// one image, one window of them. **The visibility is in the statement and the window cut after it**:
-/// a restricted reader's second page starts at their own twenty-first scan.
+/// What the scan history can be read in order of — each a column of `t_scan`, the target's name being another
+/// table's. Unasked, the newest first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ScanSort {
+    Created,
+    Status,
+    Duration,
+    Findings,
+    NewIssues,
+}
+
+impl ScanSort {
+    pub const ALL: [Self; 5] = [
+        Self::Created,
+        Self::Status,
+        Self::Duration,
+        Self::Findings,
+        Self::NewIssues,
+    ];
+
+    #[must_use]
+    pub const fn wire_name(self) -> &'static str {
+        match self {
+            Self::Created => "created",
+            Self::Status => "status",
+            Self::Duration => "duration",
+            Self::Findings => "findings",
+            Self::NewIssues => "new_issues",
+        }
+    }
+
+    const fn column(self) -> &'static str {
+        match self {
+            Self::Created => "s.created_at",
+            Self::Status => "s.status",
+            Self::Duration => "s.duration_ms",
+            Self::Findings => "s.findings_count",
+            Self::NewIssues => "s.new_issues_count",
+        }
+    }
+}
+
+/// The column and the direction.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ScanOrder {
+    pub by: ScanSort,
+    pub descending: bool,
+}
+
+impl Default for ScanOrder {
+    fn default() -> Self {
+        Self {
+            by: ScanSort::Created,
+            descending: true,
+        }
+    }
+}
+
+impl ScanOrder {
+    /// `created`, `-created`, …: a wire name, a leading `-` for descending. `None` for anything else.
+    #[must_use]
+    pub fn parse(raw: &str) -> Option<Self> {
+        let raw = raw.trim();
+        let (descending, name) = raw
+            .strip_prefix('-')
+            .map_or((false, raw), |rest| (true, rest));
+        ScanSort::ALL
+            .into_iter()
+            .find(|s| s.wire_name() == name.to_lowercase())
+            .map(|by| Self { by, descending })
+    }
+
+    /// Only ever built from the enumeration — never the request's text. An empty value goes last both ways (a
+    /// scan still running has no duration), the id settling ties so that a page boundary stays put.
+    ///
+    /// **The creation date takes no such guard**: it is never empty, and an expression leading the `order by`
+    /// keeps `idx_scan_created` out of it — the default order, which the dashboard and the latest SBOM read
+    /// too, then sorted every visible scan to return twenty.
+    fn clause(self) -> String {
+        let column = self.by.column();
+        let direction = if self.descending { "desc" } else { "asc" };
+        if self.by == ScanSort::Created {
+            return format!("{column} {direction}, s.id {direction}");
+        }
+        format!(
+            "case when {column} is null then 1 else 0 end asc, {column} {direction}, s.id {direction}"
+        )
+    }
+}
+
+#[cfg(test)]
+mod order_tests {
+    use super::{ScanOrder, ScanSort};
+
+    #[test]
+    fn the_default_order_is_the_index_s_own_and_only_a_nullable_column_is_guarded() {
+        assert_eq!(
+            ScanOrder::default().clause(),
+            "s.created_at desc, s.id desc"
+        );
+        let by_duration = ScanOrder {
+            by: ScanSort::Duration,
+            descending: false,
+        };
+        assert!(
+            by_duration
+                .clause()
+                .starts_with("case when s.duration_ms is null"),
+            "{}",
+            by_duration.clause()
+        );
+    }
+}
+
+/// A value the history's statement binds: each narrowing is a placeholder, never the request's text.
+enum Bound {
+    Id(i64),
+    Text(String),
+    Time(time::OffsetDateTime),
+}
+
+/// The scans `visible` permits, newest first (`created_at`, then id) unless `order` says otherwise, optionally of
+/// one repository or one image and narrowed by `narrowing`, one window of them. **The visibility is in the
+/// statement and the window cut after it**: a restricted reader's second page starts at their own twenty-first
+/// scan, and a filtered page at the twenty-first scan that matches.
 pub async fn history(
     db: &Database,
     visible: &Visibility,
     repository: Option<i64>,
     container: Option<i64>,
+    narrowing: &ScanHistoryFilter,
     window: ListWindow,
+    order: ScanOrder,
 ) -> Result<Vec<ScanRecord>> {
     if visible.is_empty() {
         return Ok(Vec::new());
     }
     let mut conditions = Vec::new();
+    let mut values = Vec::new();
     // Branched here rather than written `(? is null or …)`: PostgreSQL refuses an untyped null test.
-    if repository.is_some() {
+    if let Some(id) = repository {
         conditions.push("s.repo_id = ?".to_owned());
+        values.push(Bound::Id(id));
     }
-    if container.is_some() {
+    if let Some(id) = container {
         conditions.push("s.container_id = ?".to_owned());
+        values.push(Bound::Id(id));
+    }
+    if !narrowing.statuses.is_empty() {
+        let marks = vec!["?"; narrowing.statuses.len()].join(", ");
+        conditions.push(format!("s.status in ({marks})"));
+        values.extend(
+            narrowing
+                .statuses
+                .iter()
+                .map(|s| Bound::Text(s.wire_name().to_owned())),
+        );
+    }
+    if let Some(branch) = &narrowing.branch {
+        conditions.push("s.branch = ?".to_owned());
+        values.push(Bound::Text(branch.clone()));
+    }
+    if let Some(from) = narrowing.from {
+        conditions.push("s.created_at >= ?".to_owned());
+        values.push(Bound::Time(from.offset_date_time()));
+    }
+    if let Some(before) = narrowing.before {
+        conditions.push("s.created_at < ?".to_owned());
+        values.push(Bound::Time(before.offset_date_time()));
+    }
+    if narrowing.with_new_issues {
+        conditions.push("s.new_issues_count > 0".to_owned());
     }
     if let Some(targets) = visible.as_filter() {
         conditions.push(targets_in("s.repo_id", "s.container_id", targets));
@@ -111,16 +264,18 @@ pub async fn history(
     let rows: Vec<ScanRow> = on!(db, |pool, engine| {
         let sql = format!(
             "select {SCAN_COLUMNS}, {} as has_sbom from t_scan s {filter}
-              order by s.created_at desc, s.id desc limit ? offset ?",
-            has_sbom(engine)
+              order by {} limit ? offset ?",
+            has_sbom(engine),
+            order.clause()
         );
         let text = engine.sql(&sql);
         let mut query = sqlx::query_as::<_, ScanRow>(&text);
-        if let Some(id) = repository {
-            query = query.bind(id);
-        }
-        if let Some(id) = container {
-            query = query.bind(id);
+        for value in &values {
+            query = match value {
+                Bound::Id(id) => query.bind(*id),
+                Bound::Text(text) => query.bind(text.clone()),
+                Bound::Time(at) => query.bind(*at),
+            };
         }
         query
             .bind(i64::from(window.limit()))

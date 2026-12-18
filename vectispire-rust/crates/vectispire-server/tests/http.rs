@@ -918,6 +918,38 @@ async fn a_role_marker_is_not_authorization() {
         StatusCode::BAD_REQUEST
     );
     assert!(page["total"].as_u64().is_some_and(|t| t >= 3));
+    // Read the other way, the same entries from the oldest: the trail's own order, the newest last.
+    let (status, _, oldest) = app
+        .call(
+            Method::GET,
+            "/api/v1/audit-log?limit=500&sort=timestamp",
+            Some(&auditor),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{oldest}");
+    let stamps = |page: &serde_json::Value| -> Vec<String> {
+        page["items"]
+            .as_array()
+            .expect("items")
+            .iter()
+            .map(|e| e["id"].as_str().unwrap_or_default().to_owned())
+            .collect()
+    };
+    let mut reversed = stamps(&page);
+    reversed.reverse();
+    assert_eq!(stamps(&oldest), reversed);
+    assert_eq!(
+        app.call(
+            Method::GET,
+            "/api/v1/audit-log?sort=user",
+            Some(&auditor),
+            None
+        )
+        .await
+        .0,
+        StatusCode::BAD_REQUEST
+    );
     let (status, _, verification) = app
         .call(
             Method::GET,

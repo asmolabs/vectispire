@@ -23,6 +23,7 @@ pub use editor::{
 pub use rules::{RuleEditor, RuleReading, read_rule, rule_changes, skeleton};
 pub use versions::{PairingTable, TemplateTable, VersionFacts};
 
+use super::admin::Dialog;
 use super::failure_text;
 use super::{Loaded, LoadedValue, use_api, use_api_when};
 use crate::api::{Api, PickedFile, Refused, WORKBOOK_LIMIT};
@@ -232,6 +233,7 @@ pub fn ChecklistTemplates() -> Element {
     let notice = use_signal(|| None::<String>);
     let refusal = use_signal(|| None::<(String, bool)>);
     let mut slug = use_signal(String::new);
+    let mut importing = use_signal(|| false);
     let mut name = use_signal(String::new);
     let mut label = use_signal(String::new);
     let mut workbook = use_signal(|| None::<PickedFile>);
@@ -430,6 +432,7 @@ pub fn ChecklistTemplates() -> Element {
                 match answer {
                     Ok(view) => {
                         workbook.set(None);
+                        importing.set(false);
                         let said = fill(
                             Words::TImportedNotice.get(l),
                             &[
@@ -450,8 +453,13 @@ pub fn ChecklistTemplates() -> Element {
     let list = Loaded::of(l, templates).lead(Words::TErrorLoad.get(l)).show(|list| {
         let known = list.iter().any(|t| t.slug == slug().trim());
         rsx! {
-            if writes {
-                form { class: "import", onsubmit: import,
+            h2 { class: "visually-hidden", {Words::TListTitle.get(l)} }
+            TemplateTable { lang: l, templates: list.clone(), writes,
+                on_open: move |(slug, ordinal): (String, i64)| open_version(slug, ordinal),
+                on_new_version: move |chosen: String| { slug.set(chosen); import_error.set(None); importing.set(true); } }
+            if writes && importing() {
+                Dialog { label: Words::TImportTitle.get(l).to_owned(), class: "form-dialog", on_cancel: move |()| importing.set(false),
+                form { class: "import stacked", onsubmit: import,
                     h2 { {Words::TImportTitle.get(l)} }
                     p { class: "muted", {Words::TImportExplain.get(l)} }
                     label { {Words::TFieldSlug.get(l)}
@@ -467,12 +475,11 @@ pub fn ChecklistTemplates() -> Element {
                     small { {Words::TFileHint.get(l)} }
                     if let Some(error) = import_error() { p { class: "error", role: "alert", "{error}" } }
                     button { r#type: "submit", disabled: busy() || workbook().is_none() || slug().trim().is_empty(), {Words::TImportBtn.get(l)} }
+                    button { r#type: "button", class: "secondary", onclick: move |_| importing.set(false), {crate::i18n::Text::CommonCancel.get(l)} }
+                }
                 }
             }
-            h2 { {Words::TListTitle.get(l)} }
-            TemplateTable { lang: l, templates: list.clone(), writes,
-                on_open: move |(slug, ordinal): (String, i64)| open_version(slug, ordinal),
-                on_new_version: move |chosen: String| { slug.set(chosen); import_error.set(None); } }
+
         }
     });
 
@@ -713,9 +720,19 @@ pub fn ChecklistTemplates() -> Element {
     });
 
     rsx! {
-        section {
-            h1 { {Words::TTitle.get(l)} }
-            p { class: "muted", {Words::TSubtitle.get(l)} }
+        section { class: "templates-page",
+            div { class: "page-head with-action",
+                div {
+                    h1 { {Words::TTitle.get(l)} }
+                    p { class: "subtitle", {Words::TSubtitle.get(l)} }
+                }
+                if writes {
+                    div { class: "head-actions",
+                        button { r#type: "button", onclick: move |_| { slug.set(String::new()); import_error.set(None); importing.set(true); },
+                            {Words::TImportTitle.get(l)} }
+                    }
+                }
+            }
             if let Some(said) = notice() { p { class: "notice", role: "status", "{said}" } }
             {list}
             {panel}

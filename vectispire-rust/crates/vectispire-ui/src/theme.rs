@@ -95,6 +95,37 @@ impl Accent {
 
 const THEME_KEY: &str = "vectispire.theme";
 const ACCENT_KEY: &str = "vectispire.accent";
+const MENU_KEY: &str = "vectispire.menu";
+
+/// Whether this browser keeps the menu folded to its icons — a layout preference, like the theme.
+#[must_use]
+pub fn menu_folded() -> bool {
+    stored(MENU_KEY).as_deref() == Some("rail")
+}
+
+/// Folds or opens the menu: `data-menu="rail"` on `<html>`, which the style sheet reads, remembered here.
+pub fn keep_menu_folded(folded: bool) {
+    keep("data-menu", MENU_KEY, folded.then_some("rail"));
+}
+
+/// Whether the keyboard is in a field — where `[` is a character, not the menu's shortcut.
+#[must_use]
+pub fn typing() -> bool {
+    #[cfg(target_arch = "wasm32")]
+    {
+        web_sys::window()
+            .and_then(|w| w.document())
+            .and_then(|d| d.active_element())
+            .is_some_and(|e| {
+                matches!(e.tag_name().as_str(), "INPUT" | "TEXTAREA" | "SELECT")
+                    || e.get_attribute("contenteditable").is_some()
+            })
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        false
+    }
+}
 
 /// The value this browser keeps under `key`; nothing outside a browser or when nothing can be read.
 fn stored(key: &str) -> Option<String> {

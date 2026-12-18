@@ -410,7 +410,7 @@ triage settles it.
      `USER` reads, and writes nothing but project checklists — an account that only reads raises no request.
 
 2. **`PENDING_APPROVAL` status**:
-   - Any request for a settling status — `not_affected` (a clearance), `will_not_fix` (a risk accepted, which requires a review date and carries no VEX justification) or `fixed` — raised by somebody who may not approve moves automatically to `PENDING_APPROVAL`. So does every decision arriving from a tracker's webhook, whatever the setting: a tracker is not an approver.
+   - Any request for a settling status — `not_affected` (a clearance), `will_not_fix` (a risk accepted, which requires a review date and carries no VEX justification) or `fixed` — raised by somebody who may not approve moves automatically to `PENDING_APPROVAL`; an exemption does so even when an approver raises it. So does every decision arriving from a tracker's webhook, whatever the setting: a tracker is not an approver.
    - **Until the request is approved, the CI/CD deployment gate keeps failing** (`isSettled() == false`), and the VEX documents state the issue as under investigation.
    - The request keeps the status it asks for (`triageRequestedStatus`), and an approval grants **that** status or is refused (409 `triage-approval-differs`): an accepted risk cannot be approved as a clearance. An approver who disagrees turns the request down and decides under their own name.
 

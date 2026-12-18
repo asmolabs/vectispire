@@ -176,23 +176,30 @@ fn the_matrix_names_each_target_and_dashes_an_unmeasured_framework() {
 /// that failed or has not finished is named beside it — the measurement neither hides it nor is erased by it.
 #[test]
 fn the_matrix_says_which_scan_a_row_is_measured_on_and_names_a_later_attempt() {
+    // The cell shows the day and a short line; the whole sentence is its title.
     let alone = render(Lang::En, "matrix", true);
-    assert!(alone.contains("the scan of 2026-12-12 09:30<"), "{alone}");
+    assert!(
+        alone.contains(">2026-12-12<") && alone.contains("title=\"the scan of 2026-12-12 09:30\""),
+        "{alone}"
+    );
     let failed = render_after(Lang::En, "matrix", true, ScanStatus::Failed);
     assert!(
         failed.contains(
             "the scan of 2026-12-12 09:30; the latest attempt failed on 2026-12-16 07:05"
-        ) && failed.contains("82 %"),
+        ) && failed.contains("then failed 2026-12-16")
+            && failed.contains("82 %"),
         "{failed}"
     );
     let running = render_after(Lang::Fr, "matrix", true, ScanStatus::Scanning);
     assert!(
-        running.contains("le scan du 2026-12-12 09:30 ; un scan lancé le 2026-12-16 07:05"),
+        running.contains("le scan du 2026-12-12 09:30 ; un scan lancé le 2026-12-16 07:05")
+            && running.contains("un scan est en cours"),
         "{running}"
     );
     let nothing = render(Lang::Fr, "matrix", false);
     assert!(
-        nothing.contains("rien — aucun scan de cette cible"),
+        nothing.contains("rien — aucun scan de cette cible")
+            && nothing.contains("aucun scan réussi"),
         "{nothing}"
     );
 }
@@ -209,5 +216,21 @@ fn the_statement_lists_every_control_and_offers_the_declaration_only_with_a_hand
     assert!(
         en.contains("Not addressed") && !en.contains(">Declare<"),
         "{en}"
+    );
+}
+
+#[test]
+fn what_every_control_says_alike_is_said_once_above_the_table() {
+    let fr = render(Lang::Fr, "controls", false);
+    let notice = fr
+        .find("class=\"notice\"")
+        .map(|at| &fr[at..])
+        .expect("a shared notice");
+    let sentence = &notice[notice.find('>').expect("tag") + 1..notice.find("</p>").expect("end")];
+    assert!(!sentence.is_empty(), "{fr}");
+    assert_eq!(
+        fr.matches(sentence).count(),
+        1,
+        "said once, never down every line: {fr}"
     );
 }

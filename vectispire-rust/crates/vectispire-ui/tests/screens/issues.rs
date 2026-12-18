@@ -58,14 +58,15 @@ fn the_backlog_lists_what_a_reader_needs_of_each_issue() {
     );
     let main = text(screen.main());
     for expected in [
-        // The identifier, its exploitation and where it was found; its kind, tool, target, severity and component.
-        "CVE-2021-44228 KEV pom.xml Vulnerability grype payments-api repository Critical log4j-core 2.14.1",
-        // How often it was seen, its deadline, its triage.
-        "seen 6× 7 days late Under review",
+        // One line a row: the severity, the identifier and its exploitation, its kind and the component with the
+        // version that fixes it, the tool as its letters and its name, the target, the deadline and the triage.
+        "Critical CVE-2021-44228 KEV Vulnerability · log4j-core 2.14.1 → 2.17.1 Gr grype payments-api repository 7 days late Under review",
         // A decision waiting for its second person names what was asked and by whom, and the ticket.
         "CVE-2024-6387",
-        "registry.example/web:1.4 image High openssh-server 1:9.6p1-3",
-        "due in 30 days Pending approval asks for: Will not fix — risk accepted by dev SEC-13",
+        "High CVE-2024-6387 Vulnerability · openssh-server 1:9.6p1-3",
+        "registry.example/web:1.4 image due in 30 days Pending approval Triage",
+        // Each counted tab says how many it holds.
+        "Open 57 Actively exploited 57 Past their deadline 57 To decide 57 Resolved All",
         // The page against the total.
         "1–2 of 57",
         // The filters' choices come from the server's reads: the tools, the targets, the projects.
@@ -75,6 +76,12 @@ fn the_backlog_lists_what_a_reader_needs_of_each_issue() {
     ] {
         assert!(main.contains(expected), "{expected}: {main}");
     }
+    // The ticket is an icon in the list: its reference is its name, to a pointer and to a screen reader.
+    assert!(
+        screen.main().contains(r#"aria-label="Ticket: SEC-13""#),
+        "{}",
+        screen.main()
+    );
     let links = screen.links();
     assert!(
         links.contains(&"/issues/41".to_owned()) && links.contains(&"/issues/42".to_owned()),
@@ -101,27 +108,29 @@ fn the_backlog_offers_triage_by_role() {
     let actions =
         |role| row_actions(&render("/issues", role, Lang::En, backlog()).buttons()).join(",");
     // Who may triage triages; a developer's decision waits for someone else; a plain account and an auditor
-    // only look.
-    assert_eq!(actions(Role::Ciso), "Preview,Triage,Preview,Triage");
-    assert_eq!(
-        actions(Role::SecurityChampion),
-        "Preview,Triage,Preview,Triage"
-    );
+    // only look. The identifier is the way to the preview, a link rather than a button.
+    assert_eq!(actions(Role::Ciso), "Triage,Triage");
+    assert_eq!(actions(Role::SecurityChampion), "Triage,Triage");
     assert_eq!(
         actions(Role::Developer),
-        "Preview,Send for approval,Preview,Send for approval"
+        "Send for approval,Send for approval"
     );
-    assert_eq!(actions(Role::User), "Preview,Preview");
-    assert_eq!(actions(Role::Auditor), "Preview,Preview");
+    assert_eq!(actions(Role::User), "");
+    assert_eq!(actions(Role::Auditor), "");
 }
 
 #[test]
 fn the_backlog_reads_in_french() {
-    let main = text(render("/issues", Role::SecurityChampion, Lang::Fr, backlog()).main());
+    let screen = render("/issues", Role::SecurityChampion, Lang::Fr, backlog());
+    assert!(
+        screen.main().contains(r#"aria-label="Ticket : SEC-13""#),
+        "{}",
+        screen.main()
+    );
+    let main = text(screen.main());
     for expected in [
-        "Vulnérabilité grype payments-api dépôt Critique log4j-core 2.14.1",
-        "vu 6× 7 jours de retard En cours d'examen",
-        "En attente d'approbation demande : Ne sera pas corrigé — risque accepté par dev",
+        "Critique CVE-2021-44228 KEV Vulnérabilité · log4j-core 2.14.1 → 2.17.1 Gr grype payments-api dépôt 7 jours de retard En cours d'examen",
+        "En attente d'approbation Trier",
         "1–2 sur 57",
     ] {
         assert!(main.contains(expected), "{expected}: {main}");
@@ -139,8 +148,14 @@ fn a_filter_in_the_address_is_the_query_sent() {
     let asked = screen
         .requests
         .iter()
-        .find(|r| r.starts_with("GET /api/v1/issues?"))
+        .find(|r| r.starts_with("GET /api/v1/issues?") && r.contains("limit=50"))
         .expect("the backlog's read");
+    // The tabs' counts keep the scope and nothing else: a one-row page each.
+    assert!(
+        screen.asked("GET /api/v1/issues?state=open&limit=1&offset=0&repository_id=7"),
+        "{:?}",
+        screen.requests
+    );
     for pair in [
         "severity=critical",
         "is_kev=true",
@@ -276,12 +291,15 @@ fn an_issue_s_page_says_everything_about_it() {
     let screen = render("/issues/41", Role::Ciso, Lang::En, detail());
     let main = text(screen.main());
     for expected in [
-        "CVE-2021-44228 payments-api · Vulnerability · seen 6 times",
-        "Severity Critical State Open Triage Affected by carol Fix 2.17.1",
-        "Detected by grype First seen by scan #790, last by scan #812",
+        // The head: what it is, its tags, where — then its one action.
+        "CVE-2021-44228 Critical Open Affected Vulnerability KEV on payments-api · seen 6 times Triage",
         "Remote code execution through JNDI lookups.",
-        "Component · log4j-core 2.14.1 Location · pom.xml Dependency · declared by this project",
-        "CVSS · 10 EPSS · 0.97 Actively exploited (CISA KEV)",
+        "Location pom.xml Component log4j-core 2.14.1 Dependency declared by this project Fix 2.17.1",
+        "CVSS 10.0 EPSS 97.0 %",
+        "Actively exploited (CISA KEV)",
+        // The side: the triage, then who detected it and the scans that saw it first and last.
+        "Triage Affected by carol",
+        "Detected by grype First Seen 2026-11-02 08:00 · #790 Last Seen 2026-12-01 09:30 · #812",
         // Every scan that saw it, on which version.
         "#790 2026-11-02 08:00 main 2.14.0 Critical",
         "#812 2026-12-01 09:30 main 2.14.1 Critical",
@@ -306,7 +324,7 @@ fn an_issue_s_page_says_everything_about_it() {
     for button in [
         "Triage",
         "Link a ticket",
-        "Attach",
+        "Attach a reference",
         "Show the proposed remediation",
         "Copy the JSON",
         "View raw output",
@@ -326,7 +344,7 @@ fn an_auditor_reads_an_issue_and_changes_nothing() {
     for button in [
         "Triage",
         "Link a ticket",
-        "Attach",
+        "Attach a reference",
         "Show the proposed remediation",
     ] {
         assert!(
@@ -346,7 +364,7 @@ fn an_auditor_reads_an_issue_and_changes_nothing() {
 #[test]
 fn an_issue_reads_in_french() {
     let main = text(render("/issues/41", Role::Ciso, Lang::Fr, detail()).main());
-    for expected in ["Gravité Critique", "Affecté par carol", "vu 6 fois"] {
+    for expected in ["Critique Ouvert Affecté", "Affecté par carol", "vu 6 fois"] {
         assert!(main.contains(expected), "{expected}: {main}");
     }
 }

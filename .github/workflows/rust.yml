@@ -338,8 +338,10 @@ jobs:
       # the raw module, what the browser compiles, and its brotli, what a browser downloads.
       - name: the module within its size budgets
         env:
-          WASM_BUDGET_BYTES: '8005000' # 6,960,245 bytes on 14/12/2026 (opt-level "z"; 6,959,151 in the image, on Linux), plus 15 %
-          WASM_BROTLI_BUDGET_BYTES: '1904000' # 1,655,505 bytes on 14/12/2026, brotli 11, plus 15 %
+          # Raised on 18/12/2026 by the screen review (PR 274: forty screens redrawn, the pager, the scan filters,
+          # the menu icons): 8,087,084 bytes and 1,893,020 brotli, 16 % and 14 % over the 14/12 measure.
+          WASM_BUDGET_BYTES: '9300000' # 8,087,084 bytes on 18/12/2026 (opt-level "z", on Linux), plus 15 %
+          WASM_BROTLI_BUDGET_BYTES: '2177000' # 1,893,020 bytes on 18/12/2026, brotli 11, plus 15 %
         run: |
           out=target/dx/vectispire-ui/release/web/public
           modules=$(ls "$out"/assets/*.wasm | wc -l)

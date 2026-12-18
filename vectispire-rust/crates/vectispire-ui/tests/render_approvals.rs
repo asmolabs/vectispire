@@ -80,7 +80,7 @@ fn QueueHost(props: QueueProps) -> Element {
     };
     rsx! {
         PendingTable { lang: props.lang, pending, me: props.me, approves: props.approves,
-            on_approve: |_| {}, on_refuse: |_| {} }
+            on_approve: |_| {}, on_refuse: |_| {}, now: at("2026-01-01T04:00:00Z") }
     }
 }
 
@@ -168,10 +168,13 @@ fn a_request_reserved_to_a_ciso_says_why_and_offers_no_approval() {
         free.contains(">Approve<") && !free.contains("Reserved to"),
         "{free}"
     );
-    // The author reads their own reason, once; a reader who approves nothing reads neither.
+    // The author finds it under their own requests, to withdraw, and is told nothing of a reservation that
+    // does not concern them; a reader who approves nothing reads neither.
     let own = queue_with(Lang::En, "alice", true, true);
     assert!(
-        own.contains("Your own request") && !own.contains("Reserved to"),
+        own.contains(r#"aria-pressed="true">My requests"#)
+            && own.contains("Withdraw")
+            && !own.contains("Reserved to"),
         "{own}"
     );
     let reader = queue_with(Lang::En, "carol", false, true);
@@ -186,12 +189,28 @@ fn the_author_of_a_request_may_withdraw_it_and_never_approve_it() {
     // Even when the author's role approves: four eyes are two people.
     let own = queue(Lang::En, " Alice ", true);
     assert!(own.contains("Withdraw"), "{own}");
-    assert!(own.contains("Your own request"), "{own}");
+    // The author's request is under their own tab, which opens first when nothing else waits for them.
+    assert!(own.contains(r#"aria-pressed="true">My requests"#), "{own}");
     assert!(!own.contains(">Approve<"), "{own}");
     let other = queue(Lang::En, "bob", true);
     assert!(other.contains(">Approve<"), "{other}");
-    assert!(other.contains("Turn down"), "{other}");
+    assert!(other.contains("Turn down…"), "{other}");
     assert!(!other.contains("Withdraw"), "{other}");
+    // The decision and the justification in words, how long ago, and how far off the lapse.
+    for expected in [
+        "Not affected",
+        "Component not present",
+        "alice",
+        "4 h ago",
+        "in 242 d",
+        "Critical",
+    ] {
+        assert!(other.contains(expected), "{expected} missing from {other}");
+    }
+    assert!(
+        !other.contains("not_affected") || other.contains("triage-not_affected"),
+        "{other}"
+    );
     let reader = queue(Lang::Fr, "carol", false);
     assert!(!reader.contains("Approuver"), "{reader}");
     assert!(!reader.contains("Refuser"), "{reader}");
@@ -250,7 +269,10 @@ fn the_dossier_form_offers_the_period_and_then_the_file() {
     idle.rebuild_in_place();
     let html = dioxus_ssr::render(&idle);
     assert!(html.contains("Audit dossier"), "{html}");
-    assert!(html.contains("From (YYYY-MM-DD)"), "{html}");
+    assert!(
+        html.contains(r#"type="date""#) && html.contains("To, included"),
+        "{html}"
+    );
     let mut ready = VirtualDom::new(|| {
         rsx! { DossierDownload { lang: Lang::Fr, on_take: |_| {}, save: EvidenceSave::Ready {
         file: "vectispire-audit-dossier-2026-01-01-2026-03-31.zip".into(), href: "blob:x".into() } } }

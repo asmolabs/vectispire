@@ -46,7 +46,10 @@ test.describe('the shell and the grants', () => {
     test("a user's authorized project is picked by name and saved", async ({ page }) => {
         await signIn(page);
         await navigate(page, '/users');
+        // The visibility is a gesture of the account's "⋯" menu, which closes once one is chosen.
+        const menu = page.locator('summary[aria-label="Gestures for grantee"]');
         const open = page.getByRole('button', { name: 'Visibility of grantee' });
+        await menu.click();
         await open.click();
         const panel = page.getByRole('region', { name: 'Visibility of grantee' });
         const checkout = panel.getByRole('checkbox', { name: 'Payments / Checkout' });
@@ -58,6 +61,7 @@ test.describe('the shell and the grants', () => {
         await expect(panel).toHaveCount(0);
 
         // Opened again, the panel reads the grants from the server: the project is held, and only it.
+        await menu.click();
         await open.click();
         const again = page.getByRole('region', { name: 'Visibility of grantee' });
         await expect(again.getByRole('checkbox', { name: 'Payments / Checkout' })).toBeChecked();

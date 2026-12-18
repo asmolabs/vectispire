@@ -19,7 +19,8 @@ pub use evidence::{
     latest_issue_scan,
 };
 pub use filters::View;
-pub use list::{IssuePreview, IssueTable, Issues};
+pub(crate) use list::tool_badge;
+pub use list::{IssuePreview, IssueTable, Issues, tool_mark};
 
 use super::failure_text;
 use super::words::{day, deadline, justification, triage_status};
@@ -48,6 +49,8 @@ pub enum IssueAction {
     Triage(i64),
     /// The side preview of one row, from what the page already read — no request of its own.
     Preview(i64),
+    /// The order asked of the server, `None` for its own.
+    Sort(Option<String>),
 }
 
 /// How much of a row's remediation window has gone by, from the server's own deadline: the window runs from the
@@ -336,6 +339,30 @@ pub(super) fn acceptance_lines(l: Lang, issue: &IssueView) -> Vec<String> {
         lines.push(ApprovalWords::IssueLegacy.get(l).to_owned());
     }
     lines
+}
+
+/// The triage cell's lines as one text — the row's tag carries them as its title, the preview shows them.
+pub(super) fn triage_summary(l: Lang, issue: &IssueView) -> String {
+    let mut lines = vec![triage_status(l, issue.triage_status.as_str())];
+    if let Some(requested) = issue
+        .triage_requested_status
+        .as_ref()
+        .map(Lenient::as_str)
+        .filter(|_| issue.triage_status.is(TriageStatus::PendingApproval))
+    {
+        lines.push(fill(
+            Text::IssuesRequestedStatus.get(l),
+            &[("status", &triage_status(l, requested))],
+        ));
+    }
+    if let Some(by) = &issue.triaged_by {
+        lines.push(fill(Text::IssuesTriagedBy.get(l), &[("name", by)]));
+    }
+    lines.extend(acceptance_lines(l, issue));
+    if let Some(until) = issue.triage_expires_at {
+        lines.push(fill(Text::IssuesReviewOn.get(l), &[("date", &day(until))]));
+    }
+    lines.join("\n")
 }
 
 /// The triage cell: the status, what a waiting request asks, who decided, until when, the ticket.

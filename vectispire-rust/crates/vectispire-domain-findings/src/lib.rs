@@ -44,6 +44,7 @@ pub mod sbom_diff;
 pub mod scan;
 pub mod scan_artifacts;
 pub mod scan_evidence;
+pub mod scan_history;
 pub mod scan_result;
 pub mod scan_view;
 pub mod schedule;

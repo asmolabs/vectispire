@@ -80,6 +80,8 @@ test('the evidence screens', async ({ page }) => {
     /** The estate's advisory, and the signature check answering on an unsigned text. */
     await test.step('the compliance screen exports and checks a signature', async () => {
         await navigate(page, '/compliance');
+        // The exports are a menu in the page's head: opened first.
+        await page.locator('summary', { hasText: 'Exports and signatures' }).click();
         const exports = page.getByRole('region', { name: 'Exports and signatures' });
         await exports.getByRole('button', { name: 'OpenVEX advisory' }).click();
         await expect(exports.getByRole('link', { name: 'Save vectispire-aggregate-openvex.json' })).toBeVisible();

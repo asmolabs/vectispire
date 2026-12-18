@@ -1,6 +1,6 @@
 //! The application shell: the routes, the session, the language, the menu.
 
-use crate::api::{Api, BacklogFilter};
+use crate::api::{Api, BacklogFilter, ScanFilter};
 use crate::i18n::access::AccessWords;
 use crate::i18n::shell::Words as ShellWords;
 use crate::i18n::{Lang, Text};
@@ -25,8 +25,10 @@ use crate::pages::{
     ComplianceHistory, PostureAnalytics, ProjectCompliance, Quality, Remediation, Scorecards,
     Security, SolutionCompliance,
 };
-use crate::pages::{ForgeConnections, Integrations, RepositoryApisPage};
-use crate::pages::{Licenses, Plugins, RuleSets, Settings};
+use crate::pages::{
+    ForgeConnections, Integrations, RepositoryApisPage, RepositoryCicdPage, RepositoryImportsPage,
+};
+use crate::pages::{Licenses, Plugins, RuleSets, Settings, SettingsQuery};
 use crate::pages::{MyAccount, MySessions, RequiredSecondFactor};
 use crate::pages::{OwaspCoverage, OwaspReport};
 use crate::pages::{ProjectPage, Solutions};
@@ -50,6 +52,10 @@ pub enum Route {
         Repositories {},
         #[route("/repositories/:id/apis")]
         RepositoryApisPage { id: i64 },
+        #[route("/repositories/:id/imports")]
+        RepositoryImportsPage { id: i64 },
+        #[route("/repositories/:id/ci")]
+        RepositoryCicdPage { id: i64 },
         #[route("/integrations")]
         Integrations {},
         #[route("/forge-connections")]
@@ -87,8 +93,9 @@ pub enum Route {
         Scorecards {},
         #[route("/compliance/history")]
         ComplianceHistory {},
-        #[route("/scans")]
-        Scans {},
+        // The filter is the query string (`pages::scan_url`), as the backlog's is.
+        #[route("/scans?:..query")]
+        Scans { query: ScanFilter },
         #[route("/scans/:id")]
         ScanDetail { id: i64 },
         #[route("/audit-log")]
@@ -121,8 +128,8 @@ pub enum Route {
         Teams {},
         #[route("/api-keys")]
         ApiKeys {},
-        #[route("/settings")]
-        Settings {},
+        #[route("/settings?:..query")]
+        Settings { query: SettingsQuery },
         #[route("/rule-sets")]
         RuleSets {},
         #[route("/checklist-templates")]
@@ -167,9 +174,10 @@ pub enum Route {
         // that page.
         #[route("/login")]
         LoginLanding {},
-    #[end_layout]
-    #[route("/:..segments")]
-    NotFound { segments: Vec<String> },
+        // Inside the shell: outside it, an unknown address lost the menu and kept the last screen's title in
+        // the tab.
+        #[route("/:..segments")]
+        NotFound { segments: Vec<String> },
 }
 
 impl Route {
@@ -188,6 +196,10 @@ impl Route {
     pub fn screen(&self) -> Self {
         match self {
             Self::Issues { .. } => Self::issues(BacklogFilter::default()),
+            Self::Scans { .. } => Self::scans(ScanFilter::default()),
+            Self::Settings { .. } => Self::Settings {
+                query: SettingsQuery::default(),
+            },
             other => other.clone(),
         }
     }
@@ -350,11 +362,38 @@ pub fn BrandName(name: String) -> Element {
     rsx! { span { class: "brand-name", "{name}" } }
 }
 
+/// The audit reader's screens: the trail, the scan coverage, its own account — and an unknown address's page.
+/// Any other address — the dashboard it lands on, a link followed — is confinement: the trail is shown instead of
+/// a screen whose every call would answer "no such route".
+fn confined_elsewhere(role: vectispire_contracts::role::Role, route: &Route) -> bool {
+    role.is_confined_to_audit_log()
+        && !matches!(
+            route,
+            Route::AuditLog {}
+                | Route::ScanCoverage {}
+                | Route::MyAccount {}
+                | Route::MySessions {}
+                | Route::NotFound { .. }
+        )
+}
+
+/// Mounted while the audit reader is confined at another address: moves it to the trail's own, once. The tab
+/// said "Issues" over the audit log, and a reload or a shared link kept the wrong address.
+#[component]
+fn ToTrail() -> Element {
+    use_effect(|| {
+        navigator().replace(Route::AuditLog {});
+    });
+    rsx! {}
+}
+
 /// Every screen behind it needs a session; signed out, it is the sign-in. Owing a password
 /// change, it is the change and nothing else — the server refuses the rest anyway, and a menu of
 /// screens that all answer 403 is no use to anyone.
 #[component]
 fn Shell() -> Element {
+    use_hook(crate::row_menus::close_on_choice);
+    use_hook(crate::shortcuts::install);
     let session = use_session();
     let route = use_route::<Route>();
     let mut notice = use_notice();
@@ -372,12 +411,25 @@ fn Shell() -> Element {
     // group is a moment's tidiness, not a preference worth keeping in the browser.
     let mut query = use_signal(String::new);
     let mut collapsed = use_signal(std::collections::BTreeSet::<String>::new);
+    // The menu folded to its icons, as this browser left it: the attribute set again on arrival, the page having
+    // been drawn without it.
+    let mut folded = use_signal(|| {
+        let folded = theme::menu_folded();
+        theme::keep_menu_folded(folded);
+        folded
+    });
+    let mut fold = move || {
+        let next = !folded();
+        folded.set(next);
+        theme::keep_menu_folded(next);
+    };
     let current = session.read().clone();
     // The page's title, and the screen change said aloud: hooks, so before any early return below.
     let place = match &current {
         None => Place::SignIn,
         Some(s) if s.user.must_change_password => Place::PasswordChange,
         Some(s) if s.user.second_factor_required => Place::SecondFactorEnrolment,
+        Some(s) if confined_elsewhere(s.role(), &route) => Place::Screen(&Route::AuditLog {}),
         Some(_) => Place::Screen(&route),
     };
     let title = page::title(lang(), &place);
@@ -457,14 +509,7 @@ fn Shell() -> Element {
     // The audit reader's screens: the trail, the scan coverage, and its own account. Any other address — the
     // dashboard it lands on, a link followed — shows the trail instead of a screen whose every call would answer
     // "no such route".
-    let confined = signed_in.role().is_confined_to_audit_log()
-        && !matches!(
-            route,
-            Route::AuditLog {}
-                | Route::ScanCoverage {}
-                | Route::MyAccount {}
-                | Route::MySessions {}
-        );
+    let confined = confined_elsewhere(signed_in.role(), &route);
     let toggle = if open() {
         ShellWords::MenuClose
     } else {
@@ -551,15 +596,41 @@ fn Shell() -> Element {
                 if nothing {
                     p { class: "menu-empty", role: "status", {ShellWords::MenuNoMatch.get(l)} }
                 }
+                button { r#type: "button", class: "menu-fold",
+                    aria_pressed: if folded() { "true" } else { "false" },
+                    aria_keyshortcuts: "[",
+                    title: format!("{} ([)", ShellWords::MenuFold.get(l)),
+                    onclick: move |_| fold(),
+                    Icon { glyph: Glyph::Sidebar }
+                    span { class: "menu-fold-word", {ShellWords::MenuFold.get(l)} }
+                }
             }
             // Under the phone's open menu the content is covered: out of the keyboard's and the screen reader's
             // reach until the menu closes, or Tab walks onto controls nobody can see.
             main { id: "content", tabindex: "-1", inert: open().then_some("true"),
-                if confined { AuditLog {} } else { Outlet::<Route> {} }
+                // The dense tables take the screen's whole width; every other screen keeps a measure, or its few
+                // columns spread into gaps a row cannot be read across.
+                class: if wide(&route) { "wide" } else { "" },
+                if confined { ToTrail {} AuditLog {} } else { Outlet::<Route> {} }
             }
             Footer { token: Bearer::Session(signed_in.token.clone()) }
         }
     }
+}
+
+/// The screens whose tables have the columns to fill a wide screen.
+const fn wide(route: &Route) -> bool {
+    matches!(
+        route,
+        Route::Issues { .. }
+            | Route::Scans { .. }
+            | Route::ThreatIntel {}
+            | Route::AttackSurface {}
+            | Route::Compliance {}
+            | Route::OwaspCoverage {}
+            | Route::Exceptions {}
+            | Route::ComponentInventory {}
+    )
 }
 
 /// One group of the menu: its heading a button that folds it (`aria-expanded`), its entries under it. While the
@@ -595,7 +666,11 @@ fn MenuSection(
                 for (route, name) in group.entries {
                     li { key: "{route}", onclick: move |_| on_choose.call(()),
                         Link { class: if route.screen() == here { "active" } else { "" },
-                            to: NavigationTarget::Internal(crate::pages::address(&route)), "{name}" }
+                            to: NavigationTarget::Internal(crate::pages::address(&route)),
+                            // The folded menu's tooltip; open, the word beside the icon says the same.
+                            title: "{name}",
+                            Icon { glyph: crate::menu::entry_glyph(&route) }
+                            span { class: "menu-word", "{name}" } }
                     }
                 }
             }

@@ -5,6 +5,7 @@
 //! `GET /api/v1/audit-log`. **The chain's verification is not filtered**: it is the whole log's, read once, so a
 //! filter that leaves three entries on screen never reads as "three entries verified".
 
+use super::table::{Direction, ServerPager, ServerSortHeader};
 use super::{Loaded, use_api};
 use crate::api::AuditFilter;
 use crate::app::use_lang;
@@ -65,10 +66,13 @@ pub fn AuditFilters(
     let mut operation = use_signal(|| applied.operation_type.clone().unwrap_or_default());
     let mut user = use_signal(|| applied.user.clone());
     let mut search = use_signal(|| applied.search.clone());
+    // The order is the header's, and survives the filters applied.
+    let oldest_first = applied.oldest_first;
     let current = move || AuditFilter {
         operation_type: Some(operation()).filter(|o| !o.is_empty()),
         user: user(),
         search: search(),
+        oldest_first,
     };
     let refusal = filter_refusal(l, &current());
     rsx! {
@@ -120,10 +124,11 @@ pub fn AuditFilters(
 pub fn AuditLog() -> Element {
     let l = use_lang()();
     let mut offset = use_signal(|| 0_u32);
+    let mut size = use_signal(|| PAGE);
     let mut applied = use_signal(AuditFilter::default);
     let page = use_api(move |api, token| {
-        let (at, filter) = (offset(), applied());
-        async move { api.audit_page(&token, &filter, PAGE, at).await }
+        let (at, filter, size) = (offset(), applied(), size());
+        async move { api.audit_page(&token, &filter, size, at).await }
     });
     let verification = use_api(|api, token| async move { api.verify_audit(&token).await });
     // The operations only fill one filter: while they are read the select offers "all operations", and their
@@ -140,7 +145,7 @@ pub fn AuditLog() -> Element {
     };
 
     rsx! {
-        section {
+        section { class: "audit-page",
             h1 { {Text::AuditLogTitle.get(l)} }
             {Loaded::of(l, verification).pending(rsx! { p { role: "status", {Text::AuditLogVerifying.get(l)} } }).show(|v| if v.intact {
                 rsx! {
@@ -161,16 +166,27 @@ pub fn AuditLog() -> Element {
                         let empty = if applied().narrows() { Gov::AuditNoMatch.get(l) } else { Text::AuditLogEmpty.get(l) };
                         return rsx! { p { class: "empty", {empty} } };
                     }
-                    let (from, to, total) = (entries.offset + 1, entries.offset + entries.items.len() as u32, entries.total);
-                    let more = u64::from(to) < total;
+                    let (shown, total) = (entries.items.len(), entries.total);
+                    let pager = move || rsx! {
+                        ServerPager { lang: l, offset: offset(), size: size(), shown, total: Some(total),
+                            on_offset: move |at| offset.set(at),
+                            on_size: move |n| { size.set(n); offset.set(0); } }
+                    };
                     rsx! {
                         if applied().narrows() {
                             p { role: "status", class: "hint", {fill(Gov::AuditFiltered.get(l), &[("total", &total.to_string())])} }
                         }
+                        {pager()}
                         div { class: "table-scroll",
                         table {
                             thead { tr {
-                                th { {Text::AuditLogColTimestamp.get(l)} }
+                                ServerSortHeader { label: Text::AuditLogColTimestamp.get(l), column: "timestamp",
+                                    default: Direction::Descending,
+                                    current: applied().oldest_first.then(|| "timestamp".to_owned()),
+                                    on_sort: move |next: Option<String>| {
+                                        offset.set(0);
+                                        applied.with_mut(|f| f.oldest_first = next.is_some());
+                                    } }
                                 th { {Text::AuditLogOperation.get(l)} }
                                 th { {Text::AuditLogUser.get(l)} }
                                 th { {Text::CommonDescription.get(l)} }
@@ -180,7 +196,10 @@ pub fn AuditLog() -> Element {
                                 for entry in entries.items.iter() {
                                     tr { key: "{entry.id}",
                                         td { class: "when", {entry.timestamp.display_seconds()} }
-                                        td { title: "{entry.operation_type}", {audit_operations::of_code(l, &entry.operation_type)} }
+                                        td { class: "operation", title: "{entry.operation_type}",
+                                            // A refusal or a failure stands out of a column of sign-ins.
+                                            span { class: if ["DENIED", "FAIL", "REJECT", "LOCK"].iter().any(|word| entry.operation_type.to_ascii_uppercase().contains(word)) { "tag severity-critical" } else { "tag" },
+                                                {audit_operations::of_code(l, &entry.operation_type)} } }
                                         td { {entry.user_id.clone().unwrap_or_default()} }
                                         td { "{entry.description}" }
                                         td { {entry.ip_address.clone().unwrap_or_default()} }
@@ -189,13 +208,7 @@ pub fn AuditLog() -> Element {
                             }
                         }
                         }
-                        nav { class: "pager",
-                            button { r#type: "button", disabled: offset() == 0,
-                                onclick: move |_| offset.set(offset().saturating_sub(PAGE)), {Text::CommonPrevious.get(l)} }
-                            span { {fill(Text::CommonPageRange.get(l), &[("from", &from.to_string()), ("to", &to.to_string()), ("total", &total.to_string())])} }
-                            button { r#type: "button", disabled: !more,
-                                onclick: move |_| offset.set(offset() + PAGE), {Text::CommonNext.get(l)} }
-                        }
+                        {pager()}
                     }
                 })}
         }

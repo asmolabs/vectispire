@@ -10,7 +10,7 @@ use vectispire_contracts::agent_activity::{Activity, UnroutableLabel, UnservedCr
 use vectispire_contracts::api_inventory::GlobalAttackSurface;
 use vectispire_contracts::attack_paths::AttackPathGraph;
 use vectispire_contracts::blast_radius::{BlastRadiusReport, TopImpactPackage};
-use vectispire_contracts::component_search::SearchResults;
+use vectispire_contracts::component_search::{InventorySummary, SearchResults};
 use vectispire_contracts::exceptions::{PendingApprovals, RefuseRequest, Register, ReviewRequest};
 use vectispire_contracts::issue_view::IssueView;
 use vectispire_contracts::notification_center::{ChannelStatus, TestResult};
@@ -58,6 +58,10 @@ impl Api {
             token,
         )
         .await
+    }
+
+    pub async fn inventory_summary(&self, token: &Bearer) -> ApiResult<InventorySummary> {
+        self.get("/api/v1/inventory/summary", token).await
     }
 
     pub async fn sbom_diff(&self, token: &Bearer, from: i64, to: i64) -> ApiResult<SbomDiff> {

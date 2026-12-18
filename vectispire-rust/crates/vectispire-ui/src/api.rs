@@ -99,6 +99,74 @@ impl ScanDocument {
     }
 }
 
+/// What a scan's state tab asks: the statuses still in flight count as one.
+pub const SCAN_TABS: [&str; 3] = ["in_flight", "completed", "failed"];
+
+/// The scan history's filters, as the screen holds them — and its address, `pages::scan_url`. Each absent or
+/// `false` is no filter, and is not sent.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ScanFilter {
+    /// One of [`SCAN_TABS`]; `None`: every status.
+    pub status: Option<String>,
+    pub repository_id: Option<i64>,
+    pub container_id: Option<i64>,
+    /// Compared exactly by the server.
+    pub branch: Option<String>,
+    /// `YYYY-MM-DD`, both days included.
+    pub from: Option<String>,
+    pub to: Option<String>,
+    /// Only the scans that opened an issue.
+    pub new_issues: bool,
+    /// One of the route's columns (`created`, `status`, `duration`, `findings`, `new_issues`), a leading `-`
+    /// reversing it; `None`: the newest first.
+    pub sort: Option<String>,
+}
+
+impl ScanFilter {
+    /// The query string's pairs for `GET /api/v1/scans`.
+    #[must_use]
+    pub fn pairs(&self, limit: u32, offset: u32) -> Vec<(&'static str, String)> {
+        let mut pairs = vec![("limit", limit.to_string()), ("offset", offset.to_string())];
+        if let Some(status) = &self.status {
+            let statuses = if status == "in_flight" {
+                "pending,scanning".to_owned()
+            } else {
+                status.clone()
+            };
+            pairs.push(("status", statuses));
+        }
+        if let Some(id) = self.repository_id {
+            pairs.push(("repo_id", id.to_string()));
+        }
+        if let Some(id) = self.container_id {
+            pairs.push(("container_id", id.to_string()));
+        }
+        for (name, value) in [
+            ("branch", &self.branch),
+            ("from", &self.from),
+            ("to", &self.to),
+            ("sort", &self.sort),
+        ] {
+            if let Some(value) = value {
+                pairs.push((name, value.clone()));
+            }
+        }
+        if self.new_issues {
+            pairs.push(("new_issues", "true".to_owned()));
+        }
+        pairs
+    }
+
+    /// Whether anything narrows the history — the order aside, which hides no scan.
+    #[must_use]
+    pub fn narrows(&self) -> bool {
+        Self {
+            sort: None,
+            ..self.clone()
+        } != Self::default()
+    }
+}
+
 /// The backlog's filters, as the list screen holds them: each absent or `false` is no filter, and is not
 /// sent — the server acts on `true` alone for the switches.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -134,6 +202,9 @@ pub struct BacklogFilter {
     pub resolved_to: Option<String>,
     pub reopened_from: Option<String>,
     pub reopened_to: Option<String>,
+    /// The order a page is read in: one of `BACKLOG_SORTS`, a leading `-` reversing it. `None`: the most severe
+    /// first. The server sorts, so that the fifty rows shown are the first fifty of the whole list.
+    pub sort: Option<String>,
 }
 
 impl BacklogFilter {
@@ -159,6 +230,7 @@ impl BacklogFilter {
             ("resolved_to", &self.resolved_to),
             ("reopened_from", &self.reopened_from),
             ("reopened_to", &self.reopened_to),
+            ("sort", &self.sort),
         ] {
             if let Some(value) = value {
                 pairs.push((name, value.clone()));
@@ -910,15 +982,20 @@ impl Api {
             .await
     }
 
+    /// One page of the scan history, narrowed and ordered by `filter` on the server — the values bound by the
+    /// client, never spliced into the URL.
     pub async fn scans(
         &self,
         token: &Bearer,
+        filter: &ScanFilter,
         limit: u32,
         offset: u32,
     ) -> ApiResult<Vec<ScanSummary>> {
-        self.get(
-            &format!("/api/v1/scans?limit={limit}&offset={offset}"),
-            token,
+        self.send(
+            self.http
+                .get(self.url("/api/v1/scans"))
+                .query(&filter.pairs(limit, offset)),
+            Some(token),
         )
         .await
     }

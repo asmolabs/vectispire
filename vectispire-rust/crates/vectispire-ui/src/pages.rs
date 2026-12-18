@@ -42,12 +42,14 @@ mod rule_sets;
 mod sarif_sources;
 mod scan_coverage;
 mod scan_evidence;
+mod scan_url;
 mod scans;
 mod sessions;
 mod settings;
 mod siem;
 mod signature_check;
 mod solutions;
+pub mod table;
 mod target_exports;
 mod targets;
 mod teams;
@@ -101,8 +103,8 @@ pub use checklist_templates::{
     read_rule, rule_changes, skeleton, status_words, template_refusal,
 };
 pub use compliance::{
-    Compliance, ComplianceExports, ComplianceMatrix, FrameworkControls, StatementOfApplicability,
-    StatementTable,
+    Compliance, ComplianceExports, ComplianceMatrix, FrameworkControls, FrameworkPicker,
+    StatementOfApplicability, StatementTable,
 };
 pub use compliance_history::{ComplianceHistory, HistorySeries, because};
 pub use containers::Containers;
@@ -138,7 +140,7 @@ pub use issue_tickets::{IssueTickets, TicketLinkTable, TicketReference};
 pub use issues::{
     IssueAction, IssueDetail, IssuePreview, IssueRawOutputCard, IssueSheet, IssueTable, Issues,
     JsonCopied, JsonCopyBar, RawOutputState, RawPreview, TriageDraft, TriageForm, View,
-    deadline_share, issue_scanner_tool, latest_issue_scan,
+    deadline_share, issue_scanner_tool, latest_issue_scan, tool_mark,
 };
 pub use latest_sbom::{
     ImageSbomPanel, ImageWithoutSbom, LatestSbomDialog, LatestSbomPanel, SbomLooking, SbomSave,
@@ -156,9 +158,10 @@ pub use plugins::{
     SchemaSave, schema_file,
 };
 pub use posture::{
-    PostureAnalytics, ProjectCompliance, Quality, QualityLists, ScopeCompliancePanel, Scoreboard,
-    ScorecardPanel, Scorecards, Security, SecurityTable, SimulationTable, SolutionCompliance,
-    ViolationGroup, recommendations, violation_groups_in,
+    MttrBySeverity, PostureAnalytics, PostureDays, ProjectCompliance, Quality, QualityLists,
+    ScopeCompliancePanel, Scoreboard, ScorecardPanel, Scorecards, Security, SecurityFigures,
+    SecurityTable, SimulationTable, SolutionCompliance, ViolationGroup, recommendation_links,
+    recommendations, violation_groups_in,
 };
 pub use project::{
     ComponentTable, ProjectHeader, ProjectPage, TargetInventoryList, filtered, inventory_words,
@@ -180,8 +183,8 @@ pub use remediation::{CoverageNote, DebtSummary, DistributionTable, FixesTable, 
 pub use repositories::Repositories;
 pub use repository_apis::{DuplicateGroups, Duplicates, EndpointTable, RepositoryApisPage};
 pub use repository_tools::{
-    BadgePanel, BadgeView, CiPlatform, CicdPanel, CicdView, ImportsPanel, ImportsView, ScanAll,
-    badge_markdown, ci_snippet,
+    BadgePanel, BadgeView, CiPlatform, CicdView, ImportsView, RepositoryCicdPage,
+    RepositoryImportsPage, ScanAll, badge_markdown, ci_snippet,
 };
 pub use rule_sets::{RuleSetTable, RuleSets, coverage_line, impact_line, uploaded_line};
 pub use sarif_sources::{DeclareSourceForm, SarifSources, SourceAction, SourceTable, usable_keys};
@@ -192,9 +195,11 @@ pub use scan_coverage::{
 pub use scan_evidence::{
     EvidenceDownload, EvidenceSave, ProvenanceCard, ScanEvidence, offers_evidence,
 };
-pub use scans::{FindingTable, ScanDetail, ScanDocuments, ScanSheet, ScanTable, Scans};
+pub use scans::{
+    FindingTable, ScanDetail, ScanDocuments, ScanFilters, ScanSheet, ScanTable, Scans,
+};
 pub use sessions::{MySessions, SessionTable};
-pub use settings::{Draft, Settings, SettingsCatalogue, changes, token_health};
+pub use settings::{Draft, Settings, SettingsCatalogue, SettingsQuery, changes, token_health};
 pub use siem::{
     ENDPOINT_MAX, PROTOCOLS, SEVERITIES, Siem, SiemDraft, SiemDraftError, SiemForm, SiemGesture,
     SiemState,
@@ -214,8 +219,8 @@ pub use threats::{
 };
 pub use ticket_sync::{Copied, TicketCa, TicketSync, WebhookUrls};
 pub use triage_rules::{
-    ProposeRuleForm, RuleDraft, RuleMatches, RuleSheet, RuleTable, TriageRuleDetail, TriageRules,
-    gestures, rule_state,
+    ProposeRuleForm, RuleDraft, RuleMatches, RuleSheet, RuleTable, ScopeNames, TriageRuleDetail,
+    TriageRules, gestures, rule_state,
 };
 
 use crate::api::ApiFailure;
@@ -228,6 +233,16 @@ pub(crate) fn failure_text(lang: Lang, failure: &ApiFailure) -> String {
     if failure.status == 0 {
         return Text::AuthErrorServerUnreachable.get(lang).to_owned();
     }
+    // What stands in front of Vectispire — an ingress, a load balancer — answers a restart or an outage with
+    // its own HTML page: shown as is, the reader got nginx's markup for a message.
+    if failure.code.is_none()
+        && (matches!(failure.status, 502..=504) || failure.detail.trim_start().starts_with('<'))
+    {
+        return crate::i18n::fill(
+            Text::ServerUnavailable.get(lang),
+            &[("status", &failure.status.to_string())],
+        );
+    }
     let facts = failure.facts.named();
     let facts: Vec<(&str, &str)> = facts.iter().map(|(n, v)| (*n, v.as_str())).collect();
     problem(lang, failure.known(), &failure.detail, &facts)
@@ -236,11 +251,19 @@ pub(crate) fn failure_text(lang: Lang, failure: &ApiFailure) -> String {
 #[component]
 pub fn NotFound(segments: Vec<String>) -> Element {
     let l = use_lang()();
+    // The address asked, said back: a typo is seen at once, a link that went stale is named.
+    let asked = format!("/{}", segments.join("/"));
     rsx! {
-        section { class: "not-found",
+        section { class: "not-found card",
+            span { class: "not-found-mark", aria_hidden: "true", "404" }
             h1 { {Text::AuthNotfoundTitle.get(l)} }
             p { {Text::AuthNotfoundDesc.get(l)} }
-            Link { to: Route::Dashboard {}, {Text::AuthNotfoundBackBtn.get(l)} }
+            p { code { "{asked}" } }
+            div { class: "actions",
+                button { r#type: "button", class: "secondary", onclick: move |_| navigator().go_back(),
+                    {Text::AuthNotfoundPrevious.get(l)} }
+                Link { class: "button primary", to: Route::Dashboard {}, {Text::AuthNotfoundBackBtn.get(l)} }
+            }
         }
     }
 }
@@ -254,5 +277,29 @@ pub(crate) fn RouteLink(to: Route, children: Element) -> Element {
         rsx! { Link { to, {children} } }
     } else {
         rsx! { a { href: "{to}", {children} } }
+    }
+}
+
+#[cfg(test)]
+mod failure_tests {
+    use super::failure_text;
+    use crate::api::ApiFailure;
+    use crate::i18n::Lang;
+
+    #[test]
+    fn a_proxy_s_html_page_reads_as_the_server_restarting_never_as_markup() {
+        let nginx = ApiFailure::plain(
+            503,
+            "<html> <head><title>503 Service Temporarily Unavailable</title>",
+        );
+        let said = failure_text(Lang::Fr, &nginx);
+        assert!(!said.contains('<'), "{said}");
+        assert!(
+            said.contains("HTTP 503") && said.contains("redémarre"),
+            "{said}"
+        );
+        // A refusal Vectispire itself words keeps its own words.
+        let own = ApiFailure::plain(404, "Not found.");
+        assert_eq!(failure_text(Lang::En, &own), "Not found.");
     }
 }

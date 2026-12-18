@@ -1,11 +1,14 @@
 //! Pure template list, version facts and pairing table components.
 
+use super::super::table::{SortHeader, SortKey, TablePager, use_table};
 use super::super::words::minute;
 use super::{change_words, plural, status_words};
 use crate::i18n::checklists::Words;
 use crate::i18n::{Lang, fill};
 use dioxus::prelude::*;
+use vectispire_contracts::checklists::answers::TemplateVersionStatus;
 use vectispire_contracts::checklists::views::{PairingChange, TemplateView, VersionSummary};
+use vectispire_kernel::lenient::Lenient;
 
 /// Every template with its versions — a pure component.
 #[component]
@@ -22,48 +25,86 @@ pub fn TemplateTable(
             p { class: "empty", {Words::TNone.get(l)} }
         }
         for template in templates {
-            article { key: "{template.slug}", class: "template",
-                h3 { "{template.name}" " " small { class: "muted", "({template.slug})" } }
-                p { class: "muted", {fill(Words::TCreatedBy.get(l), &[("who", &template.created_by)])} " · " {minute(template.created_at)} }
-                if writes {
-                    button { r#type: "button", onclick: {
-                        let slug = template.slug.clone();
-                        move |_| on_new_version.call(slug.clone())
-                    }, {Words::TNewVersionBtn.get(l)} }
+            article { key: "{template.slug}", class: "template card",
+                div { class: "section-head",
+                    div {
+                        h3 { "{template.name}" " " code { "{template.slug}" } }
+                        p { class: "muted", {fill(Words::TCreatedBy.get(l), &[("who", &template.created_by)])} " · " {minute(template.created_at)} }
+                    }
+                    if writes {
+                        button { r#type: "button", class: "secondary", onclick: {
+                            let slug = template.slug.clone();
+                            move |_| on_new_version.call(slug.clone())
+                        }, {Words::TNewVersionBtn.get(l)} }
+                    }
                 }
-                table {
-                    thead { tr {
-                        th { {Words::TColVersion.get(l)} }
-                        th { {Words::TColStatus.get(l)} }
-                        th { {Words::TColItems.get(l)} }
-                        th { {Words::TColImported.get(l)} }
-                        th { {Words::TColPublished.get(l)} }
-                        th { {Words::TColRetired.get(l)} }
-                        th {}
-                    } }
-                    tbody {
-                        for version in template.versions.clone() {
-                            tr { key: "{version.id}",
-                                td { "{version.ordinal}" if let Some(label) = &version.label { " — {label}" } }
-                                td { {status_words(l, &version.status)} }
-                                td { "{version.item_count}" }
-                                td { {minute(version.imported_at)} " · {version.imported_by}" }
-                                td { {version.published_at.map(minute).unwrap_or_default()} }
-                                td { {version.retired_at.map(minute).unwrap_or_default()} }
-                                td { button { r#type: "button",
-                                    aria_label: fill(Words::TAriaOpen.get(l), &[("ordinal", &version.ordinal.to_string()), ("slug", &template.slug)]),
-                                    onclick: {
-                                        let slug = template.slug.clone();
-                                        let ordinal = version.ordinal;
-                                        move |_| on_open.call((slug.clone(), ordinal))
-                                    },
-                                    {Words::TOpenBtn.get(l)} } }
-                            }
-                        }
+                VersionTable { lang: l, slug: template.slug.clone(), versions: template.versions.clone(), on_open }
+            }
+        }
+    }
+}
+
+/// How a version's status is drawn: the one in force green, a draft blue, a retired one grey.
+const fn status_tint(status: &Lenient<TemplateVersionStatus>) -> &'static str {
+    match status.known() {
+        Some(TemplateVersionStatus::Published) => "verdict-passing",
+        Some(TemplateVersionStatus::Draft) => "severity-low",
+        _ => "",
+    }
+}
+
+/// One template's versions. A component of its own so that each template's table keeps its own order.
+#[component]
+fn VersionTable(
+    lang: Lang,
+    slug: String,
+    versions: Vec<VersionSummary>,
+    on_open: EventHandler<(String, i64)>,
+) -> Element {
+    let l = lang;
+    let table = use_table();
+    let total = versions.len();
+    let versions = table.arrange(&versions, |version, column| match column {
+        "status" => SortKey::text(&status_words(l, &version.status)),
+        "items" => SortKey::number(Some(version.item_count)),
+        "imported" => SortKey::instant(Some(version.imported_at)),
+        "published" => SortKey::instant(version.published_at),
+        "retired" => SortKey::instant(version.retired_at),
+        _ => SortKey::number(Some(version.ordinal)),
+    });
+    rsx! {
+        table { class: "template-versions",
+            thead { tr {
+                SortHeader { table, column: "version", label: Words::TColVersion.get(l) }
+                SortHeader { table, column: "status", label: Words::TColStatus.get(l) }
+                SortHeader { table, column: "items", label: Words::TColItems.get(l) }
+                SortHeader { table, column: "imported", label: Words::TColImported.get(l) }
+                SortHeader { table, column: "published", label: Words::TColPublished.get(l) }
+                SortHeader { table, column: "retired", label: Words::TColRetired.get(l) }
+                th {}
+            } }
+            tbody {
+                for version in versions {
+                    tr { key: "{version.id}",
+                        td { "{version.ordinal}" if let Some(label) = &version.label { " — {label}" } }
+                        td { span { class: "tag {status_tint(&version.status)}", {status_words(l, &version.status)} } }
+                        td { class: "num", "{version.item_count}" }
+                        td { {minute(version.imported_at)} " · {version.imported_by}" }
+                        td { {version.published_at.map(minute).unwrap_or_default()} }
+                        td { {version.retired_at.map(minute).unwrap_or_default()} }
+                        td { button { r#type: "button", class: "secondary",
+                            aria_label: fill(Words::TAriaOpen.get(l), &[("ordinal", &version.ordinal.to_string()), ("slug", &slug)]),
+                            onclick: {
+                                let slug = slug.clone();
+                                let ordinal = version.ordinal;
+                                move |_| on_open.call((slug.clone(), ordinal))
+                            },
+                            {Words::TOpenBtn.get(l)} } }
                     }
                 }
             }
         }
+        TablePager { lang: l, table, total }
     }
 }
 
@@ -134,14 +175,21 @@ pub fn PairingTable(
         ),
     ]
     .join(" · ");
+    let table = use_table();
+    let total = pairing.len();
+    let pairing = table.arrange(&pairing, |pair, column| match column {
+        "this" => SortKey::number(pair.row.map(i64::from)),
+        "previous" => SortKey::number(pair.previous_row.map(i64::from)),
+        _ => SortKey::text(&change_words(l, &pair.change)),
+    });
     rsx! {
         p { {fill(Words::TPairingExplain.get(l), &[("ordinal", &previous.to_string())])} }
         p { class: "facts", "{counts}" }
         table {
             thead { tr {
-                th { {Words::TColChange.get(l)} }
-                th { {Words::TColThisVersion.get(l)} }
-                th { {Words::TColPreviousVersion.get(l)} }
+                SortHeader { table, column: "change", label: Words::TColChange.get(l) }
+                SortHeader { table, column: "this", label: Words::TColThisVersion.get(l) }
+                SortHeader { table, column: "previous", label: Words::TColPreviousVersion.get(l) }
                 th {}
             } }
             tbody {
@@ -162,5 +210,6 @@ pub fn PairingTable(
                 }
             }
         }
+        TablePager { lang: l, table, total }
     }
 }

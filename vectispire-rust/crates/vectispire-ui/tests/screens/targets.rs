@@ -24,13 +24,13 @@ fn the_repositories_say_each_target_and_offer_an_administrator_every_action() {
     let screen = render("/repositories", Role::Admin, Lang::En, estate());
     let main = text(screen.main());
     for expected in [
-        "Name Repository URL Branch Business Criticality Tier Cron expression Clone credential Status Actions",
-        // Its name, project, address, branch, tier, schedule, credential by name, last scan and backlog.
-        "payments-api API OWASP Export SBOM Imports CI/CD Badge Project: Checkout \
-         https://github.com/example/payments-api.git main Tier 1 · Mission Critical every day HTTPS token: forge \
-         Completed 23 outstanding",
-        "team/ledger API OWASP Export SBOM Imports CI/CD Badge git@example.com:team/ledger.git develop \
-         Tier 3 · Internal manual only SSH key: deploy nothing outstanding",
+        "Name Branch Business Criticality Tier Cron expression Clone credential Status Open Actions",
+        // Its name, short address, project, branch, tier, schedule, credential by name, last scan and backlog,
+        // then its menu: the tools, and an administrator's gestures.
+        "payments-api example/payments-api Project: Checkout main Tier 1 · Mission Critical every day \
+         HTTPS token: forge Completed 2026-12-01 09:30 23 outstanding",
+        "API surface OWASP report Imports CI/CD SBOM Export Badge ▶ Scan ✎ Edit ⇄ File into a project ✕ Delete",
+        "team/ledger team/ledger develop Tier 3 · Internal manual only SSH key: deploy nothing outstanding",
     ] {
         assert!(main.contains(expected), "{expected}: {main}");
     }
@@ -102,7 +102,15 @@ fn a_reader_sees_the_repositories_and_changes_none() {
         !main.contains("22222222-") && !main.contains("11111111-"),
         "{main}"
     );
-    assert!(!main.contains("Actions"), "{main}");
+    // The tools are a reader's; no gesture of an administrator's is.
+    assert!(
+        main.contains("API surface OWASP report Imports CI/CD SBOM Export Badge"),
+        "{main}"
+    );
+    assert!(
+        !main.contains("Delete") && !main.contains("File into a project"),
+        "{main}"
+    );
 }
 
 #[test]
@@ -111,7 +119,8 @@ fn the_images_say_each_target_and_its_failed_scan() {
     let main = text(screen.main());
     assert!(
         main.contains(
-            "registry.example/web:1.4 Export SBOM registry.example Tier 2 · Operational every hour — Failed 4 outstanding"
+            // The registry in its own column, not repeated in the name; the reader's tools in the row's menu.
+            "web:1.4 registry.example Tier 2 · Operational every hour — Failed 4 outstanding"
         ),
         "{main}"
     );
@@ -134,12 +143,41 @@ fn the_images_say_each_target_and_its_failed_scan() {
         );
     }
     let reader = render("/containers", Role::Auditor, Lang::Fr, estate());
-    assert_eq!(reader.buttons().len(), 2, "{:?}", reader.buttons());
+    // The headers that sort the images, then the two reads every row offers — and nothing that changes a target.
+    assert_eq!(
+        reader.buttons(),
+        [
+            "Nom",
+            "Registre",
+            "Palier de criticité métier",
+            "Agent requis",
+            "Statut",
+            "Dernier SBOM de registry.example/web:1.4",
+            "Exporter les issues de registry.example/web:1.4",
+        ]
+    );
     let main = text(reader.main());
     assert!(
         main.contains("Palier 2 · Opérationnel chaque heure") && main.contains("Échoué 4 en cours"),
         "{main}"
     );
+}
+
+#[test]
+fn the_images_offer_their_columns_to_sort_and_keep_the_server_order_until_asked() {
+    let screen = render("/containers", Role::Admin, Lang::En, estate());
+    let html = screen.main();
+    // A sortable header is a button inside the `th`, which says to a screen reader that nothing is sorted yet.
+    assert!(
+        html.contains(
+            r#"<th aria-sort="none"><button type="button" class="sort">Registry<span class="sort-mark" aria-hidden="true"></span></button></th>"#
+        ),
+        "{html}"
+    );
+    // A column whose cell is not one value to order by stays a plain header.
+    assert!(html.contains("<th>Cron expression</th>"), "{html}");
+    // One image fits on the smallest page: no pager under it.
+    assert!(!html.contains(r#"class="pager""#), "{html}");
 }
 
 #[test]

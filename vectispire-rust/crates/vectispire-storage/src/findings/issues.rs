@@ -8,7 +8,9 @@
 use crate::narrowing::targets_in;
 use crate::{Database, Result, flag, on, settings};
 use std::collections::{BTreeMap, HashMap};
-use vectispire_domain::backlog_query::{BacklogQuery, Lifetime, OWASP_CATEGORIES, OwaspPlacement};
+use vectispire_domain::backlog_query::{
+    BacklogOrder, BacklogQuery, BacklogSort, Lifetime, OWASP_CATEGORIES, OwaspPlacement,
+};
 use vectispire_domain::exports::MAX_EXPORTED;
 use vectispire_domain::issue::{IssueState, Severity, TriageStatus};
 use vectispire_domain::issue_view::{IssueView, Sighting, TriageDecision};
@@ -449,6 +451,34 @@ impl From<IssueRow> for IssueView {
     }
 }
 
+/// The `order by` a page is read in — only ever one of these texts, never the request's: the column comes from a
+/// closed enumeration. An empty value goes last whichever the direction, as MySQL would put it first and
+/// PostgreSQL last; the id settles ties so that a page boundary never moves between two reads.
+fn order_by(order: BacklogOrder) -> String {
+    let column = match order.by {
+        BacklogSort::Severity => {
+            // The index's order (`idx_issue_state_rank_seen`); reversed, the least severe first.
+            return if order.descending {
+                format!("{SEVERITY_RANK} desc, i.last_seen_at desc, i.id desc")
+            } else {
+                format!("{SEVERITY_RANK} asc, i.last_seen_at desc, i.id desc")
+            };
+        }
+        BacklogSort::Identifier => "i.identifier",
+        BacklogSort::FirstSeen => "i.first_seen_at",
+        BacklogSort::LastSeen => "i.last_seen_at",
+        // The name the screen shows (`IssueView::detected_by`): the reported name, else the tool, else the source.
+        BacklogSort::Tool => "coalesce(i.tool_name, i.tool, i.source)",
+        BacklogSort::Epss => "i.epss_score",
+        BacklogSort::Cvss => "i.cvss_score",
+        BacklogSort::TimesSeen => "i.times_seen",
+    };
+    let direction = if order.descending { "desc" } else { "asc" };
+    format!(
+        "case when {column} is null then 1 else 0 end asc, {column} {direction}, i.id {direction}"
+    )
+}
+
 /// One page of the backlog, most severe first, then the most recently seen, then by id — and how many
 /// issues the same filters match.
 pub async fn page(
@@ -469,8 +499,9 @@ pub async fn page(
         let f = filters(query, visible, &overdue_before, &flag_of);
         let clause = f.clause();
         let page_sql = format!(
-            "{} {clause} order by {SEVERITY_RANK} asc, i.last_seen_at desc, i.id desc limit ? offset ?",
-            select_issue(&flag_of)
+            "{} {clause} order by {} limit ? offset ?",
+            select_issue(&flag_of),
+            order_by(query.order)
         );
         let page_text = engine.sql(&page_sql);
         let rows = bind_values!(sqlx::query_as::<_, IssueRow>(&page_text), &f.values)

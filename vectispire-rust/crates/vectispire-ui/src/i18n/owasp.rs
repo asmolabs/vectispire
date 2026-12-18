@@ -27,11 +27,20 @@ words! {
             "{{covered}} catégories sur 10 qu'un scanner d'ici peut voir · {{findings}} avec des constats ouverts · {{unmeasured}} couvertes mais non mesurées";
         Unplaced => "{{count}} open code finding(s) no category holds: their rule declares no 2021 category and no CWE the standard maps.",
             "{{count}} constat(s) de code ouvert(s) qu'aucune catégorie ne contient : leur règle ne déclare ni catégorie 2021 ni CWE que le standard place.";
+        // Since the SARIF plugins and the CI imports place their findings, a category is fed three ways, none of
+        // them a model's: saying only "install rules" sent the reader to the one route a fresh instance lacks.
+        Feeds => "A category without a scanner here is fed by Semgrep rules (Rule sets — the OWASP pack under rules/owasp-pack), by a SARIF plugin tagging OWASP 2021 or CWE (Plugins), or by SARIF 2.1.0 reports imported from CI. No model is involved.",
+            "Une catégorie sans scanner ici s'alimente par des règles Semgrep (Jeux de règles — le pack OWASP sous rules/owasp-pack), par un plugin SARIF qui marque OWASP 2021 ou CWE (Plugins), ou par des rapports SARIF 2.1.0 importés depuis la CI. Aucun modèle n'intervient.";
         Csv => "Download as CSV", "Télécharger en CSV";
         ColCategory => "Category", "Catégorie";
         ColState => "State", "État";
         ColWhy => "Why", "Pourquoi";
         ColDeclaration => "Declaration", "Déclaration";
+        KpiFindings => "With open findings", "Avec constats ouverts";
+        KpiClean => "Measured, nothing open", "Mesurées, rien d'ouvert";
+        KpiUnmeasured => "Not measured", "Non mesurées";
+        KpiUnmeasuredNote => "a scanner covers it, no scan has looked", "un scanner la couvre, aucun scan n'a regardé";
+        KpiUncovered => "No scanner here", "Sans scanner ici";
         StateFindings => "Findings ({{count}})", "Constats ({{count}})";
         StateNotMeasured => "Not measured", "Non mesurée";
         StateNotCovered => "No scanner here", "Aucun scanner ici";
@@ -75,11 +84,12 @@ words! {
         ReportAsking => "The model is writing the report…", "Le modèle rédige le rapport…";
         ReportRunning => "A report is being written.", "Un rapport est en cours de rédaction.";
         ReportFailed => "The last run did not produce a report:", "La dernière exécution n'a pas produit de rapport :";
-        ReportMeta => "Model {{model}} · scan #{{scan}} · {{at}}", "Modèle {{model}} · scan #{{scan}} · {{at}}";
         ReportCategoryFindings => "{{count}} open finding(s) of this category in the backlog", "{{count}} constat(s) ouvert(s) de cette catégorie dans le backlog";
         ReportLinked => "{{identifier}}: {{count}} open issue(s)", "{{identifier}} : {{count}} issue(s) ouverte(s)";
+        ReportMetaScan => "on scan #{{scan}} · {{at}}", "sur le scan n° {{scan}} · {{at}}";
+        ReportCited => "Issues it names", "Vulnérabilités citées";
+        ReportCitedOpen => "{{count}} open", "{{count}} ouverte(s)";
         ReportInputs => "What the model was shown", "Ce que le modèle a reçu";
-        ReportBack => "Back to the repositories", "Retour aux dépôts";
 
         TestReachable => "Reachable, and the model \"{{model}}\" is available.", "Joignable, et le modèle « {{model}} » est disponible.";
         TestMissingModel => "Reachable, but the model \"{{model}}\" is not there. Offered: {{models}}.",

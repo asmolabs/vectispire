@@ -1807,6 +1807,18 @@
               ],
               "format": "int64"
             }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "`-timestamp` (the default, newest first) or `timestamp`, oldest first."
+            }
           }
         ],
         "responses": {
@@ -6879,6 +6891,42 @@
         "x-vectispire-requirement": "AnyAccount"
       }
     },
+    "/api/v1/inventory/summary": {
+      "get": {
+        "operationId": "exploration_summary",
+        "tags": [
+          "exploration"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InventorySummary"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "A refusal, as an RFC 9457 problem carrying its code.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-vectispire-requirement": "AnyAccount"
+      }
+    },
     "/api/v1/inventory/versions": {
       "get": {
         "operationId": "exploration_versions",
@@ -7211,6 +7259,18 @@
                 "string",
                 "null"
               ]
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "The column a page is read in order of — [`BacklogSort`]'s wire names, a leading `-` for descending.\nAbsent: most severe first, then the most recently seen."
             }
           }
         ],
@@ -15506,6 +15566,78 @@
                 "null"
               ]
             }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "`created` (the default, `-created`: newest first), `status`, `duration`, `findings` or `new_issues`, a\nleading `-` for descending."
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "Statuses separated by commas — `pending`, `scanning`, `completed`, `failed`."
+            }
+          },
+          {
+            "name": "branch",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "The branch scanned, compared exactly."
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "The first day of the period, `YYYY-MM-DD` in UTC, included."
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "The last day of the period, `YYYY-MM-DD` in UTC, included."
+            }
+          },
+          {
+            "name": "new_issues",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "`true`: only the scans that opened at least one issue."
+            }
           }
         ],
         "responses": {
@@ -22999,6 +23131,14 @@
           "count": {
             "type": "integer",
             "format": "int64"
+          },
+          "repositoryId": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The repository a `top_targets` row names, so that the row can open that repository's backlog: a name\nis not unique, and the backlog filters by id. Absent from the rule and file rankings."
           }
         },
         "required": [
@@ -29329,6 +29469,56 @@
         ],
         "description": "What a forge's latest listing lets the report say."
       },
+      "InventorySummary": {
+        "type": "object",
+        "properties": {
+          "components": {
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0,
+            "description": "Distinct components, a name in one version counted once however many targets carry it."
+          },
+          "vulnerable": {
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0,
+            "description": "Of those, the ones with an open vulnerability on a target that carries them."
+          },
+          "severalVersions": {
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0,
+            "description": "Names found in more than one version across the estate — the drift a consolidation removes."
+          },
+          "targets": {
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0,
+            "description": "The targets the caller sees, and those whose newest completed scan listed any component."
+          },
+          "targetsWithInventory": {
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          },
+          "widest": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WidestComponent"
+            },
+            "description": "The components carried by the most targets, widest first, at most [`WIDEST`]."
+          }
+        },
+        "required": [
+          "components",
+          "vulnerable",
+          "severalVersions",
+          "targets",
+          "targetsWithInventory",
+          "widest"
+        ],
+        "description": "The inventory at a glance, off the newest completed scan of each target the caller sees — what the\nscreen shows before anything is searched."
+      },
       "InventoryWire": {
         "type": "string",
         "enum": [
@@ -34854,6 +35044,12 @@
             "type": "integer",
             "format": "int64"
           },
+          "repositoryCount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many distinct repositories the whole backlog touches — `top_targets` holds the first few only.",
+            "default": 0
+          },
           "topRules": {
             "type": "array",
             "items": {
@@ -34878,6 +35074,7 @@
           "openCount",
           "ruleCount",
           "fileCount",
+          "repositoryCount",
           "topRules",
           "topFiles",
           "topTargets"
@@ -42737,6 +42934,37 @@
           "weeks"
         ],
         "description": "The weeks, for one reader."
+      },
+      "WidestComponent": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "versions": {
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          },
+          "targets": {
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          },
+          "vulnerableVersions": {
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0,
+            "description": "Its versions with an open vulnerability on a target carrying them."
+          }
+        },
+        "required": [
+          "name",
+          "versions",
+          "targets",
+          "vulnerableVersions"
+        ],
+        "description": "A component by name, across its versions."
       },
       "WithdrawalRequest": {
         "type": "object",

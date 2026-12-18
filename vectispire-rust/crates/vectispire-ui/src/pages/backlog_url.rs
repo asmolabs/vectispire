@@ -136,6 +136,7 @@ impl BacklogFilter {
             ("resolved_to", &normal.resolved_to),
             ("reopened_from", &normal.reopened_from),
             ("reopened_to", &normal.reopened_to),
+            ("sort", &normal.sort),
         ] {
             if let Some(value) = value {
                 pairs.push((name, value.clone()));
@@ -163,6 +164,13 @@ impl BacklogFilter {
             "type" => {
                 if let Some(t) = FindingType::from_wire(&text.to_lowercase()) {
                     self.kind = Some(t.wire_name().to_owned());
+                }
+            }
+            "sort" => {
+                let wanted = text.to_lowercase();
+                let column = wanted.strip_prefix('-').unwrap_or(&wanted);
+                if vectispire_contracts::backlog_query::BACKLOG_SORTS.contains(&column) {
+                    self.sort = Some(wanted);
                 }
             }
             "triage_status" => {
@@ -244,7 +252,7 @@ impl std::fmt::Display for BacklogFilter {
 }
 
 /// `%XX` undone; anything else — a `%` with no two hex digits after it, a `+` — kept as written.
-fn decoded(text: &str) -> String {
+pub(super) fn decoded(text: &str) -> String {
     let bytes = text.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
     let mut at = 0;
@@ -266,7 +274,7 @@ fn decoded(text: &str) -> String {
 }
 
 /// A range whose end comes before its start is dropped whole: which bound was meant is not this screen's to guess.
-fn disordered(from: &mut Option<String>, to: &mut Option<String>) {
+pub(super) fn disordered(from: &mut Option<String>, to: &mut Option<String>) {
     // ISO days compare as text.
     if matches!((from.as_deref(), to.as_deref()), (Some(a), Some(b)) if b < a) {
         *from = None;
@@ -275,7 +283,7 @@ fn disordered(from: &mut Option<String>, to: &mut Option<String>) {
 }
 
 /// A positive id, digits only — `-1`, `abc` and `0` are no id.
-fn id(text: &str) -> Option<i64> {
+pub(super) fn id(text: &str) -> Option<i64> {
     if text.is_empty() || !text.bytes().all(|b| b.is_ascii_digit()) {
         return None;
     }
@@ -283,12 +291,12 @@ fn id(text: &str) -> Option<i64> {
 }
 
 /// A switch is on by `true` alone, as the server reads it.
-fn switch(text: &str) -> bool {
+pub(super) fn switch(text: &str) -> bool {
     text.eq_ignore_ascii_case("true")
 }
 
 /// A text within the server's bound, empty being none.
-fn bounded(text: &str, max: usize) -> Option<String> {
+pub(super) fn bounded(text: &str, max: usize) -> Option<String> {
     (!text.is_empty() && text.chars().count() <= max).then(|| text.to_owned())
 }
 

@@ -15,8 +15,8 @@ words! {
         IntegrationsState => "State", "État";
         IntegrationsUpdated => "Last switched", "Dernière bascule";
         IntegrationsNeverSwitched => "never switched", "jamais basculée";
-        IntegrationsEnabled => "enabled", "activée";
-        IntegrationsDisabled => "disabled", "désactivée";
+        IntegrationsEnabled => "Enabled", "Activée";
+        IntegrationsDisabled => "Disabled", "Désactivée";
         IntegrationsEnable => "Enable", "Activer";
         IntegrationsDisable => "Disable", "Désactiver";
         IntegrationsErrorLoad => "Could not load the integrations.", "Impossible de charger les intégrations.";
@@ -42,6 +42,7 @@ words! {
         ForgesExpires => "expires {{date}}", "expire le {{date}}";
         ForgesSuspended => "suspended — {{integration}} is disabled", "suspendue — {{integration}} est désactivée";
         ForgesInternal => "internal network", "réseau interne";
+        ForgesCaPinnedShort => "CA pinned until {{date}}", "CA épinglée jusqu'au {{date}}";
         ForgesCaPinned => "CA pinned: {{subject}}, valid until {{date}} — the public CAs are not trusted for this server", "AC épinglée : {{subject}}, valide jusqu'au {{date}} — les AC publiques ne valent pas pour ce serveur";
         ForgesCaUnreadable => "a CA is pinned and no longer reads: replace it, nothing is sent meanwhile", "une AC est épinglée et ne se lit plus : remplacez-la, rien n'est envoyé d'ici là";
         ForgesCaPem => "The server's CA (PEM), when its certificate comes from your own CA", "L'AC du serveur (PEM), quand son certificat vient de votre propre AC";
@@ -69,6 +70,7 @@ words! {
         ForgesTokenReplaced => "Token replaced.", "Jeton remplacé.";
         ForgesRename => "Rename", "Renommer";
         ForgesRenamed => "Connection renamed.", "Connexion renommée.";
+        ForgesMenuAria => "Gestures for {{name}}", "Gestes pour {{name}}";
         ForgesDelete => "Delete", "Supprimer";
         ForgesDeleteQuestion => "Delete the connection {{name}}?", "Supprimer la connexion {{name}} ?";
         ForgesDeleteConsequence => "Its discoveries and its snapshot go with it. The repositories imported through it stay targets like any other; they only stop saying where they came from.", "Ses découvertes et son instantané partent avec elle. Les dépôts importés par elle restent des cibles comme les autres ; ils cessent seulement de dire d'où ils viennent.";
@@ -143,6 +145,8 @@ words! {
         TicketsNone => "No reference attached.", "Aucune référence rattachée.";
         TicketsUrl => "Address (optional)", "Adresse (facultative)";
         TicketsAttach => "Attach", "Rattacher";
+        TicketsAttachOpen => "Attach a reference", "Rattacher une référence";
+        TicketsLinkUrl => "Ticket address", "Adresse du ticket";
         TicketsAttached => "Reference attached.", "Référence rattachée.";
         TicketsLinks => "Linked tickets", "Tickets liés";
         TicketsNoLinks => "No ticket linked.", "Aucun ticket lié.";
@@ -167,8 +171,16 @@ words! {
         ApisLocation => "Where", "Où";
         ApisStatus => "Contract", "Contrat";
         StatusDocumented => "documented", "documenté";
+        StatusShadowShort => "shadow API", "API fantôme";
+        StatusUndocumentedShort => "no contract", "sans contrat";
         StatusShadow => "shadow API — not in the declared contracts", "API fantôme — absente des contrats déclarés";
         StatusUndocumented => "no contract declared", "aucun contrat déclaré";
+        ApisKpiTotal => "Endpoints", "Points d'entrée";
+        ApisKpiPublic => "Public", "Publics";
+        ApisKpiUnauthenticated => "Without authentication", "Sans authentification";
+        ApisKpiSensitive => "Sensitive, unprotected", "Sensibles non protégés";
+        ApisKpiShadow => "Missing from the contracts", "Absents des contrats";
+        ApisKpiShadowNote => "shadow APIs", "API fantômes";
         ApisSummary => "{{total}} endpoints: {{public}} public, {{unauthenticated}} without authentication, {{sensitive}} sensitive and unprotected.", "{{total}} points d'entrée : {{public}} publics, {{unauthenticated}} sans authentification, {{sensitive}} sensibles et non protégés.";
         ApisContracts => "Declared contracts", "Contrats déclarés";
         ApisNoContracts => "No contract declared.", "Aucun contrat déclaré.";

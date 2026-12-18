@@ -8,7 +8,7 @@
 
 use super::failure_text;
 use super::signature_check::SignatureCheck;
-use super::words::minute;
+use super::words::{day, minute};
 use super::{Downloads, Offer, reads_documents, takes_bundle};
 use super::{Loaded, use_api};
 use crate::api::{Api, EstateExport, PUBLIC_KEY};
@@ -48,11 +48,6 @@ fn score(status: Status, percentage: i32) -> String {
     }
 }
 
-/// The matrix's status column: Java writes the words, so an unknown one is shown as sent.
-fn overall_word(lang: Lang, value: Status) -> String {
-    status_word(lang, value).to_owned()
-}
-
 fn gate_word(lang: Lang, value: &str) -> String {
     match value {
         "PASSED" => Text::ComplianceGatePassed.get(lang).to_owned(),
@@ -90,27 +85,219 @@ fn observation_word(lang: Lang, row: &TargetCompliance) -> String {
     }
 }
 
-/// One framework's controls — a pure component, rendered in the tests without a server.
+/// A status as a tag: compliant green, partial amber, non-compliant red, no data grey.
+pub(crate) fn status_tag(lang: Lang, status: Status) -> Element {
+    rsx! { span { class: "tag compliance-{status.wire_name()}", {status_word(lang, status)} } }
+}
+
+/// A score as a bar tinted by its status, then its figure — nothing drawn where nothing was measured.
+fn score_bar(status: Status, percentage: i32) -> Element {
+    let tint = match status {
+        Status::Compliant => "grow bar-ok",
+        Status::Partial => "grow bar-medium",
+        Status::NonCompliant => "grow bar-critical",
+        Status::NoData => "grow",
+    };
+    rsx! {
+        span { class: "score-cell",
+            svg { class: "bar", view_box: "0 0 100 6", preserve_aspect_ratio: "none", "aria-hidden": "true",
+                rect { class: "track", x: "0", y: "0", width: "100", height: "6", rx: "3" }
+                if status.measured() && percentage > 0 {
+                    rect { class: tint, x: "0", y: "0", width: "{percentage.clamp(0, 100)}", height: "6", rx: "3" }
+                }
+            }
+            span { class: if status.measured() { "num" } else { "num muted" }, {score(status, percentage)} }
+        }
+    }
+}
+
+/// The frameworks as cards to choose one from: its name, its score, its status and a bar — a pure component.
+#[component]
+pub fn FrameworkPicker(
+    lang: Lang,
+    evaluations: Vec<ComplianceEvaluation>,
+    chosen: Framework,
+    on_choose: EventHandler<Framework>,
+) -> Element {
+    let l = lang;
+    rsx! {
+        div { class: "frameworks", role: "group", aria_label: Text::ComplianceControlsBreakdown.get(l),
+            for evaluation in evaluations.iter() {
+                {
+                    let width = if evaluation.overall_status.measured() { evaluation.score_percentage.clamp(0, 100) } else { 0 };
+                    let bar_class = match evaluation.overall_status {
+                        Status::Compliant => "grow bar-ok",
+                        Status::Partial => "grow bar-medium",
+                        Status::NonCompliant => "grow bar-critical",
+                        Status::NoData => "grow",
+                    };
+                    let framework = evaluation.framework;
+                    rsx! {
+                        button {
+                            key: "{framework.wire_name()}",
+                            r#type: "button",
+                            class: if framework == chosen { "framework selected" } else { "framework" },
+                            aria_pressed: if framework == chosen { "true" } else { "false" },
+                            onclick: move |_| on_choose.call(framework),
+                            span { class: "framework-head",
+                                strong { "{framework.title()}" }
+                                span { class: "framework-score", {score(evaluation.overall_status, evaluation.score_percentage)} }
+                            }
+                            span { class: "framework-status status-{evaluation.overall_status.wire_name()}",
+                                {status_word(l, evaluation.overall_status)}
+                            }
+                            svg { class: "bar", view_box: "0 0 100 6", preserve_aspect_ratio: "none", "aria-hidden": "true",
+                                rect { class: "track", x: "0", y: "0", width: "100", height: "6", rx: "3" }
+                                if width > 0 {
+                                    rect { class: bar_class, x: "0", y: "0", width: "{width}", height: "6", rx: "3" }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The matrix cell: the measured scan's day, then one short line — what followed it, or why nothing is measured.
+/// The whole sentence is the cell's title; a column of sentences ran every row of the table ten lines deep.
+fn observation_cell(lang: Lang, row: &TargetCompliance) -> Element {
+    let Some(success) = row.last_success_at else {
+        return rsx! { span { class: "muted", "—" } small { class: "muted", {Text::ComplianceMeasuredNever.get(lang)} } };
+    };
+    if !row.observed {
+        return rsx! {
+            span { class: "muted", "—" }
+            small { class: "muted", {fill(Text::ComplianceMeasuredOutsideWindow.get(lang), &[("day", &day(success))])} }
+        };
+    }
+    let after = match (row.last_scan_status, row.last_scan_at) {
+        (Some(ScanStatus::Failed), Some(failed)) => Some((
+            "danger-ink",
+            fill(
+                Text::ComplianceMeasuredThenFailed.get(lang),
+                &[("day", &day(failed))],
+            ),
+        )),
+        (Some(status), Some(_)) if status.is_in_flight() => Some((
+            "muted",
+            Text::ComplianceMeasuredThenRunning.get(lang).to_owned(),
+        )),
+        _ => None,
+    };
+    rsx! {
+        span { "{day(success)}" }
+        if let Some((class, words)) = after { small { class: class, "{words}" } }
+    }
+}
+
+/// One framework's controls — a pure component, rendered in the tests without a server. Its status as a tag
+/// and its score as a bar; what every control says alike — before anything was scanned, the same sentence on
+/// each line — is said once above the table, never repeated down it; the guidance only where a control falls
+/// short, a compliant one needing none.
 #[component]
 pub fn FrameworkControls(lang: Lang, evaluation: ComplianceEvaluation) -> Element {
     let l = lang;
+    let controls = &evaluation.controls;
+    let alike = |read: fn(&vectispire_contracts::compliance::engine::ControlAssessment) -> &str| {
+        controls.len() > 1 && controls.iter().all(|c| read(c) == read(&controls[0]))
+    };
+    let same_details = alike(|c| c.details.as_str());
+    let same_guidance = alike(|c| c.remediation_guidance.as_str());
     rsx! {
-        h2 { "{evaluation.framework.title()} — " {status_word(l, evaluation.overall_status)} " " {score(evaluation.overall_status, evaluation.score_percentage)} }
-        div { class: "table-scroll", tabindex: "0", role: "region", aria_label: evaluation.framework.title(),
-        table {
+        section { class: "card framework-controls", aria_label: evaluation.framework.title(),
+            div { class: "card-head",
+                h2 { "{evaluation.framework.title()}" }
+                span { class: "head-status",
+                    {status_tag(l, evaluation.overall_status)}
+                    {score_bar(evaluation.overall_status, evaluation.score_percentage)} }
+            }
+            if same_details {
+                p { class: "notice", "{controls[0].details}" }
+            }
+            if same_guidance && controls[0].status != Status::Compliant {
+                p { class: "guidance", strong { {Text::ComplianceControlGuidance.get(l)} " " } "{controls[0].remediation_guidance}" }
+            }
+            div { class: "table-scroll", tabindex: "0", role: "region", aria_label: evaluation.framework.title(),
+            table { class: "controls",
+                thead { tr {
+                    th { {Text::SoaColumnControl.get(l)} }
+                    th { class: "measured", {Text::SoaColumnMeasured.get(l)} }
+                    th { class: "score", {Text::ComplianceColScore.get(l)} }
+                    if !same_guidance { th { {Text::ComplianceControlGuidance.get(l)} } }
+                } }
+                tbody {
+                    for assessment in controls.iter() {
+                        tr { key: "{assessment.control.id}",
+                            td { class: "what",
+                                code { "{assessment.control.id}" } " " strong { "{assessment.control.name}" }
+                                if !same_details { small { class: "muted", "{assessment.details}" } } }
+                            td { class: "measured", {status_tag(l, assessment.status)} }
+                            td { class: "score", {score_bar(assessment.status, assessment.score_percentage)} }
+                            if !same_guidance {
+                                td { class: "guidance",
+                                    if assessment.status == Status::Compliant { span { class: "muted", "\u{2014}" } }
+                                    else { small { "{assessment.remediation_guidance}" } } }
+                            }
+                        }
+                    }
+                }
+            }
+            }
+        }
+    }
+}
+
+/// The per-target table — a pure component. A framework a target was not measured on shows a dash. The gate
+/// and the overall status as tags; `on_inspect`, when given, offers each target's own view.
+#[component]
+pub fn ComplianceMatrix(
+    lang: Lang,
+    rows: Vec<TargetCompliance>,
+    #[props(default)] on_inspect: Option<EventHandler<String>>,
+) -> Element {
+    let l = lang;
+    rsx! {
+        div { class: "table-scroll", tabindex: "0", role: "region", aria_label: Text::ComplianceMatrixByTarget.get(l),
+        table { class: "compliance-matrix",
             thead { tr {
-                th { {Text::SoaColumnControl.get(l)} }
-                th { {Text::SoaColumnMeasured.get(l)} }
-                th { {Text::ComplianceColScore.get(l)} }
-                th { {Text::ComplianceControlGuidance.get(l)} }
+                th { {Text::ComplianceTarget.get(l)} }
+                th { {Text::ComplianceGate.get(l)} }
+                th { {Text::ComplianceObservation.get(l)} }
+                th { class: "num", {Text::ComplianceOpenIssues.get(l)} }
+                th { class: "num", {Text::ComplianceOverdueFindings.get(l)} }
+                for framework in Framework::ALL.iter() {
+                    th { key: "{framework.wire_name()}", class: "num", "{framework.title()}" }
+                }
+                th { {Text::ComplianceGlobalScore.get(l)} }
+                if on_inspect.is_some() { th { class: "actions", span { class: "visually-hidden", {Text::SoaColumnAction.get(l)} } } }
             } }
             tbody {
-                for assessment in evaluation.controls.iter() {
-                    tr { key: "{assessment.control.id}",
-                        td { strong { "{assessment.control.id}" } " " "{assessment.control.name}" br {} small { "{assessment.details}" } }
-                        td { class: "status-{assessment.status.wire_name()}", {status_word(l, assessment.status)} }
-                        td { {score(assessment.status, assessment.score_percentage)} }
-                        td { small { "{assessment.remediation_guidance}" } }
+                for row in rows.iter() {
+                    tr { key: "{row.target_id}",
+                        td { class: "what", title: "{row.name}", strong { {super::targets::short_image(&row.name)} } small { class: "muted", {kind_word(l, &row.kind)} } }
+                        td { span { class: "tag {gate_tag(&row.gate_status)}", {gate_word(l, &row.gate_status)} } }
+                        td { class: "observed", title: "{observation_word(l, row)}", {observation_cell(l, row)} }
+                        td { class: "num", "{row.open_issues_count}" }
+                        td { class: if row.overdue_count > 0 { "num danger-ink" } else { "num" }, "{row.overdue_count}" }
+                        for framework in Framework::ALL.iter() {
+                            td { key: "{framework.wire_name()}", class: "num",
+                                {row.framework_scores.get(framework).map_or_else(|| "\u{2014}".to_owned(), |s| format!("{s} %"))}
+                            }
+                        }
+                        td { class: "overall",
+                            {status_tag(l, row.overall_status)}
+                            if row.overall_status != Status::NoData { " " span { class: "num", "{row.overall_score} %" } }
+                        }
+                        if let Some(inspect) = on_inspect {
+                            td { class: "actions",
+                                button { r#type: "button", onclick: {
+                                    let id = row.target_id.clone();
+                                    move |_| inspect.call(id.clone())
+                                }, {Text::ComplianceInspect.get(l)} }
+                            }
+                        }
                     }
                 }
             }
@@ -119,57 +306,21 @@ pub fn FrameworkControls(lang: Lang, evaluation: ComplianceEvaluation) -> Elemen
     }
 }
 
-/// The per-target table — a pure component. A framework a target was not measured on shows a dash.
-#[component]
-pub fn ComplianceMatrix(
-    lang: Lang,
-    rows: Vec<TargetCompliance>,
-    on_inspect: EventHandler<String>,
-) -> Element {
-    let l = lang;
-    rsx! {
-        div { class: "table-scroll", tabindex: "0", role: "region", aria_label: Text::ComplianceMatrixByTarget.get(l),
-        table {
-            thead { tr {
-                th { {Text::ComplianceTarget.get(l)} }
-                th { {Text::ComplianceGate.get(l)} }
-                th { {Text::ComplianceObservation.get(l)} }
-                th { {Text::ComplianceOpenIssues.get(l)} }
-                th { {Text::ComplianceOverdueFindings.get(l)} }
-                for framework in Framework::ALL.iter() {
-                    th { key: "{framework.wire_name()}", "{framework.title()}" }
-                }
-                th { {Text::ComplianceGlobalScore.get(l)} }
-                th { {Text::SoaColumnAction.get(l)} }
-            } }
-            tbody {
-                for row in rows.iter() {
-                    tr { key: "{row.target_id}",
-                        td { "{row.name}" }
-                        td { {gate_word(l, &row.gate_status)} }
-                        td { {observation_word(l, row)} }
-                        td { "{row.open_issues_count}" }
-                        td { "{row.overdue_count}" }
-                        for framework in Framework::ALL.iter() {
-                            td { key: "{framework.wire_name()}",
-                                {row.framework_scores.get(framework).map_or_else(|| "—".to_owned(), |s| format!("{s} %"))}
-                            }
-                        }
-                        td {
-                            {overall_word(l, row.overall_status)}
-                            if row.overall_status != Status::NoData { " " "{row.overall_score} %" }
-                        }
-                        td {
-                            button { r#type: "button", onclick: {
-                                let id = row.target_id.clone();
-                                move |_| on_inspect.call(id.clone())
-                            }, {Text::ComplianceInspect.get(l)} }
-                        }
-                    }
-                }
-            }
-        }
-        }
+/// The gate's tag: passing green, failing red, scanning amber, never observed grey.
+fn gate_tag(value: &str) -> &'static str {
+    match value {
+        "PASSED" => "verdict-passing",
+        "FAILED" => "verdict-failing",
+        "SCANNING" => "scan-pending",
+        _ => "compliance-NO_DATA",
+    }
+}
+
+/// A target's kind as the matrix sends it, in words.
+fn kind_word(lang: Lang, kind: &str) -> &'static str {
+    match kind.to_ascii_uppercase().as_str() {
+        "CONTAINER" | "IMAGE" => Text::ComplianceKindImage.get(lang),
+        _ => Text::ComplianceKindRepository.get(lang),
     }
 }
 
@@ -186,16 +337,33 @@ fn Figures(lang: Lang, summary: ComplianceSummary) -> Element {
             )
         },
     );
+    let gate_tint = if summary.total_monitored_targets == 0 {
+        ""
+    } else if summary.passing_gate_targets == summary.total_monitored_targets {
+        "ok-ink"
+    } else {
+        "warning-ink"
+    };
     rsx! {
-        dl { class: "figures",
-            dt { {Text::ComplianceMttrOverall.get(l)} }
-            dd { "{mttr} · " {fill(Text::ComplianceMttrResolved.get(l), &[("count", &summary.mttr.resolved_count.to_string())])} }
-            dt { {Text::ComplianceOverdueFindings.get(l)} }
-            dd { "{summary.overdue_count}" }
-            dt { {Text::ComplianceGatePassRate.get(l)} }
-            dd { {fill(Text::ComplianceGatePassTargets.get(l), &[("passing", &summary.passing_gate_targets.to_string()), ("total", &summary.total_monitored_targets.to_string())])} }
-            dt { {Text::ComplianceCoverageFreshness.get(l)} }
-            dd { "{summary.fresh_targets}/{summary.total_monitored_targets} " {Text::ComplianceCoverageFreshnessHelp.get(l)} }
+        div { class: "kpis compliance-kpis",
+            div { class: "card kpi",
+                span { class: "kpi-label", {Text::ComplianceMttrOverall.get(l)} }
+                span { class: "kpi-value", "{mttr}" }
+                span { class: "kpi-note", {fill(Text::ComplianceMttrResolved.get(l), &[("count", &summary.mttr.resolved_count.to_string())])} }
+            }
+            div { class: "card kpi",
+                span { class: "kpi-label", {Text::ComplianceOverdueFindings.get(l)} }
+                span { class: if summary.overdue_count > 0 { "kpi-value danger-ink" } else { "kpi-value" }, "{summary.overdue_count}" }
+            }
+            div { class: "card kpi",
+                span { class: "kpi-label", {Text::ComplianceGatePassRate.get(l)} }
+                span { class: "kpi-value {gate_tint}", {fill(Text::ComplianceGatePassTargets.get(l), &[("passing", &summary.passing_gate_targets.to_string()), ("total", &summary.total_monitored_targets.to_string())])} }
+            }
+            div { class: "card kpi",
+                span { class: "kpi-label", {Text::ComplianceCoverageFreshness.get(l)} }
+                span { class: "kpi-value", "{summary.fresh_targets}/{summary.total_monitored_targets}" }
+                span { class: "kpi-note", {Text::ComplianceCoverageFreshnessHelp.get(l)} }
+            }
         }
     }
 }
@@ -230,20 +398,22 @@ pub fn ComplianceExports(lang: Lang, target: Option<String>) -> Element {
         ));
     }
     rsx! {
-        section { class: "card", aria_labelledby: "compliance-exports",
-            h2 { id: "compliance-exports", {EvidenceWords::ExportsTitle.get(l)} }
-            p { class: "muted", {EvidenceWords::ExportsHint.get(l)} }
-            if bundle { p { class: "muted", {EvidenceWords::BundleHint.get(l)} } }
-            Downloads { lang: l, offers }
-            div { class: "actions",
+        // A menu in the page's head: the documents are a gesture now and then, not the page's first content.
+        details { class: "row-menu head-menu exports-menu",
+            summary { {EvidenceWords::ExportsTitle.get(l)} " \u{25be}" }
+            div { class: "menu-list", role: "region", aria_label: EvidenceWords::ExportsTitle.get(l),
+                p { class: "menu-hint", {EvidenceWords::ExportsHint.get(l)} }
+                if bundle { p { class: "menu-hint", {EvidenceWords::BundleHint.get(l)} } }
+                Downloads { lang: l, offers, class: "menu-downloads" }
+                hr {}
                 // Served to anybody, signed in or not: a plain link carries no session because it needs none.
-                a { class: "button", href: PUBLIC_KEY, download: "vectispire-signing-key.pub",
+                a { class: "menu-item", href: PUBLIC_KEY, download: "vectispire-signing-key.pub",
                     {EvidenceWords::PublicKey.get(l)} }
-                button { r#type: "button", onclick: move |_| verifying.set(true), {EvidenceWords::VerifyOpen.get(l)} }
+                button { r#type: "button", class: "menu-item", onclick: move |_| verifying.set(true), {EvidenceWords::VerifyOpen.get(l)} }
             }
         }
-        // Beside the card, never inside it: the card's hover lift is a `transform`, which makes it the containing
-        // block of the dialog's fixed backdrop — the dialog was clipped to the card.
+        // Beside the menu, never inside it: closed, the menu would hide the dialog; and a card's hover lift is a
+        // `transform`, which makes it the containing block of the dialog's fixed backdrop.
         if verifying() {
             SignatureCheck { lang: l, on_close: move |()| verifying.set(false) }
         }
@@ -262,16 +432,22 @@ pub fn Compliance() -> Element {
     });
 
     rsx! {
-        section {
-            h1 { {Text::ComplianceTitle.get(l)} }
-            p { {Text::ComplianceSubtitle.get(l)} }
-            if documents {
-                ComplianceExports { key: "{target().unwrap_or_default()}", lang: l, target: target() }
+        section { class: "compliance",
+            div { class: "page-head with-action",
+                div {
+                    h1 { {Text::ComplianceTitle.get(l)} }
+                    p { class: "subtitle", {Text::ComplianceSubtitle.get(l)} }
+                }
+                if documents {
+                    div { class: "head-actions",
+                        ComplianceExports { key: "{target().unwrap_or_default()}", lang: l, target: target() }
+                    }
+                }
             }
             {Loaded::of(l, summary).lead(Text::ComplianceErrorLoad.get(l)).show(|summary| {
                     let selected = summary.evaluations.iter().find(|e| e.framework == chosen()).cloned();
                     rsx! {
-                        label { {Text::ComplianceScope.get(l)} " "
+                        label { class: "compliance-scope", {Text::ComplianceScope.get(l)} " "
                             select {
                                 value: target().unwrap_or_default(),
                                 onchange: move |event| {
@@ -280,60 +456,20 @@ pub fn Compliance() -> Element {
                                 },
                                 option { value: "", {Text::ComplianceGlobalView.get(l)} }
                                 for row in summary.targets.iter() {
-                                    option { key: "{row.target_id}", value: "{row.target_id}", "{row.name}" }
+                                    option { key: "{row.target_id}", value: "{row.target_id}", {super::targets::short_image(&row.name)} }
                                 }
                             }
                         }
                         Figures { lang: l, summary: summary.clone() }
-                        div { class: "frameworks",
-                            for evaluation in summary.evaluations.iter() {
-                                {
-                                    let width = if evaluation.overall_status.measured() {
-                                        evaluation.score_percentage.clamp(0, 100)
-                                    } else {
-                                        0
-                                    };
-                                    let bar_class = match evaluation.overall_status {
-                                        Status::Compliant => "grow bar-ok",
-                                        Status::Partial => "grow bar-medium",
-                                        Status::NonCompliant => "grow bar-critical",
-                                        Status::NoData => "grow",
-                                    };
-                                    rsx! {
-                                        button {
-                                            key: "{evaluation.framework.wire_name()}",
-                                            r#type: "button",
-                                            class: if evaluation.framework == chosen() { "framework selected" } else { "framework" },
-                                            aria_pressed: if evaluation.framework == chosen() { "true" } else { "false" },
-                                            onclick: {
-                                                let framework = evaluation.framework;
-                                                move |_| chosen.set(framework)
-                                            },
-                                            span { class: "framework-head",
-                                                strong { "{evaluation.framework.title()}" }
-                                                span { class: "framework-score", {score(evaluation.overall_status, evaluation.score_percentage)} }
-                                            }
-                                            span { class: "framework-status status-{evaluation.overall_status.wire_name()}",
-                                                {status_word(l, evaluation.overall_status)}
-                                            }
-                                            svg { class: "bar", view_box: "0 0 100 6", preserve_aspect_ratio: "none", "aria-hidden": "true",
-                                                rect { class: "track", x: "0", y: "0", width: "100", height: "6", rx: "3" }
-                                                if width > 0 {
-                                                    rect { class: bar_class, x: "0", y: "0", width: "{width}", height: "6", rx: "3" }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
+                        FrameworkPicker { lang: l, evaluations: summary.evaluations.clone(), chosen: chosen(),
+                            on_choose: move |framework| chosen.set(framework) }
                         h2 { {Text::ComplianceControlsBreakdown.get(l)} }
                         if let Some(evaluation) = selected {
                             FrameworkControls { lang: l, evaluation }
                         }
                         h2 { {Text::ComplianceMatrixByTarget.get(l)} }
                         p { {Text::ComplianceMatrixByTargetHelp.get(l)} }
-                        ComplianceMatrix { lang: l, rows: summary.targets.clone(), on_inspect: move |id| target.set(Some(id)) }
+                        ComplianceMatrix { lang: l, rows: summary.targets.clone(), on_inspect: move |id: String| target.set(Some(id)) }
                     }
                 })}
         }
@@ -355,6 +491,19 @@ pub(crate) fn divergence_word(lang: Lang, divergence: Divergence) -> &'static st
         Divergence::Consistent => Text::SoaDivergenceConsistent,
     }
     .get(lang)
+}
+
+/// How loud a divergence is drawn: what an assessment would raise, what is not yet shown, what agrees.
+const fn divergence_tint(divergence: Divergence) -> &'static str {
+    match divergence {
+        Divergence::Contradicted | Divergence::ExcludedWithoutJustification => "severity-critical",
+        Divergence::Undeclared
+        | Divergence::Unevidenced
+        | Divergence::Overstated
+        | Divergence::Understated => "severity-medium",
+        Divergence::Consistent => "verdict-passing",
+        Divergence::NotMeasuredHere | Divergence::NotApplicable => "",
+    }
 }
 
 fn applicability_word(lang: Lang, value: Applicability) -> &'static str {
@@ -401,17 +550,30 @@ pub fn StatementTable(
     on_declare: Option<EventHandler<SoaLine>>,
 ) -> Element {
     let l = lang;
+    let all_declared = statement.declared == statement.total;
     rsx! {
-        p {
-            "{statement.declared}/{statement.total} " {Text::SoaDeclared.get(l)} " · "
-            "{statement.findings} " {Text::SoaFindings.get(l)} " · "
-            "{statement.reviews_overdue} " {Text::SoaReviewsOverdue.get(l)} " · "
-            {Text::SoaComplete.get(l)} " : "
-            {if statement.complete { Text::SoaCompleteYes.get(l) } else { Text::SoaCompleteNo.get(l) }}
+        div { class: "kpis soa-kpis",
+            div { class: "card kpi",
+                span { class: "kpi-label", {Text::SoaDeclared.get(l)} }
+                span { class: if all_declared { "kpi-value ok-ink" } else { "kpi-value warning-ink" }, "{statement.declared}/{statement.total}" }
+            }
+            div { class: "card kpi",
+                span { class: "kpi-label", {Text::SoaFindings.get(l)} }
+                span { class: if statement.findings > 0 { "kpi-value danger-ink" } else { "kpi-value" }, "{statement.findings}" }
+            }
+            div { class: "card kpi",
+                span { class: "kpi-label", {Text::SoaReviewsOverdue.get(l)} }
+                span { class: if statement.reviews_overdue > 0 { "kpi-value danger-ink" } else { "kpi-value" }, "{statement.reviews_overdue}" }
+            }
+            div { class: "card kpi",
+                span { class: "kpi-label", {Text::SoaComplete.get(l)} }
+                span { class: if statement.complete { "kpi-value ok-ink" } else { "kpi-value warning-ink" },
+                    {if statement.complete { Text::SoaCompleteYes.get(l) } else { Text::SoaCompleteNo.get(l) }} }
+            }
         }
         if !statement.complete { p { class: "notice", {Text::SoaIncompleteNotice.get(l)} } }
-        div { class: "table-scroll", tabindex: "0", role: "region", aria_label: statement.framework.title(),
-        table {
+        div { class: "table-scroll card flush", tabindex: "0", role: "region", aria_label: statement.framework.title(),
+        table { class: "soa",
             thead { tr {
                 th { {Text::SoaColumnControl.get(l)} }
                 th { {Text::SoaColumnDeclared.get(l)} }
@@ -426,11 +588,14 @@ pub fn StatementTable(
                         class: if line.divergence.is_finding() { "finding" } else { "" },
                         td { strong { "{line.control.id}" } " " "{line.control.name}" }
                         td {
-                            {line.declaration.as_ref().map_or_else(|| Text::SoaNotDeclared.get(l).to_owned(), |d| declared_words(l, d))}
-                            if line.review_overdue { br {} small { class: "warning", {Text::SoaReviewLapsed.get(l)} } }
+                            match line.declaration.as_ref() {
+                                Some(d) => rsx! { span { class: if d.applicability == Applicability::Excluded { "tag" } else { "tag verdict-passing" }, {declared_words(l, d)} } },
+                                None => rsx! { span { class: "tag", {Text::SoaNotDeclared.get(l)} } },
+                            }
+                            if line.review_overdue { " " span { class: "tag severity-critical", {Text::SoaReviewLapsed.get(l)} } }
                         }
-                        td { {line.measured.map_or("—", |s| status_word(l, s))} }
-                        td { {divergence_word(l, line.divergence)} }
+                        td { match line.measured { Some(status) => status_tag(l, status), None => rsx! { span { class: "muted", "—" } } } }
+                        td { span { class: "tag {divergence_tint(line.divergence)}", {divergence_word(l, line.divergence)} } }
                         td { {line.declaration.as_ref().and_then(|d| d.owner.clone()).unwrap_or_default()} }
                         if let Some(handler) = on_declare {
                             td {
@@ -545,19 +710,25 @@ pub fn StatementOfApplicability() -> Element {
     };
 
     rsx! {
-        section {
+        section { class: "soa-page",
             h1 { {Text::SoaTitle.get(l)} }
-            p { {Text::SoaSubtitle.get(l)} }
+            p { class: "subtitle", {Text::SoaSubtitle.get(l)} }
             {Loaded::of(l, statements).lead(Text::SoaLoadFailed.get(l)).show(|(all, overdue)| {
                     let statement = all.iter().find(|s| s.framework == chosen()).cloned();
                     rsx! {
                         if !overdue.is_empty() {
-                            h2 { {Text::SoaOverdueTitle.get(l)} }
-                            ul {
-                                for line in overdue.iter() {
-                                    li { key: "{line.framework}-{line.control_id}",
-                                        "{line.framework} · {line.control_id} — " {Text::SoaOverdueSince.get(l)} " "
-                                        {line.review_due_at.map(|at| at.display_seconds()).unwrap_or_default()}
+                            div { class: "notice soa-overdue", role: "status",
+                                strong { {Text::SoaOverdueTitle.get(l)} }
+                                ul {
+                                    for line in overdue.iter() {
+                                        li { key: "{line.framework}-{line.control_id}",
+                                            // The framework by the name its card carries, not the server's token (ISO_27001).
+                                            span { class: "tag", {all.iter().find(|s| s.framework.wire_name() == line.framework).map_or_else(|| line.framework.clone(), |s| s.title.clone())} }
+                                            " " strong { "{line.control_id}" } " — " {Text::SoaOverdueSince.get(l)} " "
+                                            if let Some(at) = line.review_due_at {
+                                                span { title: "{at.display_seconds()}", {super::words::day(at)} }
+                                            }
+                                        }
                                     }
                                 }
                             }

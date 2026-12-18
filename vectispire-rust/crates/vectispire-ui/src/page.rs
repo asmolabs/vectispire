@@ -62,6 +62,12 @@ pub fn screen_name(lang: Lang, place: &Place<'_>) -> String {
         | Route::ProjectCompliance { id } => format!("{} {id}", Text::ProjectTitle.get(l)),
         Route::SolutionCompliance { .. } => Text::MenuSolutions.get(l).to_owned(),
         Route::RepositoryApisPage { .. } => IntegrationWords::ApisTitle.get(l).to_owned(),
+        Route::RepositoryImportsPage { .. } => crate::i18n::projects::ProjectWords::ImportsBtn
+            .get(l)
+            .to_owned(),
+        Route::RepositoryCicdPage { .. } => crate::i18n::projects::ProjectWords::CicdTitle
+            .get(l)
+            .to_owned(),
         Route::OwaspReport { .. } => OwaspWords::ReportTitle.get(l).to_owned(),
         Route::MyAccount {} => AccessWords::AccountTitle.get(l).to_owned(),
         Route::MySessions {} => AccessWords::SessionsTitle.get(l).to_owned(),
@@ -166,4 +172,21 @@ pub fn focus_selector(selector: &str) {
     }
     #[cfg(not(target_arch = "wasm32"))]
     let _ = selector;
+}
+
+/// Now, by the browser's clock — `Instant::now` does not exist in the browser build, where the system clock panics.
+/// Outside a browser (the tests' SSR), the system clock. `None` only for a clock before 1970 or past 9999.
+#[must_use]
+pub fn now() -> Option<vectispire_kernel::instant::Instant> {
+    #[cfg(target_arch = "wasm32")]
+    {
+        // Milliseconds since 1970 as a float: whole, and far inside an i64, for any date a person reads.
+        #[allow(clippy::cast_possible_truncation)]
+        let millis = wasm_bindgen_futures::js_sys::Date::now() as i64;
+        vectispire_kernel::instant::Instant::from_unix_millis(millis)
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        Some(vectispire_kernel::instant::Instant::now())
+    }
 }

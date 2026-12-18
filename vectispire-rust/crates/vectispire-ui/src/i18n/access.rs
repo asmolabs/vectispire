@@ -48,6 +48,15 @@ words! {
         MfaScan => "Add this secret to your authenticator app, then type the code it shows. Nothing is turned on until that first code is verified.", "Ajoutez ce secret dans votre application d'authentification, puis saisissez le code qu'elle affiche. Rien n'est activé tant que ce premier code n'est pas vérifié.";
         MfaSecret => "Secret", "Secret";
         MfaLink => "Enrolment link (for an app that reads one)", "Lien d'enrôlement (pour une application qui le lit)";
+        MfaQrLabel => "QR code of the enrolment link, to scan with your authenticator app", "QR code du lien d'enrôlement, à scanner avec votre application d'authentification";
+        MfaManual => "No camera? Type this secret in the app:", "Pas d'appareil photo ? Saisissez ce secret dans l'application :";
+        MfaCopyLink => "Copy the enrolment link", "Copier le lien d'enrôlement";
+        MfaLinkCopied => "Copied", "Copié";
+        MfaLinkRefused => "The browser refused the copy.", "Le navigateur a refusé la copie.";
+        BackupTitle => "Your backup codes", "Vos codes de secours";
+        BackupCopy => "Copy the codes", "Copier les codes";
+        BackupCopied => "Codes copied", "Codes copiés";
+        BackupDownload => "Download as text", "Télécharger en texte";
         MfaPassword => "Current password", "Mot de passe actuel";
         MfaCode => "Code shown by the app", "Code affiché par l'application";
         MfaConfirm => "Verify and turn on", "Vérifier et activer";
@@ -76,7 +85,30 @@ words! {
         MfaSignInAgain => "Your second factor is on. Sign in again with its code.", "Votre second facteur est activé. Reconnectez-vous avec son code.";
 
         // One's own sessions (ASVS V7.5.2).
-        SessionsLink => "My sessions", "Mes sessions";
+        AccountIdentity => "Identity", "Identité";
+        AccountUsername => "Username", "Nom d'utilisateur";
+        AccountDisplayName => "Name", "Nom";
+        AccountRole => "Role", "Rôle";
+        AccountPassword => "Password", "Mot de passe";
+        AccountPasswordChange => "Change my password…", "Changer mon mot de passe…";
+        AccountPasswordChanged => "Your password is changed; your other sessions are closed.", "Votre mot de passe est changé ; vos autres sessions sont fermées.";
+        AccountSessionsOpen => "{{count}} open", "{{count}} ouverte(s)";
+        AccountSessionsHint => "Where your account is signed in now.", "Les endroits où votre compte est connecté en ce moment.";
+        UsersMenuAria => "Gestures for {{name}}", "Gestes pour {{name}}";
+        UsersMenuEmail => "Change the e-mail address…", "Changer l'adresse e-mail…";
+        UsersMenuVisibility => "Visibility…", "Visibilité…";
+        UsersMenuDisable => "Disable", "Désactiver";
+        UsersMenuEnable => "Re-enable", "Réactiver";
+        UsersMenuPassword => "Reset the password…", "Réinitialiser le mot de passe…";
+        UsersMenuLift => "Lift the password-change requirement", "Lever l'obligation de changer le mot de passe";
+        UsersMenuSecondFactor => "Reset the second factor", "Réinitialiser le second facteur";
+        UsersMenuDelete => "Delete", "Supprimer";
+        TeamsMenuAria => "Gestures for {{name}}", "Gestes pour {{name}}";
+        TeamsMenuRename => "Rename…", "Renommer…";
+        ApiKeysRevoke => "Revoke", "Révoquer";
+        SourcesMenuAria => "Gestures for {{name}}", "Gestes pour {{name}}";
+        SolutionsMenuUnfile => "Take out of the project", "Retirer du projet";
+        AccountSessionsSee => "See my sessions", "Voir mes sessions";
         SessionsTitle => "My sessions", "Mes sessions";
         SessionsSubtitle => "Where your account is signed in now. End a session you do not recognise, or every other one; a session ended here asks for the password again.", "Les endroits où votre compte est connecté en ce moment. Terminez une session que vous ne reconnaissez pas, ou toutes les autres ; une session terminée ici redemande le mot de passe.";
         SessionsStarted => "Started", "Ouverte le";
@@ -89,6 +121,8 @@ words! {
         SessionsEnd => "End", "Terminer";
         SessionsEndCurrent => "Sign out", "Se déconnecter";
         SessionsEndOthers => "End every other session", "Terminer toutes les autres sessions";
+        SessionsEndOthersQuestion => "End every other session?", "Terminer toutes les autres sessions ?";
+        SessionsEndOthersConsequence => "Every browser and device signed in to your account, except this one, is signed out and asks for the password again.", "Chaque navigateur et appareil connecté à votre compte, sauf celui-ci, est déconnecté et redemande le mot de passe.";
         SessionsNoOther => "No other session is open.", "Aucune autre session n'est ouverte.";
         SessionsLoadFailed => "Your sessions could not be loaded.", "Vos sessions n'ont pas pu être chargées.";
         SessionsEndFailed => "The session was not ended.", "La session n'a pas été terminée.";

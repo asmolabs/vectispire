@@ -85,6 +85,11 @@ fn an_account_owing_a_second_factor_is_taken_to_its_enrolment() {
             && en.contains("Sign out"),
         "{en}"
     );
+    // Whose account owes it, under the brand: a reader on the wrong one sees it, and signs out.
+    assert!(
+        en.contains("Signed in as admin") && en.contains("Vectispire"),
+        "{en}"
+    );
     let fr = render(Lang::Fr, true, "enrol");
     assert!(
         fr.contains("Un second facteur est requis") && fr.contains("Activer le second facteur"),
@@ -128,6 +133,11 @@ fn the_password_change_asks_for_the_current_one() {
         "{fr}"
     );
     assert_eq!(fr.matches(r#"type="password""#).count(), 3);
+    // A temporary password is not a trap: whose it is is said, and the way out is offered.
+    assert!(
+        fr.contains("Connecté comme admin") && fr.contains("Déconnexion"),
+        "{fr}"
+    );
 }
 
 #[test]
@@ -323,20 +333,24 @@ fn the_backlog_reads_in_both_languages_and_offers_what_the_role_may_do() {
         "High",
         "Critical",
         "openssl",
-        "seen 3×",
         "3 days late",
         "Pending approval",
+        // The triage's story rides on its tag, as a title; the preview shows it in full.
         "asks for: Will not fix — risk accepted",
         "by dev",
         "review 2026-08-30",
         "Fixed",
         "Send for approval",
         "Select every issue on this page",
-        "Select this issue",
+        // A row without an identifier is named by its kind.
+        "Select Imported (declared by CI)",
         r#"href="https://tracker.example/SEC-13""#,
-        // The tool that reported each issue has its column.
-        "<th>Tool</th>",
-        "<td>grype</td>",
+        // The tool that reported each issue is a square of two letters, its name in the title and for a reader.
+        // Sorted by the server: the severity, the default, reads ascending; the tool is offered.
+        r#"<th class="severity" aria-sort="ascending">"#,
+        r#"<th class="tool" aria-sort="none"><button type="button" class="sort">Tool"#,
+        r#"title="grype""#,
+        ">Gr<",
     ] {
         assert!(en.contains(expected), "{expected} missing from {en}");
     }
@@ -357,9 +371,11 @@ fn the_backlog_reads_in_both_languages_and_offers_what_the_role_may_do() {
             && !reader.contains(">Triage</button>"),
         "{reader}"
     );
-    assert_eq!(reader.matches("<button").count(), 2, "{reader}");
+    // Nothing to press but the three sorting headers: the identifier is a link to the issue, which a plain click
+    // opens as the preview.
+    assert_eq!(reader.matches("<button").count(), 3, "{reader}");
     assert!(
-        reader.contains(r#"aria-label="Preview CVE-2026-1""#),
+        reader.contains(r#"href="/issues/7" data-preview="7""#),
         "{reader}"
     );
     // The overdue row's deadline bar is full: the window is gone.
@@ -422,6 +438,15 @@ fn the_preview_says_the_row_and_leads_to_the_whole_issue() {
     ] {
         assert!(en.contains(expected), "{expected} missing from {en}");
     }
+    // What left the row is here: how often it was seen, by which tool, and the triage's whole story.
+    for expected in [
+        "seen 3×",
+        "grype",
+        "asks for: Will not fix — risk accepted",
+        "by dev",
+    ] {
+        assert!(en.contains(expected), "{expected} missing from {en}");
+    }
     // Whoever does not decide reads it, and is offered no decision.
     assert!(!preview(Lang::En, false).contains("Send for approval"));
     let fr = preview(Lang::Fr, true);
@@ -429,6 +454,18 @@ fn the_preview_says_the_row_and_leads_to_the_whole_issue() {
         fr.contains("Aperçu du constat") && fr.contains("Ouvrir le constat"),
         "{fr}"
     );
+}
+
+#[test]
+fn a_tool_reads_as_the_letters_it_is_known_by() {
+    use vectispire_ui::pages::tool_mark;
+    assert_eq!(tool_mark("grype"), "Gr");
+    assert_eq!(tool_mark("Gitleaks"), "GL");
+    assert_eq!(tool_mark("endoflife.date"), "EL");
+    // Any other takes its own first two letters, and a name without one still reads as something.
+    assert_eq!(tool_mark("my-scanner"), "My");
+    assert_eq!(tool_mark("x"), "X");
+    assert_eq!(tool_mark("--"), "?");
 }
 
 #[test]
@@ -586,19 +623,20 @@ fn an_issue_reads_with_its_sightings_and_its_history() {
     let en = render(Lang::En);
     for expected in [
         "CVE-2026-1",
-        "payments · Vulnerability · seen 3 times",
+        "<span class=\"tag\">Vulnerability</span>",
+        "href=\"/issues?repository_id=1\">payments</a> · seen 3 times",
         "pulled in by something else",
         "#2",
         "2.4.1",
         "Under review → Not affected by admin (Component not present) · review 2026-05-31",
         "Not affected → Under review — expired automatically",
         "Not shipped.",
-        "No ticket attached.",
         // The author's waiver, shown as text: it comes from the scanned tree.
-        "Suppressed in source — still open until someone triages it · checkov:skip: &#60;b&#62;logged elsewhere&#60;/b&#62;",
+        "Suppressed in source — still open until someone triages it · <code>checkov:skip: &#60;b&#62;logged elsewhere&#60;/b&#62;</code>",
         // The tool that reported it, and the scans that saw it first and last.
         "<dt>Detected by</dt><dd>grype",
-        "First seen by scan #1, last by scan #2",
+        "href=\"/scans/1\">#1</a>",
+        "href=\"/scans/2\">#2</a>",
         // Everything the server answered, as text in a folded block.
         "<details class=\"raw\"><summary>All the data (JSON)</summary><div class=\"actions\"><button type=\"button\">Copy the JSON</button>",
         "<pre tabindex=\"0\" role=\"region\" aria-label=\"All the data (JSON)\"><code>{",
@@ -926,8 +964,10 @@ fn the_keys_read_in_both_languages_with_no_secret_anywhere() {
     for expected in [
         "ci-runner",
         "vsk_ab12",
-        "Read, Trigger a scan",
-        "SARIF import, quantum",
+        "Read",
+        "Trigger a scan",
+        "SARIF import",
+        "quantum",
         "All targets",
         "payments",
         "No account — inactive",
@@ -1044,8 +1084,9 @@ fn the_sources_offer_their_actions_to_the_governor_alone() {
     let reader = table(Lang::En, false);
     for expected in [
         "team-ci",
-        "SARIF, Coverage",
-        "semgrep oss",
+        "SARIF",
+        "Coverage",
+        "semgrep",
         "Repository payments",
         "Project #7",
         "sonar",

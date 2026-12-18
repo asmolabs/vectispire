@@ -24,7 +24,7 @@ use vectispire_contracts::posture::dashboard::{
 };
 use vectispire_contracts::posture::trends::Trends;
 use vectispire_contracts::scan::ScanStatus;
-use vectispire_contracts::scorecard::PortfolioScorecard;
+use vectispire_contracts::scorecard::{PortfolioScorecard, SecurityGrade};
 use vectispire_contracts::target::TargetKind;
 
 /// A target's kind in words.
@@ -180,7 +180,7 @@ pub fn KeyFigures(
             }
             div { class: "card kpi",
                 p { class: "kpi-label", {Words::KpiCritical.get(l)} }
-                div { class: "kpi-row start",
+                div { class: "kpi-row",
                     p { class: "kpi-value",
                         BacklogLink { filter: severity_filter(Severity::Critical.wire_name()), label: FilterWords::SeeCritical.get(l).to_owned(), "{critical}" } }
                     if c.kev_count > 0 {
@@ -193,39 +193,49 @@ pub fn KeyFigures(
                 }
                 p { class: "kpi-note", {Words::KpiCriticalNote.get(l)} }
             }
-            div { class: "card kpi kpi-ring",
-                svg { class: "ring", view_box: "0 0 64 64", "aria-hidden": "true",
-                    circle { class: "track", cx: "32", cy: "32", r: "26" }
-                    if c.failing_count > 0 {
-                        circle { class: "fade failing", cx: "32", cy: "32", r: "26", "pathLength": "1",
-                            stroke_dasharray: format!("{failing_share:.4} 1"),
-                            transform: "rotate(-90 32 32)" }
-                    }
-                }
-                div {
-                    p { class: "kpi-label", {Words::KpiFailing.get(l)} }
+            div { class: "card kpi",
+                p { class: "kpi-label", {Words::KpiFailing.get(l)} }
+                div { class: "kpi-row",
                     p { class: "kpi-value",
                         "{c.failing_count}"
                         span { class: "kpi-of", {format!(" / {}", c.total_count)} }
                     }
-                    p { class: "kpi-note", {fill(Words::KpiFailingNote.get(l), &[
-                        ("never", &c.never_scanned_count.to_string()),
-                        ("failed", &c.last_scan_failed_count.to_string()),
-                    ])} }
+                    svg { class: "ring kpi-mark", view_box: "0 0 64 64", "aria-hidden": "true",
+                        circle { class: "track", cx: "32", cy: "32", r: "26" }
+                        if c.failing_count > 0 {
+                            circle { class: "fade failing", cx: "32", cy: "32", r: "26", "pathLength": "1",
+                                stroke_dasharray: format!("{failing_share:.4} 1"),
+                                transform: "rotate(-90 32 32)" }
+                        }
+                    }
                 }
+                p { class: "kpi-note", {fill(Words::KpiFailingNote.get(l), &[
+                    ("never", &c.never_scanned_count.to_string()),
+                    ("failed", &c.last_scan_failed_count.to_string()),
+                ])} }
             }
             div { class: "card kpi",
                 p { class: "kpi-label", {Words::PostureOverdue.get(l)} }
-                p { class: "kpi-value", BacklogLink { filter: past_deadline(), label: FilterWords::SeeOverdue.get(l).to_owned(), "{overdue}" } }
-                svg { class: "bar", view_box: "0 0 100 6", preserve_aspect_ratio: "none", "aria-hidden": "true",
-                    rect { class: "track", x: "0", y: "0", width: "100", height: "6", rx: "3" }
-                    rect { class: if overdue > 0 { "grow late" } else { "grow" }, x: "0", y: "0",
-                        width: format!("{:.1}", overdue_share * 100.0), height: "6", rx: "3" }
+                div { class: "kpi-row",
+                    p { class: "kpi-value", BacklogLink { filter: past_deadline(), label: FilterWords::SeeOverdue.get(l).to_owned(), "{overdue}" } }
+                    svg { class: "bar kpi-mark", view_box: "0 0 100 6", preserve_aspect_ratio: "none", "aria-hidden": "true",
+                        rect { class: "track", x: "0", y: "0", width: "100", height: "6", rx: "3" }
+                        rect { class: if overdue > 0 { "grow late" } else { "grow" }, x: "0", y: "0",
+                            width: format!("{:.1}", overdue_share * 100.0), height: "6", rx: "3" }
+                    }
                 }
                 p { class: "kpi-note", {fill(Words::KpiOverdueNote.get(l), &[("open", &open.to_string())])} }
             }
         }
     }
+}
+
+/// A count's share of `total`, in per cent for a bar's width: nothing out of nothing draws nothing.
+fn share(count: i64, total: u64) -> u64 {
+    let count = u64::try_from(count).unwrap_or(0);
+    (count * 100)
+        .checked_div(total)
+        .map_or(0, |share| share.min(100))
 }
 
 /// The open, unsettled backlog by severity, worst first, as a ring and its legend; a severity nobody has is not
@@ -259,7 +269,11 @@ pub fn BacklogBySeverity(lang: Lang, counts: BTreeMap<String, i64>, quality: i64
         ],
     );
     rsx! {
-        h2 { {Words::BacklogTitle.get(l)} }
+        div { class: "card-head",
+            h2 { {Words::BacklogTitle.get(l)} }
+            Link { to: NavigationTarget::Internal(super::backlog_address(&BacklogFilter::default())), class: "more-link",
+                {crate::i18n::Text::MenuIssues.get(l)} " \u{2192}" }
+        }
         if rows.is_empty() { p { {Words::Nothing.get(l)} } }
         div { class: "severity-ring",
             if !rows.is_empty() {
@@ -285,7 +299,14 @@ pub fn BacklogBySeverity(lang: Lang, counts: BTreeMap<String, i64>, quality: i64
             ul { class: "backlog",
                 for (severity, count) in rows {
                     li { key: "{severity}", class: "severity-{severity}",
-                        span { class: "backlog-name", {words::severity(l, severity)} ": " }
+                        // A legend names, as the backlog's tags do: capitalised. The lower-case words are for sentences.
+                        span { class: "backlog-name", {super::words::severity(l, Some(severity.wire_name()))} }
+                        // The count beside it says the number; the bar draws its share of the open backlog.
+                        svg { class: "bar", view_box: "0 0 100 6", preserve_aspect_ratio: "none", "aria-hidden": "true",
+                            rect { class: "track", x: "0", y: "0", width: "100", height: "6", rx: "3" }
+                            rect { class: "grow", x: "0", y: "0", height: "6", rx: "3",
+                                width: "{share(count, total)}" }
+                        }
                         // The figure opens the list it counts: this severity, open, settled triage left out.
                         strong { BacklogLink { filter: severity_filter(severity.wire_name()),
                             label: fill(FilterWords::SeeSeverity.get(l), &[("severity", &words::severity(l, severity).to_lowercase())]),
@@ -294,8 +315,10 @@ pub fn BacklogBySeverity(lang: Lang, counts: BTreeMap<String, i64>, quality: i64
                 }
             }
         }
-        p { class: "hint", {Words::BacklogHint.get(l)} }
-        p { {fill(Words::QualityApart.get(l), &[("count", &quality.to_string())])} }
+        div { class: "card-foot",
+            p { class: "hint", {Words::BacklogHint.get(l)} }
+            p { class: "hint", {fill(Words::QualityApart.get(l), &[("count", &quality.to_string())])} }
+        }
     }
 }
 
@@ -437,16 +460,17 @@ pub fn FailingTargets(lang: Lang, rows: Vec<FailingTarget>) -> Element {
                             tr { key: "{row.kind.wire_name()}-{row.target_id}",
                                 th { scope: "row",
                                     "{row.name}"
-                                    small { class: "muted", {kind_word(l, row.kind)} }
+                                    small { class: "muted", " \u{b7} " {kind_word(l, row.kind)} }
                                 }
-                                td {
+                                td { class: "verdict",
                                     span { class: "tag verdict-failing", {Words::Fails.get(l)} }
-                                    if !row.observed { " " em { {Words::NotObserved.get(l)} } }
+                                    if !row.observed { " " span { class: "tag quiet", {Words::NotObserved.get(l)} } }
                                 }
                                 td {
                                     ul { class: "violations",
                                         for (i, violation) in row.violations.iter().take(3).enumerate() {
-                                            li { key: "{i}", class: "rule-{violation.rule}",
+                                            // One line each, its reason cut short; the whole stays in the title and the DOM.
+                                            li { key: "{i}", class: "rule-{violation.rule}", title: "{violation.reason}",
                                                 {rule_word(l, violation)} " "
                                                 if let Some(id) = violation.identifier.clone() { code { "{id}" } " " }
                                                 small { "{violation.reason}" }
@@ -490,7 +514,9 @@ pub fn RecentScans(lang: Lang, rows: Vec<RecentScan>) -> Element {
             for scan in rows {
                 li { key: "{scan.id}",
                     span { class: dot(scan.status.known()), "aria-hidden": "true" }
-                    div {
+                    // One line: what happened, cut short — a failed clone's message runs to five lines otherwise and
+                    // pushes the card far below its neighbour. The whole message is the title and the scan's page.
+                    span { class: "activity-what", title: scan.error.clone().unwrap_or_default(),
                         Link { to: Route::ScanDetail { id: scan.id },
                             {fill(Words::ActivityScan.get(l), &[
                                 ("status", &super::words::scan_status(l, scan.status.as_str())),
@@ -498,43 +524,84 @@ pub fn RecentScans(lang: Lang, rows: Vec<RecentScan>) -> Element {
                             ])}
                         }
                         small {
-                            {super::words::minute(scan.created_at)}
-                            " · "
+                            " \u{b7} "
                             match scan.error.as_deref() {
                                 Some(error) if !error.is_empty() => rsx! { "{error}" },
                                 _ => rsx! { {fill(Words::ActivityFindings.get(l), &[("count", &scan.findings_count.to_string())])} },
                             }
                         }
                     }
+                    small { class: "activity-when", {super::words::minute(scan.created_at)} }
                 }
             }
         }
     }
 }
 
-/// How many targets read each grade, and the weakest — the estate has no grade of its own.
+/// A grade's class: the stylesheet's `--grade-*` colour, the same in the bar, the legend and a badge.
+#[must_use]
+pub(super) fn grade_class(grade: SecurityGrade) -> String {
+    format!(
+        "grade-{}",
+        grade.wire_name().replace('_', "").to_lowercase()
+    )
+}
+
+/// How many targets read each grade, and the weakest — the estate has no grade of its own. The bar draws the
+/// legend's counts, which are written beside each colour.
 #[component]
 pub fn GradeDistribution(lang: Lang, portfolio: PortfolioScorecard) -> Element {
     let l = lang;
+    let total: u64 = portfolio.grades.iter().map(|g| g.targets).sum();
+    let mut x = 0.0_f64;
+    let segments: Vec<(String, f64, f64)> = portfolio
+        .grades
+        .iter()
+        .filter(|g| g.targets > 0 && total > 0)
+        .map(|g| {
+            #[allow(clippy::cast_precision_loss)]
+            let width = g.targets as f64 * 100.0 / total as f64;
+            let at = x;
+            x += width;
+            (grade_class(g.grade), at, width)
+        })
+        .collect();
     rsx! {
-        p { {fill(Words::PortfolioFigures.get(l), &[
-            ("observed", &portfolio.observed_targets.to_string()),
-            ("total", &portfolio.total_targets.to_string()),
-            ("points", &format!("{:.1}", portfolio.risk_points)),
-        ])} }
-        ul { class: "grades",
-            for row in portfolio.grades.iter() {
-                li { key: "{row.grade}", class: "grade-{row.grade}",
-                    {words::grade(l, row.grade)} ": " strong { "{row.targets}" }
+        div { class: "portfolio",
+            div { class: "portfolio-main",
+                p { class: "hint", {fill(Words::PortfolioFigures.get(l), &[
+                    ("observed", &portfolio.observed_targets.to_string()),
+                    ("total", &portfolio.total_targets.to_string()),
+                    ("points", &format!("{:.1}", portfolio.risk_points)),
+                ])} }
+                if !segments.is_empty() {
+                    svg { class: "grade-bar", view_box: "0 0 100 8", preserve_aspect_ratio: "none", "aria-hidden": "true",
+                        for (class, at, width) in segments {
+                            rect { key: "{class}", class: "{class}", x: format!("{at:.2}"), y: "0",
+                                width: format!("{:.2}", (width - 0.6).max(0.4)), height: "8" }
+                        }
+                    }
+                }
+                ul { class: "grades",
+                    for row in portfolio.grades.iter() {
+                        li { key: "{row.grade}", class: grade_class(row.grade),
+                            {words::grade(l, row.grade)} ": " strong { "{row.targets}" }
+                        }
+                    }
                 }
             }
-        }
-        match &portfolio.weakest_target {
-            Some(weakest) => rsx! { p { {fill(Words::WeakestTarget.get(l), &[
-                ("name", &weakest.target_name),
-                ("score", &weakest.score.to_string()),
-            ])} } },
-            None => rsx! { p { {Words::NoWeakest.get(l)} } },
+            match &portfolio.weakest_target {
+                Some(weakest) => rsx! {
+                    div { class: "portfolio-weakest",
+                        span { class: "grade-badge {grade_class(weakest.grade)}", "aria-hidden": "true", {weakest.grade.label()} }
+                        p { {fill(Words::WeakestTarget.get(l), &[
+                            ("name", &weakest.target_name),
+                            ("score", &weakest.score.to_string()),
+                        ])} }
+                    }
+                },
+                None => rsx! { p { class: "hint", {Words::NoWeakest.get(l)} } },
+            }
         }
     }
 }
@@ -576,7 +643,6 @@ pub fn Dashboard() -> Element {
                 div { class: "dashboard-grid",
                     div { class: "card",
                         BacklogBySeverity { lang: l, counts: overview.backlog_by_severity.clone(), quality: overview.quality_total }
-                        Link { to: NavigationTarget::Internal(super::backlog_address(&BacklogFilter::default())), class: "more-link", {crate::i18n::Text::MenuIssues.get(l)} " \u{2192}" }
                     }
                     div { class: "card wide",
                         h2 { {Words::TrendTitle.get(l)} }
@@ -588,8 +654,12 @@ pub fn Dashboard() -> Element {
                     div { class: "card",
                         RecentScans { lang: l, rows: overview.recent_scans.clone() }
                     }
-                    div { class: "card",
-                        h2 { {Words::ScorecardsTitle.get(l)} }
+                    // The last row's only card: across the grid, so that no row ends on a hole.
+                    div { class: "card full",
+                        div { class: "card-head",
+                            h2 { {Words::ScorecardsTitle.get(l)} }
+                            Link { to: Route::Scorecards {}, class: "more-link", {Words::ScorecardsAll.get(l)} " \u{2192}" }
+                        }
                         {Loaded::of(l, portfolio).show(|portfolio| rsx! { GradeDistribution { lang: l, portfolio: portfolio.clone() } })}
                     }
                 }

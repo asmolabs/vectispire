@@ -292,9 +292,10 @@ test('capture all Rust UI screenshots in EN and FR', async ({ browser }) => {
         // 5. Configuration
         await gotoAndScrollTop(page, '/settings');
         await snap(page, lang, 'settings.png');
-        await scrollToHeading(page, /Ticket tracker|Gestionnaire de tickets/i);
+        // One section at a time, each named in the address.
+        await gotoAndScrollTop(page, '/settings?section=tickets');
         await snap(page, lang, 'settings-tickets.png');
-        await scrollToHeading(page, /Credentials|Identifiants/i);
+        await gotoAndScrollTop(page, '/settings?section=credentials');
         await snap(page, lang, 'settings-ticket-token.png');
 
         await gotoAndScrollTop(page, '/integrations');

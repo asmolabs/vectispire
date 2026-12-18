@@ -17,51 +17,120 @@ use crate::i18n::projects::ProjectWords;
 use crate::i18n::{Lang, fill};
 use dioxus::prelude::*;
 use vectispire_contracts::posture::remediation::{
-    HighImpactFix, RemediationCoverage, RemediationDistribution, SecurityDebtReport, UNPACKAGED,
+    BySeverity, HighImpactFix, RemediationCoverage, RemediationDistribution, SecurityDebtReport,
+    UNPACKAGED,
 };
 
-/// The debt's figures — a pure component.
+/// Hours as the screen writes them: one decimal, none when whole.
+fn hours(value: f64) -> String {
+    let rounded = (value * 10.0).round() / 10.0;
+    if rounded.fract() == 0.0 {
+        format!("{rounded:.0}")
+    } else {
+        format!("{rounded:.1}")
+    }
+}
+
+/// A count's share of the largest, in per cent, for a bar: nothing out of nothing draws nothing.
+fn share_of(value: f64, largest: f64) -> String {
+    if largest <= 0.0 {
+        "0".to_owned()
+    } else {
+        format!("{:.1}", (value / largest * 100.0).clamp(0.0, 100.0))
+    }
+}
+
+/// A bar of `width` per cent on its track — what the count beside it says, drawn.
+fn bar(width: &str, class: &'static str) -> Element {
+    rsx! {
+        svg { class: "bar", view_box: "0 0 100 6", preserve_aspect_ratio: "none", "aria-hidden": "true",
+            rect { class: "track", x: "0", y: "0", width: "100", height: "6", rx: "3" }
+            rect { class: "grow {class}", x: "0", y: "0", width: "{width}", height: "6", rx: "3" }
+        }
+    }
+}
+
+/// The debt as a key figure: the hours, the person-days and the findings behind them — a pure component.
 #[component]
-pub fn DebtSummary(lang: Lang, report: SecurityDebtReport) -> Element {
+pub fn DebtFigure(lang: Lang, report: SecurityDebtReport) -> Element {
     let l = lang;
     rsx! {
-        p { {fill(Words::DebtFigures.get(l), &[
+        div { class: "kpi-row",
+            p { class: "kpi-value", {fill(Words::HoursShort.get(l), &[("hours", &hours(report.total_estimated_hours))])} }
+        }
+        p { class: "kpi-note", {fill(Words::KpiEffortNote.get(l), &[
+            ("days", &hours(report.total_estimated_person_days)),
             ("open", &report.total_open_issues.to_string()),
-            ("hours", &report.total_estimated_hours.to_string()),
-            ("days", &report.total_estimated_person_days.to_string()),
-        ])} }
-        p { class: "hint", {fill(Words::DebtBuckets.get(l), &[
-            ("vuln", &report.vulnerabilities_debt_hours.to_string()),
-            ("secrets", &report.secrets_debt_hours.to_string()),
-            ("sast", &report.sast_debt_hours.to_string()),
-            ("iac", &report.iac_debt_hours.to_string()),
-            ("licence", &report.license_debt_hours.to_string()),
-            ("eol", &report.eol_debt_hours.to_string()),
         ])} }
     }
 }
 
-/// The work order — a pure component. A fix no finding announces says so, never an empty arrow.
+/// The debt by kind, the heaviest first, as a ranking — a pure component. Each kind opens its open issues.
+#[component]
+pub fn DebtSummary(lang: Lang, report: SecurityDebtReport) -> Element {
+    let l = lang;
+    let mut kinds = [
+        ("vulnerability", report.vulnerabilities_debt_hours),
+        ("sast", report.sast_debt_hours),
+        ("eol", report.eol_debt_hours),
+        ("license", report.license_debt_hours),
+        ("secret", report.secrets_debt_hours),
+        ("iac", report.iac_debt_hours),
+    ];
+    kinds.sort_by(|a, b| b.1.total_cmp(&a.1));
+    let largest = kinds.first().map_or(0.0, |k| k.1);
+    rsx! {
+        div { class: "card ranking",
+            h2 { {Words::EffortTitle.get(l)} }
+            div { class: "ranking-row ranking-head", "aria-hidden": "true",
+                span { {Words::ColKind.get(l)} }
+                span { {Words::QualityColShare.get(l)} }
+                span { class: "num", {Words::ColHours.get(l)} }
+            }
+            ol {
+                for (kind, value) in kinds {
+                    li { key: "{kind}", class: if value > 0.0 { "ranking-row" } else { "ranking-row quiet" },
+                        span { class: "ranking-label",
+                            BacklogLink { filter: BacklogFilter { kind: Some(kind.to_owned()), ..BacklogFilter::default() },
+                                {super::words::finding_type(l, kind)} }
+                        }
+                        {bar(&share_of(value, largest), "")}
+                        span { class: "num", {hours(value)} }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The work order — a pure component. A fix no finding announces says so, never an empty arrow; the effect is
+/// drawn against the largest of the plan and written beside its bar.
 #[component]
 pub fn FixesTable(lang: Lang, fixes: Vec<HighImpactFix>) -> Element {
     let l = lang;
+    let largest = fixes
+        .iter()
+        .map(|f| f.leverage_score)
+        .fold(0.0_f64, f64::max);
     rsx! {
-        h2 { {Words::FixesTitle.get(l)} }
-        if fixes.is_empty() { p { {Words::Nothing.get(l)} } }
-        table {
+        if fixes.is_empty() { p { {Words::Nothing.get(l)} } } else {
+        div { class: "table-flush",
+        table { class: "compact fixes",
             thead { tr {
-                th { {Words::ColPackage.get(l)} }
-                th { {Words::ColUpgrade.get(l)} }
-                th { {Words::ColCves.get(l)} }
-                th { {Words::ColLeverage.get(l)} }
-                th { {Words::ColTargets.get(l)} }
+                th { scope: "col", {Words::ColPackage.get(l)} }
+                th { scope: "col", {Words::ColUpgrade.get(l)} }
+                th { scope: "col", {Words::ColCves.get(l)} }
+                th { scope: "col", {Words::ColLeverage.get(l)} }
+                th { scope: "col", {Words::ColTargets.get(l)} }
             } }
             tbody {
                 for fix in fixes {
                     tr { key: "{fix.package_name}",
-                        td { code { "{fix.package_name}" } }
-                        td { "{fix.current_version} → "
-                            {fix.recommended_version.clone().unwrap_or_else(|| Words::NoFixPublished.get(l).to_owned())} }
+                        th { scope: "row", code { "{fix.package_name}" } }
+                        td { class: "upgrade",
+                            span { class: "muted", "{fix.current_version} \u{2192} " }
+                            strong { {fix.recommended_version.clone().unwrap_or_else(|| Words::NoFixPublished.get(l).to_owned())} }
+                        }
                         td {
                             if fix.affected_cves.is_empty() {
                                 "{fix.cve_count_resolved}"
@@ -81,72 +150,136 @@ pub fn FixesTable(lang: Lang, fixes: Vec<HighImpactFix>) -> Element {
                                 }
                             }
                         }
-                        td { "{fix.leverage_score}" }
-                        td { {fix.affected_target_names.join(", ")} }
+                        td { class: "effect",
+                            {bar(&share_of(fix.leverage_score, largest), "")}
+                            span { class: "num", {format!("{:.1}", fix.leverage_score)} }
+                        }
+                        td { class: "chips",
+                            for name in fix.affected_target_names.iter() { span { key: "{name}", class: "tag quiet", "{name}" } }
+                        }
                     }
                 }
             }
         }
-    }
-}
-
-/// What upgrades cannot close, by family — a pure component.
-#[component]
-pub fn CoverageNote(lang: Lang, coverage: RemediationCoverage) -> Element {
-    let l = lang;
-    rsx! {
-        h2 { {Words::CoverageTitle.get(l)} }
-        p { {fill(Words::CoverageFigures.get(l), &[
-            ("addressable", &coverage.addressable_by_upgrade.to_string()),
-            ("open", &coverage.open_findings.to_string()),
-            ("beyond", &coverage.beyond_upgrades.to_string()),
-        ])} }
-        ul {
-            for gap in coverage.gaps {
-                li { key: "{gap.family}",
-                    {if gap.family == UNPACKAGED { Words::FamilyUnpackaged.get(l).to_owned() } else { gap.family.clone() }}
-                    ": " strong { "{gap.findings}" }
-                }
-            }
+        }
+        p { class: "hint", {Words::EffectHint.get(l)} }
         }
     }
 }
 
-/// Remediation time per severity — a pure component. No deadline, no percentage: a dash.
+/// What upgrades cannot close, by family, as a ranking — a pure component. A family opens its issues; the
+/// vulnerabilities naming no package are no filter, and are named only.
+#[component]
+pub fn CoverageNote(lang: Lang, coverage: RemediationCoverage) -> Element {
+    let l = lang;
+    let largest = coverage.gaps.iter().map(|g| g.findings).max().unwrap_or(0);
+    rsx! {
+        div { class: "card ranking",
+            div { class: "card-head",
+                h2 { {Words::CoverageTitle.get(l)} }
+                span { class: "hint", {fill(Words::CoverageShort.get(l), &[
+                    ("beyond", &coverage.beyond_upgrades.to_string()),
+                    ("open", &coverage.open_findings.to_string()),
+                ])} }
+            }
+            if coverage.gaps.is_empty() { p { class: "empty", {Words::Nothing.get(l)} } }
+            ol {
+                for gap in coverage.gaps {
+                    li { key: "{gap.family}", class: "ranking-row",
+                        span { class: "ranking-label",
+                            if gap.family == UNPACKAGED {
+                                {Words::FamilyUnpackaged.get(l)}
+                            } else {
+                                BacklogLink { filter: BacklogFilter { kind: Some(gap.family.clone()), ..BacklogFilter::default() },
+                                    {super::words::finding_type(l, &gap.family)} }
+                            }
+                        }
+                        {bar(&share_of(f64::from(u32::try_from(gap.findings).unwrap_or(0)), f64::from(u32::try_from(largest).unwrap_or(0))), "quiet")}
+                        span { class: "num", "{gap.findings}" }
+                    }
+                }
+            }
+            p { class: "card-foot hint", {fill(Words::CoverageFigures.get(l), &[
+                ("addressable", &coverage.addressable_by_upgrade.to_string()),
+                ("open", &coverage.open_findings.to_string()),
+                ("beyond", &coverage.beyond_upgrades.to_string()),
+            ])} }
+        }
+    }
+}
+
+/// A severity with nothing in it — no deadline, nothing resolved, nothing open — says nothing: left out.
+fn says_something(row: &BySeverity) -> bool {
+    row.window_days > 0
+        || row.within_sla + row.late > 0
+        || row.open_overdue > 0
+        || row.oldest_open_days.is_some()
+}
+
+/// Remediation time per severity — a pure component. A severity's resolutions as one bar, within the deadline
+/// then late; the median with its tail in the title; the overdue open marked. No deadline, no percentage: a dash.
 #[component]
 pub fn DistributionTable(lang: Lang, distribution: RemediationDistribution) -> Element {
     let l = lang;
     let dash = Words::Dash.get(l);
-    let days = move |d: Option<f64>| d.map_or_else(|| dash.to_owned(), |d| format!("{d:.1}"));
+    let day = move |d: i64| fill(Words::DaysShort.get(l), &[("days", &d.to_string())]);
+    let days = move |d: Option<f64>| {
+        d.map_or_else(
+            || dash.to_owned(),
+            |d| fill(Words::DaysShort.get(l), &[("days", &hours(d))]),
+        )
+    };
     rsx! {
-        h2 { {Words::DistributionTitle.get(l)} }
-        table {
+        div { class: "table-flush",
+        table { class: "compact sla",
             thead { tr {
-                th { {Words::ColSeverity.get(l)} }
-                th { {Words::ColDeadline.get(l)} }
-                th { {Words::ColWithin.get(l)} }
-                th { {Words::ColLate.get(l)} }
-                th { "%" }
-                th { {Words::ColMedian.get(l)} }
-                th { {Words::ColNinetieth.get(l)} }
-                th { {Words::ColOpenOverdue.get(l)} }
-                th { {Words::ColOldest.get(l)} }
+                th { scope: "col", {Words::ColSeverity.get(l)} }
+                th { scope: "col", {Words::ColDeadline.get(l)} }
+                th { scope: "col", {Words::ColResolvedSplit.get(l)} }
+                th { scope: "col", class: "num", {Words::ColOnTime.get(l)} }
+                th { scope: "col", class: "num", {Words::ColMedian.get(l)} }
+                th { scope: "col", class: "num", {Words::ColOpenOverdue.get(l)} }
+                th { scope: "col", class: "num", {Words::ColOldest.get(l)} }
             } }
             tbody {
-                for row in distribution.by_severity {
+                for row in distribution.by_severity.iter().filter(|r| says_something(r)) {
                     tr { key: "{row.severity}",
-                        td { {words::severity(l, row.severity)} }
-                        td { {if row.window_days == 0 { dash.to_owned() } else { row.window_days.to_string() }} }
-                        td { "{row.within_sla}" }
-                        td { "{row.late}" }
-                        td { {days(row.percentage_within_sla)} }
-                        td { {days(row.median_days)} }
-                        td { {days(row.ninetieth_days)} }
-                        td { "{row.open_overdue}" }
-                        td { {row.oldest_open_days.map_or_else(|| dash.to_owned(), |d| d.to_string())} }
+                        th { scope: "row", span { class: "tag severity-{row.severity}", {super::words::severity(l, Some(&row.severity.to_string()))} } }
+                        td { class: "muted", {if row.window_days == 0 { dash.to_owned() } else { day(row.window_days) }} }
+                        td {
+                            if row.within_sla + row.late == 0 {
+                                span { class: "muted", {Words::NoResolution.get(l)} }
+                            } else {
+                                {
+                                    let total = row.within_sla + row.late;
+                                    #[allow(clippy::cast_precision_loss)]
+                                    let within = row.within_sla as f64 * 100.0 / total as f64;
+                                    rsx! {
+                                        span { class: "resolved",
+                                            svg { class: "bar split", view_box: "0 0 100 6", preserve_aspect_ratio: "none", "aria-hidden": "true",
+                                                rect { class: "track", x: "0", y: "0", width: "100", height: "6", rx: "3" }
+                                                rect { class: "within", x: "0", y: "0", width: format!("{within:.1}"), height: "6" }
+                                                rect { class: "late", x: format!("{within:.1}"), y: "0", width: format!("{:.1}", 100.0 - within), height: "6" }
+                                            }
+                                            small { {fill(Words::WithinLate.get(l), &[("within", &row.within_sla.to_string()), ("late", &row.late.to_string())])} }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        td { class: "num", {row.percentage_within_sla.map_or_else(|| dash.to_owned(), |p| format!("{p:.0} %"))} }
+                        td { class: "num",
+                            title: row.ninetieth_days.map(|d| fill(Words::NinetiethTitle.get(l), &[("days", &hours(d))])).unwrap_or_default(),
+                            {days(row.median_days)} }
+                        td { class: "num",
+                            if row.open_overdue > 0 { span { class: "tag verdict-failing", "{row.open_overdue}" } } else { span { class: "muted", "0" } }
+                        }
+                        td { class: if row.window_days > 0 && row.oldest_open_days.is_some_and(|d| d > row.window_days) { "num late" } else { "num" },
+                            {row.oldest_open_days.map_or_else(|| dash.to_owned(), day)} }
                     }
                 }
             }
+        }
         }
     }
 }
@@ -217,12 +350,17 @@ pub fn Remediation() -> Element {
     // As many as asked: there may be more, until the ceiling.
     let may_have_more = wanted() < FIXES_CEILING && shown.len() >= wanted() as usize;
     let (closed, hours) = plan_total(&shown);
+    let overdue_open = distribution
+        .loaded()
+        .map(|d| d.by_severity.iter().map(|r| r.open_overdue).sum::<i64>());
     rsx! {
         section {
-            h1 { {Words::RemediationTitle.get(l)} }
-            p { class: "subtitle", {Words::RemediationSubtitle.get(l)} }
-            div { class: "filters",
-                label { {ProjectWords::RemediationScope.get(l)} " "
+            div { class: "page-head",
+                div {
+                    h1 { {Words::RemediationTitle.get(l)} }
+                    p { class: "subtitle", {Words::RemediationSubtitle.get(l)} }
+                }
+                label { class: "scope", {ProjectWords::RemediationScope.get(l)}
                     select { value: scope().value(),
                         // A new target is a new plan: the size asked for goes back to ten.
                         onchange: move |e| { scope.set(RemediationScope::parse(&e.value())); wanted.set(FIXES_FIRST); },
@@ -232,25 +370,70 @@ pub fn Remediation() -> Element {
                 }
             }
             if targets_failed { p { class: "warning", {ProjectWords::TargetsFailed.get(l)} } }
-            {Loaded::of(l, debt).lead(ProjectWords::DebtFailed.get(l)).show(|report| rsx! {
-                    DebtSummary { lang: l, report: report.clone() }
-                })}
-            {Loaded::of(l, fixes).lead(ProjectWords::PlanFailed.get(l)).show(|fixes| rsx! {
-                    FixesTable { lang: l, fixes: fixes.clone() }
-                    if !fixes.is_empty() {
-                        p { class: "facts",
-                            {ProjectWords::PlanTotal.get(l)} " " strong { "{closed}" } " " {ProjectWords::ClosedByPlan.get(l)} " · "
+            div { class: "kpis",
+                div { class: "card kpi",
+                    p { class: "kpi-label", {Words::KpiEffort.get(l)} }
+                    {Loaded::of(l, debt).lead(ProjectWords::DebtFailed.get(l)).show(|report| rsx! { DebtFigure { lang: l, report: report.clone() } })}
+                }
+                div { class: "card kpi",
+                    p { class: "kpi-label", {Words::KpiByUpgrade.get(l)} }
+                    {Loaded::of(l, coverage).lead(ProjectWords::CoverageFailed.get(l)).show(|c| rsx! {
+                        div { class: "kpi-row",
+                            p { class: "kpi-value", "{c.addressable_by_upgrade}" span { class: "kpi-of", {format!(" / {}", c.open_findings)} } }
+                            {bar(&share_of(f64::from(u32::try_from(c.addressable_by_upgrade).unwrap_or(0)), f64::from(u32::try_from(c.open_findings).unwrap_or(0))), "kpi-mark-grow")}
+                        }
+                        p { class: "kpi-note", {fill(Words::KpiByUpgradeNote.get(l), &[("beyond", &c.beyond_upgrades.to_string())])} }
+                    })}
+                }
+                div { class: "card kpi",
+                    p { class: "kpi-label", {Words::KpiOverdueOpen.get(l)} }
+                    div { class: "kpi-row",
+                        p { class: if overdue_open.unwrap_or(0) > 0 { "kpi-value late" } else { "kpi-value" },
+                            {overdue_open.map_or_else(|| Words::Dash.get(l).to_owned(), |n| n.to_string())} }
+                    }
+                    p { class: "kpi-note", {Words::KpiOverdueOpenNote.get(l)} }
+                }
+                div { class: "card kpi",
+                    p { class: "kpi-label", {Words::KpiOldest.get(l)} }
+                    div { class: "kpi-row",
+                        p { class: "kpi-value",
+                            {distribution.loaded().and_then(|d| d.oldest_open_days).map_or_else(
+                                || Words::Dash.get(l).to_owned(),
+                                |d| fill(Words::DaysShort.get(l), &[("days", &d.to_string())]))} }
+                    }
+                    p { class: "kpi-note",
+                        {distribution.loaded().and_then(|d| d.oldest_open_severity).map(|s| words::severity(l, s).to_owned()).unwrap_or_default()} }
+                }
+            }
+            div { class: "rankings two",
+                {Loaded::of(l, debt).show(|report| rsx! { DebtSummary { lang: l, report: report.clone() } })}
+                {Loaded::of(l, coverage).show(|coverage| rsx! { CoverageNote { lang: l, coverage: coverage.clone() } })}
+            }
+            div { class: "card wide-card",
+                div { class: "card-head",
+                    h2 { {Words::FixesTitle.get(l)} }
+                    if !shown.is_empty() {
+                        span { class: "hint",
+                            {ProjectWords::PlanTotal.get(l)} " " strong { "{closed}" } " " {ProjectWords::ClosedByPlan.get(l)} " \u{b7} "
                             {fill(ProjectWords::PlanHours.get(l), &[("hours", &format!("{hours:.1}"))])}
                         }
                     }
+                }
+                {Loaded::of(l, fixes).lead(ProjectWords::PlanFailed.get(l)).show(|fixes| rsx! {
+                    FixesTable { lang: l, fixes: fixes.clone() }
                     if may_have_more {
-                        button { r#type: "button", onclick: move |_| wanted.set(more(wanted())), {ProjectWords::ShowMore.get(l)} }
+                        button { r#type: "button", class: "secondary", onclick: move |_| wanted.set(more(wanted())), {ProjectWords::ShowMore.get(l)} }
                     } else if wanted() >= FIXES_CEILING {
                         p { class: "hint", {ProjectWords::CeilingReached.get(l)} }
                     }
                 })}
-            {Loaded::of(l, coverage).lead(ProjectWords::CoverageFailed.get(l)).show(|coverage| rsx! { CoverageNote { lang: l, coverage: coverage.clone() } })}
-            {Loaded::of(l, distribution).show(|distribution| rsx! { DistributionTable { lang: l, distribution: distribution.clone() } })}
+            }
+            div { class: "card wide-card",
+                div { class: "card-head",
+                    h2 { {Words::DistributionTitle.get(l)} }
+                }
+                {Loaded::of(l, distribution).show(|distribution| rsx! { DistributionTable { lang: l, distribution: distribution.clone() } })}
+            }
         }
     }
 }

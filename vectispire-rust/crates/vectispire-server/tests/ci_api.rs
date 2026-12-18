@@ -2366,3 +2366,248 @@ async fn a_pipeline_s_key_records_a_gate_verdict_with_its_owner_s_role() {
     );
     assert_eq!(app.count("select count(*) from t_gate_verdict").await, 1);
 }
+
+/// A page of the backlog read in the order asked: by a column of the issue, reversed by a leading minus, an empty
+/// value last both ways — MySQL would put it first ascending and PostgreSQL last, so the clause says where.
+#[tokio::test]
+async fn the_backlog_reads_in_the_order_asked_and_an_empty_value_last_either_way() {
+    let app = App::new("backlog_sort").await;
+    app.account("admin", Role::Admin).await;
+    let session = app.token("admin").await;
+    let repository = app
+        .repository("https://example.invalid/org/sorted.git")
+        .await;
+    let base = issue_on(repository, "");
+    for (identifier, severity, epss, days) in [
+        ("B-medium", "medium", Some(0.9), 3),
+        ("A-critical", "critical", None, 1),
+        ("C-low", "low", Some(0.1), 5),
+    ] {
+        app.issue(BacklogIssue {
+            identifier,
+            fingerprint: identifier,
+            severity: Some(severity),
+            epss,
+            first_seen_at: days_ago(days),
+            last_seen_at: days_ago(days),
+            ..base
+        })
+        .await;
+    }
+    let order = |query: &'static str| {
+        let app = &app;
+        let session = &session;
+        async move {
+            let reply = backlog(app, session, query).await;
+            assert_eq!(reply.status, StatusCode::OK, "{query}: {}", reply.text);
+            item_identifiers(&reply.body)
+        }
+    };
+    // Unasked, the order it always had: the most severe first.
+    assert_eq!(order("").await, ["A-critical", "B-medium", "C-low"]);
+    assert_eq!(
+        order("?sort=-severity").await,
+        ["C-low", "B-medium", "A-critical"]
+    );
+    assert_eq!(
+        order("?sort=identifier").await,
+        ["A-critical", "B-medium", "C-low"]
+    );
+    assert_eq!(
+        order("?sort=-identifier").await,
+        ["C-low", "B-medium", "A-critical"]
+    );
+    // The oldest first, then the newest.
+    assert_eq!(
+        order("?sort=first_seen").await,
+        ["C-low", "B-medium", "A-critical"]
+    );
+    assert_eq!(
+        order("?sort=-first_seen").await,
+        ["A-critical", "B-medium", "C-low"]
+    );
+    // No EPSS score is last whichever the direction.
+    assert_eq!(
+        order("?sort=epss").await,
+        ["C-low", "B-medium", "A-critical"]
+    );
+    assert_eq!(
+        order("?sort=-epss").await,
+        ["B-medium", "C-low", "A-critical"]
+    );
+    // A page cut from the order asked, not from the default one.
+    let reply = backlog(&app, &session, "?sort=-first_seen&limit=1&offset=1").await;
+    assert_eq!(item_identifiers(&reply.body), ["B-medium"]);
+
+    let refused = backlog(&app, &session, "?sort=id").await;
+    assert_eq!(
+        problem(&refused).0,
+        StatusCode::BAD_REQUEST,
+        "{}",
+        refused.text
+    );
+}
+
+/// The scan history read in the order asked, newest first unasked; an unknown column is a 400 naming the known.
+#[tokio::test]
+async fn the_scan_history_reads_in_the_order_asked() {
+    let app = App::new("scan_sort").await;
+    app.account("admin", Role::Admin).await;
+    let session = app.token("admin").await;
+    let repository = app
+        .repository("https://example.invalid/org/scanned.git")
+        .await;
+    let old = app
+        .scan(HistoryScan {
+            status: "failed",
+            ..scan_of(repository, days_ago(3))
+        })
+        .await;
+    let new = app.scan(scan_of(repository, days_ago(1))).await;
+    let middle = app
+        .scan(HistoryScan {
+            status: "queued",
+            ..scan_of(repository, days_ago(2))
+        })
+        .await;
+    let order = |query: &'static str| {
+        let app = &app;
+        let session = &session;
+        async move {
+            let reply = app
+                .get(&format!("/api/v1/scans{query}"), As::Bearer(session))
+                .await;
+            assert_eq!(reply.status, StatusCode::OK, "{query}: {}", reply.text);
+            ids(&reply.body)
+        }
+    };
+    assert_eq!(order("").await, [new, middle, old]);
+    assert_eq!(order("?sort=created").await, [old, middle, new]);
+    assert_eq!(order("?sort=status").await, [new, old, middle]);
+    assert_eq!(order("?sort=-status").await, [middle, old, new]);
+    let refused = app
+        .get("/api/v1/scans?sort=repo_id", As::Bearer(&session))
+        .await;
+    assert_eq!(
+        problem(&refused).0,
+        StatusCode::BAD_REQUEST,
+        "{}",
+        refused.text
+    );
+    assert!(refused.text.contains("new_issues"), "{}", refused.text);
+}
+
+/// The scan history narrowed by status, branch, period and new issues — on the server, so that a page holds the
+/// matches and not the matches among twenty — and never past what the caller sees: a restricted reader asking
+/// for the failures gets its own, not the deployment's.
+#[tokio::test]
+async fn the_scan_history_is_narrowed_on_the_server_within_what_the_caller_sees() {
+    let app = App::new("scan_filters").await;
+    app.account("admin", Role::Admin).await;
+    let reader = app.account("reader", Role::User).await;
+    let session = app.token("admin").await;
+    let mine = app.repository("https://example.invalid/org/mine.git").await;
+    let theirs = app
+        .repository("https://example.invalid/org/theirs.git")
+        .await;
+    let failed_old = app
+        .scan(HistoryScan {
+            status: "failed",
+            ..scan_of(mine, days_ago(10))
+        })
+        .await;
+    let running = app
+        .scan(HistoryScan {
+            status: "scanning",
+            ..scan_of(mine, days_ago(2))
+        })
+        .await;
+    let found = app.scan(scan_of(mine, days_ago(1))).await;
+    let their_failure = app
+        .scan(HistoryScan {
+            status: "failed",
+            ..scan_of(theirs, days_ago(1))
+        })
+        .await;
+    fixtures::execute(
+        &app.db,
+        &format!("update t_scan set branch = 'release', new_issues_count = 3 where id = {found}"),
+    )
+    .await
+    .expect("branch");
+    let narrowed = |who: &str, query: String| {
+        let app = &app;
+        let who = who.to_owned();
+        async move {
+            let reply = app
+                .get(&format!("/api/v1/scans{query}"), As::Bearer(&who))
+                .await;
+            assert_eq!(reply.status, StatusCode::OK, "{query}: {}", reply.text);
+            ids(&reply.body)
+        }
+    };
+    assert_eq!(
+        narrowed(&session, "?status=failed".to_owned()).await,
+        [their_failure, failed_old]
+    );
+    // What is still in flight: two statuses at once.
+    assert_eq!(
+        narrowed(&session, "?status=pending,scanning".to_owned()).await,
+        [running]
+    );
+    assert_eq!(
+        narrowed(&session, "?branch=release".to_owned()).await,
+        [found]
+    );
+    assert_eq!(
+        narrowed(&session, "?new_issues=true".to_owned()).await,
+        [found]
+    );
+    // The period is whole days in UTC, its last one included.
+    let day = |n: i64| vectispire_domain::day::Day::of(days_ago(n)).to_string();
+    assert_eq!(
+        narrowed(&session, format!("?from={}&to={}", day(2), day(2))).await,
+        [running]
+    );
+    assert_eq!(
+        narrowed(&session, format!("?to={}", day(5))).await,
+        [failed_old]
+    );
+    // The filters add up, and a page is cut from the matches.
+    assert_eq!(
+        narrowed(&session, format!("?repo_id={mine}&status=failed")).await,
+        [failed_old]
+    );
+    assert_eq!(
+        narrowed(&session, "?status=failed&limit=1&offset=1".to_owned()).await,
+        [failed_old]
+    );
+
+    // A restricted reader asking for the failures gets its own only.
+    app.restrict().await;
+    fixtures::grant(&app.db, Some(reader), None, "repository", mine)
+        .await
+        .expect("grant");
+    let token = app.token("reader").await;
+    assert_eq!(
+        narrowed(&token, "?status=failed".to_owned()).await,
+        [failed_old]
+    );
+
+    for refused in [
+        "?status=broken",
+        "?from=17/12/2026",
+        "?from=2026-12-17&to=2026-12-10",
+        "?new_issues=perhaps",
+    ] {
+        let reply = app
+            .get(&format!("/api/v1/scans{refused}"), As::Bearer(&session))
+            .await;
+        assert_eq!(
+            problem(&reply).0,
+            StatusCode::BAD_REQUEST,
+            "{refused}: {}",
+            reply.text
+        );
+    }
+}

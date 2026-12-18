@@ -11,6 +11,7 @@ use crate::api::{Api, ApiFailure, BacklogFilter};
 use crate::app::{Route, use_lang};
 use crate::i18n::issue_filters::FilterWords;
 use crate::i18n::{Lang, Text, fill};
+use crate::icons::{Glyph, Icon};
 use crate::session::Bearer;
 use crate::session::use_session;
 use dioxus::prelude::*;
@@ -109,12 +110,12 @@ pub fn OpenIssueLinks(lang: Lang, open: OpenIssues, scope: BacklogFilter, name: 
     .filter(|(count, _, _)| *count > 0)
     .collect();
     rsx! {
-        for (index, (count, word, wire)) in figures.into_iter().enumerate() {
-            span { key: "{wire}",
-                if index > 0 { " · " }
-                BacklogLink { filter: severity_filter(wire).with_scope(&scope),
+        span { class: "issue-tags",
+            for (count, word, wire) in figures {
+                BacklogLink { key: "{wire}", filter: severity_filter(wire).with_scope(&scope), class: "tag severity-{wire}",
                     label: fill(FilterWords::OpenIssuesOf.get(l), &[("name", &name)]),
                     "{word.get(l)} {count}" }
+                " "
             }
         }
     }
@@ -154,13 +155,15 @@ fn project_facts(lang: Lang, project: &ProjectNode) -> Vec<String> {
         ));
     }
     if !project.languages_unknown_for.is_empty() {
+        let unknown = project.languages_unknown_for.len();
         facts.push(fill(
-            Text::SolutionsLanguagesUnknown.get(lang),
-            &[("count", &count(project.languages_unknown_for.len()))],
+            if unknown == 1 {
+                Text::SolutionsLanguagesUnknownOne.get(lang)
+            } else {
+                Text::SolutionsLanguagesUnknown.get(lang)
+            },
+            &[("count", &count(unknown))],
         ));
-    }
-    if project.checklists_visible {
-        facts.push(Text::SolutionsChecklistOpen.get(lang).to_owned());
     }
     facts
 }
@@ -179,25 +182,36 @@ fn TargetList(
         ul { class: "targets",
             for item in listed {
                 {
-                    let icon = match item.target { ScanTarget::Repository(_) => "⎇", ScanTarget::Container(_) => "▣" };
+                    // Drawn glyphs of one width: the two characters had two, and the names after them did not line up.
+                    let glyph = match item.target { ScanTarget::Repository(_) => Glyph::Branch, ScanTarget::Container(_) => Glyph::Container };
                     let file = TreeAction::File { listed: item.clone(), from: project.clone() };
                     let unfile = project.clone().map(|project| TreeAction::Unfile { listed: item.clone(), project });
                     rsx! {
                         li { key: "{item.target}",
-                            span { aria_hidden: "true", "{icon} " }
+                            span { class: "target-icon", aria_hidden: "true", Icon { glyph } }
                             // The target's own backlog, as the tree has always offered it.
-                            BacklogLink { filter: target_filter(item.target), "{item.name}" }
+                            // An image's digest cut as on the images' screen: the whole reference wrapped across the card.
+                            span { title: "{item.name}",
+                                BacklogLink { filter: target_filter(item.target),
+                                    {match item.target { ScanTarget::Container(_) => super::targets::short_image(&item.name), ScanTarget::Repository(_) => item.name.clone() }} } }
+                            // A target's gestures behind its menu: a button and a ✕ after every name made the
+                            // cards a column of controls.
                             if administers {
-                                button { r#type: "button",
-                                    aria_label: fill(Text::SolutionsAriaFile.get(l), &[("name", &item.name)]),
-                                    onclick: move |_| on_action.call(file.clone()),
-                                    {Text::SolutionsFile.get(l)}
-                                }
-                                if let Some(unfile) = unfile {
-                                    button { r#type: "button", class: "danger",
-                                        aria_label: fill(Text::SolutionsAriaUnfile.get(l), &[("name", &item.name)]),
-                                        onclick: move |_| on_action.call(unfile.clone()),
-                                        "✕"
+                                details { class: "row-menu",
+                                    summary { aria_label: fill(Text::TargetsMenuAria.get(l), &[("name", &item.name)]), "\u{22ef}" }
+                                    div { class: "menu-list",
+                                        button { r#type: "button", class: "menu-item",
+                                            aria_label: fill(Text::SolutionsAriaFile.get(l), &[("name", &item.name)]),
+                                            onclick: move |_| on_action.call(file.clone()),
+                                            {Text::SolutionsFile.get(l)}
+                                        }
+                                        if let Some(unfile) = unfile {
+                                            button { r#type: "button", class: "menu-item danger",
+                                                aria_label: fill(Text::SolutionsAriaUnfile.get(l), &[("name", &item.name)]),
+                                                onclick: move |_| on_action.call(unfile.clone()),
+                                                {crate::i18n::access::AccessWords::SolutionsMenuUnfile.get(l)}
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -233,6 +247,9 @@ fn ProjectCard(
     );
     rsx! {
         article { class: "project", id: "project-{project.id}",
+            // Four rows each card shares with its neighbours (a subgrid): the open issues, the links and the targets
+            // start at one height across the row however long the description above them.
+            div { class: "project-head",
             h3 {
                 // The router's navigation, not the browser's: a page load would forget the session, which
                 // lives in memory only.
@@ -250,25 +267,48 @@ fn ProjectCard(
             p { class: "facts",
                 {project_facts(l, &project).join(" · ")}
             }
+            }
+            // The issues and the links are rows of their own: in one block, a backlog whose tags wrapped to a
+            // second line pushed the links below their neighbour's.
             p { class: "issues",
                 OpenIssueLinks { lang: l, open: project.open_issues, name: project.name.clone(),
                     scope: BacklogFilter { project_id: Some(project.id), ..BacklogFilter::default() } } }
+            // The checklist was only said in the facts' sentence, with nothing to follow: a link now, shown to
+            // whoever sees the whole project — the server's guard, the same flag.
+            if project.checklists_visible {
+                p { class: "project-links",
+                    span { class: "visually-hidden", {Text::SolutionsChecklistOpen.get(l)} " " }
+                    super::RouteLink { to: Route::ProjectChecklist { id: project.id },
+                        "\u{2611} " {crate::i18n::checklists::Words::ProjectLink.get(l)} " \u{2192}" }
+                    // ASVS asks the same thing of the project — the whole of it visible — so it sits beside.
+                    " "
+                    super::RouteLink { to: Route::ProjectAsvs { id: project.id },
+                        {crate::i18n::asvs::Words::ProjectLink.get(l)} " \u{2192}" }
+                }
+            } else {
+                // Its row kept, empty, so the targets below still start where the neighbours' do.
+                p { class: "project-links", aria_hidden: "true" }
+            }
             if administers {
-                div { class: "actions",
-                    button { r#type: "button", disabled: !movable,
-                        aria_label: fill(Text::SolutionsAriaMoveProject.get(l), &[("name", &project.name)]),
-                        onclick: move |_| on_action.call(moving.clone()),
-                        {Text::SolutionsMoveProjectBtn.get(l)}
-                    }
-                    button { r#type: "button",
-                        aria_label: fill(Text::SolutionsAriaEdit.get(l), &[("name", &project.name)]),
-                        onclick: move |_| on_action.call(edit.clone()),
-                        "✎"
-                    }
-                    button { r#type: "button", class: "danger",
-                        aria_label: fill(Text::SolutionsAriaDelete.get(l), &[("name", &project.name)]),
-                        onclick: move |_| on_action.call(delete.clone()),
-                        "✕"
+                details { class: "row-menu head-menu card-menu",
+                    summary { aria_label: fill(Text::TargetsMenuAria.get(l), &[("name", &project.name)]), "\u{22ef}" }
+                    div { class: "menu-list",
+                        button { r#type: "button", class: "menu-item", disabled: !movable,
+                            aria_label: fill(Text::SolutionsAriaMoveProject.get(l), &[("name", &project.name)]),
+                            onclick: move |_| on_action.call(moving.clone()),
+                            {Text::SolutionsMoveProjectBtn.get(l)}
+                        }
+                        button { r#type: "button", class: "menu-item",
+                            aria_label: fill(Text::SolutionsAriaEdit.get(l), &[("name", &project.name)]),
+                            onclick: move |_| on_action.call(edit.clone()),
+                            {Text::TargetsMenuEdit.get(l)}
+                        }
+                        hr {}
+                        button { r#type: "button", class: "menu-item danger",
+                            aria_label: fill(Text::SolutionsAriaDelete.get(l), &[("name", &project.name)]),
+                            onclick: move |_| on_action.call(delete.clone()),
+                            {Text::CommonDelete.get(l)}
+                        }
                     }
                 }
             }
@@ -313,10 +353,16 @@ pub fn SolutionTreeView(
                     TreeAction::NewProject(solution.clone()),
                 );
                 rsx! {
-                    section { class: "solution", key: "{solution.id}",
-                        h2 { "{solution.name}" }
-                        if let Some(description) = &solution.description {
-                            p { class: "muted", "{description}" }
+                    section { class: "card solution", key: "{solution.id}",
+                        div { class: "solution-head",
+                            div {
+                                h2 { "{solution.name}" }
+                                if let Some(description) = &solution.description {
+                                    p { class: "muted", "{description}" }
+                                }
+                            }
+                            super::RouteLink { to: Route::SolutionCompliance { id: solution.id },
+                                {Text::SolutionsComplianceLink.get(l)} " \u{2192}" }
                         }
                         p { class: "facts",
                             {fill(Text::SolutionsRepositoryCount.get(l), &[("count", &solution.repository_count.to_string())])}
@@ -332,27 +378,35 @@ pub fn SolutionTreeView(
                                 scope: BacklogFilter { solution_id: Some(solution.id), ..BacklogFilter::default() } } }
                         if administers {
                             div { class: "actions",
-                                button { r#type: "button", onclick: move |_| on_action.call(add.clone()),
+                                button { r#type: "button", class: "secondary", onclick: move |_| on_action.call(add.clone()),
                                     {Text::SolutionsNewProject.get(l)} }
-                                button { r#type: "button",
-                                    aria_label: fill(Text::SolutionsAriaEdit.get(l), &[("name", &solution.name)]),
-                                    onclick: move |_| on_action.call(edit.clone()), "✎" }
-                                button { r#type: "button", class: "danger",
-                                    aria_label: fill(Text::SolutionsAriaDelete.get(l), &[("name", &solution.name)]),
-                                    onclick: move |_| on_action.call(delete.clone()), "✕" }
+                                details { class: "row-menu",
+                                    summary { aria_label: fill(Text::TargetsMenuAria.get(l), &[("name", &solution.name)]), "\u{22ef}" }
+                                    div { class: "menu-list",
+                                        button { r#type: "button", class: "menu-item",
+                                            aria_label: fill(Text::SolutionsAriaEdit.get(l), &[("name", &solution.name)]),
+                                            onclick: move |_| on_action.call(edit.clone()), {Text::TargetsMenuEdit.get(l)} }
+                                        hr {}
+                                        button { r#type: "button", class: "menu-item danger",
+                                            aria_label: fill(Text::SolutionsAriaDelete.get(l), &[("name", &solution.name)]),
+                                            onclick: move |_| on_action.call(delete.clone()), {Text::CommonDelete.get(l)} }
+                                    }
+                                }
                             }
                         }
                         if solution.projects.is_empty() {
                             p { class: "muted", {Text::SolutionsNoProjects.get(l)} }
                         }
-                        for project in solution.projects.iter().cloned() {
-                            ProjectCard { key: "{project.id}", lang: l, project, administers, movable, on_action }
+                        div { class: "project-grid",
+                            for project in solution.projects.iter().cloned() {
+                                ProjectCard { key: "{project.id}", lang: l, project, administers, movable, on_action }
+                            }
                         }
                     }
                 }
             }
         }
-        section { class: "solution unfiled",
+        section { class: "card solution unfiled",
             h2 { {Text::SolutionsUnfiled.get(l)} }
             p { class: "hint", {Text::SolutionsUnfiledHint.get(l)} }
             p { class: "issues", {open_issues_line(l, &tree.unfiled.open_issues)} }

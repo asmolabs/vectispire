@@ -56,10 +56,20 @@ fn the_log_says_its_chain_then_each_entry() {
         "{}",
         screen.main()
     );
-    // The period's audit dossier is offered beside the log to whoever may read it.
+    // The period's audit dossier is offered beside the log to whoever may read it; the timestamp header turns the
+    // trail to the oldest first.
     assert_eq!(
         screen.buttons(),
-        ["Download the dossier", "Filter", "Previous", "Next"]
+        [
+            "Download the dossier",
+            "Filter",
+            // A log longer than a page is turned above its rows and under them.
+            "Previous",
+            "Next",
+            "Timestamp",
+            "Previous",
+            "Next"
+        ]
     );
 }
 

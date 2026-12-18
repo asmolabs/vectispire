@@ -2,7 +2,8 @@
 //! it, has it scanned (or every one at once) and deletes it, after a confirmation saying what goes with it.
 //! A reader opens from its row a repository's latest SBOM, the reports its CI deposited (coverage, tests,
 //! SARIF), the pipeline snippets that gate on it, and its public badge — published or revoked by whoever
-//! triages. Each tool opens in a panel above the table, one at a time, rather than a dialog over it.
+//! triages. The documents (SBOM, exports, badge) open in a dialog over the table; the imports and the pipeline
+//! snippets are pages of their own, read at length and worth a link.
 
 use super::Confirm;
 use super::failure_text;
@@ -58,8 +59,8 @@ pub fn Repositories() -> Element {
     let mut filing = use_signal(|| None::<i64>);
     let mut exporting = use_signal(|| None::<i64>);
     let mut sbom = use_signal(|| None::<i64>);
-    // One tool panel at a time, under the table's title: imports, CI/CD or badge.
-    let mut tool = use_signal(|| None::<TargetAction>);
+    // The badge's dialog; the imports and the pipeline are pages of their own, as the API surface is.
+    let mut badge = use_signal(|| None::<i64>);
     let mut scan_all = use_signal(|| None::<ScanAll>);
     let mut scanning_all = use_signal(|| false);
     let mut error = use_signal(|| None::<String>);
@@ -129,8 +130,12 @@ pub fn Repositories() -> Element {
                 TargetAction::File(id) => filing.set(Some(id)),
                 TargetAction::Export(id) => exporting.set(Some(id)),
                 TargetAction::Sbom(id) => sbom.set(Some(id)),
-                TargetAction::Imports(_) | TargetAction::Cicd(_) | TargetAction::Badge(_) => {
-                    tool.set(Some(action));
+                TargetAction::Badge(id) => badge.set(Some(id)),
+                TargetAction::Imports(id) => {
+                    navigator().push(Route::RepositoryImportsPage { id });
+                }
+                TargetAction::Cicd(id) => {
+                    navigator().push(Route::RepositoryCicdPage { id });
                 }
                 TargetAction::Apis(id) => {
                     navigator().push(Route::RepositoryApisPage { id });
@@ -261,22 +266,24 @@ pub fn Repositories() -> Element {
             });
         }
     };
-    let tool_row = tool().and_then(|action| {
-        let id = match action {
-            TargetAction::Imports(id) | TargetAction::Cicd(id) | TargetAction::Badge(id) => id,
-            _ => return None,
-        };
-        rows.iter()
-            .find(|r| r.id == id)
-            .map(|r| (action, id, r.display_name.clone()))
-    });
 
     rsx! {
-        section {
-            h1 { {Text::RepositoriesTitle.get(l)} }
-            if administers && !rows.is_empty() {
-                button { r#type: "button", disabled: scanning_all(), onclick: scan_everything,
-                    {if scanning_all() { ProjectWords::ScanAllRunning } else { ProjectWords::ScanAllBtn }.get(l)}
+        section { class: "repositories-page",
+            // The page's two gestures in its head, as on every other list: they sat under the title, left-aligned.
+            div { class: "page-head with-action",
+                div { h1 { {Text::RepositoriesTitle.get(l)} } p { class: "subtitle", {Text::RepositoriesSubtitle.get(l)} } }
+                if administers {
+                    div { class: "head-actions",
+                        if !rows.is_empty() {
+                            button { r#type: "button", class: "secondary", disabled: scanning_all(), onclick: scan_everything,
+                                {if scanning_all() { ProjectWords::ScanAllRunning } else { ProjectWords::ScanAllBtn }.get(l)}
+                            }
+                        }
+                        button { r#type: "button",
+                            onclick: move |_| { draft.set(RepositoryDraft::default()); editing.set(Some(Editing::New)); },
+                            {Text::RepositoriesAddBtn.get(l)}
+                        }
+                    }
                 }
             }
             if let Some(outcome) = scan_all() {
@@ -289,30 +296,28 @@ pub fn Repositories() -> Element {
                     }
                 }
             }
-            if let Some((action, id, name)) = tool_row {
-                match action {
-                    TargetAction::Imports(_) => rsx! { super::ImportsPanel { key: "i{id}", lang: l, repository: id, name, on_close: move |()| tool.set(None) } },
-                    TargetAction::Cicd(_) => rsx! { super::CicdPanel { key: "c{id}", lang: l, repository: id, name, on_close: move |()| tool.set(None) } },
-                    _ => rsx! { super::BadgePanel { key: "b{id}", lang: l, repository: id, name, on_close: move |()| tool.set(None) } },
+            if let Some(id) = badge() {
+                if let Some(row) = rows.iter().find(|r| r.id == id) {
+                    super::BadgePanel { key: "b{id}", lang: l, repository: id, name: row.display_name.clone(),
+                        on_close: move |()| badge.set(None) }
                 }
             }
             if let Some(message) = error() { p { class: "error", role: "alert", "{message}" } }
             if let Some(message) = notice() { p { class: "notice", role: "status", "{message}" } }
-            if administers && editing().is_none() {
-                button { r#type: "button",
-                    onclick: move |_| { draft.set(RepositoryDraft::default()); editing.set(Some(Editing::New)); },
-                    {Text::RepositoriesAddBtn.get(l)}
-                }
-            }
             if let Some(mode) = editing() {
-                {Loaded::of(l, choices).show(|read| rsx! {
-                RepositoryForm { lang: l, draft: draft(), choices: read.clone(),
-                    editing: matches!(mode, Editing::Existing(_)),
-                    on_change: move |next| draft.set(next),
-                    on_submit: submit.clone(),
+                super::Dialog { label: Text::RepositoriesAddBtn.get(l).to_owned(), class: "form-dialog",
                     on_cancel: move |()| { editing.set(None); error.set(None); },
+                    // Shown here too: the page's own line sits behind the dialog.
+                    if let Some(message) = error() { p { class: "error", role: "alert", "{message}" } }
+                    {Loaded::of(l, choices).show(|read| rsx! {
+                    RepositoryForm { lang: l, draft: draft(), choices: read.clone(),
+                        editing: matches!(mode, Editing::Existing(_)),
+                        on_change: move |next| draft.set(next),
+                        on_submit: submit.clone(),
+                        on_cancel: move |()| { editing.set(None); error.set(None); },
+                    }
+                    })}
                 }
-                })}
             }
             if let Some(id) = exporting() {
                 if let Some(row) = rows.iter().find(|r| r.id == id) {

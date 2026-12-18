@@ -697,6 +697,7 @@ fn api() -> Routes {
         )
         // The exploration and threat screens (`routes::exploration`, `history`, `exceptions`, `threat_intel`,
         // `advisor`, `notification_center`, `agent_activity`).
+        .route("/api/v1/inventory/summary", get(exploration::summary))
         .route("/api/v1/inventory/search", get(exploration::search))
         .route("/api/v1/inventory/versions", get(exploration::versions))
         .route("/api/v1/sbom/diff", get(exploration::diff))

@@ -5,6 +5,7 @@
 //! (JSON, the manifest's own spelling), which is what the agent fetches and the digest covers.
 
 use super::failure_text;
+use super::table::{SortHeader, SortKey, TablePager, use_table};
 use super::words::day;
 use super::{DownloadHref, save_href};
 use super::{Loaded, LoadedValue, use_api, use_api_when};
@@ -55,17 +56,34 @@ pub fn PluginTable(
     on_action: EventHandler<PluginAction>,
 ) -> Element {
     let l = lang;
+    let table = use_table();
+    let total = rows.len();
+    let rows = table.arrange(&rows, |row, column| match column {
+        "image" => SortKey::text(
+            row.manifest
+                .as_ref()
+                .and_then(|m| m.image())
+                .unwrap_or_default(),
+        ),
+        "signer" => SortKey::text(&signer(l, row)),
+        "state" => SortKey::text(if row.enabled {
+            Words::PluginsEnabled.get(l)
+        } else {
+            Words::PluginsDisabled.get(l)
+        }),
+        _ => SortKey::text(&row.id),
+    });
     rsx! {
         if rows.is_empty() {
             p { {Words::PluginsNone.get(l)} }
         } else {
             table {
                 thead { tr {
-                    th { {Words::PluginsColId.get(l)} }
-                    th { {Words::PluginsColImage.get(l)} }
+                    SortHeader { table, column: "id", label: Words::PluginsColId.get(l) }
+                    SortHeader { table, column: "image", label: Words::PluginsColImage.get(l) }
                     th { {Words::PluginsColLanguages.get(l)} }
-                    th { {Words::PluginsColSigner.get(l)} }
-                    th { {Words::PluginsColState.get(l)} }
+                    SortHeader { table, column: "signer", label: Words::PluginsColSigner.get(l) }
+                    SortHeader { table, column: "state", label: Words::PluginsColState.get(l) }
                     th {}
                 } }
                 tbody {
@@ -76,13 +94,21 @@ pub fn PluginTable(
                             rsx! {
                                 tr { key: "{plugin.id}",
                                     td { code { "{plugin.id}" } br {} small { "{plugin.name}" } }
-                                    td { code { {plugin.manifest.as_ref().and_then(|m| m.image()).unwrap_or_default().to_owned()} } }
+                                    {
+                                        // `registry/name@sha256:…` cut to the name and the digest's first twelve: the
+                                        // whole reference, sixty-four hex digits, pushed every other column off the screen.
+                                        let image = plugin.manifest.as_ref().and_then(|m| m.image()).unwrap_or_default().to_owned();
+                                        let short = match image.split_once("@sha256:") {
+                                            Some((name, digest)) => format!("{}@{}", name.rsplit('/').next().unwrap_or(name), digest.chars().take(12).collect::<String>()),
+                                            None => image.clone(),
+                                        };
+                                        rsx! { td { class: "image", title: "{image}", code { "{short}" } } }
+                                    }
                                     td { "{languages}" }
-                                    td { {signer(l, &plugin)}
-                                        if let Some(waiver) = &plugin.unsigned_waiver {
-                                            br {} small { class: "warning", {fill(Words::PluginsWaived.get(l), &[("justification", &waiver.justification)])} }
-                                        } }
-                                    td { {if plugin.enabled { Words::PluginsEnabled.get(l) } else { Words::PluginsDisabled.get(l) }} br {} small { {day(plugin.updated_at)} } }
+                                    td { {signer(l, &plugin)} }
+                                    td { span { class: if plugin.enabled { "tag verdict-passing" } else { "tag severity-medium" },
+                                        {if plugin.enabled { Words::PluginsEnabled.get(l) } else { Words::PluginsDisabled.get(l) }} }
+                                        br {} small { class: "muted", {day(plugin.updated_at)} } }
                                     td { class: "actions",
                                         if reads_projects {
                                             button { r#type: "button", onclick: { let id = id.clone(); move |_| on_action.call(PluginAction::Projects(id.clone())) }, {Words::PluginsProjects.get(l)} }
@@ -99,11 +125,19 @@ pub fn PluginTable(
                                         }
                                     }
                                 }
+                                // The waiver's justification on a line of its own under the plugin: in the signer's
+                                // column it cut a sentence into a narrow stack beside the identity.
+                                if let Some(waiver) = &plugin.unsigned_waiver {
+                                    tr { class: "row-note",
+                                        td { colspan: "6", small { class: "warning", {fill(Words::PluginsWaived.get(l), &[("justification", &waiver.justification)])} } }
+                                    }
+                                }
                             }
                         }
                     }
                 }
             }
+            TablePager { lang: l, table, total }
         }
     }
 }
@@ -148,9 +182,11 @@ pub fn ReportPluginTable(
                         None => Words::ReportPluginsNotServing.get(l).to_owned(),
                     }}
                     " · "
-                    {if plugin.enabled { Words::PluginsEnabled.get(l) } else { Words::PluginsDisabled.get(l) }}
+                    span { class: if plugin.enabled { "tag verdict-passing" } else { "tag" },
+                        {if plugin.enabled { Words::PluginsEnabled.get(l) } else { Words::PluginsDisabled.get(l) }} }
                     if governs {
-                        button { r#type: "button",
+                        " "
+                        button { r#type: "button", class: "secondary",
                             onclick: { let id = plugin.id.clone(); let on = !plugin.enabled; move |_| on_action.call(ReportAction::SetEnabled(id.clone(), on)) },
                             {if plugin.enabled { Words::PluginsDisable.get(l) } else { Words::PluginsEnable.get(l) }} }
                     }
@@ -166,7 +202,11 @@ pub fn ReportPluginTable(
                         for manifest in plugin.manifests.clone() {
                             tr { key: "{manifest.digest}",
                                 td { code { {manifest.digest.chars().take(12).collect::<String>()} } }
-                                td { {status_word(manifest.status).get(l)}
+                                td { span { class: match manifest.status {
+                                        ManifestStatus::PendingApproval => "tag severity-medium",
+                                        ManifestStatus::Withdrawn => "tag",
+                                        _ => "tag verdict-passing",
+                                    }, {status_word(manifest.status).get(l)} }
                                     if let Some(reason) = &manifest.withdrawal_justification { br {} small { "{reason}" } } }
                                 td { {day(manifest.registered_at)} br {} small { "{manifest.registered_by}" } }
                                 td { class: "actions",

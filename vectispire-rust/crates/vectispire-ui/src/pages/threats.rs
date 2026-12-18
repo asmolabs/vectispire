@@ -6,6 +6,7 @@
 //! test are offered to whom the server admits — and the server refuses the rest anyway.
 
 use super::failure_text;
+use super::table::{SortHeader, SortKey, TablePager, use_table};
 use super::{Loaded, answered, use_api, use_api_when};
 use crate::api::Api;
 use crate::app::{Route, use_lang};
@@ -20,84 +21,220 @@ use vectispire_contracts::agent_activity::{Activity, UnroutableLabel, UnservedCr
 use vectispire_contracts::exceptions::{ExceptionEntry, Register, ReviewRequest};
 use vectispire_contracts::notification_center::{ChannelStatus, NOT_DELIVERED};
 use vectispire_contracts::role::Role;
-use vectispire_contracts::threat_intel::{FleetSummary, ThreatIntelRecord, ThreatIntelStatus};
+use vectispire_contracts::threat_intel::{
+    FeedState, FleetSummary, PrioritizedIssue, PriorityTier, ThreatIntelRecord, ThreatIntelStatus,
+};
 use vectispire_kernel::instant::Instant;
 
 fn when(at: Option<Instant>) -> String {
     at.map_or_else(|| "—".to_owned(), Instant::display_seconds)
 }
 
+/// The day alone in a register's column, the second on hover: an expiry is a date, and a column of
+/// `10:19:47` read as noise beside the decisions.
+fn on_day(at: Option<Instant>) -> String {
+    at.map_or_else(|| "—".to_owned(), super::words::day)
+}
+
 // -------------------------------------------------------------------------------------- threat feeds
 
-/// Both feeds' state — a pure component.
+/// A feed's state as a tag, tinted as a scan's would be.
+fn feed_tag(l: Lang, state: FeedState) -> Element {
+    let class = match state {
+        FeedState::Synced => "completed",
+        FeedState::Failed => "failed",
+        FeedState::NeverSynced => "pending",
+    };
+    rsx! { span { class: "tag scan-{class}", {words::feed_state(state).get(l)} } }
+}
+
+/// When a feed was last read, as how long ago.
+fn read_line(l: Lang, at: Option<Instant>, now: Option<Instant>) -> String {
+    match at {
+        Some(_) => fill(
+            Words::FeedRead.get(l),
+            &[("ago", &super::approvals::ago(l, at, now))],
+        ),
+        None => Words::FeedNeverRead.get(l).to_owned(),
+    }
+}
+
+/// Both feeds' state, a card each — a pure component.
 #[component]
-pub fn FeedStatusPanel(lang: Lang, status: ThreatIntelStatus) -> Element {
+pub fn FeedStatusPanel(
+    lang: Lang,
+    status: ThreatIntelStatus,
+    /// Now, for "3 h ago"; the tests give a fixed one.
+    #[props(default)]
+    now: Option<Instant>,
+) -> Element {
     let l = lang;
+    let now = now.or_else(crate::page::now);
     let epss = status.epss.clone();
     rsx! {
-        h2 { {Words::KevTitle.get(l)} " — " {words::feed_state(status.status).get(l)} }
-        p { {fill(Words::KevFigures.get(l), &[
-            ("version", status.kev_catalog_version.as_deref().unwrap_or("—")),
-            ("released", &when(status.kev_released_at)),
-            ("kev", &status.total_kev.to_string()),
-            ("total", &status.total_cves.to_string()),
-            ("at", &when(status.last_synced_at)),
-        ])} }
-        if let Some(error) = &status.last_error {
-            p { class: "error", {fill(Words::FeedError.get(l), &[("at", &when(status.last_attempt_at)), ("error", error)])} }
+        article { class: "card feed",
+            h2 { {Words::KevTitle.get(l)} " " {feed_tag(l, status.status)} }
+            p { {fill(Words::FeedKevLine.get(l), &[
+                ("version", status.kev_catalog_version.as_deref().unwrap_or("—")),
+                ("kev", &status.total_kev.to_string()),
+                ("total", &status.total_cves.to_string()),
+            ])} }
+            p { class: "muted", title: "{when(status.last_synced_at)}", {read_line(l, status.last_synced_at, now)} }
+            if let Some(error) = &status.last_error {
+                p { class: "error", title: "{error}", {fill(Words::FeedError.get(l), &[("at", &when(status.last_attempt_at)), ("error", error)])} }
+            }
+            if status.backlog_updated_count > 0 {
+                p { class: "muted", {fill(Words::FeedUpdated.get(l), &[("count", &status.backlog_updated_count.to_string())])} }
+            }
         }
-        if status.backlog_updated_count > 0 {
-            p { {fill(Words::FeedUpdated.get(l), &[("count", &status.backlog_updated_count.to_string())])} }
-        }
-        h2 { {Words::EpssTitle.get(l)} " — " {words::feed_state(epss.status).get(l)} }
-        p { {fill(Words::EpssFigures.get(l), &[
-            ("model", epss.model_version.as_deref().unwrap_or("—")),
-            ("date", &when(epss.score_date)),
-            ("count", &epss.total_scored.to_string()),
-            ("at", &when(epss.last_synced_at)),
-        ])} }
-        if epss.in_progress { p { role: "status", {Words::FeedInProgress.get(l)} } }
-        if let Some(error) = &epss.last_error {
-            p { class: "error", {fill(Words::FeedError.get(l), &[("at", &when(epss.last_attempt_at)), ("error", error)])} }
-        }
-        if epss.backlog_updated_count > 0 {
-            p { {fill(Words::FeedUpdated.get(l), &[("count", &epss.backlog_updated_count.to_string())])} }
+        article { class: "card feed",
+            h2 { {Words::EpssTitle.get(l)} " " {feed_tag(l, epss.status)} }
+            p { {fill(Words::FeedEpssLine.get(l), &[
+                ("model", epss.model_version.as_deref().unwrap_or("—")),
+                ("date", &epss.score_date.map_or_else(|| "—".to_owned(), super::words::day)),
+                ("count", &epss.total_scored.to_string()),
+            ])} }
+            p { class: "muted", title: "{when(epss.last_synced_at)}", {read_line(l, epss.last_synced_at, now)} }
+            if epss.in_progress { p { role: "status", {Words::FeedInProgress.get(l)} } }
+            if let Some(error) = &epss.last_error {
+                p { class: "error", title: "{error}", {fill(Words::FeedError.get(l), &[("at", &when(epss.last_attempt_at)), ("error", error)])} }
+            }
+            if epss.backlog_updated_count > 0 {
+                p { class: "muted", {fill(Words::FeedUpdated.get(l), &[("count", &epss.backlog_updated_count.to_string())])} }
+            }
         }
     }
 }
 
-/// The exploitation ranking — a pure component.
+/// A value nobody measured: a dash to the eye, "unknown" to a screen reader — never a zero.
+fn unmeasured(l: Lang) -> Element {
+    rsx! {
+        span { class: "muted", title: Words::Unknown.get(l), "aria-hidden": "true", "\u{2014}" }
+        span { class: "visually-hidden", {Words::Unknown.get(l)} }
+    }
+}
+
+/// The ranking's narrowing: every issue, those the catalogue lists, or one tier.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Narrow {
+    All,
+    Kev,
+    Tier(PriorityTier),
+}
+
+impl Narrow {
+    fn holds(self, issue: &PrioritizedIssue) -> bool {
+        match self {
+            Self::All => true,
+            Self::Kev => issue.kev,
+            Self::Tier(tier) => issue.priority_tier == tier,
+        }
+    }
+}
+
+/// The exploitation ranking — a pure component: the fleet's four figures, then the issues narrowed by tier, one
+/// line each.
 #[component]
 pub fn PrioritiesTable(lang: Lang, summary: FleetSummary) -> Element {
     let l = lang;
+    let mut narrow = use_signal(|| Narrow::All);
+    let table = use_table();
+    let shown: Vec<PrioritizedIssue> = summary
+        .top_priorities
+        .iter()
+        .filter(|issue| narrow().holds(issue))
+        .cloned()
+        .collect();
+    let total = shown.len();
+    let priorities = table.arrange(&shown, |issue, column| match column {
+        "target" => SortKey::text(&issue.target_name),
+        "cvss" => SortKey::decimal(issue.cvss_score),
+        "epss" => SortKey::decimal(issue.epss_score),
+        // Known exploited first when ascending, as the most urgent comes first in every other column.
+        "kev" => SortKey::number(Some(i64::from(!issue.kev))),
+        "priority" => SortKey::number(Some(-i64::from(issue.priority_score))),
+        "identifier" => SortKey::text(&issue.identifier),
+        // Declared most urgent first: the tier's order, not its name's.
+        _ => SortKey::number(Some(issue.priority_tier as i64)),
+    });
+    let mut narrowings = vec![
+        (Narrow::All, Words::NarrowAll.get(l).to_owned()),
+        (Narrow::Kev, "KEV".to_owned()),
+    ];
+    for tier in [
+        PriorityTier::CriticalArmed,
+        PriorityTier::HighProbable,
+        PriorityTier::MediumTheoretical,
+        PriorityTier::LowProbability,
+    ] {
+        narrowings.push((Narrow::Tier(tier), words::tier(tier).get(l).to_owned()));
+    }
+    let mean = format!("{} %", percent(summary.average_fleet_epss));
     rsx! {
-        p { {fill(Words::PrioritiesFigures.get(l), &[
-            ("total", &summary.total_vulnerabilities.to_string()),
-            ("kev", &summary.active_kev_count.to_string()),
-            ("high", &summary.high_epss_count.to_string()),
-            ("mean", &summary.average_fleet_epss.to_string()),
-        ])} }
+        div { class: "kpis",
+            div { class: "card kpi", p { class: "kpi-label", {Words::KpiOpen.get(l)} } p { class: "kpi-value", "{summary.total_vulnerabilities}" } }
+            div { class: "card kpi", p { class: "kpi-label", {Words::KpiKev.get(l)} }
+                p { class: if summary.active_kev_count > 0 { "kpi-value danger-ink" } else { "kpi-value" }, "{summary.active_kev_count}" } }
+            div { class: "card kpi", p { class: "kpi-label", {Words::KpiHighEpss.get(l)} } p { class: "kpi-value", "{summary.high_epss_count}" } }
+            div { class: "card kpi", p { class: "kpi-label", {Words::KpiMeanEpss.get(l)} } p { class: "kpi-value", "{mean}" } }
+        }
+        h2 { {Words::PrioritiesTitle.get(l)} }
         if !summary.top_priorities.is_empty() {
-            table {
+            div { class: "chips", role: "group", aria_label: Words::ColTier.get(l),
+                for (which, label) in narrowings {
+                    button { key: "{label}", r#type: "button", class: "chip",
+                        aria_pressed: if narrow() == which { "true" } else { "false" },
+                        onclick: move |_| narrow.set(which),
+                        "{label} " span { class: "count", {summary.top_priorities.iter().filter(|i| which.holds(i)).count().to_string()} } }
+                }
+            }
+            if shown.is_empty() { p { class: "muted", {Words::NarrowNothing.get(l)} } } else {
+            div { class: "table-scroll",
+            table { class: "ranking",
                 thead { tr {
-                    th { {Words::ColIdentifier.get(l)} } th { {Words::ColTarget.get(l)} } th { {Words::ColCvss.get(l)} }
-                    th { {Words::ColEpss.get(l)} } th { "KEV" } th { {Words::ColPriority.get(l)} }
-                    th { {Words::ColTier.get(l)} } th { {Words::ColAction.get(l)} }
+                    SortHeader { table, column: "tier", label: Words::ColTier.get(l), class: "tier" }
+                    SortHeader { table, column: "identifier", label: Words::ColIdentifier.get(l) }
+                    SortHeader { table, column: "target", label: Words::ColTarget.get(l), class: "target" }
+                    SortHeader { table, column: "cvss", label: Words::ColCvss.get(l), class: "num" }
+                    SortHeader { table, column: "epss", label: Words::ColEpss.get(l), class: "epss" }
+                    SortHeader { table, column: "kev", label: "KEV", class: "kev" }
+                    SortHeader { table, column: "priority", label: Words::ColPriority.get(l), class: "num" }
+                    th { class: "action", {Words::ColAction.get(l)} }
                 } }
                 tbody {
-                    for issue in summary.top_priorities.iter() {
-                        tr { key: "{issue.issue_id}", class: if issue.kev { "danger" } else { "" },
-                            td { "{issue.identifier}" br {} small { "{issue.title}" } }
-                            td { "{issue.target_name}" }
-                            td { {issue.cvss_score.map_or_else(|| Words::Unknown.get(l).to_owned(), |c| c.to_string())} }
-                            td { {issue.epss_score.map_or_else(|| Words::Unknown.get(l).to_owned(), |e| format!("{} %", percent(e)))} }
-                            td { {if issue.kev { Words::Yes.get(l) } else { Words::No.get(l) }} }
-                            td { "{issue.priority_score}" }
-                            td { {words::tier(issue.priority_tier).get(l)} }
-                            td { {words::action(issue.recommended_action).get(l)} }
+                    for issue in priorities.iter() {
+                        tr { key: "{issue.issue_id}",
+                            class: if issue.priority_tier == PriorityTier::LowProbability { "quiet" } else { "" },
+                            td { class: "tier", span { class: "tag tier-{issue.priority_tier as i64}", {words::tier(issue.priority_tier).get(l)} } }
+                            td { class: "what",
+                                super::RouteLink { to: Route::IssueDetail { id: issue.issue_id }, code { "{issue.identifier}" } }
+                                small { class: "muted", title: "{issue.title}", "{issue.title}" } }
+                            td { class: "target", title: "{issue.target_name}", "{issue.target_name}" }
+                            td { class: "num",
+                                match issue.cvss_score { Some(c) => rsx! { "{c}" }, None => unmeasured(l) } }
+                            td { class: "epss",
+                                match issue.epss_score {
+                                    Some(e) => rsx! {
+                                        span { class: "epss-cell",
+                                            svg { class: "bar", view_box: "0 0 100 6", preserve_aspect_ratio: "none", "aria-hidden": "true",
+                                                rect { class: "track", x: "0", y: "0", width: "100", height: "6", rx: "3" }
+                                                rect { class: if e >= 0.5 { "grow bar-critical" } else if e >= 0.2 { "grow bar-medium" } else { "grow" }, x: "0", y: "0",
+                                                    width: "{(e * 100.0).clamp(0.0, 100.0)}", height: "6", rx: "3" } }
+                                            span { class: "num", {format!("{} %", percent(e))} } }
+                                    },
+                                    None => unmeasured(l),
+                                } }
+                            td { class: "kev",
+                                if issue.kev { span { class: "tag danger", "KEV" } }
+                                else { span { class: "visually-hidden", {Words::No.get(l)} } } }
+                            td { class: "num", strong { "{issue.priority_score}" } }
+                            td { class: "action", {words::action(issue.recommended_action).get(l)} }
                         }
                     }
                 }
+            }
+            }
+            TablePager { lang: l, table, total }
             }
         }
     }
@@ -282,38 +419,60 @@ pub fn ThreatIntel() -> Element {
 
     rsx! {
         section {
-            h1 { {Words::ThreatTitle.get(l)} }
-            p { class: "subtitle", {Words::ThreatSubtitle.get(l)} }
-            {Loaded::asked(l, status).show(|current| rsx! { FeedStatusPanel { lang: l, status: current.clone() } })}
-            if leads {
-                button { r#type: "button", disabled: syncing(), onclick: sync,
-                    {if syncing() { Words::SyncRunning.get(l) } else { Words::SyncButton.get(l) }} }
+            div { class: "page-head with-action",
+                div {
+                    h1 { {Words::ThreatTitle.get(l)} }
+                    p { class: "subtitle", {Words::ThreatSubtitle.get(l)} }
+                }
+                if leads {
+                    button { r#type: "button", class: "secondary", disabled: syncing(), onclick: sync,
+                        {if syncing() { Words::SyncRunning.get(l) } else { Words::SyncButton.get(l) }} }
+                }
             }
-            h2 { {Words::LookupTitle.get(l)} }
-            form { onsubmit: lookup,
-                input { value: "{cve}", required: true, maxlength: 500, placeholder: "CVE-2021-44228", oninput: move |e| cve.set(e.value()) }
-                button { r#type: "submit", {Words::Search.get(l)} }
-                if acts { button { r#type: "button", onclick: explain, {Words::ExplainButton.get(l)} } }
+            div { class: if reads_governance { "intel-top" } else { "intel-top lookup-only" },
+                {Loaded::asked(l, status).show(|current| rsx! { FeedStatusPanel { lang: l, status: current.clone() } })}
+                article { class: "card lookup",
+                    h2 { {Words::LookupTitle.get(l)} }
+                    form { onsubmit: lookup,
+                        input { value: "{cve}", required: true, maxlength: 500, placeholder: "CVE-2021-44228",
+                            aria_label: Words::LookupTitle.get(l), oninput: move |e| cve.set(e.value()) }
+                        button { r#type: "submit", {Words::Search.get(l)} }
+                    }
+                }
             }
             match found() {
                 None => rsx! {},
-                Some(Lookup::Found(record)) => rsx! { p { {lookup_line(l, &record)} } },
+                Some(Lookup::Found(record)) => rsx! {
+                    div { class: "card lookup-answer",
+                        code { "{record.cve_id}" }
+                        if record.kev { span { class: "tag danger", "KEV" } }
+                        span { {lookup_line(l, &record)} }
+                        if acts { button { r#type: "button", class: "secondary", onclick: explain.clone(), {Words::ExplainButton.get(l)} } }
+                    }
+                },
                 // Unknown to the feeds is an answer; a lookup that failed is not, and is not worded as one.
-                Some(Lookup::Unknown) => rsx! { p { role: "status", {Words::LookupNothing.get(l)} } },
+                Some(Lookup::Unknown) => rsx! {
+                    div { class: "card lookup-answer",
+                        span { role: "status", {Words::LookupNothing.get(l)} }
+                        // Unknown to the feeds is not unknown to the explanation, which reads more than they do.
+                        if acts { button { r#type: "button", class: "secondary", onclick: explain.clone(), {Words::ExplainButton.get(l)} } }
+                    }
+                },
                 Some(Lookup::Failed(message)) => rsx! { p { class: "error", role: "alert", "{message}" } },
             }
             {answered(advice().as_ref(), |explained| rsx! { AdviceView { lang: l, advice: explained.clone() } })}
-            h2 { {Words::PrioritiesTitle.get(l)} }
             {Loaded::of(l, priorities).show(|summary| rsx! { PrioritiesTable { lang: l, summary: summary.clone() } })}
             if leads {
-                h2 { {Words::VexTitle.get(l)} }
-                p { class: "hint", {Words::VexHint.get(l)} }
-                form { onsubmit: import,
-                    label { {Words::VexPaste.get(l)}
-                        textarea { rows: 8, value: "{document}", oninput: move |e| document.set(e.value()) } }
-                    button { r#type: "submit", {Words::VexImport.get(l)} }
+                details { class: "card folded-form",
+                    summary { {Words::VexTitle.get(l)} }
+                    p { class: "hint", {Words::VexHint.get(l)} }
+                    form { onsubmit: import,
+                        label { {Words::VexPaste.get(l)}
+                            textarea { rows: 8, value: "{document}", oninput: move |e| document.set(e.value()) } }
+                        button { r#type: "submit", {Words::VexImport.get(l)} }
+                    }
+                    if let Some(message) = imported() { p { role: "status", "{message}" } }
                 }
-                if let Some(message) = imported() { p { role: "status", "{message}" } }
             }
         }
     }
@@ -331,37 +490,85 @@ pub fn ExceptionTable(
 ) -> Element {
     let l = lang;
     let c = register.counts;
-    let row_class = |entry: &ExceptionEntry| if entry.lapsed { "danger" } else { "" };
+    let table = use_table();
+    let total = register.entries.len();
+    let entries = table.arrange(&register.entries, |entry, column| match column {
+        "target" => SortKey::text(entry.target_name.as_deref().unwrap_or_default()),
+        "decision" => SortKey::text(&entry.decision),
+        "expires" => SortKey::instant(entry.expires_at),
+        "reviewed" => SortKey::instant(entry.last_reviewed_at),
+        _ => SortKey::text(entry.identifier.as_deref().unwrap_or_default()),
+    });
+    let rule_table = use_table();
+    let rule_total = register.rules.len();
+    let rules = rule_table.arrange(&register.rules, |rule, column| match column {
+        "state" => SortKey::text(&super::rule_state(l, &rule.state)),
+        "decision" => SortKey::text(&rule.decision),
+        "issues" => SortKey::number(Some(rule.issues)),
+        "expires" => SortKey::instant(Some(rule.expires_at)),
+        _ => SortKey::number(Some(rule.rule_id)),
+    });
+    let row_class = |entry: &ExceptionEntry| if entry.lapsed { "lapsed" } else { "" };
+    let decision_tag = |value: &str| {
+        rsx! { span { class: "tag triage-{value}", {super::words::triage_status(l, value)} } }
+    };
+    let why = |value: &str| {
+        vectispire_contracts::exports::disposition::VexJustification::from_wire(value).map_or_else(
+            || value.to_owned(),
+            |j| super::words::justification(l, j).to_owned(),
+        )
+    };
     rsx! {
-        p { {fill(Words::ExceptionsFigures.get(l), &[
+        p { class: "visually-hidden", {fill(Words::ExceptionsFigures.get(l), &[
             ("granted", &c.granted.to_string()), ("awaiting", &c.awaiting_approval.to_string()),
             ("lapsed", &c.lapsed.to_string()), ("never", &c.never_reviewed.to_string()),
         ])} }
-        if register.entries.is_empty() { p { {Words::Nothing.get(l)} } } else {
-            table {
+        div { class: "kpis", "aria-hidden": "true",
+            div { class: "card kpi", p { class: "kpi-label", {Words::ExceptionsGranted.get(l)} } p { class: "kpi-value", "{c.granted}" } }
+            div { class: "card kpi", p { class: "kpi-label", {Words::ExceptionsAwaiting.get(l)} }
+                p { class: if c.awaiting_approval > 0 { "kpi-value warning-ink" } else { "kpi-value" }, "{c.awaiting_approval}" } }
+            div { class: "card kpi", p { class: "kpi-label", {Words::ExceptionsLapsed.get(l)} }
+                p { class: if c.lapsed > 0 { "kpi-value danger-ink" } else { "kpi-value" }, "{c.lapsed}" } }
+            div { class: "card kpi", p { class: "kpi-label", {Words::ExceptionsNever.get(l)} }
+                p { class: if c.never_reviewed > 0 { "kpi-value warning-ink" } else { "kpi-value" }, "{c.never_reviewed}" } }
+        }
+        section { class: "card exceptions",
+        if register.entries.is_empty() { p { class: "empty", {Words::Nothing.get(l)} } } else {
+            div { class: "table-scroll", tabindex: "0", role: "region", aria_label: Words::ExceptionsTitle.get(l),
+            table { class: "exceptions",
                 thead { tr {
-                    th { {Words::ColIdentifier.get(l)} } th { {Words::ColTarget.get(l)} } th { {Words::ColDecision.get(l)} }
-                    th { {Words::ColJustification.get(l)} } th { {Words::ColDecidedBy.get(l)} } th { {Words::ColExpires.get(l)} }
-                    th { {Words::ColReviewed.get(l)} }
-                    if reviews { th {} }
+                    SortHeader { table, column: "identifier", label: Words::ColIdentifier.get(l) }
+                    SortHeader { table, column: "decision", label: Words::ColDecision.get(l) }
+                    th { {Words::ColJustification.get(l)} }
+                    th { {Words::ColDecidedBy.get(l)} }
+                    SortHeader { table, column: "expires", label: Words::ColExpires.get(l) }
+                    SortHeader { table, column: "reviewed", label: Words::ColReviewed.get(l) }
+                    if reviews { th { class: "actions", span { class: "visually-hidden", {Words::ReviewTitle.get(l)} } } }
                 } }
                 tbody {
-                    for entry in register.entries.iter() {
+                    for entry in entries.iter() {
                         tr { key: "{entry.issue_id}", class: row_class(entry),
-                            td { {entry.identifier.clone().unwrap_or_else(|| format!("#{}", entry.issue_id))} }
-                            td { {entry.target_name.clone().unwrap_or_else(|| "—".to_owned())} }
-                            td { "{entry.decision}" if let Some(asked) = &entry.requested_status { " → {asked}" } }
-                            td { {entry.justification.clone().unwrap_or_default()} }
+                            td { class: "what",
+                                super::RouteLink { to: Route::IssueDetail { id: entry.issue_id },
+                                    {entry.identifier.clone().unwrap_or_else(|| format!("#{}", entry.issue_id))} }
+                                small { class: "muted", {entry.target_name.clone().unwrap_or_else(|| "—".to_owned())} }
+                            }
+                            td { {decision_tag(&entry.decision)}
+                                if let Some(asked) = &entry.requested_status { " \u{2192} " {decision_tag(asked)} } }
+                            td { {entry.justification.as_deref().map(why).unwrap_or_default()} }
                             // A rule's issue names the rule where a person's names who asked and who approved (decision
                             // 0050 §4, lot I §4) — or that it was granted before 2.1 recorded a second person.
-                            td { {entry.rule_id.map_or_else(|| super::acceptance_line(l, entry).unwrap_or_default(),
-                                |rule| fill(RuleWords::ByRule.get(l), &[("id", &rule.to_string())]))} }
-                            td { {when(entry.expires_at)} if entry.lapsed { " (" {Words::Lapsed.get(l)} ")" } }
-                            td { {entry.last_reviewed_at.map_or_else(|| Words::NeverReviewed.get(l).to_owned(), Instant::display_seconds)} }
+                            td { {entry.rule_id.map_or_else(|| rsx! { {super::acceptance_line(l, entry).unwrap_or_default()} },
+                                |rule| rsx! { super::RouteLink { to: Route::TriageRuleDetail { id: rule },
+                                    {fill(RuleWords::ByRule.get(l), &[("id", &rule.to_string())])} } })} }
+                            td { class: "when", title: "{when(entry.expires_at)}", {on_day(entry.expires_at)} if entry.lapsed { " " span { class: "tag severity-critical", {Words::Lapsed.get(l)} } } }
+                            td { class: if entry.last_reviewed_at.is_none() { "when muted" } else { "when" },
+                                {entry.last_reviewed_at.map_or_else(|| Words::NeverReviewed.get(l).to_owned(), super::words::day)} }
                             if reviews {
-                                td {
+                                td { class: "actions",
                                     for (outcome, word) in [("CONFIRMED", Words::ReviewConfirm), ("EXTENDED", Words::ReviewExtend), ("REVOKED", Words::ReviewRevoke)] {
                                         button { key: "{outcome}", r#type: "button",
+                                            class: if outcome == "REVOKED" { "small danger" } else { "small secondary" },
                                             onclick: { let id = entry.issue_id; move |_| on_review.call((id, outcome.to_owned())) },
                                             {word.get(l)} }
                                     }
@@ -371,31 +578,43 @@ pub fn ExceptionTable(
                     }
                 }
             }
+            }
+            TablePager { lang: l, table, total }
+        }
         }
         if !register.rules.is_empty() {
+            section { class: "card exceptions-rules",
             h2 { {RuleWords::RegisterRulesTitle.get(l)} }
             p { class: "hint", {RuleWords::RegisterRulesSubtitle.get(l)} }
+            div { class: "table-scroll",
             table {
                 thead { tr {
-                    th { {RuleWords::ColRule.get(l)} } th { {RuleWords::ColState.get(l)} } th { {RuleWords::ColMatch.get(l)} }
-                    th { {RuleWords::ColDecision.get(l)} } th { {RuleWords::RegisterRulesIssues.get(l)} }
-                    th { {RuleWords::RegisterRulesApproved.get(l)} } th { {Words::ColExpires.get(l)} }
+                    SortHeader { table: rule_table, column: "rule", label: RuleWords::ColRule.get(l) }
+                    SortHeader { table: rule_table, column: "state", label: RuleWords::ColState.get(l) }
+                    th { {RuleWords::ColMatch.get(l)} }
+                    SortHeader { table: rule_table, column: "decision", label: RuleWords::ColDecision.get(l) }
+                    SortHeader { table: rule_table, column: "issues", label: RuleWords::RegisterRulesIssues.get(l), class: "num" }
+                    th { {RuleWords::RegisterRulesApproved.get(l)} }
+                    SortHeader { table: rule_table, column: "expires", label: Words::ColExpires.get(l) }
                 } }
                 tbody {
-                    for rule in register.rules.iter() {
+                    for rule in rules.iter() {
                         tr { key: "rule-{rule.rule_id}",
                             td { super::RouteLink { to: Route::TriageRuleDetail { id: rule.rule_id },
                                 {fill(RuleWords::RuleNumber.get(l), &[("id", &rule.rule_id.to_string())])} } }
-                            td { {super::rule_state(l, &rule.state)} }
-                            td { "{rule.finding_type} · {rule.identifier.clone().unwrap_or_else(|| RuleWords::AnyIdentifier.get(l).to_owned())} · {rule.path_glob}" }
-                            td { "{rule.decision}" if let Some(why) = &rule.justification { " ({why})" } }
-                            td { "{rule.issues}" }
+                            td { span { class: "tag rule-{rule.state}", {super::rule_state(l, &rule.state)} } }
+                            td { code { "{rule.finding_type} · {rule.identifier.clone().unwrap_or_else(|| RuleWords::AnyIdentifier.get(l).to_owned())} · {rule.path_glob}" } }
+                            td { {decision_tag(&rule.decision)} if let Some(reason) = &rule.justification { " " small { class: "muted", {why(reason)} } } }
+                            td { class: "num", "{rule.issues}" }
                             td { "{rule.proposed_by} · {rule.approved_by.clone().unwrap_or_else(|| RuleWords::NotApproved.get(l).to_owned())}"
                                 if rule.approval.as_deref() == Some("legacy") { " (" {crate::i18n::approvals::Words::LegacyShort.get(l)} ")" } }
-                            td { {when(Some(rule.expires_at))} }
+                            td { class: "when", title: "{when(Some(rule.expires_at))}", {on_day(Some(rule.expires_at))} }
                         }
                     }
                 }
+            }
+            }
+            TablePager { lang: l, table: rule_table, total: rule_total }
             }
         }
     }
@@ -432,9 +651,14 @@ pub fn Exceptions() -> Element {
     let mut notice = use_signal(|| None::<String>);
     let mut register =
         use_api(move |api, token| async move { api.exceptions(&token, 200, 0).await });
+    // The review the reader clicked, asked in a dialog: its comment, and the new expiry where it extends.
+    let mut asking = use_signal(|| None::<(i64, String)>);
     let review = {
         let api = api.clone();
-        move |(issue, outcome): (i64, String)| {
+        move |()| {
+            let Some((issue, outcome)) = asking() else {
+                return;
+            };
             let api = api.clone();
             let new_expiry = if outcome == "EXTENDED" {
                 match date(&extend_to()) {
@@ -456,6 +680,9 @@ pub fn Exceptions() -> Element {
                 match api.review_exception(&token(), issue, &request).await {
                     Ok(_) => {
                         notice.set(Some(Words::ReviewDone.get(l).to_owned()));
+                        asking.set(None);
+                        comment.set(String::new());
+                        extend_to.set(String::new());
                         register.restart();
                     }
                     Err(failure) => notice.set(Some(failure_text(l, &failure))),
@@ -463,18 +690,49 @@ pub fn Exceptions() -> Element {
             });
         }
     };
+    let close = move |()| {
+        asking.set(None);
+        notice.set(None);
+    };
     rsx! {
-        section {
-            h1 { {Words::ExceptionsTitle.get(l)} }
-            p { class: "subtitle", {Words::ExceptionsSubtitle.get(l)} }
-            if let Some(message) = notice() { p { role: "status", "{message}" } }
-            if reviews {
-                div { class: "row",
-                    label { {Words::ReviewComment.get(l)} input { value: "{comment}", maxlength: 16000, oninput: move |e| comment.set(e.value()) } }
-                    label { {Words::ReviewDate.get(l)} input { value: "{extend_to}", oninput: move |e| extend_to.set(e.value()) } }
+        section { class: "exceptions-page",
+            div { class: "page-head",
+                div {
+                    h1 { {Words::ExceptionsTitle.get(l)} }
+                    p { class: "subtitle", {Words::ExceptionsSubtitle.get(l)} }
                 }
             }
-            {Loaded::of(l, register).show(|found| rsx! { ExceptionTable { lang: l, register: found.clone(), reviews, on_review: review } })}
+            if asking().is_none() { if let Some(message) = notice() { p { role: "status", "{message}" } } }
+            if let Some((_, outcome)) = asking() {
+                super::Dialog { label: Words::ReviewTitle.get(l).to_owned(), class: "form-dialog", on_cancel: close,
+                    form { class: "stacked",
+                        onsubmit: { let mut review = review.clone(); move |e: FormEvent| { e.prevent_default(); review(()); } },
+                        h2 { {match outcome.as_str() {
+                            "EXTENDED" => Words::ReviewExtend,
+                            "REVOKED" => Words::ReviewRevoke,
+                            _ => Words::ReviewConfirm,
+                        }.get(l)} }
+                        label { {Words::ReviewComment.get(l)}
+                            textarea { rows: 3, value: "{comment}", maxlength: 16000, oninput: move |e| comment.set(e.value()) } }
+                        if outcome == "EXTENDED" {
+                            label { {Words::ReviewDate.get(l)}
+                                input { value: "{extend_to}", placeholder: "2027-03-01", required: true, oninput: move |e| extend_to.set(e.value()) } }
+                        }
+                        if let Some(message) = notice() { p { class: "error", role: "alert", "{message}" } }
+                        div { class: "actions",
+                            button { r#type: "button", class: "secondary", onclick: move |_| { asking.set(None); notice.set(None); }, {crate::i18n::Text::CommonCancel.get(l)} }
+                            button { r#type: "submit", class: if outcome == "REVOKED" { "danger" } else { "" },
+                                {match outcome.as_str() {
+                                    "EXTENDED" => Words::ReviewExtend,
+                                    "REVOKED" => Words::ReviewRevoke,
+                                    _ => Words::ReviewConfirm,
+                                }.get(l)} }
+                        }
+                    }
+                }
+            }
+            {Loaded::of(l, register).show(|found| rsx! { ExceptionTable { lang: l, register: found.clone(), reviews,
+                on_review: move |pending: (i64, String)| { notice.set(None); asking.set(Some(pending)); } } })}
         }
     }
 }
@@ -492,6 +750,7 @@ pub fn ChannelTable(
     let l = lang;
     rsx! {
         if channels.is_empty() { p { {Words::Nothing.get(l)} } } else {
+            div { class: "table-scroll card flush",
             table {
                 thead { tr {
                     th { {Words::ColChannel.get(l)} } th { {Words::ColDestination.get(l)} } th { {Words::ColConfigured.get(l)} }
@@ -500,16 +759,20 @@ pub fn ChannelTable(
                 tbody {
                     for channel in channels.iter() {
                         tr { key: "{channel.kind}",
-                            td { "{channel.name}" } td { "{channel.destination}" }
-                            td { {if channel.configured { Words::Yes.get(l) } else { Words::No.get(l) }} }
+                            td { strong { "{channel.name}" } }
+                            td { if channel.destination.is_empty() { span { class: "muted", "—" } } else { code { "{channel.destination}" } } }
+                            td { span { class: if channel.configured { "tag verdict-passing" } else { "tag" },
+                                {if channel.configured { Words::Yes.get(l) } else { Words::No.get(l) }} } }
                             if tests {
-                                td { button { r#type: "button",
+                                // A test of a channel nobody configured can only fail: the button says so by its state.
+                                td { class: "actions", button { r#type: "button", class: "secondary", disabled: !channel.configured,
                                     onclick: { let kind = channel.kind.wire_name().to_owned(); move |_| on_test.call(kind.clone()) },
                                     {Words::TestButton.get(l)} } }
                             }
                         }
                     }
                 }
+            }
             }
         }
     }
@@ -566,60 +829,136 @@ pub fn ActivityView(
 ) -> Element {
     let l = lang;
     let s = activity.stats;
+    let running_table = use_table();
+    let running_total = activity.running.len();
+    let running = running_table.arrange(&activity.running, |scan, column| match column {
+        "agent" => SortKey::text(&scan.agent_name),
+        "waited" => SortKey::number(Some(scan.duration_seconds)),
+        _ => SortKey::text(&scan.target_name),
+    });
+    let pending_table = use_table();
+    let pending_total = activity.pending.len();
+    let pending = pending_table.arrange(&activity.pending, |scan, column| match column {
+        "label" => SortKey::text(scan.required_label.as_deref().unwrap_or_default()),
+        "waited" => SortKey::number(Some(scan.wait_seconds)),
+        _ => SortKey::text(&scan.target_name),
+    });
+    let quiet_unroutable = unroutable.is_empty();
+    let quiet_unserved = unserved.scans == 0;
     rsx! {
-        p { {fill(Words::QueueFigures.get(l), &[
+        div { class: "kpis queue-kpis",
+            div { class: "card kpi", span { class: "kpi-label", {Words::QueueKpiAgents.get(l)} }
+                span { class: if s.online_agents == 0 { "kpi-value danger-ink" } else { "kpi-value" }, "{s.online_agents}/{s.total_agents}" }
+                span { class: "kpi-note", {fill(Words::QueueKpiBusy.get(l), &[("busy", &s.busy_agents.to_string())])} } }
+            div { class: "card kpi", span { class: "kpi-label", {Words::QueueKpiRunning.get(l)} }
+                span { class: "kpi-value", "{s.running_scans}" } }
+            div { class: "card kpi", span { class: "kpi-label", {Words::QueueKpiWaiting.get(l)} }
+                span { class: if s.pending_scans > 0 { "kpi-value warning-ink" } else { "kpi-value" }, "{s.pending_scans}" } }
+            div { class: "card kpi", span { class: "kpi-label", {Words::QueueKpiDone.get(l)} }
+                span { class: "kpi-value", "{s.completed_last_24h}" }
+                span { class: "kpi-note", {fill(Words::QueueKpiAverage.get(l), &[("average", &crate::charts::duration(s.average_duration_seconds as f64))])} } }
+        }
+        p { class: "visually-hidden", {fill(Words::QueueFigures.get(l), &[
             ("online", &s.online_agents.to_string()), ("total", &s.total_agents.to_string()),
             ("busy", &s.busy_agents.to_string()), ("running", &s.running_scans.to_string()),
             ("pending", &s.pending_scans.to_string()), ("completed", &s.completed_last_24h.to_string()),
             ("average", &s.average_duration_seconds.to_string()),
         ])} }
         p { class: "hint", {Words::BuiltInAbsent.get(l)} }
-        h2 { {Words::QueueRunning.get(l)} }
-        if activity.running.is_empty() { p { {Words::Nothing.get(l)} } } else {
-            table {
-                thead { tr { th { {Words::ColTarget.get(l)} } th { {Words::ColAgent.get(l)} } th { {Words::ColWaited.get(l)} } } }
-                tbody {
-                    for scan in activity.running.iter() {
-                        tr { key: "{scan.scan_id}", td { "{scan.target_name}" } td { "{scan.agent_name}" } td { "{scan.duration_seconds} s" } }
-                    }
-                }
-            }
-        }
-        h2 { {Words::QueuePending.get(l)} }
-        if activity.pending.is_empty() { p { {Words::Nothing.get(l)} } } else {
-            table {
-                thead { tr {
-                    th { {Words::ColTarget.get(l)} } th { {Words::ColLabel.get(l)} } th { {Words::ColWaited.get(l)} } th { {Words::ColWhy.get(l)} }
-                } }
-                tbody {
-                    for scan in activity.pending.iter() {
-                        tr { key: "{scan.scan_id}", class: if scan.routable && scan.executor_available { "" } else { "danger" },
-                            td { "{scan.target_name}" }
-                            td { {scan.required_label.clone().unwrap_or_else(|| Words::NoLabel.get(l).to_owned())} }
-                            td { "{scan.wait_seconds} s" }
-                            td { {if !scan.routable {
-                                Words::WaitNoRoute.get(l).to_owned()
-                            } else if !scan.executor_available {
-                                Words::WaitNoExecutor.get(l).to_owned()
-                            } else {
-                                fill(Words::WaitTurn.get(l), &[("position", &scan.position_in_queue.to_string())])
-                            }} }
+        section { class: "card queue-block",
+            h2 { {Words::QueueRunning.get(l)} " " span { class: "tag", "{activity.running.len()}" } }
+            if activity.running.is_empty() { p { class: "muted", {Words::Nothing.get(l)} } } else {
+                table {
+                    thead { tr {
+                        SortHeader { table: running_table, column: "target", label: Words::ColTarget.get(l) }
+                        SortHeader { table: running_table, column: "agent", label: Words::ColAgent.get(l) }
+                        SortHeader { table: running_table, column: "waited", label: Words::ColWaited.get(l), class: "num" }
+                    } }
+                    tbody {
+                        for scan in running.iter() {
+                            tr { key: "{scan.scan_id}", td { strong { "{scan.target_name}" } } td { code { "{scan.agent_name}" } }
+                                td { class: "num", title: "{scan.duration_seconds} s", {waited(l, scan.duration_seconds)} } }
                         }
                     }
                 }
+                TablePager { lang: l, table: running_table, total: running_total }
             }
         }
-        h2 { {Words::UnroutableTitle.get(l)} }
-        if unroutable.is_empty() { p { {Words::Nothing.get(l)} } }
-        ul { for label in unroutable.iter() { li { key: "{label.label}", "{label.label} — {label.queued}" } } }
-        h2 { {Words::UnservedTitle.get(l)} }
-        if unserved.scans == 0 { p { {Words::Nothing.get(l)} } } else {
-            p { {fill(Words::UnservedFigures.get(l), &[
-                ("scans", &unserved.scans.to_string()),
-                ("labels", &unserved.labels.iter().map(|label| if label.is_empty() { Words::NoLabel.get(l).to_owned() } else { label.clone() }).collect::<Vec<_>>().join(", ")),
-                ("agents", &unserved.kept_agents.join(", ")),
-            ])} }
+        section { class: "card queue-block",
+            h2 { {Words::QueuePending.get(l)} " " span { class: if activity.pending.is_empty() { "tag" } else { "tag severity-medium" }, "{activity.pending.len()}" } }
+            if activity.pending.is_empty() { p { class: "muted", {Words::Nothing.get(l)} } } else {
+                table {
+                    thead { tr {
+                        SortHeader { table: pending_table, column: "target", label: Words::ColTarget.get(l) }
+                        SortHeader { table: pending_table, column: "label", label: Words::ColLabel.get(l) }
+                        SortHeader { table: pending_table, column: "waited", label: Words::ColWaited.get(l), class: "num" }
+                        th { {Words::ColWhy.get(l)} }
+                    } }
+                    tbody {
+                        for scan in pending.iter() {
+                            tr { key: "{scan.scan_id}",
+                                td { class: "target", title: "{scan.target_name}", strong { "{scan.target_name}" } }
+                                td { match &scan.required_label {
+                                    Some(label) => rsx! { span { class: "tag", "{label}" } },
+                                    None => rsx! { span { class: "muted", {Words::NoLabel.get(l)} } },
+                                } }
+                                td { class: "num", title: "{scan.wait_seconds} s", {waited(l, scan.wait_seconds)} }
+                                td { {if !scan.routable {
+                                        rsx! { span { class: "tag severity-critical", {Words::WaitNoRoute.get(l)} } }
+                                    } else if !scan.executor_available {
+                                        rsx! { span { class: "tag severity-high", {Words::WaitNoExecutor.get(l)} } }
+                                    } else {
+                                        rsx! { span { class: "muted", {fill(Words::WaitTurn.get(l), &[("position", &scan.position_in_queue.to_string())])} } }
+                                    }} }
+                            }
+                        }
+                    }
+                }
+                TablePager { lang: l, table: pending_table, total: pending_total }
+            }
         }
+        // What blocks nothing today says so on one line, beside each other: two empty headings filled the foot.
+        div { class: if quiet_unroutable && quiet_unserved { "queue-quiet" } else { "queue-blocks" },
+            section { class: "card queue-block",
+                h3 { {Words::UnroutableTitle.get(l)} }
+                if quiet_unroutable { p { class: "muted", {Words::Nothing.get(l)} } }
+                ul { for label in unroutable.iter() { li { key: "{label.label}", span { class: "tag severity-critical", "{label.label} — {label.queued}" } } } }
+            }
+            section { class: "card queue-block",
+                h3 { {Words::UnservedTitle.get(l)} }
+                if quiet_unserved { p { class: "muted", {Words::Nothing.get(l)} } } else {
+                    p { {fill(Words::UnservedFigures.get(l), &[
+                        ("scans", &unserved.scans.to_string()),
+                        ("labels", &unserved.labels.iter().map(|label| if label.is_empty() { Words::NoLabel.get(l).to_owned() } else { label.clone() }).collect::<Vec<_>>().join(", ")),
+                        ("agents", &unserved.kept_agents.join(", ")),
+                    ])} }
+                }
+            }
+        }
+    }
+}
+
+/// A wait as a reader says it: seconds and minutes under the hour, then hours and minutes, then days and hours —
+/// `41335 s` read as nothing to anyone.
+fn waited(lang: Lang, seconds: i64) -> String {
+    let seconds = seconds.max(0);
+    if seconds < 3600 {
+        #[allow(clippy::cast_precision_loss)]
+        return crate::charts::duration(seconds as f64);
+    }
+    let (days, hours, minutes) = (
+        seconds / 86_400,
+        seconds % 86_400 / 3600,
+        seconds % 3600 / 60,
+    );
+    let day = match lang {
+        Lang::En => "d",
+        Lang::Fr => "j",
+    };
+    if days > 0 {
+        format!("{days} {day} {hours} h")
+    } else {
+        format!("{hours} h {minutes:02} min")
     }
 }
 
@@ -633,7 +972,7 @@ pub fn ScanQueue() -> Element {
         Ok::<_, crate::api::ApiFailure>((activity, unroutable, unserved))
     });
     rsx! {
-        section {
+        section { class: "scan-queue",
             h1 { {Words::QueueTitle.get(l)} }
             p { class: "subtitle", {Words::QueueSubtitle.get(l)} }
             {Loaded::of(l, read).show(|(activity, unroutable, unserved)| rsx! {

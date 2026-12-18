@@ -15,6 +15,29 @@ use crate::session::use_session;
 use dioxus::prelude::*;
 use vectispire_contracts::integrations::{Family, IntegrationView};
 
+/// The product an integration reaches, as its makers spell it — the same in both languages. The registry's
+/// key (`siem.syslog_udp`) stays on hover: it is what the API and the logs name.
+fn product(key: &str) -> &str {
+    use vectispire_contracts::integrations::Integration as I;
+    match I::by_key(key) {
+        Some(I::ForgeGithub | I::TrackerGithub) => "GitHub",
+        Some(I::ForgeGitlab | I::TrackerGitlab) => "GitLab",
+        Some(I::SiemWebhook | I::NotificationWebhook) => "Webhook",
+        Some(I::SiemSyslogUdp) => "Syslog (UDP)",
+        Some(I::SiemSyslogTcp) => "Syslog (TCP)",
+        Some(I::SiemSyslogTls) => "Syslog (TLS)",
+        Some(I::AiOllama) => "Ollama",
+        Some(I::AiOpenai) => "OpenAI",
+        Some(I::NotificationTeams) => "Microsoft Teams",
+        Some(I::NotificationSlack) => "Slack",
+        Some(I::NotificationDiscord) => "Discord",
+        Some(I::NotificationMail) => "E-mail (SMTP)",
+        Some(I::TrackerJira) => "Jira",
+        Some(I::TrackerServicenow) => "ServiceNow",
+        None => key,
+    }
+}
+
 fn family(lang: Lang, family: Family) -> &'static str {
     match family {
         Family::Forge => Words::FamilyForge,
@@ -47,10 +70,10 @@ pub fn IntegrationTable(
             tbody {
                 for row in rows.iter() {
                     tr { key: "{row.key}",
-                        td { code { "{row.key}" } }
+                        td { span { class: "integration-name", title: "{row.key}", {product(&row.key)} } }
                         td { {family(l, row.family)} }
                         td {
-                            span { class: if row.enabled { "badge" } else { "badge warning" },
+                            span { class: if row.enabled { "tag verdict-passing" } else { "tag severity-medium" },
                                 if row.enabled { {Words::IntegrationsEnabled.get(l)} } else { {Words::IntegrationsDisabled.get(l)} }
                             }
                         }

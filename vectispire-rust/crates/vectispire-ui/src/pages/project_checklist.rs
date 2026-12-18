@@ -319,10 +319,17 @@ pub fn ProjectChecklist(id: i64) -> Element {
 
     rsx! {
         section { class: "project-checklist",
-            Link { to: Route::ProjectPage { id }, "← " {Words::PBack.get(l)} }
-            h1 { {Words::PTitle.get(l)}
-                if let Some(c) = context.loaded() { " — " span { class: "muted", "{c.project_name}" } } }
-            p { class: "muted", {Words::PSubtitle.get(l)} }
+            p { class: "back", Link { to: Route::ProjectPage { id }, "\u{2190} " {Words::PBack.get(l)} } }
+            div { class: "page-head",
+                div {
+                    h1 { {Words::PTitle.get(l)}
+                        if let Some(c) = context.loaded() { " \u{2014} " span { class: "muted", "{c.project_name}" } }
+                        if let Some(v) = current.as_ref() {
+                            " " span { class: "tag checklist-{v.checklist.status}", {words::checklist_status_words(l, &v.checklist.status)} }
+                        } }
+                    p { class: "subtitle", {Words::PSubtitle.get(l)} }
+                }
+            }
             if let Some(said) = notice() { p { class: "notice", role: "status", "{said}" } }
             if let Some(Explained { text, reload, .. }) = page_refusal {
                 div { class: "error", role: "alert", p { "{text}" }
@@ -478,41 +485,97 @@ fn ChecklistRevision(checklist: ChecklistView) -> Element {
                 }
             }
         }
-        RevisionHeader { lang: l, view: checklist.clone(), latest: is_latest, writes }
-        div { class: "actions",
-            button { r#type: "button", onclick: {
-                    let api = api.clone();
-                    let name = format!("checklist-{id}-revision-{revision}.zip");
-                    move |_| desk.download(&api, None, revision, name.clone())
-                },
-                {if signed { Words::PDocumentSignedBtn } else { Words::PDocumentUnsignedBtn }.get(l)} }
-            button { r#type: "button", class: "secondary", onclick: { let bundle = bundle.clone(); move |_| bundle(false) }, {Words::BBundleBtn.get(l)} }
-            button { r#type: "button", class: "secondary", onclick: move |_| bundle(true), {Words::BBundleExchangesBtn.get(l)} }
-            button { r#type: "button", class: "secondary", onclick: move |_| progress_shown.toggle(), {Words::GShowBtn.get(l)} }
+        ChecklistFigures { lang: l, checklist: checklist.clone() }
+        div { class: "checklist-grid",
+            div { class: "checklist-main",
+                if writes && is_latest {
+                    ChecklistActs { checklist: checklist.clone() }
+                }
+                ChecklistLines { checklist: checklist.clone(), is_latest }
+                if progress_shown() {
+                    {Loaded::asked(l, progress).show(|found| rsx! { ProgressPanel { lang: l, progress: found.clone() } })}
+                }
+                // Every revision as a table: six columns, which the side column cannot hold.
+                {Loaded::of(l, desk.revisions).show(|revisions| rsx! {
+                    section { class: "card revisions-card",
+                        RevisionsTable { lang: l, revisions: revisions.clone(), shown: revision,
+                            on_show: move |n| { chosen.set(Some(n)); open.set(None); },
+                            on_document: {
+                                let api = api.clone();
+                                move |n: i64| desk.download(&api, None, n, format!("checklist-{id}-revision-{n}.zip"))
+                            } }
+                    }
+                })}
+            }
+            aside { class: "checklist-side",
+                section { class: "card revision-card",
+                    RevisionHeader { lang: l, view: checklist.clone(), latest: is_latest, writes }
+                    div { class: "actions stacked-actions",
+                        button { r#type: "button", onclick: {
+                                let api = api.clone();
+                                let name = format!("checklist-{id}-revision-{revision}.zip");
+                                move |_| desk.download(&api, None, revision, name.clone())
+                            },
+                            {if signed { Words::PDocumentSignedBtn } else { Words::PDocumentUnsignedBtn }.get(l)} }
+                        button { r#type: "button", class: "secondary", onclick: { let bundle = bundle.clone(); move |_| bundle(false) }, {Words::BBundleBtn.get(l)} }
+                        button { r#type: "button", class: "secondary", onclick: move |_| bundle(true), {Words::BBundleExchangesBtn.get(l)} }
+                        button { r#type: "button", class: "secondary", aria_pressed: if progress_shown() { "true" } else { "false" },
+                            onclick: move |_| progress_shown.toggle(), {Words::GShowBtn.get(l)} }
+                    }
+                }
+                ChecklistContacts { writes: writes && is_latest }
+                {Loaded::asked(l, desk.suggestions).pending(rsx! {}).show(|view| rsx! {
+                    SuggestionsPanel { lang: l, view: view.clone(), asks: writes && is_latest && draft, busy: (desk.busy)(),
+                        on_ask: ask.clone(), on_excerpts: excerpts.clone(), on_exchange: exchange.clone() }
+                })}
+                if writes {
+                    AnotherTemplate { open_templates: templates.iter().map(|t| t.template_slug.clone()).collect::<Vec<_>>() }
+                }
+            }
         }
-        if progress_shown() {
-            {Loaded::asked(l, progress).show(|found| rsx! { ProgressPanel { lang: l, progress: found.clone() } })}
+    }
+}
+
+/// The revision's progress as figures: its lines, how many are answered, how many wait for a confirmation,
+/// how many carry a proof — a pure component.
+#[component]
+pub fn ChecklistFigures(lang: Lang, checklist: ChecklistView) -> Element {
+    let l = lang;
+    let lines = &checklist.lines;
+    let total = lines.len();
+    let answered = lines.iter().filter(|line| line.answer.is_some()).count();
+    let awaiting = lines
+        .iter()
+        .filter(|line| {
+            line.problems.contains(
+                &vectispire_contracts::checklists::answers::LineProblem::AwaitingConfirmation,
+            )
+        })
+        .count();
+    let proven = lines
+        .iter()
+        .filter(|line| !line.evidence.is_empty())
+        .count();
+    let share = (answered * 100).checked_div(total).unwrap_or(0);
+    rsx! {
+        div { class: "kpis",
+            div { class: "card kpi",
+                p { class: "kpi-label", {Words::FLines.get(l)} }
+                p { class: "kpi-value", "{total}" } }
+            div { class: "card kpi",
+                p { class: "kpi-label", {Words::FAnswered.get(l)} }
+                p { class: "kpi-value", "{answered}" span { class: "kpi-of", " / {total}" } }
+                svg { class: "bar", view_box: "0 0 100 6", preserve_aspect_ratio: "none", "aria-hidden": "true",
+                    rect { class: "track", x: "0", y: "0", width: "100", height: "6", rx: "3" }
+                    if share > 0 { rect { class: "grow", x: "0", y: "0", width: "{share}", height: "6", rx: "3" } } } }
+            div { class: "card kpi",
+                p { class: "kpi-label", {Words::FAwaiting.get(l)} }
+                p { class: if awaiting > 0 { "kpi-value warning-ink" } else { "kpi-value" }, "{awaiting}" }
+                p { class: "kpi-note", {Words::FAwaitingNote.get(l)} } }
+            div { class: "card kpi",
+                p { class: "kpi-label", {Words::FProven.get(l)} }
+                p { class: "kpi-value", "{proven}" span { class: "kpi-of", " / {total}" } } }
         }
-        if writes && is_latest {
-            ChecklistActs { checklist: checklist.clone() }
-        }
-        if writes {
-            AnotherTemplate { open_templates: templates.iter().map(|t| t.template_slug.clone()).collect::<Vec<_>>() }
-        }
-        ChecklistContacts { writes: writes && is_latest }
-        {Loaded::asked(l, desk.suggestions).pending(rsx! {}).show(|view| rsx! {
-            SuggestionsPanel { lang: l, view: view.clone(), asks: writes && is_latest && draft, busy: (desk.busy)(),
-                on_ask: ask.clone(), on_excerpts: excerpts.clone(), on_exchange: exchange.clone() }
-        })}
-        ChecklistLines { checklist: checklist.clone(), is_latest }
-        {Loaded::of(l, desk.revisions).show(|revisions| rsx! {
-            RevisionsTable { lang: l, revisions: revisions.clone(), shown: revision,
-                on_show: move |n| { chosen.set(Some(n)); open.set(None); },
-                on_document: {
-                    let api = api.clone();
-                    move |n: i64| desk.download(&api, None, n, format!("checklist-{id}-revision-{n}.zip"))
-                } }
-        })}
     }
 }
 
@@ -649,7 +712,7 @@ fn ChecklistActs(checklist: ChecklistView) -> Element {
     };
 
     rsx! {
-        section { class: "acts",
+        section { class: "card acts",
             h3 { {Words::PActionsTitle.get(l)} }
             match status {
                 Some(ChecklistStatus::Draft) => rsx! {
@@ -659,7 +722,19 @@ fn ChecklistActs(checklist: ChecklistView) -> Element {
                     if !unready.is_empty() {
                         {
                             let (lines, count) = positions(unready.iter().filter_map(|p| u32::try_from(*p).ok()));
-                            rsx! { p { class: "muted", {counted(l, Words::PSubmitBlockedOne, Words::PSubmitBlockedOther, &lines, count)} } }
+                            let mut filter = desk.filter;
+                            // Past a handful, the numbers stop being read: the count, and the way to see them alone.
+                            let said = if count > 6 {
+                                fill(Words::PSubmitBlockedMany.get(l), &[("count", &count.to_string())])
+                            } else {
+                                counted(l, Words::PSubmitBlockedOne, Words::PSubmitBlockedOther, &lines, count)
+                            };
+                            rsx! { p { class: "warning",
+                                "{said}"
+                                if !filter().to_fill {
+                                    " " button { r#type: "button", class: "link-button",
+                                        onclick: move |_| filter.write().to_fill = true, {Words::PShowThoseOnly.get(l)} }
+                                } } }
                         }
                     }
                 },

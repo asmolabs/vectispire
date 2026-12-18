@@ -115,7 +115,7 @@ fn the_tree_says_a_partial_project_is_partial_and_offers_changes_to_an_administr
     );
     // Each figure opens the list it counts: that severity in that solution or project, settled triage left out.
     assert!(
-        en.contains(r#"<a href="/issues?solution_id=1&#38;severity=critical&#38;unsettled=true">Critical 1<span class="visually-hidden"> — open issues of Shop</span></a></span><span> · <a href="/issues?solution_id=1&#38;severity=medium&#38;unsettled=true""#),
+        en.contains(r#"<a href="/issues?solution_id=1&#38;severity=critical&#38;unsettled=true" class="tag severity-critical">Critical 1<span class="visually-hidden"> — open issues of Shop</span></a> <a href="/issues?solution_id=1&#38;severity=medium&#38;unsettled=true""#),
         "{en}"
     );
     assert!(
@@ -193,7 +193,10 @@ fn a_project_page_names_its_solution_and_says_an_incomplete_inventory_is_incompl
     let header =
         dioxus_ssr::render_element(rsx! { ProjectHeader { lang: Lang::Fr, project: detail } });
     assert!(header.contains("Dans la solution Shop"), "{header}");
-    assert!(header.contains("Constats ouverts : 3"), "{header}");
+    assert!(
+        header.contains("Vulnérabilités ouvertes") && header.contains(">3<"),
+        "{header}"
+    );
 
     let targets = vec![
         TargetInventoryView {

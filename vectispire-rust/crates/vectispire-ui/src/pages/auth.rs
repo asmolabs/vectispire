@@ -469,6 +469,45 @@ pub fn SecondStepForm(
     }
 }
 
+/// The head of a step owed before any screen — the forced password change, an administrator's enrolment: the
+/// brand, as on the sign-in it follows, and whose account it is, so a reader on the wrong one sees it.
+#[component]
+pub(crate) fn OwedStepHead(lang: Lang, title: String) -> Element {
+    let session = use_session();
+    let name = session().map(|s| s.user.username).unwrap_or_default();
+    rsx! {
+        p { class: "sign-in-title owed-brand",
+            span { class: "brand-mark", aria_hidden: "true", BrandMark {} }
+            span { "Vectispire" }
+        }
+        h1 { "{title}" }
+        p { class: "owed-who", {crate::i18n::fill(Text::AuthSignedInAs.get(lang), &[("name", &name)])} }
+    }
+}
+
+/// The way out of an owed step: without it, a reader signed in on the wrong account could only close the tab.
+#[component]
+pub(crate) fn OwedStepSignOut(lang: Lang) -> Element {
+    let mut session = use_session();
+    let api = use_context::<Api>();
+    rsx! {
+        p { class: "owed-exit",
+            button { r#type: "button", class: "link",
+                onclick: move |_| {
+                    let api = api.clone();
+                    let token = Bearer::of(&session.peek());
+                    spawn(async move {
+                        // Signed out locally whatever the server answers: the token is forgotten either way.
+                        let _ = api.logout(&token).await;
+                        session.set(None);
+                    });
+                },
+                {Text::TopbarSignOut.get(lang)}
+            }
+        }
+    }
+}
+
 #[component]
 pub fn ChangePassword() -> Element {
     let mut session = use_session();
@@ -512,7 +551,7 @@ pub fn ChangePassword() -> Element {
 
     rsx! {
         section { class: "change-password",
-            h1 { {Text::AuthChangePwTitle.get(l)} }
+            OwedStepHead { lang: l, title: Text::AuthChangePwTitle.get(l).to_owned() }
             p { {Text::AuthTemporaryPwMsg.get(l)} " " {Text::AuthOtherSessionsMsg.get(l)} }
             form { onsubmit: submit,
                 label { r#for: "current", {Text::AuthCurrentPwLabel.get(l)} }
@@ -530,6 +569,7 @@ pub fn ChangePassword() -> Element {
                 }
                 button { r#type: "submit", {Text::AuthChangePwBtn.get(l)} }
             }
+            OwedStepSignOut { lang: l }
         }
     }
 }

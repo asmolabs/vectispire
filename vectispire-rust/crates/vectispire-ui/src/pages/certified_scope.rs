@@ -215,7 +215,7 @@ pub fn ScopeChoices(
                                 label { key: "{candidate.target.kind().wire_name()}-{candidate.target.id()}",
                                     input { r#type: "checkbox", checked, disabled: !editable || busy,
                                         onchange: move |event: FormEvent| on_toggle.call((target, event.checked(), name.clone())) }
-                                    " {candidate.name}"
+                                    " " span { title: "{candidate.name}", {super::targets::short_image(&candidate.name)} }
                                 }
                             }
                         }

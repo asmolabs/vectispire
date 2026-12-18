@@ -54,7 +54,7 @@ fn a_standing_rule_shows_its_matches_and_surfaces_a_failed_matches_preview() {
     );
     let main = text(screen.main());
     for expected in [
-        "Rule #42 · Active",
+        "Rule #42 Active",
         "Existing issues it would have matched",
         "1 issue(s) match.",
         "CVE-2021-44228",
@@ -68,7 +68,7 @@ fn a_standing_rule_shows_its_matches_and_surfaces_a_failed_matches_preview() {
     assert!(html.contains(r#"role="alert""#), "{html}");
     let main = text(html);
     assert!(
-        main.contains("Rule #42 · Active")
+        main.contains("Rule #42 Active")
             && main.contains("Existing issues it would have matched")
             && main.contains("Could not load the existing issues this rule would match.")
             && main.contains("Try again"),

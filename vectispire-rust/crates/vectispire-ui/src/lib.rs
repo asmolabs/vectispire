@@ -15,7 +15,10 @@ pub mod icons;
 pub mod menu;
 pub mod page;
 pub mod pages;
+pub mod qr;
+pub mod row_menus;
 pub mod session;
+pub mod shortcuts;
 pub mod theme;
 pub mod timer;
 

@@ -187,7 +187,7 @@ pub fn SiemState(lang: Lang, config: SiemConfigView) -> Element {
     rsx! {
         div { class: "card",
             h2 { {Gov::SiemStateTitle.get(l)} " "
-                span { class: if config.enabled { "tag ok" } else { "tag" },
+                span { class: if config.enabled { "tag verdict-passing" } else { "tag" },
                     {if config.enabled { Gov::SiemOn.get(l) } else { Gov::SiemOff.get(l) }} } }
             ul {
                 li { strong { {Gov::SiemProtocol.get(l)} } " — " {word_of(&PROTOCOLS, &config.protocol, l)} }
@@ -372,10 +372,14 @@ pub fn Siem() -> Element {
             if !writes { p { class: "hint", {Gov::SiemReadOnly.get(l)} } }
             if let Some(message) = notice() { p { class: "ok", role: "status", "{message}" } }
             {Loaded::of(l, config).lead(Gov::SiemErrorLoad.get(l)).show(|stored| rsx! {
-                SiemState { lang: l, config: stored.clone() }
-                if writes {
-                    SiemForm { key: "{generation}", lang: l, config: stored.clone(), busy: busy(), error: error(), outcome: outcome(),
-                        on_gesture: gesture.clone() }
+                // What is in force beside what can change it: one under the other, the state scrolled away as
+                // soon as the form was read.
+                div { class: if writes { "siem-grid" } else { "" },
+                    SiemState { lang: l, config: stored.clone() }
+                    if writes {
+                        SiemForm { key: "{generation}", lang: l, config: stored.clone(), busy: busy(), error: error(), outcome: outcome(),
+                            on_gesture: gesture.clone() }
+                    }
                 }
             })}
         }

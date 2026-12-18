@@ -3,8 +3,9 @@
 //! the targets it owns, and set or remove its own notification channel — **write-only**: the field opens
 //! empty, since the URL is never sent back (reading it is enough to post in that channel).
 
-use super::admin::{Confirm, Grantee, GrantsPanel};
+use super::admin::{Confirm, Dialog, Grantee, GrantsPanel};
 use super::failure_text;
+use super::table::{SortHeader, SortKey, TablePager, use_table};
 use super::{Loaded, use_api};
 use crate::api::{Api, ApiFailure};
 use crate::app::use_lang;
@@ -33,17 +34,25 @@ pub fn TeamTable(
     on_action: EventHandler<TeamAction>,
 ) -> Element {
     let l = lang;
+    let table = use_table();
+    let total = rows.len();
+    let rows = table.arrange(&rows, |row, column| match column {
+        "members" => SortKey::number(Some(row.member_count)),
+        "targets" => SortKey::number(Some(row.target_count)),
+        _ => SortKey::text(&row.name),
+    });
     rsx! {
         if rows.is_empty() {
             p { {Text::TeamsEmpty.get(l)} }
         } else {
-            table {
+            div { class: "table-scroll card flush with-menus",
+            table { class: "teams",
                 thead { tr {
-                    th { {Text::TeamsColTeam.get(l)} }
-                    th { {Text::TeamsColMembers.get(l)} }
-                    th { {Text::TeamsColTargets.get(l)} }
+                    SortHeader { table, column: "name", label: Text::TeamsColTeam.get(l) }
+                    SortHeader { table, column: "members", label: Text::TeamsColMembers.get(l) }
+                    SortHeader { table, column: "targets", label: Text::TeamsColTargets.get(l) }
                     th { {Text::TeamsColNotifications.get(l)} }
-                    th { {Text::CommonActions.get(l)} }
+                    th { class: "row-actions", span { class: "visually-hidden", {Text::CommonActions.get(l)} } }
                 } }
                 tbody {
                     for team in rows {
@@ -53,31 +62,42 @@ pub fn TeamTable(
                             rsx! {
                                 tr { key: "{team.id}",
                                     td { strong { "{team.name}" } if let Some(d) = &team.description { br {} small { "{d}" } } }
-                                    td { "{team.member_count}" }
-                                    td { {if team.target_count == 0 { Text::TeamsGrantsNothing.get(l).to_owned() } else { team.target_count.to_string() }} }
-                                    td { {if team.notified { Text::TeamsOwnChannel.get(l) } else { Text::TeamsGlobalWebhook.get(l) }} }
-                                    td { class: "actions",
-                                        button { r#type: "button",
-                                            aria_label: fill(Text::TeamsAriaRename.get(l), &[("name", &name)]),
-                                            onclick: { let t = t.clone(); move |_| on_action.call(TeamAction::Edit(t.clone())) },
-                                            "✎"
-                                        }
-                                        button { r#type: "button",
-                                            onclick: { let t = t.clone(); move |_| on_action.call(TeamAction::Members(t.clone())) },
-                                            {Text::TeamsColMembers.get(l)}
-                                        }
-                                        button { r#type: "button",
-                                            onclick: { let t = t.clone(); move |_| on_action.call(TeamAction::Access(t.clone())) },
-                                            {Text::TeamsAccess.get(l)}
-                                        }
-                                        button { r#type: "button",
-                                            onclick: { let t = t.clone(); move |_| on_action.call(TeamAction::Channel(t.clone())) },
-                                            {AccessWords::TeamsChannel.get(l)}
-                                        }
-                                        button { r#type: "button", class: "danger",
-                                            aria_label: fill(Text::TeamsAriaDelete.get(l), &[("name", &name)]),
-                                            onclick: { let t = t.clone(); move |_| on_action.call(TeamAction::Delete(t.clone())) },
-                                            "✕"
+                                    td { class: "num", "{team.member_count}" }
+                                    td { class: "num", {if team.target_count == 0 {
+                                        rsx! { span { class: "tag severity-medium", {Text::TeamsGrantsNothing.get(l)} } }
+                                    } else {
+                                        rsx! { "{team.target_count}" }
+                                    }} }
+                                    td { span { class: if team.notified { "tag verdict-passing" } else { "tag" },
+                                        {if team.notified { Text::TeamsOwnChannel.get(l) } else { Text::TeamsGlobalWebhook.get(l) }} } }
+                                    td { class: "row-actions",
+                                        details { class: "row-menu",
+                                            summary { aria_label: fill(AccessWords::TeamsMenuAria.get(l), &[("name", &name)]), "\u{22ef}" }
+                                            div { class: "menu-list",
+                                                button { r#type: "button", class: "menu-item",
+                                                    onclick: { let t = t.clone(); move |_| on_action.call(TeamAction::Members(t.clone())) },
+                                                    {Text::TeamsColMembers.get(l)} "…"
+                                                }
+                                                button { r#type: "button", class: "menu-item",
+                                                    onclick: { let t = t.clone(); move |_| on_action.call(TeamAction::Access(t.clone())) },
+                                                    {Text::TeamsAccess.get(l)} "…"
+                                                }
+                                                button { r#type: "button", class: "menu-item",
+                                                    onclick: { let t = t.clone(); move |_| on_action.call(TeamAction::Channel(t.clone())) },
+                                                    {AccessWords::TeamsChannel.get(l)} "…"
+                                                }
+                                                button { r#type: "button", class: "menu-item",
+                                                    aria_label: fill(Text::TeamsAriaRename.get(l), &[("name", &name)]),
+                                                    onclick: { let t = t.clone(); move |_| on_action.call(TeamAction::Edit(t.clone())) },
+                                                    {AccessWords::TeamsMenuRename.get(l)}
+                                                }
+                                                hr {}
+                                                button { r#type: "button", class: "menu-item danger",
+                                                    aria_label: fill(Text::TeamsAriaDelete.get(l), &[("name", &name)]),
+                                                    onclick: { let t = t.clone(); move |_| on_action.call(TeamAction::Delete(t.clone())) },
+                                                    {Text::CommonDelete.get(l)}
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -86,6 +106,8 @@ pub fn TeamTable(
                     }
                 }
             }
+            }
+            TablePager { lang: l, table, total }
         }
     }
 }
@@ -267,6 +289,7 @@ pub fn Teams() -> Element {
     let error = use_signal(|| None::<String>);
     let mut deleting = use_signal(|| None::<TeamSummary>);
     let mut editing = use_signal(|| None::<TeamSummary>);
+    let mut creating = use_signal(|| false);
     let mut panel = use_signal(|| None::<Panel>);
     let mut name = use_signal(String::new);
     let mut description = use_signal(String::new);
@@ -299,6 +322,7 @@ pub fn Teams() -> Element {
                 match outcome {
                     Ok(_) => {
                         editing.set(None);
+                        creating.set(false);
                         name.set(String::new());
                         description.set(String::new());
                         settle(Ok(()));
@@ -358,9 +382,17 @@ pub fn Teams() -> Element {
     });
 
     rsx! {
-        section {
-            h1 { {Text::TeamsTitle.get(l)} }
-            p { class: "subtitle", {Text::TeamsSubtitle.get(l)} }
+        section { class: "teams-page",
+            div { class: "page-head with-action",
+                div {
+                    h1 { {Text::TeamsTitle.get(l)} }
+                    p { class: "subtitle", {Text::TeamsSubtitle.get(l)} }
+                }
+                div { class: "head-actions",
+                    button { r#type: "button", onclick: move |_| { editing.set(None); name.set(String::new()); description.set(String::new()); creating.set(true); },
+                        {Text::TeamsHeaderCreate.get(l)} }
+                }
+            }
             if let Some(message) = error() {
                 p { class: "error", role: "alert", "{message}" }
             }
@@ -371,16 +403,25 @@ pub fn Teams() -> Element {
             }
             {side}
             {Loaded::of(l, teams).worded(|failure| refused(Text::TeamsErrorLoad, failure)).show(|rows| rsx! { TeamTable { lang: l, rows: rows.clone(), on_action: act } })}
-            h2 { {if editing().is_some() { Text::TeamsHeaderRename.get(l) } else { Text::TeamsHeaderCreate.get(l) }} }
-            form { onsubmit: save,
-                label { {Text::CommonName.get(l)}
-                    input { value: "{name}", required: true, oninput: move |e| name.set(e.value()) } }
-                label { {Text::CommonDescription.get(l)}
-                    input { value: "{description}", oninput: move |e| description.set(e.value()) } }
-                button { r#type: "submit", {if editing().is_some() { Text::CommonSave.get(l) } else { Text::TeamsCreateTeam.get(l) }} }
-                if editing().is_some() {
-                    button { r#type: "button", onclick: move |_| { editing.set(None); name.set(String::new()); description.set(String::new()); },
-                        {Text::CommonCancel.get(l)} }
+            if creating() || editing().is_some() {
+                Dialog { label: if editing().is_some() { Text::TeamsHeaderRename.get(l).to_owned() } else { Text::TeamsHeaderCreate.get(l).to_owned() },
+                    class: "form-dialog",
+                    on_cancel: move |()| { editing.set(None); creating.set(false); name.set(String::new()); description.set(String::new()); },
+                    h2 { {if editing().is_some() { Text::TeamsHeaderRename.get(l) } else { Text::TeamsHeaderCreate.get(l) }} }
+                    // Shown here too: the page's own line sits behind the dialog.
+                    if let Some(message) = error() { p { class: "error", role: "alert", "{message}" } }
+                    form { class: "stacked", onsubmit: save,
+                        label { {Text::CommonName.get(l)}
+                            input { value: "{name}", required: true, oninput: move |e| name.set(e.value()) } }
+                        label { {Text::CommonDescription.get(l)}
+                            input { value: "{description}", oninput: move |e| description.set(e.value()) } }
+                        div { class: "actions",
+                            button { r#type: "button", class: "secondary",
+                                onclick: move |_| { editing.set(None); creating.set(false); name.set(String::new()); description.set(String::new()); },
+                                {Text::CommonCancel.get(l)} }
+                            button { r#type: "submit", {if editing().is_some() { Text::CommonSave.get(l) } else { Text::TeamsCreateTeam.get(l) }} }
+                        }
+                    }
                 }
             }
         }

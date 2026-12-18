@@ -4,6 +4,7 @@
 //! project's compliance is its module's section; its scan plugins, its reports and its export are sections of
 //! their own below the components ([`super::project_plugins`], [`super::project_reports`]).
 
+use super::table::{SortHeader, SortKey, TablePager, use_table};
 use super::words::minute;
 use super::{BacklogLink, Loaded, LoadedValue, use_api};
 use crate::api::BacklogFilter;
@@ -11,7 +12,9 @@ use crate::app::{Route, use_lang};
 use crate::i18n::checklists::Words as ChecklistWords;
 use crate::i18n::issue_filters::FilterWords;
 use crate::i18n::{Lang, Text, fill};
+use crate::session::use_session;
 use dioxus::prelude::*;
+use vectispire_contracts::role::Role;
 use vectispire_contracts::solution_tree::{
     InventoryWire, MergedComponentView, ProjectDetail, TargetInventoryView,
 };
@@ -61,29 +64,36 @@ fn target_backlog(kind: TargetKind, id: i64) -> BacklogFilter {
     }
 }
 
-/// Each visible target and what was read of it — a pure component.
+/// Each visible target and what was read of it — a pure component: one line a target, its kind as a tag, what
+/// its inventory held, its issues and its last scan.
 #[component]
 pub fn TargetInventoryList(lang: Lang, targets: Vec<TargetInventoryView>) -> Element {
     let l = lang;
     rsx! {
-        h3 { {Text::ProjectTargetsTitle.get(l)} }
-        if targets.is_empty() {
-            p { class: "muted", {Text::SolutionsNoRepositories.get(l)} }
-        }
-        ul { class: "targets",
-            for target in targets {
-                li { key: "{target.kind}-{target.id}",
-                    span { aria_hidden: "true", {if target.kind == TargetKind::Container { "▣ " } else { "⎇ " }} }
-                    strong { "{target.name}" }
-                    " — " {inventory_words(l, &target)}
-                    " · "
-                    BacklogLink { filter: target_backlog(target.kind, target.id),
-                        label: fill(FilterWords::IssuesOfNamed.get(l), &[("name", &target.name)]),
-                        {FilterWords::IssuesOfTarget.get(l)} }
-                    if let (Some(scan), Some(at)) = (target.scan_id, target.scanned_at) {
-                        " · "
-                        Link { to: Route::ScanDetail { id: scan },
-                            {fill(Text::ProjectScannedAt.get(l), &[("at", &minute(at))])} }
+        section { class: "card project-targets",
+            div { class: "card-head", h2 { {Text::ProjectTargetsTitle.get(l)} } }
+            if targets.is_empty() {
+                p { class: "empty", {Text::SolutionsNoRepositories.get(l)} }
+            } else {
+                ul { class: "targets",
+                    for target in targets {
+                        li { key: "{target.kind}-{target.id}",
+                            span { class: "tag", {if target.kind == TargetKind::Container { Text::ComplianceKindImage.get(l) } else { Text::ComplianceKindRepository.get(l) }} }
+                            span { class: "target-name",
+                                strong { title: "{target.name}", {super::targets::short_image(&target.name)} }
+                                small { class: if matches!(target.inventory, InventoryWire::Listed) { "muted" } else { "warning-ink" },
+                                    " \u{2014} " {inventory_words(l, &target)} } }
+                            span { class: "target-links",
+                                BacklogLink { filter: target_backlog(target.kind, target.id),
+                                    label: fill(FilterWords::IssuesOfNamed.get(l), &[("name", &target.name)]),
+                                    {FilterWords::IssuesOfTarget.get(l)} }
+                                if let (Some(scan), Some(at)) = (target.scan_id, target.scanned_at) {
+                                    " \u{b7} "
+                                    super::RouteLink { to: Route::ScanDetail { id: scan },
+                                        {fill(Text::ProjectScannedAt.get(l), &[("at", &minute(at))])} }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -91,37 +101,50 @@ pub fn TargetInventoryList(lang: Lang, targets: Vec<TargetInventoryView>) -> Ele
     }
 }
 
-/// The merged components — a pure component.
+/// The merged components, sortable and paged — a pure component.
 #[component]
 pub fn ComponentTable(lang: Lang, components: Vec<MergedComponentView>) -> Element {
     let l = lang;
+    let table = use_table();
+    let total = components.len();
+    let rows = table.arrange(&components, |component, column| match column {
+        "version" => SortKey::text(component.version.as_deref().unwrap_or_default()),
+        "type" => SortKey::text(component.kind.as_deref().unwrap_or_default()),
+        "carriers" => SortKey::number(i64::try_from(component.targets.len()).ok()),
+        _ => SortKey::text(&component.name),
+    });
     rsx! {
-        table {
+        div { class: "table-scroll", tabindex: "0", role: "region", aria_label: Text::ProjectComponentsTitle.get(l),
+        table { class: "components",
             thead { tr {
-                th { {Text::ProjectColName.get(l)} }
-                th { {Text::ProjectColVersion.get(l)} }
-                th { {Text::ProjectColType.get(l)} }
-                th { {Text::ProjectColCarriers.get(l)} }
+                SortHeader { table, column: "name", label: Text::ProjectColName.get(l) }
+                SortHeader { table, column: "version", label: Text::ProjectColVersion.get(l), class: "version" }
+                SortHeader { table, column: "type", label: Text::ProjectColType.get(l), class: "kind" }
+                SortHeader { table, column: "carriers", label: Text::ProjectColCarriers.get(l) }
             } }
             tbody {
                 if components.is_empty() {
-                    tr { td { colspan: "4", {Text::ProjectNoComponents.get(l)} } }
+                    tr { td { colspan: "4", class: "empty", {Text::ProjectNoComponents.get(l)} } }
                 }
-                for (index, component) in components.into_iter().enumerate() {
-                    tr { key: "{index}",
-                        td {
+                for (index, component) in rows.iter().enumerate() {
+                    tr { key: "{component.name}-{index}",
+                        td { class: "what",
                             strong { "{component.name}" }
-                            if let Some(purl) = &component.purl { br {} small { "{purl}" } }
+                            if let Some(purl) = &component.purl { small { class: "muted", code { "{purl}" } } }
                         }
-                        td { {component.version.clone().unwrap_or_else(|| "—".to_owned())} }
-                        td { {component.kind.clone().unwrap_or_else(|| "—".to_owned())} }
-                        td {
-                            {component.targets.iter().map(|t| t.name.as_str()).collect::<Vec<_>>().join(", ")}
+                        td { class: "version", {component.version.clone().map_or_else(|| rsx! { span { class: "muted", "\u{2014}" } }, |v| rsx! { code { "{v}" } })} }
+                        td { class: "kind", {component.kind.clone().unwrap_or_else(|| "\u{2014}".to_owned())} }
+                        td { class: "carriers",
+                            for carrier in component.targets.iter() {
+                                span { key: "{carrier.kind}-{carrier.id}", class: "tag", title: "{carrier.name}", {super::targets::short_image(&carrier.name)} }
+                            }
                         }
                     }
                 }
             }
         }
+        }
+        TablePager { lang: l, table, total }
     }
 }
 
@@ -136,38 +159,45 @@ pub fn ProjectHeader(lang: Lang, project: ProjectDetail) -> Element {
         .unwrap_or_else(|| Text::ProjectSolutionUnreadable.get(l).to_owned());
     let count = |n: usize| n.to_string();
     rsx! {
-        h1 { "{project.name}" }
-        p { class: "muted", {fill(Text::ProjectInSolution.get(l), &[("solution", &solution)])} }
-        if let Some(description) = &project.description {
-            p { "{description}" }
-        }
-        p { class: "facts",
-            {fill(Text::SolutionsRepositoryCount.get(l), &[("count", &count(project.repository_count))])}
-            " · "
-            {fill(Text::SolutionsContainerCount.get(l), &[("count", &count(project.container_count))])}
-            if project.partial {
-                " · "
-                {fill(Text::SolutionsPartial.get(l), &[("count", &count(project.repository_count)), ("images", &count(project.container_count))])}
+        div { class: "page-head with-action",
+            div {
+                h1 { "{project.name}" }
+                p { class: "subtitle", {fill(Text::ProjectInSolution.get(l), &[("solution", &solution)])} }
+                if let Some(description) = &project.description {
+                    p { class: "lead", "{description}" }
+                }
+            }
+            div { class: "head-actions",
+                super::RouteLink { to: Route::ProjectCompliance { id: project.id }, {Text::ProjectComplianceLink.get(l)} }
+                // The checklist is shown only to those who see the whole project — the server's guard, the same flag.
+                if project.checklists_visible {
+                    span { class: "visually-hidden", {Text::SolutionsChecklistOpen.get(l)} " " }
+                    super::RouteLink { to: Route::ProjectChecklist { id: project.id }, {ChecklistWords::ProjectLink.get(l)} }
+                    super::RouteLink { to: Route::ProjectAsvs { id: project.id }, {crate::i18n::asvs::Words::ProjectLink.get(l)} }
+                }
             }
         }
-        p { class: "issues",
-            {fill(Text::ProjectOpenIssues.get(l), &[("count", &project.open_issues.total.to_string())])}
-            " — "
-            super::solutions::OpenIssueLinks { lang: l, open: project.open_issues, name: project.name.clone(),
-                scope: BacklogFilter { project_id: Some(project.id), ..BacklogFilter::default() } }
-            if project.open_issues.total > 0 {
-                " · "
-                BacklogLink { filter: BacklogFilter { project_id: Some(project.id), unsettled: true, ..BacklogFilter::default() },
-                    {FilterWords::IssuesOfProject.get(l)} }
-            }
+        if project.partial {
+            p { class: "warning", {fill(Text::SolutionsPartial.get(l), &[("count", &count(project.repository_count)), ("images", &count(project.container_count))])} }
         }
-        // The checklist is shown only to those who see the whole project — the server's guard, the same flag.
-        if project.checklists_visible {
-            p {
-                {Text::SolutionsChecklistOpen.get(l)} " "
-                Link { to: Route::ProjectChecklist { id: project.id }, {ChecklistWords::ProjectLink.get(l)} }
-                " · "
-                Link { to: Route::ProjectAsvs { id: project.id }, {crate::i18n::asvs::Words::ProjectLink.get(l)} }
+        div { class: "kpis",
+            div { class: "card kpi",
+                p { class: "kpi-label", {Text::ProjectKpiRepositories.get(l)} }
+                p { class: "kpi-value", "{project.repository_count}" } }
+            div { class: "card kpi",
+                p { class: "kpi-label", {Text::ProjectKpiImages.get(l)} }
+                p { class: "kpi-value", "{project.container_count}" } }
+            div { class: "card kpi project-open",
+                p { class: "kpi-label", {Text::ProjectKpiOpen.get(l)} }
+                p { class: if project.open_issues.critical > 0 { "kpi-value danger-ink" } else { "kpi-value" },
+                    if project.open_issues.total > 0 {
+                        BacklogLink { filter: BacklogFilter { project_id: Some(project.id), unsettled: true, ..BacklogFilter::default() },
+                            label: FilterWords::IssuesOfProject.get(l).to_owned(),
+                            "{project.open_issues.total}" }
+                    } else { "0" } }
+                p { class: "kpi-note",
+                    super::solutions::OpenIssueLinks { lang: l, open: project.open_issues, name: project.name.clone(),
+                        scope: BacklogFilter { project_id: Some(project.id), ..BacklogFilter::default() } } }
             }
         }
     }
@@ -176,10 +206,16 @@ pub fn ProjectHeader(lang: Lang, project: ProjectDetail) -> Element {
 #[component]
 pub fn ProjectPage(id: i64) -> Element {
     let l = use_lang()();
+    let session = use_session();
     let detail = use_api(move |api, token| async move { api.project(&token, id).await });
     let inventory =
         use_api(move |api, token| async move { api.project_components(&token, id).await });
     let mut filter = use_signal(String::new);
+    // The plugins' route is governance's: asked by anyone else it refuses, and the page showed that refusal
+    // as an error where there was nothing wrong — the section is drawn only for those who may read it.
+    let reads_plugins = session()
+        .map(|s| s.role())
+        .is_some_and(Role::can_read_governance);
 
     let header = Loaded::of(l, detail)
         .lead(Text::ProjectErrorLoad.get(l))
@@ -210,36 +246,43 @@ pub fn ProjectPage(id: i64) -> Element {
                 .count();
             let shown = filtered(&merged.components, &filter());
             rsx! {
-                // A target that lists nothing is not a target without components: the list then speaks for
-                // part of the project only, and says so (decision 0007).
-                if !merged.complete {
-                    p { class: "warning", role: "status",
-                        {fill(if unlisted == 1 { Text::ProjectIncompleteOne } else { Text::ProjectIncompleteOther }.get(l), &[("count", &unlisted.to_string())])}
-                    }
-                }
-                if merged.partial {
-                    p { class: "muted", {Text::ProjectComponentsPartial.get(l)} }
-                }
                 TargetInventoryList { lang: l, targets: merged.targets.clone() }
-                label { {Text::ProjectFilterLabel.get(l)}
-                    input { r#type: "search", value: "{filter}", oninput: move |e| filter.set(e.value()) } }
-                small { {fill(Text::ProjectComponentCount.get(l), &[("shown", &shown.len().to_string()), ("total", &merged.components.len().to_string())])} }
-                ComponentTable { lang: l, components: shown }
+                section { class: "card project-components",
+                    div { class: "card-head",
+                        h2 { {Text::ProjectComponentsTitle.get(l)} }
+                        div { class: "head-filter",
+                            label { class: "visually-hidden", r#for: "component-filter", {Text::ProjectFilterLabel.get(l)} }
+                            input { id: "component-filter", r#type: "search", placeholder: Text::ProjectFilterLabel.get(l),
+                                value: "{filter}", oninput: move |e| filter.set(e.value()) }
+                            small { class: "muted", {fill(Text::ProjectComponentCount.get(l), &[("shown", &shown.len().to_string()), ("total", &merged.components.len().to_string())])} }
+                        }
+                    }
+                    // A target that lists nothing is not a target without components: the list then speaks for
+                    // part of the project only, and says so (decision 0007).
+                    if !merged.complete {
+                        p { class: "warning", role: "status",
+                            {fill(if unlisted == 1 { Text::ProjectIncompleteOne } else { Text::ProjectIncompleteOther }.get(l), &[("count", &unlisted.to_string())])}
+                        }
+                    }
+                    if merged.partial {
+                        p { class: "notice", {Text::ProjectComponentsPartial.get(l)} }
+                    }
+                    ComponentTable { key: "{filter}", lang: l, components: shown }
+                }
             }
     })
     };
 
     rsx! {
-        section {
-            Link { to: Route::Solutions {}, "← " {Text::ProjectBack.get(l)} }
+        section { class: "project-page",
+            p { class: "back", Link { to: Route::Solutions {}, "\u{2190} " {Text::ProjectBack.get(l)} } }
             {header}
-            if found {
-                h2 { {Text::ProjectComponentsTitle.get(l)} }
-            }
             {components}
             // Below the components, once the project is read: what runs on it and what leaves with it.
             if let Some(project) = detail.loaded() {
-                super::ProjectPlugins { lang: l, project: project.clone() }
+                if reads_plugins {
+                    super::ProjectPlugins { lang: l, project: project.clone() }
+                }
                 super::ProjectReports { lang: l, project: id, partial: project.partial }
             }
         }

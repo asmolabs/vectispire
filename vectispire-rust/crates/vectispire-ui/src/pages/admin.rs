@@ -71,7 +71,15 @@ pub fn Confirm(
 /// The keys are read on the backdrop, which can hold the focus (`tabindex="-1"`): a click beside the question
 /// focuses the backdrop rather than `<body>`, whose keys no handler here would see.
 #[component]
-pub fn Dialog(label: Option<String>, on_cancel: EventHandler<()>, children: Element) -> Element {
+pub fn Dialog(
+    label: Option<String>,
+    on_cancel: EventHandler<()>,
+    /// A form rather than a question: `form-dialog` widens it and drops the danger edge.
+    #[props(default)]
+    class: Option<&'static str>,
+    children: Element,
+) -> Element {
+    let class = class.map_or_else(|| "confirm".to_owned(), |more| format!("confirm {more}"));
     // Read as the dialog first renders, before it takes the focus: the focus is still on the opener.
     let trap = use_hook(Trap::opened);
     use_drop({
@@ -92,7 +100,7 @@ pub fn Dialog(label: Option<String>, on_cancel: EventHandler<()>, children: Elem
                 }
                 _ => {}
             },
-            aside { class: "confirm", role: "alertdialog", aria_modal: "true", aria_label: label, tabindex: "-1",
+            aside { class, role: "alertdialog", aria_modal: "true", aria_label: label, tabindex: "-1",
                 onmounted: move |mounted: Event<MountedData>| {
                     on_mount.mounted(&mounted);
                     async move {

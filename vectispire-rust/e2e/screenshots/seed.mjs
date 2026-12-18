@@ -808,6 +808,9 @@ function runSql() {
 
     const lines = [];
     const emit = (s) => lines.push(s);
+    // The mysql client reads its input as latin1 unless told otherwise: an em dash in the OWASP review then
+    // reached the screen as "â€”". Every caller pipes this output into that client, so it says so itself.
+    emit('SET NAMES utf8mb4;');
 
     // 1. Unreadable SSH key + expired API key + disabled integration.
     const unreadableId = randomUUID();
@@ -997,15 +1000,17 @@ function runSql() {
     );
     emit(`UPDATE t_scan SET not_before = NOW(6) + INTERVAL 3 MINUTE WHERE id = 1010;`);
 
-    // Scan evidence for scan 1002 (provenance).
+    // Scan evidence for scan 1002 (provenance). No output is written to the document store here, so each run
+    // says why: a run without a reason reads as kept, and the issue page then offers an output it cannot fetch.
+    const noOutput = sqlStr('demo data: no output recorded');
     const evDigest = 'sha256:8899aabbccddeeff00112233445566778899aabbccddeeff0011223344556677';
     emit(
-        `INSERT INTO t_scan_evidence (scan_id, tool, image_ref, image_digest, tool_version, started_at, ended_at, exit_code, details) VALUES
-         (1002, 'syft', 'anchore/syft:v1.38.0', ${sqlStr(evDigest)}, '1.38.0', NOW(6) - INTERVAL 2 HOUR, NOW(6) - INTERVAL 2 HOUR + INTERVAL 8 SECOND, 0, '{"catalogers":14,"packages":86}'),
-         (1002, 'grype', 'anchore/grype:v0.104.0', ${sqlStr(evDigest)}, '0.104.0', NOW(6) - INTERVAL 2 HOUR + INTERVAL 8 SECOND, NOW(6) - INTERVAL 2 HOUR + INTERVAL 16 SECOND, 0, '{"dbBuiltAt":"2026-12-14T02:00:00Z","matches":4}'),
-         (1002, 'gitleaks', 'zricethezav/gitleaks:v8.30.1', ${sqlStr(evDigest)}, '8.30.1', NOW(6) - INTERVAL 2 HOUR + INTERVAL 16 SECOND, NOW(6) - INTERVAL 2 HOUR + INTERVAL 21 SECOND, 0, '{"commitsScanned":42,"findings":2}'),
-         (1002, 'semgrep', 'semgrep/semgrep:1.145.0', ${sqlStr(evDigest)}, '1.145.0', NOW(6) - INTERVAL 2 HOUR + INTERVAL 21 SECOND, NOW(6) - INTERVAL 2 HOUR + INTERVAL 36 SECOND, 0, '{"ruleSet":"Payments Baseline Rules","rules":2}'),
-         (1002, 'checkov', 'bridgecrew/checkov:3.2.500', ${sqlStr(evDigest)}, '3.2.500', NOW(6) - INTERVAL 2 HOUR + INTERVAL 36 SECOND, NOW(6) - INTERVAL 2 HOUR + INTERVAL 42 SECOND, 0, '{"frameworks":["terraform","dockerfile"],"failedChecks":2}');`,
+        `INSERT INTO t_scan_evidence (scan_id, tool, image_ref, image_digest, tool_version, started_at, ended_at, exit_code, details, raw_absent_reason) VALUES
+         (1002, 'syft', 'anchore/syft:v1.38.0', ${sqlStr(evDigest)}, '1.38.0', NOW(6) - INTERVAL 2 HOUR, NOW(6) - INTERVAL 2 HOUR + INTERVAL 8 SECOND, 0, '{"catalogers":14,"packages":86}', ${noOutput}),
+         (1002, 'grype', 'anchore/grype:v0.104.0', ${sqlStr(evDigest)}, '0.104.0', NOW(6) - INTERVAL 2 HOUR + INTERVAL 8 SECOND, NOW(6) - INTERVAL 2 HOUR + INTERVAL 16 SECOND, 0, '{"dbBuiltAt":"2026-12-14T02:00:00Z","matches":4}', ${noOutput}),
+         (1002, 'gitleaks', 'zricethezav/gitleaks:v8.30.1', ${sqlStr(evDigest)}, '8.30.1', NOW(6) - INTERVAL 2 HOUR + INTERVAL 16 SECOND, NOW(6) - INTERVAL 2 HOUR + INTERVAL 21 SECOND, 0, '{"commitsScanned":42,"findings":2}', ${noOutput}),
+         (1002, 'semgrep', 'semgrep/semgrep:1.145.0', ${sqlStr(evDigest)}, '1.145.0', NOW(6) - INTERVAL 2 HOUR + INTERVAL 21 SECOND, NOW(6) - INTERVAL 2 HOUR + INTERVAL 36 SECOND, 0, '{"ruleSet":"Payments Baseline Rules","rules":2}', ${noOutput}),
+         (1002, 'checkov', 'bridgecrew/checkov:3.2.500', ${sqlStr(evDigest)}, '3.2.500', NOW(6) - INTERVAL 2 HOUR + INTERVAL 36 SECOND, NOW(6) - INTERVAL 2 HOUR + INTERVAL 42 SECOND, 0, '{"frameworks":["terraform","dockerfile"],"failedChecks":2}', ${noOutput});`,
     );
 
     // 5. Components (for inventory, blast radius, and licenses).
@@ -1168,8 +1173,8 @@ function runSql() {
     const shaDummy = fp('import-doc');
     emit(
         `INSERT INTO t_sarif_import (source_id, source_slug, repo_id, tools, document_sha256, results_count, created_count, resolved_count, reopened_count, imported_at, imported_by, api_key_id) VALUES
-         (${ctx.sources.trivyId}, 'trivy-ci', ${ctx.repos.checkoutId}, '["Trivy"]', ${sqlStr(shaDummy)}, 14, 2, 1, 0, NOW(6) - INTERVAL 5 HOUR, 'ci-estate-reader', ${sqlStr(ctx.keys.ciGlobalId)}),
-         (${ctx.sources.trivyId}, 'trivy-ci', ${ctx.repos.checkoutId}, '["Trivy"]', ${sqlStr(fp('import-doc-2'))}, 12, 0, 2, 0, NOW(6) - INTERVAL 3 DAY, 'ci-estate-reader', ${sqlStr(ctx.keys.ciGlobalId)});`,
+         (${ctx.sources.trivyId}, 'trivy-ci', ${ctx.repos.checkoutId}, 'Trivy', ${sqlStr(shaDummy)}, 14, 2, 1, 0, NOW(6) - INTERVAL 5 HOUR, 'ci-estate-reader', ${sqlStr(ctx.keys.ciGlobalId)}),
+         (${ctx.sources.trivyId}, 'trivy-ci', ${ctx.repos.checkoutId}, 'Trivy', ${sqlStr(fp('import-doc-2'))}, 12, 0, 2, 0, NOW(6) - INTERVAL 3 DAY, 'ci-estate-reader', ${sqlStr(ctx.keys.ciGlobalId)});`,
     );
     emit(
         `INSERT INTO t_coverage_import (id, source_id, source_slug, repo_id, format, tool_version, lines_covered, lines_total, branches_covered, branches_total, commit_sha, branch_name, document_sha256, imported_at, imported_by, api_key_id, packages_state) VALUES

@@ -16,6 +16,7 @@
 
 use super::admin::{Confirm, Dialog};
 use super::failure_text;
+use super::table::{SortHeader, SortKey, TablePager, use_table};
 use super::{Loaded, LoadedValue, use_api};
 use crate::api::{Api, ApiFailure, PolicyTarget};
 use crate::app::use_lang;
@@ -225,12 +226,27 @@ pub fn PolicyTable(
     #[props(default)] on_action: Option<EventHandler<PolicyAction>>,
 ) -> Element {
     let l = lang;
+    let table = use_table();
+    let total = rows.len();
+    let rows = table.arrange(&rows, |row, column| match column {
+        // Worst first, as `Severity` is declared, not the alphabet's order.
+        "threshold" => SortKey::number(
+            row.fail_on_severity
+                .as_deref()
+                .map(|s| vectispire_contracts::issue::Severity::lenient(Some(s)) as i64),
+        ),
+        _ => SortKey::text(&match row.kind {
+            PolicyKind::BuiltIn => Text::GatePoliciesBuiltinTitle.get(l).to_owned(),
+            PolicyKind::Global => Text::GatePoliciesGlobalPolicy.get(l).to_owned(),
+            PolicyKind::Repository | PolicyKind::Container => target_name(l, row),
+        }),
+    });
     rsx! {
         div { class: "table-scroll",
         table {
             thead { tr {
-                th { {Text::GatePoliciesColTarget.get(l)} }
-                th { {Text::GatePoliciesColThreshold.get(l)} }
+                SortHeader { table, column: "target", label: Text::GatePoliciesColTarget.get(l) }
+                SortHeader { table, column: "threshold", label: Text::GatePoliciesColThreshold.get(l) }
                 th { {Text::GatePoliciesColExploited.get(l)} }
                 th { {Text::GatePoliciesColFixable.get(l)} }
                 th { {Text::GatePoliciesColTriaged.get(l)} }
@@ -273,16 +289,18 @@ pub fn PolicyTable(
                                 {
                                     let name = target_name(l, &row);
                                     let (edit, remove) = (row.clone(), row.clone());
+                                    // Words rather than ✎ and ✕: two gestures fit in the row once named.
                                     rsx! {
-                                        button { r#type: "button",
+                                        button { r#type: "button", class: "secondary",
                                             aria_label: fill(Gov::GateAriaEdit.get(l), &[("name", &name)]),
                                             onclick: move |_| on_action.call(PolicyAction::Edit(edit.clone())),
-                                            "✎"
+                                            {crate::i18n::Text::TargetsMenuEdit.get(l)}
                                         }
-                                        button { r#type: "button", class: "danger",
+                                        " "
+                                        button { r#type: "button", class: "secondary danger-ink",
                                             aria_label: fill(Gov::GateAriaRemove.get(l), &[("name", &name)]),
                                             onclick: move |_| on_action.call(PolicyAction::Remove(remove.clone())),
-                                            "✕"
+                                            {crate::i18n::Text::CommonDelete.get(l)}
                                         }
                                     }
                                 }
@@ -293,6 +311,7 @@ pub fn PolicyTable(
             }
         }
         }
+        TablePager { lang: l, table, total }
     }
 }
 

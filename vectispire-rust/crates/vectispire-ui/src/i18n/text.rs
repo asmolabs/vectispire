@@ -45,6 +45,33 @@ words! {
         ComplianceOpenIssues => "Open issues", "Issues Ouvertes";
         /// `compliance.target`
         ComplianceTarget => "Target", "Cible";
+        ScansDuration => "Duration", "Durée";
+        ScansSubtitle => "Every scan you may see, the newest first: what each found, what was new, what it resolved.", "Chaque scan visible, du plus récent au plus ancien : ce qu'il a trouvé, ce qui était nouveau, ce qu'il a résolu.";
+        ScansShowing => "Scans {{from}}–{{to}}", "Scans {{from}} à {{to}}";
+        ScansTabAll => "All", "Tous";
+        ScansTabInFlight => "In progress", "En cours";
+        ScansTabCompleted => "Completed", "Terminés";
+        ScansTabFailed => "Failed", "En échec";
+        ScansFilters => "Filter the scans", "Filtrer les scans";
+        ScansFilterTarget => "Target", "Cible";
+        ScansFilterAllTargets => "All targets", "Toutes les cibles";
+        ScansFilterBranch => "Branch", "Branche";
+        ScansFilterBranchPlaceholder => "main", "main";
+        ScansFilterFrom => "From", "Du";
+        ScansFilterTo => "To", "Au";
+        ScansFilterNewIssues => "Only those that opened new issues", "Seulement ceux qui ont ouvert de nouveaux problèmes";
+        ScansFilterApply => "Apply", "Appliquer";
+        ScansFilterClear => "Clear filters", "Effacer les filtres";
+        ScansFilterRemove => "Remove: {{what}}", "Retirer : {{what}}";
+        ScansChipBranch => "Branch {{branch}}", "Branche {{branch}}";
+        ScansChipFrom => "From {{day}}", "Depuis le {{day}}";
+        ScansChipTo => "Until {{day}}", "Jusqu'au {{day}}";
+        ScansChipNewIssues => "New issues", "Nouveaux problèmes";
+        ScansNoMatch => "No scan matches these filters.", "Aucun scan ne correspond à ces filtres.";
+        ScansTargetsUnread => "The targets could not be read: the history is still filtered by the other fields.", "Les cibles n'ont pas pu être lues : l'historique reste filtrable par les autres champs.";
+        ScansPeriodDisordered => "The end of the period comes before its start.", "La fin de la période précède son début.";
+        ComplianceKindRepository => "Repository", "Dépôt";
+        ComplianceKindImage => "Image", "Image";
         /// `compliance.gate`
         ComplianceGate => "Gate", "Porte de Sécurité";
         /// `compliance.global_score`
@@ -69,6 +96,11 @@ words! {
         ComplianceObservedOutsideWindow => "nothing — the last successful scan, of {{at}}, is outside the freshness window", "rien — le dernier scan réussi, du {{at}}, est hors de la fenêtre de fraîcheur";
         /// `(new) compliance.observation_none`
         ComplianceObservedNothing => "nothing — no scan of this target has succeeded", "rien — aucun scan de cette cible n'a réussi";
+        /// The matrix cell's short line under the date: what followed the measured scan, or why nothing is measured.
+        ComplianceMeasuredThenFailed => "then failed {{day}}", "puis échec le {{day}}";
+        ComplianceMeasuredThenRunning => "a scan is running", "un scan est en cours";
+        ComplianceMeasuredOutsideWindow => "last success {{day}}, outside the window", "dernier succès le {{day}}, hors fenêtre";
+        ComplianceMeasuredNever => "no successful scan", "aucun scan réussi";
         /// `compliance.control_guidance`
         ComplianceControlGuidance => "Guidance:", "Recommandation :";
         /// `(new) compliance.col_score`
@@ -94,13 +126,13 @@ words! {
         /// `soa.column.action`
         SoaColumnAction => "Action", "Action";
         /// `soa.declared`
-        SoaDeclared => "controls addressed", "contrôles traités";
+        SoaDeclared => "Controls addressed", "Contrôles traités";
         /// `soa.findings`
-        SoaFindings => "findings", "constats";
+        SoaFindings => "Findings", "Constats";
         /// `soa.reviews_overdue`
-        SoaReviewsOverdue => "reviews lapsed", "revues périmées";
+        SoaReviewsOverdue => "Reviews lapsed", "Revues périmées";
         /// `soa.complete`
-        SoaComplete => "every control addressed", "chaque contrôle traité";
+        SoaComplete => "Every control addressed", "Chaque contrôle traité";
         /// `soa.complete_yes`
         SoaCompleteYes => "Yes", "Oui";
         /// `soa.complete_no`
@@ -217,9 +249,12 @@ words! {
         AuthNotfoundDesc => "This address matches no Vectispire screen.", "Cette adresse ne correspond à aucun écran Vectispire.";
         /// `auth.notfound_back_btn`
         AuthNotfoundBackBtn => "Back to the dashboard", "Retour au tableau de bord";
+        AuthNotfoundPrevious => "Previous page", "Page précédente";
+        AuthSignedInAs => "Signed in as {{name}}", "Connecté comme {{name}}";
         /// `auth.error_confirmation_differs`
         AuthErrorConfirmationDiffers => "The new password and its confirmation differ.", "Le nouveau mot de passe et sa confirmation diffèrent.";
         /// `auth.error_server_unreachable`
+        ServerUnavailable => "The server did not answer (HTTP {{status}}) — it may be restarting. Try again in a moment.", "Le serveur n'a pas répondu (HTTP {{status}}) — il redémarre peut-être. Réessayez dans un instant.";
         AuthErrorServerUnreachable => "Server unreachable. Check that Vectispire is running.", "Serveur injoignable. Vérifier que Vectispire est démarré.";
         /// `auth.error_invalid_credentials`
         AuthErrorInvalidCredentials => "Invalid credentials.", "Identifiants invalides.";
@@ -271,10 +306,14 @@ words! {
         CommonPrevious => "Previous", "Précédent";
         /// `common.next`
         CommonNext => "Next", "Suivant";
+        CommonPageSize => "Rows per page", "Lignes par page";
+        CommonPerPage => "{{count}} per page", "{{count}} par page";
         /// `common.page_range`
         CommonPageRange => "{{from}}–{{to}} of {{total}}", "{{from}}–{{to}} sur {{total}}";
+        CommonPageShown => "{{from}}–{{to}}", "{{from}} à {{to}}";
         /// `repositories.title`
-        RepositoriesTitle => "Git Repositories", "Dépôts Git";
+        RepositoriesTitle => "Repositories", "Dépôts Git";
+        RepositoriesSubtitle => "The Git repositories scanned, when each is scanned again, and how its last scan went.", "Les dépôts Git analysés, quand chacun l'est à nouveau, et comment s'est passée sa dernière analyse.";
         /// `repositories.no_repo`
         RepositoriesNoRepo => "No monitored repository.", "Aucun dépôt surveillé.";
         /// `repositories.error_load`
@@ -434,9 +473,10 @@ words! {
         /// `history.scans`
         HistoryScans => "Scans", "Analyses";
         /// `issues.title`
-        IssuesTitle => "Vulnerability Issues", "Vulnérabilités";
+        IssuesTitle => "Issues", "Vulnérabilités";
         /// `issues.subtitle`
-        IssuesSubtitle => "Continuous backlog triage and remediation tracking.", "Arbitrage continu du backlog et suivi de remédiation.";
+        IssuesSubtitle => "What every tool found, to triage and follow to the fix. A row opens its details beside the list.", "Ce que chaque outil a trouvé, à trier et à suivre jusqu'au correctif. Une ligne ouvre son détail à côté de la liste.";
+        IssuesMoreFilters => "More filters", "Plus de filtres";
         /// `issues.filter_state`
         IssuesFilterState => "State", "État";
         /// `issues.filter_severity`
@@ -500,8 +540,6 @@ words! {
         IssuesSeverityAny => "Any severity", "Toute sévérité";
         IssuesSelectedCount => "{{count}} selected", "{{count}} sélectionné(s)";
         IssuesClearSelection => "Clear the selection", "Vider la sélection";
-        IssuesPreview => "Preview", "Aperçu";
-        IssuesPreviewOf => "Preview {{name}}", "Aperçu de {{name}}";
         IssuesPreviewLabel => "Issue preview", "Aperçu du constat";
         IssuesPreviewClose => "Close the preview", "Fermer l'aperçu";
         IssuesOpenIssue => "Open the issue", "Ouvrir le constat";
@@ -639,6 +677,12 @@ words! {
         IssuesBackToIssues => "← Issues", "← Vulnérabilités";
         /// `issues.what_it_is`
         IssuesWhatItIs => "What it is", "Description du constat";
+        IssuesOnTarget => "on", "sur";
+        IssuesFix => "Fix", "Correctif";
+        IssuesReference => "Reference", "Référence";
+        IssuesDetection => "Detection", "Détection";
+        IssuesPlaces => "{{count}} places", "{{count}} emplacements";
+        IssuesOpenTicket => "Open in the tracker", "Ouvrir dans le gestionnaire";
         /// `issues.location`
         IssuesLocation => "Location", "Emplacement";
         /// `issues.dependency`
@@ -709,6 +753,7 @@ words! {
         IssuesSightingsEmpty => "No sighting recorded.", "Aucune détection enregistrée.";
         /// `issues.ticket`
         IssuesTicket => "Ticket", "Ticket";
+        IssuesTicketNamed => "Ticket: {{reference}}", "Ticket : {{reference}}";
         /// `issues.ticket_none`
         IssuesTicketNone => "No ticket attached.", "Aucun ticket rattaché.";
         /// `issues.provenance`
@@ -1290,9 +1335,16 @@ words! {
         /// `repositories.nothing_outstanding`
         RepositoriesNothingOutstanding => "nothing outstanding", "rien en cours";
         /// `repositories.project`
+        RepositoriesOpenIssues => "Open", "Ouvertes";
+        TargetsMenuAria => "Actions on {{name}}", "Actions sur {{name}}";
+        TargetsMenuScan => "Scan", "Scanner";
+        TargetsMenuEdit => "Edit", "Modifier";
+        TargetsMenuFile => "File into a project", "Classer dans un projet";
+        TargetsMenuDelete => "Delete", "Supprimer";
         RepositoriesProject => "Project:", "Projet :";
         /// `containers.title`
-        ContainersTitle => "Container Images", "Images Conteneurs";
+        ContainersTitle => "Containers", "Conteneurs";
+        ContainersSubtitle => "The container images scanned, when each is scanned again, and how its last scan went.", "Les images de conteneurs analysées, quand chacune l'est à nouveau, et comment s'est passée sa dernière analyse.";
         /// `containers.add_btn`
         ContainersAddBtn => "Add Container Image", "Ajouter un conteneur";
         /// `containers.header_add`
@@ -1426,6 +1478,8 @@ words! {
         SshKeysUnreadableHint => "No configured key decrypts this value: the next clone that needs it will fail. Add the previous key to VECTISPIRE_PREVIOUS_ENCRYPTION_KEYS, or replace this SSH key.", "Aucune clé configurée ne déchiffre cette valeur : le prochain clone qui en a besoin échouera. Ajoutez la clé précédente à VECTISPIRE_PREVIOUS_ENCRYPTION_KEYS, ou remplacez cette clé SSH.";
         /// this interface's
         CredentialsInUse => "Used by {{count}} repository(ies): detach it from them before deleting it.", "Utilisé par {{count}} dépôt(s) : détachez-le de ces dépôts avant de le supprimer.";
+        CredentialsUsedByOne => "Used by 1 repository", "Utilisé par 1 dépôt";
+        CredentialsUsedByMany => "Used by {{count}} repositories", "Utilisé par {{count}} dépôts";
         /// this interface's
         CredentialsAdded => "{{name}} added. Its secret is stored encrypted and will not be shown again.", "{{name}} ajouté. Son secret est stocké chiffré et ne sera plus jamais affiché.";
         /// `git_tokens.title`
@@ -1518,6 +1572,7 @@ words! {
         /// `solutions.no_repositories`
         SolutionsNoRepositories => "No repository or image filed in this project.", "Aucun dépôt ni aucune image rangés dans ce projet.";
         /// `solutions.unfiled`
+        SolutionsComplianceLink => "Compliance and score", "Conformité et score";
         SolutionsUnfiled => "No project", "Sans projet";
         /// `solutions.unfiled_hint`
         SolutionsUnfiledHint => "Repositories and images not filed in any project. Nothing is inferred: an administrator files them.", "Les dépôts et images rangés dans aucun projet. Rien n'est déduit : un administrateur les range.";
@@ -1580,6 +1635,7 @@ words! {
         /// this interface's
         SolutionsLanguages => "Languages: {{languages}}", "Langages : {{languages}}";
         /// this interface's
+        SolutionsLanguagesUnknownOne => "Languages unknown for 1 repository (never scanned, or no census).", "Langages inconnus pour 1 dépôt (jamais analysé, ou sans recensement).";
         SolutionsLanguagesUnknown => "Languages unknown for {{count}} repositories (never scanned, or no census).", "Langages inconnus pour {{count}} dépôts (jamais analysés, ou sans recensement).";
         /// this interface's
         SolutionsOpenIssues => "Open issues: {{count}}", "Constats ouverts : {{count}}";
@@ -1588,6 +1644,10 @@ words! {
         /// `project.in_solution`
         ProjectInSolution => "In the solution {{solution}}", "Dans la solution {{solution}}";
         /// `project.back`
+        ProjectComplianceLink => "Compliance and score", "Conformité et score";
+        ProjectKpiRepositories => "Repositories", "Dépôts";
+        ProjectKpiOpen => "Open issues", "Vulnérabilités ouvertes";
+        ProjectKpiImages => "Images", "Images";
         ProjectBack => "Back to solutions", "Retour aux solutions";
         /// `project.not_found`
         ProjectNotFound => "This project does not exist, or you see none of its repositories and images.", "Ce projet n’existe pas, ou vous ne voyez aucun de ses dépôts ni de ses images.";

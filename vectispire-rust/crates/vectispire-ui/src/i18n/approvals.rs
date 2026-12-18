@@ -6,9 +6,26 @@ words! {
     /// A word of the approvals and the audit dossier.
     pub enum Words {
         Menu => "Pending approvals", "Approbations en attente";
-        Title => "Exceptions waiting for a second person", "Exceptions en attente d’une seconde personne";
-        Subtitle => "An exception — not affected, or a risk accepted — is never approved by the person who asked for it. Until somebody else approves it, the issue stays open and counts like any other: nothing is hidden yet.",
-            "Une exception — non affecté, ou risque accepté — n’est jamais approuvée par la personne qui l’a demandée. Tant qu’une autre personne ne l’a pas approuvée, la vulnérabilité reste ouverte et compte comme les autres : rien n’est encore masqué.";
+        Title => "Approvals", "Approbations";
+        Subtitle => "An exception is never approved by the person who asked for it. While it waits, the issue stays open and counts.",
+            "Une exception n’est jamais approuvée par qui l’a demandée. Tant qu’elle attend, la vulnérabilité reste ouverte et compte.";
+        TabToDecide => "To decide", "À décider";
+        TabMine => "My requests", "Mes demandes";
+        TabRules => "Standing rules", "Règles permanentes";
+        NothingMine => "You have no request waiting.", "Vous n’avez aucune demande en attente.";
+        ColSeverity => "Severity", "Gravité";
+        ColIssueWhy => "Issue · justification", "Vulnérabilité · justification";
+        ColRule => "Rule", "Règle";
+        ColRequested => "Asked", "Demandée";
+        You => "you", "vous";
+        JustNow => "just now", "à l’instant";
+        MinutesAgo => "{{n}} min ago", "il y a {{n}} min";
+        HoursAgo => "{{n}} h ago", "il y a {{n}} h";
+        DaysAgo => "{{n}} d ago", "il y a {{n}} j";
+        InDays => "in {{n}} d", "dans {{n}} j";
+        Lapsed => "lapsed", "expirée";
+        RefuseAsk => "Turn down…", "Refuser…";
+        RefuseTitle => "Turn down the exception on {{name}}", "Refuser l’exception sur {{name}}";
         IssuesTitle => "On issues", "Sur des vulnérabilités";
         RulesTitle => "Standing triage rules", "Règles de triage permanentes";
         Nothing => "Nothing waits for approval.", "Rien n’attend d’approbation.";
@@ -25,7 +42,6 @@ words! {
         Refuse => "Turn down", "Refuser";
         Withdraw => "Withdraw", "Retirer";
         ReasonLabel => "Reason for turning it down (kept in the history)", "Motif du refus (conservé dans l’historique)";
-        OwnRequest => "Your own request: somebody else approves it.", "Votre propre demande : une autre personne l’approuve.";
         Reserved => "Reserved to a CISO or an administrator: a security champion approves only what a developer asked for.",
             "Réservée à un RSSI ou à un administrateur : un champion sécurité n’approuve que ce qu’un développeur a demandé.";
         Endorse => "Endorse", "Viser";
@@ -58,8 +74,8 @@ words! {
         DossierTitle => "Audit dossier", "Dossier d’audit";
         DossierHint => "One signed archive for a period: the exceptions with their author and approver, the standing rules, every triage decision, the audit trail of the period and the verification of the whole chain, the targets’ coverage and the scanner versions. VERIFY.txt inside says how to check it offline.",
             "Une archive signée pour une période : les exceptions avec leur auteur et leur approbateur, les règles permanentes, chaque décision de triage, le journal d’audit de la période et la vérification de toute la chaîne, la couverture des cibles et les versions des scanners. VERIFY.txt, à l’intérieur, explique comment la vérifier hors ligne.";
-        DossierFrom => "From (YYYY-MM-DD)", "Du (AAAA-MM-JJ)";
-        DossierTo => "To, included (YYYY-MM-DD)", "Au, inclus (AAAA-MM-JJ)";
+        DossierFrom => "From", "Du";
+        DossierTo => "To, included", "Au, inclus";
         DossierTake => "Download the dossier", "Télécharger le dossier";
         DossierBadDates => "Give both dates as YYYY-MM-DD, the first not after the second.", "Indiquez les deux dates au format AAAA-MM-JJ, la première au plus tard égale à la seconde.";
         DossierFailed => "The dossier could not be produced:", "Le dossier n’a pas pu être produit :";

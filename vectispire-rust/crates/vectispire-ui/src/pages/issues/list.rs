@@ -1,7 +1,10 @@
 //! The backlog list, side preview, bulk selection and main [`Issues`] screen.
 
+use super::super::table::{Direction, ServerPager, ServerSortHeader};
 use super::super::words::{day, finding_type, severity, triage_status};
-use super::super::{LoadFailed, Loaded, LoadedValue, load_failure, restart_if_failed, use_api};
+use super::super::{
+    Dialog, LoadFailed, Loaded, LoadedValue, load_failure, restart_if_failed, use_api,
+};
 use super::filters::{Filters, View, scope_choices, target_choices};
 use super::{
     Deciding, IssueAction, PAGE, TriageDraft, TriageForm, deadline_cell, refused, triage_cell,
@@ -10,6 +13,7 @@ use crate::api::{Api, BacklogFilter};
 use crate::app::{Route, use_lang};
 use crate::i18n::issue_filters::FilterWords;
 use crate::i18n::{Lang, Text, fill};
+use crate::icons::{Glyph, Icon};
 use crate::session::{Bearer, use_session};
 use dioxus::prelude::*;
 use vectispire_contracts::issue_view::BacklogEntry;
@@ -70,11 +74,16 @@ pub fn IssuePreview(
             }
             dl { class: "facts",
                 dt { {Text::IssuesColTarget.get(l)} }
-                dd { "{entry.target_name}" }
+                dd { "{entry.target_name}" " " span { class: "muted",
+                    {if entry.target_kind == TargetKind::Container { Text::IssuesKindImage.get(l) } else { Text::IssuesKindRepository.get(l) }} } }
                 dt { {Text::IssuesComponent.get(l)} }
                 dd {
                     {issue.package_name.clone().unwrap_or_else(|| "—".to_owned())}
                     if let Some(version) = &issue.package_version { span { class: "muted", " {version}" } }
+                }
+                if let Some(path) = &issue.file_path {
+                    dt { {Text::IssuesLocation.get(l)} }
+                    dd { class: "path", "{path}" }
                 }
                 dt { "Fix" }
                 dd { {issue.fix_versions.clone().unwrap_or_else(|| Text::IssuesFixNonePublished.get(l).to_owned())} }
@@ -89,22 +98,106 @@ pub fn IssuePreview(
                     if entry.sla_state.is_none() { "—" }
                     {deadline_cell(l, &entry)}
                 }
+                dt { {Text::IssuesColTool.get(l)} }
+                dd { {issue.detected_by().unwrap_or("—").to_owned()} }
                 dt { {Text::IssuesFirstSeen.get(l)} }
-                dd { {day(issue.first_seen_at)} }
+                dd { {day(issue.first_seen_at)} " " span { class: "muted", {fill(Text::IssuesSeenTimes.get(l), &[("count", &issue.times_seen.to_string())])} } }
+                dt { {Text::IssuesColTriage.get(l)} }
+                dd { class: "triage-facts", {triage_cell(l, issue)} }
             }
             div { class: "preview-actions",
-                a { href: "/issues/{id}", class: "button",
+                if can_triage {
+                    button { r#type: "button", onclick: move |_| on_triage.call(id), {action.get(l)} }
+                }
+                a { href: "/issues/{id}", class: "button secondary",
                     onclick: move |event: MouseEvent| { event.prevent_default(); on_open.call(id); },
                     {Text::IssuesOpenIssue.get(l)} }
-                if can_triage {
-                    button { r#type: "button", class: "secondary", onclick: move |_| on_triage.call(id), {action.get(l)} }
-                }
             }
         }
     }
 }
 
-/// The backlog's table — a pure component, rendered in the tests without a server.
+/// A tool as the table marks it: two letters in a square, its whole name beside for a screen reader and in
+/// the title for a pointer. The known scanners keep the letters people know them by; any other takes its own.
+#[must_use]
+pub fn tool_mark(name: &str) -> String {
+    const KNOWN: [(&str, &str); 16] = [
+        ("grype", "Gr"),
+        ("trivy", "Tv"),
+        ("semgrep", "Sg"),
+        ("gitleaks", "GL"),
+        ("trufflehog", "TH"),
+        ("syft", "Sy"),
+        ("checkov", "Ck"),
+        ("kics", "Ki"),
+        ("hadolint", "Hd"),
+        ("osv-scanner", "OS"),
+        ("endoflife.date", "EL"),
+        ("dependency-check", "DC"),
+        ("bandit", "Bd"),
+        ("clamav", "Cv"),
+        ("zap", "ZP"),
+        ("sonarqube", "SQ"),
+    ];
+    let lower = name.to_ascii_lowercase();
+    if let Some((_, mark)) = KNOWN.iter().find(|(known, _)| *known == lower) {
+        return (*mark).to_owned();
+    }
+    let mut letters = name.chars().filter(char::is_ascii_alphanumeric);
+    match (letters.next(), letters.next()) {
+        (Some(first), Some(second)) => format!(
+            "{}{}",
+            first.to_ascii_uppercase(),
+            second.to_ascii_lowercase()
+        ),
+        (Some(first), None) => first.to_ascii_uppercase().to_string(),
+        _ => "?".to_owned(),
+    }
+}
+
+/// The tool's square — or a dash when no tool is named.
+pub(crate) fn tool_badge(name: Option<&str>) -> Element {
+    match name {
+        Some(name) => rsx! {
+            span { class: "tool-badge", title: "{name}", "aria-hidden": "true", {tool_mark(name)} }
+            span { class: "visually-hidden", "{name}" }
+        },
+        None => rsx! { span { class: "muted", "—" } },
+    }
+}
+
+/// What the row says under its identifier: the kind, then the component and the version that fixes it — or the
+/// file, for an issue in code.
+fn issue_line(l: Lang, issue: &vectispire_contracts::issue_view::IssueView) -> String {
+    let kind = finding_type(l, issue.kind.as_str());
+    let what = match (&issue.package_name, &issue.file_path) {
+        (Some(package), _) => {
+            let version = issue
+                .package_version
+                .as_deref()
+                .map(|v| format!(" {v}"))
+                .unwrap_or_default();
+            let fix = issue
+                .fix_versions
+                .as_deref()
+                .filter(|f| !f.is_empty())
+                .map(|f| format!(" \u{2192} {f}"))
+                .unwrap_or_default();
+            format!("{package}{version}{fix}")
+        }
+        (None, Some(path)) => path.clone(),
+        (None, None) => String::new(),
+    };
+    if what.is_empty() {
+        kind
+    } else {
+        format!("{kind} \u{b7} {what}")
+    }
+}
+
+/// The backlog's table — a pure component, rendered in the tests without a server. One line a row: the severity,
+/// the issue and what it is in, the tool, the target, the deadline and the triage as one tag. A row opens its
+/// preview beside the table, where the rest is; the triage opens a dialog.
 #[component]
 pub fn IssueTable(
     lang: Lang,
@@ -116,80 +209,108 @@ pub fn IssueTable(
     /// The row shown in the side preview, marked in the table.
     #[props(default)]
     previewed: Option<i64>,
+    /// The order the server read the page in, as the filter carries it.
+    #[props(default)]
+    sort: Option<String>,
 ) -> Element {
     let l = lang;
+    let on_sort = move |next: Option<String>| on_action.call(IssueAction::Sort(next));
     let action = if can_approve {
         Text::IssuesTriageAction
     } else {
         Text::IssuesTriageRequest
     };
     let all_ticked = !rows.is_empty() && rows.iter().all(|r| selected.contains(&r.issue.id));
+    let columns = if can_triage { "8" } else { "6" };
     rsx! {
         div { class: "table-scroll",
-            table {
+            table { class: "backlog",
                 thead { tr {
                     if can_triage {
-                        th { input { r#type: "checkbox", checked: all_ticked,
+                        th { class: "tick", input { r#type: "checkbox", checked: all_ticked,
                             aria_label: Text::IssuesAriaSelectPage.get(l),
                             onchange: move |_| on_action.call(IssueAction::TogglePage) } }
                     }
-                    th { {Text::IssuesColIssue.get(l)} }
-                    th { {Text::IssuesColType.get(l)} }
-                    th { {Text::IssuesColTool.get(l)} }
-                    th { {Text::IssuesColTarget.get(l)} }
-                    th { {Text::IssuesFilterSeverity.get(l)} }
-                    th { {Text::IssuesComponent.get(l)} }
-                    th { {Text::IssuesColHistory.get(l)} }
-                    th { {Text::IssuesColDeadline.get(l)} }
-                    th { {Text::IssuesColTriage.get(l)} }
-                    th {}
+                    ServerSortHeader { class: "severity", label: Text::IssuesFilterSeverity.get(l), column: "severity",
+                        default: Direction::Ascending, current: sort.clone(), on_sort }
+                    ServerSortHeader { label: Text::IssuesColIssue.get(l), column: "identifier", current: sort.clone(), on_sort }
+                    ServerSortHeader { class: "tool", label: Text::IssuesColTool.get(l), column: "tool", current: sort.clone(), on_sort }
+                    th { class: "target", {Text::IssuesColTarget.get(l)} }
+                    th { class: "deadline", {Text::IssuesColDeadline.get(l)} }
+                    th { class: "triage", {Text::IssuesColTriage.get(l)} }
+                    if can_triage { th { class: "actions" } }
                 } }
                 tbody {
                     if rows.is_empty() {
-                        tr { td { colspan: "11", class: "empty", {Text::IssuesEmptyFiltered.get(l)} } }
+                        tr { td { colspan: columns, class: "empty", {Text::IssuesEmptyFiltered.get(l)} } }
                     }
                     for entry in rows.iter().cloned() {
                         tr { key: "{entry.issue.id}", class: if previewed == Some(entry.issue.id) { "previewed" } else { "" },
+                            onclick: { let id = entry.issue.id; move |_| on_action.call(IssueAction::Preview(id)) },
                             {
                                 let issue = entry.issue.clone();
                                 let id = issue.id;
-                                let name = issue.identifier.clone().unwrap_or_else(|| Text::IssuesThisIssue.get(l).to_owned());
+                                let name = issue.identifier.clone().unwrap_or_else(|| finding_type(l, issue.kind.as_str()));
+                                let level = issue.severity.as_ref().map(Lenient::as_str).unwrap_or_default();
+                                let line = issue_line(l, &issue);
+                                let decided = super::triage_summary(l, &issue);
                                 rsx! {
                                     if can_triage {
-                                        td { input { r#type: "checkbox", checked: selected.contains(&id),
+                                        td { class: "tick", onclick: move |event: MouseEvent| event.stop_propagation(),
+                                            input { r#type: "checkbox", checked: selected.contains(&id),
                                             aria_label: fill(Text::IssuesAriaSelect.get(l), &[("name", &name)]),
                                             onchange: move |_| on_action.call(IssueAction::Toggle(id)) } }
                                     }
-                                    td {
-                                        a { href: "/issues/{id}",
-                                            onclick: move |event: MouseEvent| { event.prevent_default(); on_action.call(IssueAction::Open(id)); },
-                                            {issue.identifier.clone().unwrap_or_else(|| "—".to_owned())} }
-                                        if issue.is_kev { " " span { class: "tag kev", "KEV" } }
-                                        div { class: "muted path", {issue.file_path.clone().unwrap_or_else(|| "—".to_owned())} }
+                                    td { class: "severity", span { class: "tag severity-{level}", {severity(l, issue.severity.as_ref().map(Lenient::as_str))} } }
+                                    td { class: "issue",
+                                        div { class: "issue-name",
+                                            // A link still: a modified click opens the whole issue where the browser would; a
+                                            // plain one opens the preview, which takes the focus.
+                                            a { href: "/issues/{id}", "data-preview": "{id}",
+                                                aria_current: if previewed == Some(id) { "true" } else { "false" },
+                                                onclick: move |event: MouseEvent| {
+                                                    event.stop_propagation();
+                                                    let modifiers = event.modifiers();
+                                                    if !(modifiers.ctrl() || modifiers.meta() || modifiers.shift()) {
+                                                        event.prevent_default();
+                                                        on_action.call(IssueAction::Preview(id));
+                                                    }
+                                                },
+                                                "{name}" }
+                                            if issue.is_kev { span { class: "tag kev", "KEV" } }
+                                        }
+                                        small { class: "muted", title: "{line}", "{line}" }
                                     }
-                                    td { {finding_type(l, issue.kind.as_str())} }
-                                    td { {issue.detected_by().unwrap_or("—").to_owned()} }
-                                    td {
-                                        div { "{entry.target_name}" }
+                                    td { class: "tool", {tool_badge(issue.detected_by())} }
+                                    td { class: "target",
+                                        div { class: "cell-line", title: "{entry.target_name}", "{entry.target_name}" }
                                         small { class: "muted",
                                             {if entry.target_kind == TargetKind::Container { Text::IssuesKindImage.get(l) } else { Text::IssuesKindRepository.get(l) }} }
                                     }
-                                    td { span { class: "tag severity-{issue.severity.as_ref().map(Lenient::as_str).unwrap_or_default()}", {severity(l, issue.severity.as_ref().map(Lenient::as_str))} } }
-                                    td {
-                                        {issue.package_name.clone().unwrap_or_else(|| "—".to_owned())}
-                                        if let Some(version) = &issue.package_version { span { class: "muted", " {version}" } }
+                                    td { class: "deadline deadline-cell", {deadline_cell(l, &entry)} }
+                                    td { class: "triage",
+                                        span { class: "tag triage-{issue.triage_status}", title: "{decided}",
+                                            {triage_status(l, issue.triage_status.as_str())} }
+                                        if let Some(reference) = &issue.ticket_ref {
+                                            {
+                                            let ticket_title = fill(Text::IssuesTicketNamed.get(l), &[("reference", reference)]);
+                                            match super::super::words::safe_href(issue.ticket_url.as_deref()) {
+                                                // The icon alone: the list needs to show that a ticket exists and open it in one click.
+                                                // Its reference, under the triage, read as the issue's own id; the detail spells it out.
+                                                Some(href) => rsx! { a { class: "ticket", href: "{href}", target: "_blank", rel: "noopener noreferrer",
+                                                    title: "{ticket_title}", aria_label: "{ticket_title}", onclick: move |event: MouseEvent| event.stop_propagation(),
+                                                    Icon { glyph: Glyph::Ticket } } },
+                                                None => rsx! { span { class: "ticket muted", title: "{ticket_title}", role: "img", aria_label: "{ticket_title}",
+                                                    Icon { glyph: Glyph::Ticket } } },
+                                            }
+                                            }
+                                        }
                                     }
-                                    td { class: "muted", {fill(Text::IssuesSeenTimes.get(l), &[("count", &issue.times_seen.to_string())])} }
-                                    td { class: "deadline-cell", {deadline_cell(l, &entry)} }
-                                    td { {triage_cell(l, &issue)} }
-                                    td { class: "row-actions",
-                                        button { r#type: "button", class: "secondary", "data-preview": "{id}",
-                                            aria_label: fill(Text::IssuesPreviewOf.get(l), &[("name", &name)]),
-                                            aria_pressed: if previewed == Some(id) { "true" } else { "false" },
-                                            onclick: move |_| on_action.call(IssueAction::Preview(id)),
-                                            {Text::IssuesPreview.get(l)} }
-                                        if can_triage {
-                                            button { r#type: "button", onclick: move |_| on_action.call(IssueAction::Triage(id)), {action.get(l)} }
+                                    if can_triage {
+                                        td { class: "actions",
+                                            button { r#type: "button", class: "secondary",
+                                                onclick: move |event: MouseEvent| { event.stop_propagation(); on_action.call(IssueAction::Triage(id)); },
+                                                {action.get(l)} }
                                         }
                                     }
                                 }
@@ -216,6 +337,7 @@ pub fn Issues(query: BacklogFilter) -> Element {
     let query = query.normalized();
     let mut filter = use_signal(|| query.clone());
     let mut offset = use_signal(|| 0_u32);
+    let mut size = use_signal(|| PAGE);
     let mut selected = use_signal(Vec::<i64>::new);
     let mut deciding = use_signal(|| None::<Deciding>);
     let mut previewing = use_signal(|| None::<i64>);
@@ -229,9 +351,25 @@ pub fn Issues(query: BacklogFilter) -> Element {
         }
     }));
     let mut page = use_api(move |api, token| {
-        let (filter, offset) = (filter(), offset());
-        async move { api.issues(&token, &filter, PAGE, offset).await }
+        let (filter, offset, size) = (filter(), offset(), size());
+        async move { api.issues(&token, &filter, size, offset).await }
     });
+    // Each counted tab's size within the scope, read again only when the scope changes or a decision lands: four
+    // one-row pages, the total being all they are asked for. Resolved and All are left uncounted — a history,
+    // not a queue.
+    let scoped = use_memo(move || filter().scope());
+    let mut counts = use_api(move |api, token| {
+        let scope = scoped();
+        async move {
+            let mut counted = Vec::new();
+            for view in [View::Open, View::Exploited, View::Overdue, View::Unsettled] {
+                let found = api.issues(&token, &view.within(&scope), 1, 0).await?;
+                counted.push((view, found.total));
+            }
+            Ok::<_, crate::api::ApiFailure>(counted)
+        }
+    });
+    let counted = counts.loaded().unwrap_or_default();
     let tools = use_api(move |api, token| async move { api.issue_tools(&token).await });
     let repositories = use_api(move |api, token| async move { api.repositories(&token).await });
     let containers = use_api(move |api, token| async move { api.containers(&token).await });
@@ -240,6 +378,16 @@ pub fn Issues(query: BacklogFilter) -> Element {
         .loaded()
         .map_or_else(|| (Vec::new(), 0), |found| (found.items, found.total));
 
+    let mut change = move |next: BacklogFilter| {
+        let next = next.normalized();
+        selected.set(Vec::new());
+        previewing.set(None);
+        offset.set(0);
+        filter.set(next.clone());
+        navigator.replace(NavigationTarget::Internal(super::super::backlog_address(
+            &next,
+        )));
+    };
     let act = {
         let rows = rows.clone();
         move |action: IssueAction| match action {
@@ -272,6 +420,12 @@ pub fn Issues(query: BacklogFilter) -> Element {
                 let open = previewing() != Some(id);
                 previewing.set(open.then_some(id));
             }
+            IssueAction::Sort(next) => {
+                change(BacklogFilter {
+                    sort: next,
+                    ..filter()
+                });
+            }
         }
     };
     use_effect(move || {
@@ -283,7 +437,7 @@ pub fn Issues(query: BacklogFilter) -> Element {
     let close_preview = move |()| {
         if let Some(id) = previewing() {
             previewing.set(None);
-            crate::page::focus_selector(&format!("button[data-preview=\"{id}\"]"));
+            crate::page::focus_selector(&format!("a[data-preview=\"{id}\"]"));
         }
     };
 
@@ -319,6 +473,7 @@ pub fn Issues(query: BacklogFilter) -> Element {
                         selected.set(Vec::new());
                         error.set(None);
                         page.restart();
+                        counts.restart();
                     }
                     Err(message) => error.set(Some(message)),
                 }
@@ -351,24 +506,18 @@ pub fn Issues(query: BacklogFilter) -> Element {
     } else {
         Text::IssuesTriageRequest
     };
-    let first = if total == 0 {
-        0
-    } else {
-        i64::from(offset()) + 1
+    // A page turned or resized leaves the rows it showed: what was ticked or open beside the list goes with them.
+    let shown = rows.len();
+    let listed = u64::try_from(total).unwrap_or(0);
+    let pager = move || {
+        rsx! {
+            ServerPager { lang: l, offset: offset(), size: size(), shown, total: Some(listed),
+                on_offset: move |at| { selected.set(Vec::new()); previewing.set(None); offset.set(at); },
+                on_size: move |n| { selected.set(Vec::new()); previewing.set(None); size.set(n); offset.set(0); } }
+        }
     };
-    let last = (i64::from(offset()) + i64::try_from(rows.len()).unwrap_or(0)).min(total);
 
     let view = View::of(&filter());
-    let mut change = move |next: BacklogFilter| {
-        let next = next.normalized();
-        selected.set(Vec::new());
-        previewing.set(None);
-        offset.set(0);
-        filter.set(next.clone());
-        navigator.replace(NavigationTarget::Internal(super::super::backlog_address(
-            &next,
-        )));
-    };
     let scope = filter().scope();
 
     let tools_error = load_failure(l, FilterWords::ToolsLoadFailed.get(l), tools);
@@ -394,8 +543,13 @@ pub fn Issues(query: BacklogFilter) -> Element {
                 for choice in View::ALL {
                     button { key: "{choice:?}", r#type: "button",
                         aria_pressed: if view == Some(choice) { "true" } else { "false" },
-                        onclick: { let scope = scope.clone(); move |_| change(choice.within(&scope)) },
-                        {choice.word().get(l)} }
+                        // The order the reader chose stays as the tab changes.
+                        onclick: { let scope = scope.clone(); move |_| change(BacklogFilter { sort: filter().sort, ..choice.within(&scope) }) },
+                        {choice.word().get(l)}
+                        if let Some(count) = counted.iter().find(|(v, _)| *v == choice).map(|(_, n)| *n) {
+                            " " span { class: "count", "{count}" }
+                        }
+                    }
                 }
             }
             Filters { lang: l, filter, tools: tools.loaded().unwrap_or_default(),
@@ -419,23 +573,19 @@ pub fn Issues(query: BacklogFilter) -> Element {
                 LoadFailed { lang: l, message, on_retry: move |()| restart_if_failed(tree) }
             }
             if deciding().is_some() && can_triage {
-                TriageForm { key: "{form_key}", lang: l, heading, draft, can_approve, error: error(),
-                    on_submit: submit, on_cancel: move |()| { deciding.set(None); error.set(None); } }
+                Dialog { label: heading.clone(), class: "form-dialog",
+                    on_cancel: move |()| { deciding.set(None); error.set(None); },
+                    TriageForm { key: "{form_key}", lang: l, heading, draft, can_approve, error: error(),
+                        on_submit: submit, on_cancel: move |()| { deciding.set(None); error.set(None); } }
+                }
             }
             div { class: if preview.is_some() { "issues-layout with-preview" } else { "issues-layout" },
                 div { class: "issues-main",
                     {Loaded::of(l, page).show(|_| rsx! {
+                        {pager()}
                         IssueTable { lang: l, rows: rows.clone(), selected: selected(), can_triage, can_approve,
-                            on_action: act.clone(), previewed: previewing() }
-                        div { class: "pager",
-                            span { {fill(Text::CommonPageRange.get(l), &[("from", &first.to_string()), ("to", &last.to_string()), ("total", &total.to_string())])} }
-                            button { r#type: "button", disabled: offset() == 0,
-                                onclick: move |_| { selected.set(Vec::new()); previewing.set(None); offset.set(offset().saturating_sub(PAGE)); },
-                                {Text::CommonPrevious.get(l)} }
-                            button { r#type: "button", disabled: i64::from(offset() + PAGE) >= total,
-                                onclick: move |_| { selected.set(Vec::new()); previewing.set(None); offset.set(offset() + PAGE); },
-                                {Text::CommonNext.get(l)} }
-                        }
+                            on_action: act.clone(), previewed: previewing(), sort: filter().sort }
+                        {pager()}
                     })}
                 }
                 if let Some(entry) = preview.clone() {

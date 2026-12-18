@@ -215,6 +215,9 @@ words! {
         ScanAllBtn => "Scan every repository", "Analyser tous les dépôts";
         ScanAllRunning => "Queuing the scans…", "Planification des analyses…";
         ScanAllError => "Could not queue a scan of every repository.", "Impossible de lancer l'analyse de tous les dépôts.";
+        CicdTitle => "CI/CD integration and pipeline gate", "Intégration CI/CD et barrière de pipeline";
+        KpiCoverage => "Line coverage", "Couverture des lignes";
+        KpiTestsNote => "{{failures}} failed, {{errors}} in error", "{{failures}} en échec, {{errors}} en erreur";
         HeaderImports => "Imports — {{name}}", "Imports — {{name}}";
         ReportImportsExplain => "Deposited by a declared internal source with its integration key, from CI; nothing is uploaded from here. These are figures a checklist reads: they open no issue and reach no gate.",
             "Déposés par une source interne déclarée avec sa clé d'intégration, depuis la CI ; rien n'est déposé d'ici. Ce sont des chiffres qu'une checklist lit : ils n'ouvrent aucun constat et n'atteignent aucune barrière.";

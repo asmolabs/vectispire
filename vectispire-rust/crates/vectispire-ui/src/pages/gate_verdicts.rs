@@ -161,7 +161,7 @@ pub fn VerdictTable(lang: Lang, rows: Vec<Verdict>, refusals_only: bool) -> Elem
                             td {
                                 match (&row.target_kind, &row.target_name) {
                                     (None, _) => rsx! { "—" },
-                                    (Some(k), Some(name)) => rsx! { strong { "{name}" } br {} small { class: "muted", {kind(k)} } },
+                                    (Some(k), Some(name)) => rsx! { strong { title: "{name}", {super::targets::short_image(name)} } br {} small { class: "muted", {kind(k)} } },
                                     // A target the reader may not see is named by its kind and number, never by name.
                                     (Some(k), None) => rsx! { {kind(k)} " {row.target_id.unwrap_or_default()}" },
                                 }
@@ -188,7 +188,7 @@ pub fn VerdictTable(lang: Lang, rows: Vec<Verdict>, refusals_only: bool) -> Elem
                                 // A verdict that recorded no threshold (a built-in pass) says none, not "unknown".
                                 if let Some(threshold) = row.fail_on_severity.as_deref() {
                                     {Words::FailsAt.get(l)} " "
-                                    strong { {severity(l, Some(&threshold.to_ascii_lowercase()))} }
+                                    span { class: "tag severity-{threshold.to_ascii_lowercase()}", {severity(l, Some(&threshold.to_ascii_lowercase()))} }
                                     br {}
                                 }
                                 small { class: "muted",

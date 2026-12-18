@@ -93,16 +93,19 @@ test.describe('accessibility', () => {
                     .replace(`/projects/${PROJECT}`, '/projects/{id}');
                 await examine(page, `[${scheme}] ${shown}`, found);
             }
-            // A repository's tools, each opened in its panel above the table: the pipeline snippets, the imports
-            // and the badge.
-            await navigate(page, '/repositories');
+            // A repository's tools — the pipeline snippets, the imports and the badge —, each a gesture of the row's
+            // "⋯" menu, opened in its panel or on a page of its own, the list then opened again.
             for (const [tool, panel] of [
                 ['CI/CD integration of checkout', 'CI/CD integration and pipeline gate — checkout'],
                 ['Imports of checkout', 'Imports — checkout'],
                 ['Security badge of checkout', 'README.md security badge — checkout'],
             ]) {
+                await navigate(page, '/repositories');
+                await page.locator('summary[aria-label="Actions on checkout"]').click();
                 await page.getByRole('button', { name: tool }).click();
-                await expect(page.getByRole('region', { name: panel })).toBeVisible();
+                await expect(
+                    page.getByRole('region', { name: panel }).or(page.getByRole('heading', { name: panel })),
+                ).toBeVisible();
                 await settled(page);
                 await examine(page, `[${scheme}] /repositories (${tool.split(' of ')[0]})`, found);
             }
@@ -115,13 +118,15 @@ test.describe('accessibility', () => {
             await expect(page.getByRole('alertdialog')).toHaveCount(0);
             // A question over a screen: the repositories' deletion, cancelled.
             await navigate(page, '/repositories');
-            await page.getByRole('button', { name: /^Delete/ }).first().click();
+            await page.locator('details.row-menu > summary').first().click();
+            await page.locator('details.row-menu[open]').getByRole('button', { name: /^Delete/ }).click();
             await expect(page.getByRole('alertdialog')).toBeVisible();
             await examine(page, `[${scheme}] /repositories (dialog)`, found);
             await page.keyboard.press('Escape');
             await expect(page.getByRole('alertdialog')).toHaveCount(0);
             // The signature check over the compliance screen: three fields, two file pickers, the cosign command.
             await navigate(page, '/compliance');
+            await page.locator('summary', { hasText: 'Exports and signatures' }).click();
             await page.getByRole('button', { name: 'Verify the signature' }).click();
             await expect(page.getByRole('alertdialog')).toBeVisible();
             await settled(page);
