@@ -3377,6 +3377,16 @@ section.lines details.chapter > summary .chapter-count {
   font-variant-numeric: tabular-nums;
 }
 
+section.lines details.chapter > summary .chapter-name {
+  flex: 1 1 auto;
+}
+
+section.lines details.chapter > summary .chapter-progress {
+  flex: 0 1 12rem;
+  height: 6px;
+  accent-color: var(--success-ink);
+}
+
 section.lines details.chapter > h5 {
   margin: var(--space-3) var(--space-3) var(--space-1);
   color: var(--text-muted);
@@ -3400,6 +3410,20 @@ section.lines article.line.refused {
 
 section.lines article.line .line-head p {
   margin: var(--space-1) 0;
+}
+
+section.lines article.line .line-head p.line-question {
+  font-size: var(--text-lg);
+}
+
+section.lines article.line .tag.asked {
+  margin-left: var(--space-2);
+  font-size: var(--text-xs);
+}
+
+section.lines article.line .tag.saved {
+  background: var(--success-soft);
+  color: var(--success-ink);
 }
 
 section.lines article.line ul.problems {

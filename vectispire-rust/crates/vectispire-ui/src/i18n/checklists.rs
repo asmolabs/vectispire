@@ -634,10 +634,18 @@ words! {
         PNoObjective => "No objective", "Sans objectif";
         /// `project_checklist.line_position`
         PLinePosition => "Line {{position}}", "Ligne {{position}}";
-        /// `project_checklist.label_kpi`
-        PLabelKpi => "KPI:", "KPI :";
         /// `project_checklist.label_contact`
         PLabelContact => "Contact:", "Contact :";
+        /// The KPI as a reader meets it on a line's card: what the answer is judged on.
+        PLabelJudgedOn => "Judged on:", "Jugé sur :";
+        /// A profile the line is asked of, on its card.
+        PAskedOf => "Asked of {{who}}", "Demandé à {{who}}";
+        /// An unanswered line answered from its card.
+        PAriaAnswerNow => "Answer {{answer}} on line {{position}}", "Répondre {{answer}} à la ligne {{position}}";
+        /// The last accepted write was on this line.
+        PSavedTag => "Saved", "Enregistré";
+        /// A chapter's bar, read aloud.
+        PAriaChapterProgress => "{{done}} of {{total}} lines answered", "{{done}} lignes sur {{total}} ont leur réponse";
         /// `project_checklist.label_answer`
         PLabelAnswer => "Answer:", "Réponse :";
         /// `project_checklist.label_comment`
@@ -700,8 +708,6 @@ words! {
         PConfirmBtn => "Confirm the answer", "Confirmer la réponse";
         /// `project_checklist.aria_confirm`
         PAriaConfirm => "Confirm the answer to line {{position}}", "Confirmer la réponse à la ligne {{position}}";
-        /// `project_checklist.answer_btn`
-        PAnswerBtn => "Answer", "Répondre";
         /// `project_checklist.change_answer_btn`
         PChangeAnswerBtn => "Change the answer", "Changer la réponse";
         /// `project_checklist.aria_answer`
