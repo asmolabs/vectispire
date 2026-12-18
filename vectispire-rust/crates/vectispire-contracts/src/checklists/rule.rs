@@ -272,6 +272,10 @@ pub const BUILT_IN_TYPES: [FindingType; 7] = [
     FindingType::License,
 ];
 
+/// In a scope, the source that stands for every declared source. Never a slug: a slug is two
+/// characters at least, of letters, digits and inner hyphens.
+pub const ANY_SOURCE: &str = "*";
+
 /// What a findings rule reads: a built-in step of a scan, a plugin, or one tool of a declared source's
 /// imports — each examined in its own way.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -281,6 +285,16 @@ pub enum ToolScope {
     /// A declared source's slug, and the tool's name lowercased as the import keys it.
     Imported {
         source: String,
+        tool: String,
+    },
+    /// One tool, whichever declared source deposited it — `import:*/<tool>`.
+    ///
+    /// A source's slug is unique across the installation and each product's pipeline has its own, so
+    /// a rule naming one source measures one product: a template every project opens could bind such
+    /// a line for none of them. The repositories judged are still the project's own, and a source's
+    /// key only deposits on the repositories it is restricted to — the star widens which source may
+    /// have spoken, never whose findings are counted.
+    ImportedFromAnySource {
         tool: String,
     },
 }
@@ -293,6 +307,7 @@ impl ToolScope {
             Self::BuiltIn(kind) => format!("builtin:{kind}"),
             Self::Plugin(id) => format!("plugin:{id}"),
             Self::Imported { source, tool } => format!("import:{source}/{tool}"),
+            Self::ImportedFromAnySource { tool } => format!("import:{ANY_SOURCE}/{tool}"),
         }
     }
 
@@ -331,13 +346,15 @@ impl ToolScope {
         if let Some(rest) = scope.strip_prefix("import:") {
             let (source, tool) = rest.split_once('/').unwrap_or(("", ""));
             let tool = java_strip(tool).to_lowercase();
-            let slug = source.len() >= 2
-                && source.len() <= 40
-                && source.bytes().enumerate().all(|(i, b)| {
-                    b.is_ascii_lowercase()
-                        || b.is_ascii_digit()
-                        || (b == b'-' && i != 0 && i != source.len() - 1)
-                });
+            let any = source == ANY_SOURCE;
+            let slug = any
+                || source.len() >= 2
+                    && source.len() <= 40
+                    && source.bytes().enumerate().all(|(i, b)| {
+                        b.is_ascii_lowercase()
+                            || b.is_ascii_digit()
+                            || (b == b'-' && i != 0 && i != source.len() - 1)
+                    });
             if !slug
                 || tool.is_empty()
                 || tool.chars().count() > 100
@@ -349,9 +366,13 @@ impl ToolScope {
                     clip(scope, 60)
                 )));
             }
-            return Ok(Self::Imported {
-                source: source.to_owned(),
-                tool,
+            return Ok(if any {
+                Self::ImportedFromAnySource { tool }
+            } else {
+                Self::Imported {
+                    source: source.to_owned(),
+                    tool,
+                }
             });
         }
         Err(Invalid(format!(
@@ -1486,6 +1507,40 @@ fn distinct_prefixes(prefixes: Vec<String>) -> Result<Vec<String>, Invalid> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_star_stands_for_every_source_and_only_as_the_whole_source() {
+        let any = ToolScope::parse(" import:*/SonarQube ").expect("a scope");
+        assert_eq!(
+            any,
+            ToolScope::ImportedFromAnySource {
+                tool: "sonarqube".to_owned()
+            }
+        );
+        // The key is what a rule's canonical form stores: it reads back as the same scope.
+        assert_eq!(any.key(), "import:*/sonarqube");
+        assert_eq!(ToolScope::parse(&any.key()).expect("read back"), any);
+        // A star is the whole source or nothing: no pattern over slugs, and still a tool to name.
+        for refused in [
+            "import:ci-*/sonarqube",
+            "import:**/sonarqube",
+            "import:*/",
+            "import:*",
+        ] {
+            assert!(ToolScope::parse(refused).is_err(), "{refused}");
+        }
+        // One source and every source are two scopes of one rule, each with its own figures.
+        let rule = Rule::parse(&serde_json::json!({
+            "kind": "findings_threshold", "maxAgeDays": 8,
+            "scopes": ["import:quality/sonarqube", "import:*/sonarqube"],
+            "thresholds": {"high": {"maxOpen": 0}}
+        }))
+        .expect("a rule");
+        assert!(
+            rule.canonical()
+                .contains("\"import:*/sonarqube\",\"import:quality/sonarqube\"")
+        );
+    }
 
     #[test]
     fn a_ratio_is_compared_exactly() {

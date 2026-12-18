@@ -83,9 +83,11 @@ curl -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
 - Le journal d'audit porte les quatre mêmes entrées que les gestes faits à la main — importé,
   disposition confirmée, preuves définies, règles liées — au nom de l'installateur.
 
-Une règle dont la portée nomme une source déclarée (`import:<source>/<outil>`) ne mesure que cette
-source : un paquet destiné à tous les projets ne peut pas la porter ; liez cette ligne par modèle,
-ou laissez-la à une personne.
+**Une règle pour les imports de tous les projets.** L'identifiant d'une source déclarée est unique
+dans toute l'installation : une portée qui en nomme une (`import:<source>/<outil>`) mesure un seul
+produit. Un paquet destiné à tous les projets nomme l'outil seul, avec une étoile pour la source :
+`import:*/sonarqube` lit les imports et les constats de cet outil sur les dépôts du projet, quelle
+que soit la source qui les a déposés.
 
 ## 1. Importer un classeur
 
@@ -207,7 +209,7 @@ permet cinq est le désaccord que cette disposition doit montrer. Choisissez le 
 paramètres, puis **Garder cette règle** ; **Préréglage : secrets à zéro** remplit la règle que nomme la
 décision 0032 (l'étape secrets, critique et élevée à zéro ouvert, preuves d'au plus sept jours). Les
 étapes intégrées d'une règle de constats se cochent ; un plugin (`plugin:<id>`) ou un outil que
-déclare une source SARIF (`import:<source>/<outil>`) se saisit, et le champ suggère les plugins
+déclare une source SARIF (`import:<source>/<outil>`, ou `import:*/<outil>` pour cet outil quelle que soit la source) se saisit, et le champ suggère les plugins
 enregistrés et les outils des sources SARIF déclarées. Le formulaire refuse, en mots et avant l'envoi,
 ce que le serveur refuserait. Choisir **Aucune règle** puis **Mesurer sans règle** délie la ligne.
 

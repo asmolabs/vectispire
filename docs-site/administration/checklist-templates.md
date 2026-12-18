@@ -80,9 +80,10 @@ curl -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
 - The audit log holds the same four entries as the gestures made by hand — imported, layout
   confirmed, evidence set, rules bound — under the installer's name.
 
-A rule whose scope names one declared source (`import:<source>/<tool>`) measures that source only,
-so a package meant for every project cannot carry it; bind that line per template, or leave it to a
-person.
+**One rule for every project's imports.** A declared source's slug is unique across the installation,
+so a scope naming one (`import:<source>/<tool>`) measures one product. A package meant for every
+project names the tool alone, with a star for the source: `import:*/sonarqube` reads that tool's
+imports and findings on the project's own repositories, whichever source deposited them.
 
 ## 1. Import a workbook
 
@@ -197,7 +198,7 @@ high" against a rule that allows five is the disagreement this layout is there t
 kind, state its parameters, and **Keep this rule**; **Preset: secrets at zero** fills the rule
 decision 0032 names (the secret step, critical and high at zero open, evidence at most seven days
 old). A findings rule's built-in steps are ticked; a plugin (`plugin:<id>`) or a tool a SARIF source
-declares (`import:<source>/<tool>`) is typed, and the field suggests the plugins registered and the
+declares (`import:<source>/<tool>`, or `import:*/<tool>` for that tool whichever source deposited it) is typed, and the field suggests the plugins registered and the
 tools of the SARIF sources declared. The form refuses, in words and before sending, what the server
 would refuse. Choosing **No rule** and **Measure by no rule** unbinds the line.
 

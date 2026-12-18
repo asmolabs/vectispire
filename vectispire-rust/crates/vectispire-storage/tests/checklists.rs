@@ -285,6 +285,12 @@ async fn every_kind_s_facts_are_read() {
         "insert into t_test_suite_result (import_id, name, tests_count, failures_count, errors_count, skipped_count) select max(id), 'a.LedgerTest', 3, 0, 0, 0 from t_test_report_import".to_owned(),
         format!("insert into t_sarif_import (source_id, source_slug, repo_id, tools, tool_keys, document_sha256, results_count, created_count, resolved_count, reopened_count, imported_at, imported_by, api_key_id) values (1, 'quality', {repository}, 'SonarQube', 'import:quality/sonarqube', 's', 0, 0, 0, 0, '{at}', 'k', '00000000-0000-0000-0000-000000000000')"),
         format!("update t_repository set scan_interval_minutes = 1440 where id = {repository}"),
+        // Three issues a star over the source has to tell apart: one of the tool under each of two
+        // sources, and one of another tool whose name merely ends the same way.
+        format!("insert into t_issue (repo_id, fingerprint, type, severity, identifier, tool, state, first_seen_at, last_seen_at) values
+            ({repository}, 'any-1', 'sast', 'high', 'S1', 'import:quality/sonarqube', 'open', '{at}', '{at}'),
+            ({repository}, 'any-2', 'sast', 'high', 'S2', 'import:nightly/sonarqube', 'open', '{at}', '{at}'),
+            ({repository}, 'any-3', 'sast', 'high', 'S3', 'import:quality/legacy/sonarqube', 'open', '{at}', '{at}')"),
     ] {
         fixtures::execute(&db, &statement).await.expect("fixture");
     }
@@ -350,6 +356,31 @@ async fn every_kind_s_facts_are_read() {
             ..
         }
     ));
+    // Whichever source deposited it: the same import is found under the star, a tool nobody deposited
+    // is not, and the figures are the tool's under every source — never the longer-named tool's.
+    let any = gather(&db, &rule(r#"{"kind":"findings_threshold","maxAgeDays":7,"scopes":["import:*/sonarqube","import:*/zap","import:quality/sonarqube"],"thresholds":{"high":{"maxOpen":0}}}"#), &repositories, now()).await.expect("any source");
+    assert!(matches!(
+        &any.scopes["import:*/sonarqube"][&repository],
+        ScopeFacts::Imported {
+            newest_producing: Some(_),
+            unrecorded_within_age: false,
+        }
+    ));
+    assert!(matches!(
+        &any.scopes["import:*/zap"][&repository],
+        ScopeFacts::Imported {
+            newest_producing: None,
+            ..
+        }
+    ));
+    let open = |scope: &str| -> i64 {
+        any.counts[scope]
+            .get(&repository)
+            .map_or(0, |counts| counts.iter().map(|c| c.count).sum())
+    };
+    assert_eq!(open("import:*/sonarqube"), 2);
+    assert_eq!(open("import:quality/sonarqube"), 1);
+    assert_eq!(open("import:*/zap"), 0);
     assert!(
         findings.languages[&scan]
             .detected
