@@ -924,16 +924,36 @@ main textarea {
   font-weight: 600;
 }
 
-.view-unsaved {
+/* The switch is drawn twice: on the top bar, and in the menu, where a phone shows it — the bar there has no room
+   for two words beside the account's name. Each place hides the copy the other shows. */
+.menu-view {
+  margin: 0.5rem 0.75rem;
+  display: grid;
+  gap: 0.375rem;
+  justify-items: start;
+}
+
+.menu-view .view-switch {
+  display: none;
+}
+
+.menu-view > p {
   margin: 0;
-  max-width: 18rem;
   font-size: var(--text-xs);
+}
+
+.view-unsaved {
   color: var(--warning-ink);
 }
 
-.menu-shortened {
-  margin: 0.5rem 0.75rem;
-  font-size: var(--text-xs);
+@media (max-width: 860px) {
+  .topbar > .view-switch {
+    display: none;
+  }
+
+  .menu-view .view-switch {
+    display: inline-flex;
+  }
 }
 
 /* The accent: a disclosure, its list a panel under it. */
@@ -8076,7 +8096,8 @@ ul.scan-chips {
 
   html[data-menu="rail"] .menu-search,
   html[data-menu="rail"] .menu-heading > .chevron,
-  html[data-menu="rail"] .menu-empty {
+  html[data-menu="rail"] .menu-empty,
+  html[data-menu="rail"] .menu-view {
     display: none;
   }
 

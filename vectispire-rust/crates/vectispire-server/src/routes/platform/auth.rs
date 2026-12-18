@@ -544,13 +544,7 @@ pub(in crate::routes) async fn choose_view(
     caller: Caller<AnyAccount>,
     Body(body): Body<ViewChoice>,
 ) -> ApiResult<Json<UserSummary>> {
-    users::set_view(
-        &state.db,
-        UserId(caller.account.id),
-        body.view,
-        state.clock.now(),
-    )
-    .await?;
+    users::set_view(&state.db, UserId(caller.account.id), body.view).await?;
     let mut account = caller.account.clone();
     account.view = Some(body.view);
     Ok(Json(summary(&account, caller.credential.assurance)))

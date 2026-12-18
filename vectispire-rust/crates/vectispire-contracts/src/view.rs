@@ -1,7 +1,6 @@
 //! The view an account reads the interface in: simplified, or everything.
 //!
-//! **A view is not authorization.** It chooses which screens the menu offers and how much of a screen is
-//! shown; the server answers every route exactly as it did, whichever view the account keeps. So nothing
+//! **A view is not authorization.** It chooses which screens the menu offers; the server answers every route exactly as it did, whichever view the account keeps. So nothing
 //! here is read by a guard, and a route must never be: a person who switches to the full view has gained no
 //! right, and one who stays on the simplified view has lost none.
 
@@ -30,6 +29,12 @@ impl ViewMode {
             None if role.starts_simplified() => Self::Simplified,
             None => Self::Normal,
         }
+    }
+
+    /// What a summary written before the view existed is read as — the interface as it was.
+    #[must_use]
+    pub const fn unstated() -> Self {
+        Self::Normal
     }
 
     #[must_use]

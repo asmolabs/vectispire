@@ -19,11 +19,11 @@ would refuse it.
 
 ## Simplified or normal view
 
-The top bar carries a **View** switch: **Simplified** or **Normal**.
+The top bar carries a switch with two sides, **Simplified** and **Normal**; on a phone it is at the foot of the menu.
 
 - **Simplified** keeps the few screens a person opens to do their own part: the dashboard, the issues,
   the repositories, the solutions and their projects; for a developer also the remediation plan and
-  the scans; for an approver the approvals; for the roles that read governance the compliance matrix
+  the scans; for whoever acts or approves the approvals — one's own requests and those to decide; for the roles that read governance the compliance matrix
   and the gate verdicts; for an administrator the accounts. The menu says that it has been shortened.
 - **Normal** shows every screen the role is offered.
 

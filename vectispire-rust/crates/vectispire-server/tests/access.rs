@@ -1309,6 +1309,14 @@ async fn an_account_opens_on_its_roles_view_until_it_chooses_one_which_is_kept()
         "a role's default is never written: the account would stop following its role"
     );
 
+    // SCIM answers `updated_at` as the account's last modification: choosing a view must not move it.
+    let modified = || {
+        vectispire_storage::fixtures::texts(
+            &app.db,
+            "select cast(updated_at as char(40)) from t_user where username = 'dora'",
+        )
+    };
+    let before = modified().await.expect("updated_at");
     let chosen = app
         .send(
             Method::PUT,
@@ -1321,6 +1329,7 @@ async fn an_account_opens_on_its_roles_view_until_it_chooses_one_which_is_kept()
     assert_eq!(chosen.status, StatusCode::OK, "{}", chosen.text);
     assert_eq!(chosen.body["view"], "normal");
     assert_eq!(chosen.body["username"], "dora");
+    assert_eq!(modified().await.expect("updated_at"), before);
     // Kept with the account: another session of hers reads it, and nobody else's view moved.
     let elsewhere = app.token("dora").await;
     assert_eq!(view(&elsewhere).await, "normal");
@@ -1368,6 +1377,17 @@ async fn an_account_opens_on_its_roles_view_until_it_chooses_one_which_is_kept()
         )
         .await;
     assert_eq!(anonymous.status, StatusCode::UNAUTHORIZED);
+
+    // A view this version cannot name — a later version's, met after a rollback — is a menu preference, not a
+    // reason to refuse the account everything: it reads as never chosen, and the role's view is shown.
+    vectispire_storage::fixtures::execute(
+        &app.db,
+        "update t_user set view_mode = 'expert' where username = 'dev'",
+    )
+    .await
+    .expect("a later version's view");
+    assert_eq!(view(&dev).await, "simplified");
+    assert_eq!(app.login("dev").await.status, StatusCode::OK);
 
     // A CISO's session opened by the password alone owes its second factor: it enrols and signs out, and may
     // not write this either — what the account chose on a proved session stands.

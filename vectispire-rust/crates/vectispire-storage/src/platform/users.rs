@@ -54,17 +54,18 @@ impl std::fmt::Debug for Account {
     }
 }
 
-/// The view `t_user.view_mode` holds. **A view nobody can name is corrupt data, said as such**: read as
-/// "never chose", it would put the account back on its role's view and hide that something wrote the column
-/// wrongly.
-pub(crate) fn stored_view(account: i64, stored: Option<&str>) -> Result<Option<ViewMode>> {
-    stored
-        .map(|stored| {
-            ViewMode::from_wire(stored).ok_or_else(|| {
-                StorageError::Corrupt(format!("account {account} has the unknown view {stored:?}"))
-            })
-        })
-        .transpose()
+/// The view `t_user.view_mode` holds — **and a view nobody can name is read as "never chose"**, logged, where
+/// an unknown role is refused. The two are not alike: a defaulted role is a right nobody granted, a defaulted
+/// view is a menu. Refusing here would refuse the account everything — every request loads it — over a
+/// preference, and the day a later version's third view meets a binary rolled back to this one, that would be
+/// every account that had chosen it.
+pub(crate) fn stored_view(account: i64, stored: Option<&str>) -> Option<ViewMode> {
+    let stored = stored?;
+    let view = ViewMode::from_wire(stored);
+    if view.is_none() {
+        tracing::warn!(account, view = stored, "unknown view: the role's is shown");
+    }
+    view
 }
 
 #[derive(sqlx::FromRow)]
@@ -86,7 +87,7 @@ impl TryFrom<AccountRow> for Account {
     type Error = StorageError;
 
     fn try_from(row: AccountRow) -> Result<Self> {
-        let view = stored_view(row.id, row.view_mode.as_deref())?;
+        let view = stored_view(row.id, row.view_mode.as_deref());
         Ok(Self {
             view,
             // An unknown role is reported, never mapped to a default: a default role is an
@@ -179,11 +180,13 @@ pub async fn find_by_ids(db: &Database, ids: &[UserId]) -> Result<Vec<Account>> 
 }
 
 /// The account's own choice of view, kept for its next sign-in — whichever browser it signs in from.
-pub async fn set_view(db: &Database, id: UserId, view: ViewMode, now: Instant) -> Result<()> {
+///
+/// **`updated_at` is left alone**: SCIM answers it as the account's `meta.lastModified`, and a person
+/// rearranging their own menu changed nothing a directory manages.
+pub async fn set_view(db: &Database, id: UserId, view: ViewMode) -> Result<()> {
     on!(db, |pool, engine| {
-        sqlx::query(&engine.sql("update t_user set view_mode = ?, updated_at = ? where id = ?"))
+        sqlx::query(&engine.sql("update t_user set view_mode = ? where id = ?"))
             .bind(view.wire_name())
-            .bind(now.offset_date_time())
             .bind(id.0)
             .execute(pool)
             .await?;

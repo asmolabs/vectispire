@@ -12,7 +12,7 @@ python3 vectispire-rust/scripts/dashboard.py --record   # et ajoute le commit co
 ## En bref _(généré)_
 
 <!-- generated:overview -->
-État au 18/12/2026, `1377f0fd5` sur `feat/simplified-view` + 33 fichier(s) non commités.
+État au 18/12/2026, `03d72679b` sur `feat/simplified-view` + 14 fichier(s) non commités.
 
 | Indicateur | Valeur | Progression |
 |---|---|---|
@@ -21,7 +21,7 @@ python3 vectispire-rust/scripts/dashboard.py --record   # et ajoute le commit co
 | Exigences ASVS niveau 2 implémentées | 178 / 201 applicables | ██████████████████░░ 89 % |
 | Exigences ASVS partielles / à faire | 16 / 0 | |
 | Tests (déclarés) | 2956 | |
-| Lignes de Rust (`src/`) | 301562 | |
+| Lignes de Rust (`src/`) | 301595 | |
 <!-- /generated:overview -->
 
 ## Décisions en attente
@@ -262,7 +262,7 @@ Le registre complet: [`ASVS_RUST.fr.md`](../docs/architecture/security/fr/ASVS_R
 | Crate | Tests | Lignes (`src/`) |
 |---|---|---|
 | `agent` | 48 | 2711 |
-| `contracts` | 38 | 17074 |
+| `contracts` | 38 | 17082 |
 | `crypto` | 73 | 5134 |
 | `domain` | 139 | 47 |
 | `domain-assessment` | 223 | 22411 |
@@ -271,9 +271,9 @@ Le registre complet: [`ASVS_RUST.fr.md`](../docs/architecture/security/fr/ASVS_R
 | `domain-platform` | 264 | 20820 |
 | `kernel` | 19 | 1516 |
 | `scanning` | 165 | 15065 |
-| `server` | 829 | 61202 |
-| `storage` | 161 | 42342 |
-| `ui` | 379 | 50545 |
+| `server` | 829 | 61196 |
+| `storage` | 161 | 42345 |
+| `ui` | 379 | 50573 |
 | `verify` | 20 | 1088 |
 
 _Déclarés, pas exécutés: les suites base de données tournent par `scripts/test-databases.sh` sur MySQL 9.4, PostgreSQL 17.6 et 19.0._
@@ -350,6 +350,7 @@ Un relevé par commit, ajouté par `--record`; l'écart avec le relevé précéd
 | 2026-12-17 | `6b7876c74+` | 375 (+0) | 70 (+0) | 178 / 16 / 0 | 2856 (+3) | 289891 (+290) |
 | 2026-12-18 | `81a4a64de+` | 375 (+0) | 70 (+0) | 178 / 16 / 0 | 2859 (+3) | 290105 (+214) |
 | 2026-12-18 | `1377f0fd5+` | 377 (+2) | 70 (+0) | 178 / 16 / 0 | 2956 (+97) | 301562 (+11457) |
+| 2026-12-18 | `03d72679b+` | 377 (+0) | 70 (+0) | 178 / 16 / 0 | 2956 (+0) | 301595 (+33) |
 <!-- /generated:history -->
 
 ## Commits _(généré)_
@@ -357,6 +358,7 @@ Un relevé par commit, ajouté par `--record`; l'écart avec le relevé précéd
 <!-- generated:commits -->
 | Date | Commit | Sujet |
 |---|---|---|
+| 2026-12-18 | `03d72679b` | feat(ui): a simplified or normal view, chosen on the top bar and kept with the account |
 | 2026-12-18 | `1377f0fd5` | Merge pull request #274 from asmolabs/feat/quality-screen-layout |
 | 2026-12-18 | `345aa54bc` | fix(storage): a retry that gives up on MySQL 1615 says how many attempts it made, and how long |
 | 2026-12-18 | `d1a658dd0` | Merge rust-2 into feat/quality-screen-layout: the DEVELOPER role, the champion's endorsement and the data-integrity review |
@@ -386,5 +388,4 @@ Un relevé par commit, ajouté par `--record`; l'écart avec le relevé précéd
 | 2026-12-18 | `6b05954c5` | fix(ui): the scan comparison offers its two ways in one above the other |
 | 2026-12-17 | `d8c7eeb4f` | feat: the inventory opens on the estate's figures and its most widespread components |
 | 2026-12-17 | `9a9642a36` | feat(ui): a linked ticket is an icon in the backlog, its reference its name |
-| 2026-12-17 | `650df93a0` | feat(ui): clone credentials and forge connections keep each row to its line |
 <!-- /generated:commits -->

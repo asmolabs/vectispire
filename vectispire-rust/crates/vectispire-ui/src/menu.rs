@@ -333,8 +333,9 @@ pub fn menu(lang: Lang, role: Option<Role>) -> Vec<MenuGroup> {
 /// Whether the simplified view keeps `route` for `role`: the screens a person opens to do their own part —
 /// what is wrong, where, what waits for them — and none of the analysis, the registers or the configuration.
 ///
-/// Read by role only to leave out what the role has no use for (a plain account runs no scan and fixes no
-/// library; only an approver has approvals to give). It never adds a screen: [`menu_in`] applies it to the
+/// Read by role only to leave out what the role has no use for: a plain account runs no scan, fixes no library
+/// and asks for no decision. Whoever acts keeps the approvals — an approver's to give, and a developer's own
+/// requests waiting for somebody else, which that screen lists and lets them withdraw. It never adds a screen: [`menu_in`] applies it to the
 /// menu the role is already offered.
 fn kept_when_simplified(route: &Route, role: Option<Role>) -> bool {
     let acts = role.is_some_and(Role::can_cause_effects);
@@ -344,7 +345,7 @@ fn kept_when_simplified(route: &Route, role: Option<Role>) -> bool {
         | Route::Repositories {}
         | Route::Solutions {} => true,
         Route::Remediation {} | Route::Scans { .. } => acts,
-        Route::Approvals {} => role.is_some_and(Role::approves),
+        Route::Approvals {} => acts || role.is_some_and(Role::approves),
         Route::Compliance {} | Route::GateVerdicts {} => {
             role.is_some_and(Role::can_read_governance)
         }
