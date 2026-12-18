@@ -23,7 +23,7 @@ rien signaler : la conversion `vectispire migrate` d'une base Java 1.0 (V106), l
 | S-2 | moyenne, **corrigé** (seize colonnes sur 21) | schéma | 21 colonnes `text` à 64 Kio sur MySQL, illimitées sur PostgreSQL ; cinq sans borne vérifiée |
 | S-3 | moyenne à faible, **corrigé** | schéma | Cinq tables Rust héritent du jeu de caractères de la base MySQL |
 | S-4 | moyenne à faible, **corrigé** | schéma | Unicité et égalité insensibles à la casse et aux accents sur MySQL seulement |
-| E-2 | moyenne, **en partie fait** | empreinte | Dix entrées de l'empreinte identiques à Java aujourd'hui mais tenues par aucune valeur produite par Java |
+| E-2 | moyenne, **tenu** | empreinte | Dix entrées de l'empreinte identiques à Java aujourd'hui mais tenues par aucune valeur produite par Java |
 | M-5 | moyenne, **corrigé** | migrate | Le contrôle des valeurs scellées peut être sauté sans le dire |
 | M-6 | faible, **corrigé** | migrate | Politique de barrière active choisie en silence ; doublon de version bloquant après la copie |
 | M-7 | faible, **couvert** | migrate | Transformations voulues (V5, V8, V9, V12, V13) jamais jouées sur un jeu Java |
@@ -343,7 +343,7 @@ de checkov) créent des constats que Java ne voyait pas ; ils ne changent aucune
 - **Rectification** : `docs-site/guide/measured-precision.md` cite les condensés de Java parce que
   la mesure du 14/12 a été faite avec eux ; c'est exact, rien à corriger.
 
-### E-2 — Dix entrées égales à Java aujourd'hui, tenues par aucune valeur Java (moyenne → **règles du domaine tenues**)
+### E-2 — Dix entrées égales à Java aujourd'hui, tenues par aucune valeur Java (moyenne → **tenu**)
 
 - **Où** : `crates/vectispire-domain/tests/golden/fingerprints.jsonl` — **deux** cas (une
   vulnérabilité avec purl, un secret à chemin non ASCII), joués par `tests/regression.rs:55-85`.
@@ -369,11 +369,41 @@ de checkov) créent des constats que Java ne voyait pas ; ils ne changent aucune
   étape de la normalisation SARIF dont sept refus, le hachage avant toute coupe. Joué par
   `fingerprint_rules_match_the_jvm` (`tests/regression.rs`), nombre de cas épinglé ; **Rust concorde
   sur les 55**, et une règle modifiée fait échouer le test.
-- **Ce qui reste** : les règles qui vivent dans les analyseurs de sortie de scanner — préséance des
-  identifiants de règle SARIF, sous-chemin gitleaks, dédoublonnage des secrets, `category` → sast ou
-  quality, casse de l'identifiant de licence, format `EOL-…`. Leurs classes Java dépendent de
-  Jackson et du reste du module ; les compiler hors de leur arbre est un chantier à part. Le test
-  E-1 (scanners réels, images de Java) en tient une partie de bout en bout.
+- **Rectification (18/12)** : le constat ci-dessus disait qu'aucun test n'allait du JSON d'un scanner
+  à l'empreinte, et que les analyseurs de scanner restaient à tenir. C'était à moitié faux. La
+  lecture des sorties de syft, grype, gitleaks, checkov et semgrep par l'agent **était déjà tenue**
+  par 68 cas calculés par les classes Java (`vectispire-scanning/tests/fixtures/scanners.golden.txt`,
+  joués par `scanners_regression.rs`). Ce qui ne l'était pas est l'étape suivante, côté plan de
+  contrôle : ce que l'ingestion fait de ce corps — quel constat, de quel type, sous quel
+  identifiant — et la lecture d'un journal SARIF.
+- **Fait (18/12), pour l'ingestion et SARIF** : deux références de plus, calculées par **Java 1.0
+  lui-même, construit par son propre Gradle** depuis l'historique (`d0d24f642`) — `ScanIngestor.ingest`,
+  `LicenseService`, `EndOfLifeService` (les réponses du catalogue fournies au lieu d'être
+  demandées), `IssueSyncService.fingerprintOf`, `SarifReport.read`. Seuls la base et le réseau sont
+  remplacés. Pilote et script d'initialisation versionnés, avec leur commande
+  (`tests/golden/drivers/IngestRules.java`, `ingest-rules.init.gradle`).
+  - `ingest_rules.jsonl`, **28 cas** (`ingest_rules_match_the_jvm`) : pour chaque constat, type,
+    source, identifiant, sévérité, paquet, version, purl, chemin, ligne, clé d'outil **et
+    empreinte**, plus les types et outils déclarés examinés. Douze cas prennent leur corps dans
+    `scanners.golden.txt` — le test vérifie que c'est bien le même texte — : de la sortie réelle
+    d'un scanner à l'empreinte, les deux étapes sont celles de Java. Les autres tiennent une règle
+    chacun : repli sur le nom, un secret par emplacement (première règle), `category` exactement
+    `security`, clé d'outil d'un greffon et périmètre, licence sous l'orthographe du SBOM et liste
+    séparée par des virgules seulement, `EOL-<produit>-<cycle>` un par cycle, valeurs plus longues
+    que leurs colonnes.
+  - `sarif_reports.jsonl`, **22 cas** (`sarif_reports_match_the_jvm`) : préséance des identifiants
+    de règle (le résultat, puis sa référence, puis la règle d'index), ce qui n'est pas un constat
+    (`pass`, suppression acceptée), l'emplacement, la sévérité, l'exécution sans résultats ; les
+    refus sont comparés par leur phrase.
+  - **Rust concorde sur les 50.** Cinq règles modifiées exprès font échouer les tests : catégorie
+    comparée sans la casse, `EOL-` par version, chiffres ASCII seulement, référence de règle avant
+    l'identifiant du résultat, licence comparée telle qu'écrite.
+  - Au passage, le pipeline Java confirme E-3 de bout en bout : pour `php ٨.٠.٣٠`, Java ouvre
+    `EOL-php-8.0`.
+- **Ce qui n'est pas fait** : le pilote de `scanners.golden.txt` (`parity/Scanners.java`) n'est pas
+  restauré — il reste dans l'historique (parent de `b751b96e3`) avec sa commande, et les deux
+  commentaires qui y renvoyaient le disent maintenant. Les imports de couverture, de rapports de
+  test et de SBOM de build n'entrent dans aucune empreinte et n'ont pas été regardés.
 
 ### E-3 — Deux cas limites non ASCII (faible → **corrigé** pour la version, **tenu par un test** pour SARIF)
 
@@ -677,4 +707,4 @@ Identiques des deux côtés : 84 tables, colonnes et ordre, `not null`, clés pr
 6. ~~**S-6**~~, ~~**S-2**~~, ~~**S-3**~~ et ~~**S-5**~~ faits le 18/12 (`V16`) : il reste 8 écarts admis entre
    les moteurs au lieu de 31. ~~**S-4**~~ : la branche est corrigée, les noms saisis étaient déjà repliés par le stockage ; restent les accents et M-4.
 
-Reste à l'état de proposition : la suite d'E-2 (analyseurs de scanner) ; M-4 attend une décision produit.
+Plus rien n'est à l'état de proposition ; M-4 attend une décision produit.

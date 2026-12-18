@@ -7,7 +7,9 @@
 //! each case that diverged by its `id`, with the fields and both values. A member the struct does not declare is
 //! refused, so a value the driver writes and the test forgets to check fails instead of passing unread.
 //!
-//! The files are only ever written by a driver: regenerate rather than edit (`parity/README.md`).
+//! The files are only ever written by a driver: regenerate rather than edit. The `parity/` drivers left this
+//! branch with the Java tree (`b751b96e3`; its parent holds them); `drivers/` keeps the ones written since, each
+//! with the command that runs it against Java's sources as the history holds them.
 
 #![allow(dead_code, unreachable_pub, clippy::panic)]
 
