@@ -15,8 +15,8 @@ words! {
         IntegrationsState => "State", "État";
         IntegrationsUpdated => "Last switched", "Dernière bascule";
         IntegrationsNeverSwitched => "never switched", "jamais basculée";
-        IntegrationsEnabled => "enabled", "activée";
-        IntegrationsDisabled => "disabled", "désactivée";
+        IntegrationsEnabled => "Enabled", "Activée";
+        IntegrationsDisabled => "Disabled", "Désactivée";
         IntegrationsEnable => "Enable", "Activer";
         IntegrationsDisable => "Disable", "Désactiver";
         IntegrationsErrorLoad => "Could not load the integrations.", "Impossible de charger les intégrations.";

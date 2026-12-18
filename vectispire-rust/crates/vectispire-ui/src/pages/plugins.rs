@@ -105,10 +105,7 @@ pub fn PluginTable(
                                         rsx! { td { class: "image", title: "{image}", code { "{short}" } } }
                                     }
                                     td { "{languages}" }
-                                    td { {signer(l, &plugin)}
-                                        if let Some(waiver) = &plugin.unsigned_waiver {
-                                            br {} small { class: "warning", {fill(Words::PluginsWaived.get(l), &[("justification", &waiver.justification)])} }
-                                        } }
+                                    td { {signer(l, &plugin)} }
                                     td { span { class: if plugin.enabled { "tag verdict-passing" } else { "tag severity-medium" },
                                         {if plugin.enabled { Words::PluginsEnabled.get(l) } else { Words::PluginsDisabled.get(l) }} }
                                         br {} small { class: "muted", {day(plugin.updated_at)} } }
@@ -126,6 +123,13 @@ pub fn PluginTable(
                                                 button { r#type: "button", onclick: { let id = id.clone(); move |_| on_action.call(PluginAction::Waive(id.clone())) }, {Words::PluginsWaive.get(l)} }
                                             }
                                         }
+                                    }
+                                }
+                                // The waiver's justification on a line of its own under the plugin: in the signer's
+                                // column it cut a sentence into a narrow stack beside the identity.
+                                if let Some(waiver) = &plugin.unsigned_waiver {
+                                    tr { class: "row-note",
+                                        td { colspan: "6", small { class: "warning", {fill(Words::PluginsWaived.get(l), &[("justification", &waiver.justification)])} } }
                                     }
                                 }
                             }

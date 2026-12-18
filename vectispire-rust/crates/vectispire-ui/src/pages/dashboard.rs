@@ -299,7 +299,8 @@ pub fn BacklogBySeverity(lang: Lang, counts: BTreeMap<String, i64>, quality: i64
             ul { class: "backlog",
                 for (severity, count) in rows {
                     li { key: "{severity}", class: "severity-{severity}",
-                        span { class: "backlog-name", {words::severity(l, severity)} }
+                        // A legend names, as the backlog's tags do: capitalised. The lower-case words are for sentences.
+                        span { class: "backlog-name", {super::words::severity(l, Some(severity.wire_name()))} }
                         // The count beside it says the number; the bar draws its share of the open backlog.
                         svg { class: "bar", view_box: "0 0 100 6", preserve_aspect_ratio: "none", "aria-hidden": "true",
                             rect { class: "track", x: "0", y: "0", width: "100", height: "6", rx: "3" }

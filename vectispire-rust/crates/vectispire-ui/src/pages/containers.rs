@@ -209,7 +209,7 @@ pub fn Containers() -> Element {
     rsx! {
         section { class: "containers-page",
             div { class: "page-head with-action",
-                div { h1 { {Text::ContainersTitle.get(l)} } }
+                div { h1 { {Text::ContainersTitle.get(l)} } p { class: "subtitle", {Text::ContainersSubtitle.get(l)} } }
                 if administers {
                     div { class: "head-actions",
                         button { r#type: "button",

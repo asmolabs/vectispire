@@ -252,7 +252,9 @@ fn render(lang: Lang, screen: &'static str, governs: bool) -> String {
 #[test]
 fn the_registry_offers_its_switch_to_the_governor_alone() {
     let governor = render(Lang::En, "integrations", true);
-    assert!(governor.contains("forge.gitlab"));
+    // The product's name, the registry's key on hover.
+    assert!(governor.contains(r#"title="forge.gitlab""#), "{governor}");
+    assert!(governor.contains(">GitLab<"), "{governor}");
     assert!(governor.contains("Enable"), "{governor}");
     assert!(governor.contains("gov"));
     let reader = render(Lang::Fr, "integrations", false);
@@ -261,7 +263,7 @@ fn the_registry_offers_its_switch_to_the_governor_alone() {
         !reader.contains("gov"),
         "who switched it is governance's trail: {reader}"
     );
-    assert!(reader.contains("désactivée"));
+    assert!(reader.contains("Désactivée"));
     assert_eq!(Integration::ALL.len(), reader.matches("<tr").count() - 1);
 }
 

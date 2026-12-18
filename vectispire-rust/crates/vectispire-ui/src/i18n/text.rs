@@ -294,7 +294,8 @@ words! {
         /// `common.page_range`
         CommonPageRange => "{{from}}–{{to}} of {{total}}", "{{from}}–{{to}} sur {{total}}";
         /// `repositories.title`
-        RepositoriesTitle => "Git Repositories", "Dépôts Git";
+        RepositoriesTitle => "Repositories", "Dépôts Git";
+        RepositoriesSubtitle => "The Git repositories scanned, when each is scanned again, and how its last scan went.", "Les dépôts Git analysés, quand chacun l'est à nouveau, et comment s'est passée sa dernière analyse.";
         /// `repositories.no_repo`
         RepositoriesNoRepo => "No monitored repository.", "Aucun dépôt surveillé.";
         /// `repositories.error_load`
@@ -1323,7 +1324,8 @@ words! {
         TargetsMenuDelete => "Delete", "Supprimer";
         RepositoriesProject => "Project:", "Projet :";
         /// `containers.title`
-        ContainersTitle => "Container Images", "Images Conteneurs";
+        ContainersTitle => "Containers", "Conteneurs";
+        ContainersSubtitle => "The container images scanned, when each is scanned again, and how its last scan went.", "Les images de conteneurs analysées, quand chacune l'est à nouveau, et comment s'est passée sa dernière analyse.";
         /// `containers.add_btn`
         ContainersAddBtn => "Add Container Image", "Ajouter un conteneur";
         /// `containers.header_add`

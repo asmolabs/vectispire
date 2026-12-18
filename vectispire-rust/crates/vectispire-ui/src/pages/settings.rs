@@ -104,6 +104,35 @@ impl Pane {
     }
 }
 
+/// The settings' address after `?`: the pane shown, or nothing — the menu's link is `/settings`, not
+/// `/settings?section=`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SettingsQuery {
+    pub section: Option<String>,
+}
+
+impl From<&str> for SettingsQuery {
+    fn from(query: &str) -> Self {
+        let section = query
+            .trim_start_matches('?')
+            .split('&')
+            .find_map(|pair| pair.strip_prefix("section="))
+            .filter(|word| !word.is_empty())
+            .map(str::to_owned);
+        Self { section }
+    }
+}
+
+impl std::fmt::Display for SettingsQuery {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match &self.section {
+            // Wire words and `credentials`: nothing to encode.
+            Some(word) => write!(f, "section={word}"),
+            None => Ok(()),
+        }
+    }
+}
+
 /// The sections that hold a setting this reader is shown, in the catalogue's order.
 fn shown_sections(settings: &[SettingView]) -> Vec<Section> {
     Section::ALL
@@ -328,7 +357,7 @@ pub(super) fn endpoint_words(l: Lang, check: &vectispire_contracts::ai::Endpoint
 #[component]
 pub fn Settings(
     /// The pane shown, in the address so that a section can be linked to; the first section when none.
-    section: String,
+    query: SettingsQuery,
 ) -> Element {
     let l = use_lang()();
     let session = use_session();
@@ -354,7 +383,7 @@ pub fn Settings(
     let mut ticket = use_api(move |api, token| async move { api.ticket_token_state(&token).await });
     let mut draft = use_signal(Draft::new);
     let navigator = use_navigator();
-    let named = Pane::named(&section);
+    let named = query.section.as_deref().and_then(Pane::named);
     let mut typed = use_signal(BTreeMap::<Credential, String>::new);
     let mut error = use_signal(|| None::<String>);
     let mut notice = use_signal(|| None::<String>);
@@ -457,7 +486,7 @@ pub fn Settings(
                 rsx! {
                     SettingsContents { lang: l, settings: read.settings.clone(),
                         selected: named.unwrap_or(first),
-                        on_select: move |chosen: Pane| { navigator.push(Route::Settings { section: chosen.word().to_owned() }); } }
+                        on_select: move |chosen: Pane| { navigator.push(Route::Settings { query: SettingsQuery { section: Some(chosen.word().to_owned()) } }); } }
                 }
             })}
             div { class: "settings-body",

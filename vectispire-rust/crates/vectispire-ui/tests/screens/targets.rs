@@ -28,7 +28,7 @@ fn the_repositories_say_each_target_and_offer_an_administrator_every_action() {
         // Its name, short address, project, branch, tier, schedule, credential by name, last scan and backlog,
         // then its menu: the tools, and an administrator's gestures.
         "payments-api example/payments-api Project: Checkout main Tier 1 · Mission Critical every day \
-         HTTPS token: forge Completed 2026-12-01 09:30:00 23 outstanding",
+         HTTPS token: forge Completed 2026-12-01 09:30 23 outstanding",
         "API surface OWASP report Imports CI/CD SBOM Export Badge ▶ Scan ✎ Edit ⇄ File into a project ✕ Delete",
         "team/ledger team/ledger develop Tier 3 · Internal manual only SSH key: deploy nothing outstanding",
     ] {

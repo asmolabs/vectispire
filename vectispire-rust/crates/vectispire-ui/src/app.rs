@@ -28,7 +28,7 @@ use crate::pages::{
 use crate::pages::{
     ForgeConnections, Integrations, RepositoryApisPage, RepositoryCicdPage, RepositoryImportsPage,
 };
-use crate::pages::{Licenses, Plugins, RuleSets, Settings};
+use crate::pages::{Licenses, Plugins, RuleSets, Settings, SettingsQuery};
 use crate::pages::{MyAccount, MySessions, RequiredSecondFactor};
 use crate::pages::{OwaspCoverage, OwaspReport};
 use crate::pages::{ProjectPage, Solutions};
@@ -128,8 +128,8 @@ pub enum Route {
         Teams {},
         #[route("/api-keys")]
         ApiKeys {},
-        #[route("/settings?:section")]
-        Settings { section: String },
+        #[route("/settings?:..query")]
+        Settings { query: SettingsQuery },
         #[route("/rule-sets")]
         RuleSets {},
         #[route("/checklist-templates")]
@@ -198,7 +198,7 @@ impl Route {
             Self::Issues { .. } => Self::issues(BacklogFilter::default()),
             Self::Scans { .. } => Self::scans(ScanFilter::default()),
             Self::Settings { .. } => Self::Settings {
-                section: String::new(),
+                query: SettingsQuery::default(),
             },
             other => other.clone(),
         }

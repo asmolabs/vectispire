@@ -28,8 +28,8 @@ words! {
         Previous => "Previous", "Précédent";
         Next => "Next", "Suivant";
         Unknown => "unknown", "inconnu";
-        Yes => "yes", "oui";
-        No => "no", "non";
+        Yes => "Yes", "Oui";
+        No => "No", "Non";
 
         InventoryTitle => "Component inventory", "Inventaire des composants";
         InventoryKpiComponents => "Distinct components", "Composants distincts";

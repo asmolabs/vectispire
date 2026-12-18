@@ -199,7 +199,7 @@ pub use scans::{
     FindingTable, ScanDetail, ScanDocuments, ScanFilters, ScanSheet, ScanTable, Scans,
 };
 pub use sessions::{MySessions, SessionTable};
-pub use settings::{Draft, Settings, SettingsCatalogue, changes, token_health};
+pub use settings::{Draft, Settings, SettingsCatalogue, SettingsQuery, changes, token_health};
 pub use siem::{
     ENDPOINT_MAX, PROTOCOLS, SEVERITIES, Siem, SiemDraft, SiemDraftError, SiemForm, SiemGesture,
     SiemState,

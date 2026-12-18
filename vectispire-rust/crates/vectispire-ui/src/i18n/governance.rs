@@ -166,6 +166,26 @@ words! {
 
         // ------------------------------------------------------------------ the licence conflicts' release
         LicensesProprietary => "Proprietary or commercial product", "Produit propriétaire ou commercial";
+        LicensesReleaseProprietary => "Proprietary or commercial product", "Produit propriétaire ou commercial";
+        LicensesReleasePermissive => "Open source, permissive licence", "Open source, licence permissive";
+        LicensesReleaseGpl => "Open source under the GPL", "Open source sous GPL";
+        LicensesMatrixRelease => "Product released as", "Produit diffusé comme";
+        LicensesMatrixHint => "Hover a cell for its reason.", "Survolez une case pour sa raison.";
+        LicensesCompatible => "Compatible", "Compatible";
+        LicensesConditional => "Under conditions", "Sous conditions";
+        LicensesIncompatible => "Incompatible", "Incompatible";
+        LicensesNotePermissive => "A permissive licence asks only for its notice to be kept.", "Une licence permissive demande seulement de garder sa mention.";
+        LicensesNoteWeak => "A weak copyleft reaches the library itself: its changes are published, the product around it is not.", "Un copyleft faible touche la bibliothèque elle-même : ses modifications sont publiées, pas le produit autour.";
+        LicensesNoteStrongProprietary => "A strong copyleft would put the whole product under its licence: no proprietary release with it.", "Un copyleft fort mettrait tout le produit sous sa licence : pas de diffusion propriétaire avec lui.";
+        LicensesNoteStrongPermissive => "A strong copyleft turns the release into one under its own licence.", "Un copyleft fort fait passer la diffusion sous sa propre licence.";
+        LicensesNoteStrongGpl => "A product already under the GPL takes a strong copyleft as it is.", "Un produit déjà sous GPL accepte un copyleft fort tel quel.";
+        LicensesNoteForbidden => "Refused by the policy, whatever the release.", "Refusée par la politique, quelle que soit la diffusion.";
+        LicensesVerdictForbidden => "Forbidden licence", "Licence interdite";
+        LicensesVerdictStrongProprietary => "Strong copyleft in a proprietary product", "Copyleft fort dans un produit propriétaire";
+        LicensesVerdictStrongReciprocal => "Strong copyleft, reciprocal", "Copyleft fort, réciproque";
+        LicensesVerdictWeak => "Weak copyleft", "Copyleft faible";
+        LicensesVerdictPermissive => "Permissive", "Permissive";
+        LicensesVerdictUnknown => "Unknown licence", "Licence inconnue";
         LicensesConflictsOpen => "Conflicts with an open-source release", "Conflits avec une diffusion open source";
         LicensesProprietaryHint => "Switched off, the conflicts are those of a product released under an open licence: a strong copyleft is then reciprocal rather than forbidden.", "Désactivé, les conflits sont ceux d'un produit diffusé sous licence ouverte : un copyleft fort devient alors réciproque plutôt qu'interdit.";
 
