@@ -1048,6 +1048,7 @@ column t_user.totp_last_step 17 bigint null
 column t_user.totp_secret 15 text null
 column t_user.updated_at 12 timestamp with time zone not null
 column t_user.username 2 character varying(255) not null
+column t_user.view_mode 20 character varying(16) null
 column t_user_target.target_id 3 bigint not null
 column t_user_target.target_kind 2 character varying(20) not null
 column t_user_target.user_id 1 bigint not null

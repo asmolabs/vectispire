@@ -43,5 +43,5 @@ pub use vectispire_domain_platform::{
     json_tree, mfa, net, notification_channel, oidc, outbound, outbox, paging, password_policy,
     pinned_ca, plugins, problem, query_param, queue, rate_window, reactions, repository_url,
     retention, return_path, role, rules, scim, session, settings, signing, target, target_names,
-    task, team, ticket_provider, visibility,
+    task, team, ticket_provider, view, visibility,
 };

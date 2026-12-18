@@ -1274,6 +1274,141 @@ async fn no_key_no_enrolment() {
     );
 }
 
+/// The view an account reads the interface in: its role's until it chooses, then its own — kept with the
+/// account, so a second sign-in finds it — and one account's choice is nobody else's.
+#[tokio::test]
+async fn an_account_opens_on_its_roles_view_until_it_chooses_one_which_is_kept() {
+    let app = App::new("view", Vec::new()).await;
+    app.account("dora", Role::User).await;
+    app.account("dev", Role::Developer).await;
+    app.account("carl", Role::Ciso).await;
+    let view = async |token: &str| {
+        app.get("/api/v1/auth/me", token).await.body["view"]
+            .as_str()
+            .expect("view")
+            .to_owned()
+    };
+    let (dora, dev, carl) = (
+        app.token("dora").await,
+        app.token("dev").await,
+        app.token("carl").await,
+    );
+    assert_eq!(
+        (view(&dora).await, view(&dev).await, view(&carl).await),
+        (
+            "simplified".to_owned(),
+            "simplified".to_owned(),
+            "normal".to_owned()
+        ),
+        "nobody chose yet: the plain account and the developer start simplified, a CISO on everything"
+    );
+    assert_eq!(
+        app.count("select count(*) from t_user where view_mode is not null")
+            .await,
+        0,
+        "a role's default is never written: the account would stop following its role"
+    );
+
+    let chosen = app
+        .send(
+            Method::PUT,
+            "/api/v1/auth/me/view",
+            Some(&dora),
+            Some(json!({"view": "normal"})),
+            None,
+        )
+        .await;
+    assert_eq!(chosen.status, StatusCode::OK, "{}", chosen.text);
+    assert_eq!(chosen.body["view"], "normal");
+    assert_eq!(chosen.body["username"], "dora");
+    // Kept with the account: another session of hers reads it, and nobody else's view moved.
+    let elsewhere = app.token("dora").await;
+    assert_eq!(view(&elsewhere).await, "normal");
+    assert_eq!(view(&dev).await, "simplified");
+    assert_eq!(
+        app.login("dora").await.body["user"]["view"],
+        "normal",
+        "the sign-in's own answer carries it, so the first screen is drawn in the right view"
+    );
+
+    // A CISO may prefer the short view, and that changes nothing it is allowed: the role is what it was.
+    let short = app
+        .send(
+            Method::PUT,
+            "/api/v1/auth/me/view",
+            Some(&carl),
+            Some(json!({"view": "simplified"})),
+            None,
+        )
+        .await;
+    assert_eq!(
+        (short.body["view"].as_str(), short.body["role"].as_str()),
+        (Some("simplified"), Some("CISO"))
+    );
+
+    // A view nobody defined is refused, and nothing is stored; signed out, there is no account to choose for.
+    let unknown = app
+        .send(
+            Method::PUT,
+            "/api/v1/auth/me/view",
+            Some(&dev),
+            Some(json!({"view": "expert"})),
+            None,
+        )
+        .await;
+    assert_eq!(unknown.status, StatusCode::BAD_REQUEST, "{}", unknown.text);
+    assert_eq!(view(&dev).await, "simplified");
+    let anonymous = app
+        .send(
+            Method::PUT,
+            "/api/v1/auth/me/view",
+            None,
+            Some(json!({"view": "normal"})),
+            None,
+        )
+        .await;
+    assert_eq!(anonymous.status, StatusCode::UNAUTHORIZED);
+
+    // A CISO's session opened by the password alone owes its second factor: it enrols and signs out, and may
+    // not write this either — what the account chose on a proved session stands.
+    let unproved = app.login("carl").await.body["token"]
+        .as_str()
+        .expect("token")
+        .to_owned();
+    let restricted = app
+        .send(
+            Method::PUT,
+            "/api/v1/auth/me/view",
+            Some(&unproved),
+            Some(json!({"view": "normal"})),
+            None,
+        )
+        .await;
+    assert_eq!(
+        restricted.status,
+        StatusCode::FORBIDDEN,
+        "{}",
+        restricted.text
+    );
+    assert_eq!(view(&carl).await, "simplified");
+
+    // The audit reader has two screens and no switch: the route is answered to it as one that does not exist,
+    // like every route outside the trail and its own account.
+    app.account("rita", Role::AuditReader).await;
+    let rita = app.token("rita").await;
+    let confined = app
+        .send(
+            Method::PUT,
+            "/api/v1/auth/me/view",
+            Some(&rita),
+            Some(json!({"view": "simplified"})),
+            None,
+        )
+        .await;
+    assert_eq!(confined.status, StatusCode::NOT_FOUND, "{}", confined.text);
+    assert_eq!(view(&rita).await, "normal");
+}
+
 /// The challenges' cap: past it, the password step stores nothing and answers that it is saturated.
 #[tokio::test]
 async fn the_challenges_are_capped() {

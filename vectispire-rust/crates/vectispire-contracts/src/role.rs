@@ -90,6 +90,14 @@ impl Role {
         matches!(self, Self::AuditReader)
     }
 
+    /// Opens on the simplified view until the account chooses otherwise ([`crate::view::ViewMode::of`]):
+    /// the two roles held by people who are not security specialists. **A default of the interface, never a
+    /// right** — no guard reads it.
+    #[must_use]
+    pub const fn starts_simplified(self) -> bool {
+        matches!(self, Self::User | Self::Developer)
+    }
+
     #[must_use]
     pub const fn governs_platform(self) -> bool {
         matches!(self, Self::Superuser)

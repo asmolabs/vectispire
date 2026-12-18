@@ -563,6 +563,20 @@ impl Api {
         self.get("/api/v1/auth/me", token).await
     }
 
+    /// Keeps the view the account chose, for its next sign-in; the answer is the account as it now stands.
+    pub async fn choose_view(
+        &self,
+        token: &Bearer,
+        view: vectispire_contracts::view::ViewMode,
+    ) -> ApiResult<UserSummary> {
+        self.put(
+            "/api/v1/auth/me/view",
+            &vectispire_contracts::view::ViewChoice { view },
+            token,
+        )
+        .await
+    }
+
     /// Which build the server runs, for the footer: signed in only, as the route is.
     pub async fn build(&self, token: &Bearer) -> ApiResult<BuildIdentity> {
         self.get("/api/v1/build", token).await
@@ -1291,6 +1305,7 @@ mod tests {
             must_change_password: false,
             mfa_enabled: false,
             second_factor_required: false,
+            view: vectispire_contracts::view::ViewMode::Normal,
         };
         let session: SessionSignal = use_signal(|| {
             Some(Session {

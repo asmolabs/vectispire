@@ -89,7 +89,7 @@ approves them, recording `triage_requested_by`, `triage_requested_at`, `triage_a
 `triage_approved_at`, and `triage_approval = 'four_eyes'` (pre-existing acceptances carry
 `'legacy'`).
 
-## Rust schema (V1–V16) and cross-engine SQL
+## Rust schema (V1–V17) and cross-engine SQL
 
 Vectispire 2.0.0 owns its own hand-written native SQL schema under
 `vectispire-rust/crates/vectispire-storage/schema/`, tracked in `vectispire_schema_history` by
@@ -142,7 +142,7 @@ points to `vectispire migrate`. Instead, two dedicated subcommands manage schema
    history (up to V106), opens an unfinished import record on the empty target, replays Java's
    embedded migrations (`java-flyway/`) if the source predates V106, copies every table in
    foreign-key order (handling cycles), verifies row counts and per-table digests, resets identity
-   sequences, applies Rust migrations V2–V16, verifies the audit chain and encrypted stores, and only
+   sequences, applies Rust migrations V2–V17, verifies the audit chain and encrypted stores, and only
    then marks the import finished. Supports cross-engine migration (MySQL ↔ PostgreSQL).
 2. **`vectispire upgrade-schema`**: applies pending Rust migrations under a dedicated schema-owner
    account without starting the HTTP listener or holding `ENCRYPTION_KEY`, so the serving account

@@ -18,6 +18,26 @@ faire :
 Ce qu'un menu montre dépend du rôle ; une page qu'il n'offre pas à un compte est une page que le
 serveur lui refuserait.
 
+## Vue simplifiée ou normale
+
+La barre du haut porte un sélecteur **Vue** : **Simplifiée** ou **Normale**.
+
+- **Simplifiée** garde les quelques écrans qu'une personne ouvre pour faire sa part : le tableau de
+  bord, les issues, les dépôts, les solutions et leurs projets ; pour un développeur, aussi le plan de
+  remédiation et les scans ; pour un approbateur, les approbations ; pour les rôles qui lisent la
+  gouvernance, la matrice de conformité et les verdicts du gate ; pour un administrateur, les comptes.
+  Le menu indique qu'il a été raccourci.
+- **Normale** montre tous les écrans proposés au rôle.
+
+Un compte de rôle `USER` ou `DEVELOPER` s'ouvre sur la vue simplifiée, tout autre rôle sur la vue
+normale. Le choix appartient à chacun : il est conservé avec le compte, donc identique à la prochaine
+connexion et depuis un autre navigateur.
+
+**La vue change ce qui est listé, jamais ce qui est permis.** Le menu simplifié ne fait que retirer
+des écrans du menu du rôle, une page retirée s'ouvre toujours par son adresse ou par un lien, et le
+serveur répond à chaque requête exactement comme en vue normale. Le compte qui ne lit que le journal
+d'audit a deux écrans et pas de sélecteur.
+
 Le backlog de qualité du code n'a pas d'entrée de menu : il s'ouvre depuis cette page, par le compte
 **Qualité** à côté du backlog par gravité, marqué *ne bloque jamais*. Il classe les constats de
 qualité par règle, par fichier et par dépôt, et rien de tout cela ne peut faire échouer une

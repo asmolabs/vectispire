@@ -19,6 +19,7 @@ use crate::i18n::triage_rules::Words as RuleWords;
 use crate::i18n::{Lang, Text};
 use crate::icons::Glyph;
 use vectispire_contracts::role::Role;
+use vectispire_contracts::view::ViewMode;
 
 /// A heading of the menu and the screens under it, each with its name in the reader's language.
 #[derive(Debug, Clone, PartialEq)]
@@ -329,6 +330,51 @@ pub fn menu(lang: Lang, role: Option<Role>) -> Vec<MenuGroup> {
         .collect()
 }
 
+/// Whether the simplified view keeps `route` for `role`: the screens a person opens to do their own part —
+/// what is wrong, where, what waits for them — and none of the analysis, the registers or the configuration.
+///
+/// Read by role only to leave out what the role has no use for (a plain account runs no scan and fixes no
+/// library; only an approver has approvals to give). It never adds a screen: [`menu_in`] applies it to the
+/// menu the role is already offered.
+fn kept_when_simplified(route: &Route, role: Option<Role>) -> bool {
+    let acts = role.is_some_and(Role::can_cause_effects);
+    match route {
+        Route::Dashboard {}
+        | Route::Issues { .. }
+        | Route::Repositories {}
+        | Route::Solutions {} => true,
+        Route::Remediation {} | Route::Scans { .. } => acts,
+        Route::Approvals {} => role.is_some_and(Role::approves),
+        Route::Compliance {} | Route::GateVerdicts {} => {
+            role.is_some_and(Role::can_read_governance)
+        }
+        Route::Accounts {} => role.is_some_and(Role::is_administrative),
+        _ => false,
+    }
+}
+
+/// The menu a role is offered, in the view the account reads the interface in.
+///
+/// **The simplified menu is the full one with entries taken out, never a list of its own**: so it cannot offer
+/// a screen the role's full menu does not, whatever is added to either later — and the audit reader's two
+/// screens, already the shortest menu there is, are left as they are.
+#[must_use]
+pub fn menu_in(lang: Lang, role: Option<Role>, view: ViewMode) -> Vec<MenuGroup> {
+    let groups = menu(lang, role);
+    if view == ViewMode::Normal || role.is_some_and(Role::is_confined_to_audit_log) {
+        return groups;
+    }
+    groups
+        .into_iter()
+        .filter_map(|mut group| {
+            group
+                .entries
+                .retain(|(route, _)| kept_when_simplified(route, role));
+            (!group.entries.is_empty()).then_some(group)
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod glyph_tests {
     use super::*;
@@ -343,6 +389,7 @@ mod glyph_tests {
             Role::Ciso,
             Role::SecurityChampion,
             Role::Auditor,
+            Role::Developer,
             Role::User,
             Role::AuditReader,
         ] {

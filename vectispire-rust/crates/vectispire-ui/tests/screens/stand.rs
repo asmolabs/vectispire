@@ -162,6 +162,7 @@ fn Host(props: HostProps) -> Element {
                 must_change_password: false,
                 mfa_enabled: true,
                 second_factor_required: false,
+                view: vectispire_contracts::view::ViewMode::Normal,
             },
         }))
     });

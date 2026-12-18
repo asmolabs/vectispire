@@ -1,17 +1,19 @@
 //! The menu by role (`vectispire_ui::menu`): what each role is offered, read from the data the shell draws.
 
 use vectispire_domain::role::Role;
+use vectispire_domain::view::ViewMode;
 use vectispire_ui::api::BacklogFilter;
 use vectispire_ui::app::Route;
 use vectispire_ui::i18n::Lang;
-use vectispire_ui::menu::menu;
+use vectispire_ui::menu::{menu, menu_in};
 
-const ROLES: [Role; 7] = [
+const ROLES: [Role; 8] = [
     Role::Superuser,
     Role::Admin,
     Role::Ciso,
     Role::SecurityChampion,
     Role::Auditor,
+    Role::Developer,
     Role::User,
     Role::AuditReader,
 ];
@@ -191,4 +193,93 @@ fn the_scope_and_the_register_are_offered_to_the_governance_readers() {
     let ordinary = routes(Some(Role::User));
     assert!(!ordinary.contains(&Route::CertifiedScope {}));
     assert!(!ordinary.contains(&Route::GateVerdicts {}));
+}
+
+fn simplified(role: Option<Role>) -> Vec<Route> {
+    menu_in(Lang::En, role, ViewMode::Simplified)
+        .into_iter()
+        .flat_map(|group| group.entries.into_iter().map(|(route, _)| route))
+        .collect()
+}
+
+/// **A view is not a right**: whatever either menu becomes, the short one offers no screen the full one does
+/// not, for any role — and the normal view is the full menu itself.
+#[test]
+fn the_simplified_menu_only_ever_takes_screens_out() {
+    for role in ROLES.into_iter().map(Some).chain([None]) {
+        let full = routes(role);
+        let short = simplified(role);
+        assert!(
+            short.iter().all(|route| full.contains(route)),
+            "{role:?}: {short:?}"
+        );
+        assert_eq!(
+            menu_in(Lang::En, role, ViewMode::Normal),
+            menu(Lang::En, role),
+            "{role:?}"
+        );
+        assert!(!short.is_empty(), "{role:?} is left with no screen at all");
+    }
+}
+
+/// What each role keeps: a plain account its findings and where they are; a developer also what to fix and its
+/// scans; an approver its approvals; the governance readers the verdicts; an administrator the accounts.
+#[test]
+fn each_role_keeps_the_screens_of_its_own_part() {
+    let common = vec![
+        Route::Dashboard {},
+        Route::issues(BacklogFilter::default()),
+        Route::Repositories {},
+        Route::Solutions {},
+    ];
+    assert_eq!(simplified(Some(Role::User)), common);
+    assert_eq!(simplified(None), common);
+    let developer = simplified(Some(Role::Developer));
+    assert_eq!(developer.len(), 6);
+    assert!(developer.contains(&Route::Remediation {}));
+    assert!(
+        developer
+            .iter()
+            .any(|route| matches!(route, Route::Scans { .. }))
+    );
+    assert!(
+        !developer.contains(&Route::Approvals {}),
+        "a developer has no approval to give"
+    );
+    for approver in [Role::SecurityChampion, Role::Ciso, Role::Admin] {
+        assert!(
+            simplified(Some(approver)).contains(&Route::Approvals {}),
+            "{approver:?}"
+        );
+    }
+    for (role, verdicts, accounts) in [
+        (Role::Auditor, true, false),
+        (Role::Ciso, true, false),
+        (Role::Admin, true, true),
+        (Role::Superuser, true, true),
+        (Role::SecurityChampion, false, false),
+        (Role::Developer, false, false),
+    ] {
+        let short = simplified(Some(role));
+        assert_eq!(
+            short.contains(&Route::GateVerdicts {}),
+            verdicts,
+            "{role:?}"
+        );
+        assert_eq!(short.contains(&Route::Accounts {}), accounts, "{role:?}");
+        assert!(
+            short.len() <= 10,
+            "{role:?}: {} screens is not short",
+            short.len()
+        );
+    }
+}
+
+/// The audit reader's two screens are its whole menu in either view: there is nothing to take out.
+#[test]
+fn the_audit_readers_menu_is_the_same_in_both_views() {
+    assert_eq!(
+        simplified(Some(Role::AuditReader)),
+        routes(Some(Role::AuditReader))
+    );
 }

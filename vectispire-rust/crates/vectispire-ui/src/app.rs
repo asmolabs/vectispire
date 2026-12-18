@@ -5,7 +5,7 @@ use crate::i18n::access::AccessWords;
 use crate::i18n::shell::Words as ShellWords;
 use crate::i18n::{Lang, Text};
 use crate::icons::{BrandMark, Glyph, Icon};
-use crate::menu::{menu, search};
+use crate::menu::{menu_in, search};
 use crate::page::{self, Place};
 use crate::pages::Siem;
 use crate::pages::{
@@ -38,6 +38,7 @@ use crate::session::{
 };
 use crate::theme::{self, Accent, Theme};
 use dioxus::prelude::*;
+use vectispire_contracts::view::ViewMode;
 
 #[derive(Clone, Debug, PartialEq, Routable)]
 #[rustfmt::skip]
@@ -353,6 +354,63 @@ fn Preferences() -> Element {
     }
 }
 
+/// The word on each side of the view's switch.
+#[must_use]
+pub const fn view_word(view: ViewMode) -> ShellWords {
+    match view {
+        ViewMode::Simplified => ShellWords::ViewSimplified,
+        ViewMode::Normal => ShellWords::ViewNormal,
+    }
+}
+
+/// Simplified or everything, on the top bar: two buttons, each pressed or not, as the theme's are.
+///
+/// **The screen changes at once and the server is told after**: the choice is the reader's own, there is
+/// nothing to wait for, and a slow answer would leave a pressed button that did nothing. If the server did not
+/// keep it, the view stays as chosen for this session and the reader is told it will not be remembered — said,
+/// never silently reverted under their hands.
+#[component]
+pub fn ViewSwitch(view: ViewMode, lang: Lang, token: Bearer) -> Element {
+    let api = use_context::<Api>();
+    let mut session = use_session();
+    let mut unsaved = use_signal(|| false);
+    let l = lang;
+    rsx! {
+        div { class: "segmented view-switch", role: "group", aria_label: ShellWords::View.get(l),
+            for option in [ViewMode::Simplified, ViewMode::Normal] {
+                button { key: "{option:?}", r#type: "button",
+                    aria_pressed: if option == view { "true" } else { "false" },
+                    title: match option {
+                        ViewMode::Simplified => ShellWords::ViewSimplifiedHint.get(l),
+                        ViewMode::Normal => ShellWords::ViewNormalHint.get(l),
+                    },
+                    onclick: {
+                        let api = api.clone();
+                        let token = token.clone();
+                        move |_| {
+                            if option == view {
+                                return;
+                            }
+                            if let Some(open) = session.write().as_mut() {
+                                open.user.view = option;
+                            }
+                            let api = api.clone();
+                            let token = token.clone();
+                            spawn(async move {
+                                unsaved.set(api.choose_view(&token, option).await.is_err());
+                            });
+                        }
+                    },
+                    {view_word(option).get(l)}
+                }
+            }
+        }
+        if unsaved() {
+            p { class: "view-unsaved", role: "status", {ShellWords::ViewNotKept.get(l)} }
+        }
+    }
+}
+
 /// The installation's name in the header, **with the case it was given**: Java's header set it in capitals
 /// (`ada2a6d3b`), so `CloudSecElection` read `CLOUDSECELECTION` there and only there — a name of joined words
 /// loses its word boundaries in capitals, which is the one thing its case carries. Neither the code nor the
@@ -490,7 +548,8 @@ fn Shell() -> Element {
             session.set(None);
         });
     };
-    let groups = menu(l, Some(signed_in.role()));
+    let view = signed_in.user.view;
+    let groups = menu_in(l, Some(signed_in.role()), view);
     // Where the reader is, said on the top bar: the menu's group, then the screen.
     let crumb = groups.iter().find_map(|group| {
         group
@@ -546,6 +605,10 @@ fn Shell() -> Element {
                     }
                 }
                 span { class: "spacer" }
+                // The audit reader's menu is two screens: there is nothing to shorten, so no switch to explain.
+                if !signed_in.role().is_confined_to_audit_log() {
+                    ViewSwitch { view, lang: l, token: Bearer::Session(signed_in.token.clone()) }
+                }
                 Preferences {}
                 // The visible name first, the link's purpose after it (WCAG 2.5.3, label in name).
                 Link { to: Route::MyAccount {}, class: "user",
@@ -595,6 +658,11 @@ fn Shell() -> Element {
                 }
                 if nothing {
                     p { class: "menu-empty", role: "status", {ShellWords::MenuNoMatch.get(l)} }
+                }
+                // Said in the menu itself: a reader who looks for a screen the short menu left out learns why it
+                // is not there, and the switch on the top bar brings it back.
+                if view == ViewMode::Simplified && !signed_in.role().is_confined_to_audit_log() {
+                    p { class: "menu-shortened muted", {ShellWords::MenuShortened.get(l)} }
                 }
                 button { r#type: "button", class: "menu-fold",
                     aria_pressed: if folded() { "true" } else { "false" },

@@ -29,6 +29,13 @@ words! {
         MenuFilterLabel => "Search the menu", "Rechercher dans le menu";
         MenuNoMatch => "No screen matches.", "Aucun écran ne correspond.";
         MenuFold => "Fold the menu", "Replier le menu";
+        View => "View", "Vue";
+        ViewSimplified => "Simplified", "Simplifiée";
+        ViewNormal => "Normal", "Normale";
+        ViewSimplifiedHint => "The few screens you need, in plain words. Kept for your next sign-in.", "Les quelques écrans dont vous avez besoin, en mots simples. Conservée pour votre prochaine connexion.";
+        ViewNormalHint => "Every screen your role is offered. Kept for your next sign-in.", "Tous les écrans proposés à votre rôle. Conservée pour votre prochaine connexion.";
+        ViewNotKept => "The view could not be saved: it will be as before at your next sign-in.", "La vue n'a pas pu être enregistrée : elle sera comme avant à votre prochaine connexion.";
+        MenuShortened => "Simplified view: some screens are not listed.", "Vue simplifiée : certains écrans ne sont pas listés.";
         Loading => "Loading…", "Chargement…";
         Retry => "Try again", "Réessayer";
         FooterVersion => "Version", "Version";

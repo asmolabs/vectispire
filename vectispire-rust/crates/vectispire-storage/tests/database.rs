@@ -413,16 +413,21 @@ async fn v16_converts_the_tables_an_earlier_migrator_left_in_the_databases_chara
     assert_eq!(
         fixtures::execute(
             &db,
-            "delete from vectispire_schema_history where version = 16"
+            "delete from vectispire_schema_history where version >= 16"
         )
         .await
         .expect("history"),
-        1
+        2
     );
+    // The history is applied in order, so what came after V16 is forgotten with it and applied again behind
+    // it: V17's column is taken out first, or its `add column` would meet the column it adds.
+    fixtures::execute(&db, "alter table t_user drop column view_mode")
+        .await
+        .expect("as before V17");
 
     assert_eq!(
         migrate::migrate(&db).await.expect("V16 applies").applied,
-        [16]
+        [16, 17]
     );
     assert_eq!(outside_our_character_set(&db).await, Vec::<String>::new());
     assert_eq!(

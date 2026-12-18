@@ -310,6 +310,7 @@ fn api() -> Routes {
         .route("/api/v1/auth/login", post(auth::login).bucketed())
         .route("/api/v1/auth/methods", get(auth::methods))
         .route("/api/v1/auth/me", get(auth::me))
+        .route("/api/v1/auth/me/view", put(auth::choose_view))
         // Which build this is, for the footer of every screen: any signed-in account, never the anonymous.
         .route("/api/v1/build", get(build::identity))
         .route("/api/v1/auth/session", delete(auth::logout))

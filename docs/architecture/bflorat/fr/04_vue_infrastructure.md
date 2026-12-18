@@ -62,7 +62,7 @@ PostgreSQL 17 / 19)** via `sqlx` 0.9 (macro `on!` et adaptation de dialecte `Eng
 | **MySQL** | 8.4 LTS, 9.4 | `mysql` | Production (Environnements Cloud / RDS / Mono-nœud) |
 
 ### 2.1 Autorité du Schéma (`vectispire_schema_history`) & Montées de Version à Moindre Privilège
-- **SQL natif rédigé à la main (V1–V16)** : Les migrations résident sous
+- **SQL natif rédigé à la main (V1–V17)** : Les migrations résident sous
   `vectispire-rust/crates/vectispire-storage/schema/` (`common/` avec les marqueurs de type
   `MigrationDialect`, et `mysql/` / `postgresql/` lorsque le DDL diverge), contrôlées par empreintes
   SHA-256 dans `vectispire_schema_history`.

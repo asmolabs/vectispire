@@ -67,6 +67,7 @@ qui trie.
 |---|---|---|---|---|
 | **Auth** | `POST` | `/api/v1/auth/login` | Public | Authentification utilisateur (identifiants / mot de passe). |
 | **Auth** | `GET` | `/api/v1/auth/methods` | Public | Découverte des méthodes d'authentification (Password, SSO OIDC). |
+| **Auth** | `PUT` | `/api/v1/auth/me/view` | Compte | Conserve la vue dans laquelle le compte lit l'interface : `{"view": "simplified"}` ou `"normal"`. Répond le compte comme `GET /api/v1/auth/me`, dont `view` est le dernier choix, ou celui du rôle tant que le compte n'a jamais choisi (`simplified` pour `USER` et `DEVELOPER`, `normal` sinon). Une préférence de l'interface : aucune route ne répond différemment selon elle, et elle n'est pas auditée. |
 | **Build** | `GET` | `/api/v1/build` | Compte | Le build en service : `version` et le `commit` complet dont il est issu (`null` quand le build n'a pas pu le dire — une image construite sans `--build-arg GITHUB_SHA`). Pas anonyme : le build exact désigne les défauts publiés qu'un serveur porte encore. Le pied de page de chaque écran le lit. |
 | **Auth** | `POST` | `/api/v1/auth/session/exchange` | Public | Échange du cookie de redirection SSO contre un token de session. |
 | **Auth** | `POST` | `/api/v1/auth/mfa/verify` | Public | Validation du challenge MFA / TOTP. |

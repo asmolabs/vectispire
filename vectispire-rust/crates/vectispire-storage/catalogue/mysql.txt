@@ -1048,6 +1048,7 @@ column t_user.totp_last_step 17 bigint null
 column t_user.totp_secret 15 longtext null collation=utf8mb4_0900_ai_ci
 column t_user.updated_at 12 datetime(6) not null
 column t_user.username 2 varchar(255) not null collation=utf8mb4_0900_ai_ci
+column t_user.view_mode 20 varchar(16) null collation=utf8mb4_0900_ai_ci
 column t_user_target.target_id 3 bigint not null
 column t_user_target.target_kind 2 varchar(20) not null collation=utf8mb4_0900_ai_ci
 column t_user_target.user_id 1 bigint not null
