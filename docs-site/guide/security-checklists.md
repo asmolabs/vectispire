@@ -54,8 +54,12 @@ Another template opens beside it: see [Several templates on one project](#severa
 ## 2. Answer the lines
 
 The lines are grouped as the template groups them: by domain, then by objective, in the sheet's
-order. Each shows its control, its contact and its KPI in the template's own words, the evidence a
-"yes" needs, and what still keeps it from a submission:
+order. Each domain is a **chapter** that folds: its bar says how many of its lines have their answer
+— a carried answer still awaiting its confirmation is not counted — and the page opens on the first
+chapter with a line still to fill in. Each line is a card: its control as the question, whom it is
+**asked of** (one tag a profile, as the [Contacts](#contacts-and-weekly-reminders) card splits the cell), what it is
+**judged on** (the template's KPI), the evidence a "yes" needs, and what still keeps it from a
+submission:
 
 | Shown on the line | What to do |
 |---|---|
@@ -69,6 +73,10 @@ order. Each shows its control, its contact and its KPI in the template's own wor
 applicable*; the template's own word is shown beside each. **A *no* or *not applicable* needs a
 comment** (4,000 characters at most): the reader of the checklist needs the reason most on exactly
 those lines. The screen refuses one without it before sending anything.
+
+A line with no answer yet is answered **on its card**: *yes* is sent at once, *no* and *not
+applicable* open the form for their comment. The card then says **Saved**, until your next write. An
+answer already given is changed behind **Change the answer**, never by a click on the card.
 
 Answering never rewrites an answer: it adds a row to the line's **history**, under your name — the
 signed-in account, never a name typed anywhere — and the newest row is the line's answer. **History**

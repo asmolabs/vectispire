@@ -26,12 +26,13 @@ use vectispire_kernel::lenient::Lenient;
 use vectispire_ui::api::Refused;
 use vectispire_ui::i18n::Lang;
 use vectispire_ui::pages::{
-    AnswerDraft, ContactsPanel, EvidenceEdit, HistoryView, ItemsTable, LayoutDraft, LayoutProblem,
-    LineCard, LineFilter, LineFilterBar, MeasurementsLine, PairingTable, ProofForm, Resting,
-    RevisionHeader, RevisionsTable, RuleReading, SheetGrid, SignOffBlock, TemplateTable,
-    VersionChoice, by_domain, changed_since_submission, checklist_refusal, evidence_changes,
-    filter_lines, my_profiles, performed_day, profile_options, read_rule, rule_changes, save_href,
-    sign_off_block, skeleton, still_to_fill, template_refusal, version_option,
+    AnswerDraft, ChapterSummary, ContactsPanel, EvidenceEdit, HistoryView, ItemsTable, LayoutDraft,
+    LayoutProblem, LineCard, LineFilter, LineFilterBar, MeasurementsLine, PairingTable, ProofForm,
+    Resting, RevisionHeader, RevisionsTable, RuleReading, SheetGrid, SignOffBlock, TemplateTable,
+    VersionChoice, by_domain, changed_since_submission, chapter_progress, checklist_refusal,
+    evidence_changes, filter_lines, first_unfinished, my_profiles, performed_day, profile_options,
+    read_rule, rule_changes, save_href, sign_off_block, skeleton, still_to_fill, template_refusal,
+    version_option,
 };
 
 fn at() -> Instant {
@@ -178,6 +179,23 @@ fn line(problems: Vec<LineProblem>, evidence: Vec<EvidenceView>) -> LineView {
     }
 }
 
+/// Line 1 with no answer yet, asked of two profiles.
+fn unanswered() -> LineView {
+    let mut line = line(vec![LineProblem::Unanswered], Vec::new());
+    line.answer = None;
+    line.contact = "PO / Arch".into();
+    line.profiles = vec!["PO".into(), "ARCH".into()];
+    line
+}
+
+/// Line 1 as Vectispire measures it: its contact cell names no profile.
+fn automatic() -> LineView {
+    let mut line = unanswered();
+    line.contact = "AUTO".into();
+    line.profiles = Vec::new();
+    line
+}
+
 /// Line 1 answered no on 11 September, by Vectispire from a measurement or by a person.
 fn answered_by(author: &str) -> LineView {
     let mut line = line(Vec::new(), Vec::new());
@@ -286,6 +304,21 @@ fn Host(lang: Lang, screen: &'static str, writes: bool) -> Element {
                 PairingChange { change: "changed".into(), paired_by_hand: true, read_key: Some("text:new".into()), row: Some(5), control: Some("Reworded".into()), previous_key: Some("text:old".into()), previous_row: Some(5), previous_control: Some("Original".into()) },
                 PairingChange { change: "added".into(), paired_by_hand: false, read_key: Some("text:x".into()), row: Some(6), control: Some("New".into()), previous_key: None, previous_row: None, previous_control: None },
             ] }
+        },
+        "line-unanswered" => rsx! {
+            LineCard { lang, words: words(), live: true, editable: writes, busy: false,
+                line: unanswered(), measured: None, refused: Vec::new(), conflict: None,
+                offers_not_applicable: true, saved: true,
+                on_act: move |_| {}, on_measured: move |_| {} }
+        },
+        "line-auto" => rsx! {
+            LineCard { lang, words: words(), live: true, editable: writes, busy: false,
+                line: automatic(), measured: None, refused: Vec::new(), conflict: None,
+                on_act: move |_| {}, on_measured: move |_| {} }
+        },
+        "chapter" => rsx! {
+            ChapterSummary { lang, name: "Access".to_owned(), done: 1, total: 3 }
+            ChapterSummary { lang, name: String::new(), done: 0, total: 0 }
         },
         "line" => rsx! {
             LineCard { lang, words: words(), live: true, editable: writes, busy: false,
@@ -1191,4 +1224,118 @@ fn the_filter_bar_says_how_many_lines_it_shows_and_offers_mine_only_when_linked(
         none.contains("Demandé à") && none.contains("Mes lignes"),
         "{none}"
     );
+}
+
+// ------------------------------------------------------------------------------- cards, chapters, direct answers
+
+#[test]
+fn a_card_reads_as_a_question_with_whom_it_is_asked_of_and_what_it_is_judged_on() {
+    let card = render(Lang::En, "line-unanswered", true);
+    assert!(card.contains("No secret in configuration"), "{card}");
+    assert!(card.contains("Judged on:"), "{card}");
+    assert!(card.contains("0 secrets"), "{card}");
+    // One chip a profile, by the server's split: `PO / Arch` is two, never the cell as one.
+    assert!(card.contains("Asked of PO"), "{card}");
+    assert!(card.contains("Asked of ARCH"), "{card}");
+    assert!(!card.contains("PO / Arch"), "{card}");
+    assert!(render(Lang::Fr, "line-unanswered", true).contains("Demandé à PO"));
+
+    // A cell naming no profile (`AUTO`) is shown as written, and is nobody's chip.
+    let automatic = render(Lang::En, "line-auto", true);
+    assert!(automatic.contains("Contact:"), "{automatic}");
+    assert!(automatic.contains("AUTO"), "{automatic}");
+    assert!(!automatic.contains("Asked of"), "{automatic}");
+}
+
+#[test]
+fn an_unanswered_line_is_answered_on_its_card_by_a_writer_alone_and_an_answered_one_is_not() {
+    let writer = render(Lang::En, "line-unanswered", true);
+    for answer in [
+        "Answer Yes (the template&#39;s word: Oui) on line 1",
+        "Answer No (the template&#39;s word: Non) on line 1",
+        "on line 1",
+    ] {
+        assert!(writer.contains(answer), "{answer}: {writer}");
+    }
+    assert_eq!(
+        writer.matches("class=\"answer-now\"").count(),
+        3,
+        "{writer}"
+    );
+    assert!(!writer.contains("Change the answer"), "{writer}");
+    assert!(writer.contains("Saved"), "{writer}");
+
+    let reader = render(Lang::En, "line-unanswered", false);
+    assert!(
+        !reader.contains("answer-now"),
+        "offered to a reader: {reader}"
+    );
+
+    // "Not applicable" only where the version offers it.
+    let without = render(Lang::En, "line-auto", true);
+    assert_eq!(
+        without.matches("class=\"answer-now\"").count(),
+        2,
+        "{without}"
+    );
+    assert!(!without.contains("Saved"), "{without}");
+
+    // An answer given is changed behind its own button, never by a click on the card.
+    let answered = render(Lang::En, "line", true);
+    assert!(!answered.contains("answer-now"), "{answered}");
+    assert!(answered.contains("Change the answer"), "{answered}");
+    assert!(!answered.contains("Saved"), "{answered}");
+}
+
+#[test]
+fn a_yes_chosen_on_the_card_is_sent_and_a_no_still_owes_its_reason() {
+    let yes = AnswerDraft::direct(5, ChecklistAnswer::Yes);
+    assert_eq!(yes.problem(), None);
+    assert_eq!(yes.request(4).value.as_deref(), Some("yes"));
+    assert_eq!(yes.request(4).comment, None);
+    assert_eq!(yes.request(4).measurement_digest, None);
+    for value in [ChecklistAnswer::No, ChecklistAnswer::NotApplicable] {
+        assert!(
+            AnswerDraft::direct(5, value).problem().is_some(),
+            "{value} sent without its reason"
+        );
+    }
+}
+
+#[test]
+fn a_chapter_counts_the_lines_that_have_their_answer_and_the_first_with_work_left_is_unfolded() {
+    let answered = || line(Vec::new(), Vec::new());
+    let mut awaiting = answered();
+    awaiting.problems = vec![LineProblem::AwaitingConfirmation];
+    // A proof missing keeps the line from the submission, not from having its answer.
+    let mut unproved = answered();
+    unproved.problems = vec![LineProblem::EvidenceRequired];
+    let mut done = answered();
+    done.domain = "Done".into();
+    let mut second = unanswered();
+    second.domain = "Second".into();
+    let mut third = unanswered();
+    third.domain = "Third".into();
+
+    let chapters = by_domain(&[done, second.clone(), awaiting.clone(), unproved, third]);
+    assert_eq!(chapters.len(), 4, "{chapters:?}");
+    assert_eq!(chapter_progress(&chapters[0].1), (1, 1));
+    assert_eq!(chapter_progress(&chapters[1].1), (0, 1));
+    // Carried and awaiting its confirmation: an answer, not yet the line's.
+    assert_eq!(chapter_progress(&chapters[2].1), (1, 2));
+    assert_eq!(first_unfinished(&chapters), 1);
+
+    let finished = by_domain(&[answered(), answered()]);
+    assert_eq!(first_unfinished(&finished), 0);
+    assert_eq!(first_unfinished(&[]), 0);
+
+    let bar = render(Lang::En, "chapter", false);
+    assert!(bar.contains("Access"), "{bar}");
+    assert!(bar.contains("1 / 3"), "{bar}");
+    assert!(bar.contains("1 of 3 lines answered"), "{bar}");
+    assert!(
+        bar.contains(r#"max="3""#) && bar.contains(r#"value="1""#),
+        "{bar}"
+    );
+    assert!(render(Lang::Fr, "chapter", false).contains("1 lignes sur 3 ont leur réponse"));
 }
