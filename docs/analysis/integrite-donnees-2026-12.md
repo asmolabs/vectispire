@@ -708,3 +708,13 @@ Identiques des deux côtés : 84 tables, colonnes et ordre, `not null`, clés pr
    les moteurs au lieu de 31. ~~**S-4**~~ : la branche est corrigée, les noms saisis étaient déjà repliés par le stockage ; restent les accents et M-4.
 
 Plus rien n'est à l'état de proposition ; M-4 attend une décision produit.
+
+**À la fusion de la PR — à lire avant de fusionner.** `V16` a été écrite en deux commits de cette
+branche (`925b74bd0`, puis `d00c49cd7` qui y ajoute la colonne `wanted_branch`). Fusionnée par
+*rebase*, la branche pose les deux commits sur `rust-2`, et l'exercice de montée de version part du
+parent du dernier commit qui touche `schema/` : une base où `V16` est enregistrée sous son premier
+texte. Le migrateur refuse alors de démarrer (« changed after it was applied ») et l'exercice est
+rouge sur `rust-2`, alors qu'il est vert dans la PR (qui part de la tête de `rust-2`). Aucune
+installation n'est concernée — seul l'exercice l'est. Deux sorties : fusionner cette PR **en un seul
+commit** (*squash*), ou accepter l'exercice rouge jusqu'à la prochaine migration. La règle est
+ajoutée à l'agent `rust-rewriter`.

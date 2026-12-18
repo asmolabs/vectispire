@@ -180,6 +180,14 @@ corrected rather than reproduced. **Record each deliberate difference** in `ARCH
   written twice (`mysql/V13`, `postgresql/V13`) could diverge with every suite green. `crates/vectispire-storage/catalogue/`
   holds each engine's catalogue, `tests/engine_parity.rs` compares them without a server, and a
   difference is a named line of `admitted-differences.txt` with its reason, or a failure.
+- **A migration file is written in one commit and never edited in a later one, even on a branch not
+  yet merged.** Pull requests are rebase-merged: every commit of the branch lands on `rust-2`, and
+  `upgrade-drill.sh` starts from the parent of the newest commit that touched `schema/`. If that commit
+  edits a migration an earlier commit of the same branch created, the drill starts from a build that
+  recorded the first text and upgrades to one holding the second — "was changed after it was applied",
+  both engines red on `rust-2`, while the pull request's own run (which starts from `rust-2`'s head) was
+  green. `V16` was written in two commits (18/12/2026). A second thought goes in the next migration, or
+  the branch is squash-merged.
 - **A `create table` in `schema/common/` writes no MySQL option, and must not need one.** The file runs on
   PostgreSQL too, so it cannot say `charset`; left alone, MySQL gives the table the *database's*
   character set and collation — `latin1` in a database created that way, where five tables lost what the
