@@ -175,6 +175,11 @@ corrected rather than reproduced. **Record each deliberate difference** in `ARCH
   `#[derive(sqlx::FromRow)]` structs (`#[sqlx(try_from = "time::OffsetDateTime")]` for an `Instant`),
   a boolean as `engine.flag(col)`, an integer expression as `engine.as_bigint(expr)`. Write a difference
   out per engine only where the SQL really differs, with the reason beside it.
+- **Two engines proven each against its own oracle are not proven equal.** The baseline was held to
+  Flyway's database engine by engine and nothing compared MySQL with PostgreSQL after it, so a migration
+  written twice (`mysql/V13`, `postgresql/V13`) could diverge with every suite green. `schema/catalogue/`
+  holds each engine's catalogue, `tests/engine_parity.rs` compares them without a server, and a
+  difference is a named line of `admitted-differences.txt` with its reason, or a failure.
 - **Java's Flyway migrations are frozen in `vectispire-storage/java-flyway/`**, byte for byte Java 1.0's,
   every file's checksum pinned (`java-flyway/CHECKSUMS`): **never edit a file there** — every Java
   installation's history recorded those checksums. The migrator writes Flyway's history and checksum to

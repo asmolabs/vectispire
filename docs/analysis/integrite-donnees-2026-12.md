@@ -28,7 +28,7 @@ rien signaler : la conversion `vectispire migrate` d'une base Java 1.0 (V106), l
 | M-6 | faible, **corrigé** | migrate | Politique de barrière active choisie en silence ; doublon de version bloquant après la copie |
 | M-7 | faible, **couvert** | migrate | Transformations voulues (V5, V8, V9, V12, V13) jamais jouées sur un jeu Java |
 | S-5 | faible | schéma | Cinq horodatages à la seconde sur MySQL, `on update` sur un seul moteur |
-| S-6 | faible | schéma | Aucun test ne compare les deux moteurs après `V2`–`V15` |
+| S-6 | faible, **fait** | schéma | Aucun test ne compare les deux moteurs après `V2`–`V15` |
 | E-3 | faible | empreinte | Deux cas limites non ASCII (chiffres de version, échappement `%` SARIF) |
 
 Gravité : **élevée** = perte silencieuse probable sur une installation réelle ; **moyenne** = perte
@@ -500,7 +500,7 @@ Identiques des deux côtés : 84 tables, colonnes et ordre, `not null`, clés pr
 - **Correctif proposé** : `V16` MySQL passant ces colonnes en `datetime(6)` et retirant
   `on update` ; à défaut, l'écart consigné dans `ARCHITECTURE.md` « Two engines ».
 
-### S-6 — Aucun test ne tient les deux moteurs égaux après `V2`–`V15` (faible, mais c'est le filet)
+### S-6 — Aucun test ne tient les deux moteurs égaux après `V2`–`V15` (faible, mais c'est le filet → **fait**)
 
 - **Où** : `crates/vectispire-storage/tests/database.rs:221-260` ; `schema/{mysql,postgresql}/V13`,
   `V14`, `V5` écrits deux fois à la main.
@@ -508,11 +508,23 @@ Identiques des deux côtés : 84 tables, colonnes et ordre, `not null`, clés pr
   nullabilité, index, clés uniques ; `V14` garde la politique de plus grand `id` des deux côtés ;
   `V5` tire 128 bits aléatoires sur MySQL, 122 sur PostgreSQL). Mais c'est une lecture : la prochaine
   migration écrite deux fois peut diverger sans qu'aucun test ne rougisse.
-- **Test proposé** : un instantané du catalogue normalisé après toutes les migrations —
-  `schema_dump` sait déjà le produire — rangé dans le dépôt par moteur, et un test hors base qui
-  compare les deux instantanés à travers une table d'équivalences de types et une **liste
-  d'écarts admis** (S-2, S-4, S-5 y figureraient nommément). Un écart nouveau fait échouer la
-  construction, sans serveur.
+- **Fait (avec accord, 18/12)** : `schema/catalogue/mysql.txt` et `postgresql.txt` — le catalogue que
+  chaque moteur construit après toutes les migrations, un fait par ligne, dans les mots du moteur
+  (`schema_dump::catalogue`). `the_catalogue_is_the_one_the_repository_holds`
+  (`storage/tests/database.rs`) tient chaque fichier égal à un vrai serveur ;
+  `tests/engine_parity.rs` compare les deux **sans serveur**, à travers un vocabulaire commun de types
+  et de valeurs par défaut, et échoue sur tout écart qui n'est pas une ligne de
+  `schema/catalogue/admitted-differences.txt` — et sur toute ligne de cette liste qui n'est plus un
+  écart. Une seule règle générale : l'index qu'InnoDB crée sous chaque clé étrangère.
+- **Ce que la comparaison a trouvé** : 31 écarts, **exactement ceux de cette revue, aucun autre** —
+  la collation (une ligne pour tout le schéma, S-4), 21 colonnes `text` (S-2), six horodatages à la
+  seconde et trois valeurs écrites par le serveur MySQL seul (S-5). `V5`, `V13` et `V14`, écrits deux
+  fois à la main, concordent : la lecture est maintenant un test. Chaque écart est consigné avec sa
+  raison ; S-2, S-4 et S-5 restent à décider, la liste en est le registre.
+- **Non comparé**, parce que chaque moteur l'écrit dans ses mots : l'expression d'une colonne générée
+  et d'une contrainte `check` (leur présence l'est), les noms d'index et de clés étrangères. S-3
+  (base MySQL créée dans un autre jeu de caractères) n'est pas couvert : l'instantané vient d'une base
+  créée par défaut.
 
 ### Hors périmètre, relevé en passant
 
@@ -531,7 +543,7 @@ Identiques des deux côtés : 84 tables, colonnes et ordre, `not null`, clés pr
 4. ~~**M-7**~~ fait le 17/12 ; ~~**E-2**~~ fait pour les règles du domaine, reste les analyseurs de scanner.
 5. ~~**M-3**~~, ~~**M-5**~~ et ~~**M-6**~~ (corrigés le 17/12) : durcir la conversion (second condensé de la source, refus au lieu de
    journal).
-6. **S-6**, puis **S-2** à **S-5** et **M-4** à décider colonne par colonne, l'instantané de
-   catalogue servant de registre des écarts admis.
+6. ~~**S-6**~~ fait le 18/12 ; **S-2** à **S-5** à décider colonne par colonne,
+   `schema/catalogue/admitted-differences.txt` servant de registre des écarts admis.
 
-Aucun n'est implémenté : chacun attend un accord.
+Restent à l'état de proposition, chacun attendant un accord : S-2 à S-5, E-3, E-4, et la suite d'E-2.

@@ -1105,6 +1105,19 @@ mode to every session. sqlx keeps the server's, so each connection appends it;
 `a_value_longer_than_its_column_is_refused_on_a_server_that_would_cut_it` empties the server's global mode
 for the length of one connection and requires the refusal.
 
+**One engine is held to the other, and every difference is written** (18/12/2026). Each baseline was proven
+against Flyway's database on its own engine, and nothing compared MySQL with PostgreSQL after `V1`: a
+migration written twice by hand could give one a column, a nullability or a unique key the other has not,
+green on both. `schema/catalogue/<engine>.txt` is now the catalogue each engine builds after every migration,
+one fact a line in the engine's own words (`schema_dump::catalogue`), held to a real server on all four by
+`the_catalogue_is_the_one_the_repository_holds`. `tests/engine_parity.rs` compares the two files without a
+server, through one vocabulary of types and defaults, and fails on a difference that is not a line of
+`schema/catalogue/admitted-differences.txt` — and on a line there that is no longer a difference. The list
+holds 31 today, each with its reason: MySQL's collation (one line for the schema), 21 `text` columns of
+65 535 bytes, six instants kept to the second, and three values MySQL's server writes by itself. After a
+migration: `VECTISPIRE_WRITE_CATALOGUE=1 scripts/test-databases.sh mysql -p vectispire-storage --test database
+the_catalogue_is`, the same on `postgres17`, then `cargo test -p vectispire-storage --test engine_parity`.
+
 **The servers the suites run on**, each with its `flyway_oracle` migrated by the real Flyway 12.4.0:
 
 | Engine | Image | Port (local) | Status |

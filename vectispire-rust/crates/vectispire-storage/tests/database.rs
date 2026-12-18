@@ -253,6 +253,48 @@ async fn the_baseline_is_the_schema_java_builds() {
     );
 }
 
+/// **The catalogue the repository holds is the one the migrations build**, on every server:
+/// `schema/catalogue/<engine>.txt` is what `tests/engine_parity.rs` compares between the engines, and a
+/// file nothing held to a server would compare two descriptions, not two schemas.
+///
+/// `VECTISPIRE_WRITE_CATALOGUE=1` rewrites the file after a migration is added — on both engines, then
+/// `engine_parity` says whether they still agree.
+#[tokio::test]
+async fn the_catalogue_is_the_one_the_repository_holds() {
+    let db = fresh("catalogue").await;
+    migrate::migrate(&db).await.expect("migrations apply");
+    let found = vectispire_storage::schema_dump::catalogue(&db)
+        .await
+        .expect("read");
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("schema")
+        .join("catalogue")
+        .join(format!("{}.txt", db.engine().vendor()));
+    if std::env::var("VECTISPIRE_WRITE_CATALOGUE").as_deref() == Ok("1") {
+        std::fs::write(&path, found.join("\n") + "\n").expect("written");
+        panic!(
+            "{} rewritten: run again without VECTISPIRE_WRITE_CATALOGUE, then `cargo test -p vectispire-storage --test engine_parity`",
+            path.display()
+        );
+    }
+    let held = std::fs::read_to_string(&path).expect("the catalogue file exists");
+    let held: Vec<&str> = held.lines().collect();
+    let only_here: Vec<_> = found
+        .iter()
+        .filter(|l| !held.contains(&l.as_str()))
+        .collect();
+    let only_held: Vec<_> = held
+        .iter()
+        .filter(|l| !found.iter().any(|f| f == *l))
+        .collect();
+    assert!(
+        only_here.is_empty() && only_held.is_empty(),
+        "{} is not what the migrations build here — VECTISPIRE_WRITE_CATALOGUE=1 rewrites it.\nonly on this server: {only_here:#?}\nonly in the file: {only_held:#?}",
+        path.display()
+    );
+    assert_eq!(found.len(), held.len(), "a line held twice");
+}
+
 #[tokio::test]
 async fn rusts_history_is_its_own_and_a_second_start_applies_nothing() {
     let db = fresh("rust_history").await;

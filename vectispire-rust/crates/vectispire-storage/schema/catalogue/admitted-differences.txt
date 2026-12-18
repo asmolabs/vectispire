@@ -1,0 +1,63 @@
+# What MySQL's schema and PostgreSQL's do not have in common, after the baseline and every migration.
+#
+# `tests/engine_parity.rs` compares `mysql.txt` with `postgresql.txt` and fails on a difference that is
+# not a line of this file, and on a line of this file that is no longer a difference. A line is added
+# with its reason and what the storage does about it — never to turn a red test green: each of these is
+# a place where the same write keeps different data on the two engines.
+#
+# Not here, because it is a rule of the comparison and written there: the index InnoDB creates under
+# each foreign key.
+
+# --- Comparison -------------------------------------------------------------------------------------
+# Every MySQL table and text column is utf8mb4_0900_ai_ci: `Feature/x` and `feature/x`, `Réseau` and
+# `Reseau` are one value for a unique key, an equality and a `group by` on MySQL, and two on PostgreSQL.
+# The storage folds case itself where a rule depends on it (`users::find_by_username`); elsewhere the
+# engines disagree, and `vectispire migrate` names what a conversion from MySQL to PostgreSQL changes.
+# One line for the whole schema: a table or column in any other collation is a difference of its own.
+comparison: mysql compares every text without case or accent (utf8mb4_0900_ai_ci) | postgresql exactly
+
+# --- Capacity ---------------------------------------------------------------------------------------
+# Java's `text` on MySQL holds 65 535 bytes, PostgreSQL's has no bound. Every session is strict
+# (`MYSQL_STRICT_SESSION`), so a longer value is refused on MySQL, never cut — but it is refused on
+# MySQL only. Bounded by the domain before the write: the descriptions and the triage comment. Not
+# verified as bounded: `t_ai_review_result.prompt` and `.response`, `t_scan.error`,
+# `t_outbox_message.last_error`, `t_setting.value`, `t_gate_policy.note`.
+column t_ai_review_result.prompt type: mysql text (text, 65 535 bytes at most) | postgresql text (text)
+column t_ai_review_result.response type: mysql text (text, 65 535 bytes at most) | postgresql text (text)
+column t_control_declaration.external_evidence type: mysql text (text, 65 535 bytes at most) | postgresql text (text)
+column t_control_declaration.justification type: mysql text (text, 65 535 bytes at most) | postgresql text (text)
+column t_finding.description type: mysql text (text, 65 535 bytes at most) | postgresql text (text)
+column t_finding.reachable_symbols type: mysql text (text, 65 535 bytes at most) | postgresql text (text)
+column t_gate_policy.note type: mysql text (text, 65 535 bytes at most) | postgresql text (text)
+column t_git_token.token type: mysql text (text, 65 535 bytes at most) | postgresql text (text)
+column t_issue.description type: mysql text (text, 65 535 bytes at most) | postgresql text (text)
+column t_issue.reachable_symbols type: mysql text (text, 65 535 bytes at most) | postgresql text (text)
+column t_issue.triage_comment type: mysql text (text, 65 535 bytes at most) | postgresql text (text)
+column t_license_policy.allowed_licenses type: mysql text (text, 65 535 bytes at most) | postgresql text (text)
+column t_license_policy.disallowed_licenses type: mysql text (text, 65 535 bytes at most) | postgresql text (text)
+column t_outbox_message.last_error type: mysql text (text, 65 535 bytes at most) | postgresql text (text)
+column t_scan.error type: mysql text (text, 65 535 bytes at most) | postgresql text (text)
+column t_semgrep_rule_set.activation_note type: mysql text (text, 65 535 bytes at most) | postgresql text (text)
+column t_setting.value type: mysql text (text, 65 535 bytes at most) | postgresql text (text)
+column t_ssh_key.private_key type: mysql text (text, 65 535 bytes at most) | postgresql text (text)
+column t_ssh_key.public_key type: mysql text (text, 65 535 bytes at most) | postgresql text (text)
+column t_user.mfa_backup_codes type: mysql text (text, 65 535 bytes at most) | postgresql text (text)
+column t_user.totp_secret type: mysql text (text, 65 535 bytes at most) | postgresql text (text)
+
+# --- Instants ---------------------------------------------------------------------------------------
+# Six columns Java declared `timestamp` on MySQL: whole seconds, and no instant after 19 January 2038,
+# where PostgreSQL keeps microseconds. A value written and read back loses its fraction on MySQL only.
+# `t_siem_config`'s two are without a zone on PostgreSQL, where every other instant has one.
+column t_license_policy.updated_at type: mysql timestamp (instant, seconds) | postgresql timestamp with time zone (instant, microseconds)
+column t_siem_config.created_at type: mysql timestamp (instant, seconds) | postgresql timestamp without time zone (instant, microseconds, without a zone)
+column t_siem_config.updated_at type: mysql timestamp (instant, seconds) | postgresql timestamp without time zone (instant, microseconds, without a zone)
+column t_threat_intel_feed.date_added type: mysql timestamp (instant, seconds) | postgresql timestamp with time zone (instant, microseconds)
+column t_threat_intel_feed.updated_at type: mysql timestamp (instant, seconds) | postgresql timestamp with time zone (instant, microseconds)
+column t_threat_intel_sync.last_synced_at type: mysql timestamp (instant, seconds) | postgresql timestamp with time zone (instant, microseconds)
+
+# What the server writes by itself, on MySQL only: the current time when the insert names no value, and
+# for `t_siem_config.updated_at` at every update of the row. The storage must name these columns in
+# each write for the two engines to keep the same value.
+column t_license_policy.updated_at default: mysql now | postgresql none
+column t_threat_intel_feed.updated_at default: mysql now | postgresql none
+column t_siem_config.updated_at rewritten at every update: mysql true | postgresql false
