@@ -414,7 +414,7 @@ pub async fn request(
         chapters,
         sources: opened,
         project_guard: Some(_project_guard),
-        _slot,
+        slot: Some(_slot),
     };
     state.work.tasks.spawn(run.go());
     let row = store::request(&state.db, id)
@@ -468,7 +468,9 @@ struct Run {
     /// Released the moment the request is recorded as ended, not when the run's audit entry is written after it:
     /// held past the recorded end, a client that read "completed" and asked again was refused as still running.
     project_guard: Option<ProjectGuard>,
-    _slot: OwnedSemaphorePermit,
+    /// Released with the guard, for the same reason: a run whose request is recorded as ended no longer
+    /// takes one of the queue's places, so a full queue frees up as soon as a run ends.
+    slot: Option<OwnedSemaphorePermit>,
 }
 
 impl Run {
@@ -502,6 +504,7 @@ impl Run {
             tracing::warn!(request = self.request, error = %failed, "a suggestion request could not be completed");
         }
         drop(self.project_guard.take());
+        drop(self.slot.take());
         let told = outcomes
             .iter()
             .map(|(c, r)| {
