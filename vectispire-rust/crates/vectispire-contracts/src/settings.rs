@@ -24,6 +24,9 @@ pub struct Snapshot {
     pub stored: BTreeMap<String, String>,
     /// Active accounts whose role approves a triage (`TriageApprovers.APPROVER_ROLES`).
     pub approvers: u64,
+    /// Active accounts that approve whatever `four_eyes_champion_approves` says: the administrators and
+    /// the CISOs — the approvers that are not security champions.
+    pub senior_approvers: u64,
     /// Active accounts whose role writes governance (`TriageApprovers.PUBLISHER_ROLES`).
     pub publishers: u64,
     /// The `t_integration` keys switched on; a key without a row is off (decision 0040 §5).

@@ -395,6 +395,245 @@ async fn the_author_of_a_request_never_approves_it_nor_extends_it_alone() {
     assert_eq!(reply.status, StatusCode::OK, "{}", reply.json());
 }
 
+/// `four_eyes_champion_approves`: by default a champion approves a peer's request, as before the setting
+/// existed; held to developers' requests, a champion approves what an account that is a developer **now**
+/// asked for and nothing else — a peer's, a tracker's, a deleted account's, an account promoted since — each
+/// refused 409 `approver-out-of-scope` with nothing written, the queue naming them beforehand; a CISO
+/// approves them all. Every refused approval satisfies every other condition: another person, no gesture
+/// between the two accounts, the status as asked, a review date ahead.
+#[tokio::test]
+async fn a_champion_held_to_developers_requests_approves_nobody_else_s() {
+    let app = App::new("champion_scope").await;
+    let (champion_id, champion) = app.signed_in("champion", Role::SecurityChampion).await;
+    let (peer_id, peer) = app.signed_in("peer", Role::SecurityChampion).await;
+    let (dev_id, dev) = app.signed_in("dev", Role::User).await;
+    let (gone_id, gone) = app.signed_in("gone", Role::User).await;
+    let (promoted_id, promoted) = app.signed_in("promoted", Role::User).await;
+    let (demoted_id, demoted) = app.signed_in("demoted", Role::SecurityChampion).await;
+    let (_, ciso) = app.signed_in("ciso", Role::Ciso).await;
+    let repository = app.repository("https://git.example.com/a.git").await;
+    for account in [
+        champion_id,
+        peer_id,
+        dev_id,
+        gone_id,
+        promoted_id,
+        demoted_id,
+    ] {
+        fixtures::grant(&app.db, Some(account), None, "repository", repository)
+            .await
+            .expect("grant");
+    }
+    let approve = |issue: i64| format!("/api/v1/exceptions/{issue}/approve");
+    let scope_refusal = |reply: &Reply| {
+        (
+            reply.status,
+            reply.json()["code"].as_str().map(str::to_owned),
+        )
+    };
+    let out_of_scope = (
+        StatusCode::CONFLICT,
+        Some("approver-out-of-scope".to_owned()),
+    );
+
+    // No row: any request but the champion's own — an upgrade changes nothing, and nothing is reserved.
+    let before = app.issue(repository, &hash(1)).await;
+    assert_eq!(
+        app.triage(&peer, before, accept()).await.json()["triageStatus"],
+        "pending_approval"
+    );
+    let pending = app
+        .get(&champion, "/api/v1/exceptions/pending")
+        .await
+        .json();
+    assert_eq!(pending["reservedIssues"], json!([]), "{pending}");
+    let reply = app.post(&champion, &approve(before), None).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.json());
+    assert_eq!(reply.json()["triageApprovedBy"], "champion");
+
+    settings::put(&app.db, "four_eyes_champion_approves", "developers_only")
+        .await
+        .expect("scope");
+
+    // One request of each kind, every one waiting as asked.
+    let by_dev = app.issue(repository, &hash(2)).await;
+    let by_peer = app.issue(repository, &hash(3)).await;
+    let by_gone = app.issue(repository, &hash(4)).await;
+    let by_promoted = app.issue(repository, &hash(5)).await;
+    let by_demoted = app.issue(repository, &hash(6)).await;
+    let by_tracker = app.issue(repository, &hash(7)).await;
+    for (token, issue) in [
+        (&dev, by_dev),
+        (&peer, by_peer),
+        (&gone, by_gone),
+        (&promoted, by_promoted),
+        (&demoted, by_demoted),
+    ] {
+        let reply = app.triage(token, issue, accept()).await;
+        assert_eq!(
+            reply.json()["triageStatus"],
+            "pending_approval",
+            "{}",
+            reply.json()
+        );
+    }
+    // A tracker's word, as its webhook records it: a `fixed` asked by no account.
+    let asked = vectispire_storage::triage::request(
+        &app.db,
+        by_tracker,
+        &vectispire_domain::triage::Decision {
+            status: vectispire_domain::issue::TriageStatus::Fixed,
+            justification: None,
+            comment: None,
+            triaged_by: "JIRA_webhook".to_owned(),
+            triaged_at: now(),
+            expires_at: None,
+        },
+    )
+    .await
+    .expect("the tracker's request");
+    assert_eq!(
+        asked.requested,
+        Some(vectispire_domain::issue::TriageStatus::Fixed)
+    );
+    // Since they asked: one account deleted, one promoted to champion, one champion brought back to developer.
+    for statement in [
+        "delete from t_user where username = 'gone'",
+        "update t_user set role = 'SECURITY_CHAMPION' where username = 'promoted'",
+        "update t_user set role = 'USER' where username = 'demoted'",
+    ] {
+        fixtures::execute(&app.db, statement)
+            .await
+            .expect(statement);
+    }
+
+    // The queue says beforehand what the champion may not approve — and says it to the champion alone.
+    let reserved = |pending: &Value| {
+        let mut ids: Vec<i64> = pending["reservedIssues"]
+            .as_array()
+            .expect("reservedIssues")
+            .iter()
+            .filter_map(Value::as_i64)
+            .collect();
+        ids.sort_unstable();
+        ids
+    };
+    let pending = app
+        .get(&champion, "/api/v1/exceptions/pending")
+        .await
+        .json();
+    assert_eq!(
+        pending["issues"].as_array().map(Vec::len),
+        Some(6),
+        "{pending}"
+    );
+    assert_eq!(
+        reserved(&pending),
+        vec![by_peer, by_gone, by_promoted, by_tracker],
+        "{pending}"
+    );
+    for token in [&ciso, &dev] {
+        let pending = app.get(token, "/api/v1/exceptions/pending").await.json();
+        assert_eq!(reserved(&pending), Vec::<i64>::new(), "{pending}");
+    }
+
+    // Refused on the scope, by either door, each in its own words — and nothing written: the request still
+    // waits under its author's name, not re-queued under the champion's.
+    let reply = app.post(&champion, &approve(by_peer), None).await;
+    assert_eq!(scope_refusal(&reply), out_of_scope, "{}", reply.json());
+    assert_eq!(
+        reply.json()["detail"],
+        "Four-eyes approval: a security champion approves only what a developer asked for (setting four_eyes_champion_approves). This one was asked by peer, whose account is not a developer's, so a CISO or an administrator has to approve it. You may still turn it down."
+    );
+    let reply = app.triage(&champion, by_peer, accept()).await;
+    assert_eq!(scope_refusal(&reply), out_of_scope, "{}", reply.json());
+    // The same decision on several issues is refused whole: the developer's request beside it is not approved.
+    let reply = app
+        .post(
+            &champion,
+            "/api/v1/issues/triage",
+            Some(json!({"ids": [by_dev, by_peer], "status": "not_affected",
+                        "justification": "component_not_present", "comment": "Not shipped.", "expiresInDays": 90})),
+        )
+        .await;
+    assert_eq!(scope_refusal(&reply), out_of_scope, "{}", reply.json());
+    for (issue, detail) in [
+        (by_gone, "asked by gone, which is no account today"),
+        (
+            by_tracker,
+            "asked by JIRA_webhook, which is no account today",
+        ),
+        (
+            by_promoted,
+            "asked by promoted, whose account is not a developer's",
+        ),
+    ] {
+        let reply = app.post(&champion, &approve(issue), None).await;
+        assert_eq!(scope_refusal(&reply), out_of_scope, "{}", reply.json());
+        assert!(
+            reply.json()["detail"]
+                .as_str()
+                .is_some_and(|d| d.contains(detail)),
+            "{}",
+            reply.json()
+        );
+    }
+    let waiting = fixtures::pairs(
+        &app.db,
+        "select triage_status, coalesce(triage_requested_by, '-') from t_issue
+          where triage_status = 'pending_approval' order by id",
+    )
+    .await
+    .expect("issues");
+    assert_eq!(
+        waiting,
+        ["dev", "peer", "gone", "promoted", "demoted", "JIRA_webhook"]
+            .map(|by| ("pending_approval".to_owned(), by.to_owned()))
+            .to_vec()
+    );
+
+    // What a developer asked for — one who is a developer today, whatever they were — the champion approves.
+    for issue in [by_dev, by_demoted] {
+        let reply = app.post(&champion, &approve(issue), None).await;
+        assert_eq!(reply.status, StatusCode::OK, "{}", reply.json());
+        assert_eq!(reply.json()["triageStatus"], "not_affected");
+        assert_eq!(reply.json()["triageApprovedBy"], "champion");
+    }
+    // Turning down approves nothing, so the scope has no say: the tracker's request goes back under review.
+    let reply = app
+        .post(
+            &champion,
+            &format!("/api/v1/exceptions/{by_tracker}/refuse"),
+            None,
+        )
+        .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.json());
+    assert_eq!(reply.json()["triageStatus"], "under_review");
+    // And the CISO approves what the champion could not, the unknown requester's included.
+    for issue in [by_peer, by_gone, by_promoted] {
+        let reply = app.post(&ciso, &approve(issue), None).await;
+        assert_eq!(reply.status, StatusCode::OK, "{}", reply.json());
+        assert_eq!(reply.json()["triageApprovedBy"], "ciso");
+    }
+
+    // Back to any request: the peer's next one is the champion's to approve again.
+    settings::put(&app.db, "four_eyes_champion_approves", "any_request")
+        .await
+        .expect("scope");
+    let after = app.issue(repository, &hash(8)).await;
+    app.triage(&peer, after, accept()).await;
+    let reply = app.post(&champion, &approve(after), None).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.json());
+    // A value no save accepts, written by hand, is read as the narrower scope — never as the wider one.
+    settings::put(&app.db, "four_eyes_champion_approves", "everyone")
+        .await
+        .expect("scope");
+    let strange = app.issue(repository, &hash(9)).await;
+    app.triage(&peer, strange, accept()).await;
+    let reply = app.post(&champion, &approve(strange), None).await;
+    assert_eq!(scope_refusal(&reply), out_of_scope, "{}", reply.json());
+}
+
 #[tokio::test]
 async fn a_request_turned_down_or_withdrawn_returns_under_review_with_its_reason() {
     let app = App::new("refused").await;

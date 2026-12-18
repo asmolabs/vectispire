@@ -12,10 +12,12 @@
 use crate::{Database, InTransaction, Result, StorageError, on, settings, within};
 use vectispire_domain::exports::disposition::VexJustification;
 use vectispire_domain::issue::TriageStatus;
+use vectispire_domain::role::Role;
 use vectispire_domain::target::ScanTarget;
 use vectispire_domain::triage::{
-    AccountGesture, Authority, Current, Decision, FOUR_EYES_REQUIRED, FourEyes, INDEPENDENCE_DAYS,
-    Refusal, Transition, TriageOrigin, is_expired, require_as_requested, require_second_pair,
+    AccountGesture, Authority, CHAMPION_APPROVES, Current, Decision, FOUR_EYES_REQUIRED, FourEyes,
+    INDEPENDENCE_DAYS, Refusal, Transition, TriageOrigin, is_expired, require_as_requested,
+    require_second_pair, require_within_scope,
 };
 use vectispire_domain::visibility::Visibility;
 use vectispire_kernel::instant::Instant;
@@ -42,6 +44,8 @@ impl From<sqlx::Error> for TriageFailure {
 pub struct Approver<'a> {
     pub id: i64,
     pub username: &'a str,
+    /// What the champion's scope is asked about (`four_eyes_champion_approves`).
+    pub role: Role,
 }
 
 /// One issue decided: the status it had, and what it has now.
@@ -59,10 +63,71 @@ pub struct Triaged {
 pub async fn four_eyes(db: &Database) -> Result<FourEyes> {
     let required = settings::get(db, FOUR_EYES_REQUIRED).await?;
     let days = settings::get(db, INDEPENDENCE_DAYS).await?;
+    let champion = settings::get(db, CHAMPION_APPROVES).await?;
     Ok(FourEyes::from_settings(
         required.as_deref(),
         days.as_deref(),
+        champion.as_deref(),
     ))
+}
+
+/// The role the account named `username` holds now, or `None`: no account of that name, or a role this
+/// version does not know — either way nothing the champion's scope can take for a developer. **By name, as
+/// the history records its requester, and as the column compares it** (MySQL's collation folds case, the
+/// unique key holds one row either way): the same reading as the approver's independence just below, and
+/// the one the queue shows a champion (`requester_roles`), so the screen and the refusal cannot disagree.
+async fn role_named(tx: &mut InTransaction<'_, '_>, username: &str) -> Result<Option<Role>> {
+    let roles: Vec<String> = within!(tx, |conn, engine| {
+        sqlx::query_scalar(&engine.sql("select role from t_user where username = ?"))
+            .bind(java_trim(username))
+            .fetch_all(&mut *conn)
+            .await?
+    });
+    Ok(read_role(&roles))
+}
+
+/// One row, one known role — anything else is unknown: two rows for one name would be two people.
+fn read_role(roles: &[String]) -> Option<Role> {
+    match roles {
+        [role] => Role::from_wire(role),
+        _ => None,
+    }
+}
+
+/// The role each of `names` holds now, for the queue a champion reads: [`role_named`]'s reading, one name at
+/// a time and each name once — a statement per *requester* of the page, not per request, and only asked
+/// when the reader is held to a scope. Batched into one `in (…)` it would have to match the names back in
+/// Rust, where MySQL's collation cannot be repeated, and the screen would then promise what the approval
+/// refuses.
+pub async fn requester_roles(
+    db: &Database,
+    names: &[&str],
+) -> Result<std::collections::HashMap<String, Option<Role>>> {
+    let mut found = std::collections::HashMap::new();
+    for name in names {
+        if found.contains_key(*name) {
+            continue;
+        }
+        let roles: Vec<String> = on!(db, |pool, engine| {
+            sqlx::query_scalar(&engine.sql("select role from t_user where username = ?"))
+                .bind(java_trim(name))
+                .fetch_all(pool)
+                .await?
+        });
+        found.insert((*name).to_owned(), read_role(&roles));
+    }
+    Ok(found)
+}
+
+/// The role the account `id` holds now — a standing rule names its proposer by id.
+pub async fn role_of(db: &Database, id: i64) -> Result<Option<Role>> {
+    let roles: Vec<String> = on!(db, |pool, engine| {
+        sqlx::query_scalar(&engine.sql("select role from t_user where id = ?"))
+            .bind(id)
+            .fetch_all(pool)
+            .await?
+    });
+    Ok(read_role(&roles))
 }
 
 /// Records `decision` on every issue of `ids` — each id once, in that order — or on none: an issue
@@ -362,7 +427,9 @@ async fn decide_in(
 
 /// Four eyes counted as two people — and, under four-eyes, as two people the requester did not make:
 /// an account the requester created, reset the password of or changed the role of within the window
-/// is refused as the approver (`ApproverIndependence.require`, one way, as a triage asks it).
+/// is refused as the approver (`ApproverIndependence.require`, one way, as a triage asks it). Between the
+/// two, the champion's scope (`four_eyes_champion_approves`): a security champion held to developers'
+/// requests is refused anybody else's, an unknown requester's included.
 async fn require_an_independent_approver(
     tx: &mut InTransaction<'_, '_>,
     issue: &Held,
@@ -383,6 +450,20 @@ async fn require_an_independent_approver(
     });
     let requester = requester.flatten();
     require_second_pair(requester.as_deref(), approver.username)?;
+    // Asked of the accounts only for the one approver a scope can hold back: everybody else's approval
+    // costs no read. The role is the requester's as this transaction finds it — today's, see the rule.
+    if !four_eyes.champion_approves.admits(approver.role, None) {
+        let role = match requester.as_deref() {
+            Some(name) => role_named(tx, name).await?,
+            None => None,
+        };
+        require_within_scope(
+            four_eyes.champion_approves,
+            approver.role,
+            requester.as_deref(),
+            role,
+        )?;
+    }
     let (Some(requester), Some(window)) = (requester, four_eyes.independence_window()) else {
         return Ok(());
     };

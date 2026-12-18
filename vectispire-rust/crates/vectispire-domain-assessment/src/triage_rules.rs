@@ -555,6 +555,11 @@ pub enum RuleRefusal {
         gesture: AccountGesture,
         window_days: i64,
     },
+    /// 409 `approver-out-of-scope`: a security champion approving a rule somebody other than a developer
+    /// proposed, under `four_eyes_champion_approves` = `developers_only` — the sentence a triage approval
+    /// is refused with, since a rule is the same exception standing for every issue it will settle.
+    #[error("{}", crate::triage::out_of_scope(Some(.requester.as_str()), *.known))]
+    ApproverOutOfScope { requester: String, known: bool },
     /// 409 `issue-changed-meanwhile`: a revocation found one of the rule's issues written meanwhile.
     #[error(
         "An issue this rule settled changed while the revocation was being recorded — a scan or another person wrote it first. Nothing was revoked: try again."
@@ -603,6 +608,7 @@ impl RuleRefusal {
             Self::NotIndependent { .. } | Self::AdministeredTheProposer { .. } => {
                 "approver-not-independent"
             }
+            Self::ApproverOutOfScope { .. } => crate::triage::APPROVER_OUT_OF_SCOPE,
             Self::IssueChangedMeanwhile => "issue-changed-meanwhile",
         }
     }

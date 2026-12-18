@@ -47,3 +47,47 @@ wire_enum! {
         Legacy => "legacy",
     }
 }
+
+wire_enum! {
+    /// `four_eyes_champion_approves`: whose requests a security champion may approve — an exception waiting
+    /// on an issue, a `fixed` waiting under four-eyes, a standing rule waiting for its second person. The
+    /// administrator and the CISO approve any request but their own whatever it says.
+    pub enum ChampionScope {
+        /// Any request but the champion's own — the rule before this setting existed, and the catalogue's
+        /// default: an organisation with no CISO must not find its queue stranded by an upgrade.
+        AnyRequest => "any_request",
+        /// Only what a developer (`USER`) asked for. Two champions can then no longer approve each other's
+        /// exceptions: a champion's request, like anybody else's, waits for a CISO or an administrator.
+        DevelopersOnly => "developers_only",
+    }
+}
+
+impl ChampionScope {
+    /// The stored value read: no row is the catalogue's default; a value this version does not know — a
+    /// hand's edit, the route refuses it — is read as the narrower scope, never as the wider one.
+    #[must_use]
+    pub fn from_setting(stored: Option<&str>) -> Self {
+        match stored {
+            None => Self::AnyRequest,
+            Some(value) => Self::from_wire(value).unwrap_or(Self::DevelopersOnly),
+        }
+    }
+
+    /// Whether `approver`'s role may approve a request raised by an account holding `requester` **now** —
+    /// `None` when no account answers to the requester's name: a request older than the history, a deleted
+    /// account, a tracker's webhook. Unknown is refused to a champion under [`Self::DevelopersOnly`]: a
+    /// name nobody can vouch for is not a developer's. Says nothing of the other conditions of an approval
+    /// (a role that approves, another person, an independent one).
+    #[must_use]
+    pub fn admits(self, approver: crate::role::Role, requester: Option<crate::role::Role>) -> bool {
+        use crate::role::Role;
+        match (self, approver) {
+            (Self::DevelopersOnly, Role::SecurityChampion) => requester == Some(Role::User),
+            _ => true,
+        }
+    }
+}
+
+/// `approver-out-of-scope`: the approval is reserved to a CISO or an administrator
+/// ([`ChampionScope::DevelopersOnly`]).
+pub const APPROVER_OUT_OF_SCOPE: &str = "approver-out-of-scope";

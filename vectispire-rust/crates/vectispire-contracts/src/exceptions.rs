@@ -149,6 +149,15 @@ pub struct PendingApprovals {
     pub rules: Vec<TriageRuleView>,
     /// More issues wait than the page holds: the oldest are not listed.
     pub truncated: bool,
+    /// The issues of [`Self::issues`] whose request the **reader** may not approve because it is reserved to a
+    /// CISO or an administrator (`four_eyes_champion_approves` = `developers_only`, the reader a security
+    /// champion, the requester not a developer or unknown) — the server's own reading, so the screen says why
+    /// instead of offering a button that answers 409 `approver-out-of-scope`. Empty for every other reader.
+    #[serde(default)]
+    pub reserved_issues: Vec<i64>,
+    /// The same for [`Self::rules`], by rule id.
+    #[serde(default)]
+    pub reserved_rules: Vec<i64>,
 }
 
 /// `POST /api/v1/exceptions/{issueId}/refuse`: why the request is turned down — optional, kept in the history.

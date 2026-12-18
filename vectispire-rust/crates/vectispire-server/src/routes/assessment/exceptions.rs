@@ -241,6 +241,7 @@ pub(in crate::routes) async fn ingest_vex(
     let approver = Approver {
         id: caller.account.id,
         username: &caller.account.username,
+        role: caller.account.role,
     };
     let imported = triage_store::import_vex(&state.db, &clearances, &visible, approver, four_eyes)
         .await
@@ -293,11 +294,18 @@ pub(in crate::routes) async fn pending(
     // One more than the page, to say whether it holds them all.
     let window =
         ListWindow::new(PENDING_LIMIT + 1, 0).or_else(|_| ListWindow::new(PENDING_LIMIT, 0))?;
+    let mut requesters = Vec::new();
     let mut issues: Vec<ExceptionEntry> =
         store::pending(&state.db, &allowance.visibility, window, &names)
             .await?
             .into_iter()
-            .map(|(issue, history)| ExceptionEntry::of(issue, &history, now))
+            .map(|(issue, history)| {
+                requesters.push((
+                    issue.id,
+                    vectispire_domain::exceptions::requester_of(&history).map(str::to_owned),
+                ));
+                ExceptionEntry::of(issue, &history, now)
+            })
             .collect();
     let truncated = issues.len() > usize::try_from(PENDING_LIMIT).unwrap_or(usize::MAX)
         || (issues.len() == usize::try_from(PENDING_LIMIT).unwrap_or(usize::MAX)
@@ -311,15 +319,63 @@ pub(in crate::routes) async fn pending(
         if rule.view.known_state() == Some(TriageRuleState::PendingApproval)
             && crate::routes::triage_rules::sees_whole(&state, &rule.view, &allowance).await?
         {
-            rules.push(rule.view);
+            rules.push(rule);
         }
     }
+    let (reserved_issues, reserved_rules) =
+        reserved(&state, caller.account.role, &issues, &requesters, &rules).await?;
+    let mut rules: Vec<_> = rules.into_iter().map(|rule| rule.view).collect();
     rules.sort_by_key(|rule| std::cmp::Reverse(rule.id));
     Ok(Json(PendingApprovals {
         issues,
         rules,
         truncated,
+        reserved_issues,
+        reserved_rules,
     }))
+}
+
+/// The requests of the queue the reader's role may not approve because `four_eyes_champion_approves` reserves
+/// them to a CISO or an administrator — issues, then rules, by id. **The approval's own reading**: the same
+/// requester (the history's, [`vectispire_domain::exceptions::requester_of`]), the same role lookup, the same
+/// rule, so the screen withholds a button exactly where the server would answer 409. Nothing is read for a
+/// reader no scope holds back.
+async fn reserved(
+    state: &AppState,
+    reader: vectispire_domain::role::Role,
+    issues: &[ExceptionEntry],
+    requesters: &[(i64, Option<String>)],
+    rules: &[vectispire_storage::triage_rules::Rule],
+) -> ApiResult<(Vec<i64>, Vec<i64>)> {
+    let scope = triage_store::four_eyes(&state.db).await?.champion_approves;
+    if scope.admits(reader, None) {
+        return Ok((Vec::new(), Vec::new()));
+    }
+    let names: Vec<&str> = requesters
+        .iter()
+        .filter_map(|(_, name)| name.as_deref())
+        .collect();
+    let roles = triage_store::requester_roles(&state.db, &names).await?;
+    let reserved_issues = requesters
+        .iter()
+        // The page was cut after the requesters were read: only what is listed is named.
+        .filter(|(id, _)| issues.iter().any(|issue| issue.issue_id == *id))
+        .filter(|(_, name)| {
+            let role = name
+                .as_deref()
+                .and_then(|n| roles.get(n).copied().flatten());
+            !scope.admits(reader, role)
+        })
+        .map(|(id, _)| *id)
+        .collect();
+    let mut reserved_rules = Vec::new();
+    for rule in rules {
+        let role = crate::routes::triage_rules::proposer_role(state, rule).await?;
+        if !scope.admits(reader, role) {
+            reserved_rules.push(rule.view.id);
+        }
+    }
+    Ok((reserved_issues, reserved_rules))
 }
 
 /// The issue a gesture on its request names, within the caller's visibility (404 otherwise), and waiting for
@@ -406,6 +462,7 @@ pub(in crate::routes) async fn approve(
     let approver = Approver {
         id: caller.account.id,
         username: &caller.account.username,
+        role: caller.account.role,
     };
     let triaged = triage_store::decide(
         &state.db,
@@ -489,6 +546,7 @@ pub(in crate::routes) async fn refuse(
     let approver = Approver {
         id: caller.account.id,
         username: &caller.account.username,
+        role: caller.account.role,
     };
     let triaged = triage_store::decide(
         &state.db,

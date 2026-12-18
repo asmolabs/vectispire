@@ -161,6 +161,16 @@ fn no_data(control: &ComplianceControl, input: &PostureInput) -> ControlAssessme
     )
 }
 
+/// What `triage_four_eyes_required` switched off costs the governance controls. **Not Java's sentence**, which
+/// said the account raising an exemption could also grant it: false since an exception takes a second person
+/// whatever the setting says (lot I §4) — the setting governs `fixed` alone, and an assessment handed to an
+/// auditor must not describe a weakness the product no longer has, nor hide the one that remains.
+pub const FOUR_EYES_OFF: &str = "Four-eyes approval is disabled, so whoever marks an issue fixed settles it alone, until the next scan contradicts a fix that was not one — an exemption (not affected, risk accepted) still takes a second person, whatever this setting says";
+
+/// The remedy that goes with [`FOUR_EYES_OFF`].
+pub const FOUR_EYES_OFF_REMEDY: &str =
+    "Enable triage_four_eyes_required so a fix declared by a developer needs a second person.";
+
 /// Lowers an assessment when the platform capability the control rests on is switched off.
 fn capped_by_platform(assessment: ControlAssessment, platform: &Platform) -> ControlAssessment {
     match assessment.control.category {
@@ -183,12 +193,9 @@ fn capped_by_platform(assessment: ControlAssessment, platform: &Platform) -> Con
             };
             authentication_cap(mirrored, platform)
         }
-        Category::Governance if !platform.four_eyes_required => capped(
-            assessment,
-            75,
-            "Four-eyes approval is disabled, so the account that raises an exemption can also grant it — the gate verdict below is advisory rather than enforced",
-            "Enable triage_four_eyes_required so a dismissal needs a second person.",
-        ),
+        Category::Governance if !platform.four_eyes_required => {
+            capped(assessment, 75, FOUR_EYES_OFF, FOUR_EYES_OFF_REMEDY)
+        }
         _ => assessment,
     }
 }

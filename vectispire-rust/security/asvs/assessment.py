@@ -177,7 +177,8 @@ RULES = {
         "validation, un identifiant face à son URL et à son hôte, la restriction d'une clé, la portée et les outils d'une source SARIF, le protocole SIEM face "
         "à son point d'accès, son en-tête et son AC, la déclaration d'applicabilité, les comptes qui gardent un administrateur, les pertes que doit nommer "
         "l'activation d'un jeu de règles, l'édition d'une checklist, les termes d'une règle de triage permanente et son approbation.",
-        f"{DAS}/src/triage_rules/tests.rs, {SRV}/tests/triage_rules.rs (four_eyes_on_approval_and_a_hidden_scope_answer_as_java_does)"),
+        f"{DAS}/src/triage_rules/tests.rs, {SRV}/tests/triage_rules.rs (four_eyes_on_approval_and_a_hidden_scope_answer_as_java_does), "
+        f"{SRV}/tests/four_eyes.rs (a_champion_held_to_developers_requests_approves_nobody_else_s)"),
     "V2.1.3": rule("done",
         "The limits are documented in this register's annex, \"Limits and anti-automation\".",
         "Les limites sont documentées dans l'annexe de ce registre, « Limites et anti-automatisation »."),

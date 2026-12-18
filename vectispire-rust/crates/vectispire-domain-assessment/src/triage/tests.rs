@@ -299,40 +299,41 @@ fn the_acceptance_names_the_author_then_the_approver() {
 #[test]
 fn four_eyes_reads_its_settings_as_java_does() {
     assert_eq!(
-        FourEyes::from_settings(None, None),
+        FourEyes::from_settings(None, None, None),
         FourEyes {
             required: true,
-            independence_days: 30
+            independence_days: 30,
+            champion_approves: ChampionScope::AnyRequest,
         }
     );
-    assert!(!FourEyes::from_settings(Some(""), None).required);
-    assert!(!FourEyes::from_settings(Some("TRUE"), None).required);
+    assert!(!FourEyes::from_settings(Some(""), None, None).required);
+    assert!(!FourEyes::from_settings(Some("TRUE"), None, None).required);
     assert_eq!(
-        FourEyes::from_settings(None, Some(" 7 ")).independence_days,
+        FourEyes::from_settings(None, Some(" 7 "), None).independence_days,
         7
     );
     assert_eq!(
-        FourEyes::from_settings(None, Some("soon")).independence_days,
+        FourEyes::from_settings(None, Some("soon"), None).independence_days,
         30
     );
     assert_eq!(
-        FourEyes::from_settings(None, Some("99999")).independence_days,
+        FourEyes::from_settings(None, Some("99999"), None).independence_days,
         3650
     );
     assert_eq!(
-        FourEyes::from_settings(None, Some("-4")).independence_days,
+        FourEyes::from_settings(None, Some("-4"), None).independence_days,
         0
     );
-    let on = FourEyes::from_settings(None, None);
+    let on = FourEyes::from_settings(None, None, None);
     assert!(on.can_approve(Role::SecurityChampion) && !on.can_approve(Role::User));
-    assert!(FourEyes::from_settings(Some("false"), None).can_approve(Role::User));
+    assert!(FourEyes::from_settings(Some("false"), None, None).can_approve(Role::User));
     assert_eq!(on.independence_window(), Some(Duration::days(30)));
     assert_eq!(
-        FourEyes::from_settings(None, Some("0")).independence_window(),
+        FourEyes::from_settings(None, Some("0"), None).independence_window(),
         None
     );
     assert_eq!(
-        FourEyes::from_settings(Some("false"), None).independence_window(),
+        FourEyes::from_settings(Some("false"), None, None).independence_window(),
         None
     );
 }
@@ -491,4 +492,189 @@ fn the_request_reads_camel_case_and_the_bulk_one_carries_its_ids() {
     assert_eq!(bulk.ids, vec![4, 5]);
     assert_eq!(bulk.decision.status.as_deref(), Some("fixed"));
     assert_eq!(bulk.decision.expires_in_days, Some(9));
+}
+
+#[test]
+fn the_champion_s_scope_reads_no_row_as_any_request_and_a_stranger_as_the_narrower() {
+    let scope = |stored| FourEyes::from_settings(None, None, stored).champion_approves;
+    assert_eq!(scope(None), ChampionScope::AnyRequest);
+    assert_eq!(scope(Some("any_request")), ChampionScope::AnyRequest);
+    assert_eq!(
+        scope(Some("developers_only")),
+        ChampionScope::DevelopersOnly
+    );
+    // A cleared value, another case, a typo: none of them widens what a champion approves.
+    for strange in ["", "ANY_REQUEST", "any", " any_request"] {
+        assert_eq!(
+            scope(Some(strange)),
+            ChampionScope::DevelopersOnly,
+            "{strange:?}"
+        );
+    }
+    // Read with four-eyes off too: an exception takes a second person whatever that switch says.
+    assert_eq!(
+        FourEyes::from_settings(Some("false"), None, Some("developers_only")).champion_approves,
+        ChampionScope::DevelopersOnly
+    );
+    // The catalogue offers exactly the scope's spellings, in its order, and defaults to the first.
+    let spelled: Vec<&str> = ChampionScope::ALL.iter().map(|s| s.wire_name()).collect();
+    let setting = vectispire_contracts::settings::catalogue::Setting::FourEyesChampionApproves;
+    assert_eq!(setting.choices(), Some(spelled.as_slice()));
+    assert_eq!(setting.key(), CHAMPION_APPROVES);
+    assert_eq!(
+        ChampionScope::from_wire(setting.default_value()),
+        Some(ChampionScope::AnyRequest)
+    );
+}
+
+#[test]
+fn any_request_leaves_every_approver_as_it_was() {
+    let requesters = [
+        None,
+        Some(Role::User),
+        Some(Role::SecurityChampion),
+        Some(Role::Ciso),
+        Some(Role::Admin),
+    ];
+    for approver in Role::ALL {
+        for requester in requesters {
+            assert_eq!(
+                require_within_scope(ChampionScope::AnyRequest, *approver, Some("bob"), requester),
+                Ok(()),
+                "{approver:?} approving {requester:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn developers_only_keeps_a_champion_to_what_a_developer_asked_for() {
+    let scope = ChampionScope::DevelopersOnly;
+    let champion = Role::SecurityChampion;
+    assert_eq!(
+        require_within_scope(scope, champion, Some("dev"), Some(Role::User)),
+        Ok(())
+    );
+    // Every other role the requester may hold today — a peer first — is somebody else's to approve.
+    for requester in Role::ALL.iter().copied().filter(|r| *r != Role::User) {
+        assert_eq!(
+            require_within_scope(scope, champion, Some("bob"), Some(requester)),
+            Err(Refusal::ApproverOutOfScope {
+                requester: Some("bob".to_owned()),
+                known: true
+            }),
+            "{requester:?}"
+        );
+    }
+    // Unknown is not a developer: a tracker's name, a deleted account, a request that names nobody.
+    assert_eq!(
+        require_within_scope(scope, champion, Some("JIRA_webhook"), None),
+        Err(Refusal::ApproverOutOfScope {
+            requester: Some("JIRA_webhook".to_owned()),
+            known: false
+        })
+    );
+    assert_eq!(
+        require_within_scope(scope, champion, None, None),
+        Err(Refusal::ApproverOutOfScope {
+            requester: None,
+            known: false
+        })
+    );
+    // The CISO and the administrator approve what the champion may not — the unknown included.
+    for senior in [Role::Ciso, Role::Admin] {
+        for requester in [
+            None,
+            Some(Role::User),
+            Some(Role::SecurityChampion),
+            Some(Role::Admin),
+        ] {
+            assert_eq!(
+                require_within_scope(scope, senior, Some("bob"), requester),
+                Ok(())
+            );
+        }
+    }
+}
+
+#[test]
+fn the_scope_refuses_an_approval_and_never_requeues_it() {
+    // What the scope is asked about is an approval — an exception or a `fixed`, alike: the champion's
+    // decision on a waiting issue stays an approval for the storage to refuse, whoever asked. Were it
+    // re-queued instead, the champion would become the requester and the refusal would never be said.
+    let champion = Authority::of(
+        Role::SecurityChampion,
+        FourEyes::from_settings(None, None, Some("developers_only")),
+    );
+    for asked in ["not_affected", "will_not_fix", "fixed"] {
+        let waiting = current("pending_approval", Some(asked));
+        let mut body = request(asked);
+        match asked {
+            "not_affected" => body.justification = Some("component_not_present".to_owned()),
+            "will_not_fix" => body.expires_in_days = Some(30),
+            _ => {}
+        }
+        let queued = decide(&body)
+            .expect("decision")
+            .queued_on(&waiting, champion);
+        assert_eq!(queued.requested, None, "{asked}");
+        assert_eq!(
+            Transition::of(&waiting, &queued).origin,
+            TriageOrigin::Approval,
+            "{asked}"
+        );
+    }
+    // Turning a request down is no approval: the scope is never asked, and a champion may always do it.
+    let waiting = current("pending_approval", Some("not_affected"));
+    let refusal = decide(&request("under_review"))
+        .expect("refusal")
+        .queued_on(&waiting, champion);
+    assert_eq!(
+        Transition::of(&waiting, &refusal).origin,
+        TriageOrigin::Manual
+    );
+    // And a champion's own `fixed` on an issue that waits for nothing settles as it always has: the scope
+    // limits what a champion approves, not what an approving role settles alone.
+    let open = current("under_review", None);
+    let fixed = decide(&request("fixed"))
+        .expect("fixed")
+        .queued_on(&open, champion);
+    assert_eq!(
+        (fixed.decision.status, fixed.requested),
+        (TriageStatus::Fixed, None)
+    );
+}
+
+#[test]
+fn the_scope_s_refusal_says_who_asked_and_who_may_approve() {
+    let known = Refusal::ApproverOutOfScope {
+        requester: Some("bob".to_owned()),
+        known: true,
+    };
+    assert_eq!(known.code(), "approver-out-of-scope");
+    assert_eq!(
+        known.to_string(),
+        "Four-eyes approval: a security champion approves only what a developer asked for (setting four_eyes_champion_approves). This one was asked by bob, whose account is not a developer's, so a CISO or an administrator has to approve it. You may still turn it down."
+    );
+    let gone = Refusal::ApproverOutOfScope {
+        requester: Some("JIRA_webhook".to_owned()),
+        known: false,
+    };
+    assert!(
+        gone.to_string()
+            .contains("asked by JIRA_webhook, which is no account today"),
+        "{gone}"
+    );
+    for nameless in [None, Some("  ".to_owned())] {
+        let unnamed = Refusal::ApproverOutOfScope {
+            requester: nameless,
+            known: false,
+        };
+        assert!(
+            unnamed
+                .to_string()
+                .contains("Nothing records who asked for this one"),
+            "{unnamed}"
+        );
+    }
 }
