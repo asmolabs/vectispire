@@ -19,7 +19,7 @@ pub mod token;
 pub mod tracker;
 
 pub use event::TicketEvent;
-pub use limits::{DeliveryBudget, RefusalTally, client_bucket};
+pub use limits::{DeliveryBudget, RefusalTally, RefusalWording, client_bucket};
 
 use crate::audit::AuditOperation;
 use crate::exports::disposition::VexJustification;

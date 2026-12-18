@@ -142,6 +142,12 @@ fifteen minutes across challenges**. Past that, sign-in answers `429` with `Retr
 with the right password, and the right code clears the count. Only somebody who knows the
 password can spend it — so if this happens to you and it was not you, change your password.
 
+Wrong codes are also counted **over twenty-four hours: twenty at most**. A right code does not clear
+that count — it empties as its wrong codes age. Five every quarter of an hour, day after day, would
+otherwise leave whoever holds your password a real chance of guessing a code within a month. Past
+twenty, `Retry-After` says when the oldest of them leaves the day; an administrator who
+[resets your second factor](users-and-teams.md) clears the count with it.
+
 Password failures are counted per account, whatever spelling of the username opened it, and per
 caller address as the server resolves it through the trusted proxies (`VECTISPIRE_TRUSTED_PROXIES`, see [installation](../getting-started/installation.md));
 a `client_id` sent by the client is no longer read. An IPv6 caller counts as its /64: a host picks its

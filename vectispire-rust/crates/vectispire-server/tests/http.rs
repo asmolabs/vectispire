@@ -711,6 +711,14 @@ async fn failures_are_uniform_throttled_and_audited() {
     );
     assert!(headers.contains_key(header::RETRY_AFTER));
     assert!(problem["retryAfterSeconds"].as_u64().is_some_and(|s| s > 0));
+    // Refused again, and again under another spelling: nothing was checked, and the trail — chained, never
+    // purged — is not given a line for each attempt of a client it already knows to be refused.
+    for name in ["bob", "BOB"] {
+        assert_eq!(
+            app.login(name, "still wrong").await.0,
+            StatusCode::TOO_MANY_REQUESTS
+        );
+    }
 
     app.clock.advance(Duration::minutes(16));
     assert_eq!(
@@ -719,7 +727,14 @@ async fn failures_are_uniform_throttled_and_audited() {
         "the window slides"
     );
     assert!(app.audited("LOGIN_FAILURE").await.len() >= 5);
-    assert_eq!(app.audited("LOGIN_BLOCKED").await.len(), 1);
+    let blocked = app.audited("LOGIN_BLOCKED").await;
+    assert_eq!(blocked.len(), 1, "three refusals, one entry: {blocked:?}");
+    assert!(
+        blocked[0].1.ends_with(
+            "s to wait) (first in 10 min from this client; more are counted, not recorded)"
+        ),
+        "{blocked:?}"
+    );
 }
 
 #[tokio::test]

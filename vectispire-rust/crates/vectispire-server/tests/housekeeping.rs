@@ -371,6 +371,15 @@ async fn expired_authentication_rows_go_and_live_ones_stay() {
         ))
         .await;
     }
+    // The second factor's day counter is read over twenty-four hours: its rows stay twice that.
+    for (id, hours) in [(3, 49), (4, 47)] {
+        app.run(&format!(
+            "insert into t_login_attempt (id, counter_key, occurred_at)
+             values ('00000000-0000-0000-0000-00000000000{id}', 'login:mfa-long:7', {})",
+            literal(now() - Duration::hours(hours))
+        ))
+        .await;
+    }
     for (key, days) in [("forgotten", 31), ("known", 29)] {
         app.run(&format!(
             "insert into t_sign_in_client (client_key, account_id, last_signed_in_at) values ('{key}', {account}, {})",
@@ -380,20 +389,32 @@ async fn expired_authentication_rows_go_and_live_ones_stay() {
     }
 
     let cleaned = housekeeping::clean_sessions(&app.state).await;
-    assert_eq!(cleaned, AuthTable::ALL.map(|table| (table, 1)).to_vec());
-    for table in [
-        "t_session",
-        "t_mfa_challenge",
-        "t_rate_window",
-        "t_login_attempt",
-        "t_sign_in_client",
+    let two_ages = |table| if table == AuthTable::Attempts { 2 } else { 1 };
+    assert_eq!(
+        cleaned,
+        AuthTable::ALL
+            .map(|table| (table, two_ages(table)))
+            .to_vec()
+    );
+    for (table, left) in [
+        ("t_session", 1),
+        ("t_mfa_challenge", 1),
+        ("t_rate_window", 1),
+        ("t_login_attempt", 2),
+        ("t_sign_in_client", 1),
     ] {
         assert_eq!(
             app.count(&format!("select count(*) from {table}")).await,
-            1,
+            left,
             "{table}"
         );
     }
+    assert_eq!(
+        app.count("select count(*) from t_login_attempt where id like '%2' or id like '%4'")
+            .await,
+        2,
+        "the attempt of 29 minutes ago and the day counter's of 47 hours"
+    );
     assert_eq!(
         app.count("select count(*) from t_session where token_hash = 'live'")
             .await,

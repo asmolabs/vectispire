@@ -104,8 +104,13 @@ impl DeliveryBudget {
 /// twenty, and never more than a hundred entries a window across every address — every refusal used
 /// to write a row into the chained, never-purged audit log, so anybody who could reach the port could
 /// write to it as fast as they could send.
+///
+/// The sign-in form's refusals are tallied the same way ([`RefusalWording::SIGN_IN_CLIENT`],
+/// [`RefusalWording::SIGN_IN_ACCOUNT`]): a client the throttle already refuses tells the trail nothing new
+/// with each further attempt, and wrote a row for each.
 #[derive(Debug)]
 pub struct RefusalTally {
+    wording: RefusalWording,
     tallies: HashMap<String, (Instant, u32)>,
     budget_since: Instant,
     budget_spent: u32,
@@ -115,20 +120,56 @@ const WINDOW_MINUTES: i64 = 10;
 const CEILING: u32 = 20;
 const GLOBAL_BUDGET: u32 = 100;
 
+/// Whose refusals a tally counts, as its notes say it: what one key is, and what stops being recorded once
+/// the window's budget is spent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RefusalWording {
+    source: &'static str,
+    refusals: &'static str,
+}
+
+impl RefusalWording {
+    /// The anonymous webhook's, per address — Java's sentences.
+    pub const WEBHOOK: Self = Self {
+        source: "this address",
+        refusals: "webhook refusals",
+    };
+    /// The sign-in form's, per client bucket: an IPv6 client is its /64, as the throttle counts it.
+    pub const SIGN_IN_CLIENT: Self = Self {
+        source: "this client",
+        refusals: "sign-in refusals by client",
+    };
+    /// The sign-in form's, per account whose budget across clients is spent — the clients are many by
+    /// definition, and a tally per client would write one entry for each.
+    pub const SIGN_IN_ACCOUNT: Self = Self {
+        source: "any client for this account",
+        refusals: "sign-in refusals by account",
+    };
+}
+
 impl Default for RefusalTally {
+    /// The webhook's.
     fn default() -> Self {
+        Self::new(RefusalWording::WEBHOOK)
+    }
+}
+
+impl RefusalTally {
+    #[must_use]
+    pub fn new(wording: RefusalWording) -> Self {
         Self {
+            wording,
             tallies: HashMap::new(),
             budget_since: Instant::EPOCH,
             budget_spent: 0,
         }
     }
-}
 
-impl RefusalTally {
-    /// Counts one refusal from `address` (the full address, as the audit log keeps it) and answers
-    /// what to append to the entry's description, or `None` when no entry is written.
+    /// Counts one refusal from `address` — the webhook's full address as the audit log keeps it, or whatever
+    /// key the tally's wording names — and answers what to append to the entry's description, or `None`
+    /// when no entry is written.
     pub fn refused(&mut self, address: &str, now: Instant) -> Option<String> {
+        let RefusalWording { source, refusals } = self.wording;
         let window = Duration::minutes(WINDOW_MINUTES);
         make_room(&mut self.tallies, address, |(start, _)| *start);
         let tally = self.tallies.entry(address.to_owned()).or_insert((now, 0));
@@ -138,9 +179,9 @@ impl RefusalTally {
         tally.1 += 1;
         let note = match tally.1 {
             1 => format!(
-                " (first in {WINDOW_MINUTES} min from this address; more are counted, not recorded)"
+                " (first in {WINDOW_MINUTES} min from {source}; more are counted, not recorded)"
             ),
-            CEILING => format!(" ({CEILING} refusals from this address in {WINDOW_MINUTES} min)"),
+            CEILING => format!(" ({CEILING} refusals from {source} in {WINDOW_MINUTES} min)"),
             _ => return None,
         };
         if now >= self.budget_since + window {
@@ -152,7 +193,7 @@ impl RefusalTally {
         }
         self.budget_spent += 1;
         Some(if self.budget_spent == GLOBAL_BUDGET {
-            format!("{note}; webhook refusals are not recorded again for {WINDOW_MINUTES} min")
+            format!("{note}; {refusals} are not recorded again for {WINDOW_MINUTES} min")
         } else {
             note
         })

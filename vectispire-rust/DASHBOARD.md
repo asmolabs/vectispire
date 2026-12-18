@@ -12,7 +12,7 @@ python3 vectispire-rust/scripts/dashboard.py --record   # et ajoute le commit co
 ## En bref _(généré)_
 
 <!-- generated:overview -->
-État au 17/12/2026, `6b7876c74` sur `fix/asvs-l2-audit-2026-12` + 18 fichier(s) non commités.
+État au 18/12/2026, `81a4a64de` sur `fix/asvs-l2-audit-2026-12` + 18 fichier(s) non commités.
 
 | Indicateur | Valeur | Progression |
 |---|---|---|
@@ -20,8 +20,8 @@ python3 vectispire-rust/scripts/dashboard.py --record   # et ajoute le commit co
 | Contrats externes (agent, CI/CD, entrants) | 70 / 70 | ████████████████████ 100 % |
 | Exigences ASVS niveau 2 implémentées | 178 / 201 applicables | ██████████████████░░ 89 % |
 | Exigences ASVS partielles / à faire | 16 / 0 | |
-| Tests (déclarés) | 2856 | |
-| Lignes de Rust (`src/`) | 289891 | |
+| Tests (déclarés) | 2859 | |
+| Lignes de Rust (`src/`) | 290105 | |
 <!-- /generated:overview -->
 
 ## Décisions en attente
@@ -266,13 +266,13 @@ Le registre complet: [`ASVS_RUST.fr.md`](../docs/architecture/security/fr/ASVS_R
 | `crypto` | 73 | 5134 |
 | `domain` | 135 | 47 |
 | `domain-assessment` | 208 | 21687 |
-| `domain-delivery` | 164 | 27181 |
+| `domain-delivery` | 166 | 27308 |
 | `domain-findings` | 421 | 33735 |
 | `domain-platform` | 260 | 20425 |
 | `kernel` | 19 | 1516 |
 | `scanning` | 164 | 15058 |
-| `server` | 807 | 60304 |
-| `storage` | 149 | 41238 |
+| `server` | 808 | 60357 |
+| `storage` | 149 | 41272 |
 | `ui` | 351 | 43017 |
 | `verify` | 20 | 1088 |
 
@@ -348,6 +348,7 @@ Un relevé par commit, ajouté par `--record`; l'écart avec le relevé précéd
 | 2026-12-17 | `cd7659062+` | 375 (+0) | 70 (+0) | 178 / 16 / 0 | 2852 (+0) | 289573 (+19) |
 | 2026-12-17 | `609363c45+` | 375 (+0) | 70 (+0) | 178 / 16 / 0 | 2853 (+1) | 289601 (+28) |
 | 2026-12-17 | `6b7876c74+` | 375 (+0) | 70 (+0) | 178 / 16 / 0 | 2856 (+3) | 289891 (+290) |
+| 2026-12-18 | `81a4a64de+` | 375 (+0) | 70 (+0) | 178 / 16 / 0 | 2859 (+3) | 290105 (+214) |
 <!-- /generated:history -->
 
 ## Commits _(généré)_
@@ -355,6 +356,7 @@ Un relevé par commit, ajouté par `--record`; l'écart avec le relevé précéd
 <!-- generated:commits -->
 | Date | Commit | Sujet |
 |---|---|---|
+| 2026-12-17 | `81a4a64de` | fix(crypto): an HTTPS token is sealed for its row and its host |
 | 2026-12-17 | `6b7876c74` | test(server): the antivirus suite's accounts prove their second factor |
 | 2026-12-17 | `6588b721a` | fix(auth): an account bound to the provider signs in through the provider only |
 | 2026-12-17 | `609363c45` | fix(auth): every role but a plain account's signs in with a second factor |
@@ -384,5 +386,4 @@ Un relevé par commit, ajouté par `--record`; l'écart avec le relevé précéd
 | 2026-12-16 | `8f639b745` | Merge refactor/wave7-server-ui (Wave 7) into rust-2 |
 | 2026-12-16 | `83cce6539` | Merge refactor/wave7-domain-storage (Wave 7) into rust-2 |
 | 2026-12-16 | `9f2d07bed` | refactor(rust): split domain/storage monoliths, deduplicate SQL helpers, and warn on unreachable_pub |
-| 2026-12-16 | `356a8163f` | refactor(rust): extract server services, split UI monoliths, enable unreachable_pub |
 <!-- /generated:commits -->
