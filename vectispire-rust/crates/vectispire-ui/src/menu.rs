@@ -278,7 +278,12 @@ pub fn menu(lang: Lang, role: Option<Role>) -> Vec<MenuGroup> {
             heading: Words::GroupConfiguration,
             entries: [
                 vec![
-                    (Route::Settings {}, ConfigurationWords::MenuSettings.get(l)),
+                    (
+                        Route::Settings {
+                            section: String::new(),
+                        },
+                        ConfigurationWords::MenuSettings.get(l),
+                    ),
                     (
                         Route::Integrations {},
                         IntegrationWords::MenuIntegrations.get(l),

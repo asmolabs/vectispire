@@ -128,8 +128,8 @@ pub enum Route {
         Teams {},
         #[route("/api-keys")]
         ApiKeys {},
-        #[route("/settings")]
-        Settings {},
+        #[route("/settings?:section")]
+        Settings { section: String },
         #[route("/rule-sets")]
         RuleSets {},
         #[route("/checklist-templates")]
@@ -197,6 +197,9 @@ impl Route {
         match self {
             Self::Issues { .. } => Self::issues(BacklogFilter::default()),
             Self::Scans { .. } => Self::scans(ScanFilter::default()),
+            Self::Settings { .. } => Self::Settings {
+                section: String::new(),
+            },
             other => other.clone(),
         }
     }

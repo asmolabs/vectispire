@@ -6,7 +6,7 @@
 use super::failure_text;
 use super::{Loaded, LoadedValue, use_api};
 use crate::api::{Api, ApiFailure};
-use crate::app::use_lang;
+use crate::app::{Route, use_lang};
 use crate::i18n::configuration::{Words, section};
 use crate::i18n::{Lang, fill, setting_words};
 use crate::session::Bearer;
@@ -29,9 +29,16 @@ pub fn SettingsCatalogue(
     draft: Draft,
     role: Option<Role>,
     on_edit: EventHandler<(Setting, String)>,
+    /// The one section the page shows; every section when none is named.
+    #[props(default)]
+    only: Option<Section>,
 ) -> Element {
     let l = lang;
-    let sections: Vec<Section> = Section::ALL.to_vec();
+    let sections: Vec<Section> = Section::ALL
+        .iter()
+        .copied()
+        .filter(|current| only.is_none_or(|shown| shown == *current))
+        .collect();
     // A reader who may change none of the rules is told once, above them, rather than under each.
     let read_only = !settings
         .iter()
@@ -72,24 +79,83 @@ fn read_only_words(settings: &[SettingView]) -> Words {
     }
 }
 
-/// The sections shown, as the page's contents: a link to each, beside them, so that the twelfth is one click away.
-#[component]
-pub fn SettingsContents(lang: Lang, settings: Vec<SettingView>) -> Element {
-    let l = lang;
-    let shown: Vec<Section> = Section::ALL
+/// What the page shows on the right: one section of the catalogue, or the credentials.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Pane {
+    Section(Section),
+    Credentials,
+}
+
+impl Pane {
+    /// The pane an address names, by its wire word or `credentials`; none for anything else.
+    fn named(word: &str) -> Option<Self> {
+        if word == "credentials" {
+            Some(Self::Credentials)
+        } else {
+            Section::from_wire(word).map(Self::Section)
+        }
+    }
+
+    fn word(self) -> &'static str {
+        match self {
+            Self::Section(section) => section.wire_name(),
+            Self::Credentials => "credentials",
+        }
+    }
+}
+
+/// The sections that hold a setting this reader is shown, in the catalogue's order.
+fn shown_sections(settings: &[SettingView]) -> Vec<Section> {
+    Section::ALL
         .iter()
         .copied()
         .filter(|current| settings.iter().any(|s| s.section == *current))
-        .collect();
+        .collect()
+}
+
+/// The page's contents: one entry a section, with how many settings it holds, and the credentials. The
+/// twelve sections one under the other made a page several screens long whose every rule read alike; one at
+/// a time, the reader picks where to look.
+#[component]
+pub fn SettingsContents(
+    lang: Lang,
+    settings: Vec<SettingView>,
+    selected: Pane,
+    on_select: EventHandler<Pane>,
+) -> Element {
+    let l = lang;
     rsx! {
         nav { class: "settings-contents", aria_label: Words::SettingsContents.get(l),
             ul {
-                for current in shown {
-                    li { key: "{current}", a { href: "#settings-{current}", {section(current).get(l)} } }
+                for current in shown_sections(&settings) {
+                    li { key: "{current}",
+                        button { r#type: "button", class: "plain",
+                            aria_current: if selected == Pane::Section(current) { "true" } else { "false" },
+                            onclick: move |_| on_select.call(Pane::Section(current)),
+                            span { {section(current).get(l)} }
+                            small { "{settings.iter().filter(|s| s.section == current).count()}" }
+                        }
+                    }
                 }
-                li { a { href: "#settings-credentials", {Words::SettingsCredentialsTitle.get(l)} } }
+                li {
+                    button { r#type: "button", class: "plain",
+                        aria_current: if selected == Pane::Credentials { "true" } else { "false" },
+                        onclick: move |_| on_select.call(Pane::Credentials),
+                        span { {Words::SettingsCredentialsTitle.get(l)} }
+                        small { "{CREDENTIALS.len()}" }
+                    }
+                }
             }
         }
+    }
+}
+
+/// A help text's first sentence, and the rest if there is one: the first says what the setting does, the
+/// rest — the reasoning, the edge cases — waits behind "Details".
+fn split_help(help: &str) -> (&str, Option<&str>) {
+    match help.find(". ") {
+        Some(end) if end + 2 < help.len() => (&help[..=end], Some(help[end + 2..].trim())),
+        _ => (help, None),
     }
 }
 
@@ -111,16 +177,26 @@ fn SettingRow(
     let control = match (view.setting_type, &value) {
         // Withheld from this reader: nothing to show, nothing to send back.
         (_, None) => rsx! { em { {Words::SettingsWithheld.get(l)} } },
+        // Read only, a value is said, not offered greyed out: a disabled checkbox told nobody whether the
+        // rule was on.
+        (SettingType::Boolean, Some(v)) if !writable => rsx! {
+            span { id: "{id}", class: if v == "true" { "value-pill on" } else { "value-pill" },
+                {if v == "true" { Words::SettingsTrue.get(l) } else { Words::SettingsFalse.get(l) }} }
+        },
+        (SettingType::Severity, Some(_)) if !writable => rsx! {
+            span { id: "{id}", class: "tag severity-{shown}", {super::words::severity(l, Some(&shown))} }
+        },
+        (_, Some(_)) if !writable => rsx! { span { id: "{id}", class: "value-pill", "{shown}" } },
         (SettingType::Boolean, Some(v)) => rsx! {
-            input { id: "{id}", r#type: "checkbox", checked: v == "true", disabled: !writable,
+            input { id: "{id}", r#type: "checkbox", checked: v == "true",
                 onchange: move |e| on_edit.call((key, if e.checked() { "true".to_owned() } else { "false".to_owned() })) }
         },
         (SettingType::Integer, Some(_)) => rsx! {
-            input { id: "{id}", r#type: "number", min: "0", value: "{shown}", disabled: !writable,
+            input { id: "{id}", r#type: "number", min: "0", value: "{shown}",
                 oninput: move |e| on_edit.call((key, e.value())) }
         },
         (SettingType::Severity, Some(_)) => rsx! {
-            select { id: "{id}", value: "{shown}", disabled: !writable,
+            select { id: "{id}", value: "{shown}",
                 onchange: move |e| on_edit.call((key, e.value())),
                 for severity in ["critical", "high", "medium", "low"] {
                     option { value: "{severity}", selected: shown == severity,
@@ -129,23 +205,40 @@ fn SettingRow(
             }
         },
         (SettingType::Text, Some(_)) => rsx! {
-            input { id: "{id}", value: "{shown}", disabled: !writable,
+            input { id: "{id}", value: "{shown}",
                 oninput: move |e| on_edit.call((key, e.value())) }
         },
     };
+    let help = setting_words::help(l, view.key);
+    let (first, rest) = split_help(help);
     rsx! {
         div { class: "setting",
-            label { r#for: "{id}", {setting_words::label(l, view.key)} }
-            {control}
-            small { {setting_words::help(l, view.key)} }
-            if !view.configured {
-                small { class: "hint", {Words::SettingsDefaultNeverSet.get(l)} }
+            div { class: "setting-words",
+                if writable {
+                    label { r#for: "{id}", {setting_words::label(l, view.key)} }
+                } else {
+                    span { class: "setting-name", {setting_words::label(l, view.key)} }
+                }
+                p { class: "setting-help", "{first}" }
+                if let Some(rest) = rest {
+                    details { class: "setting-more",
+                        summary { {Words::SettingsDetails.get(l)} }
+                        p { "{rest}" }
+                    }
+                }
+                if said_above {
+                } else if view.governor_only && !writable {
+                    small { class: "hint", {Words::SettingsGovernorOnly.get(l)} }
+                } else if view.administrator_only && !writable {
+                    small { class: "hint", {Words::SettingsAdministratorOnly.get(l)} }
+                }
             }
-            if said_above {
-            } else if view.governor_only && !writable {
-                small { class: "hint", {Words::SettingsGovernorOnly.get(l)} }
-            } else if view.administrator_only && !writable {
-                small { class: "hint", {Words::SettingsAdministratorOnly.get(l)} }
+            div { class: "setting-value",
+                {control}
+                if value.is_some() {
+                    small { class: if view.configured { "setting-origin set" } else { "setting-origin" },
+                        {if view.configured { Words::SettingsSet.get(l) } else { Words::SettingsByDefault.get(l) }} }
+                }
             }
         }
     }
@@ -229,7 +322,10 @@ pub(super) fn endpoint_words(l: Lang, check: &vectispire_contracts::ai::Endpoint
 }
 
 #[component]
-pub fn Settings() -> Element {
+pub fn Settings(
+    /// The pane shown, in the address so that a section can be linked to; the first section when none.
+    section: String,
+) -> Element {
     let l = use_lang()();
     let session = use_session();
     let api = use_context::<Api>();
@@ -253,6 +349,8 @@ pub fn Settings() -> Element {
     });
     let mut ticket = use_api(move |api, token| async move { api.ticket_token_state(&token).await });
     let mut draft = use_signal(Draft::new);
+    let navigator = use_navigator();
+    let named = Pane::named(&section);
     let mut typed = use_signal(BTreeMap::<Credential, String>::new);
     let mut error = use_signal(|| None::<String>);
     let mut notice = use_signal(|| None::<String>);
@@ -350,22 +448,37 @@ pub fn Settings() -> Element {
             if let Some(message) = error() { p { class: "error", role: "alert", "{message}" } }
             if let Some(message) = notice() { p { class: "ok", role: "status", "{message}" } }
             div { class: "settings-layout",
-            {Loaded::of(l, catalogue).pending(rsx! { div {} }).show(|read| rsx! {
-                SettingsContents { lang: l, settings: read.settings.clone() }
+            {Loaded::of(l, catalogue).pending(rsx! { div {} }).show(|read| {
+                let first = shown_sections(&read.settings).first().copied().map_or(Pane::Credentials, Pane::Section);
+                rsx! {
+                    SettingsContents { lang: l, settings: read.settings.clone(),
+                        selected: named.unwrap_or(first),
+                        on_select: move |chosen: Pane| { navigator.push(Route::Settings { section: chosen.word().to_owned() }); } }
+                }
             })}
             div { class: "settings-body",
-            {Loaded::of(l, catalogue).worded(|failure| refused(Words::SettingsErrorLoad, failure)).show(|read| rsx! {
-                    SettingsCatalogue { lang: l, settings: read.settings.clone(), draft: draft(), role,
-                        on_edit: move |(key, value): (Setting, String)| { draft.write().insert(key, value); } }
-                    // Only to whom the server lets save (`SecurityLead`): offered to an auditor, it answered 403.
-                    if tests_model {
-                        button { r#type: "button", onclick: save.clone(), {Words::SettingsSave.get(l)} }
-                    }
-                })}
-            if tests_model {
-                button { r#type: "button", onclick: test_model, {Words::SettingsTestModel.get(l)} }
-            }
-            h2 { id: "settings-credentials", {Words::SettingsCredentialsTitle.get(l)} }
+            {Loaded::of(l, catalogue).worded(|failure| refused(Words::SettingsErrorLoad, failure)).show(|read| {
+                let first = shown_sections(&read.settings).first().copied().map_or(Pane::Credentials, Pane::Section);
+                match named.unwrap_or(first) {
+                    Pane::Credentials => rsx! {},
+                    Pane::Section(current) => rsx! {
+                        SettingsCatalogue { lang: l, settings: read.settings.clone(), draft: draft(), role,
+                            only: Some(current),
+                            on_edit: move |(key, value): (Setting, String)| { draft.write().insert(key, value); } }
+                        // Only to whom the server lets save (`SecurityLead`): offered to an auditor, it answered 403.
+                        // The draft is the page's: a change in one section is kept while another is shown.
+                        if tests_model {
+                            div { class: "settings-actions",
+                                button { r#type: "button", onclick: save.clone(), {Words::SettingsSave.get(l)} }
+                                button { r#type: "button", class: "secondary", onclick: test_model.clone(), {Words::SettingsTestModel.get(l)} }
+                            }
+                        }
+                    },
+                }
+            })}
+            if named == Some(Pane::Credentials) {
+            section { class: "card setting-section", id: "settings-credentials",
+            h2 { {Words::SettingsCredentialsTitle.get(l)} }
             p { class: "hint", {Words::SettingsCredentialsHint.get(l)} }
             {Loaded::of(l, credentials).show(|states| rsx! {
             for (credential, title) in CREDENTIALS {
@@ -392,6 +505,8 @@ pub fn Settings() -> Element {
                 }
             }
             })}
+            }
+            }
             }
             }
         }

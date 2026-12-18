@@ -8055,18 +8055,119 @@ ul.scan-chips {
   border-right: 1px solid var(--border);
 }
 
-.settings-contents a {
-  display: block;
-  padding: 0.3rem var(--space-3);
+.settings-contents button {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--space-2);
+  width: 100%;
+  padding: 0.35rem var(--space-3);
+  border: 0;
   border-radius: var(--radius);
+  background: none;
   color: var(--text-muted);
-  text-decoration: none;
+  font: inherit;
   font-size: var(--text-sm);
+  text-align: left;
+  cursor: pointer;
 }
 
-.settings-contents a:hover {
+.settings-contents button:hover {
   background: var(--surface-2);
   color: var(--text);
+}
+
+.settings-contents button[aria-current="true"] {
+  background: var(--surface-2);
+  color: var(--text);
+  font-weight: 600;
+}
+
+.settings-contents button small {
+  color: var(--text-muted);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+/* A setting on one line: what it is and does on the left, its value at the right edge with where it comes
+   from beneath — the reasoning behind "Details", so six lines of it no longer bury the value. */
+.settings-body .setting {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: var(--space-5);
+  align-items: start;
+}
+
+.setting-words > label,
+.setting-words > .setting-name {
+  display: block;
+  font-weight: 600;
+}
+
+.setting-words > .setting-help {
+  margin: var(--space-1) 0 0;
+  color: var(--text-muted);
+  max-width: 44rem;
+}
+
+.setting-more > summary {
+  margin-top: var(--space-1);
+  color: var(--accent);
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+
+.setting-more > p {
+  margin: var(--space-1) 0 0;
+  color: var(--text-muted);
+  max-width: 44rem;
+}
+
+.setting-value {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--space-1);
+  min-width: 8rem;
+}
+
+.setting-value > input:not([type="checkbox"]),
+.setting-value > select {
+  width: 10rem;
+}
+
+.setting-value > em {
+  max-width: 14rem;
+  text-align: right;
+}
+
+.value-pill {
+  display: inline-block;
+  padding: 0.15rem 0.6rem;
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.value-pill.on {
+  background: var(--success-soft);
+  color: var(--success-ink);
+}
+
+.setting-origin {
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+
+.setting-origin.set {
+  color: var(--accent);
+}
+
+.settings-actions {
+  display: flex;
+  gap: var(--space-3);
+  margin-top: var(--space-3);
 }
 
 .setting-section {
@@ -8082,14 +8183,6 @@ ul.scan-chips {
 
 .setting-section .setting:last-child {
   border-bottom: 0;
-}
-
-.settings-body .setting {
-  grid-template-columns: minmax(0, 1fr) 12rem;
-}
-
-.settings-body .setting > input[type="checkbox"] {
-  justify-self: start;
 }
 
 #settings-credentials {
