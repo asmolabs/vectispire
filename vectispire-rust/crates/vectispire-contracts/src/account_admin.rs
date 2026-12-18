@@ -97,7 +97,11 @@ pub fn refuse_governor_administration(
     }
 }
 
-/// A rule an account change breaks: 400, its sentence the detail.
+/// `last-senior-approver`: the code of [`AccountRefusal::LastSeniorApprover`].
+pub const LAST_SENIOR_APPROVER: &str = "last-senior-approver";
+
+/// A rule an account change breaks: 400, its sentence the detail — but for
+/// [`AccountRefusal::LastSeniorApprover`], a 409 with its own code.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum AccountRefusal {
     #[error("You cannot deactivate your own account.")]
@@ -120,6 +124,13 @@ pub enum AccountRefusal {
         "This is the last active administrator: deleting them would leave Vectispire with nobody able to administer it."
     )]
     LastAdministratorDeleted,
+    /// 409 [`LAST_SENIOR_APPROVER`]: while `four_eyes_champion_approves` keeps security champions from
+    /// approving every request, the change would leave no active administrator or CISO — the only roles that
+    /// approve what a champion may not — so those requests would wait for nobody.
+    #[error(
+        "This is the last active administrator or CISO, and four_eyes_champion_approves reserves some approvals to them: without one, those requests would wait for nobody. Give the role to another account first, or have the platform governor set four_eyes_champion_approves back to any_request."
+    )]
+    LastSeniorApprover,
     #[error("You cannot lift your own password-change requirement: change your password.")]
     OwnPasswordRequirement,
     #[error(

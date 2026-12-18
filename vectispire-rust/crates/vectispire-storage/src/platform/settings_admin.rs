@@ -20,10 +20,10 @@ pub async fn snapshot(db: &Database) -> Result<Snapshot> {
     let stored = stored(db).await?;
     let approvers = active_with(db, |role| role.can_approve_triage()).await?;
     // The approvers no scope holds back, read off the rule itself rather than a second list of roles.
-    let senior_approvers = active_with(db, |role| {
-        role.can_approve_triage()
-            && vectispire_domain::triage::ChampionScope::DevelopersOnly.admits(role, None)
-    })
+    let senior_approvers = active_with(
+        db,
+        vectispire_domain::account_admin::approves_above_champions,
+    )
     .await?;
     let publishers = active_with(db, |role| role.can_write_governance()).await?;
     let enabled_integrations: Vec<String> = on!(db, |pool, engine| {

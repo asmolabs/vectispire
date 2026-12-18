@@ -429,7 +429,7 @@ triage settles it.
    - It applies alike to the requests waiting on an issue (`not_affected`, `will_not_fix`, `fixed`) and to the standing triage rules waiting for their second person, and with `triage_four_eyes_required` off too.
    - It limits approvals only. A champion may still **turn down** any request, and still settles a `fixed` on their own decision as every approving role does — for `fixed` the scope is consistency, the control is on exemptions.
    - A stored value the catalogue does not offer is read as `developers_endorsed`, the narrowest.
-   - Switching to `developers_only` or `developers_endorsed` is refused while no administrator or CISO account is active. With a single one, that person's own exemptions have nobody above to approve them: they ask a champion or a developer to raise the request.
+   - Switching to `developers_only` or `developers_endorsed` is refused while no administrator or CISO account is active — and while either holds, **the last active administrator or CISO cannot be demoted, deactivated or deleted**, from the account screens, through an account request or by the SCIM directory: **409 `last-senior-approver`**, nothing written. Give the role to another account first, or set the scope back to `any_request`. With a single one, that person's own exemptions have nobody above to approve them: they ask a champion or a developer to raise the request.
 
 ---
 

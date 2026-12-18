@@ -96,6 +96,10 @@ impl From<Refused> for ScimError {
             Refused::Protected(protected) => protected.into(),
             Refused::Input(refusal) => refusal.into(),
             Refused::ExternalIdTaken => Self::uniqueness(&refused.to_string()),
+            // Not a malformed request: the same body succeeds once another CISO or administrator is active.
+            Refused::LastSeniorApprover(refusal) => {
+                Self::scim(StatusCode::CONFLICT, None, refusal.to_string())
+            }
         }
     }
 }
@@ -230,8 +234,10 @@ pub(crate) async fn replace_user(
         None => None,
     };
     let link = state.access.scim.link_privileged_accounts;
-    let written = store::change(&state.db, id, state.clock.now(), |current| {
-        scim::replace(current, &attributes, holder, link).map(AccountWrite::Replace)
+    let written = store::change(&state.db, id, state.clock.now(), |current, remaining| {
+        let replacement = scim::replace(current, &attributes, holder, link)?;
+        replacement.refuse_stranding(current, remaining)?;
+        Ok::<_, Refused>(AccountWrite::Replace(replacement))
     })
     .await?;
     let (write, after) = match written {
@@ -258,8 +264,10 @@ pub(crate) async fn patch_user(
     body: &[u8],
 ) -> ScimResult<User> {
     let operations = PatchDocument::read(body)?.operations;
-    let written = store::change(&state.db, id, state.clock.now(), |current| {
-        scim::patch(current, &operations).map(AccountWrite::Patch)
+    let written = store::change(&state.db, id, state.clock.now(), |current, remaining| {
+        let patched = scim::patch(current, &operations)?;
+        patched.refuse_stranding(current, remaining)?;
+        Ok::<_, Refused>(AccountWrite::Patch(patched))
     })
     .await?;
     let (write, after) = match written {
@@ -291,8 +299,14 @@ pub(crate) async fn delete_user(
         at: state.clock.now(),
         erasure: uuid::Uuid::new_v4(),
     };
-    let deleted = accounts::delete(&state.db, id, removal, |account, _| {
-        scim::require_provisionable(&account.username, account.role)
+    let deleted = accounts::delete(&state.db, id, removal, |account, remaining| {
+        scim::require_provisionable(&account.username, account.role)?;
+        vectispire_domain::account_admin::refuse_stranding(
+            (account.role, account.active),
+            (account.role, false),
+            remaining,
+        )
+        .map_err(Refused::from)
     })
     .await?;
     match deleted {

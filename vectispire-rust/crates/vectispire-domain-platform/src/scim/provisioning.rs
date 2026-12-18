@@ -141,6 +141,39 @@ pub enum Refused {
     /// Another account is bound to this `externalId`: 409 `uniqueness`.
     #[error("An account with this externalId already exists.")]
     ExternalIdTaken,
+    /// The directory would take away the last administrator or CISO a narrower champion scope needs: 409.
+    #[error(transparent)]
+    LastSeniorApprover(#[from] crate::account_admin::AccountRefusal),
+}
+
+impl Replacement {
+    /// The rule the account screens apply, on the directory's change: [`crate::account_admin::refuse_stranding`].
+    pub fn refuse_stranding(
+        &self,
+        current: &ProvisionedAccount,
+        remaining: crate::account_admin::Remaining,
+    ) -> Result<(), Refused> {
+        Ok(crate::account_admin::refuse_stranding(
+            (current.role, current.active),
+            (self.role, self.active),
+            remaining,
+        )?)
+    }
+}
+
+impl Patched {
+    /// As [`Replacement::refuse_stranding`]: a patch changes the activation only.
+    pub fn refuse_stranding(
+        &self,
+        current: &ProvisionedAccount,
+        remaining: crate::account_admin::Remaining,
+    ) -> Result<(), Refused> {
+        Ok(crate::account_admin::refuse_stranding(
+            (current.role, current.active),
+            (current.role, self.active),
+            remaining,
+        )?)
+    }
 }
 
 /// What a replacement writes. A display name or an address the document leaves out is cleared — the
