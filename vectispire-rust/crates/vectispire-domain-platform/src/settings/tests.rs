@@ -566,7 +566,7 @@ fn the_token_state_reads_reported_then_declared_and_the_trackers_standing() {
 }
 
 #[test]
-fn the_champion_s_scope_is_one_of_two_words_the_governor_s_and_needs_somebody_above() {
+fn the_champion_s_scope_is_one_of_three_words_the_governor_s_and_needs_somebody_above() {
     let key = "four_eyes_champion_approves";
     let mut seniors = snapshot();
     seniors.senior_approvers = 1;
@@ -576,7 +576,12 @@ fn the_champion_s_scope_is_one_of_two_words_the_governor_s_and_needs_somebody_ab
         "any_request"
     );
     assert!(Setting::FourEyesChampionApproves.governs_security());
-    for value in ["any_request", "developers_only", " developers_only "] {
+    for value in [
+        "any_request",
+        "developers_only",
+        " developers_only ",
+        "developers_endorsed",
+    ] {
         let saved = plan(
             &body(&[(key, Some(value))]),
             Role::Superuser,
@@ -595,7 +600,7 @@ fn the_champion_s_scope_is_one_of_two_words_the_governor_s_and_needs_somebody_ab
         assert_eq!(
             refusal(&[(key, Some(value))], Role::Superuser, &seniors),
             SaveRefusal::Invalid(
-                "Requests a security champion may approve — Expected value: any_request or developers_only."
+                "Requests a security champion may approve — Expected value: any_request or developers_only or developers_endorsed."
                     .into()
             ),
             "{value:?}"
@@ -613,10 +618,16 @@ fn the_champion_s_scope_is_one_of_two_words_the_governor_s_and_needs_somebody_ab
     // number of champions.
     let mut champions_only = snapshot();
     champions_only.approvers = 5;
-    assert!(matches!(
-        refusal(&[(key, Some("developers_only"))], Role::Superuser, &champions_only),
-        SaveRefusal::Invalid(m) if m.starts_with("No active account is an administrator or a CISO")
-    ));
+    // Endorsing hands every developer's exception to them as well.
+    for value in ["developers_only", "developers_endorsed"] {
+        assert!(
+            matches!(
+                refusal(&[(key, Some(value))], Role::Superuser, &champions_only),
+                SaveRefusal::Invalid(m) if m.starts_with("No active account is an administrator or a CISO")
+            ),
+            "{value}"
+        );
+    }
     // Going back to any request needs nobody.
     assert!(
         plan(

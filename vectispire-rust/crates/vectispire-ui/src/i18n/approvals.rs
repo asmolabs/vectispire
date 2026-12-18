@@ -28,6 +28,14 @@ words! {
         OwnRequest => "Your own request: somebody else approves it.", "Votre propre demande : une autre personne l’approuve.";
         Reserved => "Reserved to a CISO or an administrator: a security champion approves only what a developer asked for.",
             "Réservée à un RSSI ou à un administrateur : un champion sécurité n’approuve que ce qu’un développeur a demandé.";
+        Endorse => "Endorse", "Viser";
+        EndorsedBy => "endorsed by {{endorser}}", "visée par {{endorser}}";
+        AlreadyEndorsed => "Endorsed already: a CISO or an administrator grants it.",
+            "Déjà visée : un RSSI ou un administrateur l’accorde.";
+        RulesToSeniors => "A CISO or an administrator approves standing rules: a security champion endorses developers’ exceptions only.",
+            "Un RSSI ou un administrateur approuve les règles permanentes : un champion sécurité ne fait que viser les exceptions des développeurs.";
+        Endorsed => "Endorsed: the request now waits for a CISO or an administrator to grant it.",
+            "Visée : la demande attend maintenant qu’un RSSI ou un administrateur l’accorde.";
         Approved => "Approved: the exception now applies.", "Approuvée : l’exception s’applique désormais.";
         Refused => "Turned down: the issue is back under review.", "Refusée : la vulnérabilité est de nouveau à revoir.";
         ApprovedRule => "Rule approved: it settles the new issues it matches from now on.", "Règle approuvée : elle tranche désormais les nouvelles vulnérabilités qu’elle reconnaît.";

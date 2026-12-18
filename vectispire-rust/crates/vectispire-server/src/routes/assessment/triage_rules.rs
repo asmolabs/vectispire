@@ -69,6 +69,7 @@ impl From<RuleRefusal> for ApiError {
             | RuleRefusal::NotIndependent { .. }
             | RuleRefusal::AdministeredTheProposer { .. }
             | RuleRefusal::ApproverOutOfScope { .. }
+            | RuleRefusal::RuleReservedToSeniors
             | RuleRefusal::IssueChangedMeanwhile => Self {
                 code: refusal.code().to_owned(),
                 ..Self::new(
@@ -625,6 +626,9 @@ async fn require_within_scope(
     let scope = vectispire_storage::triage::four_eyes(&state.db)
         .await?
         .champion_approves;
+    if scope.endorses(caller.account.role) {
+        return Err(RuleRefusal::RuleReservedToSeniors.into());
+    }
     if scope.admits(caller.account.role, None) {
         return Ok(());
     }

@@ -636,6 +636,167 @@ async fn a_champion_held_to_developers_requests_approves_nobody_else_s() {
 }
 
 #[tokio::test]
+async fn a_champion_who_endorses_leaves_a_developer_s_exception_to_a_ciso_or_an_administrator() {
+    let app = App::new("endorsed").await;
+    let (champion_id, champion) = app.signed_in("champion", Role::SecurityChampion).await;
+    let (peer_id, peer) = app.signed_in("peer", Role::SecurityChampion).await;
+    let (dev_id, dev) = app.signed_in("dev", Role::Developer).await;
+    let (_, ciso) = app.signed_in("ciso", Role::Ciso).await;
+    let repository = app.repository("https://git.example.com/a.git").await;
+    for account in [champion_id, peer_id, dev_id] {
+        fixtures::grant(&app.db, Some(account), None, "repository", repository)
+            .await
+            .expect("grant");
+    }
+    settings::put(
+        &app.db,
+        "four_eyes_champion_approves",
+        "developers_endorsed",
+    )
+    .await
+    .expect("scope");
+    let approve = |issue: i64| format!("/api/v1/exceptions/{issue}/approve");
+    let pending = |token: &str| {
+        let token = token.to_owned();
+        let app = &app;
+        async move { app.get(&token, "/api/v1/exceptions/pending").await.json() }
+    };
+
+    // The champion's approval of a developer's exception endorses it: the issue still waits, still the
+    // developer's request, nobody named as its approver — and its history says who vouched for it.
+    let endorsed = app.issue(repository, &hash(1)).await;
+    app.triage(&dev, endorsed, accept()).await;
+    let reply = app.post(&champion, &approve(endorsed), None).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.json());
+    let view = reply.json();
+    assert_eq!(view["triageStatus"], "pending_approval", "{view}");
+    assert_eq!(view["triageRequestedBy"], "dev");
+    assert_eq!(view["triageApprovedBy"], Value::Null);
+    assert_eq!(
+        fixtures::pairs(
+            &app.db,
+            &format!(
+                "select origin, actor from t_issue_triage_event where issue_id = {endorsed} order by id"
+            ),
+        )
+        .await
+        .expect("history"),
+        vec![
+            ("manual".to_owned(), "dev".to_owned()),
+            ("endorsement".to_owned(), "champion".to_owned()),
+        ]
+    );
+
+    // One endorsement is the step: another champion's is refused, and the queue said so beforehand.
+    let queue = pending(&peer).await;
+    assert_eq!(queue["endorses"], true, "{queue}");
+    assert_eq!(queue["reservedIssues"], json!([endorsed]), "{queue}");
+    assert_eq!(queue["issues"][0]["endorsedBy"], "champion", "{queue}");
+    let reply = app.post(&peer, &approve(endorsed), None).await;
+    assert_eq!(
+        (
+            reply.status,
+            reply.json()["code"].as_str().map(str::to_owned)
+        ),
+        (
+            StatusCode::CONFLICT,
+            Some("exception-already-endorsed".to_owned())
+        ),
+        "{}",
+        reply.json()
+    );
+    // The CISO reads the endorsement, is held back by nothing, and grants it: two names on the exception.
+    let queue = pending(&ciso).await;
+    assert_eq!(
+        (&queue["endorses"], &queue["reservedIssues"]),
+        (&json!(false), &json!([])),
+        "{queue}"
+    );
+    assert_eq!(queue["issues"][0]["endorsedBy"], "champion", "{queue}");
+    let reply = app.post(&ciso, &approve(endorsed), None).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.json());
+    let view = reply.json();
+    assert_eq!(
+        (
+            &view["triageStatus"],
+            &view["triageRequestedBy"],
+            &view["triageApprovedBy"]
+        ),
+        (&json!("not_affected"), &json!("dev"), &json!("ciso")),
+        "{view}"
+    );
+
+    // The CISO may grant without an endorsement; a developer's `fixed` is still the champion's to settle.
+    let direct = app.issue(repository, &hash(2)).await;
+    app.triage(&dev, direct, accept()).await;
+    let reply = app.post(&ciso, &approve(direct), None).await;
+    assert_eq!(
+        reply.json()["triageStatus"],
+        "not_affected",
+        "{}",
+        reply.json()
+    );
+    let fixed = app.issue(repository, &hash(3)).await;
+    let asked = app.triage(&dev, fixed, json!({"status": "fixed"})).await;
+    assert_eq!(
+        asked.json()["triageStatus"],
+        "pending_approval",
+        "{}",
+        asked.json()
+    );
+    let reply = app.post(&champion, &approve(fixed), None).await;
+    assert_eq!(
+        (
+            &reply.json()["triageStatus"],
+            &reply.json()["triageApprovedBy"]
+        ),
+        (&json!("fixed"), &json!("champion")),
+        "{}",
+        reply.json()
+    );
+
+    // Several at once, through the bulk door: each endorsed, nothing granted, said in the one audit entry.
+    let first = app.issue(repository, &hash(4)).await;
+    let second = app.issue(repository, &hash(5)).await;
+    for issue in [first, second] {
+        app.triage(&dev, issue, accept()).await;
+    }
+    let reply = app
+        .post(
+            &champion,
+            "/api/v1/issues/triage",
+            Some(json!({"ids": [first, second], "status": "not_affected",
+                        "justification": "component_not_present", "comment": "Not shipped.", "expiresInDays": 90})),
+        )
+        .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.json());
+    assert!(
+        reply
+            .json()
+            .as_array()
+            .expect("issues")
+            .iter()
+            .all(|issue| issue["triageStatus"] == "pending_approval"),
+        "{}",
+        reply.json()
+    );
+    let sentences = app.audited("ISSUE_TRIAGED").await;
+    assert!(
+        sentences.iter().any(|s| s.starts_with(
+            "champion | Exception endorsed: \"not_affected\" asked by dev on 2026-06-01T12:00:00Z, endorsed as asked — it waits for a CISO or an administrator to grant it"
+        )),
+        "{sentences:?}"
+    );
+    assert!(
+        sentences
+            .iter()
+            .any(|s| s
+                .ends_with("; 2 endorsed, waiting for a CISO or an administrator to grant them")),
+        "{sentences:?}"
+    );
+}
+
+#[tokio::test]
 async fn a_request_turned_down_or_withdrawn_returns_under_review_with_its_reason() {
     let app = App::new("refused").await;
     let (dev_id, dev) = app.signed_in("dev", Role::Developer).await;

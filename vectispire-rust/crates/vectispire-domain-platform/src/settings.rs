@@ -310,11 +310,12 @@ pub fn plan(
                 ));
             }
         }
-        // The narrower scope hands every request a champion raises to a CISO or an administrator: with
-        // neither, those requests wait for nobody. One is enough — whoever it is asks a champion or a
-        // developer to raise what they would otherwise ask for themselves.
+        // Either narrower scope hands every request a champion raises — and, endorsing, every developer's
+        // exception — to a CISO or an administrator: with neither, those requests wait for nobody. One is
+        // enough — whoever it is asks a champion or a developer to raise what they would otherwise ask for.
         if setting == Setting::FourEyesChampionApproves
-            && value == "developers_only"
+            && vectispire_contracts::triage::ChampionScope::from_setting(Some(value.as_str()))
+                != vectispire_contracts::triage::ChampionScope::AnyRequest
             && snapshot.senior_approvers == 0
         {
             return Err(SaveRefusal::Invalid(

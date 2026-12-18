@@ -322,8 +322,16 @@ pub(in crate::routes) async fn pending(
             rules.push(rule);
         }
     }
-    let (reserved_issues, reserved_rules) =
-        reserved(&state, caller.account.role, &issues, &requesters, &rules).await?;
+    let scope = triage_store::four_eyes(&state.db).await?.champion_approves;
+    let (reserved_issues, reserved_rules) = reserved(
+        &state,
+        scope,
+        caller.account.role,
+        &issues,
+        &requesters,
+        &rules,
+    )
+    .await?;
     let mut rules: Vec<_> = rules.into_iter().map(|rule| rule.view).collect();
     rules.sort_by_key(|rule| std::cmp::Reverse(rule.id));
     Ok(Json(PendingApprovals {
@@ -332,6 +340,7 @@ pub(in crate::routes) async fn pending(
         truncated,
         reserved_issues,
         reserved_rules,
+        endorses: scope.endorses(caller.account.role),
     }))
 }
 
@@ -339,15 +348,17 @@ pub(in crate::routes) async fn pending(
 /// them to a CISO or an administrator — issues, then rules, by id. **The approval's own reading**: the same
 /// requester (the history's, [`vectispire_domain::exceptions::requester_of`]), the same role lookup, the same
 /// rule, so the screen withholds a button exactly where the server would answer 409. Nothing is read for a
-/// reader no scope holds back.
+/// reader no scope holds back. Where the reader only endorses (`developers_endorsed`), an exception somebody
+/// endorsed already and every standing rule are reserved too — the 409s `exception-already-endorsed` and
+/// `approver-out-of-scope` would answer.
 async fn reserved(
     state: &AppState,
+    scope: vectispire_domain::triage::ChampionScope,
     reader: vectispire_domain::role::Role,
     issues: &[ExceptionEntry],
     requesters: &[(i64, Option<String>)],
     rules: &[vectispire_storage::triage_rules::Rule],
 ) -> ApiResult<(Vec<i64>, Vec<i64>)> {
-    let scope = triage_store::four_eyes(&state.db).await?.champion_approves;
     if scope.admits(reader, None) {
         return Ok((Vec::new(), Vec::new()));
     }
@@ -360,22 +371,36 @@ async fn reserved(
         .iter()
         // The page was cut after the requesters were read: only what is listed is named.
         .filter(|(id, _)| issues.iter().any(|issue| issue.issue_id == *id))
-        .filter(|(_, name)| {
+        .filter(|(id, name)| {
             let role = name
                 .as_deref()
                 .and_then(|n| roles.get(n).copied().flatten());
-            !scope.admits(reader, role)
+            !scope.admits(reader, role) || (scope.endorses(reader) && endorsed(issues, *id))
         })
         .map(|(id, _)| *id)
         .collect();
     let mut reserved_rules = Vec::new();
     for rule in rules {
         let role = crate::routes::triage_rules::proposer_role(state, rule).await?;
-        if !scope.admits(reader, role) {
+        if !scope.admits_rule(reader, role) {
             reserved_rules.push(rule.view.id);
         }
     }
     Ok((reserved_issues, reserved_rules))
+}
+
+/// Whether the listed request `id` asks for an exception a champion endorsed already: its approval by another
+/// champion is refused, its `fixed` is not endorsed but settled.
+fn endorsed(issues: &[ExceptionEntry], id: i64) -> bool {
+    issues.iter().any(|issue| {
+        issue.issue_id == id
+            && issue.endorsed_by.is_some()
+            && issue
+                .requested_status
+                .as_deref()
+                .and_then(TriageStatus::lenient)
+                .is_some_and(TriageStatus::is_exception)
+    })
 }
 
 /// The issue a gesture on its request names, within the caller's visibility (404 otherwise), and waiting for
@@ -479,8 +504,15 @@ pub(in crate::routes) async fn approve(
             AuditOperation::IssueTriaged,
             done.id.to_string(),
             format!(
-                "Exception approved: \"{}\" asked by {} on {}, approved as asked{}",
-                done.status,
+                "Exception {}: \"{}\" asked by {} on {}, {}{}",
+                if done.endorsed {
+                    "endorsed"
+                } else {
+                    "approved"
+                },
+                done.requested
+                    .filter(|_| done.endorsed)
+                    .unwrap_or(done.status),
                 issue
                     .triage_requested_by
                     .as_deref()
@@ -488,6 +520,11 @@ pub(in crate::routes) async fn approve(
                 issue
                     .triage_requested_at
                     .map_or_else(|| "an unrecorded date".to_owned(), |at| at.java_string()),
+                if done.endorsed {
+                    "endorsed as asked — it waits for a CISO or an administrator to grant it"
+                } else {
+                    "approved as asked"
+                },
                 issue
                     .triage_expires_at
                     .map_or_else(String::new, |at| format!(

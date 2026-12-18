@@ -503,11 +503,16 @@ fn the_champion_s_scope_reads_no_row_as_any_request_and_a_stranger_as_the_narrow
         scope(Some("developers_only")),
         ChampionScope::DevelopersOnly
     );
-    // A cleared value, another case, a typo: none of them widens what a champion approves.
-    for strange in ["", "ANY_REQUEST", "any", " any_request"] {
+    assert_eq!(
+        scope(Some("developers_endorsed")),
+        ChampionScope::DevelopersEndorsed
+    );
+    // A cleared value, another case, a typo: none of them widens what a champion approves — each is read
+    // as the narrowest scope there is.
+    for strange in ["", "ANY_REQUEST", "any", " any_request", "developers"] {
         assert_eq!(
             scope(Some(strange)),
-            ChampionScope::DevelopersOnly,
+            ChampionScope::DevelopersEndorsed,
             "{strange:?}"
         );
     }
@@ -678,4 +683,64 @@ fn the_scope_s_refusal_says_who_asked_and_who_may_approve() {
             "{unnamed}"
         );
     }
+}
+
+#[test]
+fn developers_endorsed_keeps_a_champion_to_endorsing_developers_exceptions() {
+    let scope = ChampionScope::DevelopersEndorsed;
+    let champion = Role::SecurityChampion;
+    // Whose requests: a developer's only, as under developers_only — the unknown refused.
+    assert_eq!(
+        require_within_scope(scope, champion, Some("dev"), Some(Role::Developer)),
+        Ok(())
+    );
+    for requester in [
+        None,
+        Some(Role::SecurityChampion),
+        Some(Role::Ciso),
+        Some(Role::User),
+    ] {
+        assert!(
+            require_within_scope(scope, champion, Some("bob"), requester).is_err(),
+            "{requester:?}"
+        );
+    }
+    // What the approval does: a champion's endorses; nobody else's does, under any scope.
+    for role in Role::ALL.iter().copied() {
+        assert_eq!(scope.endorses(role), role == champion, "{role:?}");
+        for other in [ChampionScope::AnyRequest, ChampionScope::DevelopersOnly] {
+            assert!(!other.endorses(role), "{other:?} {role:?}");
+        }
+    }
+    // A standing rule: no champion approves one, a developer's included; the CISO and the administrator do.
+    assert!(!scope.admits_rule(champion, Some(Role::Developer)));
+    for senior in [Role::Ciso, Role::Admin] {
+        assert!(scope.admits_rule(senior, None), "{senior:?}");
+        assert!(scope.admits_rule(senior, Some(Role::SecurityChampion)));
+    }
+    // The two narrower scopes leave rules as they leave issues.
+    assert!(ChampionScope::DevelopersOnly.admits_rule(champion, Some(Role::Developer)));
+    assert!(!ChampionScope::DevelopersOnly.admits_rule(champion, Some(Role::SecurityChampion)));
+    assert!(ChampionScope::AnyRequest.admits_rule(champion, Some(Role::SecurityChampion)));
+}
+
+#[test]
+fn an_endorsement_refusal_and_its_record_say_what_waits_for_whom() {
+    let refusal = Refusal::AlreadyEndorsed {
+        endorser: "champ".to_owned(),
+    };
+    assert_eq!(refusal.code(), "exception-already-endorsed");
+    assert_eq!(
+        refusal.to_string(),
+        "champ has endorsed this request already: a CISO or an administrator grants it now (setting four_eyes_champion_approves). You may still turn it down."
+    );
+    assert_eq!(
+        endorsement_description(TriageStatus::NotAffected),
+        "Endorsed the request for \"not_affected\" — it waits for a CISO or an administrator to grant it"
+    );
+    // Not a security event: nothing was settled, nothing turned down.
+    assert_eq!(
+        signal(["pending_approval"], TriageStatus::PendingApproval),
+        None
+    );
 }

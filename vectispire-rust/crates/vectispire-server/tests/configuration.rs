@@ -645,7 +645,7 @@ mod settings_routes {
         assert_eq!(unknown.status, StatusCode::BAD_REQUEST, "{}", unknown.text);
         assert_eq!(
             unknown.detail(),
-            "Requests a security champion may approve — Expected value: any_request or developers_only."
+            "Requests a security champion may approve — Expected value: any_request or developers_only or developers_endorsed."
         );
         assert_eq!(app.stored("four_eyes_champion_approves").await, None);
         let saved = app.put("/api/v1/settings", &governor, narrow).await;

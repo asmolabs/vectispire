@@ -20,7 +20,7 @@ use vectispire_kernel::text::{java_trim, non_blank};
 use vectispire_kernel::wire_enum;
 
 pub use vectispire_contracts::triage::Approval;
-pub use vectispire_contracts::triage::{APPROVER_OUT_OF_SCOPE, ChampionScope};
+pub use vectispire_contracts::triage::{ALREADY_ENDORSED, APPROVER_OUT_OF_SCOPE, ChampionScope};
 pub use vectispire_contracts::triage::{BulkTriageRequest, MAX_REVIEW_DAYS, TriageRequest};
 /// A comment lands in two `text` columns: 16,000 characters always fit MySQL's 65,535 bytes.
 pub const MAX_COMMENT_LENGTH: usize = 16_000;
@@ -56,6 +56,11 @@ wire_enum! {
         /// entry names the rule (`rule_id`). It means one thing only: the issue appeared after the rule and
         /// nobody has looked at it since.
         Rule => "rule",
+        /// A security champion endorsed a developer's exception, which keeps waiting for a CISO or an
+        /// administrator (`four_eyes_champion_approves = developers_endorsed`). The status does not move —
+        /// pending approval to pending approval — and the entry is **not a request**: the requester of the
+        /// queue is read past it ([`crate::exceptions::requester_of`]).
+        Endorsement => "endorsement",
     }
 }
 
@@ -409,6 +414,12 @@ pub enum Refusal {
         /// Whether an account answers to that name today: it does, and is not a developer's — or none does.
         known: bool,
     },
+    /// 409 [`ALREADY_ENDORSED`]: under [`ChampionScope::DevelopersEndorsed`], a champion endorsing a request
+    /// another champion endorsed already. One endorsement is the step; a second adds no eyes the grant needs.
+    #[error(
+        "{endorser} has endorsed this request already: a CISO or an administrator grants it now (setting {CHAMPION_APPROVES}). You may still turn it down."
+    )]
+    AlreadyEndorsed { endorser: String },
     /// A decision from no account — a tracker's — that would approve a request waiting for a person.
     #[error("A tracker is not an approver: this request waits for a person to approve it.")]
     NotAnApprover,
@@ -427,6 +438,7 @@ impl Refusal {
             Self::NotFound => "not-found",
             Self::NotIndependent { .. } => "approver-not-independent",
             Self::ApproverOutOfScope { .. } => APPROVER_OUT_OF_SCOPE,
+            Self::AlreadyEndorsed { .. } => ALREADY_ENDORSED,
             Self::ApprovalDiffers { .. } => "triage-approval-differs",
             Self::ChangedMeanwhile => "issue-changed-meanwhile",
         }
@@ -615,6 +627,14 @@ pub fn audit_description(
     let asking = requested.map_or_else(String::new, |r| format!(" asking for \"{r}\""));
     let why = justification.map_or_else(String::new, |j| format!(" ({j})"));
     format!("Triage \"{status}\"{asking}{why}")
+}
+
+/// The audit entry's sentence for an endorsement: what the champion vouched for, and that it is not granted.
+#[must_use]
+pub fn endorsement_description(requested: TriageStatus) -> String {
+    format!(
+        "Endorsed the request for \"{requested}\" — it waits for a CISO or an administrator to grant it"
+    )
 }
 
 /// The one entry of a bulk decision: the audit log is never purged, and six hundred entries would

@@ -159,7 +159,9 @@ impl Setting {
     pub const fn choices(self) -> Option<&'static [&'static str]> {
         match self {
             // `crate::triage::ChampionScope`'s spellings, in its order (`tests` hold the two equal).
-            Self::FourEyesChampionApproves => Some(&["any_request", "developers_only"]),
+            Self::FourEyesChampionApproves => {
+                Some(&["any_request", "developers_only", "developers_endorsed"])
+            }
             _ => None,
         }
     }
