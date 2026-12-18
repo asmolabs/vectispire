@@ -223,7 +223,11 @@ fn SettingRow(
         (_, Some(_)) if key.choices().is_some() && !writable => rsx! {
             span { id: "{id}", class: "value-pill", {setting_words::choice(l, key, &shown)} }
         },
-        (_, Some(_)) if !writable => rsx! { span { id: "{id}", class: "value-pill", "{shown}" } },
+        // Any other value, read only — in words where the setting has some (the visibility rule's "assigned"
+        // read as a sentence, not as its wire value), as stored otherwise.
+        (_, Some(_)) if !writable => {
+            rsx! { span { id: "{id}", class: "value-pill", {setting_words::choice(l, key, &shown)} } }
+        }
         // One of a few words: a list, so that nobody types a value the save refuses. A stored value the
         // catalogue no longer offers stays listed, as stored, rather than silently becoming the first.
         (_, Some(_)) if key.choices().is_some() => {

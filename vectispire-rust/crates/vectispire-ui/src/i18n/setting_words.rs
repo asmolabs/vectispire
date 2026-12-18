@@ -534,6 +534,17 @@ pub fn choice(lang: Lang, setting: Setting, value: &str) -> &str {
         (Setting::FourEyesChampionApproves, "developers_endorsed", Lang::Fr) => {
             "Demandes des développeurs, visées — un RSSI ou un administrateur accorde les exceptions"
         }
+        // The visibility rule is read loosely by the server (`VisibilityMode::of`: case and spaces aside, anything
+        // but "everyone" partitions); the words follow the same reading.
+        (Setting::TargetVisibility, v, lang) => {
+            let everyone = v.trim().eq_ignore_ascii_case("everyone");
+            match (everyone, lang) {
+                (true, Lang::En) => "Every target, to every account",
+                (true, Lang::Fr) => "Toutes les cibles, pour tous les comptes",
+                (false, Lang::En) => "The targets assigned to each account",
+                (false, Lang::Fr) => "Les cibles attribuées à chaque compte",
+            }
+        }
         _ => value,
     }
 }
