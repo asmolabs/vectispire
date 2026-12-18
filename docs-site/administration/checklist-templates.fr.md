@@ -72,7 +72,9 @@ curl -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
   colonne d'identifiant est celui qui reste lisible.
 - **Tout ou rien.** Le paquet est lu en entier avant toute écriture. Une règle ou une preuve sur
   une ligne que le classeur n'a pas sous cette disposition refuse le paquet, et aucun brouillon
-  n'est laissé.
+  n'est laissé. Le brouillon, sa disposition et ses lignes sont ensuite écrits en une seule
+  transaction : une panne en cours de route ne laisse pas de brouillon non plus, et le paquet se
+  réinstalle simplement.
 - **Le résultat est un brouillon**, sans rien à remplir : chaque ligne de `rules` est mesurée, et
   Vectispire y répond dans la checklist de chaque projet. **Il n'est pas publié** : publier reste le
   geste de la section 5 — double validation active, par quelqu'un d'autre que le compte qui l'a

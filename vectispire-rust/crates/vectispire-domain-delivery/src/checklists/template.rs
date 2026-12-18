@@ -336,6 +336,18 @@ pub fn changed_meanwhile(ordinal: i64) -> Conflict {
     )
 }
 
+/// A package's lines take the proof and rule of the previous version's line of the same key; a version
+/// published while it was being installed changes which those are.
+#[must_use]
+pub fn published_meanwhile(slug: &str) -> Conflict {
+    Conflict::new(
+        Cause::TemplateChanged,
+        format!(
+            "Checklist template \"{slug}\" had a version published while this package was being installed; nothing was written. Install it again."
+        ),
+    )
+}
+
 #[must_use]
 pub fn has_draft(slug: &str) -> Conflict {
     Conflict::new(

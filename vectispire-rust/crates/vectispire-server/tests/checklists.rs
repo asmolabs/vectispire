@@ -3449,7 +3449,8 @@ async fn a_package_installs_a_draft_with_its_layout_proofs_and_rules_or_nothing_
     assert_eq!(version["label"], "1.1");
     assert_eq!(version["hasLayout"], true);
     assert_eq!(version["itemCount"], 5);
-    assert_eq!(version["revision"], 4);
+    // One write, not four edits: the draft was never there without its lines.
+    assert_eq!(version["revision"], 1);
     let items = installed.body["items"].as_array().expect("items");
     assert_eq!(
         (
@@ -3485,7 +3486,7 @@ async fn a_package_installs_a_draft_with_its_layout_proofs_and_rules_or_nothing_
             Method::POST,
             publish,
             &app.lead,
-            Some(json!({"revision": 4})),
+            Some(json!({"revision": 1})),
         )
         .await;
     assert_eq!(
@@ -3497,7 +3498,7 @@ async fn a_package_installs_a_draft_with_its_layout_proofs_and_rules_or_nothing_
             Method::POST,
             publish,
             &app.ciso,
-            Some(json!({"revision": 4})),
+            Some(json!({"revision": 1})),
         )
         .await;
     assert_eq!(published.status, StatusCode::OK, "{}", published.body);

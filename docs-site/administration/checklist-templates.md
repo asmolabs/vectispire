@@ -70,7 +70,8 @@ curl -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
   readable.
 - **All or nothing.** The package is read whole before anything is written. A rule or a proof on a
   line the workbook does not have under that layout refuses the package, and no draft is left
-  behind.
+  behind. The draft, its layout and its lines are then written in one transaction: a failure
+  part-way leaves no draft either, and the package can simply be installed again.
 - **The result is a draft**, with nothing left to fill in: every line of `rules` is measured and
   answered by Vectispire in each project's checklist. **It is not published**: publishing stays
   section 5's gesture — with four-eyes on, by somebody other than the account that installed it.

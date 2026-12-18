@@ -5,11 +5,12 @@
 #![allow(clippy::expect_used)]
 
 use vectispire_domain::checklists::answers::{ProofKind, TemplateVersionStatus};
+use vectispire_domain::checklists::items::{ChecklistItem, EvidenceRequirement, ItemKey};
 use vectispire_kernel::instant::Instant;
 use vectispire_storage::Database;
 use vectispire_storage::checklists::{
-    self as store, DraftEdit, Drafted, ItemsEdit, LineWrite, NewAnswer, NewImport, NewProof,
-    Opened, Opening, Person, Written,
+    self as store, DraftEdit, Drafted, Installed, ItemsEdit, LineWrite, NewAnswer, NewImport,
+    NewProof, Opened, Opening, Person, Written,
 };
 use vectispire_storage::fixtures;
 
@@ -62,6 +63,123 @@ async fn two_imports_at_once_make_one_draft() {
     let versions = store::versions(&db, template.id).await.expect("versions");
     assert_eq!(versions.len(), 1);
     assert_eq!(versions[0].status(), Some(TemplateVersionStatus::Draft));
+}
+
+fn line(id: &str, position: u32) -> ChecklistItem {
+    ChecklistItem {
+        key: ItemKey::from_id(id).expect("key"),
+        position,
+        domain: "Security".into(),
+        objective: "Objective".into(),
+        control: format!("Control {id}"),
+        contact: "AUTO".into(),
+        kpi: String::new(),
+        row: position + 5,
+        evidence: EvidenceRequirement::NONE,
+        bound_rule: Some("{\"kind\":\"dependency_analysis\"}".into()),
+    }
+}
+
+/// An install writes the template, its draft, the layout and every line in one transaction: when a
+/// line cannot be written, or the version it follows is no longer the newest published, none of it is
+/// there afterwards — not a draft with no line, which would block the template, nor the template an
+/// install on a new slug had just created.
+#[tokio::test]
+async fn an_install_is_written_whole_or_not_at_all() {
+    let db = migrated("install").await;
+    let installed = |items, follows| Installed {
+        layout: "{\"sheet\":\"Checklist\"}",
+        offers_not_applicable: true,
+        items,
+        follows,
+    };
+
+    // Two lines under one key: the second insert meets the table's unique key, after the template, the
+    // version and the first line were written.
+    let twice = [line("SEC-01", 1), line("SEC-01", 2)];
+    store::install(&db, &import("pack", b"PK"), &installed(&twice, None))
+        .await
+        .expect_err("the second line is refused by the key");
+    assert!(store::template(&db, "pack").await.expect("read").is_none());
+
+    // The caller worked its lines out against a published version that is not there.
+    let lines = [line("SEC-01", 1), line("SEC-02", 2)];
+    let moved = store::install(&db, &import("pack", b"PK"), &installed(&lines, Some(999)))
+        .await
+        .expect("answered");
+    assert_eq!(moved, Drafted::Moved);
+    assert!(store::template(&db, "pack").await.expect("read").is_none());
+
+    let Drafted::Made {
+        version_id,
+        created: true,
+    } = store::install(&db, &import("pack", b"PK"), &installed(&lines, None))
+        .await
+        .expect("install")
+    else {
+        panic!("a draft on a new template");
+    };
+    let version = store::version_by_id(&db, version_id)
+        .await
+        .expect("read")
+        .expect("version");
+    assert_eq!(
+        (
+            version.revision,
+            version.status.as_str(),
+            version.layout.as_deref(),
+            version.offers_not_applicable
+        ),
+        (1, "draft", Some("{\"sheet\":\"Checklist\"}"), true)
+    );
+    let items = store::items(&db, version_id).await.expect("items");
+    assert_eq!(
+        items
+            .iter()
+            .map(|i| i.item_key.as_str())
+            .collect::<Vec<_>>(),
+        ["id:SEC-01", "id:SEC-02"]
+    );
+    assert!(items.iter().all(|i| i.bound_rule.is_some()));
+
+    // One draft at a time, as for an import; and published, it is what the next install must follow.
+    assert_eq!(
+        store::install(&db, &import("pack", b"PK"), &installed(&lines, None))
+            .await
+            .expect("answered"),
+        Drafted::HasDraft
+    );
+    assert!(
+        store::publish(&db, version_id, 1, "x", now())
+            .await
+            .expect("publish")
+    );
+    assert_eq!(
+        store::install(&db, &import("pack", b"PK"), &installed(&lines, None))
+            .await
+            .expect("answered"),
+        Drafted::Moved
+    );
+    let Drafted::Made { created: false, .. } = store::install(
+        &db,
+        &import("pack", b"PK"),
+        &installed(&lines, Some(version_id)),
+    )
+    .await
+    .expect("install") else {
+        panic!("the next draft");
+    };
+    let template = store::template(&db, "pack")
+        .await
+        .expect("read")
+        .expect("template");
+    assert_eq!(
+        store::versions(&db, template.id)
+            .await
+            .expect("versions")
+            .len(),
+        2
+    );
 }
 
 /// An edit or a publication naming a revision the version has left writes nothing.

@@ -343,6 +343,22 @@ pub enum Drafted {
     Made { version_id: i64, created: bool },
     /// The template already has a draft: one at a time.
     HasDraft,
+    /// An install only: the newest published version is no longer the one the installed lines were
+    /// worked out against. Nothing written.
+    Moved,
+}
+
+/// What an install writes with the draft itself: the layout its items were read by, and those items,
+/// each already carrying its proof and its rule.
+#[derive(Debug)]
+pub struct Installed<'a> {
+    pub layout: &'a str,
+    pub offers_not_applicable: bool,
+    pub items: &'a [ChecklistItem],
+    /// The newest published version the caller read, `None` when the template had none — a line of it
+    /// lends its proof and rule to the line of the same key. Compared under the template's lock: a
+    /// version published in between would have lent other ones.
+    pub follows: Option<i64>,
 }
 
 const INSERT_TEMPLATE: &str =
@@ -409,10 +425,29 @@ async fn next_and_previous(
 /// Imports a workbook as the template's next version, a draft — the template created when the slug is
 /// new. Decided under the template's row lock.
 pub async fn import(db: &Database, new: &NewImport<'_>) -> Result<Drafted> {
+    drafted(db, new, None).await
+}
+
+/// [`import`], with the draft's layout and items written in the same transaction: the draft exists
+/// whole or not at all. A package is one gesture, and a failure between its writes would otherwise
+/// leave a draft with no line, which blocks the template until somebody sets it aside.
+pub async fn install(
+    db: &Database,
+    new: &NewImport<'_>,
+    installed: &Installed<'_>,
+) -> Result<Drafted> {
+    drafted(db, new, Some(installed)).await
+}
+
+async fn drafted(
+    db: &Database,
+    new: &NewImport<'_>,
+    installed: Option<&Installed<'_>>,
+) -> Result<Drafted> {
     let mut attempt = 0;
     loop {
         attempt += 1;
-        let outcome = import_once(db, new).await;
+        let outcome = import_once(db, new, installed).await;
         match outcome {
             // Two imports creating one template at once: the slug's key refuses the second; read as
             // the draft the first made when the committed rows say so.
@@ -436,7 +471,11 @@ pub async fn import(db: &Database, new: &NewImport<'_>) -> Result<Drafted> {
     }
 }
 
-async fn import_once(db: &Database, new: &NewImport<'_>) -> Result<Drafted> {
+async fn import_once(
+    db: &Database,
+    new: &NewImport<'_>,
+    installed: Option<&Installed<'_>>,
+) -> Result<Drafted> {
     transaction!(db, |tx| {
         let (template_id, created) = match lock_template(tx, new.slug).await? {
             Some(id) => (id, false),
@@ -453,28 +492,36 @@ async fn import_once(db: &Database, new: &NewImport<'_>) -> Result<Drafted> {
             (false, Drafted::HasDraft)
         } else {
             let (ordinal, previous) = next_and_previous(tx, template_id).await?;
-            let version_id = crate::insert_returning_id!(in tx, INSERT_VERSION, |q| q
-                .bind(template_id)
-                .bind(ordinal)
-                .bind(new.label)
-                .bind(TemplateVersionStatus::Draft.wire_name())
-                .bind(new.sha256)
-                .bind(i64::try_from(new.bytes.len()).unwrap_or(i64::MAX))
-                .bind(new.bytes)
-                .bind(None::<String>)
-                .bind(false)
-                .bind(previous)
-                .bind(None::<i64>)
-                .bind(new.authors)
-                .bind(new.now.offset_date_time())
-                .bind(new.by))?;
-            (
-                true,
-                Drafted::Made {
-                    version_id,
-                    created,
-                },
-            )
+            if installed.is_some_and(|i| i.follows != previous) {
+                // Rolled back: a template created just above for this install goes with it.
+                (false, Drafted::Moved)
+            } else {
+                let version_id = crate::insert_returning_id!(in tx, INSERT_VERSION, |q| q
+                    .bind(template_id)
+                    .bind(ordinal)
+                    .bind(new.label)
+                    .bind(TemplateVersionStatus::Draft.wire_name())
+                    .bind(new.sha256)
+                    .bind(i64::try_from(new.bytes.len()).unwrap_or(i64::MAX))
+                    .bind(new.bytes)
+                    .bind(installed.map(|i| i.layout))
+                    .bind(installed.is_some_and(|i| i.offers_not_applicable))
+                    .bind(previous)
+                    .bind(None::<i64>)
+                    .bind(new.authors)
+                    .bind(new.now.offset_date_time())
+                    .bind(new.by))?;
+                if let Some(installed) = installed {
+                    insert_items(tx, version_id, installed.items).await?;
+                }
+                (
+                    true,
+                    Drafted::Made {
+                        version_id,
+                        created,
+                    },
+                )
+            }
         }
     })
 }
