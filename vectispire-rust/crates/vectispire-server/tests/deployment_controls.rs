@@ -762,8 +762,9 @@ async fn attempts_sent_together_never_exceed_the_ceiling() {
         fixtures::scalar(&db, "select count(*) from t_login_attempt")
             .await
             .expect("count"),
-        i64::from(admitted),
-        "every refused attempt took its row back"
+        // One row per counter the budget reads: the quarter of an hour's and the day's.
+        i64::from(admitted) * 2,
+        "every refused attempt took its rows back"
     );
 }
 
