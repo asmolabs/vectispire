@@ -3,7 +3,10 @@
 //!
 //! **The order is the guarantee.** Everything that refuses runs before anything is written: the source must
 //! be a Java database at a version this build carries ([`java_schema::installed`] — a failed, changed,
-//! out-of-order or newer version is refused), the target must be empty. The target's history is opened
+//! out-of-order or newer version is refused), the target must be empty, and the source's audit chain must
+//! verify — it is what shows the dates were written in UTC (`source_chain`) — and its sealed values must
+//! open under the configured keys (`source_sealed`), and no two gate policies of a scope may share a version
+//! (`source_gate_policies`, which also names the active policies the conversion switches off). The target's history is opened
 //! first with an import row marked **unfinished**, and that row is completed last, after every check —
 //! so a conversion that stops half-way, for any reason, leaves a database every start refuses, never one
 //! that looks converted.
@@ -13,11 +16,13 @@
 //!    [`migrate::BASELINE_JAVA_VERSION`], else Java's files up to the source's version;
 //! 2. the catalogues compared — same tables, same columns — and the tables ordered by foreign key;
 //! 3. the rows copied, table by table, each converted ([`java_import::convert`]) and digested;
-//! 4. the copy verified: the source's count of every table, and the target read back to the same digest;
+//! 4. the copy verified: the target read back to the digest written, and the source read a second time
+//!    to that same digest — unchanged while it was copied;
 //! 5. from an older source, Java's remaining files played on the copied rows, as the Java control plane
 //!    would have played them; the baseline then recorded as reached;
 //! 6. the counters moved past the copied ids, Rust's migrations applied, what Flyway's history said
-//!    carried (since when reopenings are recorded);
+//!    carried (since when reopenings are recorded), and what a Rust migration could only guess of a Java
+//!    row set right (each checklist contact on the template of its project's latest revision);
 //! 7. the audit chain verified on the target, to the same verdict as on the source; the sealed values
 //!    counted against the configured keys, to the same census as the source's; the history checked as a
 //!    start checks it;
@@ -29,8 +34,9 @@ use crate::database_url::{Credentials, DatabaseUrl, TlsSettings};
 use crate::kms::Kms;
 use crate::state::AppState;
 use std::time::Instant as Elapsed;
-use vectispire_domain::audit::{Verification, verify_chain};
+use vectispire_domain::audit::{Verification, compute_entry_hash, verify_chain};
 use vectispire_domain::encryption_census::StoreCensus;
+use vectispire_kernel::instant::Duration;
 use vectispire_storage::audit::{self, StoredEntry};
 use vectispire_storage::java_import::{self, Catalogue, Pair};
 use vectispire_storage::{Database, StorageError, java_schema, migrate};
@@ -176,9 +182,22 @@ fn without_credentials(url: &str) -> String {
 pub struct Arguments {
     pub from: String,
     pub to: String,
+    pub options: Options,
+}
+
+/// What the person running the conversion accepted, in so many words, on the command line.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Options {
+    /// `--accept-broken-audit-chain`: the source's audit chain does not verify, the person has seen why and
+    /// carries the log as it is. Never an answer to dates written in local time, which stay refused.
+    pub accept_broken_audit_chain: bool,
+    /// `--accept-unreadable-sealed-values`: the source holds sealed values no configured key opens — a key
+    /// lost long ago, or no key given — and the person carries them unproven.
+    pub accept_unreadable_sealed_values: bool,
 }
 
 pub const USAGE: &str = "usage: vectispire migrate --from <Java database URL> --to <new, empty database URL>\n\
+     \x20                         [--accept-broken-audit-chain] [--accept-unreadable-sealed-values]\n\
      \n\
      A URL is mysql://host:port/database, postgres://host:port/database, or Java's\n\
      jdbc:mysql://host:port/database — without a user or a password, which a command line shows to every\n\
@@ -187,13 +206,21 @@ pub const USAGE: &str = "usage: vectispire migrate --from <Java database URL> --
      option (sslMode=VERIFY_IDENTITY, sslmode=verify-full, ssl-ca=/path/ca.pem…), required by default for a\n\
      database that is not on this machine or a one-label container name.\n\
      ENCRYPTION_KEY (and VECTISPIRE_PREVIOUS_ENCRYPTION_KEYS) as the Java control plane had them: the\n\
-     sealed values are counted under them on both sides.";
+     sealed values are counted under them on both sides.\n\
+     \n\
+     A source whose audit chain does not verify is refused before anything is written, the first broken\n\
+     entry named: --accept-broken-audit-chain carries it as it is, once you know why it is broken. Dates\n\
+     the Java control plane wrote in local time (its container had TZ set) are refused either way.\n\
+     A source holding sealed values that no configured key opens is refused too — the key is missing or is\n\
+     not the Java control plane's: --accept-unreadable-sealed-values carries them, unproven.";
 
 impl Arguments {
-    /// `--from X --to Y`, in either order, `--from=X` as well; anything else is refused.
+    /// `--from X --to Y`, in either order, `--from=X` as well, and the two `--accept-…` options; anything
+    /// else is refused.
     pub fn parse(arguments: impl IntoIterator<Item = String>) -> Result<Self, MigrationError> {
         let mut from = None;
         let mut to = None;
+        let mut options = Options::default();
         let mut arguments = arguments.into_iter();
         while let Some(argument) = arguments.next() {
             let (name, inline) = match argument.split_once('=') {
@@ -203,6 +230,14 @@ impl Arguments {
             let slot = match name.as_str() {
                 "--from" => &mut from,
                 "--to" => &mut to,
+                "--accept-broken-audit-chain" if inline.is_none() => {
+                    options.accept_broken_audit_chain = true;
+                    continue;
+                }
+                "--accept-unreadable-sealed-values" if inline.is_none() => {
+                    options.accept_unreadable_sealed_values = true;
+                    continue;
+                }
                 "--help" | "-h" => return Err(MigrationError::Usage(USAGE.to_owned())),
                 other => {
                     return Err(MigrationError::Usage(format!(
@@ -220,7 +255,7 @@ impl Arguments {
             }
         }
         match (from, to) {
-            (Some(from), Some(to)) => Ok(Self { from, to }),
+            (Some(from), Some(to)) => Ok(Self { from, to, options }),
             _ => Err(MigrationError::Usage(USAGE.to_owned())),
         }
     }
@@ -251,6 +286,7 @@ pub async fn run(
     from: &Endpoint,
     to: &Endpoint,
     keys: Kms,
+    options: Options,
     log: Log<'_>,
 ) -> Result<Summary, MigrationError> {
     let started = Elapsed::now();
@@ -277,6 +313,10 @@ pub async fn run(
         )));
     }
 
+    source_chain(&source, options, log).await?;
+    let sealed = source_sealed(&source, &installed, &keys, options, log).await?;
+    source_gate_policies(&source, &installed, log).await?;
+
     // ---- from here the target is written, and marked unfinished until the end.
     migrate::begin_import(
         &target,
@@ -285,7 +325,7 @@ pub async fn run(
     .await
     .map_err(refused)?;
     log("target: history opened, the import marked unfinished");
-    let summary = convert(&source, &target, &installed, keys, log)
+    let summary = convert(&source, &target, &installed, keys, sealed, log)
         .await
         .map_err(|error| match error {
             MigrationError::Refused(reason) => MigrationError::Failed(reason),
@@ -316,6 +356,7 @@ async fn convert(
     target: &Database,
     installed: &java_schema::Installed,
     keys: Kms,
+    source_sealed: Option<Vec<StoreCensus>>,
     log: Log<'_>,
 ) -> Result<Summary, MigrationError> {
     let newest = migrate::BASELINE_JAVA_VERSION;
@@ -343,6 +384,8 @@ async fn convert(
         plan.order.len(),
         plan.deferred.len()
     ));
+
+    case_changes(source, target, &source_catalogue, log).await?;
 
     // 3. The copy.
     let deferred = java_import::drop_foreign_keys(target, &plan.deferred)
@@ -382,17 +425,9 @@ async fn convert(
         .await
         .map_err(failed)?;
 
-    // 4. The copy verified: every count the source's, every digest read back.
+    // 4. The copy verified: the target read back to the digest written, and the source read a second
+    //    time to that same digest — a count alone does not see a row changed after its page was read.
     for (pair, done) in &copied {
-        let in_source = java_import::count(source, pair.source)
-            .await
-            .map_err(failed)?;
-        if in_source != done.rows {
-            return Err(failed(format!(
-                "{}: the source now holds {in_source} rows, {} were copied — is the Java control plane stopped?",
-                pair.source.name, done.rows
-            )));
-        }
         let read_back = java_import::digest(target, pair.target)
             .await
             .map_err(failed)?;
@@ -403,8 +438,25 @@ async fn convert(
             )));
         }
     }
+    for (pair, done) in &copied {
+        let again = java_import::source_digest(source, *pair)
+            .await
+            .map_err(failed)?;
+        if again.rows != done.rows {
+            return Err(failed(format!(
+                "{}: the source now holds {} rows, {} were copied — is the Java control plane stopped?",
+                pair.source.name, again.rows, done.rows
+            )));
+        }
+        if again != *done {
+            return Err(failed(format!(
+                "{}: the source's rows changed while they were being copied — is the Java control plane stopped, every replica of it?",
+                pair.source.name
+            )));
+        }
+    }
     log(&format!(
-        "verified: {} tables, {rows} rows, every count equal to the source's and every table read back to its digest",
+        "verified: {} tables, {rows} rows, every table read back to its digest and the source read again to the same — nothing changed meanwhile",
         copied.len()
     ));
     java_import::reset_identities(target, &target_catalogue)
@@ -447,6 +499,22 @@ async fn convert(
         ));
     }
 
+    let unattached = java_import::carry_checklist_contacts(target)
+        .await
+        .map_err(failed)?;
+    if unattached.is_empty() {
+        log("carried: each checklist contact onto the template of its project's latest revision");
+    } else {
+        log(&format!(
+            "checklist contacts kept but shown nowhere — their project has no checklist, link them again once it opens one: {}",
+            unattached
+                .iter()
+                .map(|c| format!("{} (project #{})", c.profile, c.project_id))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ));
+    }
+
     // 7. The audit chain, the sealed values, the history.
     let chain = verification(target).await.map_err(failed)?;
     match java_verification(source).await {
@@ -470,18 +538,24 @@ async fn convert(
             "audit chain: verified ({} entries from before the chain)",
             chain.unverifiable
         )),
+        // Only ever reached with `--accept-broken-audit-chain`: `source_chain` refused it otherwise.
         Some(broken) => log(&format!(
             "audit chain: broken on the source already, and carried as it was — {broken}"
         )),
     }
-    let theirs = census(source, &keys).await;
     let ours = census(target, &keys).await.map_err(failed)?;
-    if let Ok(theirs) = theirs
-        && theirs != ours
-    {
-        return Err(failed(
-            "the sealed values do not open on the target as they open on the source",
-        ));
+    match &source_sealed {
+        Some(theirs) if *theirs != ours => {
+            return Err(failed(format!(
+                "the sealed values do not open on the target as they open on the source: {}",
+                census_difference(theirs, &ours)
+            )));
+        }
+        Some(_) => {}
+        // Said by `source_sealed` when it happened; said again where the proof is missing.
+        None => log(
+            "sealed values: NOT compared with the source's, which could not be counted — check GET /actuator/encryption after the first start",
+        ),
     }
     let unreadable: u64 = ours.iter().map(|s| s.unreadable).sum();
     let sealed: u64 = ours.iter().map(|s| s.current + s.previous_key).sum();
@@ -499,12 +573,17 @@ async fn convert(
     let waiting = crate::encryption_census::unbound_git_tokens(target, &keys)
         .await
         .map_err(failed)?;
-    if let Ok(theirs) = crate::encryption_census::unbound_git_tokens(source, &keys).await
-        && theirs != waiting
-    {
-        return Err(failed(
-            "the HTTPS tokens do not open on the target as they open on the source",
-        ));
+    // Counted on the source whenever its census was: read through Rust's own enumeration, this count
+    // failed on every Java database — no table of V13's — and the comparison below never ran.
+    if source_sealed.is_some() {
+        let theirs = crate::encryption_census::java_unbound_git_tokens(source, &keys)
+            .await
+            .map_err(failed)?;
+        if theirs != waiting {
+            return Err(failed(
+                "the HTTPS tokens do not open on the target as they open on the source",
+            ));
+        }
     }
     if waiting > 0 {
         log(&format!(
@@ -560,6 +639,114 @@ fn source_table<'a>(
         .ok_or_else(|| failed(format!("{name} is missing from the source")))
 }
 
+/// Refuses, before anything is written, a source whose audit chain does not verify.
+///
+/// The chain is the only witness the conversion has of **what zone Java wrote its dates in**: `datetime(6)`
+/// holds none, Rust reads every one as UTC, and an entry's hash covers its true instant. A Java control
+/// plane whose container had `TZ` set wrote local time; read as UTC every date of the installation moves
+/// by an hour or two — deadlines, first sightings, acceptances — and on PostgreSQL the shift is engraved
+/// in a `timestamptz`. Before this check the one symptom was a log line saying the chain was "broken on
+/// the source already", the conversion succeeding since both sides read alike.
+///
+/// So a broken chain stops the conversion. When its entries verify once moved by a whole offset, the
+/// refusal names the offset and no option lifts it: this build has no conversion for such dates. Any
+/// other break — a row rewritten or deleted years ago — is the installation's history, carried as it is
+/// once the person says so (`--accept-broken-audit-chain`).
+async fn source_chain(
+    source: &Database,
+    options: Options,
+    log: Log<'_>,
+) -> Result<(), MigrationError> {
+    // An older source's audit table is not one this build reads: step 7 then requires the target's to hold.
+    let Ok(entries) = audit::java_chain_order(source).await else {
+        log(
+            "source: the audit chain could not be read at this Java version, so the zone its dates were written in is not checked",
+        );
+        return Ok(());
+    };
+    if !entries.iter().any(|e| e.verifiable().hash().is_some()) {
+        log(
+            "source: no chained audit entry, so the zone its dates were written in could not be checked — the conversion reads them as UTC",
+        );
+        return Ok(());
+    }
+    let verdict = chain_verdict(&entries);
+    let Some(broken) = verdict.broken else {
+        log("source: the audit chain verifies, its dates read as UTC");
+        return Ok(());
+    };
+    let offsets = written_offsets(&entries);
+    if !offsets.is_empty() {
+        return Err(MigrationError::Refused(format!(
+            "the source's dates were not written in UTC: its audit entries verify once read as {} — the Java \
+             control plane ran with a local time zone (TZ, or -Duser.timezone). Converted as they are, every \
+             date of the installation would move by that much; this build does not convert such a database",
+            offsets
+                .iter()
+                .map(|minutes| utc_offset(*minutes))
+                .collect::<Vec<_>>()
+                .join(" and ")
+        )));
+    }
+    if options.accept_broken_audit_chain {
+        log(&format!(
+            "source: the audit chain is broken, and accepted as it is (--accept-broken-audit-chain) — {broken}"
+        ));
+        return Ok(());
+    }
+    Err(MigrationError::Refused(format!(
+        "the source's audit chain does not verify — {broken} Find out why before the switch: afterwards a \
+         break made by the conversion could not be told from this one. To carry the log as it is, run again \
+         with --accept-broken-audit-chain"
+    )))
+}
+
+/// How many entries whose hash fails are tried against other offsets: enough to meet both of a zone's
+/// offsets across a change of hour, bounded so that a million-row log rewritten by hand costs nothing.
+const OFFSET_SAMPLE: usize = 512;
+
+/// The offsets from UTC, in minutes, under which entries whose hash fails as read verify after all —
+/// empty when none does. A zone with summer time gives two.
+///
+/// A stored `datetime` is the true instant plus the writer's offset, so the true one is the stored one
+/// less the offset. Every quarter of an hour from UTC−12:00 to UTC+14:00 is tried, which covers every
+/// zone in use; a SHA-256 that matches is no coincidence.
+fn written_offsets(entries: &[StoredEntry]) -> Vec<i64> {
+    let mut found = std::collections::BTreeSet::new();
+    let failing = entries
+        .iter()
+        .map(StoredEntry::verifiable)
+        .filter(|e| {
+            e.hash()
+                .is_some_and(|hash| hash != compute_entry_hash(&e.entry))
+        })
+        .take(OFFSET_SAMPLE);
+    for entry in failing {
+        let Some(stored) = entry.entry.timestamp else {
+            continue;
+        };
+        let verifies_at = (-12 * 4..=14 * 4_i64)
+            .map(|quarter| quarter * 15)
+            .filter(|minutes| *minutes != 0)
+            .find(|minutes| {
+                let mut moved = entry.entry.clone();
+                moved.timestamp = Some(stored - Duration::minutes(*minutes));
+                entry.hash() == Some(compute_entry_hash(&moved).as_str())
+            });
+        if let Some(minutes) = verifies_at {
+            found.insert(minutes);
+        }
+    }
+    found.into_iter().collect()
+}
+
+/// `UTC+02:00`, `UTC-03:30`.
+fn utc_offset(minutes: i64) -> String {
+    let sign = if minutes < 0 { '-' } else { '+' };
+    let minutes = minutes.abs();
+    format!("UTC{sign}{:02}:{:02}", minutes / 60, minutes % 60)
+}
+
 /// The audit chain's verdict, as `GET /api/v1/audit/verify` gives it.
 async fn verification(db: &Database) -> Result<Verification, StorageError> {
     Ok(chain_verdict(&audit::all_in_chain_order(db).await?))
@@ -575,6 +762,200 @@ fn chain_verdict(entries: &[StoredEntry]) -> Verification {
     verify_chain(&verifiable)
 }
 
+/// MySQL → PostgreSQL: says what an exact comparison changes on rows the copy leaves as they are
+/// ([`java_import::review_case`]) — who signs in only under a name as written, and which recorded names
+/// stop joining their account. Java 1.0 promised MySQL alone, so an installation choosing PostgreSQL at the
+/// switch changes how its unchanged data is compared; the choice is its own, and it is told what it costs.
+async fn case_changes(
+    source: &Database,
+    target: &Database,
+    catalogue: &Catalogue,
+    log: Log<'_>,
+) -> Result<(), MigrationError> {
+    use vectispire_storage::Engine;
+    if (source.engine(), target.engine()) != (Engine::MySql, Engine::Postgres) {
+        return Ok(());
+    }
+    let review = java_import::review_case(source, catalogue)
+        .await
+        .map_err(failed)?;
+    log(&format!(
+        "engines: MySQL compared names without regard to case, PostgreSQL compares them exactly — on the target an account signs in only under its name as written. Accounts whose name holds a capital letter: {}",
+        if review.capitalised_accounts.is_empty() {
+            "none".to_owned()
+        } else {
+            review.capitalised_accounts.join(", ")
+        }
+    ));
+    if !review.recorded.is_empty() {
+        log(&format!(
+            "engines: names recorded beside a decision (columns named …_by, author, actor, owner, user_id) that matched their account on MySQL and will not on PostgreSQL — copied as they are: {}",
+            review
+                .recorded
+                .iter()
+                .map(|r| format!("{} {:?} (account {})", r.place, r.recorded, r.username))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ));
+    }
+    Ok(())
+}
+
+/// Names the gate policies Rust's V14 will switch off, and refuses those it would stop on — both read on
+/// the source, before anything is written ([`java_import::review_gate_policies`]).
+async fn source_gate_policies(
+    source: &Database,
+    installed: &java_schema::Installed,
+    log: Log<'_>,
+) -> Result<(), MigrationError> {
+    let scope = |p: &java_import::GatePolicyRow| {
+        format!(
+            "#{} ({} {}, version {})",
+            p.id, p.target_kind, p.target_id, p.version
+        )
+    };
+    let review = match java_import::review_gate_policies(source).await {
+        Ok(review) => review,
+        // An older source's table may not be one this build reads: V14 then decides alone, and says nothing.
+        Err(unread) if installed.version < migrate::BASELINE_JAVA_VERSION => {
+            log(&format!(
+                "source: its gate policies could not be read at Java V{} ({unread}) — a scope with several active ones keeps the latest, unnamed here",
+                installed.version
+            ));
+            return Ok(());
+        }
+        Err(unread) => return Err(refused(unread)),
+    };
+    if !review.same_version.is_empty() {
+        return Err(MigrationError::Refused(format!(
+            "gate policies share a version number within their scope, which Vectispire 2 does not allow: {}. \
+             A pipeline's verdict names its policy by that number: on the Java database, give each a number \
+             of its own (the superseded one a free number, never the active one's), then run again",
+            review
+                .same_version
+                .iter()
+                .map(scope)
+                .collect::<Vec<_>>()
+                .join(", ")
+        )));
+    }
+    if !review.superseded.is_empty() {
+        log(&format!(
+            "gate policies: active alongside a later one of their scope, and switched off by the conversion — Java applied the later one, as Vectispire 2 will: {}",
+            review
+                .superseded
+                .iter()
+                .map(scope)
+                .collect::<Vec<_>>()
+                .join(", ")
+        ));
+    }
+    Ok(())
+}
+
+/// Counts the source's sealed values before anything is written — what the target must count again
+/// (step 7) — and refuses a source holding values no configured key opens.
+///
+/// **This comparison is the proof that every Git token, deploy key and second factor opens after the
+/// switch**, and it has passed empty twice: read with the census of a Rust database the source has no V13
+/// table, the read failed and `if let Ok(theirs)` skipped the comparison without a line; and with no
+/// `ENCRYPTION_KEY`, or the wrong one, both sides count everything unreadable — equal, so accepted. A
+/// source at the newest Java version is now counted or the conversion stops; an older one, whose tables
+/// this build may not read, says on the log that nothing was compared; and unreadable values are refused
+/// until the person accepts them in words.
+async fn source_sealed(
+    source: &Database,
+    installed: &java_schema::Installed,
+    keys: &Kms,
+    options: Options,
+    log: Log<'_>,
+) -> Result<Option<Vec<StoreCensus>>, MigrationError> {
+    let census = match crate::encryption_census::java_census(source, keys).await {
+        Ok(census) => census,
+        Err(unread) if installed.version < migrate::BASELINE_JAVA_VERSION => {
+            log(&format!(
+                "source: its sealed values could not be counted at Java V{} ({unread}) — they will NOT be compared with the target's",
+                installed.version
+            ));
+            return Ok(None);
+        }
+        Err(unread) => {
+            return Err(MigrationError::Refused(format!(
+                "the source's sealed values could not be counted: {unread}"
+            )));
+        }
+    };
+    // An HTTPS token Java sealed for its row alone is counted with what no key opens, and every Java
+    // database that has one holds it so: it opens, for the place it had, and waits to be bound to its
+    // host after the conversion. Only what no key opens for either place is a reason to refuse.
+    let waiting = crate::encryption_census::java_unbound_git_tokens(source, keys)
+        .await
+        .map_err(|unread| {
+            MigrationError::Refused(format!(
+                "the source's HTTPS tokens could not be counted: {unread}"
+            ))
+        })?;
+    let git_tokens = vectispire_domain::encryption_census::Store::GitTokens.wire_name();
+    let unreadable: Vec<String> = census
+        .iter()
+        .map(|store| {
+            let lost = if store.store == git_tokens {
+                store.unreadable.saturating_sub(waiting)
+            } else {
+                store.unreadable
+            };
+            (store, lost)
+        })
+        .filter(|(_, lost)| *lost > 0)
+        .map(|(store, lost)| format!("{} ({lost})", store.store))
+        .collect();
+    if unreadable.is_empty() {
+        return Ok(Some(census));
+    }
+    let why = if keys.can_seal() {
+        "the configured ENCRYPTION_KEY is not the one they were sealed under"
+    } else {
+        "ENCRYPTION_KEY is not set"
+    };
+    if options.accept_unreadable_sealed_values {
+        log(&format!(
+            "source: sealed values no configured key opens, accepted as they are (--accept-unreadable-sealed-values) — {}",
+            unreadable.join(", ")
+        ));
+        return Ok(Some(census));
+    }
+    Err(MigrationError::Refused(format!(
+        "the source holds sealed values no configured key opens — {}: {why}. Give the Java control plane's \
+         ENCRYPTION_KEY (and VECTISPIRE_PREVIOUS_ENCRYPTION_KEYS), so the conversion can prove they open on \
+         the target; if that key is lost, run again with --accept-unreadable-sealed-values",
+        unreadable.join(", ")
+    )))
+}
+
+/// The stores whose counts differ, by name and count — never a value.
+fn census_difference(theirs: &[StoreCensus], ours: &[StoreCensus]) -> String {
+    theirs
+        .iter()
+        .zip(ours)
+        .filter(|(their, our)| their != our)
+        .map(|(their, our)| {
+            format!(
+                "{}: source {} current / {} previous key / {} unreadable / {} clear, target {} / {} / {} / {}",
+                their.store,
+                their.current,
+                their.previous_key,
+                their.unreadable,
+                their.clear,
+                our.current,
+                our.previous_key,
+                our.unreadable,
+                our.clear
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("; ")
+}
+
 /// The sealed stores counted against `keys`, as `GET /actuator/encryption` counts them.
 async fn census(db: &Database, keys: &Kms) -> Result<Vec<StoreCensus>, MigrationError> {
     let state = AppState::new(db.clone(), Clock::System, keys.clone()).map_err(failed)?;
@@ -584,9 +965,82 @@ async fn census(db: &Database, keys: &Kms) -> Result<Vec<StoreCensus>, Migration
 #[cfg(test)]
 mod tests {
     use super::*;
+    use vectispire_kernel::instant::Instant;
 
     fn arguments(line: &[&str]) -> Result<Arguments, MigrationError> {
         Arguments::parse(line.iter().map(|s| (*s).to_owned()))
+    }
+
+    fn entry(id: &str, at: Instant, previous: Option<&str>) -> StoredEntry {
+        let mut entry = StoredEntry {
+            id: id.to_owned(),
+            timestamp: at,
+            operation_type: "LOGIN".to_owned(),
+            resource_id: "admin".to_owned(),
+            description: "signed in".to_owned(),
+            user_id: Some("admin".to_owned()),
+            ip_address: None,
+            user_agent: None,
+            previous_hash: previous.map(str::to_owned),
+            entry_hash: None,
+            erased_by: None,
+        };
+        entry.entry_hash = Some(compute_entry_hash(&entry.verifiable().entry));
+        entry
+    }
+
+    /// A zone with summer time gives two offsets, and both are named; a row rewritten by hand gives none —
+    /// a break that is no time zone must never be reported as one.
+    #[test]
+    fn dates_written_in_local_time_are_told_from_a_rewritten_row() {
+        let winter = Instant::utc(2026, 1, 10, 9, 0, 0).expect("instant");
+        let summer = Instant::utc(2026, 7, 10, 9, 0, 0).expect("instant");
+        let first = entry("a", winter, None);
+        let second = entry("b", summer, first.entry_hash.as_deref());
+        assert!(written_offsets(&[first.clone(), second.clone()]).is_empty());
+
+        // As a Java control plane in Europe/Brussels stored them, read back as UTC.
+        let mut local = [first.clone(), second.clone()];
+        local[0].timestamp = winter + Duration::hours(1);
+        local[1].timestamp = summer + Duration::hours(2);
+        assert_eq!(written_offsets(&local), vec![60, 120]);
+        local[0].timestamp = winter - Duration::minutes(210);
+        assert_eq!(written_offsets(&local[..1]), vec![-210]);
+        assert_eq!(
+            (utc_offset(120), utc_offset(-210)),
+            ("UTC+02:00".to_owned(), "UTC-03:30".to_owned())
+        );
+
+        let mut rewritten = [first, second];
+        rewritten[1].description = "signed out".to_owned();
+        assert!(written_offsets(&rewritten).is_empty());
+    }
+
+    #[test]
+    fn a_broken_chain_is_accepted_only_in_so_many_words() {
+        let line = ["--from", "a", "--to", "b"];
+        assert_eq!(arguments(&line).expect("read").options, Options::default());
+        let accepted =
+            arguments(&["--accept-broken-audit-chain", "--from", "a", "--to", "b"]).expect("read");
+        assert!(accepted.options.accept_broken_audit_chain);
+        let unproven = arguments(&[
+            "--from",
+            "a",
+            "--to",
+            "b",
+            "--accept-unreadable-sealed-values",
+        ])
+        .expect("read");
+        assert_eq!(
+            unproven.options,
+            Options {
+                accept_unreadable_sealed_values: true,
+                ..Options::default()
+            }
+        );
+        assert!(
+            arguments(&["--from", "a", "--to", "b", "--accept-broken-audit-chain=no"]).is_err()
+        );
     }
 
     #[test]

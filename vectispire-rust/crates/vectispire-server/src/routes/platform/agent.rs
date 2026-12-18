@@ -94,6 +94,21 @@ pub(in crate::routes) async fn hello(
         executors: executors.as_deref(),
     };
     agents::record_heartbeat(&state.db, caller.agent.id, state.clock.now(), &said).await?;
+    // Said when the agent that makes the fleet mixed arrives, before it scans: the administration
+    // screen says it too, but nobody is looking at it when an agent starts.
+    let platforms = vectispire_storage::agent_admin::enabled_platforms(&state.db).await?;
+    let unpinned = vectispire_domain::agent_admin::unpinned_architectures(
+        state.work.scanning.image_platform.as_deref(),
+        platforms.iter().map(String::as_str),
+    );
+    if !unpinned.is_empty() {
+        tracing::warn!(
+            architectures = ?unpinned,
+            "the enabled agents run on different architectures and VECTISPIRE_IMAGE_SCAN_PLATFORM is not set: \
+             each scans its own variant of an image, and the issues of its system packages are kept once per \
+             architecture — set the platform that runs in production"
+        );
+    }
     let agent = caller.agent;
     Ok(Json(HelloResponse {
         id: agent.id.0,

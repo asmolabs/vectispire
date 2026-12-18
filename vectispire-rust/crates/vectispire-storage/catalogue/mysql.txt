@@ -1,0 +1,1418 @@
+check t_checklist_answer ck_checklist_answer_author (((`answered_by_kind` = _utf8mb4\'person\') and (`answered_by_id` is not null) and (`withdrawn` = 0x00)) or ((`answered_by_kind` = _utf8mb4\'system\') and (`answered_by_id` is null)))
+check t_triage_rule ck_triage_rule_one_scope (((`repository_id` is not null) and (`project_id` is null)) or ((`repository_id` is null) and (`project_id` is not null)))
+column t_account_administration.account_id 2 bigint not null
+column t_account_administration.administrator_id 3 bigint not null
+column t_account_administration.gesture 4 varchar(32) not null collation=utf8mb4_0900_ai_ci
+column t_account_administration.held_role 5 varchar(32) null collation=utf8mb4_0900_ai_ci
+column t_account_administration.id 1 bigint not null extra=auto_increment
+column t_account_administration.occurred_at 6 datetime(6) not null
+column t_account_request.account_id 4 bigint null
+column t_account_request.decided_at 15 datetime(6) null
+column t_account_request.decided_by 14 varchar(255) null collation=utf8mb4_0900_ai_ci
+column t_account_request.display_name 7 varchar(255) null collation=utf8mb4_0900_ai_ci
+column t_account_request.email 6 varchar(255) null collation=utf8mb4_0900_ai_ci
+column t_account_request.held_role 8 varchar(32) null collation=utf8mb4_0900_ai_ci
+column t_account_request.id 1 bigint not null extra=auto_increment
+column t_account_request.kind 2 varchar(16) not null collation=utf8mb4_0900_ai_ci
+column t_account_request.password_hash 10 varchar(255) null collation=utf8mb4_0900_ai_ci
+column t_account_request.requested_at 13 datetime(6) not null
+column t_account_request.requested_by 12 varchar(255) not null collation=utf8mb4_0900_ai_ci
+column t_account_request.requested_by_id 11 bigint not null
+column t_account_request.requested_role 9 varchar(32) null collation=utf8mb4_0900_ai_ci
+column t_account_request.status 3 varchar(16) not null collation=utf8mb4_0900_ai_ci
+column t_account_request.username 5 varchar(255) not null collation=utf8mb4_0900_ai_ci
+column t_administrator_removal.held_role 3 varchar(32) not null collation=utf8mb4_0900_ai_ci
+column t_administrator_removal.id 1 bigint not null extra=auto_increment
+column t_administrator_removal.occurred_at 4 datetime(6) not null
+column t_administrator_removal.removed_by 2 bigint null
+column t_agent.api_key_id 9 char(36) null collation=utf8mb4_0900_ai_ci
+column t_agent.capabilities 14 longtext null collation=utf8mb4_0900_ai_ci
+column t_agent.contract_version 15 varchar(20) null collation=utf8mb4_0900_ai_ci
+column t_agent.created_at 18 datetime(6) not null
+column t_agent.credentials_mode 6 varchar(20) not null collation=utf8mb4_0900_ai_ci
+column t_agent.description 3 varchar(500) null collation=utf8mb4_0900_ai_ci
+column t_agent.enabled 7 bit(1) not null
+column t_agent.executors 21 longtext null collation=utf8mb4_0900_ai_ci
+column t_agent.executors_reported_at 22 datetime(6) null
+column t_agent.hostname 10 varchar(255) null collation=utf8mb4_0900_ai_ci
+column t_agent.id 1 char(36) not null collation=utf8mb4_0900_ai_ci
+column t_agent.kind 4 varchar(20) not null collation=utf8mb4_0900_ai_ci
+column t_agent.labels 5 varchar(255) null collation=utf8mb4_0900_ai_ci
+column t_agent.last_seen_at 17 datetime(6) null
+column t_agent.max_concurrent 8 int null
+column t_agent.name 2 varchar(255) not null collation=utf8mb4_0900_ai_ci
+column t_agent.platform 11 varchar(255) null collation=utf8mb4_0900_ai_ci
+column t_agent.scanner_engine 13 varchar(50) null collation=utf8mb4_0900_ai_ci
+column t_agent.sealing_key_generation 20 bigint null
+column t_agent.sealing_public_key 16 varchar(255) null collation=utf8mb4_0900_ai_ci
+column t_agent.signing_public_key 19 varchar(255) null collation=utf8mb4_0900_ai_ci
+column t_agent.version 12 varchar(50) null collation=utf8mb4_0900_ai_ci
+column t_ai_review_result.created_at 8 datetime(6) not null
+column t_ai_review_result.deadline_at 10 datetime(6) null
+column t_ai_review_result.error 7 varchar(500) null collation=utf8mb4_0900_ai_ci
+column t_ai_review_result.evidence_identifiers 12 longtext null collation=utf8mb4_0900_ai_ci
+column t_ai_review_result.id 1 bigint not null extra=auto_increment
+column t_ai_review_result.inputs 9 longtext null collation=utf8mb4_0900_ai_ci
+column t_ai_review_result.model 3 varchar(255) not null collation=utf8mb4_0900_ai_ci
+column t_ai_review_result.prompt 4 longtext not null collation=utf8mb4_0900_ai_ci
+column t_ai_review_result.repo_id 11 bigint null
+column t_ai_review_result.response 5 longtext null collation=utf8mb4_0900_ai_ci
+column t_ai_review_result.scan_id 2 bigint not null
+column t_ai_review_result.status 6 varchar(50) not null collation=utf8mb4_0900_ai_ci
+column t_api_contract.contract_path 4 varchar(1000) not null collation=utf8mb4_0900_ai_ci
+column t_api_contract.created_at 9 datetime(6) not null
+column t_api_contract.endpoints_count 8 int not null default=0
+column t_api_contract.format 5 varchar(50) null collation=utf8mb4_0900_ai_ci
+column t_api_contract.id 1 bigint not null extra=auto_increment
+column t_api_contract.repository_id 2 bigint not null
+column t_api_contract.scan_id 3 bigint null
+column t_api_contract.title 6 varchar(255) null collation=utf8mb4_0900_ai_ci
+column t_api_contract.version 7 varchar(50) null collation=utf8mb4_0900_ai_ci
+column t_api_endpoint.auth_required 6 bit(1) not null default=b'0'
+column t_api_endpoint.auth_type 7 varchar(50) null collation=utf8mb4_0900_ai_ci
+column t_api_endpoint.created_at 15 datetime(6) not null
+column t_api_endpoint.file_path 9 varchar(1000) null collation=utf8mb4_0900_ai_ci
+column t_api_endpoint.framework 11 varchar(50) null collation=utf8mb4_0900_ai_ci
+column t_api_endpoint.http_method 4 varchar(20) not null collation=utf8mb4_0900_ai_ci
+column t_api_endpoint.id 1 bigint not null extra=auto_increment
+column t_api_endpoint.line_number 10 int null
+column t_api_endpoint.operation_id 12 varchar(255) null collation=utf8mb4_0900_ai_ci
+column t_api_endpoint.path 5 varchar(1000) not null collation=utf8mb4_0900_ai_ci
+column t_api_endpoint.repository_id 3 bigint null
+column t_api_endpoint.scan_id 2 bigint not null
+column t_api_endpoint.summary 13 varchar(500) null collation=utf8mb4_0900_ai_ci
+column t_api_endpoint.tags 14 varchar(255) null collation=utf8mb4_0900_ai_ci
+column t_api_endpoint.visibility 8 varchar(20) not null default=UNKNOWN collation=utf8mb4_0900_ai_ci
+column t_api_key.created_at 5 datetime(6) not null
+column t_api_key.expires_at 10 datetime(6) null
+column t_api_key.id 1 char(36) not null collation=utf8mb4_0900_ai_ci
+column t_api_key.key_hash 3 varchar(255) not null collation=utf8mb4_0900_ai_ci
+column t_api_key.last_used_at 6 datetime(6) null
+column t_api_key.name 2 varchar(255) not null collation=utf8mb4_0900_ai_ci
+column t_api_key.owner_user_id 11 bigint null
+column t_api_key.prefix 4 varchar(16) null collation=utf8mb4_0900_ai_ci
+column t_api_key.scopes 7 varchar(255) not null default=read,scan,export collation=utf8mb4_0900_ai_ci
+column t_api_key.target_id 9 bigint null
+column t_api_key.target_kind 8 varchar(20) null collation=utf8mb4_0900_ai_ci
+column t_audit_anchor.anchored_at 2 datetime(6) not null
+column t_audit_anchor.chained_entries 3 bigint not null
+column t_audit_anchor.gen_time 8 varchar(40) not null collation=utf8mb4_0900_ai_ci
+column t_audit_anchor.heads 4 longtext not null collation=utf8mb4_0900_ai_ci
+column t_audit_anchor.id 1 bigint not null extra=auto_increment
+column t_audit_anchor.imprint 6 char(64) not null collation=utf8mb4_0900_ai_ci
+column t_audit_anchor.statement 5 longtext not null collation=utf8mb4_0900_ai_ci
+column t_audit_anchor.token 9 longblob not null
+column t_audit_anchor.tsa_url 7 varchar(2048) not null collation=utf8mb4_0900_ai_ci
+column t_audit_chain_head.id 1 int not null
+column t_audit_log.description 2 varchar(255) not null collation=utf8mb4_0900_ai_ci
+column t_audit_log.entry_hash 10 varchar(64) null collation=utf8mb4_0900_ai_ci
+column t_audit_log.erased_by 11 varchar(36) null collation=utf8mb4_0900_ai_ci
+column t_audit_log.id 1 char(36) not null collation=utf8mb4_0900_ai_ci
+column t_audit_log.ip_address 7 varchar(64) null collation=utf8mb4_0900_ai_ci
+column t_audit_log.operation_type 3 varchar(255) not null collation=utf8mb4_0900_ai_ci
+column t_audit_log.previous_hash 9 varchar(64) null collation=utf8mb4_0900_ai_ci
+column t_audit_log.resource_id 4 varchar(255) not null collation=utf8mb4_0900_ai_ci
+column t_audit_log.timestamp 5 datetime(6) not null
+column t_audit_log.user_agent 8 varchar(255) null collation=utf8mb4_0900_ai_ci
+column t_audit_log.user_id 6 varchar(255) null collation=utf8mb4_0900_ai_ci
+column t_build_sbom.api_key_id 13 char(36) not null collation=utf8mb4_0900_ai_ci
+column t_build_sbom.branch_name 9 varchar(255) null collation=utf8mb4_0900_ai_ci
+column t_build_sbom.commit_sha 8 varchar(64) null collation=utf8mb4_0900_ai_ci
+column t_build_sbom.components_count 7 int not null
+column t_build_sbom.document_sha256 10 varchar(64) not null collation=utf8mb4_0900_ai_ci
+column t_build_sbom.id 1 bigint not null extra=auto_increment
+column t_build_sbom.imported_at 11 datetime(6) not null
+column t_build_sbom.imported_by 12 varchar(255) not null collation=utf8mb4_0900_ai_ci
+column t_build_sbom.repo_id 4 bigint not null
+column t_build_sbom.source_id 2 bigint not null
+column t_build_sbom.source_slug 3 varchar(40) not null collation=utf8mb4_0900_ai_ci
+column t_build_sbom.spec_version 5 varchar(10) not null collation=utf8mb4_0900_ai_ci
+column t_build_sbom.tool 6 varchar(200) null collation=utf8mb4_0900_ai_ci
+column t_build_sbom_component.id 1 bigint not null extra=auto_increment
+column t_build_sbom_component.import_id 2 bigint not null
+column t_build_sbom_component.license 7 varchar(255) null collation=utf8mb4_0900_ai_ci
+column t_build_sbom_component.name 3 varchar(255) not null collation=utf8mb4_0900_ai_ci
+column t_build_sbom_component.purl 5 varchar(500) null collation=utf8mb4_0900_ai_ci
+column t_build_sbom_component.type 6 varchar(50) null collation=utf8mb4_0900_ai_ci
+column t_build_sbom_component.version 4 varchar(255) null collation=utf8mb4_0900_ai_ci
+column t_checklist.author 9 varchar(255) not null collation=utf8mb4_0900_ai_ci
+column t_checklist.author_id 8 bigint not null
+column t_checklist.edition 6 int not null
+column t_checklist.id 1 bigint not null extra=auto_increment
+column t_checklist.open_slot 7 int null
+column t_checklist.opened_at 10 datetime(6) not null
+column t_checklist.opened_by 11 varchar(255) not null collation=utf8mb4_0900_ai_ci
+column t_checklist.project_id 2 bigint not null
+column t_checklist.return_reason 18 longtext null collation=utf8mb4_0900_ai_ci
+column t_checklist.returned_at 16 datetime(6) null
+column t_checklist.returned_by 17 varchar(255) null collation=utf8mb4_0900_ai_ci
+column t_checklist.revision 4 int not null
+column t_checklist.sign_off_four_eyes 22 bit(1) null
+column t_checklist.signed_off_at 19 datetime(6) null
+column t_checklist.signed_off_by 20 varchar(255) null collation=utf8mb4_0900_ai_ci
+column t_checklist.signed_off_by_id 21 bigint null
+column t_checklist.status 5 varchar(20) not null collation=utf8mb4_0900_ai_ci
+column t_checklist.submitted_at 13 datetime(6) null
+column t_checklist.submitted_by 14 varchar(255) null collation=utf8mb4_0900_ai_ci
+column t_checklist.submitted_by_id 15 bigint null
+column t_checklist.superseded_at 23 datetime(6) null
+column t_checklist.superseded_by 24 varchar(255) null collation=utf8mb4_0900_ai_ci
+column t_checklist.supersedes_id 12 bigint null
+column t_checklist.template_id 25 bigint not null
+column t_checklist.template_version_id 3 bigint not null
+column t_checklist_answer.answer_comment 5 longtext null collation=utf8mb4_0900_ai_ci
+column t_checklist_answer.answer_value 4 varchar(20) not null collation=utf8mb4_0900_ai_ci
+column t_checklist_answer.answered_at 8 datetime(6) not null
+column t_checklist_answer.answered_by 6 varchar(255) not null collation=utf8mb4_0900_ai_ci
+column t_checklist_answer.answered_by_id 7 bigint null
+column t_checklist_answer.answered_by_kind 16 varchar(10) not null default=person collation=utf8mb4_0900_ai_ci
+column t_checklist_answer.carried_at 13 datetime(6) null
+column t_checklist_answer.carried_by 11 varchar(255) null collation=utf8mb4_0900_ai_ci
+column t_checklist_answer.carried_by_id 12 bigint null
+column t_checklist_answer.carried_from_id 10 bigint null
+column t_checklist_answer.checklist_id 2 bigint not null
+column t_checklist_answer.edition 15 int not null
+column t_checklist_answer.id 1 bigint not null extra=auto_increment
+column t_checklist_answer.item_id 3 bigint not null
+column t_checklist_answer.measurement_id 9 bigint null
+column t_checklist_answer.needs_confirmation 14 bit(1) not null default=b'0'
+column t_checklist_answer.suggestion_id 18 bigint null
+column t_checklist_answer.withdrawn 17 bit(1) not null default=b'0'
+column t_checklist_contact.account_id 4 bigint not null
+column t_checklist_contact.id 1 bigint not null extra=auto_increment
+column t_checklist_contact.linked_at 6 datetime(6) not null
+column t_checklist_contact.linked_by 5 varchar(255) not null collation=utf8mb4_0900_ai_ci
+column t_checklist_contact.profile 3 varchar(255) not null collation=utf8mb4_0900_ai_ci
+column t_checklist_contact.project_id 2 bigint not null
+column t_checklist_contact.template_id 7 bigint null
+column t_checklist_document.checklist_id 2 bigint not null
+column t_checklist_document.content 4 longblob not null
+column t_checklist_document.id 1 bigint not null extra=auto_increment
+column t_checklist_document.produced_at 13 datetime(6) not null
+column t_checklist_document.product_version 12 varchar(100) null collation=utf8mb4_0900_ai_ci
+column t_checklist_document.project_id 3 bigint not null
+column t_checklist_document.sha256 6 varchar(64) not null collation=utf8mb4_0900_ai_ci
+column t_checklist_document.signing_key_id 11 varchar(128) not null collation=utf8mb4_0900_ai_ci
+column t_checklist_document.size_bytes 5 bigint not null
+column t_checklist_document.statement_sha256 9 varchar(64) not null collation=utf8mb4_0900_ai_ci
+column t_checklist_document.statement_signature 10 varchar(255) not null collation=utf8mb4_0900_ai_ci
+column t_checklist_document.workbook_sha256 7 varchar(64) not null collation=utf8mb4_0900_ai_ci
+column t_checklist_document.workbook_signature 8 varchar(255) not null collation=utf8mb4_0900_ai_ci
+column t_checklist_evidence.added_at 15 datetime(6) not null
+column t_checklist_evidence.added_by 13 varchar(255) not null collation=utf8mb4_0900_ai_ci
+column t_checklist_evidence.added_by_id 14 bigint not null
+column t_checklist_evidence.carried_by_id 17 bigint null
+column t_checklist_evidence.carried_from_id 16 bigint null
+column t_checklist_evidence.checklist_id 2 bigint not null
+column t_checklist_evidence.edition 18 int not null
+column t_checklist_evidence.file_id 6 bigint null
+column t_checklist_evidence.file_name 7 varchar(255) null collation=utf8mb4_0900_ai_ci
+column t_checklist_evidence.file_sha256 10 varchar(64) null collation=utf8mb4_0900_ai_ci
+column t_checklist_evidence.file_size 9 bigint null
+column t_checklist_evidence.id 1 bigint not null extra=auto_increment
+column t_checklist_evidence.item_id 3 bigint not null
+column t_checklist_evidence.kind 4 varchar(10) not null collation=utf8mb4_0900_ai_ci
+column t_checklist_evidence.link 5 varchar(2000) null collation=utf8mb4_0900_ai_ci
+column t_checklist_evidence.media_type 8 varchar(255) null collation=utf8mb4_0900_ai_ci
+column t_checklist_evidence.performed_on 11 datetime(6) not null
+column t_checklist_evidence.valid_until 12 datetime(6) null
+column t_checklist_evidence.withdrawn_at 21 datetime(6) null
+column t_checklist_evidence.withdrawn_by 19 varchar(255) null collation=utf8mb4_0900_ai_ci
+column t_checklist_evidence.withdrawn_by_id 20 bigint null
+column t_checklist_evidence.withdrawn_edition 22 int null
+column t_checklist_file.content 5 longblob not null
+column t_checklist_file.id 1 bigint not null extra=auto_increment
+column t_checklist_file.project_id 2 bigint not null
+column t_checklist_file.sha256 3 varchar(64) not null collation=utf8mb4_0900_ai_ci
+column t_checklist_file.size_bytes 4 bigint not null
+column t_checklist_item.bound_rule 14 longtext null collation=utf8mb4_0900_ai_ci
+column t_checklist_item.contact 8 varchar(255) not null collation=utf8mb4_0900_ai_ci
+column t_checklist_item.content_digest 10 varchar(64) not null collation=utf8mb4_0900_ai_ci
+column t_checklist_item.control 7 longtext not null collation=utf8mb4_0900_ai_ci
+column t_checklist_item.domain 5 varchar(1000) not null collation=utf8mb4_0900_ai_ci
+column t_checklist_item.evidence_kind 12 varchar(20) not null collation=utf8mb4_0900_ai_ci
+column t_checklist_item.evidence_validity_months 13 int null
+column t_checklist_item.id 1 bigint not null extra=auto_increment
+column t_checklist_item.item_key 3 varchar(255) not null collation=utf8mb4_0900_ai_ci
+column t_checklist_item.item_position 4 int not null
+column t_checklist_item.kpi 9 longtext not null collation=utf8mb4_0900_ai_ci
+column t_checklist_item.objective 6 varchar(1000) not null collation=utf8mb4_0900_ai_ci
+column t_checklist_item.sheet_row 11 int not null
+column t_checklist_item.version_id 2 bigint not null
+column t_checklist_measurement.answer_id 13 bigint null
+column t_checklist_measurement.answer_value 14 varchar(20) null collation=utf8mb4_0900_ai_ci
+column t_checklist_measurement.as_of 10 datetime(6) null
+column t_checklist_measurement.bound_rule 7 longtext not null collation=utf8mb4_0900_ai_ci
+column t_checklist_measurement.checklist_id 2 bigint not null
+column t_checklist_measurement.computed_at 11 datetime(6) not null
+column t_checklist_measurement.computed_by 12 varchar(255) not null collation=utf8mb4_0900_ai_ci
+column t_checklist_measurement.evidence 17 longtext not null collation=utf8mb4_0900_ai_ci
+column t_checklist_measurement.evidence_digest 16 varchar(64) not null collation=utf8mb4_0900_ai_ci
+column t_checklist_measurement.id 1 bigint not null extra=auto_increment
+column t_checklist_measurement.item_id 3 bigint not null
+column t_checklist_measurement.outcome 8 varchar(10) not null collation=utf8mb4_0900_ai_ci
+column t_checklist_measurement.purpose 4 varchar(20) not null collation=utf8mb4_0900_ai_ci
+column t_checklist_measurement.reason 9 varchar(40) null collation=utf8mb4_0900_ai_ci
+column t_checklist_measurement.reconciliation 15 varchar(30) null collation=utf8mb4_0900_ai_ci
+column t_checklist_measurement.rule_digest 6 varchar(64) not null collation=utf8mb4_0900_ai_ci
+column t_checklist_measurement.rule_kind 5 varchar(40) not null collation=utf8mb4_0900_ai_ci
+column t_checklist_suggestion.chapter 5 varchar(10) not null collation=utf8mb4_0900_ai_ci
+column t_checklist_suggestion.checklist_id 3 bigint not null
+column t_checklist_suggestion.citations 8 longtext not null collation=utf8mb4_0900_ai_ci
+column t_checklist_suggestion.citations_kept 10 int not null
+column t_checklist_suggestion.citations_offered 9 int not null
+column t_checklist_suggestion.created_at 12 datetime(6) not null
+column t_checklist_suggestion.dismissed_at 15 datetime(6) null
+column t_checklist_suggestion.dismissed_by 13 varchar(255) null collation=utf8mb4_0900_ai_ci
+column t_checklist_suggestion.dismissed_by_id 14 bigint null
+column t_checklist_suggestion.id 1 bigint not null extra=auto_increment
+column t_checklist_suggestion.item_id 4 bigint not null
+column t_checklist_suggestion.proposed_value 6 varchar(20) not null collation=utf8mb4_0900_ai_ci
+column t_checklist_suggestion.rationale 7 varchar(2000) not null collation=utf8mb4_0900_ai_ci
+column t_checklist_suggestion.request_id 2 bigint not null
+column t_checklist_suggestion.support 11 varchar(12) not null collation=utf8mb4_0900_ai_ci
+column t_checklist_suggestion_exchange.chapter 3 varchar(10) not null collation=utf8mb4_0900_ai_ci
+column t_checklist_suggestion_exchange.created_at 6 datetime(6) not null
+column t_checklist_suggestion_exchange.id 1 bigint not null extra=auto_increment
+column t_checklist_suggestion_exchange.request_id 2 bigint not null
+column t_checklist_suggestion_exchange.sealed 5 longtext not null collation=utf8mb4_0900_ai_ci
+column t_checklist_suggestion_exchange.sha256 4 varchar(64) not null collation=utf8mb4_0900_ai_ci
+column t_checklist_suggestion_request.chapters 4 varchar(255) not null collation=utf8mb4_0900_ai_ci
+column t_checklist_suggestion_request.checklist_id 2 bigint not null
+column t_checklist_suggestion_request.completed_at 17 datetime(6) null
+column t_checklist_suggestion_request.id 1 bigint not null extra=auto_increment
+column t_checklist_suggestion_request.input_sha256 11 varchar(64) null collation=utf8mb4_0900_ai_ci
+column t_checklist_suggestion_request.model 7 varchar(255) not null collation=utf8mb4_0900_ai_ci
+column t_checklist_suggestion_request.model_identity 8 varchar(255) null collation=utf8mb4_0900_ai_ci
+column t_checklist_suggestion_request.outcomes 13 longtext null collation=utf8mb4_0900_ai_ci
+column t_checklist_suggestion_request.parameters 10 varchar(255) not null collation=utf8mb4_0900_ai_ci
+column t_checklist_suggestion_request.project_id 3 bigint not null
+column t_checklist_suggestion_request.prompt_version 9 varchar(64) not null collation=utf8mb4_0900_ai_ci
+column t_checklist_suggestion_request.provider 6 varchar(20) not null collation=utf8mb4_0900_ai_ci
+column t_checklist_suggestion_request.requested_at 16 datetime(6) not null
+column t_checklist_suggestion_request.requested_by 14 varchar(255) not null collation=utf8mb4_0900_ai_ci
+column t_checklist_suggestion_request.requested_by_id 15 bigint not null
+column t_checklist_suggestion_request.sources 5 longtext not null collation=utf8mb4_0900_ai_ci
+column t_checklist_suggestion_request.status 12 varchar(20) not null collation=utf8mb4_0900_ai_ci
+column t_checklist_template.created_at 4 datetime(6) not null
+column t_checklist_template.created_by 5 varchar(255) not null collation=utf8mb4_0900_ai_ci
+column t_checklist_template.id 1 bigint not null extra=auto_increment
+column t_checklist_template.name 3 varchar(200) not null collation=utf8mb4_0900_ai_ci
+column t_checklist_template.slug 2 varchar(64) not null collation=utf8mb4_0900_ai_ci
+column t_checklist_template_version.derived_from_version_id 14 bigint null
+column t_checklist_template_version.draft_authors 15 longtext not null collation=utf8mb4_0900_ai_ci
+column t_checklist_template_version.id 1 bigint not null extra=auto_increment
+column t_checklist_template_version.imported_at 16 datetime(6) not null
+column t_checklist_template_version.imported_by 17 varchar(255) not null collation=utf8mb4_0900_ai_ci
+column t_checklist_template_version.item_pairs 12 longtext null collation=utf8mb4_0900_ai_ci
+column t_checklist_template_version.label 4 varchar(200) null collation=utf8mb4_0900_ai_ci
+column t_checklist_template_version.layout 10 longtext null collation=utf8mb4_0900_ai_ci
+column t_checklist_template_version.offers_not_applicable 11 bit(1) not null default=b'0'
+column t_checklist_template_version.ordinal 3 int not null
+column t_checklist_template_version.previous_version_id 13 bigint null
+column t_checklist_template_version.published_at 18 datetime(6) null
+column t_checklist_template_version.published_by 19 varchar(255) null collation=utf8mb4_0900_ai_ci
+column t_checklist_template_version.retired_at 20 datetime(6) null
+column t_checklist_template_version.retired_by 21 varchar(255) null collation=utf8mb4_0900_ai_ci
+column t_checklist_template_version.revision 6 int not null
+column t_checklist_template_version.source_bytes 9 longblob not null
+column t_checklist_template_version.source_sha256 7 varchar(64) not null collation=utf8mb4_0900_ai_ci
+column t_checklist_template_version.source_size 8 bigint not null
+column t_checklist_template_version.status 5 varchar(20) not null collation=utf8mb4_0900_ai_ci
+column t_checklist_template_version.template_id 2 bigint not null
+column t_compliance_snapshot.captured_at 15 datetime(6) not null
+column t_compliance_snapshot.code_analysis_reaches 11 tinyint(1) not null default=0
+column t_compliance_snapshot.controls_declared 13 int not null default=0
+column t_compliance_snapshot.controls_total 12 int not null default=0
+column t_compliance_snapshot.eol_enabled 10 tinyint(1) not null default=0
+column t_compliance_snapshot.framework 3 varchar(32) not null collation=utf8mb4_0900_ai_ci
+column t_compliance_snapshot.fresh_targets 8 int not null
+column t_compliance_snapshot.freshness_days 9 int not null
+column t_compliance_snapshot.id 1 char(36) not null collation=utf8mb4_0900_ai_ci
+column t_compliance_snapshot.observed_targets 7 int not null
+column t_compliance_snapshot.period 2 varchar(7) not null collation=utf8mb4_0900_ai_ci
+column t_compliance_snapshot.score 4 int not null
+column t_compliance_snapshot.soa_findings 14 int not null default=0
+column t_compliance_snapshot.status 5 varchar(16) not null collation=utf8mb4_0900_ai_ci
+column t_compliance_snapshot.targets 6 int not null
+column t_component.build_sbom_id 12 bigint null
+column t_component.container_id 9 bigint null
+column t_component.declared_license 15 varchar(255) null collation=utf8mb4_0900_ai_ci
+column t_component.id 1 bigint not null extra=auto_increment
+column t_component.is_direct 7 bit(1) null
+column t_component.name 3 varchar(255) not null collation=utf8mb4_0900_ai_ci
+column t_component.origin 11 varchar(10) null collation=utf8mb4_0900_ai_ci
+column t_component.purl 5 varchar(500) null collation=utf8mb4_0900_ai_ci
+column t_component.purl_type 16 varchar(500) null extra=STORED GENERATED as=substr(`purl`,1,locate(_utf8mb4\'/\',`purl`)) collation=utf8mb4_0900_ai_ci
+column t_component.repo_id 8 bigint null
+column t_component.scan_created_at 10 datetime(6) null
+column t_component.scan_id 2 bigint not null
+column t_component.scanned_purl 14 varchar(500) null collation=utf8mb4_0900_ai_ci
+column t_component.scanned_version 13 varchar(255) null collation=utf8mb4_0900_ai_ci
+column t_component.type 6 varchar(50) null collation=utf8mb4_0900_ai_ci
+column t_component.version 4 varchar(255) null collation=utf8mb4_0900_ai_ci
+column t_container.id 1 bigint not null extra=auto_increment
+column t_container.image_name 3 varchar(255) not null collation=utf8mb4_0900_ai_ci
+column t_container.in_certified_scope 10 tinyint(1) not null default=0
+column t_container.last_scheduled_scan_at 8 datetime(6) null
+column t_container.project_id 11 bigint null
+column t_container.registry 2 varchar(255) null collation=utf8mb4_0900_ai_ci
+column t_container.required_agent_label 7 varchar(255) null collation=utf8mb4_0900_ai_ci
+column t_container.scan_cron 6 varchar(255) null collation=utf8mb4_0900_ai_ci
+column t_container.scan_interval_minutes 5 int null
+column t_container.scan_manual_only 12 tinyint(1) not null default=0
+column t_container.tag 4 varchar(255) not null collation=utf8mb4_0900_ai_ci
+column t_container.tier 9 varchar(32) not null default=TIER_2_BUSINESS_OPERATIONAL collation=utf8mb4_0900_ai_ci
+column t_control_declaration.applicability 4 varchar(16) not null collation=utf8mb4_0900_ai_ci
+column t_control_declaration.control_id 3 varchar(64) not null collation=utf8mb4_0900_ai_ci
+column t_control_declaration.control_owner 9 varchar(255) null collation=utf8mb4_0900_ai_ci
+column t_control_declaration.decided_at 11 datetime(6) not null
+column t_control_declaration.decided_by 10 varchar(255) null collation=utf8mb4_0900_ai_ci
+column t_control_declaration.evidence_source 7 varchar(16) not null collation=utf8mb4_0900_ai_ci
+column t_control_declaration.external_evidence 8 longtext null collation=utf8mb4_0900_ai_ci
+column t_control_declaration.framework 2 varchar(32) not null collation=utf8mb4_0900_ai_ci
+column t_control_declaration.id 1 char(36) not null collation=utf8mb4_0900_ai_ci
+column t_control_declaration.implementation 6 varchar(32) null collation=utf8mb4_0900_ai_ci
+column t_control_declaration.justification 5 longtext null collation=utf8mb4_0900_ai_ci
+column t_control_declaration.review_due_at 13 datetime(6) null
+column t_control_declaration.reviewed_at 12 datetime(6) null
+column t_coverage_import.api_key_id 16 char(36) not null collation=utf8mb4_0900_ai_ci
+column t_coverage_import.branch_name 12 varchar(255) null collation=utf8mb4_0900_ai_ci
+column t_coverage_import.branches_covered 9 bigint null
+column t_coverage_import.branches_total 10 bigint null
+column t_coverage_import.commit_sha 11 varchar(64) null collation=utf8mb4_0900_ai_ci
+column t_coverage_import.document_sha256 13 varchar(64) not null collation=utf8mb4_0900_ai_ci
+column t_coverage_import.format 5 varchar(20) not null collation=utf8mb4_0900_ai_ci
+column t_coverage_import.id 1 bigint not null extra=auto_increment
+column t_coverage_import.imported_at 14 datetime(6) not null
+column t_coverage_import.imported_by 15 varchar(255) not null collation=utf8mb4_0900_ai_ci
+column t_coverage_import.lines_covered 7 bigint not null
+column t_coverage_import.lines_total 8 bigint not null
+column t_coverage_import.packages_state 17 varchar(20) null collation=utf8mb4_0900_ai_ci
+column t_coverage_import.repo_id 4 bigint not null
+column t_coverage_import.source_id 2 bigint not null
+column t_coverage_import.source_slug 3 varchar(40) not null collation=utf8mb4_0900_ai_ci
+column t_coverage_import.tool_version 6 varchar(100) null collation=utf8mb4_0900_ai_ci
+column t_coverage_package.branches_covered 6 bigint null
+column t_coverage_package.branches_total 7 bigint null
+column t_coverage_package.id 1 bigint not null extra=auto_increment
+column t_coverage_package.import_id 2 bigint not null
+column t_coverage_package.lines_covered 4 bigint not null
+column t_coverage_package.lines_total 5 bigint not null
+column t_coverage_package.path 3 varchar(1000) not null collation=utf8mb4_0900_ai_ci
+column t_epss_score.cve_id 2 varchar(32) not null collation=utf8mb4_0900_ai_ci
+column t_epss_score.generation 1 bigint not null
+column t_epss_score.percentile 4 double not null
+column t_epss_score.score 3 double not null
+column t_finding.asvs_refs 31 varchar(255) null collation=utf8mb4_0900_ai_ci
+column t_finding.created_at 13 datetime(6) not null
+column t_finding.cvss_score 14 double null
+column t_finding.cvss_vector 15 varchar(255) null collation=utf8mb4_0900_ai_ci
+column t_finding.cwes 30 varchar(255) null collation=utf8mb4_0900_ai_ci
+column t_finding.description 22 text null collation=utf8mb4_0900_ai_ci
+column t_finding.epss_score 11 double null
+column t_finding.file_path 9 varchar(500) null collation=utf8mb4_0900_ai_ci
+column t_finding.fix_state 16 varchar(50) null collation=utf8mb4_0900_ai_ci
+column t_finding.fix_versions 17 varchar(255) null collation=utf8mb4_0900_ai_ci
+column t_finding.id 1 bigint not null extra=auto_increment
+column t_finding.identifier 5 varchar(255) null collation=utf8mb4_0900_ai_ci
+column t_finding.is_direct_dependency 20 bit(1) null
+column t_finding.is_kev 12 bit(1) not null
+column t_finding.issue_id 19 bigint null
+column t_finding.line 21 int null
+column t_finding.link 18 varchar(500) null collation=utf8mb4_0900_ai_ci
+column t_finding.owasp_category 25 varchar(3) null collation=utf8mb4_0900_ai_ci
+column t_finding.package_name 6 varchar(255) null collation=utf8mb4_0900_ai_ci
+column t_finding.package_version 7 varchar(255) null collation=utf8mb4_0900_ai_ci
+column t_finding.purl 8 varchar(255) null collation=utf8mb4_0900_ai_ci
+column t_finding.reachability 23 varchar(16) not null default=UNKNOWN collation=utf8mb4_0900_ai_ci
+column t_finding.reachable_symbols 24 text null collation=utf8mb4_0900_ai_ci
+column t_finding.scan_id 2 bigint not null
+column t_finding.severity 4 varchar(50) null collation=utf8mb4_0900_ai_ci
+column t_finding.source 10 varchar(50) not null collation=utf8mb4_0900_ai_ci
+column t_finding.suppressed_in_source 29 varchar(500) null collation=utf8mb4_0900_ai_ci
+column t_finding.tool 26 varchar(200) null collation=utf8mb4_0900_ai_ci
+column t_finding.tool_name 27 varchar(100) null collation=utf8mb4_0900_ai_ci
+column t_finding.tool_version 28 varchar(100) null collation=utf8mb4_0900_ai_ci
+column t_finding.type 3 varchar(50) not null collation=utf8mb4_0900_ai_ci
+column t_forge_connection.base_url 5 varchar(512) not null collation=utf8mb4_0900_ai_ci
+column t_forge_connection.ca_pem 8 longtext null collation=utf8mb4_0900_ai_ci
+column t_forge_connection.can_write 12 bit(1) null
+column t_forge_connection.created_at 16 datetime(6) not null
+column t_forge_connection.created_by 17 varchar(255) not null collation=utf8mb4_0900_ai_ci
+column t_forge_connection.credential_kind 10 varchar(40) not null collation=utf8mb4_0900_ai_ci
+column t_forge_connection.edition 4 varchar(40) not null collation=utf8mb4_0900_ai_ci
+column t_forge_connection.forge_version 14 varchar(64) null collation=utf8mb4_0900_ai_ci
+column t_forge_connection.id 1 char(36) not null collation=utf8mb4_0900_ai_ci
+column t_forge_connection.internal_network 7 bit(1) not null
+column t_forge_connection.kind 3 varchar(20) not null collation=utf8mb4_0900_ai_ci
+column t_forge_connection.name 2 varchar(255) not null collation=utf8mb4_0900_ai_ci
+column t_forge_connection.owner 6 varchar(100) null collation=utf8mb4_0900_ai_ci
+column t_forge_connection.probed_at 15 datetime(6) not null
+column t_forge_connection.scopes 11 varchar(1000) null collation=utf8mb4_0900_ai_ci
+column t_forge_connection.token 9 varchar(2048) not null collation=utf8mb4_0900_ai_ci
+column t_forge_connection.token_expires_at 13 datetime(6) null
+column t_forge_connection.updated_at 18 datetime(6) not null
+column t_forge_connection.updated_by 19 varchar(255) not null collation=utf8mb4_0900_ai_ci
+column t_forge_discovery.active_key 6 varchar(36) null collation=utf8mb4_0900_ai_ci
+column t_forge_discovery.attempts 11 int not null
+column t_forge_discovery.changed_count 21 int null
+column t_forge_discovery.claimed_by 9 varchar(100) null collation=utf8mb4_0900_ai_ci
+column t_forge_discovery.connection_id 2 char(36) not null collation=utf8mb4_0900_ai_ci
+column t_forge_discovery.detail 5 varchar(2000) null collation=utf8mb4_0900_ai_ci
+column t_forge_discovery.finished_at 13 datetime(6) null
+column t_forge_discovery.gone_count 22 int null
+column t_forge_discovery.id 1 bigint not null extra=auto_increment
+column t_forge_discovery.lease_expires_at 10 datetime(6) null
+column t_forge_discovery.namespaces_seen 14 int not null
+column t_forge_discovery.new_count 20 int null
+column t_forge_discovery.rate_limit_reset_at 19 datetime(6) null
+column t_forge_discovery.rate_limit_wait_seconds 18 bigint not null
+column t_forge_discovery.reason 4 varchar(40) null collation=utf8mb4_0900_ai_ci
+column t_forge_discovery.repositories_seen 15 int not null
+column t_forge_discovery.repositories_skipped 16 int not null
+column t_forge_discovery.requested_at 7 datetime(6) not null
+column t_forge_discovery.requested_by 8 varchar(255) not null collation=utf8mb4_0900_ai_ci
+column t_forge_discovery.requests_made 17 int not null
+column t_forge_discovery.started_at 12 datetime(6) null
+column t_forge_discovery.state 3 varchar(20) not null collation=utf8mb4_0900_ai_ci
+column t_forge_discovery.unreadable_namespaces 23 longtext null collation=utf8mb4_0900_ai_ci
+column t_forge_import_link.connection_id 3 char(36) not null collation=utf8mb4_0900_ai_ci
+column t_forge_import_link.discovery_id 5 bigint not null
+column t_forge_import_link.forge_id 4 varchar(64) not null collation=utf8mb4_0900_ai_ci
+column t_forge_import_link.id 1 bigint not null extra=auto_increment
+column t_forge_import_link.imported_at 6 datetime(6) not null
+column t_forge_import_link.imported_by 7 varchar(255) not null collation=utf8mb4_0900_ai_ci
+column t_forge_import_link.repository_id 2 bigint not null
+column t_forge_repository.archived 9 bit(1) null
+column t_forge_repository.branches_asked 27 varchar(2600) null collation=utf8mb4_0900_ai_ci
+column t_forge_repository.branches_read_activity_at 28 datetime(6) null
+column t_forge_repository.change_summary 23 varchar(1500) null collation=utf8mb4_0900_ai_ci
+column t_forge_repository.changed_by 22 bigint null
+column t_forge_repository.connection_id 2 char(36) not null collation=utf8mb4_0900_ai_ci
+column t_forge_repository.default_branch 8 varchar(255) null collation=utf8mb4_0900_ai_ci
+column t_forge_repository.first_seen_at 19 datetime(6) not null
+column t_forge_repository.first_seen_by 18 bigint not null
+column t_forge_repository.forge_id 3 varchar(64) not null collation=utf8mb4_0900_ai_ci
+column t_forge_repository.fork 10 bit(1) null
+column t_forge_repository.full_path 4 varchar(1000) not null collation=utf8mb4_0900_ai_ci
+column t_forge_repository.gone_at 25 datetime(6) null
+column t_forge_repository.gone_by 24 bigint null
+column t_forge_repository.http_url 15 varchar(1024) null collation=utf8mb4_0900_ai_ci
+column t_forge_repository.id 1 bigint not null extra=auto_increment
+column t_forge_repository.language 13 varchar(100) null collation=utf8mb4_0900_ai_ci
+column t_forge_repository.last_activity_at 12 datetime(6) null
+column t_forge_repository.last_seen_at 21 datetime(6) not null
+column t_forge_repository.last_seen_by 20 bigint not null
+column t_forge_repository.name 7 varchar(255) not null collation=utf8mb4_0900_ai_ci
+column t_forge_repository.namespace_path 5 varchar(1000) not null collation=utf8mb4_0900_ai_ci
+column t_forge_repository.personal 6 bit(1) not null
+column t_forge_repository.size_bytes 14 bigint null
+column t_forge_repository.ssh_url 16 varchar(1024) null collation=utf8mb4_0900_ai_ci
+column t_forge_repository.tracked_branches 26 varchar(2600) null collation=utf8mb4_0900_ai_ci
+column t_forge_repository.visibility 11 varchar(20) null collation=utf8mb4_0900_ai_ci
+column t_forge_repository.web_url 17 varchar(1024) null collation=utf8mb4_0900_ai_ci
+column t_forge_review_reading.claimed_until 12 datetime(6) null
+column t_forge_review_reading.connection_id 5 char(36) null collation=utf8mb4_0900_ai_ci
+column t_forge_review_reading.evidence 10 longtext null collation=utf8mb4_0900_ai_ci
+column t_forge_review_reading.evidence_sha256 11 varchar(64) null collation=utf8mb4_0900_ai_ci
+column t_forge_review_reading.forge_id 6 varchar(64) null collation=utf8mb4_0900_ai_ci
+column t_forge_review_reading.id 1 bigint not null extra=auto_increment
+column t_forge_review_reading.read_at 8 datetime(6) null
+column t_forge_review_reading.reason 9 varchar(1000) null collation=utf8mb4_0900_ai_ci
+column t_forge_review_reading.repository_id 2 bigint not null
+column t_forge_review_reading.state 4 varchar(20) not null collation=utf8mb4_0900_ai_ci
+column t_forge_review_reading.wanted_branch 3 varchar(255) not null collation=utf8mb4_bin
+column t_forge_review_reading.window_days 7 int not null
+column t_gate_policy.created_at 13 datetime(6) not null
+column t_gate_policy.created_by 12 varchar(255) null collation=utf8mb4_0900_ai_ci
+column t_gate_policy.fail_on_kev 7 bit(1) not null
+column t_gate_policy.fail_on_severity 6 varchar(20) null collation=utf8mb4_0900_ai_ci
+column t_gate_policy.fail_on_uncovered_languages 14 tinyint(1) not null default=0
+column t_gate_policy.fixable_only 8 bit(1) not null
+column t_gate_policy.id 1 bigint not null extra=auto_increment
+column t_gate_policy.include_ai_review 10 bit(1) not null
+column t_gate_policy.include_plugins 15 bit(1) not null default=b'0'
+column t_gate_policy.include_triaged 9 bit(1) not null
+column t_gate_policy.is_active 5 bit(1) null
+column t_gate_policy.note 11 longtext null collation=utf8mb4_0900_ai_ci
+column t_gate_policy.target_id 3 bigint not null
+column t_gate_policy.target_kind 2 varchar(20) not null collation=utf8mb4_0900_ai_ci
+column t_gate_policy.version 4 int not null
+column t_gate_verdict.container_id 3 bigint null
+column t_gate_verdict.critical_count 7 bigint not null default=0
+column t_gate_verdict.decided_at 15 datetime(6) not null
+column t_gate_verdict.decided_by 16 varchar(255) null collation=utf8mb4_0900_ai_ci
+column t_gate_verdict.evaluated 5 int not null
+column t_gate_verdict.fail_on_severity 11 varchar(20) null collation=utf8mb4_0900_ai_ci
+column t_gate_verdict.high_count 8 bigint not null default=0
+column t_gate_verdict.id 1 char(36) not null collation=utf8mb4_0900_ai_ci
+column t_gate_verdict.ip_address 17 varchar(64) null collation=utf8mb4_0900_ai_ci
+column t_gate_verdict.low_count 10 bigint not null default=0
+column t_gate_verdict.medium_count 9 bigint not null default=0
+column t_gate_verdict.passed 4 tinyint(1) not null
+column t_gate_verdict.policy_source 12 varchar(32) not null collation=utf8mb4_0900_ai_ci
+column t_gate_verdict.policy_version 13 bigint null
+column t_gate_verdict.relaxations_ignored 14 tinyint(1) not null default=0
+column t_gate_verdict.repo_id 2 bigint null
+column t_gate_verdict.violations 6 int not null
+column t_git_token.created_at 6 datetime(6) not null
+column t_git_token.host 3 varchar(255) not null collation=utf8mb4_0900_ai_ci
+column t_git_token.id 1 char(36) not null collation=utf8mb4_0900_ai_ci
+column t_git_token.name 2 varchar(255) not null collation=utf8mb4_0900_ai_ci
+column t_git_token.token 5 longtext not null collation=utf8mb4_0900_ai_ci
+column t_git_token.username 4 varchar(255) null collation=utf8mb4_0900_ai_ci
+column t_integration.enabled 2 bit(1) not null
+column t_integration.integration_key 1 varchar(64) not null collation=utf8mb4_0900_ai_ci
+column t_integration.updated_at 3 datetime(6) null
+column t_integration.updated_by 4 varchar(255) null collation=utf8mb4_0900_ai_ci
+column t_issue.asvs_refs 61 varchar(255) null collation=utf8mb4_0900_ai_ci
+column t_issue.container_id 3 bigint null
+column t_issue.cvss_score 15 double null
+column t_issue.cvss_vector 16 varchar(255) null collation=utf8mb4_0900_ai_ci
+column t_issue.cwes 60 varchar(255) null collation=utf8mb4_0900_ai_ci
+column t_issue.description 20 text null collation=utf8mb4_0900_ai_ci
+column t_issue.epss_score 13 double null
+column t_issue.file_path 10 varchar(500) null collation=utf8mb4_0900_ai_ci
+column t_issue.fingerprint 4 varchar(64) not null collation=utf8mb4_0900_ai_ci
+column t_issue.first_seen_at 22 datetime(6) not null
+column t_issue.first_seen_scan_id 25 bigint null
+column t_issue.fix_state 17 varchar(50) null collation=utf8mb4_0900_ai_ci
+column t_issue.fix_versions 18 varchar(255) null collation=utf8mb4_0900_ai_ci
+column t_issue.id 1 bigint not null extra=auto_increment
+column t_issue.identifier 6 varchar(255) null collation=utf8mb4_0900_ai_ci
+column t_issue.import_source 46 varchar(40) null collation=utf8mb4_0900_ai_ci
+column t_issue.is_direct_dependency 34 bit(1) null
+column t_issue.is_kev 14 bit(1) not null default=b'0'
+column t_issue.last_seen_at 23 datetime(6) not null
+column t_issue.last_seen_scan_id 26 bigint null
+column t_issue.line 35 int null
+column t_issue.link 19 varchar(500) null collation=utf8mb4_0900_ai_ci
+column t_issue.owasp_category 41 varchar(3) null collation=utf8mb4_0900_ai_ci
+column t_issue.package_name 7 varchar(255) null collation=utf8mb4_0900_ai_ci
+column t_issue.package_version 8 varchar(255) null collation=utf8mb4_0900_ai_ci
+column t_issue.purl 9 varchar(255) null collation=utf8mb4_0900_ai_ci
+column t_issue.reachability 38 varchar(16) not null default=UNKNOWN collation=utf8mb4_0900_ai_ci
+column t_issue.reachable_symbols 39 text null collation=utf8mb4_0900_ai_ci
+column t_issue.repo_id 2 bigint null
+column t_issue.resolution_seconds 40 bigint null
+column t_issue.resolved_at 24 datetime(6) null
+column t_issue.revision 49 bigint not null default=0
+column t_issue.severity 12 varchar(50) null collation=utf8mb4_0900_ai_ci
+column t_issue.severity_rank 54 int null extra=STORED GENERATED as=(case `severity` when _utf8mb4\'critical\' then 0 when _utf8mb4\'high\' then 1 when _utf8mb4\'medium\' then 2 when _utf8mb4\'low\' then 3 when _utf8mb4\'negligible\' then 4 when _utf8mb4\'unknown\' then 5 else 6 end)
+column t_issue.sla_breach_signalled_at 47 datetime(6) null
+column t_issue.source 11 varchar(50) null collation=utf8mb4_0900_ai_ci
+column t_issue.state 21 varchar(20) not null default=open collation=utf8mb4_0900_ai_ci
+column t_issue.suppressed_in_source 53 varchar(500) null collation=utf8mb4_0900_ai_ci
+column t_issue.ticket_attached_by 42 varchar(255) null collation=utf8mb4_0900_ai_ci
+column t_issue.ticket_claim_until 51 datetime(6) null
+column t_issue.ticket_claimed_by 50 varchar(64) null collation=utf8mb4_0900_ai_ci
+column t_issue.ticket_ref 36 varchar(64) null collation=utf8mb4_0900_ai_ci
+column t_issue.ticket_url 37 varchar(500) null collation=utf8mb4_0900_ai_ci
+column t_issue.times_seen 27 int not null default=1
+column t_issue.tool 43 varchar(200) null collation=utf8mb4_0900_ai_ci
+column t_issue.tool_name 44 varchar(100) null collation=utf8mb4_0900_ai_ci
+column t_issue.tool_version 45 varchar(100) null collation=utf8mb4_0900_ai_ci
+column t_issue.triage_approval 59 varchar(16) null collation=utf8mb4_0900_ai_ci
+column t_issue.triage_approved_at 58 datetime(6) null
+column t_issue.triage_approved_by 57 varchar(255) null collation=utf8mb4_0900_ai_ci
+column t_issue.triage_comment 30 text null collation=utf8mb4_0900_ai_ci
+column t_issue.triage_expires_at 33 datetime(6) null
+column t_issue.triage_justification 29 varchar(64) null collation=utf8mb4_0900_ai_ci
+column t_issue.triage_requested_at 56 datetime(6) null
+column t_issue.triage_requested_by 55 varchar(255) null collation=utf8mb4_0900_ai_ci
+column t_issue.triage_requested_status 48 varchar(30) null collation=utf8mb4_0900_ai_ci
+column t_issue.triage_rule_id 52 bigint null
+column t_issue.triage_status 28 varchar(30) not null default=under_review collation=utf8mb4_0900_ai_ci
+column t_issue.triaged_at 32 datetime(6) null
+column t_issue.triaged_by 31 varchar(255) null collation=utf8mb4_0900_ai_ci
+column t_issue.type 5 varchar(50) not null collation=utf8mb4_0900_ai_ci
+column t_issue_ticket.created_at 7 datetime(6) not null
+column t_issue_ticket.id 1 bigint not null extra=auto_increment
+column t_issue_ticket.issue_id 2 bigint not null
+column t_issue_ticket.provider 3 varchar(32) not null collation=utf8mb4_0900_ai_ci
+column t_issue_ticket.status 6 varchar(64) not null collation=utf8mb4_0900_ai_ci
+column t_issue_ticket.ticket_key 4 varchar(128) not null collation=utf8mb4_0900_ai_ci
+column t_issue_ticket.ticket_url 5 varchar(512) not null collation=utf8mb4_0900_ai_ci
+column t_issue_ticket.updated_at 8 datetime(6) not null
+column t_issue_triage_event.actor 7 varchar(255) null collation=utf8mb4_0900_ai_ci
+column t_issue_triage_event.comment 6 longtext null collation=utf8mb4_0900_ai_ci
+column t_issue_triage_event.expires_at 10 datetime(6) null
+column t_issue_triage_event.from_status 3 varchar(30) not null collation=utf8mb4_0900_ai_ci
+column t_issue_triage_event.id 1 bigint not null extra=auto_increment
+column t_issue_triage_event.issue_id 2 bigint not null
+column t_issue_triage_event.justification 5 varchar(64) null collation=utf8mb4_0900_ai_ci
+column t_issue_triage_event.occurred_at 9 datetime(6) not null
+column t_issue_triage_event.origin 8 varchar(20) not null collation=utf8mb4_0900_ai_ci
+column t_issue_triage_event.previous_resolved_at 12 datetime(6) null
+column t_issue_triage_event.requested_status 13 varchar(30) null collation=utf8mb4_0900_ai_ci
+column t_issue_triage_event.rule_id 14 bigint null
+column t_issue_triage_event.scan_id 11 bigint null
+column t_issue_triage_event.to_status 4 varchar(30) not null collation=utf8mb4_0900_ai_ci
+column t_leader_lease.acquired_at 3 datetime(6) null
+column t_leader_lease.expires_at 4 datetime(6) null
+column t_leader_lease.holder 2 varchar(64) null collation=utf8mb4_0900_ai_ci
+column t_leader_lease.name 1 varchar(64) not null collation=utf8mb4_0900_ai_ci
+column t_leader_lease.updated_at 5 datetime(6) not null
+column t_license_policy.allowed_licenses 3 longtext null collation=utf8mb4_0900_ai_ci
+column t_license_policy.disallowed_categories 2 varchar(255) not null default=STRONG_COPYLEFT,FORBIDDEN collation=utf8mb4_0900_ai_ci
+column t_license_policy.disallowed_licenses 4 longtext null collation=utf8mb4_0900_ai_ci
+column t_license_policy.id 1 bigint not null
+column t_license_policy.updated_at 5 datetime(6) not null
+column t_login_attempt.counter_key 2 varchar(255) not null collation=utf8mb4_0900_ai_ci
+column t_login_attempt.id 1 char(36) not null collation=utf8mb4_0900_ai_ci
+column t_login_attempt.occurred_at 3 datetime(6) not null
+column t_mfa_challenge.attempts 4 int not null default=0
+column t_mfa_challenge.expires_at 3 datetime(6) not null
+column t_mfa_challenge.ip_address 6 varchar(64) null collation=utf8mb4_0900_ai_ci
+column t_mfa_challenge.token_hash 1 varchar(64) not null collation=utf8mb4_0900_ai_ci
+column t_mfa_challenge.user_agent 5 varchar(255) null collation=utf8mb4_0900_ai_ci
+column t_mfa_challenge.user_id 2 bigint not null
+column t_one_shot_job.name 1 varchar(64) not null collation=utf8mb4_0900_ai_ci
+column t_one_shot_job.ran_at 2 datetime(6) not null
+column t_outbox_message.attempts 5 int not null
+column t_outbox_message.created_at 8 datetime(6) not null
+column t_outbox_message.id 1 char(36) not null collation=utf8mb4_0900_ai_ci
+column t_outbox_message.last_error 7 longtext null collation=utf8mb4_0900_ai_ci
+column t_outbox_message.message_type 2 varchar(50) not null collation=utf8mb4_0900_ai_ci
+column t_outbox_message.next_attempt_at 6 datetime(6) null
+column t_outbox_message.payload 3 longtext not null collation=utf8mb4_0900_ai_ci
+column t_outbox_message.sent_at 9 datetime(6) null
+column t_outbox_message.status 4 varchar(20) not null collation=utf8mb4_0900_ai_ci
+column t_outbox_message.team_id 10 bigint null
+column t_owasp_weekly_coverage.captured_at 9 datetime(6) not null
+column t_owasp_weekly_coverage.category 5 varchar(3) not null collation=utf8mb4_0900_ai_ci
+column t_owasp_weekly_coverage.id 1 bigint not null extra=auto_increment
+column t_owasp_weekly_coverage.open_count 7 bigint not null
+column t_owasp_weekly_coverage.settled_count 8 bigint not null
+column t_owasp_weekly_coverage.state 6 varchar(16) not null collation=utf8mb4_0900_ai_ci
+column t_owasp_weekly_coverage.target_id 4 bigint not null
+column t_owasp_weekly_coverage.target_kind 3 varchar(16) not null collation=utf8mb4_0900_ai_ci
+column t_owasp_weekly_coverage.week_start 2 datetime(6) not null
+column t_plugin.created_at 5 datetime(6) not null
+column t_plugin.created_by 6 varchar(255) not null collation=utf8mb4_0900_ai_ci
+column t_plugin.enabled 4 bit(1) not null
+column t_plugin.id 1 varchar(40) not null collation=utf8mb4_0900_ai_ci
+column t_plugin.manifest_digest 3 varchar(64) not null collation=utf8mb4_0900_ai_ci
+column t_plugin.name 2 varchar(100) not null collation=utf8mb4_0900_ai_ci
+column t_plugin.unsigned_waived_at 11 datetime(6) null
+column t_plugin.unsigned_waived_by 10 varchar(255) null collation=utf8mb4_0900_ai_ci
+column t_plugin.unsigned_waiver 9 varchar(500) null collation=utf8mb4_0900_ai_ci
+column t_plugin.updated_at 7 datetime(6) not null
+column t_plugin.updated_by 8 varchar(255) not null collation=utf8mb4_0900_ai_ci
+column t_plugin_activation.activated_at 4 datetime(6) not null
+column t_plugin_activation.activated_by 5 varchar(255) not null collation=utf8mb4_0900_ai_ci
+column t_plugin_activation.id 1 bigint not null extra=auto_increment
+column t_plugin_activation.plugin_id 2 varchar(40) not null collation=utf8mb4_0900_ai_ci
+column t_plugin_activation.project_id 3 bigint not null
+column t_plugin_manifest.created_at 4 datetime(6) not null
+column t_plugin_manifest.digest 1 varchar(64) not null collation=utf8mb4_0900_ai_ci
+column t_plugin_manifest.manifest 3 longtext not null collation=utf8mb4_0900_ai_ci
+column t_plugin_manifest.plugin_id 2 varchar(40) not null collation=utf8mb4_0900_ai_ci
+column t_processed_message.agent_id 4 char(36) null collation=utf8mb4_0900_ai_ci
+column t_processed_message.id 1 bigint not null extra=auto_increment
+column t_processed_message.message_id 2 varchar(64) not null collation=utf8mb4_0900_ai_ci
+column t_processed_message.message_type 3 varchar(50) not null collation=utf8mb4_0900_ai_ci
+column t_processed_message.processed_at 5 datetime(6) not null
+column t_project.asvs_excerpts 6 tinyint(1) not null default=0
+column t_project.created_at 5 datetime(6) not null
+column t_project.description 4 varchar(255) null collation=utf8mb4_0900_ai_ci
+column t_project.id 1 bigint not null extra=auto_increment
+column t_project.name 3 varchar(100) not null collation=utf8mb4_0900_ai_ci
+column t_project.solution_id 2 bigint not null
+column t_project_asvs_config.project_id 1 bigint not null
+column t_project_asvs_config.target_level 2 int not null default=1
+column t_project_asvs_config.updated_at 4 datetime(6) not null
+column t_project_asvs_config.updated_by 3 varchar(255) not null collation=utf8mb4_0900_ai_ci
+column t_project_asvs_entry.comment 4 longtext null collation=utf8mb4_0900_ai_ci
+column t_project_asvs_entry.decided_at 7 datetime(6) not null
+column t_project_asvs_entry.decided_by 6 varchar(255) not null collation=utf8mb4_0900_ai_ci
+column t_project_asvs_entry.evidence_url 5 varchar(2000) null collation=utf8mb4_0900_ai_ci
+column t_project_asvs_entry.project_id 1 bigint not null
+column t_project_asvs_entry.req_id 2 varchar(20) not null collation=utf8mb4_0900_ai_ci
+column t_project_asvs_entry.status 3 varchar(32) not null collation=utf8mb4_0900_ai_ci
+column t_rate_window.expires_at 3 datetime(6) not null
+column t_rate_window.hits 2 int not null
+column t_rate_window.window_key 1 varchar(120) not null collation=utf8mb4_0900_ai_ci
+column t_report_document.content 2 longblob not null
+column t_report_document.created_at 5 datetime(6) not null
+column t_report_document.run_id 1 bigint not null
+column t_report_document.sha256 3 varchar(64) not null collation=utf8mb4_0900_ai_ci
+column t_report_document.size_bytes 4 bigint not null
+column t_report_export.content 2 longblob not null
+column t_report_export.created_at 5 datetime(6) not null
+column t_report_export.run_id 1 bigint not null
+column t_report_export.sha256 3 varchar(64) not null collation=utf8mb4_0900_ai_ci
+column t_report_export.size_bytes 4 bigint not null
+column t_report_plugin.approved_digest 3 varchar(64) null collation=utf8mb4_0900_ai_ci
+column t_report_plugin.created_at 7 datetime(6) not null
+column t_report_plugin.created_by 8 varchar(255) not null collation=utf8mb4_0900_ai_ci
+column t_report_plugin.enabled 5 bit(1) not null
+column t_report_plugin.id 1 varchar(40) not null collation=utf8mb4_0900_ai_ci
+column t_report_plugin.name 2 varchar(100) not null collation=utf8mb4_0900_ai_ci
+column t_report_plugin.pending_digest 4 varchar(64) null collation=utf8mb4_0900_ai_ci
+column t_report_plugin.revision 6 bigint not null
+column t_report_plugin.updated_at 9 datetime(6) not null
+column t_report_plugin.updated_by 10 varchar(255) not null collation=utf8mb4_0900_ai_ci
+column t_report_plugin_activation.activated_at 4 datetime(6) not null
+column t_report_plugin_activation.activated_by 5 varchar(255) not null collation=utf8mb4_0900_ai_ci
+column t_report_plugin_activation.id 1 bigint not null extra=auto_increment
+column t_report_plugin_activation.plugin_id 2 varchar(40) not null collation=utf8mb4_0900_ai_ci
+column t_report_plugin_activation.project_id 3 bigint not null
+column t_report_plugin_manifest.approval_four_eyes 11 bit(1) null
+column t_report_plugin_manifest.approved_at 8 datetime(6) null
+column t_report_plugin_manifest.approved_by 9 varchar(255) null collation=utf8mb4_0900_ai_ci
+column t_report_plugin_manifest.approved_by_id 10 bigint null
+column t_report_plugin_manifest.digest 1 varchar(64) not null collation=utf8mb4_0900_ai_ci
+column t_report_plugin_manifest.manifest 3 longtext not null collation=utf8mb4_0900_ai_ci
+column t_report_plugin_manifest.plugin_id 2 varchar(40) not null collation=utf8mb4_0900_ai_ci
+column t_report_plugin_manifest.registered_at 5 datetime(6) not null
+column t_report_plugin_manifest.registered_by 6 varchar(255) not null collation=utf8mb4_0900_ai_ci
+column t_report_plugin_manifest.registered_by_id 7 bigint not null
+column t_report_plugin_manifest.status 4 varchar(20) not null collation=utf8mb4_0900_ai_ci
+column t_report_plugin_manifest.withdrawal_justification 14 varchar(500) null collation=utf8mb4_0900_ai_ci
+column t_report_plugin_manifest.withdrawn_at 12 datetime(6) null
+column t_report_plugin_manifest.withdrawn_by 13 varchar(255) null collation=utf8mb4_0900_ai_ci
+column t_report_run.active_key 8 varchar(80) null collation=utf8mb4_0900_ai_ci
+column t_report_run.claimed_by 13 varchar(100) null collation=utf8mb4_0900_ai_ci
+column t_report_run.detail 7 varchar(2000) null collation=utf8mb4_0900_ai_ci
+column t_report_run.exit_code 26 int null
+column t_report_run.export_schema_version 23 varchar(10) null collation=utf8mb4_0900_ai_ci
+column t_report_run.export_sha256 24 varchar(64) null collation=utf8mb4_0900_ai_ci
+column t_report_run.export_size 25 bigint null
+column t_report_run.export_targets 33 longtext null collation=utf8mb4_0900_ai_ci
+column t_report_run.exported_at 16 datetime(6) null
+column t_report_run.finished_at 17 datetime(6) null
+column t_report_run.id 1 bigint not null extra=auto_increment
+column t_report_run.image_digest 19 varchar(71) null collation=utf8mb4_0900_ai_ci
+column t_report_run.lease_expires_at 14 datetime(6) null
+column t_report_run.manifest_digest 18 varchar(64) null collation=utf8mb4_0900_ai_ci
+column t_report_run.output_media_type 30 varchar(120) null collation=utf8mb4_0900_ai_ci
+column t_report_run.output_sha256 28 varchar(64) null collation=utf8mb4_0900_ai_ci
+column t_report_run.output_size 27 bigint null
+column t_report_run.package_sha256 32 varchar(64) null collation=utf8mb4_0900_ai_ci
+column t_report_run.plugin_id 4 varchar(40) not null collation=utf8mb4_0900_ai_ci
+column t_report_run.product_version 29 varchar(100) null collation=utf8mb4_0900_ai_ci
+column t_report_run.project_id 2 bigint not null
+column t_report_run.project_name 3 varchar(255) null collation=utf8mb4_0900_ai_ci
+column t_report_run.reason 6 varchar(40) null collation=utf8mb4_0900_ai_ci
+column t_report_run.requested_at 9 datetime(6) not null
+column t_report_run.requested_by 10 varchar(255) not null collation=utf8mb4_0900_ai_ci
+column t_report_run.requested_by_id 11 bigint not null
+column t_report_run.requester_locale 12 varchar(35) null collation=utf8mb4_0900_ai_ci
+column t_report_run.signer_identity 20 varchar(500) null collation=utf8mb4_0900_ai_ci
+column t_report_run.signer_issuer 21 varchar(500) null collation=utf8mb4_0900_ai_ci
+column t_report_run.signer_key_sha256 22 varchar(64) null collation=utf8mb4_0900_ai_ci
+column t_report_run.signing_key_id 31 varchar(64) null collation=utf8mb4_0900_ai_ci
+column t_report_run.started_at 15 datetime(6) null
+column t_report_run.state 5 varchar(20) not null collation=utf8mb4_0900_ai_ci
+column t_repository.badge_token 12 varchar(64) null collation=utf8mb4_0900_ai_ci
+column t_repository.branch 3 varchar(255) not null collation=utf8mb4_0900_ai_ci
+column t_repository.https_token_id 14 char(36) null collation=utf8mb4_0900_ai_ci
+column t_repository.id 1 bigint not null extra=auto_increment
+column t_repository.identity_guard 18 varchar(64) null collation=utf8mb4_0900_ai_ci
+column t_repository.in_certified_scope 13 tinyint(1) not null default=0
+column t_repository.last_scheduled_scan_at 9 datetime(6) null
+column t_repository.name 5 varchar(255) null collation=utf8mb4_0900_ai_ci
+column t_repository.project_id 15 bigint null
+column t_repository.required_agent_label 8 varchar(255) null collation=utf8mb4_0900_ai_ci
+column t_repository.scan_cron 7 varchar(255) null collation=utf8mb4_0900_ai_ci
+column t_repository.scan_interval_minutes 6 int null
+column t_repository.scan_manual_only 16 tinyint(1) not null default=0
+column t_repository.ssh_key_id 10 char(36) null collation=utf8mb4_0900_ai_ci
+column t_repository.sub_path 4 varchar(255) null collation=utf8mb4_0900_ai_ci
+column t_repository.tier 11 varchar(32) not null default=TIER_2_BUSINESS_OPERATIONAL collation=utf8mb4_0900_ai_ci
+column t_repository.url 2 varchar(255) not null collation=utf8mb4_0900_ai_ci
+column t_repository.url_identity 17 varchar(255) null collation=utf8mb4_0900_ai_ci
+column t_sarif_import.api_key_id 13 char(36) not null collation=utf8mb4_0900_ai_ci
+column t_sarif_import.created_count 8 int not null
+column t_sarif_import.document_sha256 6 varchar(64) not null collation=utf8mb4_0900_ai_ci
+column t_sarif_import.id 1 bigint not null extra=auto_increment
+column t_sarif_import.imported_at 11 datetime(6) not null
+column t_sarif_import.imported_by 12 varchar(255) not null collation=utf8mb4_0900_ai_ci
+column t_sarif_import.reopened_count 10 int not null
+column t_sarif_import.repo_id 4 bigint not null
+column t_sarif_import.resolved_count 9 int not null
+column t_sarif_import.results_count 7 int not null
+column t_sarif_import.source_id 2 bigint not null
+column t_sarif_import.source_slug 3 varchar(40) not null collation=utf8mb4_0900_ai_ci
+column t_sarif_import.tool_keys 14 longtext null collation=utf8mb4_0900_ai_ci
+column t_sarif_import.tools 5 varchar(1000) not null collation=utf8mb4_0900_ai_ci
+column t_sarif_source.api_key_id 4 char(36) not null collation=utf8mb4_0900_ai_ci
+column t_sarif_source.created_at 9 datetime(6) not null
+column t_sarif_source.created_by 10 varchar(255) not null collation=utf8mb4_0900_ai_ci
+column t_sarif_source.enabled 8 bit(1) not null
+column t_sarif_source.id 1 bigint not null extra=auto_increment
+column t_sarif_source.kinds 11 varchar(100) not null default=sarif collation=utf8mb4_0900_ai_ci
+column t_sarif_source.name 3 varchar(100) not null collation=utf8mb4_0900_ai_ci
+column t_sarif_source.project_id 5 bigint null
+column t_sarif_source.repository_id 6 bigint null
+column t_sarif_source.slug 2 varchar(40) not null collation=utf8mb4_0900_ai_ci
+column t_sarif_source.tools 7 varchar(1000) not null collation=utf8mb4_0900_ai_ci
+column t_scan.attempts 22 int not null default=0
+column t_scan.branch 2 varchar(255) not null collation=utf8mb4_0900_ai_ci
+column t_scan.claimed_at 20 datetime(6) null
+column t_scan.claimed_by 19 varchar(64) null collation=utf8mb4_0900_ai_ci
+column t_scan.container_id 17 bigint null
+column t_scan.created_at 13 datetime(6) not null
+column t_scan.cves 6 longtext null collation=utf8mb4_0900_ai_ci
+column t_scan.detected_languages 26 varchar(512) null collation=utf8mb4_0900_ai_ci
+column t_scan.duration_ms 8 bigint null
+column t_scan.error 12 longtext null collation=utf8mb4_0900_ai_ci
+column t_scan.evidence_reported 31 bit(1) not null default=b'0'
+column t_scan.examined_types 25 varchar(255) null collation=utf8mb4_0900_ai_ci
+column t_scan.findings_count 9 int not null default=0
+column t_scan.has_sbom 28 bit(1) null extra=STORED GENERATED as=(`sbom` is not null)
+column t_scan.id 1 bigint not null extra=auto_increment
+column t_scan.lease_expires_at 21 datetime(6) null
+column t_scan.new_issues_count 10 int not null default=0
+column t_scan.not_before 24 datetime(6) null
+column t_scan.plugin_steps 23 longtext null collation=utf8mb4_0900_ai_ci
+column t_scan.project_type 15 varchar(255) null collation=utf8mb4_0900_ai_ci
+column t_scan.repo_id 16 bigint null
+column t_scan.required_agent_label 18 varchar(255) null collation=utf8mb4_0900_ai_ci
+column t_scan.resolved_issues_count 11 int not null default=0
+column t_scan.sast_languages 27 varchar(512) null collation=utf8mb4_0900_ai_ci
+column t_scan.sbom 5 longtext null collation=utf8mb4_0900_ai_ci
+column t_scan.scanned_commit 29 varchar(64) null collation=utf8mb4_0900_ai_ci
+column t_scan.scanned_image_digest 30 varchar(128) null collation=utf8mb4_0900_ai_ci
+column t_scan.status 4 varchar(255) not null collation=utf8mb4_0900_ai_ci
+column t_scan.sub_path 3 varchar(255) null collation=utf8mb4_0900_ai_ci
+column t_scan.summary 7 longtext null collation=utf8mb4_0900_ai_ci
+column t_scan.version 14 varchar(255) null collation=utf8mb4_0900_ai_ci
+column t_scan_asvs_excerpts.chapters 3 varchar(255) not null collation=utf8mb4_0900_ai_ci
+column t_scan_asvs_excerpts.created_at 8 datetime(6) not null
+column t_scan_asvs_excerpts.repository_id 2 bigint not null
+column t_scan_asvs_excerpts.scan_id 1 bigint not null
+column t_scan_asvs_excerpts.sealed 7 longtext not null collation=utf8mb4_0900_ai_ci
+column t_scan_asvs_excerpts.sha256 6 varchar(64) not null collation=utf8mb4_0900_ai_ci
+column t_scan_asvs_excerpts.size_bytes 4 bigint not null
+column t_scan_asvs_excerpts.truncated 5 tinyint(1) not null
+column t_scan_evidence.details 10 longtext null collation=utf8mb4_0900_ai_ci
+column t_scan_evidence.ended_at 8 datetime(6) not null
+column t_scan_evidence.exit_code 9 int null
+column t_scan_evidence.id 1 bigint not null extra=auto_increment
+column t_scan_evidence.image_digest 5 varchar(128) null collation=utf8mb4_0900_ai_ci
+column t_scan_evidence.image_ref 4 varchar(512) not null collation=utf8mb4_0900_ai_ci
+column t_scan_evidence.raw 11 longblob null
+column t_scan_evidence.raw_absent_reason 14 varchar(512) null collation=utf8mb4_0900_ai_ci
+column t_scan_evidence.raw_bytes 13 bigint null
+column t_scan_evidence.raw_sha256 12 varchar(64) null collation=utf8mb4_0900_ai_ci
+column t_scan_evidence.scan_id 2 bigint not null
+column t_scan_evidence.started_at 7 datetime(6) not null
+column t_scan_evidence.tool 3 varchar(32) not null collation=utf8mb4_0900_ai_ci
+column t_scan_evidence.tool_version 6 varchar(128) null collation=utf8mb4_0900_ai_ci
+column t_schema_milestone.name 1 varchar(64) not null collation=utf8mb4_0900_ai_ci
+column t_schema_milestone.reached_at 2 datetime(6) not null
+column t_semgrep_rule_set.activation_note 11 longtext null collation=utf8mb4_0900_ai_ci
+column t_semgrep_rule_set.content_hash 4 varchar(64) not null collation=utf8mb4_0900_ai_ci
+column t_semgrep_rule_set.file_count 6 int not null
+column t_semgrep_rule_set.files 3 longtext not null collation=utf8mb4_0900_ai_ci
+column t_semgrep_rule_set.id 1 bigint not null extra=auto_increment
+column t_semgrep_rule_set.is_active 8 bit(1) null
+column t_semgrep_rule_set.name 2 varchar(255) not null collation=utf8mb4_0900_ai_ci
+column t_semgrep_rule_set.rule_count 5 int not null
+column t_semgrep_rule_set.size_bytes 7 bigint not null
+column t_semgrep_rule_set.uploaded_at 10 datetime(6) not null
+column t_semgrep_rule_set.uploaded_by 9 varchar(255) null collation=utf8mb4_0900_ai_ci
+column t_session.created_at 3 datetime(6) not null
+column t_session.expires_at 5 datetime(6) not null
+column t_session.ip_address 7 varchar(64) null collation=utf8mb4_0900_ai_ci
+column t_session.last_seen_at 4 datetime(6) not null
+column t_session.public_id 8 varchar(32) not null collation=utf8mb4_0900_ai_ci
+column t_session.second_factor 9 tinyint(1) not null default=0
+column t_session.token_hash 1 varchar(64) not null collation=utf8mb4_0900_ai_ci
+column t_session.user_agent 6 varchar(255) null collation=utf8mb4_0900_ai_ci
+column t_session.user_id 2 bigint not null
+column t_setting.key 1 varchar(255) not null collation=utf8mb4_0900_ai_ci
+column t_setting.value 2 longtext null collation=utf8mb4_0900_ai_ci
+column t_siem_config.auth_header 5 varchar(2048) null collation=utf8mb4_0900_ai_ci
+column t_siem_config.created_at 7 datetime(6) not null default=CURRENT_TIMESTAMP(6) extra=DEFAULT_GENERATED
+column t_siem_config.enabled 2 tinyint(1) not null default=0
+column t_siem_config.endpoint 4 varchar(1024) null collation=utf8mb4_0900_ai_ci
+column t_siem_config.id 1 bigint not null
+column t_siem_config.min_severity 6 varchar(32) not null default=HIGH collation=utf8mb4_0900_ai_ci
+column t_siem_config.protocol 3 varchar(16) not null default=WEBHOOK collation=utf8mb4_0900_ai_ci
+column t_siem_config.tls_ca_pem 9 longtext null collation=utf8mb4_0900_ai_ci
+column t_siem_config.updated_at 8 datetime(6) not null default=CURRENT_TIMESTAMP(6) extra=DEFAULT_GENERATED
+column t_sign_in_client.account_id 2 bigint not null
+column t_sign_in_client.client_key 1 varchar(64) not null collation=utf8mb4_0900_ai_ci
+column t_sign_in_client.last_signed_in_at 3 datetime(6) not null
+column t_solution.created_at 4 datetime(6) not null
+column t_solution.description 3 varchar(255) null collation=utf8mb4_0900_ai_ci
+column t_solution.id 1 bigint not null extra=auto_increment
+column t_solution.name 2 varchar(100) not null collation=utf8mb4_0900_ai_ci
+column t_ssh_key.created_at 5 datetime(6) not null
+column t_ssh_key.id 1 char(36) not null collation=utf8mb4_0900_ai_ci
+column t_ssh_key.name 2 varchar(255) not null collation=utf8mb4_0900_ai_ci
+column t_ssh_key.private_key 3 longtext not null collation=utf8mb4_0900_ai_ci
+column t_ssh_key.public_key 4 longtext null collation=utf8mb4_0900_ai_ci
+column t_team.created_at 4 datetime(6) not null
+column t_team.description 3 varchar(255) null collation=utf8mb4_0900_ai_ci
+column t_team.id 1 bigint not null extra=auto_increment
+column t_team.name 2 varchar(100) not null collation=utf8mb4_0900_ai_ci
+column t_team_member.origin 3 varchar(16) not null default=manual collation=utf8mb4_0900_ai_ci
+column t_team_member.team_id 1 bigint not null
+column t_team_member.user_id 2 bigint not null
+column t_team_target.target_id 3 bigint not null
+column t_team_target.target_kind 2 varchar(20) not null collation=utf8mb4_0900_ai_ci
+column t_team_target.team_id 1 bigint not null
+column t_team_webhook.team_id 1 bigint not null
+column t_team_webhook.url 2 varchar(500) not null collation=utf8mb4_0900_ai_ci
+column t_test_report_import.api_key_id 17 char(36) not null collation=utf8mb4_0900_ai_ci
+column t_test_report_import.branch_name 13 varchar(255) null collation=utf8mb4_0900_ai_ci
+column t_test_report_import.commit_sha 12 varchar(64) null collation=utf8mb4_0900_ai_ci
+column t_test_report_import.document_sha256 14 varchar(64) not null collation=utf8mb4_0900_ai_ci
+column t_test_report_import.documents_count 6 int not null
+column t_test_report_import.errors_count 10 int not null
+column t_test_report_import.failures_count 9 int not null
+column t_test_report_import.format 5 varchar(20) not null collation=utf8mb4_0900_ai_ci
+column t_test_report_import.id 1 bigint not null extra=auto_increment
+column t_test_report_import.imported_at 15 datetime(6) not null
+column t_test_report_import.imported_by 16 varchar(255) not null collation=utf8mb4_0900_ai_ci
+column t_test_report_import.repo_id 4 bigint not null
+column t_test_report_import.skipped_count 11 int not null
+column t_test_report_import.source_id 2 bigint not null
+column t_test_report_import.source_slug 3 varchar(40) not null collation=utf8mb4_0900_ai_ci
+column t_test_report_import.suites_count 7 int not null
+column t_test_report_import.tests_count 8 int not null
+column t_test_suite_result.errors_count 6 int not null
+column t_test_suite_result.failures_count 5 int not null
+column t_test_suite_result.id 1 bigint not null extra=auto_increment
+column t_test_suite_result.import_id 2 bigint not null
+column t_test_suite_result.name 3 varchar(500) not null collation=utf8mb4_0900_ai_ci
+column t_test_suite_result.skipped_count 7 int not null
+column t_test_suite_result.tests_count 4 int not null
+column t_threat_intel_feed.cve_id 1 varchar(64) not null collation=utf8mb4_0900_ai_ci
+column t_threat_intel_feed.date_added 3 datetime(6) null
+column t_threat_intel_feed.is_kev 2 tinyint(1) not null default=0
+column t_threat_intel_feed.updated_at 4 datetime(6) not null
+column t_threat_intel_sync.cve_count 3 bigint not null default=0
+column t_threat_intel_sync.epss_attempt_at 16 datetime(6) null
+column t_threat_intel_sync.epss_claim 18 bigint null
+column t_threat_intel_sync.epss_count 14 bigint not null default=0
+column t_threat_intel_sync.epss_error 19 varchar(500) null collation=utf8mb4_0900_ai_ci
+column t_threat_intel_sync.epss_generation 15 bigint null
+column t_threat_intel_sync.epss_lease_until 17 datetime(6) null
+column t_threat_intel_sync.epss_model_version 12 varchar(32) null collation=utf8mb4_0900_ai_ci
+column t_threat_intel_sync.epss_previous_generation 20 bigint null
+column t_threat_intel_sync.epss_score_date 13 datetime(6) null
+column t_threat_intel_sync.epss_status 10 varchar(32) not null default=NEVER_SYNCED collation=utf8mb4_0900_ai_ci
+column t_threat_intel_sync.epss_synced_at 11 datetime(6) null
+column t_threat_intel_sync.id 1 bigint not null
+column t_threat_intel_sync.kev_catalog_version 6 varchar(32) null collation=utf8mb4_0900_ai_ci
+column t_threat_intel_sync.kev_count 4 bigint not null default=0
+column t_threat_intel_sync.kev_released_at 7 datetime(6) null
+column t_threat_intel_sync.last_attempt_at 8 datetime(6) null
+column t_threat_intel_sync.last_error 9 varchar(500) null collation=utf8mb4_0900_ai_ci
+column t_threat_intel_sync.last_synced_at 2 datetime(6) null
+column t_threat_intel_sync.status 5 varchar(32) not null default=SYNCED collation=utf8mb4_0900_ai_ci
+column t_triage_rule.approval 22 varchar(16) null collation=utf8mb4_0900_ai_ci
+column t_triage_rule.approved_at 17 datetime(6) null
+column t_triage_rule.approved_by 16 varchar(255) null collation=utf8mb4_0900_ai_ci
+column t_triage_rule.comment 11 longtext not null collation=utf8mb4_0900_ai_ci
+column t_triage_rule.ended_at 19 datetime(6) null
+column t_triage_rule.ended_by 18 varchar(255) null collation=utf8mb4_0900_ai_ci
+column t_triage_rule.ended_reason 20 longtext null collation=utf8mb4_0900_ai_ci
+column t_triage_rule.expires_at 12 datetime(6) not null
+column t_triage_rule.finding_type 3 varchar(50) not null collation=utf8mb4_0900_ai_ci
+column t_triage_rule.id 1 bigint not null extra=auto_increment
+column t_triage_rule.identifier 4 varchar(255) null collation=utf8mb4_0900_ai_ci
+column t_triage_rule.justification 10 varchar(64) null collation=utf8mb4_0900_ai_ci
+column t_triage_rule.path_glob 5 varchar(500) not null collation=utf8mb4_0900_ai_ci
+column t_triage_rule.project_id 8 bigint null
+column t_triage_rule.proposed_at 15 datetime(6) not null
+column t_triage_rule.proposed_by 13 varchar(255) not null collation=utf8mb4_0900_ai_ci
+column t_triage_rule.proposed_by_id 14 bigint null
+column t_triage_rule.repository_id 7 bigint null
+column t_triage_rule.revision 21 bigint not null default=0
+column t_triage_rule.state 2 varchar(20) not null collation=utf8mb4_0900_ai_ci
+column t_triage_rule.status 9 varchar(30) not null collation=utf8mb4_0900_ai_ci
+column t_triage_rule.tool 6 varchar(200) null collation=utf8mb4_0900_ai_ci
+column t_user.avatar_url 6 varchar(255) null collation=utf8mb4_0900_ai_ci
+column t_user.created_at 11 datetime(6) not null
+column t_user.display_name 5 varchar(255) null collation=utf8mb4_0900_ai_ci
+column t_user.email 3 varchar(255) null collation=utf8mb4_0900_ai_ci
+column t_user.github_id 9 varchar(255) null collation=utf8mb4_0900_ai_ci
+column t_user.id 1 bigint not null extra=auto_increment
+column t_user.is_active 8 bit(1) not null
+column t_user.keycloak_id 10 varchar(255) null collation=utf8mb4_0900_ai_ci
+column t_user.mfa_backup_codes 16 longtext null collation=utf8mb4_0900_ai_ci
+column t_user.mfa_enabled 14 tinyint(1) not null default=0
+column t_user.must_change_password 13 bit(1) not null
+column t_user.password 4 varchar(255) null collation=utf8mb4_0900_ai_ci
+column t_user.role 7 varchar(255) not null collation=utf8mb4_0900_ai_ci
+column t_user.scim_lowered_from 18 varchar(32) null collation=utf8mb4_0900_ai_ci
+column t_user.scim_managed 19 bit(1) not null default=b'0'
+column t_user.totp_last_step 17 bigint null
+column t_user.totp_secret 15 longtext null collation=utf8mb4_0900_ai_ci
+column t_user.updated_at 12 datetime(6) not null
+column t_user.username 2 varchar(255) not null collation=utf8mb4_0900_ai_ci
+column t_user_target.target_id 3 bigint not null
+column t_user_target.target_kind 2 varchar(20) not null collation=utf8mb4_0900_ai_ci
+column t_user_target.user_id 1 bigint not null
+column t_webhook_delivery.body_hash 1 varchar(64) not null collation=utf8mb4_0900_ai_ci
+column t_webhook_delivery.provider 2 varchar(16) not null collation=utf8mb4_0900_ai_ci
+column t_webhook_delivery.received_at 3 datetime(6) not null
+foreign t_account_administration fk_account_administration_account (account_id) -> t_user (id) delete=CASCADE update=NO ACTION
+foreign t_account_administration fk_account_administration_administrator (administrator_id) -> t_user (id) delete=CASCADE update=NO ACTION
+foreign t_account_request fk_account_request_account (account_id) -> t_user (id) delete=CASCADE update=NO ACTION
+foreign t_account_request fk_account_request_requester (requested_by_id) -> t_user (id) delete=CASCADE update=NO ACTION
+foreign t_agent fk_agent_api_key (api_key_id) -> t_api_key (id) delete=SET NULL update=NO ACTION
+foreign t_ai_review_result fk_ai_review_scan (scan_id) -> t_scan (id) delete=CASCADE update=NO ACTION
+foreign t_api_contract fk_api_contract_repository (repository_id) -> t_repository (id) delete=CASCADE update=NO ACTION
+foreign t_api_contract fk_api_contract_scan (scan_id) -> t_scan (id) delete=CASCADE update=NO ACTION
+foreign t_api_endpoint fk_api_endpoint_repository (repository_id) -> t_repository (id) delete=CASCADE update=NO ACTION
+foreign t_api_endpoint fk_api_endpoint_scan (scan_id) -> t_scan (id) delete=CASCADE update=NO ACTION
+foreign t_api_key fk_api_key_owner (owner_user_id) -> t_user (id) delete=CASCADE update=NO ACTION
+foreign t_component fk_component_scan (scan_id) -> t_scan (id) delete=CASCADE update=NO ACTION
+foreign t_container fk_container_project (project_id) -> t_project (id) delete=SET NULL update=NO ACTION
+foreign t_finding fk_finding_issue (issue_id) -> t_issue (id) delete=SET NULL update=NO ACTION
+foreign t_finding fk_finding_scan (scan_id) -> t_scan (id) delete=CASCADE update=NO ACTION
+foreign t_gate_verdict fk_gate_verdict_container (container_id) -> t_container (id) delete=CASCADE update=NO ACTION
+foreign t_gate_verdict fk_gate_verdict_repo (repo_id) -> t_repository (id) delete=CASCADE update=NO ACTION
+foreign t_issue fk_issue_container (container_id) -> t_container (id) delete=CASCADE update=NO ACTION
+foreign t_issue fk_issue_first_scan (first_seen_scan_id) -> t_scan (id) delete=SET NULL update=NO ACTION
+foreign t_issue fk_issue_last_scan (last_seen_scan_id) -> t_scan (id) delete=SET NULL update=NO ACTION
+foreign t_issue fk_issue_repo (repo_id) -> t_repository (id) delete=CASCADE update=NO ACTION
+foreign t_issue fk_issue_triage_rule (triage_rule_id) -> t_triage_rule (id) delete=NO ACTION update=NO ACTION
+foreign t_issue_ticket fk_issue_ticket_issue (issue_id) -> t_issue (id) delete=CASCADE update=NO ACTION
+foreign t_issue_triage_event fk_triage_event_issue (issue_id) -> t_issue (id) delete=CASCADE update=NO ACTION
+foreign t_issue_triage_event fk_triage_event_rule (rule_id) -> t_triage_rule (id) delete=NO ACTION update=NO ACTION
+foreign t_issue_triage_event fk_triage_event_scan (scan_id) -> t_scan (id) delete=SET NULL update=NO ACTION
+foreign t_mfa_challenge fk_mfa_challenge_user (user_id) -> t_user (id) delete=CASCADE update=NO ACTION
+foreign t_project fk_project_solution (solution_id) -> t_solution (id) delete=RESTRICT update=NO ACTION
+foreign t_repository fk_repository_https_token (https_token_id) -> t_git_token (id) delete=SET NULL update=NO ACTION
+foreign t_repository fk_repository_project (project_id) -> t_project (id) delete=SET NULL update=NO ACTION
+foreign t_repository fk_repository_ssh_key (ssh_key_id) -> t_ssh_key (id) delete=SET NULL update=NO ACTION
+foreign t_scan fk_scan_container (container_id) -> t_container (id) delete=CASCADE update=NO ACTION
+foreign t_scan fk_scan_repo (repo_id) -> t_repository (id) delete=CASCADE update=NO ACTION
+foreign t_scan_evidence fk_scan_evidence_scan (scan_id) -> t_scan (id) delete=CASCADE update=NO ACTION
+foreign t_session fk_session_user (user_id) -> t_user (id) delete=CASCADE update=NO ACTION
+foreign t_team_member fk_team_member_team (team_id) -> t_team (id) delete=CASCADE update=NO ACTION
+foreign t_team_member fk_team_member_user (user_id) -> t_user (id) delete=CASCADE update=NO ACTION
+foreign t_team_target fk_team_target_team (team_id) -> t_team (id) delete=CASCADE update=NO ACTION
+foreign t_team_webhook fk_team_webhook_team (team_id) -> t_team (id) delete=CASCADE update=NO ACTION
+foreign t_user_target fk_user_target_user (user_id) -> t_user (id) delete=CASCADE update=NO ACTION
+index t_account_administration fk_account_administration_administrator (administrator_id)
+index t_account_administration idx_account_administration_lookup (account_id, administrator_id, occurred_at)
+index t_account_request fk_account_request_account (account_id)
+index t_account_request fk_account_request_requester (requested_by_id)
+index t_account_request idx_account_request_status (status, requested_at)
+index t_administrator_removal idx_administrator_removal_occurred (occurred_at)
+index t_agent fk_agent_api_key (api_key_id)
+index t_ai_review_result idx_ai_review_repository (repo_id, created_at)
+index t_ai_review_result idx_ai_review_scan (scan_id)
+index t_api_contract idx_api_contract_repo (repository_id)
+index t_api_contract idx_api_contract_scan (scan_id)
+index t_api_endpoint idx_api_endpoint_path (path, http_method)
+index t_api_endpoint idx_api_endpoint_repo (repository_id, scan_id)
+index t_api_endpoint idx_api_endpoint_scan (scan_id)
+index t_api_key fk_api_key_owner (owner_user_id)
+index t_api_key idx_api_key_prefix (prefix)
+index t_audit_log idx_audit_log_order (timestamp, id)
+index t_build_sbom idx_build_sbom_imported (imported_at)
+index t_build_sbom idx_build_sbom_repo (repo_id, id)
+index t_build_sbom_component idx_build_sbom_component_import (import_id)
+index t_checklist_answer idx_checklist_answer_line (checklist_id, item_id)
+index t_checklist_document idx_checklist_document_project (project_id)
+index t_checklist_evidence idx_checklist_evidence_line (checklist_id, item_id)
+index t_checklist_file idx_checklist_file_project (project_id)
+index t_checklist_item idx_checklist_item_position (version_id, item_position)
+index t_checklist_measurement idx_checklist_measurement_line (checklist_id, item_id)
+index t_checklist_suggestion idx_checklist_suggestion_line (checklist_id, item_id)
+index t_checklist_suggestion idx_checklist_suggestion_request (request_id)
+index t_checklist_suggestion_request idx_suggestion_request_checklist (checklist_id, id)
+index t_checklist_suggestion_request idx_suggestion_request_project (project_id)
+index t_checklist_template_version idx_checklist_template_version_status (template_id, status)
+index t_compliance_snapshot idx_compliance_snapshot_framework (framework, period)
+index t_component idx_component_build_sbom (build_sbom_id)
+index t_component idx_component_scan (scan_id)
+index t_component idx_component_search (name, version, scan_id)
+index t_component idx_component_target_purl_type (repo_id, container_id, purl_type)
+index t_container idx_container_project (project_id)
+index t_control_declaration idx_control_declaration_review (review_due_at)
+index t_coverage_import idx_coverage_import_repo (repo_id, imported_at)
+index t_coverage_package idx_coverage_package_import (import_id)
+index t_finding idx_finding_issue (issue_id)
+index t_finding idx_finding_package (package_name)
+index t_finding idx_finding_scan (scan_id)
+index t_forge_discovery idx_forge_discovery_connection (connection_id, requested_at)
+index t_forge_discovery idx_forge_discovery_state (state, requested_at)
+index t_forge_import_link idx_forge_import_link_forge (connection_id, forge_id)
+index t_forge_repository idx_forge_repository_seen (connection_id, last_seen_by)
+index t_gate_verdict idx_gate_verdict_container (container_id, decided_at)
+index t_gate_verdict idx_gate_verdict_decided_at (decided_at)
+index t_gate_verdict idx_gate_verdict_repo (repo_id, decided_at)
+index t_issue fk_issue_container (container_id)
+index t_issue fk_issue_first_scan (first_seen_scan_id)
+index t_issue fk_issue_last_scan (last_seen_scan_id)
+index t_issue fk_issue_repo (repo_id)
+index t_issue idx_issue_identifier (identifier)
+index t_issue idx_issue_state_container (state, container_id)
+index t_issue idx_issue_state_rank_seen (state, severity_rank, last_seen_at, id)
+index t_issue idx_issue_state_repo (state, repo_id)
+index t_issue idx_issue_ticket_ref (ticket_ref)
+index t_issue idx_issue_triage_expires_at (triage_expires_at)
+index t_issue idx_issue_triage_rule (triage_rule_id)
+index t_issue_ticket idx_issue_ticket_issue_id (issue_id)
+index t_issue_triage_event fk_triage_event_scan (scan_id)
+index t_issue_triage_event idx_triage_event_issue (issue_id, occurred_at, id)
+index t_issue_triage_event idx_triage_event_rule (rule_id)
+index t_login_attempt idx_login_attempt_key (counter_key, occurred_at)
+index t_mfa_challenge fk_mfa_challenge_user (user_id)
+index t_mfa_challenge idx_mfa_challenge_expires (expires_at)
+index t_outbox_message idx_outbox_due (status, next_attempt_at)
+index t_owasp_weekly_coverage idx_owasp_weekly_coverage_target (target_kind, target_id)
+index t_project_asvs_entry idx_project_asvs_entry_project (project_id)
+index t_rate_window idx_rate_window_expires (expires_at)
+index t_report_document idx_report_document_created (created_at)
+index t_report_export idx_report_export_created (created_at)
+index t_report_plugin_activation idx_report_plugin_activation_project (project_id)
+index t_report_plugin_manifest idx_report_plugin_manifest_plugin (plugin_id, registered_at)
+index t_report_run idx_report_run_manifest (manifest_digest)
+index t_report_run idx_report_run_output (output_sha256)
+index t_report_run idx_report_run_package (package_sha256)
+index t_report_run idx_report_run_project (project_id, requested_at)
+index t_report_run idx_report_run_state (state, requested_at)
+index t_repository fk_repository_https_token (https_token_id)
+index t_repository fk_repository_ssh_key (ssh_key_id)
+index t_repository idx_repository_project (project_id)
+index t_repository idx_repository_url_identity (url_identity)
+index t_sarif_import idx_sarif_import_repo (repo_id, imported_at)
+index t_scan idx_scan_container (container_id, id)
+index t_scan idx_scan_created (created_at, id)
+index t_scan idx_scan_queue (status, required_agent_label, created_at, id)
+index t_scan idx_scan_repo (repo_id, id)
+index t_scan_asvs_excerpts idx_scan_asvs_excerpts_repository (repository_id, scan_id)
+index t_scan_evidence idx_scan_evidence_scan (scan_id)
+index t_session fk_session_user (user_id)
+index t_sign_in_client idx_sign_in_client_seen (last_signed_in_at)
+index t_team_member idx_team_member_user (user_id)
+index t_test_report_import idx_test_report_import_repo (repo_id, imported_at)
+index t_test_suite_result idx_test_suite_result_import (import_id)
+index t_triage_rule idx_triage_rule_project (project_id, state)
+index t_triage_rule idx_triage_rule_repository (repository_id, state)
+index t_triage_rule idx_triage_rule_state (state, expires_at)
+index t_webhook_delivery idx_webhook_delivery_received (received_at)
+primary t_account_administration PRIMARY (id)
+primary t_account_request PRIMARY (id)
+primary t_administrator_removal PRIMARY (id)
+primary t_agent PRIMARY (id)
+primary t_ai_review_result PRIMARY (id)
+primary t_api_contract PRIMARY (id)
+primary t_api_endpoint PRIMARY (id)
+primary t_api_key PRIMARY (id)
+primary t_audit_anchor PRIMARY (id)
+primary t_audit_chain_head PRIMARY (id)
+primary t_audit_log PRIMARY (id)
+primary t_build_sbom PRIMARY (id)
+primary t_build_sbom_component PRIMARY (id)
+primary t_checklist PRIMARY (id)
+primary t_checklist_answer PRIMARY (id)
+primary t_checklist_contact PRIMARY (id)
+primary t_checklist_document PRIMARY (id)
+primary t_checklist_evidence PRIMARY (id)
+primary t_checklist_file PRIMARY (id)
+primary t_checklist_item PRIMARY (id)
+primary t_checklist_measurement PRIMARY (id)
+primary t_checklist_suggestion PRIMARY (id)
+primary t_checklist_suggestion_exchange PRIMARY (id)
+primary t_checklist_suggestion_request PRIMARY (id)
+primary t_checklist_template PRIMARY (id)
+primary t_checklist_template_version PRIMARY (id)
+primary t_compliance_snapshot PRIMARY (id)
+primary t_component PRIMARY (id)
+primary t_container PRIMARY (id)
+primary t_control_declaration PRIMARY (id)
+primary t_coverage_import PRIMARY (id)
+primary t_coverage_package PRIMARY (id)
+primary t_epss_score PRIMARY (generation, cve_id)
+primary t_finding PRIMARY (id)
+primary t_forge_connection PRIMARY (id)
+primary t_forge_discovery PRIMARY (id)
+primary t_forge_import_link PRIMARY (id)
+primary t_forge_repository PRIMARY (id)
+primary t_forge_review_reading PRIMARY (id)
+primary t_gate_policy PRIMARY (id)
+primary t_gate_verdict PRIMARY (id)
+primary t_git_token PRIMARY (id)
+primary t_integration PRIMARY (integration_key)
+primary t_issue PRIMARY (id)
+primary t_issue_ticket PRIMARY (id)
+primary t_issue_triage_event PRIMARY (id)
+primary t_leader_lease PRIMARY (name)
+primary t_license_policy PRIMARY (id)
+primary t_login_attempt PRIMARY (id)
+primary t_mfa_challenge PRIMARY (token_hash)
+primary t_one_shot_job PRIMARY (name)
+primary t_outbox_message PRIMARY (id)
+primary t_owasp_weekly_coverage PRIMARY (id)
+primary t_plugin PRIMARY (id)
+primary t_plugin_activation PRIMARY (id)
+primary t_plugin_manifest PRIMARY (digest)
+primary t_processed_message PRIMARY (id)
+primary t_project PRIMARY (id)
+primary t_project_asvs_config PRIMARY (project_id)
+primary t_project_asvs_entry PRIMARY (project_id, req_id)
+primary t_rate_window PRIMARY (window_key)
+primary t_report_document PRIMARY (run_id)
+primary t_report_export PRIMARY (run_id)
+primary t_report_plugin PRIMARY (id)
+primary t_report_plugin_activation PRIMARY (id)
+primary t_report_plugin_manifest PRIMARY (digest)
+primary t_report_run PRIMARY (id)
+primary t_repository PRIMARY (id)
+primary t_sarif_import PRIMARY (id)
+primary t_sarif_source PRIMARY (id)
+primary t_scan PRIMARY (id)
+primary t_scan_asvs_excerpts PRIMARY (scan_id)
+primary t_scan_evidence PRIMARY (id)
+primary t_schema_milestone PRIMARY (name)
+primary t_semgrep_rule_set PRIMARY (id)
+primary t_session PRIMARY (token_hash)
+primary t_setting PRIMARY (key)
+primary t_siem_config PRIMARY (id)
+primary t_sign_in_client PRIMARY (client_key)
+primary t_solution PRIMARY (id)
+primary t_ssh_key PRIMARY (id)
+primary t_team PRIMARY (id)
+primary t_team_member PRIMARY (team_id, user_id)
+primary t_team_target PRIMARY (team_id, target_kind, target_id)
+primary t_team_webhook PRIMARY (team_id)
+primary t_test_report_import PRIMARY (id)
+primary t_test_suite_result PRIMARY (id)
+primary t_threat_intel_feed PRIMARY (cve_id)
+primary t_threat_intel_sync PRIMARY (id)
+primary t_triage_rule PRIMARY (id)
+primary t_user PRIMARY (id)
+primary t_user_target PRIMARY (user_id, target_kind, target_id)
+primary t_webhook_delivery PRIMARY (body_hash)
+table t_account_administration collation=utf8mb4_0900_ai_ci
+table t_account_request collation=utf8mb4_0900_ai_ci
+table t_administrator_removal collation=utf8mb4_0900_ai_ci
+table t_agent collation=utf8mb4_0900_ai_ci
+table t_ai_review_result collation=utf8mb4_0900_ai_ci
+table t_api_contract collation=utf8mb4_0900_ai_ci
+table t_api_endpoint collation=utf8mb4_0900_ai_ci
+table t_api_key collation=utf8mb4_0900_ai_ci
+table t_audit_anchor collation=utf8mb4_0900_ai_ci
+table t_audit_chain_head collation=utf8mb4_0900_ai_ci
+table t_audit_log collation=utf8mb4_0900_ai_ci
+table t_build_sbom collation=utf8mb4_0900_ai_ci
+table t_build_sbom_component collation=utf8mb4_0900_ai_ci
+table t_checklist collation=utf8mb4_0900_ai_ci
+table t_checklist_answer collation=utf8mb4_0900_ai_ci
+table t_checklist_contact collation=utf8mb4_0900_ai_ci
+table t_checklist_document collation=utf8mb4_0900_ai_ci
+table t_checklist_evidence collation=utf8mb4_0900_ai_ci
+table t_checklist_file collation=utf8mb4_0900_ai_ci
+table t_checklist_item collation=utf8mb4_0900_ai_ci
+table t_checklist_measurement collation=utf8mb4_0900_ai_ci
+table t_checklist_suggestion collation=utf8mb4_0900_ai_ci
+table t_checklist_suggestion_exchange collation=utf8mb4_0900_ai_ci
+table t_checklist_suggestion_request collation=utf8mb4_0900_ai_ci
+table t_checklist_template collation=utf8mb4_0900_ai_ci
+table t_checklist_template_version collation=utf8mb4_0900_ai_ci
+table t_compliance_snapshot collation=utf8mb4_0900_ai_ci
+table t_component collation=utf8mb4_0900_ai_ci
+table t_container collation=utf8mb4_0900_ai_ci
+table t_control_declaration collation=utf8mb4_0900_ai_ci
+table t_coverage_import collation=utf8mb4_0900_ai_ci
+table t_coverage_package collation=utf8mb4_0900_ai_ci
+table t_epss_score collation=utf8mb4_0900_ai_ci
+table t_finding collation=utf8mb4_0900_ai_ci
+table t_forge_connection collation=utf8mb4_0900_ai_ci
+table t_forge_discovery collation=utf8mb4_0900_ai_ci
+table t_forge_import_link collation=utf8mb4_0900_ai_ci
+table t_forge_repository collation=utf8mb4_0900_ai_ci
+table t_forge_review_reading collation=utf8mb4_0900_ai_ci
+table t_gate_policy collation=utf8mb4_0900_ai_ci
+table t_gate_verdict collation=utf8mb4_0900_ai_ci
+table t_git_token collation=utf8mb4_0900_ai_ci
+table t_integration collation=utf8mb4_0900_ai_ci
+table t_issue collation=utf8mb4_0900_ai_ci
+table t_issue_ticket collation=utf8mb4_0900_ai_ci
+table t_issue_triage_event collation=utf8mb4_0900_ai_ci
+table t_leader_lease collation=utf8mb4_0900_ai_ci
+table t_license_policy collation=utf8mb4_0900_ai_ci
+table t_login_attempt collation=utf8mb4_0900_ai_ci
+table t_mfa_challenge collation=utf8mb4_0900_ai_ci
+table t_one_shot_job collation=utf8mb4_0900_ai_ci
+table t_outbox_message collation=utf8mb4_0900_ai_ci
+table t_owasp_weekly_coverage collation=utf8mb4_0900_ai_ci
+table t_plugin collation=utf8mb4_0900_ai_ci
+table t_plugin_activation collation=utf8mb4_0900_ai_ci
+table t_plugin_manifest collation=utf8mb4_0900_ai_ci
+table t_processed_message collation=utf8mb4_0900_ai_ci
+table t_project collation=utf8mb4_0900_ai_ci
+table t_project_asvs_config collation=utf8mb4_0900_ai_ci
+table t_project_asvs_entry collation=utf8mb4_0900_ai_ci
+table t_rate_window collation=utf8mb4_0900_ai_ci
+table t_report_document collation=utf8mb4_0900_ai_ci
+table t_report_export collation=utf8mb4_0900_ai_ci
+table t_report_plugin collation=utf8mb4_0900_ai_ci
+table t_report_plugin_activation collation=utf8mb4_0900_ai_ci
+table t_report_plugin_manifest collation=utf8mb4_0900_ai_ci
+table t_report_run collation=utf8mb4_0900_ai_ci
+table t_repository collation=utf8mb4_0900_ai_ci
+table t_sarif_import collation=utf8mb4_0900_ai_ci
+table t_sarif_source collation=utf8mb4_0900_ai_ci
+table t_scan collation=utf8mb4_0900_ai_ci
+table t_scan_asvs_excerpts collation=utf8mb4_0900_ai_ci
+table t_scan_evidence collation=utf8mb4_0900_ai_ci
+table t_schema_milestone collation=utf8mb4_0900_ai_ci
+table t_semgrep_rule_set collation=utf8mb4_0900_ai_ci
+table t_session collation=utf8mb4_0900_ai_ci
+table t_setting collation=utf8mb4_0900_ai_ci
+table t_siem_config collation=utf8mb4_0900_ai_ci
+table t_sign_in_client collation=utf8mb4_0900_ai_ci
+table t_solution collation=utf8mb4_0900_ai_ci
+table t_ssh_key collation=utf8mb4_0900_ai_ci
+table t_team collation=utf8mb4_0900_ai_ci
+table t_team_member collation=utf8mb4_0900_ai_ci
+table t_team_target collation=utf8mb4_0900_ai_ci
+table t_team_webhook collation=utf8mb4_0900_ai_ci
+table t_test_report_import collation=utf8mb4_0900_ai_ci
+table t_test_suite_result collation=utf8mb4_0900_ai_ci
+table t_threat_intel_feed collation=utf8mb4_0900_ai_ci
+table t_threat_intel_sync collation=utf8mb4_0900_ai_ci
+table t_triage_rule collation=utf8mb4_0900_ai_ci
+table t_user collation=utf8mb4_0900_ai_ci
+table t_user_target collation=utf8mb4_0900_ai_ci
+table t_webhook_delivery collation=utf8mb4_0900_ai_ci
+unique t_checklist uq_checklist_open_slot (project_id, template_id, open_slot)
+unique t_checklist uq_checklist_revision (project_id, revision)
+unique t_checklist_contact uq_checklist_contact (project_id, template_id, profile)
+unique t_checklist_document uq_checklist_document (checklist_id)
+unique t_checklist_item uq_checklist_item_key (version_id, item_key)
+unique t_checklist_suggestion_exchange uq_checklist_suggestion_exchange (request_id, chapter)
+unique t_checklist_template uq_checklist_template_slug (slug)
+unique t_checklist_template_version uq_checklist_template_version_ordinal (template_id, ordinal)
+unique t_compliance_snapshot uq_compliance_snapshot (period, framework)
+unique t_control_declaration uq_control_declaration (framework, control_id)
+unique t_forge_connection uq_forge_connection_name (name)
+unique t_forge_discovery uq_forge_discovery_active (active_key)
+unique t_forge_import_link uq_forge_import_link_repository (repository_id)
+unique t_forge_repository uq_forge_repository (connection_id, forge_id)
+unique t_forge_review_reading uq_forge_review_reading (repository_id, wanted_branch)
+unique t_gate_policy uq_gate_policy_active (target_kind, target_id, is_active)
+unique t_gate_policy uq_gate_policy_version (target_kind, target_id, version)
+unique t_issue uq_issue_fingerprint (fingerprint)
+unique t_owasp_weekly_coverage uq_owasp_weekly_coverage (week_start, target_kind, target_id, category)
+unique t_plugin_activation uq_plugin_activation (plugin_id, project_id)
+unique t_project uq_project_solution_name (solution_id, name)
+unique t_report_plugin_activation uq_report_plugin_activation (plugin_id, project_id)
+unique t_report_run uq_report_run_active (active_key)
+unique t_repository idx_repository_badge_token (badge_token)
+unique t_repository uq_repository_identity_guard (identity_guard)
+unique t_sarif_source uq_sarif_source_key (api_key_id)
+unique t_sarif_source uq_sarif_source_slug (slug)
+unique t_semgrep_rule_set uq_semgrep_rule_set_active (is_active)
+unique t_session uk_session_public_id (public_id)
+unique t_solution uq_solution_name (name)
+unique t_team name (name)
+unique t_user email (email)
+unique t_user github_id (github_id)
+unique t_user keycloak_id (keycloak_id)
+unique t_user username (username)

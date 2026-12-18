@@ -43,8 +43,24 @@ fn agent_id(raw: &str) -> ApiResult<AgentId> {
     })
 }
 
-fn summary(agent: Listed, state: &AppState) -> AgentSummary {
+/// The architectures of a fleet that would each scan its own variant of an image, empty when they
+/// agree or the platform to pull is set (`agent_admin::unpinned_architectures`).
+async fn unpinned(state: &AppState) -> ApiResult<Vec<String>> {
+    let platforms = store::enabled_platforms(&state.db).await?;
+    Ok(agent_admin::unpinned_architectures(
+        state.work.scanning.image_platform.as_deref(),
+        platforms.iter().map(String::as_str),
+    )
+    .into_iter()
+    .map(str::to_owned)
+    .collect())
+}
+
+fn summary(agent: Listed, state: &AppState, unpinned: &[String]) -> AgentSummary {
     AgentSummary {
+        scans_another_variant: agent.enabled
+            && agent_admin::architecture(agent.platform.as_deref())
+                .is_some_and(|own| unpinned.iter().any(|other| other == own)),
         id: agent.id.0,
         online: agent_admin::is_online(agent.last_seen_at, state.clock.now()),
         max_concurrent: concurrency::effective(agent.max_concurrent),
@@ -81,10 +97,11 @@ pub(in crate::routes) async fn list(
 ) -> ApiResult<Json<Vec<AgentSummary>>> {
     let window = ListWindow::with_default(query.limit, query.offset, DEFAULT_LIMIT)?;
     let fleet = store::list(&state.db, window).await?;
+    let unpinned = unpinned(&state).await?;
     Ok(Json(
         fleet
             .into_iter()
-            .map(|agent| summary(agent, &state))
+            .map(|agent| summary(agent, &state, &unpinned))
             .collect(),
     ))
 }
@@ -146,7 +163,8 @@ pub(in crate::routes) async fn change(
     }
     store::change(&state.db, id, &after).await?;
     let agent = store::find(&state.db, id).await?.ok_or_else(not_found)?;
-    Ok(Json(summary(agent, &state)))
+    let unpinned = unpinned(&state).await?;
+    Ok(Json(summary(agent, &state, &unpinned)))
 }
 
 /// `PUT /api/v1/admin/agents/{id}/signing-key`: a key pinned, one made here (`"generate"` — its seed

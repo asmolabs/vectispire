@@ -6,6 +6,10 @@
 //! `java vectispire-rust/parity/Golden.java` (JDK 25.0.4, JDK only); the plugin manifests, a scan's result and
 //! the SBOM rules by `parity/Plugins.java`, `parity/Artifacts.java` and `parity/SbomRules.java`. Every case runs,
 //! and a divergence names its case and its field (`golden/mod.rs`).
+//!
+//! Those drivers left with the Java tree. `golden/drivers/` keeps the ones written since, each runnable against
+//! Java's own sources as git holds them (d0d24f642) — `FingerprintRules.java` for `fingerprint_rules.jsonl`,
+//! `IngestRules.java` for `ingest_rules.jsonl` and `sarif_reports.jsonl`.
 
 #![allow(clippy::panic)]
 
@@ -82,6 +86,464 @@ fn fingerprints_match_the_jvm() {
         },
     );
     assert_eq!(ran, 2);
+}
+
+/// One rule of an issue's identity, as Java 1.0's own classes computed it (`golden/drivers/FingerprintRules.java`,
+/// run against the Java sources at d0d24f642): the inputs as a scanner, a plugin or a SARIF report gives them, the
+/// tool key and the path Java derived, and the fingerprint.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct FingerprintRule {
+    target: String,
+    #[serde(rename = "type")]
+    kind: String,
+    identifier: Option<String>,
+    purl: Option<String>,
+    package_name: Option<String>,
+    plugin_id: Option<String>,
+    import_source: Option<String>,
+    import_tool: Option<String>,
+    sarif_uri: Option<String>,
+    /// `null` when the path is given as it is, a list — empty for an import — when it is a SARIF location.
+    sarif_roots: Option<Vec<String>>,
+    /// Java refused the location: Rust must refuse it too, and no fingerprint exists.
+    refused: bool,
+    tool_key: Option<String>,
+    path: Option<String>,
+    fingerprint: Option<String>,
+}
+
+/// **Every rule the fingerprint turns on, held to a value Java computed.** The two cases of
+/// `fingerprints.jsonl` hold the formula; nothing held the fallback to the name, the eight other types, the tool
+/// key's trimming and lower-casing, or a SARIF path's normalisation — each equal to Java's only by tests whose
+/// expected value Rust wrote. A refactoring that moved one of them passed everything and detached the triage of
+/// every issue of that kind.
+#[test]
+fn fingerprint_rules_match_the_jvm() {
+    use vectispire_domain::imports::sarif_paths;
+    use vectispire_domain::issue::{ToolKey, tool_fingerprint};
+
+    let ran = golden::run(
+        "fingerprint_rules.jsonl",
+        include_str!("golden/fingerprint_rules.jsonl"),
+        |case: &FingerprintRule, _, diffs| {
+            let target = match case.target.split_once(':') {
+                Some(("repo", id)) => {
+                    ScanTarget::Repository(RepositoryId(id.parse().expect("an id")))
+                }
+                Some(("container", id)) => {
+                    ScanTarget::Container(ContainerId(id.parse().expect("an id")))
+                }
+                _ => panic!("a target key: {}", case.target),
+            };
+            let kind = FindingType::from_wire(&case.kind).expect("a finding type");
+            let key = match (&case.plugin_id, &case.import_source, &case.import_tool) {
+                (Some(plugin), None, None) => Some(ToolKey::plugin(plugin).expect("a plugin key")),
+                (None, Some(source), Some(tool)) => {
+                    Some(ToolKey::imported(source, tool).expect("an import key"))
+                }
+                (None, None, None) => None,
+                _ => panic!("a plugin id, or a source and a tool"),
+            };
+            diffs.eq(
+                "toolKey",
+                key.as_ref().map(ToolKey::as_str),
+                case.tool_key.as_deref(),
+            );
+            let path = match &case.sarif_roots {
+                None => case.path.clone(),
+                Some(roots) => {
+                    let roots: Vec<&str> = roots.iter().map(String::as_str).collect();
+                    match sarif_paths::normalize(case.sarif_uri.as_deref(), &roots) {
+                        Ok(path) if case.refused => {
+                            diffs
+                                .note(format!("the JVM refused the location, rust reads {path:?}"));
+                            return;
+                        }
+                        Ok(path) => path,
+                        Err(_) if case.refused => return,
+                        Err(refusal) => {
+                            diffs.note(format!(
+                                "rust refuses the location ({refusal:?}), the JVM reads {:?}",
+                                case.path
+                            ));
+                            return;
+                        }
+                    }
+                }
+            };
+            diffs.eq("path", path.as_deref(), case.path.as_deref());
+            let fingerprint = match &key {
+                Some(key) => tool_fingerprint(
+                    target,
+                    kind,
+                    key,
+                    case.identifier.as_deref(),
+                    path.as_deref(),
+                )
+                .expect("a tool-scoped type"),
+                None => FindingIdentity {
+                    target,
+                    kind,
+                    identifier: case.identifier.as_deref(),
+                    purl: case.purl.as_deref(),
+                    package_name: case.package_name.as_deref(),
+                    file_path: path.as_deref(),
+                }
+                .fingerprint(),
+            };
+            diffs.eq(
+                "fingerprint",
+                Some(fingerprint.as_str()),
+                case.fingerprint.as_deref(),
+            );
+        },
+    );
+    assert_eq!(ran, 55);
+}
+
+/// One finding as Java's backlog was handed it, and the identity `IssueSyncService.fingerprintOf` gave it.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct IngestedFinding {
+    #[serde(rename = "type")]
+    kind: String,
+    source: String,
+    identifier: Option<String>,
+    severity: String,
+    package_name: Option<String>,
+    package_version: Option<String>,
+    purl: Option<String>,
+    file_path: Option<String>,
+    line: Option<i32>,
+    tool: Option<String>,
+    fingerprint: String,
+}
+
+/// `endoflife.date`'s answers for one case: the purl index, and each product it knows by name.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct GivenCatalogue {
+    now: String,
+    warn_days: Option<String>,
+    index: String,
+    products: std::collections::BTreeMap<String, String>,
+}
+
+/// A scan's result body, and what `ScanIngestor.ingest` made of it.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct IngestRule {
+    /// The case of `scanners.golden.txt` the body is, when it is what a real scanner's output was read as.
+    fixture: Option<String>,
+    target: String,
+    body: String,
+    /// The stored licence list; `null` for an ingestion with no licence source.
+    blocklist: Option<String>,
+    end_of_life: Option<GivenCatalogue>,
+    findings: Vec<IngestedFinding>,
+    scanned_types: Vec<String>,
+    scanned_tools: Vec<String>,
+    examined_types: String,
+}
+
+/// `EndOfLifeService.findings`, the catalogue's answers given instead of fetched: the distribution when its id
+/// is a product, then the packages the index names. The server's lookup (`prepare::end_of_life`) orders the same
+/// three calls around its requests; the rules — which candidate, which cycle, which identifier — are the domain's.
+fn end_of_life_of(
+    catalogue: &vectispire_domain::catalogue::Catalogue,
+    given: &GivenCatalogue,
+) -> Vec<vectispire_domain::end_of_life::EndOfLifeFinding> {
+    use vectispire_domain::end_of_life::{
+        Candidate, PurlIndex, WarningWindow, assess, parse_product,
+    };
+    let products: std::collections::BTreeMap<_, _> = given
+        .products
+        .iter()
+        .filter_map(|(name, answer)| {
+            let answer =
+                serde_json::from_str(answer).unwrap_or_else(|e| panic!("{name}'s answer: {e}"));
+            parse_product(&answer).map(|product| (name.clone(), product))
+        })
+        .collect();
+    let mut candidates = Vec::new();
+    if let Some(distro) = &catalogue.distro
+        && products.contains_key(&distro.id)
+    {
+        candidates.push(Candidate::of_distro(distro));
+    }
+    let index = PurlIndex::parse(
+        &serde_json::from_str(&given.index).unwrap_or_else(|e| panic!("the index: {e}")),
+    );
+    candidates.extend(Candidate::of_packages(catalogue, &index));
+    assess(
+        &candidates,
+        |name| products.get(name),
+        Instant::parse(&given.now).unwrap_or_else(|e| panic!("an instant: {e:?}")),
+        WarningWindow::from_setting(given.warn_days.as_deref()),
+    )
+    .unwrap_or_else(|e| panic!("a version: {e:?}"))
+}
+
+/// **From what an agent posts to each issue's identity, held to what Java 1.0 computed** — by `ScanIngestor`,
+/// its licence and end-of-life sources and `IssueSyncService.fingerprintOf` themselves, built from the history
+/// (`golden/drivers/IngestRules.java`).
+///
+/// `fingerprint_rules.jsonl` holds the formula. This holds what feeds it: which finding a result becomes — a
+/// secret per place, the first rule there; a source-analysis result by its rule's category; a licence under the
+/// SBOM's spelling; `EOL-<product>-<cycle>`, one per cycle — and under which type, identifier, purl, package and
+/// path. Each was equal to Java's only by tests whose expected value Rust wrote: one of them moved, and every
+/// issue of that kind is resolved and opened again, its triage left behind.
+///
+/// The `scanner:` cases take their body from `scanners.golden.txt`, which `scanners_regression` holds the agent
+/// to: from a scanner's own JSON to the fingerprint, both steps are Java's.
+#[test]
+fn ingest_rules_match_the_jvm() {
+    use vectispire_domain::backlog::fingerprint_of;
+    use vectispire_domain::catalogue::Catalogue;
+    use vectispire_domain::ingest::{Extra, observe_with};
+    use vectispire_domain::licenses::Blocklist;
+    use vectispire_domain::scan_artifacts::ScanArtifacts;
+
+    let scanners = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../vectispire-scanning/tests/fixtures/scanners.golden.txt"),
+    )
+    .expect("the scanners' reference");
+    let scanners: Vec<&str> = scanners.lines().collect();
+
+    let ran = golden::run(
+        "ingest_rules.jsonl",
+        include_str!("golden/ingest_rules.jsonl"),
+        |case: &IngestRule, _, diffs| {
+            if let Some(fixture) = &case.fixture {
+                let header = format!("== {fixture}");
+                let body = scanners
+                    .iter()
+                    .position(|line| *line == header)
+                    .and_then(|at| scanners.get(at + 1));
+                diffs.eq(
+                    "the scanner's body",
+                    body.copied(),
+                    Some(case.body.as_str()),
+                );
+            }
+            let target = match case.target.split_once(':') {
+                Some(("repo", id)) => {
+                    ScanTarget::Repository(RepositoryId(id.parse().expect("an id")))
+                }
+                Some(("container", id)) => {
+                    ScanTarget::Container(ContainerId(id.parse().expect("an id")))
+                }
+                _ => panic!("a target key: {}", case.target),
+            };
+            let artifacts = match ScanArtifacts::read(case.body.as_bytes()) {
+                Ok(artifacts) => artifacts,
+                Err(unreadable) => {
+                    diffs.note(format!("rust refuses the body: {}", unreadable.reason()));
+                    return;
+                }
+            };
+            let blocklist = case.blocklist.as_deref().map(Blocklist::parse);
+            // Java asks its end-of-life source only for a catalogue; without one the step did not run.
+            let end_of_life = case.end_of_life.as_ref().and_then(|given| {
+                let catalogue = artifacts.sbom.as_ref().and_then(Catalogue::of)?;
+                Some(end_of_life_of(&catalogue, given))
+            });
+            let observed = observe_with(
+                7,
+                target,
+                &artifacts,
+                None,
+                Extra {
+                    licenses: blocklist.as_ref(),
+                    end_of_life: end_of_life.as_deref(),
+                },
+            );
+            let findings = &observed.observation.findings;
+            diffs.eq("findings", findings.len(), case.findings.len());
+            for (at, (rust, jvm)) in findings.iter().zip(&case.findings).enumerate() {
+                let field = |name: &str| format!("findings[{at}].{name}");
+                diffs.eq(&field("type"), rust.kind.wire_name(), jvm.kind.as_str());
+                diffs.eq(&field("source"), rust.source.as_str(), jvm.source.as_str());
+                diffs.eq(
+                    &field("identifier"),
+                    rust.identifier.as_deref(),
+                    jvm.identifier.as_deref(),
+                );
+                diffs.eq(
+                    &field("severity"),
+                    rust.severity.wire_name(),
+                    jvm.severity.as_str(),
+                );
+                diffs.eq(
+                    &field("packageName"),
+                    rust.package_name.as_deref(),
+                    jvm.package_name.as_deref(),
+                );
+                diffs.eq(
+                    &field("packageVersion"),
+                    rust.package_version.as_deref(),
+                    jvm.package_version.as_deref(),
+                );
+                diffs.eq(&field("purl"), rust.purl.as_deref(), jvm.purl.as_deref());
+                diffs.eq(
+                    &field("filePath"),
+                    rust.file_path.as_deref(),
+                    jvm.file_path.as_deref(),
+                );
+                diffs.eq(&field("line"), rust.line, jvm.line);
+                diffs.eq(&field("tool"), rust.tool.as_deref(), jvm.tool.as_deref());
+                match fingerprint_of(target, rust) {
+                    Ok(fingerprint) => diffs.eq(
+                        &field("fingerprint"),
+                        fingerprint.as_str(),
+                        jvm.fingerprint.as_str(),
+                    ),
+                    Err(missing) => diffs.note(format!("findings[{at}]: {missing}")),
+                }
+            }
+            let types: Vec<&str> = observed
+                .observation
+                .scanned_types
+                .iter()
+                .map(|kind| kind.wire_name())
+                .collect();
+            let mut sorted = types.clone();
+            sorted.sort_unstable();
+            diffs.eq("scannedTypes", sorted, case.scanned_types.clone());
+            diffs.eq(
+                "scannedTools",
+                observed
+                    .observation
+                    .scanned_tools
+                    .iter()
+                    .cloned()
+                    .collect::<Vec<_>>(),
+                case.scanned_tools.clone(),
+            );
+            diffs.eq(
+                "examinedTypes",
+                observed.examined_types(),
+                case.examined_types.clone(),
+            );
+        },
+    );
+    assert_eq!(ran, 28);
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct SarifResult {
+    rule_id: String,
+    severity: String,
+    file: Option<String>,
+    line: Option<i32>,
+    message: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct SarifRun {
+    tool_name: String,
+    tool_version: Option<String>,
+    successful: bool,
+    /// `null` for a run that computed no results — which is not an empty list (decision 0007).
+    results: Option<Vec<SarifResult>>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct SarifCase {
+    document: String,
+    roots: Vec<String>,
+    runs: Option<Vec<SarifRun>>,
+    /// Java's sentence when it refused the document.
+    refused: Option<String>,
+}
+
+/// **A SARIF log read as Java's `SarifReport.read` read it**: which identifier a result is filed under — its own,
+/// its rule reference's, then the rule its index names — what is not a finding, the place, the severity, and
+/// whether a run computed results at all. The identifier and the path enter the fingerprint of every plugin and
+/// imported finding; the refusals are compared by their sentence, which an operator reads.
+#[test]
+fn sarif_reports_match_the_jvm() {
+    use vectispire_domain::imports::sarif::SarifReport;
+
+    let ran = golden::run(
+        "sarif_reports.jsonl",
+        include_str!("golden/sarif_reports.jsonl"),
+        |case: &SarifCase, _, diffs| {
+            let roots: Vec<&str> = case.roots.iter().map(String::as_str).collect();
+            let read = SarifReport::read(case.document.as_bytes(), 1_000_000, &roots);
+            let (report, runs) = match (read, &case.runs) {
+                (Ok(report), Some(runs)) => (report, runs),
+                (Err(refusal), None) => {
+                    diffs.eq("refused", Some(refusal.0), case.refused.clone());
+                    return;
+                }
+                (Ok(_), None) => {
+                    diffs.note(format!(
+                        "the JVM refused the document ({:?}), rust reads it",
+                        case.refused
+                    ));
+                    return;
+                }
+                (Err(refusal), Some(_)) => {
+                    diffs.note(format!(
+                        "rust refuses the document ({}), the JVM reads it",
+                        refusal.0
+                    ));
+                    return;
+                }
+            };
+            diffs.eq("runs", report.runs.len(), runs.len());
+            for (at, (rust, jvm)) in report.runs.iter().zip(runs).enumerate() {
+                let field = |name: &str| format!("runs[{at}].{name}");
+                diffs.eq(
+                    &field("toolName"),
+                    rust.tool_name.as_str(),
+                    jvm.tool_name.as_str(),
+                );
+                diffs.eq(
+                    &field("toolVersion"),
+                    rust.tool_version.as_deref(),
+                    jvm.tool_version.as_deref(),
+                );
+                diffs.eq(&field("successful"), rust.successful, jvm.successful);
+                let (Some(rust), Some(jvm)) = (&rust.results, &jvm.results) else {
+                    diffs.eq(
+                        &field("results computed"),
+                        rust.results.is_some(),
+                        jvm.results.is_some(),
+                    );
+                    continue;
+                };
+                diffs.eq(&field("results"), rust.len(), jvm.len());
+                for (result, (rust, jvm)) in rust.iter().zip(jvm).enumerate() {
+                    let field = |name: &str| format!("runs[{at}].results[{result}].{name}");
+                    diffs.eq(
+                        &field("ruleId"),
+                        rust.rule_id.as_str(),
+                        jvm.rule_id.as_str(),
+                    );
+                    diffs.eq(
+                        &field("severity"),
+                        rust.severity.wire_name(),
+                        jvm.severity.as_str(),
+                    );
+                    diffs.eq(&field("file"), rust.file.as_deref(), jvm.file.as_deref());
+                    diffs.eq(&field("line"), rust.line, jvm.line);
+                    diffs.eq(
+                        &field("message"),
+                        rust.message.as_deref(),
+                        jvm.message.as_deref(),
+                    );
+                }
+            }
+        },
+    );
+    assert_eq!(ran, 22);
 }
 
 /// `AuditChain`: the timestamp at milliseconds, then SHA-256 of the entry's fields.
@@ -1045,11 +1507,6 @@ mod sbom_rules_parity {
         assert_eq!(ran, 26);
     }
 
-    /// Where `Character.isDigit` reads another script's digits; here only ASCII digits count, and such a
-    /// version stops before them (`ARCHITECTURE.md`, "Differences with Java").
-    const ASCII_DIGITS_ONLY: &[(&str, Option<&[i32]>)] =
-        &[("\u{663}.\u{669}", Some(&[])), ("1.\u{669}", Some(&[1]))];
-
     /// `Version.parse`: the parts read, null where `Integer.parseInt` overflowed.
     #[derive(Deserialize)]
     #[serde(deny_unknown_fields)]
@@ -1064,11 +1521,7 @@ mod sbom_rules_parity {
             "versions.jsonl",
             include_str!("golden/versions.jsonl"),
             |case: &Version, _, diffs| {
-                let expected = ASCII_DIGITS_ONLY
-                    .iter()
-                    .find(|(differs, _)| *differs == case.version)
-                    .map_or(case.parts.clone(), |(_, here)| here.map(<[i32]>::to_vec));
-                diffs.eq("parts", parity::version(&case.version), expected);
+                diffs.eq("parts", parity::version(&case.version), case.parts.clone());
             },
         );
         assert_eq!(ran, 28);

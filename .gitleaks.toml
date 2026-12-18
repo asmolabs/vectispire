@@ -35,4 +35,9 @@ regexes = [
   # scans history: the value is gone from the working tree and cannot leave the commit that
   # introduced it without rewriting the branch, which is a far larger price than one line here.
   '''ZHJpbGwta2V5LW5vdC1hLXNlY3JldC0zMmJ5dGVz''',
+  # MySQL's default collation, not a credential. `crates/vectispire-storage/catalogue/mysql.txt` writes each table with
+  # it, and `table t_api_key collation=utf8mb4_0900_ai_ci` reads to the generic rule as a key and its
+  # value — on the four tables named after a key or a token. The name alone is listed, anchored: the
+  # file stays in scope for everything else it could ever hold.
+  '''^utf8mb4_0900_ai_ci$''',
 ]

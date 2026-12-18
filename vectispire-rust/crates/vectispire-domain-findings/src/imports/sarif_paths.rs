@@ -154,6 +154,23 @@ mod tests {
         normalize(Some(uri), roots).expect("a path")
     }
 
+    /// Java's `Character.digit` reads `%４１` as `A`; here the escape is broken and the document
+    /// refused. The path enters the fingerprint, but a refused import creates and resolves nothing —
+    /// the difference is loud, which is why it may stay one.
+    #[test]
+    fn an_escape_in_another_scripts_digits_is_refused_not_decoded() {
+        for uri in ["src/%４１.java", "src/%4１.java", "src/%٤١.java"] {
+            assert_eq!(
+                normalize(Some(uri), &[]),
+                Err(InvalidSarif(
+                    "A result location carries a broken %-escape.".to_owned()
+                )),
+                "{uri}"
+            );
+        }
+        assert_eq!(path("src/%41.java", &[]).as_deref(), Some("src/A.java"));
+    }
+
     #[test]
     fn relative_locations_keep_their_segments() {
         assert_eq!(

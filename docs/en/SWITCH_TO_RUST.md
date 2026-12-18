@@ -20,6 +20,13 @@ the Java database stays exactly as Java left it.
   while refusing `--from`, `--to`, and `VECTISPIRE_DB_URL` endpoints (as well as Docker host and Kubernetes
   service endpoints). The conversion copies every sealed value as it is; Vectispire 2 opens them
   with the same key, and the conversion counts, on both sides, how many open under it.
+- **The time zone Java wrote its dates in.** MySQL's `datetime` holds no zone; Vectispire 2 reads every
+  date as UTC, which is what the Java control plane wrote unless its container or JVM was given a local
+  zone (`TZ`, `-Duser.timezone`). Check before the switch: `docker inspect` or the pod's environment for
+  `TZ`, and compare a recent audit entry's time with the clock. The conversion checks it too — an audit
+  entry's hash covers its true instant — and **refuses** a database whose dates were written in local
+  time, naming the offset (`not written in UTC … UTC+02:00`): converted as they are, every deadline and
+  every first sighting would move by that much. This build does not convert such a database.
 - **An empty database for Vectispire 2**, MySQL (8.4 LTS or 9.x) or PostgreSQL (17 or later). It may be on
   the other engine than the Java one: MySQL → PostgreSQL and back are both converted. Create it with the two
   accounts [Database accounts and their privileges](#database-accounts-and-their-privileges) describes: the
@@ -69,7 +76,7 @@ The log goes to standard output, a line per step, each table with its row count:
 2026-12-08T14:07:10Z migrate: plan: 84 tables in foreign-key order, 0 foreign keys deferred
 2026-12-08T14:07:10Z migrate:   t_issue: 18234 rows in 2210 ms
 …
-2026-12-08T14:07:10Z migrate: verified: 84 tables, 412907 rows, every count equal to the source's and every table read back to its digest
+2026-12-08T14:07:10Z migrate: verified: 84 tables, 412907 rows, every table read back to its digest and the source read again to the same — nothing changed meanwhile
 2026-12-08T14:07:10Z migrate: target: Rust migrations [2] applied
 2026-12-08T14:07:10Z migrate: audit chain: verified (0 entries from before the chain)
 2026-12-08T14:07:11Z migrate: sealed values: 41 open under the configured keys, 0 do not
@@ -78,15 +85,42 @@ The log goes to standard output, a line per step, each table with its row count:
 
 **What it checks before declaring the target converted:**
 
-- every table holds the source's number of rows, and every table, read back, gives the digest of the rows
-  as they were written — nothing lost, nothing altered on the way;
+- every table, read back, gives the digest of the rows as they were written — nothing lost, nothing
+  altered on the way;
+- the source, read a second time once every table is across, gives that same digest — no row was added,
+  removed **or changed** while the copy ran. If it fails (`the source's rows changed while they were being
+  copied`), a Java control plane is still writing: stop every replica, drop the target and run again.
+  Reading the source twice roughly doubles the time the copy takes;
 - the audit chain verifies on the target with the same verdict as on the source;
 - the sealed values (SSH keys, Git tokens, second factors, tracker and webhook secrets, the signing key)
   open under the configured keys as they do on the source;
 - the schema's history is the one a Vectispire 2 start accepts.
 
+**A source whose audit chain is broken is refused** before anything is written, the first broken entry
+named. Find out why — `GET /api/v1/audit/verify` on the Java control plane says the same — because after
+the switch a break made on the way could not be told from this one. If it is the installation's known
+history (a row rewritten or deleted years ago), run the command again with `--accept-broken-audit-chain`:
+the log is carried as it is, and Vectispire 2 reports the same break. The option does not lift the refusal
+of dates written in local time.
+
+**A source holding sealed values no configured key opens is refused** before anything is written, the
+stores named with their counts — `ENCRYPTION_KEY` is not set where the command runs, or is not the Java
+control plane's. Without the right key the conversion would count every value unreadable on both sides
+and prove nothing. Give the Java control plane's key (and `VECTISPIRE_PREVIOUS_ENCRYPTION_KEYS`); if a
+key was lost long ago and those values are already dead, `--accept-unreadable-sealed-values` carries them
+as they are.
+
+**Gate policies.** Vectispire 2 allows one active policy per scope and one policy per version number; the
+Java schema enforced neither, and two saves at the same moment could leave two. Where a scope has several
+active policies, the conversion keeps the latest — the one Java applied — switches the others off, and
+names each on its log (`gate policies: active alongside a later one…`); none is deleted. Where two
+policies of a scope share a version number, the conversion is refused before anything is written, both
+named: a verdict names its policy by that number, so give the superseded one a free number on the Java
+database and run again.
+
 **Exit status**: `0` converted; `2` refused, nothing written (a source that is not a Java database, a
-newer Java version, a failed Flyway migration, a target that is not empty, a usage error); `1` failed after
+newer Java version, a failed Flyway migration, a target that is not empty, an audit chain that does not
+verify, sealed values no key opens, two gate policies sharing a version, a usage error); `1` failed after
 it began writing. In the last case the target is **marked unfinished**: Vectispire 2 refuses to start on
 it. Drop it, create it empty again, fix the cause the log names, and run the command again.
 
@@ -94,6 +128,15 @@ it. Drop it, create it empty again, fix the cause the log names, and run the com
 names exactly and MySQL by its collation, so two accounts `Alice` and `alice` on PostgreSQL cannot both
 exist on MySQL (the conversion fails on that unique key, naming the table); and a few of the Java MySQL
 schema's columns keep whole seconds, so PostgreSQL's fractions of a second are dropped there.
+
+**From MySQL to PostgreSQL, the rows are the same and their comparison is not.** MySQL compared every
+name without regard to case; PostgreSQL compares exactly. After the switch a person signs in only under
+their account's name as it is written — `alice` no longer opens `Alice` — and a name recorded beside a
+decision in another case than its account's no longer counts as that account's (the independence of an
+approver, "my decisions"). The conversion changes neither: it names, on its log, the accounts whose name
+holds a capital letter and each recorded name that matched its account on MySQL and will not on PostgreSQL
+(`engines: …`). Tell those people before the switch, or rename the accounts in lower case on the Java
+installation first. Staying on MySQL changes nothing.
 
 ## 4. Start Vectispire 2
 
@@ -163,6 +206,13 @@ the reverse.
 hand the scan another tree (ASVS V12.3.1). The conversion copies these repositories unchanged and names
 each one in its log (`repositories cloned over git://…`); their scans fail until you change the URL to the
 forge's `https://` or `ssh://` address.
+
+**Checklist contacts.** Java linked a checklist profile to an account per project; Vectispire 2 links it
+per project *and template*, since a project may now fill several checklists side by side. The conversion
+puts each link on the template of the project's latest revision — where Java read it — so the profiles
+stay linked and their reminders keep going. A link whose project has no checklist at all is kept but
+shown nowhere, and the log names it (`checklist contacts kept but shown nowhere…`): link the profile again
+once the project opens a checklist.
 
 **Settings Vectispire 2 reads differently.** Each stops the start with a sentence naming the setting, so
 none is found later in production:

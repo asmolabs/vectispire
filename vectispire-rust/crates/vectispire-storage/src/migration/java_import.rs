@@ -922,6 +922,37 @@ pub async fn digest(db: &Database, table: &Table) -> Result<Copied> {
     Ok(read)
 }
 
+/// The source's rows read **again** and digested as [`copy_table`] digested them as it wrote them — each
+/// converted and fitted for the target's table, nothing written.
+///
+/// What tells a source that changed while it was being copied. The target read back ([`digest`]) proves
+/// the write; a count of the source proves that no row came or went; neither sees a row *changed* after
+/// its page was read — a triage decided, a password changed, a role withdrawn on a Java control plane
+/// left running, or on a second replica nobody stopped — nor a deletion made up for by an insertion. Read
+/// a second time once every table is across, the source gives the digest written or it has moved.
+pub async fn source_digest(source: &Database, table: Pair<'_>) -> Result<Copied> {
+    let limit = page_size(table.source);
+    let mut read = Copied::default();
+    let mut after: Option<Vec<Value>> = None;
+    loop {
+        let mut page = read_page(source, table.source, after.as_deref(), limit).await?;
+        let Some(last) = page.last() else {
+            break;
+        };
+        after = Some(key_of(table.source, last));
+        let full = page.len() == limit;
+        for row in &mut page {
+            convert(table.target, row)?;
+            fit(table.target, row);
+            read.add(row);
+        }
+        if !full {
+            break;
+        }
+    }
+    Ok(read)
+}
+
 /// How many rows a table holds.
 pub async fn count(db: &Database, table: &Table) -> Result<u64> {
     let text = format!(
@@ -1002,6 +1033,196 @@ pub async fn carry_milestone(db: &Database, name: &str, reached_at: Instant) -> 
             "the schema milestone {name} is missing from the target"
         )))
     }
+}
+
+/// A contact the conversion could not attach to a template: its project has no checklist left.
+#[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
+pub struct UnattachedContact {
+    pub project_id: i64,
+    pub profile: String,
+}
+
+/// Attaches each of Java's checklist contacts to the template its project is filling in **now**.
+///
+/// Java linked a profile to an account per project, and read the links against the project's checklist of
+/// highest revision. Rust's V14 keys them per project *and template*, and — written for a database Rust
+/// already runs, where a project may have several templates open — fills the new column with the
+/// project's highest template id. On a Java database that is the wrong template whenever a project moved
+/// to a template created earlier: the links stay in the table under a template nobody reads them by, the
+/// screen shows the profiles unlinked and their reminders stop, with no error anywhere. Here, right after
+/// Rust's migrations and only in the conversion, every contact takes the template of its project's latest
+/// revision — Java's own rule. Never a migration: on a Rust database a contact's template is what a
+/// person chose.
+///
+/// Returns the contacts left without a template — their project has no checklist, which Java's screens
+/// never allowed but a deletion can leave. They are kept as they are and named on the log, never dropped.
+pub async fn carry_checklist_contacts(db: &Database) -> Result<Vec<UnattachedContact>> {
+    // `uq_checklist_revision` (project, revision) makes the inner query one row.
+    let attach = "update t_checklist_contact
+                     set template_id = (select c.template_id from t_checklist c
+                                         where c.project_id = t_checklist_contact.project_id
+                                           and c.revision = (select max(l.revision) from t_checklist l
+                                                              where l.project_id = t_checklist_contact.project_id))
+                   where exists (select 1 from t_checklist c where c.project_id = t_checklist_contact.project_id)";
+    on!(db, |pool, engine| sqlx::query(&engine.sql(attach))
+        .execute(pool)
+        .await
+        .map(drop))?;
+    let unattached = format!(
+        "select {} as project_id, profile from t_checklist_contact where template_id is null order by project_id, profile",
+        db.engine().as_bigint("project_id")
+    );
+    Ok(on!(db, |pool, engine| sqlx::query_as(
+        &engine.sql(&unattached)
+    )
+    .fetch_all(pool)
+    .await)?)
+}
+
+/// One gate policy of a Java database, as the conversion names it on its log.
+#[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
+pub struct GatePolicyRow {
+    pub id: i64,
+    pub target_kind: String,
+    pub target_id: i64,
+    pub version: i64,
+}
+
+/// What Rust's V14 will meet in a Java database's gate policies, read before anything is written.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct GatePolicyReview {
+    /// Active policies of a scope that has a later active one. Java's schema had no key against it — its
+    /// service superseded then inserted, and two saves at once left two — and Java applied the last read,
+    /// the greatest id; V14 keeps that one and switches these off.
+    pub superseded: Vec<GatePolicyRow>,
+    /// Policies sharing their scope's version number with another (the same race): V14's unique key
+    /// `(target_kind, target_id, version)` cannot be added over them.
+    pub same_version: Vec<GatePolicyRow>,
+}
+
+/// Reads, on the **source**, the gate policies V14 would silently change or stop on.
+///
+/// V14 runs after the copy. Switching an active policy off there says nothing to anyone — the gate a
+/// pipeline meets the day after the switch must be one the log named — and a version held twice fails its
+/// unique key with the target already written, on MySQL with the DDL before it already applied. Read
+/// first, both become a line on the log and a refusal that writes nothing.
+pub async fn review_gate_policies(source: &Database) -> Result<GatePolicyReview> {
+    let engine = source.engine();
+    let columns = format!(
+        "{} as id, p.target_kind, {} as target_id, {} as version",
+        engine.as_bigint("p.id"),
+        engine.as_bigint("p.target_id"),
+        engine.as_bigint("p.version")
+    );
+    let superseded = format!(
+        "select {columns} from t_gate_policy p
+          where p.is_active = true
+            and exists (select 1 from t_gate_policy l
+                         where l.target_kind = p.target_kind and l.target_id = p.target_id
+                           and l.is_active = true and l.id > p.id)
+          order by p.id"
+    );
+    let same_version = format!(
+        "select {columns} from t_gate_policy p
+          where exists (select 1 from t_gate_policy o
+                         where o.target_kind = p.target_kind and o.target_id = p.target_id
+                           and o.version = p.version and o.id <> p.id)
+          order by p.target_kind, p.target_id, p.version, p.id"
+    );
+    Ok(GatePolicyReview {
+        superseded: on!(source, |pool, engine| sqlx::query_as(
+            &engine.sql(&superseded)
+        )
+        .fetch_all(pool)
+        .await)?,
+        same_version: on!(source, |pool, engine| sqlx::query_as(
+            &engine.sql(&same_version)
+        )
+        .fetch_all(pool)
+        .await)?,
+    })
+}
+
+/// A name recorded beside a decision that is its account's only when case is ignored.
+#[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
+pub struct RecordedName {
+    /// `t_issue.triaged_by`, filled here and not by the query.
+    #[sqlx(default)]
+    pub place: String,
+    pub recorded: String,
+    pub username: String,
+}
+
+/// What a MySQL database holds that PostgreSQL will read differently — nothing the copy changes, and
+/// everything an exact comparison changes.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CaseReview {
+    /// Accounts whose name holds a capital letter: on MySQL `alice` signed in as `Alice`, on PostgreSQL
+    /// only the name as written does.
+    pub capitalised_accounts: Vec<String>,
+    /// Recorded names that join their account on MySQL and no longer will.
+    pub recorded: Vec<RecordedName>,
+}
+
+/// The columns that record who did something, by the schema's own naming: `…_by`, and the few named
+/// otherwise. A heuristic, and said to be one on the log — a column it misses is not reviewed.
+fn records_a_name(table: &Table, column: &Column) -> bool {
+    table.name != "t_user"
+        && matches!(column.kind, Kind::Text | Kind::Char)
+        && (column.name.ends_with("_by")
+            || matches!(
+                column.name.as_str(),
+                "author" | "actor" | "owner" | "user_id"
+            ))
+}
+
+/// Reads, on a **MySQL** source bound for PostgreSQL, what the change of engine changes without a row
+/// moving. Every MySQL text column compares without regard to case (`utf8mb4_0900_ai_ci`); PostgreSQL
+/// compares exactly, and sign-in is "as the column compares it" (`users::find_by_username`) — a decision,
+/// not an oversight: folding on PostgreSQL would match two accounts for one name. So the conversion
+/// cannot keep the old reading; it names who and what it touches, instead of leaving it to the first
+/// refused sign-in.
+///
+/// Returns the default for any other source: PostgreSQL → MySQL only widens what matches.
+pub async fn review_case(source: &Database, catalogue: &Catalogue) -> Result<CaseReview> {
+    if source.engine() != Engine::MySql {
+        return Ok(CaseReview::default());
+    }
+    let capitalised_accounts: Vec<String> = on!(source, |pool, engine| {
+        sqlx::query_scalar(
+        &engine.sql(
+            "select username from t_user where binary username <> binary lower(username) order by username"
+        )
+    )
+    .fetch_all(pool)
+    .await
+    })?;
+    let mut recorded = Vec::new();
+    for table in &catalogue.tables {
+        for column in table.columns.iter().filter(|c| records_a_name(table, c)) {
+            // The join is the collation's — what MySQL matched; the filter is the bytes — what PostgreSQL will not.
+            let text = format!(
+                "select distinct cast(t.`{column}` as char) as recorded, u.username
+                   from `{table}` t join t_user u on u.username = t.`{column}`
+                  where binary u.username <> binary t.`{column}`
+                  order by recorded, u.username",
+                column = column.name,
+                table = table.name
+            );
+            let found: Vec<RecordedName> =
+                on!(source, |pool, engine| sqlx::query_as(&engine.sql(&text))
+                    .fetch_all(pool)
+                    .await)?;
+            recorded.extend(found.into_iter().map(|name| RecordedName {
+                place: format!("{}.{}", table.name, column.name),
+                ..name
+            }));
+        }
+    }
+    Ok(CaseReview {
+        capitalised_accounts,
+        recorded,
+    })
 }
 
 #[cfg(test)]

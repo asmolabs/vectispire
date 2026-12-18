@@ -255,7 +255,11 @@ async fn apply_pending(db: &Database, migrations: &[Migration], import: Import) 
         .iter()
         .filter(|m| highest_applied.is_none_or(|h| m.version > h));
     for (rank, migration) in (next_rank..).zip(pending) {
-        let statements = script::statements(migration.sql, db.engine(), migration.script)?;
+        let statements: Vec<String> =
+            script::statements(migration.sql, db.engine(), migration.script)?
+                .into_iter()
+                .map(|statement| script::with_table_options(statement, db.engine()))
+                .collect();
         let started = Instant::now();
         let row = Row {
             rank,
@@ -373,7 +377,10 @@ const CREATE_HISTORY: &str = "create table vectispire_schema_history (
 )";
 
 async fn create_history(db: &Database) -> Result<()> {
-    let statements = script::statements(CREATE_HISTORY, db.engine(), HISTORY)?;
+    let statements: Vec<String> = script::statements(CREATE_HISTORY, db.engine(), HISTORY)?
+        .into_iter()
+        .map(|statement| script::with_table_options(statement, db.engine()))
+        .collect();
     on!(db, |pool, _engine| {
         for statement in &statements {
             sqlx::raw_sql(sqlx::AssertSqlSafe(&**statement))

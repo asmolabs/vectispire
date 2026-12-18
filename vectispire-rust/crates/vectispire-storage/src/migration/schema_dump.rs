@@ -424,3 +424,146 @@ async fn identities(db: &Database) -> Result<String> {
     }
     Ok(out)
 }
+
+/// **The catalogue after every migration, one fact a line** — what `catalogue/<engine>.txt` holds
+/// and `tests/engine_parity.rs` compares between the engines without a server.
+///
+/// The baseline is proven against Flyway's database engine by engine, and nothing compared one engine with
+/// the other after it: a migration written twice by hand (`mysql/V13`, `postgresql/V13`) could give one
+/// engine a column, an index or a nullability the other has not, and every suite stayed green on both.
+///
+/// Each line is what the engine itself says, types and defaults in its own words — the translation is
+/// the comparison's, where a reader sees it. Nothing here depends on the server's version: PostgreSQL 18
+/// names its not-null constraints and they are left out, so that 17 and 19 write the same file, as MySQL
+/// 8.4 and 9.x do.
+pub async fn catalogue(db: &Database) -> Result<Vec<String>> {
+    let histories = HISTORIES.map(|name| format!("'{name}'")).join(", ");
+    let queries: Vec<String> = match db.engine() {
+        Engine::MySql => vec![
+            format!(
+                "select cast(concat('table ', table_name, ' collation=', table_collation) as char)
+                   from information_schema.tables
+                  where table_schema = database() and table_type = 'BASE TABLE' and table_name not in ({histories})"
+            ),
+            // The rank, as PostgreSQL's below. `extra` carries auto_increment, a generated column's kind
+            // and `on update`.
+            format!(
+                "select cast(concat('column ', table_name, '.', column_name, ' ',
+                        row_number() over (partition by table_name order by ordinal_position), ' ',
+                        column_type, if(is_nullable = 'YES', ' null', ' not null'),
+                        coalesce(concat(' default=', column_default), ''),
+                        if(extra = '', '', concat(' extra=', extra)),
+                        if(coalesce(generation_expression, '') = '', '', concat(' as=', generation_expression)),
+                        coalesce(concat(' collation=', collation_name), '')) as char)
+                   from information_schema.columns
+                  where table_schema = database() and table_name not in ({histories})"
+            ),
+            format!(
+                "select cast(concat(case when index_name = 'PRIMARY' then 'primary' when non_unique = 0 then 'unique' else 'index' end,
+                        ' ', table_name, ' ', index_name, ' (',
+                        group_concat(coalesce(column_name, concat('<', expression, '>')) order by seq_in_index separator ', '), ')') as char)
+                   from information_schema.statistics
+                  where table_schema = database() and table_name not in ({histories})
+                  group by table_name, index_name, non_unique"
+            ),
+            format!(
+                "select cast(concat('foreign ', r.table_name, ' ', r.constraint_name, ' (',
+                        group_concat(k.column_name order by k.ordinal_position separator ', '), ') -> ',
+                        r.referenced_table_name, ' (',
+                        group_concat(k.referenced_column_name order by k.ordinal_position separator ', '),
+                        ') delete=', r.delete_rule, ' update=', r.update_rule) as char)
+                   from information_schema.referential_constraints r
+                   join information_schema.key_column_usage k
+                     on k.constraint_schema = r.constraint_schema and k.constraint_name = r.constraint_name
+                    and k.table_name = r.table_name
+                  where r.constraint_schema = database() and r.table_name not in ({histories})
+                  group by r.table_name, r.constraint_name, r.referenced_table_name, r.delete_rule, r.update_rule"
+            ),
+            format!(
+                "select cast(concat('check ', t.table_name, ' ', t.constraint_name, ' ', c.check_clause) as char)
+                   from information_schema.table_constraints t
+                   join information_schema.check_constraints c
+                     on c.constraint_schema = t.constraint_schema and c.constraint_name = t.constraint_name
+                  where t.table_schema = database() and t.constraint_type = 'CHECK' and t.table_name not in ({histories})"
+            ),
+        ],
+        Engine::Postgres => vec![
+            format!(
+                "select 'table ' || c.relname from pg_class c
+                  where c.relnamespace = current_schema()::regnamespace and c.relkind = 'r'
+                    and c.relname not in ({histories})"
+            ),
+            // The rank, not `attnum`: PostgreSQL keeps a dropped column's number.
+            format!(
+                "select 'column ' || c.relname || '.' || a.attname || ' '
+                        || row_number() over (partition by c.oid order by a.attnum) || ' '
+                        || format_type(a.atttypid, a.atttypmod)
+                        || case when a.attnotnull then ' not null' else ' null' end
+                        || case when a.attgenerated = '' then coalesce(' default=' || pg_get_expr(d.adbin, d.adrelid), '') else '' end
+                        || case a.attidentity when 'a' then ' extra=identity always' when 'd' then ' extra=identity by default' else '' end
+                        || case when a.attgenerated = '' then '' else ' as=' || pg_get_expr(d.adbin, d.adrelid) end
+                   from pg_attribute a
+                   join pg_class c on c.oid = a.attrelid
+                   left join pg_attrdef d on d.adrelid = a.attrelid and d.adnum = a.attnum
+                  where c.relnamespace = current_schema()::regnamespace and c.relkind = 'r'
+                    and a.attnum > 0 and not a.attisdropped and c.relname not in ({histories})"
+            ),
+            format!(
+                "select case when i.indisprimary then 'primary' when i.indisunique then 'unique' else 'index' end
+                        || ' ' || t.relname || ' ' || case when i.indisprimary then 'PRIMARY' else x.relname end || ' ('
+                        || (select string_agg(pg_get_indexdef(i.indexrelid, k, true), ', ' order by k)
+                              from generate_series(1, i.indnkeyatts) k)
+                        || ')' || coalesce(' where ' || pg_get_expr(i.indpred, i.indrelid), '')
+                   from pg_index i
+                   join pg_class t on t.oid = i.indrelid
+                   join pg_class x on x.oid = i.indexrelid
+                  where t.relnamespace = current_schema()::regnamespace and t.relkind = 'r'
+                    and t.relname not in ({histories})"
+            ),
+            format!(
+                "select 'foreign ' || t.relname || ' ' || con.conname || ' ('
+                        || (select string_agg(a.attname, ', ' order by k.n)
+                              from unnest(con.conkey) with ordinality k(attnum, n)
+                              join pg_attribute a on a.attrelid = con.conrelid and a.attnum = k.attnum)
+                        || ') -> ' || r.relname || ' ('
+                        || (select string_agg(a.attname, ', ' order by k.n)
+                              from unnest(con.confkey) with ordinality k(attnum, n)
+                              join pg_attribute a on a.attrelid = con.confrelid and a.attnum = k.attnum)
+                        || ') delete=' || case con.confdeltype when 'a' then 'NO ACTION' when 'r' then 'RESTRICT'
+                                            when 'c' then 'CASCADE' when 'n' then 'SET NULL' else 'SET DEFAULT' end
+                        || ' update=' || case con.confupdtype when 'a' then 'NO ACTION' when 'r' then 'RESTRICT'
+                                            when 'c' then 'CASCADE' when 'n' then 'SET NULL' else 'SET DEFAULT' end
+                        || case when con.condeferrable then ' deferrable' else '' end
+                   from pg_constraint con
+                   join pg_class t on t.oid = con.conrelid
+                   join pg_class r on r.oid = con.confrelid
+                  where con.connamespace = current_schema()::regnamespace and con.contype = 'f'
+                    and t.relname not in ({histories})"
+            ),
+            format!(
+                "select 'check ' || t.relname || ' ' || con.conname || ' ' || pg_get_constraintdef(con.oid)
+                   from pg_constraint con join pg_class t on t.oid = con.conrelid
+                  where con.connamespace = current_schema()::regnamespace and con.contype = 'c'
+                    and t.relname not in ({histories})"
+            ),
+        ],
+    };
+    let mut lines = Vec::new();
+    for query in queries {
+        let found: Vec<String> = on!(db, |pool, _engine| sqlx::query_scalar(sqlx::AssertSqlSafe(
+            query
+        ))
+        .fetch_all(pool)
+        .await?);
+        // One line a fact: PostgreSQL writes a generated column's `case` over several.
+        lines.extend(
+            found
+                .iter()
+                .map(|line| line.split_whitespace().collect::<Vec<_>>().join(" ")),
+        );
+    }
+    // Sorted here, by bytes: a server's own ordering follows its collation, which is the very thing
+    // the two engines disagree on.
+    lines.sort_unstable();
+    Ok(lines)
+}

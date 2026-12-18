@@ -45,12 +45,25 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let agent = Agent::new(&config, executor, generation)?;
     let hostname = hostname();
     agent
-        .announce(&hostname, std::env::consts::OS, env!("CARGO_PKG_VERSION"))
+        .announce(&hostname, &platform(), env!("CARGO_PKG_VERSION"))
         .await?;
     let served = agent.serve(shutdown()).await?;
     agent.executor().settle(SETTLE_GRACE).await;
     tracing::info!(?served, "agent stopped");
     Ok(())
+}
+
+/// `linux/arm64`: the system and the architecture, spelled as an image's platform is (`amd64`, `arm64`).
+/// The architecture is what the control plane needs: with no platform set for image scans, the daemon
+/// beside this agent pulls this machine's variant, and a fleet of two architectures fingerprints one
+/// image's packages twice (`agent_admin::unpinned_architectures`). The system alone could not say so.
+fn platform() -> String {
+    let architecture = match std::env::consts::ARCH {
+        "x86_64" => "amd64",
+        "aarch64" => "arm64",
+        other => other,
+    };
+    format!("{}/{architecture}", std::env::consts::OS)
 }
 
 /// What the agents screen names the host by — Java's `LocalHost.name()`. A container's `HOSTNAME`, a

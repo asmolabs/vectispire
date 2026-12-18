@@ -22,6 +22,14 @@ supprimez, la base Java reste exactement telle que Java l'a laissée.
   `outbound_settings_for`, tout en refusant les points d'accès de `--from`, `--to` et `VECTISPIRE_DB_URL` (ainsi
   que ceux de l'hôte Docker et du service Kubernetes). La conversion copie chaque valeur scellée telle quelle ;
   Vectispire 2 les ouvre avec la même clé, et la conversion compte, des deux côtés, combien s'ouvrent avec elle.
+- **Le fuseau dans lequel Java a écrit ses dates.** Le `datetime` de MySQL ne porte aucun fuseau ;
+  Vectispire 2 lit chaque date en UTC, ce que le plan de contrôle Java écrivait sauf si son conteneur ou sa
+  JVM avait reçu un fuseau local (`TZ`, `-Duser.timezone`). Vérifiez avant la bascule : `docker inspect` ou
+  l'environnement du pod pour `TZ`, et comparez l'heure d'une entrée d'audit récente avec l'horloge. La
+  conversion le vérifie aussi — le hachage d'une entrée d'audit couvre son instant réel — et **refuse** une
+  base dont les dates ont été écrites en heure locale, en nommant le décalage (`not written in UTC …
+  UTC+02:00`) : converties telles quelles, chaque échéance et chaque première observation seraient décalées
+  d'autant. Cette version ne convertit pas une telle base.
 - **Une base vide pour Vectispire 2**, MySQL (8.4 LTS ou 9.x) ou PostgreSQL (17 ou plus). Elle peut être
   sur l'autre moteur que la base Java : MySQL → PostgreSQL et l'inverse sont tous deux convertis. Créez-la
   avec les deux comptes que décrit [Comptes de base de données et leurs privilèges](#comptes-de-base-de-données-et-leurs-privilèges) : le
@@ -68,15 +76,45 @@ l'exemple de la version anglaise, [`SWITCH_TO_RUST.md`](../en/SWITCH_TO_RUST.md)
 
 **Ce qu'elle vérifie avant de déclarer la cible convertie :**
 
-- chaque table contient le nombre de lignes de la source, et chaque table, relue, donne l'empreinte des
-  lignes telles qu'elles ont été écrites — rien de perdu, rien d'altéré en chemin ;
+- chaque table, relue, donne l'empreinte des lignes telles qu'elles ont été écrites — rien de perdu, rien
+  d'altéré en chemin ;
+- la source, lue une seconde fois une fois toutes les tables copiées, donne cette même empreinte — aucune
+  ligne n'a été ajoutée, supprimée **ni modifiée** pendant la copie. En cas d'échec (`the source's rows
+  changed while they were being copied`), un plan de contrôle Java écrit encore : arrêtez tous ses
+  réplicas, supprimez la cible et relancez. Lire la source deux fois double à peu près la durée de la
+  copie ;
 - la chaîne d'audit se vérifie sur la cible avec le même verdict que sur la source ;
 - les valeurs scellées (clés SSH, jetons Git, seconds facteurs, secrets des trackers et des webhooks, clé de
   signature) s'ouvrent avec les clés configurées comme sur la source ;
 - l'historique du schéma est celui qu'un démarrage de Vectispire 2 accepte.
 
+**Une source dont la chaîne d'audit est rompue est refusée** avant toute écriture, la première entrée
+rompue étant nommée. Cherchez pourquoi — `GET /api/v1/audit/verify` sur le plan de contrôle Java dit la même
+chose — car après la bascule une rupture faite en chemin ne se distinguerait plus de celle-ci. Si c'est
+l'histoire connue de l'installation (une ligne réécrite ou supprimée il y a des années), relancez la
+commande avec `--accept-broken-audit-chain` : le journal est reporté tel quel, et Vectispire 2 signale la
+même rupture. L'option ne lève pas le refus des dates écrites en heure locale.
+
+**Une source qui porte des valeurs scellées qu'aucune clé configurée n'ouvre est refusée** avant toute
+écriture, les magasins étant nommés avec leur nombre — `ENCRYPTION_KEY` n'est pas définie là où la commande
+tourne, ou n'est pas celle du plan de contrôle Java. Sans la bonne clé, la conversion compterait chaque
+valeur illisible des deux côtés et ne prouverait rien. Donnez la clé du plan de contrôle Java (et
+`VECTISPIRE_PREVIOUS_ENCRYPTION_KEYS`) ; si une clé a été perdue il y a longtemps et que ces valeurs sont
+déjà mortes, `--accept-unreadable-sealed-values` les reporte telles quelles.
+
+**Politiques de barrière.** Vectispire 2 admet une seule politique active par portée et une seule politique
+par numéro de version ; le schéma Java n'imposait ni l'un ni l'autre, et deux enregistrements simultanés
+pouvaient en laisser deux. Quand une portée a plusieurs politiques actives, la conversion garde la plus
+récente — celle que Java appliquait —, désactive les autres et nomme chacune dans son journal (`gate
+policies: active alongside a later one…`) ; aucune n'est supprimée. Quand deux politiques d'une portée
+partagent un numéro de version, la conversion est refusée avant toute écriture, les deux étant nommées : un
+verdict désigne sa politique par ce numéro, donnez donc un numéro libre à la politique remplacée dans la
+base Java et relancez.
+
 **Code de sortie** : `0` convertie ; `2` refusée, rien n'a été écrit (une source qui n'est pas une base Java,
-une version Java plus récente, une migration Flyway en échec, une cible non vide, une erreur d'usage) ; `1`
+une version Java plus récente, une migration Flyway en échec, une cible non vide, une chaîne d'audit qui ne
+se vérifie pas, des valeurs scellées qu'aucune clé n'ouvre, deux politiques de barrière de même version, une erreur
+d'usage) ; `1`
 échec après le début de l'écriture. Dans ce dernier cas la cible est **marquée inachevée** : Vectispire 2
 refuse d'y démarrer. Supprimez-la, recréez-la vide, corrigez la cause que nomme le journal et relancez la
 commande.
@@ -86,6 +124,16 @@ les noms exactement et MySQL selon sa collation, si bien que deux comptes `Alice
 ne peuvent coexister sur MySQL (la conversion échoue sur cette clé unique en nommant la table) ; et quelques
 colonnes du schéma MySQL de Java ne gardent que des secondes entières, si bien que les fractions de seconde
 de PostgreSQL y sont abandonnées.
+
+**De MySQL vers PostgreSQL, les lignes sont les mêmes et leur comparaison ne l'est pas.** MySQL comparait
+chaque nom sans tenir compte de la casse ; PostgreSQL compare exactement. Après la bascule, une personne ne
+se connecte que sous le nom de son compte tel qu'il est écrit — `alice` n'ouvre plus `Alice` — et un nom
+enregistré à côté d'une décision dans une autre casse que celle de son compte n'est plus compté comme ce
+compte (indépendance d'un approbateur, « mes décisions »). La conversion ne change ni l'un ni l'autre :
+elle nomme, dans son journal, les comptes dont le nom contient une majuscule et chaque nom enregistré qui
+correspondait à son compte sur MySQL et n'y correspondra plus sur PostgreSQL (`engines: …`). Prévenez ces
+personnes avant la bascule, ou renommez d'abord les comptes en minuscules sur l'installation Java. Rester
+sur MySQL ne change rien.
 
 ## 4. Démarrer Vectispire 2
 
@@ -158,6 +206,13 @@ et l'inverse aussi.
 pourrait fournir un autre arbre à l'analyse (ASVS V12.3.1). La conversion copie ces dépôts inchangés et
 nomme chacun dans son journal (`repositories cloned over git://…`) ; leurs analyses échouent tant que
 l'URL n'est pas remplacée par l'adresse `https://` ou `ssh://` de la forge.
+
+**Contacts de checklist.** Java liait un profil de checklist à un compte par projet ; Vectispire 2 le lie
+par projet *et par modèle*, puisqu'un projet peut désormais remplir plusieurs checklists côte à côte. La
+conversion place chaque lien sur le modèle de la dernière révision du projet — là où Java le lisait — si
+bien que les profils restent liés et que leurs rappels continuent. Un lien dont le projet n'a plus aucune
+checklist est conservé mais n'apparaît nulle part, et le journal le nomme (`checklist contacts kept but
+shown nowhere…`) : reliez le profil une fois que le projet ouvre une checklist.
 
 **Réglages que Vectispire 2 lit autrement.** Chacun arrête le démarrage par une phrase qui nomme le réglage,
 si bien qu'aucun n'est découvert plus tard en production :

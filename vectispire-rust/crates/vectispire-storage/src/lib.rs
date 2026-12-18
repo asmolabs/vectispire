@@ -415,6 +415,18 @@ macro_rules! insert_returning_id {
 pub(crate) use insert_returning_id;
 
 /// The connection pool, and the repositories built on it.
+/// Every MySQL session is strict, whatever the server's `sql_mode` says.
+///
+/// Without `STRICT_TRANS_TABLES` MySQL **cuts** a value longer than its column and stores the rest with a
+/// warning nobody reads: a comment loses its end, and a sealed value — a Git token, a deployment key, a
+/// second factor's secret — loses the bytes that open it. PostgreSQL always refuses, so the two engines
+/// would part silently. The Java control plane never met it: Connector/J adds this mode to every session
+/// (`jdbcCompliantTruncation`, on by default). sqlx keeps whatever the server has, and a server whose
+/// global mode was emptied years ago for another application is common. Appended, never replaced: the
+/// rest of the server's mode is its administrator's.
+const MYSQL_STRICT_SESSION: &str =
+    "set session sql_mode = concat(@@session.sql_mode, ',STRICT_TRANS_TABLES')";
+
 #[derive(Debug, Clone)]
 pub struct Database {
     pool: Pool,
@@ -425,7 +437,8 @@ impl Database {
     /// the migrations, the Java conversion and the test suites use. The serving pool is [`Self::connect_with`].
     ///
     /// The session time zone is UTC on both: MySQL's `datetime(6)` holds no zone and the Java side
-    /// writes UTC, so a server configured for local time must not shift what is read.
+    /// writes UTC, so a server configured for local time must not shift what is read. A MySQL session is
+    /// strict (`MYSQL_STRICT_SESSION`): a value too long for its column is refused, never cut.
     pub async fn connect(url: &str, max_connections: u32) -> Result<Self> {
         Self::connect_with(url, PoolSettings::unbounded(max_connections)).await
     }
@@ -445,20 +458,23 @@ impl Database {
             let options = MySqlConnectOptions::from_str(url)?
                 .timezone(Some("+00:00".to_owned()))
                 .collation("utf8mb4_unicode_ci");
-            let mut pool = MySqlPoolOptions::new()
+            let pool = MySqlPoolOptions::new()
                 .max_connections(settings.max_connections)
-                .acquire_timeout(settings.acquire_timeout);
-            if let Some(ms) = timeout_ms {
-                pool = pool.after_connect(move |connection, _| {
+                .acquire_timeout(settings.acquire_timeout)
+                .after_connect(move |connection, _| {
                     Box::pin(async move {
-                        sqlx::query("set session max_execution_time = ?")
-                            .bind(ms)
-                            .execute(connection)
-                            .await
-                            .map(drop)
+                        sqlx::raw_sql(MYSQL_STRICT_SESSION)
+                            .execute(&mut *connection)
+                            .await?;
+                        if let Some(ms) = timeout_ms {
+                            sqlx::query("set session max_execution_time = ?")
+                                .bind(ms)
+                                .execute(connection)
+                                .await?;
+                        }
+                        Ok(())
                     })
                 });
-            }
             Pool::MySql(pool.connect_with(options).await?)
         } else if url.starts_with("postgres://") || url.starts_with("postgresql://") {
             let mut options = PgConnectOptions::from_str(url)?.options([("TimeZone", "UTC")]);

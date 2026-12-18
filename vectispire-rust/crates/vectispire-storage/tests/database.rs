@@ -253,6 +253,186 @@ async fn the_baseline_is_the_schema_java_builds() {
     );
 }
 
+/// **The catalogue the repository holds is the one the migrations build**, on every server:
+/// `catalogue/<engine>.txt` is what `tests/engine_parity.rs` compares between the engines, and a
+/// file nothing held to a server would compare two descriptions, not two schemas.
+///
+/// `VECTISPIRE_WRITE_CATALOGUE=1` rewrites the file after a migration is added — on both engines, then
+/// `engine_parity` says whether they still agree.
+#[tokio::test]
+async fn the_catalogue_is_the_one_the_repository_holds() {
+    let db = fresh("catalogue").await;
+    migrate::migrate(&db).await.expect("migrations apply");
+    let found = vectispire_storage::schema_dump::catalogue(&db)
+        .await
+        .expect("read");
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("catalogue")
+        .join(format!("{}.txt", db.engine().vendor()));
+    if std::env::var("VECTISPIRE_WRITE_CATALOGUE").as_deref() == Ok("1") {
+        std::fs::write(&path, found.join("\n") + "\n").expect("written");
+        panic!(
+            "{} rewritten: run again without VECTISPIRE_WRITE_CATALOGUE, then `cargo test -p vectispire-storage --test engine_parity`",
+            path.display()
+        );
+    }
+    let held = std::fs::read_to_string(&path).expect("the catalogue file exists");
+    let held: Vec<&str> = held.lines().collect();
+    let only_here: Vec<_> = found
+        .iter()
+        .filter(|l| !held.contains(&l.as_str()))
+        .collect();
+    let only_held: Vec<_> = held
+        .iter()
+        .filter(|l| !found.iter().any(|f| f == *l))
+        .collect();
+    assert!(
+        only_here.is_empty() && only_held.is_empty(),
+        "{} is not what the migrations build here — VECTISPIRE_WRITE_CATALOGUE=1 rewrites it.\nonly on this server: {only_here:#?}\nonly in the file: {only_held:#?}",
+        path.display()
+    );
+    assert_eq!(found.len(), held.len(), "a line held twice");
+}
+
+/// Every table and text column that is not in MySQL's `utf8mb4` / `utf8mb4_0900_ai_ci` — but the one
+/// column that is `utf8mb4_bin` on purpose — as
+/// `table[.column] collation`. PostgreSQL has no character set per table: the database's is the only
+/// one, and it is asked for instead.
+async fn outside_our_character_set(db: &Database) -> Vec<String> {
+    match db.engine() {
+        Engine::MySql => fixtures::texts(
+            db,
+            &format!(
+                "select {} from information_schema.tables
+                 where table_schema = database() and table_collation <> 'utf8mb4_0900_ai_ci'
+                 union all
+                 select {} from information_schema.columns
+                 where table_schema = database() and collation_name <> 'utf8mb4_0900_ai_ci'
+                 order by 1",
+                text(Engine::MySql, "concat(table_name, ' ', table_collation)"),
+                text(
+                    Engine::MySql,
+                    "concat(table_name, '.', column_name, ' ', collation_name)"
+                ),
+            ),
+        )
+        .await
+        .expect("read")
+        .into_iter()
+        // The one column compared by its bytes, on purpose: a Git branch (`V16`).
+        .filter(|line| line != "t_forge_review_reading.wanted_branch utf8mb4_bin")
+        .collect(),
+        Engine::Postgres => fixtures::texts(
+            db,
+            "select 'database ' || pg_encoding_to_char(encoding) from pg_database
+             where datname = current_database() and pg_encoding_to_char(encoding) <> 'UTF8'",
+        )
+        .await
+        .expect("read"),
+    }
+}
+
+/// **No table takes the database's character set**: the common migrations' `create table` write no
+/// MySQL option, and in a database created as `latin1` — or under any collation but ours — MySQL gave
+/// those tables the database's. An ASVS decision's comment then refused what a triage comment keeps,
+/// and a join between a table of each kind was an "illegal mix of collations". The migrator writes the
+/// options itself; this migrates into the database such an installation has.
+#[tokio::test]
+async fn a_table_is_in_our_character_set_whatever_the_database_was_created_with() {
+    let db = fresh("foreign_charset").await;
+    if db.engine() == Engine::MySql {
+        let name = fixtures::texts(&db, "select database()")
+            .await
+            .expect("name");
+        fixtures::execute(
+            &db,
+            &format!(
+                "alter database `{}` character set latin1 collate latin1_swedish_ci",
+                name[0]
+            ),
+        )
+        .await
+        .expect("the database's defaults changed");
+    }
+    migrate::migrate(&db).await.expect("migrations apply");
+    assert_eq!(outside_our_character_set(&db).await, Vec::<String>::new());
+
+    // What a character set is for, on both engines: a decision's comment outside Latin-1 comes back.
+    fixtures::execute(
+        &db,
+        "insert into t_project_asvs_entry (project_id, req_id, status, comment, decided_by, decided_at)
+         values (1, 'V1.2.4', 'PASS', 'vérifié — 検証済み', 'Zoë', current_timestamp)",
+    )
+    .await
+    .expect("kept");
+    assert_eq!(
+        fixtures::texts(&db, "select comment from t_project_asvs_entry")
+            .await
+            .expect("read"),
+        ["vérifié — 検証済み"]
+    );
+}
+
+/// **An installation migrated before that is brought back by `V16`**, its rows kept: the five tables
+/// the common migrations had created in the database's character set are converted, what they hold
+/// read as the characters it was, not as its bytes.
+#[tokio::test]
+async fn v16_converts_the_tables_an_earlier_migrator_left_in_the_databases_character_set() {
+    let db = fresh("charset_repair").await;
+    migrate::migrate(&db).await.expect("migrations apply");
+    if db.engine() == Engine::MySql {
+        // As the migrator left them before it wrote the options, in a `latin1` database.
+        for table in [
+            "t_schema_milestone",
+            "t_administrator_removal",
+            "t_audit_anchor",
+            "t_project_asvs_config",
+            "t_project_asvs_entry",
+        ] {
+            fixtures::execute(
+                &db,
+                &format!("alter table {table} convert to character set latin1"),
+            )
+            .await
+            .expect("as it was");
+        }
+        let left = outside_our_character_set(&db).await;
+        assert!(
+            left.contains(&"t_project_asvs_entry latin1_swedish_ci".to_owned())
+                && left.contains(&"t_project_asvs_entry.comment latin1_swedish_ci".to_owned()),
+            "{left:#?}"
+        );
+    }
+    fixtures::execute(
+        &db,
+        "insert into t_project_asvs_entry (project_id, req_id, status, comment, decided_by, decided_at)
+         values (1, 'V1.2.4', 'PASS', 'vérifié à la main', 'Zoë', current_timestamp)",
+    )
+    .await
+    .expect("Latin-1 holds this one");
+    assert_eq!(
+        fixtures::execute(
+            &db,
+            "delete from vectispire_schema_history where version = 16"
+        )
+        .await
+        .expect("history"),
+        1
+    );
+
+    assert_eq!(
+        migrate::migrate(&db).await.expect("V16 applies").applied,
+        [16]
+    );
+    assert_eq!(outside_our_character_set(&db).await, Vec::<String>::new());
+    assert_eq!(
+        fixtures::pairs(&db, "select comment, decided_by from t_project_asvs_entry")
+            .await
+            .expect("read"),
+        [("vérifié à la main".to_owned(), "Zoë".to_owned())]
+    );
+}
+
 #[tokio::test]
 async fn rusts_history_is_its_own_and_a_second_start_applies_nothing() {
     let db = fresh("rust_history").await;
@@ -489,13 +669,58 @@ async fn a_copied_table_reads_back_to_its_digest_and_a_changed_row_does_not() {
         java_import::digest(&target, &to).await.expect("read back"),
         copied
     );
+    // The source read a second time gives what was written — until a row changes behind the copy. A count
+    // sees neither case below: the same two rows, then two rows again.
+    let pair = Pair {
+        source: &from,
+        target: &to,
+    };
+    assert_eq!(
+        java_import::source_digest(&source, pair)
+            .await
+            .expect("read again"),
+        copied
+    );
+    fixtures::execute(
+        &source,
+        "update t_team set description = 'renamed meanwhile' where name = 'Web'",
+    )
+    .await
+    .expect("a row changed after it was copied");
+    let changed = java_import::source_digest(&source, pair)
+        .await
+        .expect("read again");
+    assert_eq!(changed.rows, copied.rows);
+    assert_ne!(changed, copied, "a changed row is seen");
+    fixtures::execute(
+        &source,
+        "update t_team set description = null where name = 'Web'",
+    )
+    .await
+    .expect("as it was");
+    assert_eq!(
+        java_import::source_digest(&source, pair)
+            .await
+            .expect("read again"),
+        copied
+    );
+    fixtures::execute(&source, "delete from t_team where name = 'Web'")
+        .await
+        .expect("a row gone");
     fixtures::execute(
         &source,
         "insert into t_team (name, created_at) values ('Late', '2026-08-03 10:00:00')",
     )
     .await
-    .expect("a late row");
-    assert_eq!(java_import::count(&source, &from).await.expect("count"), 3);
+    .expect("and another come");
+    assert_eq!(java_import::count(&source, &from).await.expect("count"), 2);
+    assert_ne!(
+        java_import::source_digest(&source, pair)
+            .await
+            .expect("read again"),
+        copied,
+        "a deletion made up for by an insertion is seen"
+    );
 }
 
 /// Tables that reference each other, and one referencing itself: copied with those keys dropped, which
@@ -1797,6 +2022,41 @@ async fn a_lease_renewed_meanwhile_is_not_reclaimed() {
 
 /// The change-review reading's claim (`ForgeReviewReadingRepository.claim`): the condition the statement holds is
 /// what keeps two instances from reading one forge project at once, and a fresh reading from being read again.
+/// **A branch is its bytes, on both engines**: `Release` and `release` are two branches of a
+/// repository, and each has its own change-review reading. Under MySQL's table collation they were one
+/// key — the reading of one was found for the other, and a checklist took the reviews of a branch as
+/// evidence about another. Accents too: the collation ignored them.
+#[tokio::test]
+async fn two_branches_that_differ_by_case_or_accent_have_each_their_reading() {
+    use vectispire_storage::forge_reviews as store;
+    let db = migrated("forge_review_branch_case").await;
+    let mut ids = std::collections::BTreeSet::new();
+    for branch in ["release", "Release", "RELEASE", "réseau", "reseau"] {
+        let id = store::row(&db, 7, branch, 30)
+            .await
+            .expect("row")
+            .expect("created");
+        assert_eq!(
+            store::row(&db, 7, branch, 30).await.expect("row"),
+            Some(id),
+            "{branch} finds its own row again"
+        );
+        assert!(
+            ids.insert(id),
+            "{branch} was given another branch's reading"
+        );
+    }
+    assert_eq!(
+        fixtures::texts(
+            &db,
+            "select wanted_branch from t_forge_review_reading where repository_id = 7 order by id"
+        )
+        .await
+        .expect("read"),
+        ["release", "Release", "RELEASE", "réseau", "reseau"]
+    );
+}
+
 #[tokio::test]
 async fn a_change_review_reading_is_claimed_once_while_held_and_only_when_due() {
     use vectispire_domain::forges::reviews::ReviewState;
@@ -3750,4 +4010,105 @@ async fn exceptions_review_confirmation_preserves_revision_under_lock() {
     .await
     .expect("events");
     assert_eq!(events, 1);
+}
+
+/// The server's global `sql_mode`, emptied for the length of one connection and put back by `stop`.
+struct LaxServer {
+    /// One connection: the mode it found is kept in a variable of its session.
+    admin: Database,
+}
+
+impl LaxServer {
+    async fn start(url: &str) -> Self {
+        let admin = Database::connect(url, 1).await.expect("admin");
+        // Another campaign's run of this test may have emptied it a moment ago: never put that back.
+        let was_strict = fixtures::scalar(
+            &admin,
+            "select @@global.sql_mode like '%STRICT_TRANS_TABLES%'",
+        )
+        .await
+        .expect("the server's mode")
+            == 1;
+        let keep = if was_strict {
+            "set @vectispire_kept_mode = @@global.sql_mode"
+        } else {
+            "set @vectispire_kept_mode = 'ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION'"
+        };
+        fixtures::execute(&admin, keep).await.expect("kept");
+        fixtures::execute(&admin, "set global sql_mode = ''")
+            .await
+            .expect("emptied");
+        Self { admin }
+    }
+
+    async fn stop(self) {
+        fixtures::execute(&self.admin, "set global sql_mode = @vectispire_kept_mode")
+            .await
+            .expect("put back");
+    }
+}
+
+/// **A value too long for its column is refused on MySQL, whatever the server's mode** — as PostgreSQL
+/// refuses it, and as the Java control plane's driver made MySQL refuse it. On a server whose global
+/// `sql_mode` is empty (set so for the length of one connection, then put back; a session opened by this
+/// crate meanwhile is strict by this very guarantee), a 300-character name does not fit `t_solution.name`
+/// and the write fails; without the session's strict mode it is stored cut at 100, with a warning.
+#[tokio::test]
+async fn a_value_longer_than_its_column_is_refused_on_a_server_that_would_cut_it() {
+    let url = server_url();
+    if !url.starts_with("mysql://") {
+        // PostgreSQL has no such mode: it always refuses, and `connect` sets nothing there.
+        let db = migrated("strict_mode").await;
+        assert!(
+            fixtures::execute_bound(
+                &db,
+                "insert into t_solution (name, created_at) values (?, current_timestamp)",
+                &[&"n".repeat(300)]
+            )
+            .await
+            .is_err()
+        );
+        return;
+    }
+    let db = migrated("strict_mode").await;
+    let lax = LaxServer::start(&url).await;
+    // A pool of its own, its one connection opened while the server's mode is empty; the mode is put back
+    // before anything is asserted, so that a failure here does not leave the server lax.
+    let opened = Database::connect(
+        &fixtures::database_url(&url, "vectispire_rust_strict_mode").expect("url"),
+        1,
+    )
+    .await;
+    let strict = match &opened {
+        Ok(session) => {
+            fixtures::scalar(
+                session,
+                "select @@session.sql_mode like '%STRICT_TRANS_TABLES%'",
+            )
+            .await
+        }
+        Err(_) => Ok(0),
+    };
+    lax.stop().await;
+    let session = opened.expect("connected");
+    assert_eq!(
+        strict.expect("the session's mode"),
+        1,
+        "the session is strict"
+    );
+    let long = "n".repeat(300);
+    let written = fixtures::execute_bound(
+        &session,
+        "insert into t_solution (name, created_at) values (?, current_timestamp)",
+        &[&long],
+    )
+    .await;
+    assert!(written.is_err(), "stored cut: {written:?}");
+    assert_eq!(
+        fixtures::scalar(&db, "select count(*) from t_solution")
+            .await
+            .expect("count"),
+        0,
+        "nothing was stored, cut or whole"
+    );
 }

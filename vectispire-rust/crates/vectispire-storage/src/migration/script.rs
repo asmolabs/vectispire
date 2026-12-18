@@ -54,6 +54,37 @@ pub(crate) fn statements(sql: &str, engine: Engine, script: &str) -> Result<Vec<
     Ok(split_statements(&sql, engine))
 }
 
+/// What every MySQL table of ours is: the baseline writes it on each `create table`.
+const MYSQL_TABLE_OPTIONS: &str = "default charset=utf8mb4 collate=utf8mb4_0900_ai_ci";
+
+/// **A table of Rust's migrations never takes the database's character set.** A `create table` in
+/// `schema/common/` cannot write MySQL's options — the file runs on PostgreSQL too — and without them
+/// MySQL gives the table the database's defaults: in a database created as `latin1`, five tables refused
+/// what the eighty-four others kept, and under another collation a join between the two was an error.
+/// Written here, on the statement, so that the next common migration cannot forget it; a statement that
+/// states its own character set or collation is left as written. Rust's migrations only: Java's files
+/// are replayed as Java ran them.
+pub(crate) fn with_table_options(statement: String, engine: Engine) -> String {
+    if engine != Engine::MySql {
+        return statement;
+    }
+    let lowered = statement.to_ascii_lowercase();
+    let creates = lowered.split_whitespace().take(2).eq(["create", "table"]);
+    // After the last parenthesis: a column's own `collate` is not the table's. No parenthesis is
+    // `create table … like …`, which takes its source's options and accepts none of its own.
+    let Some(options) = lowered.rfind(')').map(|at| &lowered[at..]) else {
+        return statement;
+    };
+    if !creates
+        || ["charset", "character set", "collate"]
+            .iter()
+            .any(|stated| options.contains(stated))
+    {
+        return statement;
+    }
+    format!("{} {MYSQL_TABLE_OPTIONS}", statement.trim_end())
+}
+
 const LOCK_WAIT_SECONDS: i64 = 600;
 
 /// The same lock as a PostgreSQL advisory key: the first eight bytes of the name's SHA-256.
@@ -358,6 +389,37 @@ fn delimiter_directive(chars: &[char], start: usize) -> Option<(String, usize)> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_mysql_table_is_created_in_our_character_set_whatever_the_database_has() {
+        let options = "default charset=utf8mb4 collate=utf8mb4_0900_ai_ci";
+        let made = |sql: &str, engine| with_table_options(sql.to_owned(), engine);
+        assert_eq!(
+            made("create table t (\n  a varchar(3)\n)", Engine::MySql),
+            format!("create table t (\n  a varchar(3)\n) {options}")
+        );
+        // A column's collation is not the table's: the table still needs its own.
+        assert_eq!(
+            made(
+                "CREATE TABLE t (a varchar(3) collate utf8mb4_bin)",
+                Engine::MySql
+            ),
+            format!("CREATE TABLE t (a varchar(3) collate utf8mb4_bin) {options}")
+        );
+        for untouched in [
+            "create table t (a int) engine=InnoDB default charset=utf8mb4 collate=utf8mb4_0900_ai_ci",
+            "create table t (a int) character set latin1",
+            "create table t like u",
+            "alter table t add column a varchar(3)",
+            "create index i on t (a)",
+        ] {
+            assert_eq!(made(untouched, Engine::MySql), untouched);
+        }
+        assert_eq!(
+            made("create table t (a varchar(3))", Engine::Postgres),
+            "create table t (a varchar(3))"
+        );
+    }
 
     #[test]
     fn mysql_delimiters_quotes_and_comments() {
