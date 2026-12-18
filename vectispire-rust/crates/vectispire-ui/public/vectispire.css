@@ -8403,20 +8403,30 @@ td small.when {
   font-size: var(--text-sm);
 }
 
-/* A list the reader pages is not also a frame that scrolls: the page scrolls, the header row stays under the top
+/* A list the server pages — whether this page of it needs turning or not — is not also a frame that scrolls: the page scrolls, the header row stays under the top
    bar, and the pager sits above and under the rows. Two scrollbars, one inside the other, hid the way on. Below
    a laptop's width a wide table still scrolls sideways in its frame — its header then rides with the frame. */
 @media (min-width: 1100px) {
   .table-scroll:has(~ .pager),
   .pager + .table-scroll,
-  .pager + * .table-scroll {
+  .pager + * .table-scroll,
+  .scans-page .table-scroll,
+  .issues-main .table-scroll,
+  .accounts-page .table-scroll,
+  .scan-coverage .table-scroll,
+  .audit-page .table-scroll {
     max-height: none;
     overflow: visible;
   }
 
   .table-scroll:has(~ .pager) thead th,
   .pager + .table-scroll thead th,
-  .pager + * .table-scroll thead th {
+  .pager + * .table-scroll thead th,
+  .scans-page .table-scroll thead th,
+  .issues-main .table-scroll thead th,
+  .accounts-page .table-scroll thead th,
+  .scan-coverage .table-scroll thead th,
+  .audit-page .table-scroll thead th {
     top: var(--topbar-height);
     z-index: 2;
   }

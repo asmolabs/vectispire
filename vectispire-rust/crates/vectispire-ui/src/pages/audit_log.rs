@@ -145,7 +145,7 @@ pub fn AuditLog() -> Element {
     };
 
     rsx! {
-        section {
+        section { class: "audit-page",
             h1 { {Text::AuditLogTitle.get(l)} }
             {Loaded::of(l, verification).pending(rsx! { p { role: "status", {Text::AuditLogVerifying.get(l)} } }).show(|v| if v.intact {
                 rsx! {
