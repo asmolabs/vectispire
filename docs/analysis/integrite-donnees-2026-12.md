@@ -370,6 +370,39 @@ de checkov) créent des constats que Java ne voyait pas ; ils ne changent aucune
   (`SarifPaths.java:151-152`), Rust refuse le document (`imports/sarif_paths.rs:118-125`) — un refus
   ne résout rien.
 
+### E-4 — Le purl d'un paquet d'image porte l'architecture de la variante analysée (moyenne → **mesuré**, à décider)
+
+- **Où** : `Issue::fingerprint` hache le purl entier ; l'agent tire la variante que désigne
+  `VECTISPIRE_IMAGE_SCAN_PLATFORM` (`crates/vectispire-server/src/config.rs:262`,
+  `state.rs:272`), et, quand ce réglage est vide, celle de sa propre machine.
+- **Mesuré (18/12)**, syft épinglé, la même image analysée pour `linux/amd64` puis `linux/arm64` :
+
+  | Image | Paquets | Purls identiques | Identiques une fois `arch=` retiré |
+  |---|---|---|---|
+  | `alpine:3.18.0` | 15 | 0 | 15 |
+  | `debian:12.5-slim` | 88 | 10 (`arch=all`) | 88 |
+
+  L'architecture est donc la **seule** différence : `arch=x86_64` contre `aarch64` (apk), `amd64`
+  contre `arm64` (deb). Les paquets de langage d'une image (`pkg:npm`, `pkg:pypi`…) n'ont pas ce
+  qualificatif et ne sont pas touchés.
+- **Java** : même règle d'empreinte (purl entier, tenu par E-2) et même réglage, vide par défaut
+  (`application.yaml:88` à `d0d24f642`). Ce n'est pas une régression, et la bascule ne détache rien.
+- **Qui est exposé** : une installation dont le réglage est vide **et** dont les agents n'ont pas
+  tous la même architecture, pour les images multi-architectures seulement. Le triage des
+  vulnérabilités, licences et fins de vie des paquets système se dédouble alors selon l'agent qui
+  prend le scan. Avec le réglage posé, tous les agents analysent la même variante : rien ne bouge.
+  Poser le réglage sur une installation existante à agents arm64 change en revanche les empreintes
+  des images déjà analysées par eux.
+- **Choix** :
+  1. *Sans toucher aux empreintes (recommandé)* : le plan de contrôle connaît la plateforme de
+     chaque agent (`t_agent.platform`) ; signaler — état de santé et écran des agents — un parc
+     d'architectures mixtes quand le réglage est vide, et le dire dans le guide de bascule. Test :
+     deux agents de plateformes différentes, réglage vide → l'avertissement ; réglage posé → aucun.
+  2. *Retirer `arch=` de l'empreinte* : supprime le problème, mais c'est un changement du contrat de
+     données — il faut recalculer l'empreinte de chaque issue d'image par une migration et fusionner
+     celles qui deviennent égales, et deux variantes d'une image partageraient alors leur triage
+     alors qu'une vulnérabilité peut n'en toucher qu'une.
+
 ---
 
 ## 3. Parité de schéma `V1`–`V15`, MySQL 8.4/9.x et PostgreSQL 17/19
@@ -571,4 +604,4 @@ Identiques des deux côtés : 84 tables, colonnes et ordre, `not null`, clés pr
 6. ~~**S-6**~~, ~~**S-2**~~, ~~**S-3**~~ et ~~**S-5**~~ faits le 18/12 (`V16`) : il reste 8 écarts admis entre
    les moteurs au lieu de 31. **S-4** (casse et accents) reste à décider colonne par colonne.
 
-Restent à l'état de proposition, chacun attendant une décision : S-4, E-3, E-4, et la suite d'E-2.
+Restent à l'état de proposition, chacun attendant une décision : S-4, E-3, E-4 (mesuré, deux choix), et la suite d'E-2.
