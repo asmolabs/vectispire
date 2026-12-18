@@ -18,7 +18,7 @@ rien signaler : la conversion `vectispire migrate` d'une base Java 1.0 (V106), l
 | M-1 | moyenne, **corrigé** | migrate | Liens profil → compte des checklists rattachés au mauvais modèle : en base, mais plus lus |
 | M-2 | moyenne, **corrigé** | migrate | Toutes les dates décalées si le conteneur Java n'était pas en UTC ; la conversion réussit |
 | M-3 | moyenne à faible, **corrigé** | migrate | Dernière modification faite côté Java pendant la copie |
-| M-4 | moyenne (croisée), **annoncé** | migrate | MySQL → PostgreSQL : connexion et rattachements par nom sensibles à la casse |
+| M-4 | moyenne (croisée), **annoncé, décidé** | migrate | MySQL → PostgreSQL : connexion et rattachements par nom sensibles à la casse |
 | S-1 | moyenne, **corrigé** | schéma | Mode strict MySQL non imposé (Java l'imposait) : troncature silencieuse, secrets scellés illisibles |
 | S-2 | moyenne, **corrigé** (seize colonnes sur 21) | schéma | 21 colonnes `text` à 64 Kio sur MySQL, illimitées sur PostgreSQL ; cinq sans borne vérifiée |
 | S-3 | moyenne à faible, **corrigé** | schéma | Cinq tables Rust héritent du jeu de caractères de la base MySQL |
@@ -158,7 +158,7 @@ lecture elle-même interprète mal une valeur. Les risques sont là.
   près. **Limite** : une modification faite puis annulée entre les deux lectures, ou faite après la
   seconde, n'est pas vue — la lecture sous un instantané unique reste l'autre voie, non retenue ici.
 
-### M-4 — Passage MySQL → PostgreSQL : l'égalité devient exacte (moyenne, conversion croisée seulement → **annoncé, règle non rouverte**)
+### M-4 — Passage MySQL → PostgreSQL : l'égalité devient exacte (moyenne, conversion croisée seulement → **annoncé ; décidé le 18/12 : la règle reste**)
 
 - **Où** : `crates/vectispire-storage/src/platform/sign_on.rs:180`, `platform/users.rs:93`,
   `platform/accounts.rs:159` (`username = ?`) ; `assessment/triage.rs:394` (jointure par nom).
@@ -186,6 +186,14 @@ lecture elle-même interprète mal une valeur. Les risques sont là.
   décision de produit — identifiant plié en minuscules à l'entrée et index unique `lower(username)`
   sur PostgreSQL — qui change la sémantique de toute installation PostgreSQL, pas seulement de
   celles qui basculent. La liste des colonnes relues est une heuristique sur les noms de colonnes.
+
+- **Décidé (18/12/2026)** : on en reste là. PostgreSQL garde sa comparaison exacte, le nom de
+  connexion n'est pas plié, aucun index `lower(username)` n'est ajouté ; la conversion annonce, et
+  les comptes qu'elle nomme se traitent à la main. Raisons : Java 1.0 ne promet que MySQL et aucune
+  installation ne prévoit de passer à PostgreSQL ; plier la casse changerait toute installation
+  PostgreSQL, ferait échouer la migration là où deux comptes ne diffèrent que par la casse, et ne
+  réglerait pas les accents. À rouvrir le jour où une bascule vers PostgreSQL est réellement
+  prévue, avec la liste que le journal de conversion donne.
 
 ### M-5 — Le recensement des valeurs scellées ne comparait rien (faible → moyenne, **corrigé**)
 
@@ -707,7 +715,7 @@ Identiques des deux côtés : 84 tables, colonnes et ordre, `not null`, clés pr
 6. ~~**S-6**~~, ~~**S-2**~~, ~~**S-3**~~ et ~~**S-5**~~ faits le 18/12 (`V16`) : il reste 8 écarts admis entre
    les moteurs au lieu de 31. ~~**S-4**~~ : la branche est corrigée, les noms saisis étaient déjà repliés par le stockage ; restent les accents et M-4.
 
-Plus rien n'est à l'état de proposition ; M-4 attend une décision produit.
+Plus rien n'est à l'état de proposition, et M-4 est décidé : la règle reste, la conversion annonce.
 
 **À la fusion de la PR — à lire avant de fusionner.** `V16` a été écrite en deux commits de cette
 branche (`925b74bd0`, puis `d00c49cd7` qui y ajoute la colonne `wanted_branch`). Fusionnée par
