@@ -96,6 +96,30 @@ impl Accent {
 const THEME_KEY: &str = "vectispire.theme";
 const ACCENT_KEY: &str = "vectispire.accent";
 const MENU_KEY: &str = "vectispire.menu";
+const PAGE_SIZE_KEY: &str = "vectispire.page-size";
+
+/// The rows a list shows: the size this browser last picked in any pager, if this list offers it, else its
+/// own `default`. One choice for every list — a reader who wants 100 rows wants them everywhere, and a list that
+/// offers other sizes (the ASVS grid's 12) keeps its own until the reader picks one of them there.
+#[must_use]
+pub fn page_size(sizes: &[usize], default: usize) -> usize {
+    stored(PAGE_SIZE_KEY)
+        .and_then(|value| value.parse::<usize>().ok())
+        .filter(|size| sizes.contains(size))
+        .unwrap_or(default)
+}
+
+/// Remembers the size just picked in a pager, for the next list and the next visit.
+pub fn keep_page_size(size: usize) {
+    #[cfg(target_arch = "wasm32")]
+    if let Some(storage) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+        let _ = storage.set_item(PAGE_SIZE_KEY, &size.to_string());
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let _ = size;
+    }
+}
 
 /// Whether this browser keeps the menu folded to its icons — a layout preference, like the theme.
 #[must_use]

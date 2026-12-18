@@ -233,7 +233,7 @@ pub fn Accounts() -> Element {
     let token = move || Bearer::of(&session());
     let caller = session().map(|s| s.role());
     let mut offset = use_signal(|| 0_u32);
-    let mut size = use_signal(|| PAGE);
+    let mut size = use_signal(|| super::table::remembered_server_size(PAGE));
     let listing = use_api(move |api, token| {
         let (at, size) = (offset(), size());
         async move { api.accounts(&token, size, at).await }

@@ -95,7 +95,7 @@ pub fn use_table_sized(sizes: &'static [usize], default: usize) -> Table {
     Table {
         sorted: use_signal(|| None),
         page: use_signal(|| 0),
-        size: use_signal(|| default),
+        size: use_signal(|| crate::theme::page_size(sizes, default)),
         sizes,
     }
 }
@@ -228,6 +228,7 @@ pub fn TablePager(lang: Lang, table: Table, total: usize) -> Element {
             select { aria_label: Text::CommonPageSize.get(l),
                 onchange: move |e| {
                     if let Ok(n) = e.value().parse::<usize>() {
+                        crate::theme::keep_page_size(n);
                         size.set(n);
                         page.set(0);
                     }
@@ -242,6 +243,13 @@ pub fn TablePager(lang: Lang, table: Table, total: usize) -> Element {
                 {Text::CommonNext.get(l)} }
         }
     }
+}
+
+/// The size a list the server pages starts with: the one this browser last picked, else `default`.
+#[must_use]
+pub fn remembered_server_size(default: u32) -> u32 {
+    let size = crate::theme::page_size(&PAGE_SIZES, default as usize);
+    u32::try_from(size).unwrap_or(default)
 }
 
 /// The pager of a list the server pages, shown above the list and under it: the rows shown — against the total
@@ -291,7 +299,7 @@ pub fn ServerPager(
             if let Some(on_size) = on_size {
                 select { aria_label: Text::CommonPageSize.get(l),
                     onchange: move |e| {
-                        if let Ok(n) = e.value().parse::<u32>() { on_size.call(n); }
+                        if let Ok(n) = e.value().parse::<u32>() { crate::theme::keep_page_size(n as usize); on_size.call(n); }
                     },
                     for n in PAGE_SIZES.iter().copied() {
                         option { key: "{n}", value: "{n}", selected: n as u32 == size,

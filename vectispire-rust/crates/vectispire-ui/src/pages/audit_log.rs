@@ -124,7 +124,7 @@ pub fn AuditFilters(
 pub fn AuditLog() -> Element {
     let l = use_lang()();
     let mut offset = use_signal(|| 0_u32);
-    let mut size = use_signal(|| PAGE);
+    let mut size = use_signal(|| super::table::remembered_server_size(PAGE));
     let mut applied = use_signal(AuditFilter::default);
     let page = use_api(move |api, token| {
         let (at, filter, size) = (offset(), applied(), size());
