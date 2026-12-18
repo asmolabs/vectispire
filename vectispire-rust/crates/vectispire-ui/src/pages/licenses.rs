@@ -353,7 +353,7 @@ pub fn Licenses() -> Element {
                                     if e.checked() { next.push(category); }
                                     categories.set(next);
                                 } }
-                            {category.wire_name()}
+                            " " {risk_word(l, category)}
                         }
                     }
                     label { {Words::LicensesPolicyAllowed.get(l)}

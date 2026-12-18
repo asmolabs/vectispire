@@ -205,7 +205,7 @@ fn the_plugin_registry_offers_the_governors_gestures_to_the_governor_alone() {
 
 #[test]
 fn the_licence_inventory_says_what_the_policy_refuses() {
-    for (lang, word) in [(Lang::En, "refused"), (Lang::Fr, "refusée")] {
+    for (lang, word) in [(Lang::En, "Refused"), (Lang::Fr, "Refusée")] {
         let html = render(lang, "licences", Role::User);
         assert!(
             html.contains("gpl-lib") && html.contains("payments") && html.contains(word),
