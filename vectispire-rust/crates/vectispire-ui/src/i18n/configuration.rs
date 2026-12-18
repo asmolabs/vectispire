@@ -112,8 +112,8 @@ words! {
         PluginsColLanguages => "Languages", "Langages";
         PluginsColSigner => "Signer", "Signataire";
         PluginsColState => "State", "État";
-        PluginsEnabled => "enabled", "activé";
-        PluginsDisabled => "disabled", "désactivé";
+        PluginsEnabled => "Enabled", "Activé";
+        PluginsDisabled => "Disabled", "Désactivé";
         PluginsEnable => "Enable", "Activer";
         PluginsDisable => "Disable", "Désactiver";
         PluginsUnsigned => "no signer declared", "aucun signataire déclaré";
