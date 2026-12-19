@@ -66,6 +66,19 @@ reason they gave, the finding with a link to it, and how long the exception woul
 - **Later** leaves a request for later; past the last card, the ones left are counted.
 - Your own requests and the standing rules stay in the full queue, linked from the page.
 
+### Is this being used? {#is-this-being-used}
+
+For the roles that read governance (administrator, CISO, auditor, superuser), **Is this being used?** — in the
+Compliance group of the normal menu, and linked from *State of security* — says whether people come:
+
+- for each role, the active accounts, those that signed in during the last 30 days, those on the simplified view
+  and those that chose the view their role does not open on;
+- whom the checklists wait on: how many people have questions waiting, how many of them have not signed in for
+  30 days, and the profiles no reminder reaches.
+
+**Counted, never named.** The sign-ins are read from the audit trail, which stays the one place a sign-in is read
+by name. Which screens people open is not recorded, so the page does not show it.
+
 ### My work
 
 In the simplified view the home page of the other roles is **My work**: only what waits for you.

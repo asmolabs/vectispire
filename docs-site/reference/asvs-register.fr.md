@@ -215,7 +215,7 @@ passe, et ces règles s'appliquent à son prochain changement.
 | `AuditLogReader` | SUPERUSER, ADMIN, CISO, AUDITOR, AUDIT_READER | journal d'audit, ses types d'opération, sa vérification et `GET /api/v1/audit-log/dossier.zip` |
 | `CoverageReader` | tous (y compris AUDIT_READER) | `/api/v1/scan-coverage`, `/api/v1/scan-coverage.csv`, `/api/v1/targets/{kind}/{id}/scan-coverage` (restreints par la visibilité ; AUDIT_READER voit les dates et noms de couverture de toutes les cibles, sans constats) |
 | `EstateInventoryReader` | SUPERUSER, ADMIN, CISO, AUDITOR, AUDIT_READER | `/api/v1/scan-coverage/forges`, `/api/v1/scan-coverage/forges.csv` (inventaire des forges face aux cibles déclarées) |
-| `GovernanceReader` | SUPERUSER, ADMIN, CISO, AUDITOR | politiques du gate, lot de preuves de conformité, configuration SIEM, jeux de règles |
+| `GovernanceReader` | SUPERUSER, ADMIN, CISO, AUDITOR | politiques du gate, lot de preuves de conformité, configuration SIEM, jeux de règles ; « Est-ce utilisé ? » (`GET /api/v1/adoption`), connexions, vues et attente des checklists comptées par rôle — jamais un nom |
 | `SecurityLead` | SUPERUSER, ADMIN, CISO | politiques du gate et jeux de règles écrits, exceptions revues, tests SIEM et de notification, politique de licences, modèles de checklist |
 | `Administrator` | SUPERUSER, ADMIN | comptes, équipes et accès, clés d'intégration, agents, identifiants de clonage, connexions aux forges, administration des cibles, destinations dans les paramètres |
 | `PlatformGovernor` | SUPERUSER | les interrupteurs des intégrations, les sources SARIF, l'approbation des plugins et des plugins de rapport |

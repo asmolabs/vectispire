@@ -627,6 +627,26 @@ pub async fn operation_types(db: &Database) -> Result<Vec<String>> {
     })
 }
 
+/// The accounts, by the name they signed in under, with a successful sign-in recorded since `since` — whatever
+/// the way in: the password, a provider, a second factor each record `LOGIN_SUCCESS` with the account's name as
+/// the resource. An entry erased with its deleted account names nobody any more, and is not counted.
+pub async fn signed_in_since(
+    db: &Database,
+    since: Instant,
+) -> Result<std::collections::BTreeSet<String>> {
+    on!(db, |pool, engine| {
+        let names: Vec<String> = sqlx::query_scalar(&engine.sql(
+            "select distinct resource_id from t_audit_log \
+             where operation_type = ? and `timestamp` >= ? and erased_by is null",
+        ))
+        .bind(AuditOperation::LoginSuccess.wire_name())
+        .bind(since.offset_date_time())
+        .fetch_all(pool)
+        .await?;
+        Ok(names.into_iter().collect())
+    })
+}
+
 /// How many entries of `operation` were written since `since` — `AuditLogQueryService.countSince`: the weekly
 /// report's ledger, "has one gone out since Monday".
 pub async fn count_since(db: &Database, operation: AuditOperation, since: Instant) -> Result<i64> {

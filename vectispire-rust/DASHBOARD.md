@@ -12,16 +12,16 @@ python3 vectispire-rust/scripts/dashboard.py --record   # et ajoute le commit co
 ## En bref _(généré)_
 
 <!-- generated:overview -->
-État au 19/12/2026, `c0b932a9d` sur `feat/product-owner-pages` + 13 fichier(s) non commités.
+État au 19/12/2026, `8248f4c1b` sur `feat/security-roles-pages` + 27 fichier(s) non commités.
 
 | Indicateur | Valeur | Progression |
 |---|---|---|
-| Routes servies par Rust (OpenAPI) | 380 / 382 | ████████████████████ 99 % |
+| Routes servies par Rust (OpenAPI) | 381 / 383 | ████████████████████ 99 % |
 | Contrats externes (agent, CI/CD, entrants) | 70 / 70 | ████████████████████ 100 % |
 | Exigences ASVS niveau 2 implémentées | 178 / 201 applicables | ██████████████████░░ 89 % |
 | Exigences ASVS partielles / à faire | 16 / 0 | |
-| Tests (déclarés) | 2997 | |
-| Lignes de Rust (`src/`) | 305772 | |
+| Tests (déclarés) | 3000 | |
+| Lignes de Rust (`src/`) | 306168 | |
 <!-- /generated:overview -->
 
 ## Décisions en attente
@@ -262,18 +262,18 @@ Le registre complet: [`ASVS_RUST.fr.md`](../docs/architecture/security/fr/ASVS_R
 | Crate | Tests | Lignes (`src/`) |
 |---|---|---|
 | `agent` | 48 | 2711 |
-| `contracts` | 38 | 17185 |
+| `contracts` | 38 | 17237 |
 | `crypto` | 73 | 5134 |
 | `domain` | 139 | 47 |
 | `domain-assessment` | 223 | 22432 |
 | `domain-delivery` | 166 | 27308 |
 | `domain-findings` | 432 | 34299 |
-| `domain-platform` | 264 | 20826 |
+| `domain-platform` | 265 | 20912 |
 | `kernel` | 19 | 1516 |
 | `scanning` | 165 | 15065 |
-| `server` | 832 | 61439 |
-| `storage` | 161 | 42382 |
-| `ui` | 417 | 54340 |
+| `server` | 833 | 61512 |
+| `storage` | 161 | 42424 |
+| `ui` | 418 | 54483 |
 | `verify` | 20 | 1088 |
 
 _Déclarés, pas exécutés: les suites base de données tournent par `scripts/test-databases.sh` sur MySQL 9.4, PostgreSQL 17.6 et 19.0._
@@ -356,6 +356,7 @@ Un relevé par commit, ajouté par `--record`; l'écart avec le relevé précéd
 | 2026-12-19 | `d51425ccf+` | 380 (+0) | 70 (+0) | 178 / 16 / 0 | 2981 (+2) | 304450 (+207) |
 | 2026-12-19 | `d11f06e11+` | 380 (+0) | 70 (+0) | 178 / 16 / 0 | 2990 (+9) | 305132 (+682) |
 | 2026-12-19 | `c0b932a9d+` | 380 (+0) | 70 (+0) | 178 / 16 / 0 | 2997 (+7) | 305772 (+640) |
+| 2026-12-19 | `8248f4c1b+` | 381 (+1) | 70 (+0) | 178 / 16 / 0 | 3000 (+3) | 306168 (+396) |
 <!-- /generated:history -->
 
 ## Commits _(généré)_
@@ -363,6 +364,7 @@ Un relevé par commit, ajouté par `--record`; l'écart avec le relevé précéd
 <!-- generated:commits -->
 | Date | Commit | Sujet |
 |---|---|---|
+| 2026-12-19 | `8248f4c1b` | feat(ui): "State of security" and "One decision at a time" for the security roles |
 | 2026-12-19 | `c0b932a9d` | feat(ui): "One question at a time" and "My project in one page" in the simplified view |
 | 2026-12-19 | `d11f06e11` | feat(ui): "One update, many fixes" — the remediation page in the simplified view |
 | 2026-12-19 | `d51425ccf` | feat(ui): "Can I release?", the rules behind it, whether the scan worked, and "My findings" |
@@ -392,5 +394,4 @@ Un relevé par commit, ajouté par `--record`; l'écart avec le relevé précéd
 | 2026-12-18 | `56e454ab5` | fix(ui): a server-paged list scrolls with the page even when it fits one page |
 | 2026-12-18 | `fdc65ccfc` | feat(ui): a paged list is turned above and under its rows, and scrolls with the page |
 | 2026-12-18 | `b308115d4` | fix(ui): what the CISO's pass found — month table, settings buttons, branches, statement, project links |
-| 2026-12-18 | `a9ac5da66` | fix(ui): the licence policy's Save offered to those who may only read it |
 <!-- /generated:commits -->

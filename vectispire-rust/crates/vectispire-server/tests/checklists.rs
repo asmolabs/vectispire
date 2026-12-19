@@ -3517,3 +3517,194 @@ async fn the_home_counts_the_lines_that_ask_me_and_names_whom_to_ask() {
         );
     }
 }
+
+/// "Is this being used?" (`/api/v1/adoption`): each role's accounts, sign-ins in the last 30 days and views, and
+/// whom the checklists wait on as the weekly reminder reads it — **counted, never named**, and read by the
+/// governance readers alone.
+#[tokio::test]
+async fn adoption_counts_sign_ins_views_and_who_the_checklists_wait_on_without_naming_anyone() {
+    let app = App::new("adoption").await;
+    app.published("release").await;
+    let project = fixtures::project(&app.db, "Ledger", now())
+        .await
+        .expect("project");
+    let repository = fixtures::repository(&app.db, "https://git.example/ledger.git", "ledger")
+        .await
+        .expect("repo");
+    fixtures::file_in_project(&app.db, true, repository, project)
+        .await
+        .expect("filed");
+    vectispire_storage::settings::put(&app.db, "target_visibility", "assigned")
+        .await
+        .expect("partitioned");
+    let hash = vectispire_crypto::hash_password_with(PASSWORD, 64, 1, 1).expect("hash");
+    // A plain account that last signed in long ago, a developer that never did and chose the full view.
+    let absent = users::insert(&app.db, "absentee", None, Role::User, &hash, false, now())
+        .await
+        .expect("absentee");
+    let developer = users::insert(&app.db, "devin", None, Role::Developer, &hash, false, now())
+        .await
+        .expect("developer");
+    fixtures::execute(
+        &app.db,
+        &format!("update t_user set view_mode = 'normal' where id = {developer}"),
+    )
+    .await
+    .expect("chose the full view");
+    fixtures::execute(
+        &app.db,
+        "insert into t_audit_log (id, description, operation_type, resource_id, timestamp, user_id) \
+         values ('00000000-0000-0000-0000-00000000a001', 'Login succeeded', 'LOGIN_SUCCESS', 'absentee', \
+         '2026-08-01 10:00:00', 'absentee')",
+    )
+    .await
+    .expect("an old sign-in");
+    let user = fixtures::scalar(&app.db, "select id from t_user where username = 'user'")
+        .await
+        .expect("id");
+    for (account, email) in [
+        (user, "user@example.test"),
+        (absent, "absentee@example.test"),
+    ] {
+        fixtures::grant(&app.db, Some(account), None, "repository", repository)
+            .await
+            .expect("grant");
+        fixtures::execute(
+            &app.db,
+            &format!("update t_user set email = '{email}' where id = {account}"),
+        )
+        .await
+        .expect("an address to remind");
+    }
+    let opened = app
+        .call(
+            Method::POST,
+            &format!("/api/v1/projects/{project}/checklists"),
+            &app.lead,
+            Some(json!({"template": "release", "version": 1})),
+        )
+        .await;
+    assert_eq!(opened.status, StatusCode::CREATED, "{}", opened.body);
+    for (profile, account) in [("SECURITY%20OFFICER", user), ("DEVELOPMENT%20LEAD", absent)] {
+        let linked = app
+            .call(
+                Method::PUT,
+                &format!("/api/v1/projects/{project}/checklists/contacts/{profile}"),
+                &app.lead,
+                Some(json!({"accountId": account})),
+            )
+            .await;
+        assert_eq!(linked.status, StatusCode::OK, "{}", linked.body);
+    }
+    // A second project whose security officer never signed in: three people waited on, two of them absent —
+    // not one of each, which would read the same counted either way.
+    let quiet = users::insert(&app.db, "quiet", None, Role::User, &hash, false, now())
+        .await
+        .expect("quiet");
+    fixtures::execute(
+        &app.db,
+        &format!("update t_user set email = 'quiet@example.test' where id = {quiet}"),
+    )
+    .await
+    .expect("an address to remind");
+    let payroll = fixtures::project(&app.db, "Payroll", now())
+        .await
+        .expect("project");
+    let payroll_repository =
+        fixtures::repository(&app.db, "https://git.example/payroll.git", "payroll")
+            .await
+            .expect("repo");
+    fixtures::file_in_project(&app.db, true, payroll_repository, payroll)
+        .await
+        .expect("filed");
+    fixtures::grant(&app.db, Some(quiet), None, "repository", payroll_repository)
+        .await
+        .expect("grant");
+    let opened = app
+        .call(
+            Method::POST,
+            &format!("/api/v1/projects/{payroll}/checklists"),
+            &app.lead,
+            Some(json!({"template": "release", "version": 1})),
+        )
+        .await;
+    assert_eq!(opened.status, StatusCode::CREATED, "{}", opened.body);
+    let linked = app
+        .call(
+            Method::PUT,
+            &format!("/api/v1/projects/{payroll}/checklists/contacts/SECURITY%20OFFICER"),
+            &app.lead,
+            Some(json!({"accountId": quiet})),
+        )
+        .await;
+    assert_eq!(linked.status, StatusCode::OK, "{}", linked.body);
+
+    let read = app
+        .call(Method::GET, "/api/v1/adoption", &app.ciso, None)
+        .await;
+    assert_eq!(read.status, StatusCode::OK, "{}", read.body);
+    let role = |name: &str| {
+        read.body["roles"]
+            .as_array()
+            .expect("roles")
+            .iter()
+            .find(|r| r["role"] == name)
+            .cloned()
+            .unwrap_or_else(|| panic!("{name} listed: {}", read.body))
+    };
+    let counts = |accounts: u64, signed_in: u64, simplified: u64, switched: u64| json!({"accounts": accounts, "signedIn": signed_in, "simplified": simplified, "switched": switched});
+    let without_role = |mut row: Value| {
+        row.as_object_mut().expect("a row").remove("role");
+        row
+    };
+    assert_eq!(read.body["windowDays"], 30);
+    assert_eq!(without_role(role("ADMIN")), counts(2, 2, 0, 0));
+    assert_eq!(without_role(role("CISO")), counts(1, 1, 0, 0));
+    assert_eq!(
+        without_role(role("USER")),
+        counts(3, 1, 3, 0),
+        "a sign-in older than the window does not count; never having chosen is the role's view"
+    );
+    assert_eq!(
+        without_role(role("DEVELOPER")),
+        counts(1, 0, 0, 1),
+        "the full view chosen against the role's own is a switch"
+    );
+    assert_eq!(without_role(role("SECURITY_CHAMPION")), counts(0, 0, 0, 0));
+    assert_eq!(read.body["checklists"]["waitedOn"], 3, "{}", read.body);
+    assert_eq!(
+        read.body["checklists"]["waitedOnAbsent"], 2,
+        "{}",
+        read.body
+    );
+    assert_eq!(read.body["checklists"]["lines"], 7, "{}", read.body);
+    assert_eq!(
+        read.body["checklists"]["unreachedProfiles"], 1,
+        "Payroll's development lead is linked to nobody: {}",
+        read.body
+    );
+    let text = read.body.to_string();
+    for name in ["absentee", "devin", "quiet", "user@example.test", "lead"] {
+        assert!(!text.contains(name), "{name} named: {text}");
+    }
+
+    assert_eq!(
+        app.call(Method::GET, "/api/v1/adoption", &app.auditor, None)
+            .await
+            .status,
+        StatusCode::OK
+    );
+    assert_eq!(
+        app.call(Method::GET, "/api/v1/adoption", &app.user, None)
+            .await
+            .status,
+        StatusCode::FORBIDDEN,
+        "a plain account reads no governance"
+    );
+    assert_eq!(
+        app.send(Method::GET, "/api/v1/adoption", None, None)
+            .await
+            .status,
+        StatusCode::UNAUTHORIZED
+    );
+}
