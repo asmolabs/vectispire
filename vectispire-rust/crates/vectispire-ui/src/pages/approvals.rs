@@ -78,7 +78,7 @@ fn asked(l: Lang, status: Option<&str>) -> Element {
 }
 
 /// Why, in the reader's words: the VEX justification, then the comment in quotes.
-fn reasons(l: Lang, justification: Option<&str>, comment: Option<&str>) -> String {
+pub(super) fn reasons(l: Lang, justification: Option<&str>, comment: Option<&str>) -> String {
     let named = VexJustification::lenient(justification)
         .map(|j| super::words::justification(l, j).to_owned());
     let quoted = comment.filter(|c| !c.trim().is_empty()).map(|c| match l {
@@ -380,8 +380,25 @@ fn gestures(
     }
 }
 
+/// The approvals page: "One decision at a time" for an approver in the simplified view, the full queue otherwise —
+/// two components, so that neither's hooks depend on the switch. Whoever does not approve keeps the full queue,
+/// where their own requests are.
 #[component]
 pub fn Approvals() -> Element {
+    let session = use_session();
+    let decides = session().is_some_and(|s| {
+        s.user.view == vectispire_contracts::view::ViewMode::Simplified
+            && s.role().can_approve_triage()
+    });
+    if decides {
+        rsx! { super::OneDecision {} }
+    } else {
+        rsx! { FullApprovals {} }
+    }
+}
+
+#[component]
+pub fn FullApprovals() -> Element {
     let l = use_lang()();
     let session = use_session();
     let api = use_context::<Api>();

@@ -8690,3 +8690,47 @@ ol.plan > li::marker {
 .project-glance .glance .name {
   font-weight: 600;
 }
+
+/* Part E: "State of security" — five figures, each a way into its detail. */
+.state-of-security .figures {
+  list-style: none;
+  padding: 0;
+  margin: var(--space-3) 0 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+  gap: var(--space-3);
+}
+.state-of-security .figure-link {
+  display: block;
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  text-decoration: none;
+  color: inherit;
+}
+.state-of-security .figure.raised .figure-link {
+  border-color: var(--danger);
+}
+.state-of-security .figure .value {
+  display: block;
+  font-size: var(--text-xl, 1.5rem);
+  font-weight: 700;
+}
+.state-of-security .decisions-wait {
+  font-weight: 600;
+}
+
+/* "One decision at a time": the request, its reason, the finding, then the answers. */
+.one-decision .decision {
+  max-width: 44rem;
+}
+.one-decision .decision blockquote {
+  margin: 0 0 var(--space-3);
+  padding-left: var(--space-3);
+  border-left: 3px solid var(--border);
+}
+.one-decision .actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}

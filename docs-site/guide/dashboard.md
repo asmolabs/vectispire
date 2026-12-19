@@ -21,8 +21,8 @@ would refuse it.
 
 The top bar carries a switch with two sides, **Simplified** and **Normal**; on a phone it is at the foot of the menu.
 
-- **Simplified** keeps the few screens a person opens to do their own part: *My work* in place of the
-  dashboard, the glossary and *Who to ask*, the issues,
+- **Simplified** keeps the few screens a person opens to do their own part: *My work* — or, for whoever
+  sees every repository and image, *State of security* — in place of the dashboard, the glossary and *Who to ask*, the issues,
   the repositories, the solutions and their projects; for a developer also the remediation plan and
   the scans; for whoever acts or approves the approvals — one's own requests and those to decide; for the roles that read governance the compliance matrix
   and the gate verdicts; for an administrator the accounts. The menu says that it has been shortened.
@@ -37,9 +37,38 @@ out of the role's own menu, a page left out still opens from its address or a li
 answers every request exactly as it does in the normal view. The account that only reads the audit
 log has two screens and no switch.
 
+### State of security {#state-of-security}
+
+For an administrator, a CISO or an auditor — whoever sees every repository and image — the simplified view's
+home page is **State of security**:
+
+- **One sentence of verdict**, the worst thing first: actively exploited flaws open, then repositories and
+  images that cannot be released, then findings past their deadline; otherwise "under control".
+- **Five figures**, each a link to its detail: how many can be released, actively exploited, past their
+  deadline, critical findings open, and repositories and images never scanned or whose last scan failed. They are
+  the same numbers as on the detailed screens.
+- **What got worse in 30 days**: the open findings that rose, the time to fix that grew by a whole day or more,
+  more found than fixed. These are measured over the whole estate you see, not repository by repository —
+  Vectispire keeps no history per repository to compare.
+- For an approver, how many requests wait for their decision, with a link to decide them.
+
+The normal view keeps the full dashboard.
+
+### One decision at a time {#one-decision-at-a-time}
+
+For a security champion, a CISO or an administrator, the approvals in the simplified view are **One decision at
+a time**: the exception requests others made, oldest first, one card each — who asks, for which status, the
+reason they gave, the finding with a link to it, and how long the exception would last.
+
+- **Approve** (or **Endorse**, where a champion's approval only endorses) and **Turn down**, through the same
+  routes as the full queue. Turning down needs a reason: the person who asked reads it.
+- A request reserved to a CISO or an administrator says so and offers no approval; it can still be turned down.
+- **Later** leaves a request for later; past the last card, the ones left are counted.
+- Your own requests and the standing rules stay in the full queue, linked from the page.
+
 ### My work
 
-In the simplified view the home page is **My work**: only what waits for you.
+In the simplified view the home page of the other roles is **My work**: only what waits for you.
 
 - **What blocks a release** — the repositories and images you can see whose gate fails, each with the
   first reason the gate gives; those not listed are counted, with a link to the security screen.
