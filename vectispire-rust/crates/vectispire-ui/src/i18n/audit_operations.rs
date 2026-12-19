@@ -373,3 +373,20 @@ pub const fn label(operation: AuditOperation, lang: Lang) -> &'static str {
 pub fn of_code(lang: Lang, code: &str) -> &str {
     AuditOperation::from_wire(code).map_or(code, |operation| label(operation, lang))
 }
+
+/// What the server records when a role is refused a route, word for word: the 1.0 trail wrote Spring's
+/// "Access Denied" after its own prefix, and Vectispire 2 kept the sentence so a trail converted from 1.0
+/// and one written since read alike. It stays as recorded — exported, signed in the hash chain, asserted
+/// by the server's tests — and only its display in French is translated.
+const ACCESS_DENIED: &str = "Access denied: Access Denied";
+
+/// An entry's description as the reader's language reads it. Only the server's fixed sentences have
+/// words here; a description built from data (a name, a path, a count) is shown as recorded, since
+/// guessing at its grammar would put words in the trail it never held.
+#[must_use]
+pub fn description(lang: Lang, recorded: &str) -> &str {
+    match (lang, recorded) {
+        (Lang::Fr, ACCESS_DENIED) => "Accès refusé : le rôle du compte ne permet pas cette requête",
+        _ => recorded,
+    }
+}
