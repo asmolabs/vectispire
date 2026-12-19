@@ -242,6 +242,11 @@ pub fn App() -> Element {
             .read()
             .as_ref()
             .and_then(|m| m.as_ref().map(|m| m.default_language));
+        // The account's choice is kept in this browser as well, so that the sign-in page after it, from this
+        // browser, opens in the person's language rather than the default.
+        if let Some(chosen) = account {
+            theme::keep_lang(Lang::of(chosen));
+        }
         if let Some(wanted) = opening_language(account, theme::remembered_lang(), default)
             && *lang.peek() != wanted
         {
