@@ -330,3 +330,56 @@ fn the_help_is_offered_to_every_account_and_the_simplified_home_is_my_work() {
     assert_ne!(fixes(ViewMode::Normal), Some("One update, many fixes"));
     assert_ne!(home(ViewMode::Normal), Some("Mon travail"));
 }
+
+/// The name of `route`'s entry in `role`'s menu, in `view`; `None` when it is not offered.
+fn named(role: Role, view: ViewMode, route: &Route) -> Option<&'static str> {
+    menu_in(Lang::En, Some(role), view)
+        .into_iter()
+        .flat_map(|group| group.entries)
+        .find(|(offered, _)| offered == route)
+        .map(|(_, name)| name)
+}
+
+/// In the simplified view the home is the estate's state for whoever sees the whole estate and "My work" for the
+/// others, and an approver's queue is one decision at a time — the entries say which page they open.
+#[test]
+fn the_simplified_entries_name_the_page_each_role_lands_on() {
+    let home = Route::Dashboard {};
+    let queue = Route::Approvals {};
+    for role in [Role::Ciso, Role::Admin, Role::Auditor] {
+        assert_eq!(
+            named(role, ViewMode::Simplified, &home),
+            Some("State of security"),
+            "{role:?}"
+        );
+        assert_ne!(
+            named(role, ViewMode::Normal, &home),
+            Some("State of security"),
+            "{role:?}"
+        );
+    }
+    for role in [Role::SecurityChampion, Role::Developer, Role::User] {
+        assert_eq!(
+            named(role, ViewMode::Simplified, &home),
+            Some("My work"),
+            "{role:?}"
+        );
+    }
+    for role in [Role::Ciso, Role::SecurityChampion] {
+        assert_eq!(
+            named(role, ViewMode::Simplified, &queue),
+            Some("One decision at a time"),
+            "{role:?}"
+        );
+        assert_ne!(
+            named(role, ViewMode::Normal, &queue),
+            Some("One decision at a time"),
+            "{role:?}"
+        );
+    }
+    // A developer's queue holds its own requests, which it withdraws: the full queue, under its own name.
+    assert_ne!(
+        named(Role::Developer, ViewMode::Simplified, &queue),
+        Some("One decision at a time")
+    );
+}

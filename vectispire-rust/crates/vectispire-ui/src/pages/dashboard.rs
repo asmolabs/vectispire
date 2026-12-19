@@ -657,7 +657,14 @@ pub fn Dashboard() -> Element {
         .read()
         .as_ref()
         .is_some_and(|s| s.user.view == vectispire_contracts::view::ViewMode::Simplified);
-    if simplified {
+    // Whoever sees the whole estate lands on its state; everyone else on what waits for them.
+    let estate = session
+        .read()
+        .as_ref()
+        .is_some_and(|s| s.role().has_global_security_scope());
+    if simplified && estate {
+        rsx! { super::StateOfSecurity {} }
+    } else if simplified {
         rsx! { super::MyWork {} }
     } else {
         rsx! { FullDashboard {} }
