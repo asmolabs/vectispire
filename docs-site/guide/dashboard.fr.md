@@ -48,7 +48,7 @@ En vue simplifiée, la page d'accueil est **Mon travail** : seulement ce qui vou
   l'écran sécurité.
 - **Questions qui vous sont posées** — pour chaque projet dont la checklist interroge l'un de vos
   profils, le nombre de questions encore sans réponse ou à confirmer (le compte du rappel
-  hebdomadaire), avec un lien pour y répondre. Montré aux rôles qui remplissent les checklists.
+  hebdomadaire), avec un lien qui les pose [une à la fois](security-checklists.md#one-question-at-a-time). Montré aux rôles qui remplissent les checklists.
 - **En attente de quelqu'un d'autre** — vos propres demandes d'exception et règles proposées qui
   attendent une seconde personne, avec un lien vers les approbations. Montré aux rôles qui agissent ;
   la file d'un approbateur n'est pas comptée ici, seulement ce que vous avez demandé.

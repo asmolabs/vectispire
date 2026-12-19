@@ -82,6 +82,38 @@ Une équipe remplit une checklist ensemble. Votre réponse n'est refusée que lo
 changé depuis que vous l'avez chargée — quelqu'un d'autre y a répondu ou y a joint une preuve —
 jamais parce qu'une autre ligne a changé ; l'écran le dit sur la ligne et propose de recharger.
 
+### Une question à la fois (vue simplifiée) {#one-question-at-a-time}
+
+En vue simplifiée, **Répondre** sur « Mon travail » et sur la page du projet ouvre la checklist une question à la
+fois : les questions posées à vos profils qui sont encore sans réponse ou en attente de confirmation — le compte
+même du rappel hebdomadaire — dans l'ordre de la checklist.
+
+- Chaque carte montre la question, son explication, et **Oui**, **Non** et, quand la version le propose, **Non
+  applicable**. Un « non » ou un « non applicable » demande sa raison : les boutons attendent que vous l'ayez
+  écrite.
+- Une réponse reprise de la checklist précédente est montrée avec **Toujours vrai**, qui la confirme telle quelle.
+- Une réponse est enregistrée dès qu'elle est choisie, par la même route que le tableau : la validation, le
+  principe des quatre yeux, l'historique et le document ne changent pas. Un refus est formulé comme dans le
+  tableau.
+- Une question qui demande aussi une preuve le dit ; la preuve s'ajoute depuis la liste complète.
+- Après la dernière carte, les questions passées sont comptées, avec un retour à la première.
+
+**Voir toutes les lignes** ouvre le tableau complet.
+
+### Mon projet en une page (vue simplifiée) {#my-project-in-one-page}
+
+En vue simplifiée, la page d'un projet montre trois cartes :
+
+- **Peut-il être livré ?** — chaque dépôt et chaque image du projet, avec *Peut être livré*, *Pas encore* ou
+  *Pas encore vérifié*. Le verdict seul : aucun constat, aucun compte ni aucune raison n'est montré. Qui corrige
+  les constats a aussi un lien **Pourquoi** vers « Puis-je livrer ? ».
+- **La checklist** — son état, les lignes répondues sur le total, et chaque profil avec la personne qui y est
+  reliée et le nombre de ses lignes restantes ; **Répondre à mes questions** quand certaines sont les vôtres.
+- **Bientôt dû** — les preuves expirées, et celles dont la preuve la plus récente en vigueur expire dans les
+  30 jours.
+
+La page complète du projet, avec ses composants, reste dans la vue normale.
+
 ## 3. Joindre des preuves
 
 **Ajouter une preuve** sur une ligne joint une preuve, avec **le jour où le travail a été fait** — un

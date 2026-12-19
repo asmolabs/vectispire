@@ -31,8 +31,8 @@ use crate::pages::{
 };
 use crate::pages::{Licenses, Plugins, RuleSets, Settings, SettingsQuery};
 use crate::pages::{MyAccount, MySessions, RequiredSecondFactor};
+use crate::pages::{OneQuestion, ProjectPage, Solutions};
 use crate::pages::{OwaspCoverage, OwaspReport};
-use crate::pages::{ProjectPage, Solutions};
 use crate::pages::{TriageRuleDetail, TriageRules};
 use crate::session::{
     Bearer, NoticeSignal, Session, SessionEnd, SessionSignal, use_notice, use_session,
@@ -77,6 +77,8 @@ pub enum Route {
         ProjectPage { id: i64 },
         #[route("/projects/:id/checklist")]
         ProjectChecklist { id: i64 },
+        #[route("/projects/:id/questions")]
+        OneQuestion { id: i64 },
         #[route("/projects/:id/asvs")]
         ProjectAsvs { id: i64 },
         #[route("/projects/:id/compliance")]

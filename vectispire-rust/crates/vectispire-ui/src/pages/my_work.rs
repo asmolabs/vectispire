@@ -109,7 +109,7 @@ pub fn LinesForYou(lang: Lang, rows: Vec<ChecklistLinesForYou>) -> Element {
                             ],
                         )}
                         " "
-                        super::RouteLink { to: Route::ProjectChecklist { id: row.project_id }, class: "button small".to_owned(), {Words::Answer.get(l)} }
+                        super::RouteLink { to: Route::OneQuestion { id: row.project_id }, class: "button small".to_owned(), {Words::Answer.get(l)} }
                     }
                 }
             }

@@ -166,8 +166,8 @@ fn the_questions_name_the_project_the_profile_and_lead_to_the_checklist() {
         en.contains("1 question on Ledger, as Development lead"),
         "{en}"
     );
-    assert!(en.contains("href=\"/projects/12/checklist\""), "{en}");
-    assert!(en.contains("href=\"/projects/13/checklist\""), "{en}");
+    assert!(en.contains("href=\"/projects/12/questions\""), "{en}");
+    assert!(en.contains("href=\"/projects/13/questions\""), "{en}");
     let fr = render(Lang::Fr, "lines");
     assert!(
         fr.contains("2 questions sur Payments, en tant que Security officer"),
