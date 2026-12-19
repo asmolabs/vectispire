@@ -7,6 +7,7 @@ use vectispire_contracts::compliance::history::Series;
 use vectispire_contracts::posture::analytics::PostureTrendAnalytics;
 use vectispire_contracts::posture::dashboard::DashboardOverview;
 use vectispire_contracts::posture::quality::QualityOverview;
+use vectispire_contracts::posture::release::ReleaseCheck;
 use vectispire_contracts::posture::remediation::{
     HighImpactFix, RemediationCoverage, RemediationDistribution, SecurityDebtReport,
 };
@@ -16,7 +17,7 @@ use vectispire_contracts::scope::ScopeKind;
 use vectispire_contracts::scope_compliance::ScopeCompliance;
 use vectispire_contracts::scorecard::simulation::{ScoreSimulation, SimulationQuery};
 use vectispire_contracts::scorecard::{PortfolioScorecard, SecurityScorecard};
-use vectispire_contracts::target::ScanTarget;
+use vectispire_contracts::target::{ScanTarget, TargetKind};
 
 /// The query string of the simulation's weights: only those set are sent.
 fn weights(query: &SimulationQuery) -> String {
@@ -63,6 +64,21 @@ impl Api {
 
     pub async fn security_overview(&self, token: &Bearer) -> ApiResult<SecurityOverview> {
         self.get("/api/v1/security/overview", token).await
+    }
+
+    /// "Can I release?" for one target: its verdict and the rules behind it. The kind is the contract's, never the
+    /// address's text: it is spelled into the path.
+    pub async fn release(
+        &self,
+        token: &Bearer,
+        kind: TargetKind,
+        id: i64,
+    ) -> ApiResult<ReleaseCheck> {
+        self.get(
+            &format!("/api/v1/targets/{}/{id}/release", kind.wire_name()),
+            token,
+        )
+        .await
     }
 
     pub async fn quality_overview(&self, token: &Bearer) -> ApiResult<QualityOverview> {

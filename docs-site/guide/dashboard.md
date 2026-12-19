@@ -64,6 +64,39 @@ The **Help** group of the menu, offered to every account but the audit reader, h
   checklists for the profiles that are not yours. **Names only, never an address**: an account with no
   display name is listed as such. Nothing here reaches beyond your own teams and the projects you may fill.
 
+### Can I release?
+
+Every repository and image offers **Can I release?** in its row's menu, and *My work* links each blocked
+one to it. The page has three parts:
+
+- **The verdict, first** — *Yes*, *Not yet* with how many things to fix, or *Not known* for a target never
+  scanned. Each thing to fix says why in plain words and how: the version to update a library to when there
+  is one, and a link to the finding. A scan that failed holds the release and is said as such, never listed
+  as a flaw in your code.
+- **What blocks a release here** — the gate's rules for this target as sentences (the severity that blocks,
+  whether an actively exploited flaw always does, whether a finding an approver accepted still counts…),
+  and whose rules they are: set for this target, for every target, or the application's default. Only the
+  rules are shown: not the note left with them, not who set them. A target you cannot see answers as one
+  that does not exist.
+- **Did my scan work?** — the last scan check by check: your code, libraries, secrets and infrastructure
+  files. **A check that did not run reads "not checked: its result is unknown", never "nothing found"** —
+  a scan that could not read the libraries found no flawed library because it looked at none. An
+  administrator can scan again from here; anyone else is pointed to *Who to ask*.
+
+Looking at this page records no gate verdict: the register keeps what pipelines were answered.
+
+### My findings
+
+For whoever fixes (not a plain account, and not an administrator's short menu), **My findings** shows what
+you can see in three groups, with no filter to learn:
+
+- **Blocks a release** — each failing repository or image with its reasons, opening *Can I release?*;
+- **To fix** — the open findings nobody has settled yet, most severe first;
+- **Waiting on someone** — the findings whose request to be set aside waits for a second person.
+
+Each group shows its first ten and links to the full list with the same filter, so the count and the list
+never disagree.
+
 The code-quality backlog has no menu entry: it is opened from this page, by the **Quality** count
 beside the backlog by severity, marked *never blocks*. It ranks quality findings by rule, file and
 repository, and none of it can fail a build — see [Code quality](quality.md).

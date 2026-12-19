@@ -16,6 +16,7 @@ use crate::i18n::glossary::Words as GlossaryWords;
 use crate::i18n::integrations::Words as IntegrationWords;
 use crate::i18n::my_work::Words as MyWorkWords;
 use crate::i18n::posture::Words as PostureWords;
+use crate::i18n::release::Words as ReleaseWords;
 use crate::i18n::shell::Words;
 use crate::i18n::triage_rules::Words as RuleWords;
 use crate::i18n::{Lang, Text};
@@ -98,6 +99,7 @@ pub const fn entry_glyph(route: &Route) -> Glyph {
         Route::Credentials { .. } => Glyph::Lock,
         Route::ForgeConnections { .. } => Glyph::Link,
         Route::Glossary { .. } => Glyph::Book,
+        Route::MyFindings { .. } => Glyph::Check,
         Route::WhoToAsk { .. } => Glyph::Users,
         _ => Glyph::Chevron,
     }
@@ -164,6 +166,7 @@ pub fn menu(lang: Lang, role: Option<Role>) -> Vec<MenuGroup> {
     }
     let governance = role.is_some_and(Role::can_read_governance);
     let administers = role.is_some_and(Role::is_administrative);
+    let acts = role.is_some_and(Role::can_cause_effects);
     let only = |offered: bool, entries: Vec<(Route, &'static str)>| {
         if offered { entries } else { Vec::new() }
     };
@@ -181,42 +184,51 @@ pub fn menu(lang: Lang, role: Option<Role>) -> Vec<MenuGroup> {
         },
         MenuGroup {
             heading: Words::GroupFindings,
-            entries: vec![
-                (
-                    Route::issues(BacklogFilter::default()),
-                    Text::MenuIssues.get(l),
+            entries: [
+                // Whoever fixes: the three groups behind the simplified home. A plain account fixes nothing, and
+                // its list would be somebody else's work.
+                only(
+                    acts,
+                    vec![(Route::MyFindings {}, ReleaseWords::MenuFindings.get(l))],
                 ),
-                (
-                    Route::Exceptions {},
-                    ExplorationWords::MenuExceptions.get(l),
-                ),
-                (Route::Approvals {}, ApprovalWords::Menu.get(l)),
-                (Route::TriageRules {}, RuleWords::Menu.get(l)),
-                (
-                    Route::TriageHistory {},
-                    ExplorationWords::MenuHistory.get(l),
-                ),
-                (
-                    Route::ThreatIntel {},
-                    ExplorationWords::MenuThreatIntel.get(l),
-                ),
-                (
-                    Route::BlastRadius {},
-                    ExplorationWords::MenuBlastRadius.get(l),
-                ),
-                (
-                    Route::AttackSurface {},
-                    ExplorationWords::MenuAttackSurface.get(l),
-                ),
-                (
-                    Route::AttackPaths {},
-                    ExplorationWords::MenuAttackPaths.get(l),
-                ),
-                (
-                    Route::NotificationCenter {},
-                    ExplorationWords::MenuNotifications.get(l),
-                ),
-            ],
+                vec![
+                    (
+                        Route::issues(BacklogFilter::default()),
+                        Text::MenuIssues.get(l),
+                    ),
+                    (
+                        Route::Exceptions {},
+                        ExplorationWords::MenuExceptions.get(l),
+                    ),
+                    (Route::Approvals {}, ApprovalWords::Menu.get(l)),
+                    (Route::TriageRules {}, RuleWords::Menu.get(l)),
+                    (
+                        Route::TriageHistory {},
+                        ExplorationWords::MenuHistory.get(l),
+                    ),
+                    (
+                        Route::ThreatIntel {},
+                        ExplorationWords::MenuThreatIntel.get(l),
+                    ),
+                    (
+                        Route::BlastRadius {},
+                        ExplorationWords::MenuBlastRadius.get(l),
+                    ),
+                    (
+                        Route::AttackSurface {},
+                        ExplorationWords::MenuAttackSurface.get(l),
+                    ),
+                    (
+                        Route::AttackPaths {},
+                        ExplorationWords::MenuAttackPaths.get(l),
+                    ),
+                    (
+                        Route::NotificationCenter {},
+                        ExplorationWords::MenuNotifications.get(l),
+                    ),
+                ],
+            ]
+            .concat(),
         },
         MenuGroup {
             heading: Words::GroupEstate,
@@ -361,6 +373,8 @@ fn kept_when_simplified(route: &Route, role: Option<Role>) -> bool {
         | Route::Repositories {}
         | Route::Solutions {} => true,
         Route::Remediation {} | Route::Scans { .. } => acts,
+        // An administrator's short menu is its administration; its findings are the full list's.
+        Route::MyFindings {} => acts && !role.is_some_and(Role::is_administrative),
         Route::Approvals {} => acts || role.is_some_and(Role::approves),
         Route::Compliance {} | Route::GateVerdicts {} => {
             role.is_some_and(Role::can_read_governance)

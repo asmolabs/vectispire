@@ -8557,3 +8557,83 @@ td.observed > small { display: block; }
 .ask-group + .ask-group {
   margin-top: var(--space-5);
 }
+
+/* Part B of the simplified view: "Can I release?" and "My findings". */
+
+/* The answer said first, on the tint of what it means; the words carry it, the colour only repeats them. */
+.verdict-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  margin-bottom: var(--space-3);
+  border-radius: var(--radius);
+  border-left: 4px solid currentColor;
+}
+.verdict-banner .verdict-head {
+  font-size: var(--text-xl);
+}
+.verdict-banner.ok {
+  background: var(--success-soft);
+  color: var(--success-ink);
+}
+.verdict-banner.warn {
+  background: var(--warning-soft);
+  color: var(--warning-ink);
+}
+.verdict-banner.danger {
+  background: var(--danger-soft);
+  color: var(--danger-ink);
+}
+.verdict-banner.info {
+  background: var(--info-soft);
+  color: var(--info-ink);
+}
+.verdict-banner .muted {
+  color: inherit;
+  opacity: 0.85;
+}
+
+.rule-list {
+  margin: 0 0 var(--space-3);
+  padding-left: var(--space-5);
+}
+.rule-list > li + li {
+  margin-top: var(--space-2);
+}
+.rule-notes {
+  color: var(--text-muted);
+}
+
+.check-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.check-list > li {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--border);
+}
+.check-list > li:last-child {
+  border-bottom: 0;
+}
+.check-list .check-state {
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+/* "Not checked" is the line to notice: in the warning's ink, and in words, never by colour alone. */
+.check-list > li.not-run .check-state {
+  color: var(--warning-ink);
+  font-weight: 600;
+}
+.scanner-said {
+  margin-top: var(--space-3);
+}
+.release .fix,
+.my-findings .why {
+  margin: var(--space-1) 0 0;
+}

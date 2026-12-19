@@ -9,6 +9,7 @@
 pub mod analytics;
 pub mod dashboard;
 pub mod quality;
+pub mod release;
 pub mod remediation;
 pub mod security;
 pub mod trends;

@@ -63,7 +63,8 @@ pub fn BlockedList(lang: Lang, rows: Vec<FailingTarget>, total: usize) -> Elemen
                     li { key: "{row.kind.wire_name()}-{row.target_id}",
                         span { class: "tag verdict-failing", {crate::i18n::posture::Words::Fails.get(l)} }
                         " "
-                        strong { "{row.name}" }
+                        super::RouteLink { to: Route::CanIRelease { kind: row.kind.wire_name().to_owned(), id: row.target_id },
+                            strong { "{row.name}" } }
                         small { class: "muted", " \u{b7} " {kind_word(l, row.kind)} }
                         if let Some(first) = row.violations.first() {
                             p { class: "why",
