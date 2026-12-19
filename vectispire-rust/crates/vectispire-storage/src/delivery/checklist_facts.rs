@@ -203,6 +203,45 @@ async fn unsettled(
     column: &str,
     value: &str,
 ) -> Result<BTreeMap<i64, Vec<IssueCount>>> {
+    counted(db, repositories, &format!("{column} = ?"), &[value]).await
+}
+
+/// `!`, `%` and `_` of a text escaped for a `like … escape '!'`.
+fn like_escaped(text: &str) -> String {
+    text.replace('!', "!!")
+        .replace('%', "!%")
+        .replace('_', "!_")
+}
+
+/// The same for one imported tool whichever source deposited it: every issue whose tool key is
+/// `import:<a slug>/<tool>`.
+///
+/// A slug holds no `/` but a tool's name may, so `like 'import:%/<tool>'` alone would also count the
+/// tool `x/<tool>` of some source — another tool's findings in this line's figures. The second
+/// pattern takes those out: a key with one more segment before the tool is not this tool.
+async fn unsettled_from_any_source(
+    db: &Database,
+    repositories: &[i64],
+    tool: &str,
+) -> Result<BTreeMap<i64, Vec<IssueCount>>> {
+    let tool = like_escaped(tool);
+    counted(
+        db,
+        repositories,
+        "tool like ? escape '!' and tool not like ? escape '!'",
+        &[&format!("import:%/{tool}"), &format!("import:%/%/{tool}")],
+    )
+    .await
+}
+
+/// Open and resolved issues by repository, severity and state, settled triage left out, of the issues
+/// `condition` keeps — a fragment of this module's own, its values bound.
+async fn counted(
+    db: &Database,
+    repositories: &[i64],
+    condition: &str,
+    values: &[&str],
+) -> Result<BTreeMap<i64, Vec<IssueCount>>> {
     let settled: Vec<&str> = TriageStatus::ALL
         .iter()
         .filter(|s| s.is_settled())
@@ -213,7 +252,7 @@ async fn unsettled(
         let rows: Vec<(i64, String, String, i64)> = on!(db, |pool, engine| {
             let sql = format!(
                 "select repo_id, severity, state, {n} from t_issue
-                  where repo_id in ({m}) and {column} = ? and triage_status not in ({s})
+                  where repo_id in ({m}) and {condition} and triage_status not in ({s})
                   group by repo_id, severity, state",
                 n = engine.as_bigint("count(id)"),
                 m = marks(batch.len()),
@@ -224,7 +263,9 @@ async fn unsettled(
             for id in batch {
                 query = query.bind(*id);
             }
-            query = query.bind(value);
+            for value in values {
+                query = query.bind(*value);
+            }
             for s in &settled {
                 query = query.bind(*s);
             }
@@ -243,18 +284,36 @@ async fn unsettled(
 
 // ------------------------------------------------------------------ the imports
 
+/// Which imports a scope reads.
+#[derive(Clone, Copy)]
+enum Deposited<'a> {
+    /// One declared source's, under the scope's whole key.
+    By { key: &'a str, source: &'a str },
+    /// Any declared source's, of this tool.
+    ByAnySource { tool: &'a str },
+}
+
 async fn sarif(
     db: &Database,
     repositories: &[i64],
-    scope: &ToolScope,
-    source: &str,
+    deposited: Deposited<'_>,
     since: Instant,
 ) -> Result<BTreeMap<i64, ScopeFacts>> {
-    let key = scope.key();
-    let pattern = format!(
-        "%,{},%",
-        key.replace('!', "!!").replace('%', "!%").replace('_', "!_")
-    );
+    // An import is one source's, and its row names it: the key looked for under any source is built
+    // from the row's own slug, so the star matches exactly `import:<that source>/<tool>` and never a
+    // longer tool name that ends the same way.
+    let (producing, pattern, of_source) = match deposited {
+        Deposited::By { key, source } => (
+            "concat(',', o.tool_keys, ',') like ? escape '!'",
+            format!("%,{},%", like_escaped(key)),
+            Some(source),
+        ),
+        Deposited::ByAnySource { tool } => (
+            "concat(',', o.tool_keys, ',') like concat('%,import:', o.source_slug, '/', ?, ',%') escape '!'",
+            like_escaped(tool),
+            None,
+        ),
+    };
     let mut newest: HashMap<i64, Look> = HashMap::new();
     let mut unrecorded: BTreeSet<i64> = BTreeSet::new();
     for batch in batches(repositories) {
@@ -264,7 +323,7 @@ async fn sarif(
                 let sql = format!(
                 "select i.repo_id, i.id, i.imported_at, i.document_sha256 from t_sarif_import i
                   where i.repo_id in ({m}) and i.id = (select max(o.id) from t_sarif_import o where o.repo_id = i.repo_id
-                    and concat(',', o.tool_keys, ',') like ? escape '!')",
+                    and {producing})",
                 m = marks(batch.len())
             );
                 let text = engine.sql(&sql);
@@ -288,20 +347,24 @@ async fn sarif(
         }
         let rows: Vec<i64> = on!(db, |pool, engine| {
             let sql = format!(
-                "select distinct repo_id from t_sarif_import where repo_id in ({m}) and source_slug = ?
+                "select distinct repo_id from t_sarif_import where repo_id in ({m}){named}
                   and imported_at >= ? and tool_keys is null",
-                m = marks(batch.len())
+                m = marks(batch.len()),
+                named = if of_source.is_some() {
+                    " and source_slug = ?"
+                } else {
+                    ""
+                }
             );
             let text = engine.sql(&sql);
             let mut query = sqlx::query_scalar(&text);
             for id in batch {
                 query = query.bind(*id);
             }
-            query
-                .bind(source)
-                .bind(since.offset_date_time())
-                .fetch_all(pool)
-                .await?
+            if let Some(source) = of_source {
+                query = query.bind(source);
+            }
+            query.bind(since.offset_date_time()).fetch_all(pool).await?
         });
         unrecorded.extend(rows);
     }
@@ -837,11 +900,21 @@ pub async fn gather(
                         );
                     }
                     ToolScope::Imported { source, .. } => {
-                        let scoped = sarif(db, &repositories, scope, source, since).await?;
+                        let deposited = Deposited::By { key: &key, source };
+                        let scoped = sarif(db, &repositories, deposited, since).await?;
                         facts.scopes.insert(key.clone(), scoped);
                         facts.counts.insert(
                             key.clone(),
                             unsettled(db, &repositories, "tool", &key).await?,
+                        );
+                    }
+                    ToolScope::ImportedFromAnySource { tool } => {
+                        let deposited = Deposited::ByAnySource { tool };
+                        let scoped = sarif(db, &repositories, deposited, since).await?;
+                        facts.scopes.insert(key.clone(), scoped);
+                        facts.counts.insert(
+                            key,
+                            unsettled_from_any_source(db, &repositories, tool).await?,
                         );
                     }
                 }

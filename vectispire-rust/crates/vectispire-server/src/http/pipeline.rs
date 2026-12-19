@@ -146,6 +146,7 @@ pub const LONG_ROUTES: &[(Method, &str)] = &[
     (Method::POST, "/api/v1/ai-advisor/explain/cve/{cve}"),
     (Method::POST, "/api/v1/repositories/{id}/owasp-review"),
     (Method::POST, "/api/v1/checklist-templates/{slug}/versions"),
+    (Method::POST, "/api/v1/checklist-packages"),
     (Method::POST, "/api/v1/rule-sets/catalogue"),
     (Method::POST, "/api/v1/threat-intel/sync"),
     (Method::POST, "/api/v1/epss/sync"),

@@ -26,7 +26,7 @@ pub use versions::{PairingTable, TemplateTable, VersionFacts};
 use super::admin::Dialog;
 use super::failure_text;
 use super::{Loaded, LoadedValue, use_api, use_api_when};
-use crate::api::{Api, PickedFile, Refused, WORKBOOK_LIMIT};
+use crate::api::{Api, PACKAGE_LIMIT, PickedFile, Refused, WORKBOOK_LIMIT};
 use crate::app::use_lang;
 use crate::i18n::checklists::Words;
 use crate::i18n::{Lang, fill};
@@ -238,6 +238,8 @@ pub fn ChecklistTemplates() -> Element {
     let mut label = use_signal(String::new);
     let mut workbook = use_signal(|| None::<PickedFile>);
     let mut import_error = use_signal(|| None::<String>);
+    let mut package = use_signal(|| None::<PickedFile>);
+    let mut package_error = use_signal(|| None::<String>);
     let mut draft = use_signal(|| None::<LayoutDraft>);
     let mut evidence_edits = use_signal(BTreeMap::<String, EvidenceEdit>::new);
     let mut rule_edits = use_signal(BTreeMap::<String, Option<Value>>::new);
@@ -450,6 +452,67 @@ pub fn ChecklistTemplates() -> Element {
         }
     };
 
+    let read_package = move |event: FormEvent| {
+        let picked = event.files().into_iter().next();
+        package_error.set(None);
+        package.set(None);
+        spawn(async move {
+            let Some(file) = picked else { return };
+            let size = file.size();
+            if size > PACKAGE_LIMIT as u64 {
+                package_error.set(Some(fill(
+                    Words::FileTooLarge.get(l),
+                    &[
+                        ("name", &file.name()),
+                        ("size", &size.to_string()),
+                        ("limit", &PACKAGE_LIMIT.to_string()),
+                    ],
+                )));
+                return;
+            }
+            if let Ok(bytes) = file.read_bytes().await {
+                package.set(Some(PickedFile {
+                    name: file.name(),
+                    media_type: file.content_type().unwrap_or_default(),
+                    bytes: bytes.to_vec(),
+                }));
+            }
+        });
+    };
+    let install = {
+        let api = api.clone();
+        move |event: FormEvent| {
+            event.prevent_default();
+            let Some(file) = package() else { return };
+            let api = api.clone();
+            let token = token();
+            let mut busy = busy;
+            busy.set(true);
+            spawn(async move {
+                let answer = api.install_package(&token, file.bytes).await;
+                busy.set(false);
+                match answer {
+                    Ok(view) => {
+                        package.set(None);
+                        let measured = view.items.iter().filter(|i| i.bound_rule.is_some()).count();
+                        let said = fill(
+                            Words::TPackageInstalledNotice.get(l),
+                            &[
+                                ("ordinal", &view.version.ordinal.to_string()),
+                                ("slug", &view.template_slug),
+                                ("rules", &measured.to_string()),
+                            ],
+                        );
+                        adopt(&view, said);
+                    }
+                    Err(refused) => {
+                        package_error.set(Some(refusal_text(l, &refused, Act::Edit, 0, &[])))
+                    }
+                }
+            });
+        }
+    };
+
     let list = Loaded::of(l, templates).lead(Words::TErrorLoad.get(l)).show(|list| {
         let known = list.iter().any(|t| t.slug == slug().trim());
         rsx! {
@@ -477,6 +540,14 @@ pub fn ChecklistTemplates() -> Element {
                     button { r#type: "submit", disabled: busy() || workbook().is_none() || slug().trim().is_empty(), {Words::TImportBtn.get(l)} }
                     button { r#type: "button", class: "secondary", onclick: move |_| importing.set(false), {crate::i18n::Text::CommonCancel.get(l)} }
                 }
+                }
+                form { class: "import", onsubmit: install,
+                    h2 { {Words::TPackageTitle.get(l)} }
+                    p { class: "muted", {Words::TPackageExplain.get(l)} }
+                    label { {Words::TPackageFile.get(l)}
+                        input { r#type: "file", accept: ".json,application/json", onchange: read_package } }
+                    if let Some(error) = package_error() { p { class: "error", role: "alert", "{error}" } }
+                    button { r#type: "submit", disabled: busy() || package().is_none(), {Words::TPackageBtn.get(l)} }
                 }
             }
 
