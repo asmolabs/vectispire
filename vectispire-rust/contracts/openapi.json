@@ -18015,6 +18015,60 @@
         "x-vectispire-untyped": true
       }
     },
+    "/api/v1/targets/{kind}/{id}/release": {
+      "get": {
+        "operationId": "posture_release",
+        "tags": [
+          "posture"
+        ],
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReleaseCheck"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "A refusal, as an RFC 9457 problem carrying its code.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-vectispire-requirement": "AnyAccount"
+      }
+    },
     "/api/v1/targets/{kind}/{id}/scan-coverage": {
       "get": {
         "operationId": "scan_coverage_target",
@@ -35617,6 +35671,66 @@
           "TRANSITIVE_DEPENDENCY",
           "AFFECTED_BY"
         ]
+      },
+      "ReleaseCheck": {
+        "type": "object",
+        "properties": {
+          "target": {
+            "$ref": "#/components/schemas/TargetView",
+            "description": "The verdict, every violation and the newest scan — the security overview's line for this target, whose\n`policy.source` says whose rules these are."
+          },
+          "rules": {
+            "$ref": "#/components/schemas/ReleaseRules"
+          }
+        },
+        "required": [
+          "target",
+          "rules"
+        ],
+        "description": "`GET /api/v1/targets/{kind}/{id}/release`."
+      },
+      "ReleaseRules": {
+        "type": "object",
+        "properties": {
+          "failOnSeverity": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The lowest severity that blocks — `None`, the severity rule is off."
+          },
+          "failOnKev": {
+            "type": "boolean"
+          },
+          "fixableOnly": {
+            "type": "boolean",
+            "description": "Only a finding with a fixed version to move to counts."
+          },
+          "includeTriaged": {
+            "type": "boolean",
+            "description": "A finding somebody decided about (accepted, not affected…) still counts."
+          },
+          "includeAiReview": {
+            "type": "boolean"
+          },
+          "includePlugins": {
+            "type": "boolean"
+          },
+          "failOnUncoveredLanguages": {
+            "type": "boolean",
+            "description": "A language no installed rule reads blocks."
+          }
+        },
+        "required": [
+          "failOnSeverity",
+          "failOnKev",
+          "fixableOnly",
+          "includeTriaged",
+          "includeAiReview",
+          "includePlugins",
+          "failOnUncoveredLanguages"
+        ],
+        "description": "The rules the gate applies to the target, in the order the screen says them."
       },
       "RemediationAdvice": {
         "type": "object",

@@ -12,16 +12,16 @@ python3 vectispire-rust/scripts/dashboard.py --record   # et ajoute le commit co
 ## En bref _(généré)_
 
 <!-- generated:overview -->
-État au 19/12/2026, `8040df485` sur `feat/simplified-view` + 13 fichier(s) non commités.
+État au 19/12/2026, `ad56663a3` sur `feat/my-work` + 27 fichier(s) non commités.
 
 | Indicateur | Valeur | Progression |
 |---|---|---|
-| Routes servies par Rust (OpenAPI) | 379 / 381 | ████████████████████ 99 % |
+| Routes servies par Rust (OpenAPI) | 380 / 382 | ████████████████████ 99 % |
 | Contrats externes (agent, CI/CD, entrants) | 70 / 70 | ████████████████████ 100 % |
 | Exigences ASVS niveau 2 implémentées | 178 / 201 applicables | ██████████████████░░ 89 % |
 | Exigences ASVS partielles / à faire | 16 / 0 | |
-| Tests (déclarés) | 2973 | |
-| Lignes de Rust (`src/`) | 303480 | |
+| Tests (déclarés) | 2979 | |
+| Lignes de Rust (`src/`) | 304243 | |
 <!-- /generated:overview -->
 
 ## Décisions en attente
@@ -262,18 +262,18 @@ Le registre complet: [`ASVS_RUST.fr.md`](../docs/architecture/security/fr/ASVS_R
 | Crate | Tests | Lignes (`src/`) |
 |---|---|---|
 | `agent` | 48 | 2711 |
-| `contracts` | 38 | 17147 |
+| `contracts` | 38 | 17185 |
 | `crypto` | 73 | 5134 |
 | `domain` | 139 | 47 |
-| `domain-assessment` | 223 | 22411 |
+| `domain-assessment` | 223 | 22432 |
 | `domain-delivery` | 166 | 27308 |
 | `domain-findings` | 432 | 34299 |
 | `domain-platform` | 264 | 20826 |
 | `kernel` | 19 | 1516 |
 | `scanning` | 165 | 15065 |
-| `server` | 831 | 61404 |
+| `server` | 832 | 61439 |
 | `storage` | 161 | 42382 |
-| `ui` | 394 | 52142 |
+| `ui` | 399 | 52811 |
 | `verify` | 20 | 1088 |
 
 _Déclarés, pas exécutés: les suites base de données tournent par `scripts/test-databases.sh` sur MySQL 9.4, PostgreSQL 17.6 et 19.0._
@@ -352,6 +352,7 @@ Un relevé par commit, ajouté par `--record`; l'écart avec le relevé précéd
 | 2026-12-18 | `1377f0fd5+` | 377 (+2) | 70 (+0) | 178 / 16 / 0 | 2956 (+97) | 301562 (+11457) |
 | 2026-12-18 | `03d72679b+` | 377 (+0) | 70 (+0) | 178 / 16 / 0 | 2956 (+0) | 301595 (+33) |
 | 2026-12-19 | `8040df485+` | 379 (+2) | 70 (+0) | 178 / 16 / 0 | 2973 (+17) | 303480 (+1885) |
+| 2026-12-19 | `ad56663a3+` | 380 (+1) | 70 (+0) | 178 / 16 / 0 | 2979 (+6) | 304243 (+763) |
 <!-- /generated:history -->
 
 ## Commits _(généré)_
@@ -359,8 +360,8 @@ Un relevé par commit, ajouté par `--record`; l'écart avec le relevé précéd
 <!-- generated:commits -->
 | Date | Commit | Sujet |
 |---|---|---|
-| 2026-12-19 | `8040df485` | Merge remote-tracking branch 'github/rust-2' into feat/simplified-view |
-| 2026-12-19 | `415ba1256` | wip: part two — my work home, glossary, who to ask (not finished) |
+| 2026-12-19 | `ad56663a3` | feat(ui): "My work" home, a glossary and whom to ask, in the simplified view |
+| 2026-12-19 | `b351ea4f5` | Merge remote-tracking branch 'github/rust-2' into feat/simplified-view |
 | 2026-12-18 | `cac4bb851` | feat(ui): a list opens at the page size last picked in this browser |
 | 2026-12-18 | `417c09ce5` | fix(ui): the compliance controls read in French, their score beside a long title |
 | 2026-12-18 | `44ba72028` | fix(ui): what the server writes in English reads in French on the screen |

@@ -143,6 +143,12 @@ pub fn Repositories() -> Element {
                 TargetAction::Owasp(id) => {
                     navigator().push(Route::OwaspReport { id });
                 }
+                TargetAction::Release(id) => {
+                    navigator().push(Route::CanIRelease {
+                        kind: "repository".to_owned(),
+                        id,
+                    });
+                }
                 TargetAction::Scan(id) => {
                     let name = rows
                         .iter()

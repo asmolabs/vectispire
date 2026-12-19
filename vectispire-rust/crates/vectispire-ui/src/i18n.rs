@@ -56,6 +56,7 @@ pub mod issue_filters;
 pub mod my_work;
 pub mod owasp;
 pub mod posture;
+pub mod release;
 pub mod scan_evidence;
 pub mod setting_words;
 pub mod shell;
