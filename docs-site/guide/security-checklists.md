@@ -79,6 +79,35 @@ A team fills one checklist together. Your answer is refused only when **that lin
 loaded it — somebody else answered it or attached a proof — never because another line did; the
 screen says so on the line and offers to reload.
 
+### One question at a time (simplified view) {#one-question-at-a-time}
+
+In the simplified view, **Answer** on "My work" and on the project's page opens the checklist one question at a
+time: the questions asked of your profiles that are still unanswered or waiting to be confirmed — the weekly
+reminder's own count — in the checklist's order.
+
+- Each card shows the question, its explanation, and **Yes**, **No** and, when the version offers it, **Not
+  applicable**. A "no" or "not applicable" needs its reason: the buttons wait until you have written one.
+- An answer carried from the previous checklist is shown with **Still true**, which confirms it as it stands.
+- An answer is saved as soon as it is chosen, through the same route as the table, so sign-off, four-eyes, the
+  history and the document are unchanged. A refusal is worded as the table words it.
+- A question that also asks for a proof says so; the proof is added from the full list.
+- Past the last card, questions you skipped are counted, with a way back to the first.
+
+**See all lines** opens the full table.
+
+### My project in one page (simplified view) {#my-project-in-one-page}
+
+In the simplified view a project's page shows three cards:
+
+- **Can it be released?** — each repository and image of the project, with *Can be released*, *Not yet* or *Not
+  checked yet*. The verdict alone: no finding, count or reason is shown. Whoever fixes findings also gets a
+  **Why** link to "Can I release?".
+- **The checklist** — its state, the lines answered out of all, and each profile with who is linked to it and
+  how many of its lines are left; **Answer my questions** when some are yours.
+- **Due soon** — proofs that have expired, and those whose newest proof in force expires within 30 days.
+
+The full project page, with its components, stays in the normal view.
+
 ## 3. Attach evidence
 
 **Add evidence** on a line attaches a proof, with **the day the work was done** — a day, not in the
