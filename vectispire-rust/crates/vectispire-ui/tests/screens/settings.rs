@@ -149,6 +149,32 @@ fn a_reader_sees_the_settings_withheld_values_aside_and_changes_nothing() {
     assert!(text(screen.main()).contains("Tracker access token — configured"));
 }
 
+/// A CISO reads the visibility rule, which only a platform governor changes: in words, never its wire value.
+#[test]
+fn the_visibility_rule_reads_in_words_to_whoever_may_not_change_it() {
+    let screen = render(
+        "/settings?section=access",
+        Role::Ciso,
+        Lang::En,
+        settings(Role::Ciso),
+    );
+    assert!(actions(&screen).is_empty(), "{:?}", screen.buttons());
+    let main = text(screen.main());
+    assert!(main.contains("Every target, to every account"), "{main}");
+    assert!(!screen.main().contains(">everyone<"), "{}", screen.main());
+    let screen = render(
+        "/settings?section=access",
+        Role::Ciso,
+        Lang::Fr,
+        settings(Role::Ciso),
+    );
+    assert!(
+        text(screen.main()).contains("Toutes les cibles, pour tous les comptes"),
+        "{}",
+        screen.main()
+    );
+}
+
 #[test]
 fn the_settings_read_in_french() {
     let main = text(

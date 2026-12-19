@@ -14,7 +14,7 @@ use super::{Loaded, use_api};
 use crate::api::{Api, EstateExport, PUBLIC_KEY};
 use crate::app::use_lang;
 use crate::i18n::evidence::Words as EvidenceWords;
-use crate::i18n::{Lang, Text, fill};
+use crate::i18n::{Lang, Text, compliance_prose, fill};
 use crate::session::Bearer;
 use crate::session::use_session;
 use dioxus::prelude::*;
@@ -214,10 +214,10 @@ pub fn FrameworkControls(lang: Lang, evaluation: ComplianceEvaluation) -> Elemen
                     {score_bar(evaluation.overall_status, evaluation.score_percentage)} }
             }
             if same_details {
-                p { class: "notice", "{controls[0].details}" }
+                p { class: "notice", {compliance_prose::prose(l, &controls[0].details)} }
             }
             if same_guidance && controls[0].status != Status::Compliant {
-                p { class: "guidance", strong { {Text::ComplianceControlGuidance.get(l)} " " } "{controls[0].remediation_guidance}" }
+                p { class: "guidance", strong { {Text::ComplianceControlGuidance.get(l)} " " } {compliance_prose::prose(l, &controls[0].remediation_guidance)} }
             }
             div { class: "table-scroll", tabindex: "0", role: "region", aria_label: evaluation.framework.title(),
             table { class: "controls",
@@ -231,14 +231,14 @@ pub fn FrameworkControls(lang: Lang, evaluation: ComplianceEvaluation) -> Elemen
                     for assessment in controls.iter() {
                         tr { key: "{assessment.control.id}",
                             td { class: "what",
-                                code { "{assessment.control.id}" } " " strong { "{assessment.control.name}" }
-                                if !same_details { small { class: "muted", "{assessment.details}" } } }
+                                code { "{assessment.control.id}" } " " strong { {compliance_prose::control_name(l, &assessment.control.id, &assessment.control.name)} }
+                                if !same_details { small { class: "muted", {compliance_prose::prose(l, &assessment.details)} } } }
                             td { class: "measured", {status_tag(l, assessment.status)} }
                             td { class: "score", {score_bar(assessment.status, assessment.score_percentage)} }
                             if !same_guidance {
                                 td { class: "guidance",
                                     if assessment.status == Status::Compliant { span { class: "muted", "\u{2014}" } }
-                                    else { small { "{assessment.remediation_guidance}" } } }
+                                    else { small { {compliance_prose::prose(l, &assessment.remediation_guidance)} } } }
                             }
                         }
                     }
@@ -586,7 +586,7 @@ pub fn StatementTable(
                 for line in statement.lines.iter() {
                     tr { key: "{line.control.id}",
                         class: if line.divergence.is_finding() { "finding" } else { "" },
-                        td { strong { "{line.control.id}" } " " "{line.control.name}" }
+                        td { strong { "{line.control.id}" } " " {compliance_prose::control_name(l, &line.control.id, &line.control.name)} }
                         td {
                             match line.declaration.as_ref() {
                                 Some(d) => rsx! { span { class: if d.applicability == Applicability::Excluded { "tag" } else { "tag verdict-passing" }, {declared_words(l, d)} } },

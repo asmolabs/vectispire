@@ -124,3 +124,26 @@ pub const fn state_class(state: Option<State>) -> &'static str {
         None => "owasp unrecorded",
     }
 }
+
+/// A Top 10:2021 category's name in the reader's language — the OWASP project's own French translation. The
+/// server keeps the standard's English (the CSV and the declarations quote it); only the screen translates.
+/// A code this table does not know keeps the name it came with.
+#[must_use]
+pub fn category<'a>(lang: Lang, id: &str, english: &'a str) -> &'a str {
+    if lang == Lang::En {
+        return english;
+    }
+    match id {
+        "A01" => "Contrôles d'accès défaillants",
+        "A02" => "Défaillances cryptographiques",
+        "A03" => "Injection",
+        "A04" => "Conception non sécurisée",
+        "A05" => "Mauvaise configuration de sécurité",
+        "A06" => "Composants vulnérables et obsolètes",
+        "A07" => "Identification et authentification de mauvaise qualité",
+        "A08" => "Manque d'intégrité des données et du logiciel",
+        "A09" => "Carence des systèmes de contrôle et de journalisation",
+        "A10" => "Falsification de requête côté serveur",
+        _ => english,
+    }
+}

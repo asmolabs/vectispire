@@ -978,6 +978,87 @@ async fn a_model_suggests_a_person_answers_and_the_signed_document_says_which_wa
     let _ = app.user_id;
 }
 
+/// A request read as ended may be followed by another at once: the project's guard is released with the
+/// status that ends the run, not when its task returns. Held through the run's closing audit entry, it
+/// refused with 409 a request asked in that gap (CI, PostgreSQL 17) — widened here, deterministically, by
+/// holding the audit chain's lock so that entry waits while the row already says completed.
+#[tokio::test]
+async fn a_request_read_as_ended_is_followed_by_another_at_once() {
+    let app = App::new("ended").await;
+    app.asvs("asvs-5-l1", 1, L1).await;
+    let (project, _) = app.project().await;
+    let base = format!("/api/v1/projects/{project}/checklists");
+    let opened = app
+        .call(
+            Method::POST,
+            &base,
+            &app.user,
+            Some(json!({"template": "asvs-5-l1", "version": 1})),
+        )
+        .await;
+    assert_eq!(opened.status, StatusCode::CREATED, "{}", opened.body);
+    let fake = model(|_| chat("I think everything is fine.")).await;
+    app.setting("checklist_ai_suggestions", "true").await;
+    app.setting("ai_review_ollama_url", &fake.origin()).await;
+    app.setting("ai_review_model", "local-model").await;
+    let asked = format!("{base}/1/suggestion-requests");
+    let ask = json!({"chapters": ["V8"]});
+
+    // The lane held: the run waits before its first step, so the chain's lock is taken before it ends.
+    let lane = app.state.work.owasp_reports.lane().await;
+    let first = app
+        .call(Method::POST, &asked, &app.user, Some(ask.clone()))
+        .await;
+    assert_eq!(first.status, StatusCode::ACCEPTED, "{}", first.body);
+    let first_id = first.body["id"].as_i64().expect("id");
+    let chain = fixtures::held_statement(
+        &app.db,
+        "select id from t_audit_chain_head where id = 1 for update",
+    )
+    .await
+    .expect("the chain's lock");
+    drop(lane);
+    let view = app.settled(&base, 1, first_id).await;
+    let request = view["requests"]
+        .as_array()
+        .expect("requests")
+        .iter()
+        .find(|r| r["id"] == first_id)
+        .cloned()
+        .expect("request");
+    assert_eq!(request["status"], "completed");
+    assert_eq!(
+        app.audited("CHECKLIST_SUGGESTIONS_COMPLETED").await,
+        0,
+        "the run's closing entry waits on the chain"
+    );
+
+    // Asked again at once: accepted, and waiting on the chain for its own entry alongside the first run's.
+    let (again, ()) = tokio::join!(
+        app.call(Method::POST, &asked, &app.user, Some(ask.clone())),
+        async {
+            for _ in 0..200 {
+                if fixtures::lock_waits(&app.db).await.expect("lock waits") >= 2 {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+            }
+            chain.commit().await.expect("commit");
+        }
+    );
+    assert_eq!(again.status, StatusCode::ACCEPTED, "{}", again.body);
+    let again_id = again.body["id"].as_i64().expect("id");
+    let view = app.settled(&base, 1, again_id).await;
+    let request = view["requests"]
+        .as_array()
+        .expect("requests")
+        .iter()
+        .find(|r| r["id"] == again_id)
+        .cloned()
+        .expect("request");
+    assert_eq!(request["status"], "completed");
+}
+
 #[tokio::test]
 async fn a_model_that_fails_answers_nothing_and_one_the_guard_refuses_is_never_reached() {
     // A model that would answer well, on a port the guard reserves: any call not through the door reaches it.

@@ -178,7 +178,7 @@ pub fn WeekFigures(lang: Lang, week: Week, previous: Option<Week>) -> Element {
                 tbody {
                     for line in week.categories.iter() {
                         tr { key: "{line.category}",
-                            td { strong { "{line.category}" } " " "{line.title}" }
+                            td { strong { "{line.category}" } " " {crate::i18n::owasp::category(l, &line.category, &line.title)} }
                             td { class: owasp_words::state_class(line.state), {owasp_words::state(l, line.state, line.open)} }
                             td { "{line.open}" }
                             td { class: "muted", {known(line.settled)} }
@@ -347,7 +347,12 @@ pub fn WeeklyView(
         .map(|w| {
             w.categories
                 .iter()
-                .map(|c| (c.category.clone(), c.title.clone()))
+                .map(|c| {
+                    (
+                        c.category.clone(),
+                        crate::i18n::owasp::category(l, &c.category, &c.title).to_owned(),
+                    )
+                })
                 .collect()
         })
         .unwrap_or_default();

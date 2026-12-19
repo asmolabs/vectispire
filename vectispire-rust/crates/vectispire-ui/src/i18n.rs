@@ -44,6 +44,7 @@ pub mod approvals;
 pub mod asvs;
 pub mod audit_operations;
 pub mod checklists;
+pub mod compliance_prose;
 pub mod configuration;
 pub mod coverage;
 pub mod evidence;
