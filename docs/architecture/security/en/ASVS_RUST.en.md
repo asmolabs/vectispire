@@ -188,7 +188,7 @@ to these rules at its next change.
 |---|---|---|
 | `OwnAccount` | all, including an account that owes a password change | `me`, sign-out, password change |
 | `Personal` | all | the account's own sessions, its second factor's removal and replacement |
-| `AnyAccount` | all but AUDIT_READER | the reading routes — backlog, targets, scans, inventory, posture, exports, compliance figures — each narrowed by the caller's visibility; and the account's own choice of view (`PUT /api/v1/auth/me/view`), a preference no guard reads |
+| `AnyAccount` | all but AUDIT_READER | the reading routes — backlog, targets, scans, inventory, posture, exports, compliance figures — each narrowed by the caller's visibility; and the account's own choice of view (`PUT /api/v1/auth/me/view`), a preference no guard reads; the simplified home's own reads (`GET /api/v1/me/checklist-lines`, `/api/v1/me/who-to-ask`), the caller's own checklists narrowed by visibility and people named by display name, never by address |
 | `Writer` | ADMIN, CISO, SECURITY_CHAMPION, DEVELOPER | gate verdict, triage, imports, tickets, model reviews |
 | `ChecklistWriter` | ADMIN, CISO, SECURITY_CHAMPION, DEVELOPER, USER | a project checklist opened, answered, proved, confirmed, submitted — the plain account's one write |
 | `AuditLogReader` | SUPERUSER, ADMIN, CISO, AUDITOR, AUDIT_READER | audit log, its operation types, its verification, and `GET /api/v1/audit-log/dossier.zip` |

@@ -28,6 +28,7 @@ use crate::pages::{
 use crate::pages::{
     ForgeConnections, Integrations, RepositoryApisPage, RepositoryCicdPage, RepositoryImportsPage,
 };
+use crate::pages::{Glossary, WhoToAsk};
 use crate::pages::{Licenses, Plugins, RuleSets, Settings, SettingsQuery};
 use crate::pages::{MyAccount, MySessions, RequiredSecondFactor};
 use crate::pages::{OwaspCoverage, OwaspReport};
@@ -145,6 +146,10 @@ pub enum Route {
         MyAccount {},
         #[route("/account/sessions")]
         MySessions {},
+        #[route("/glossary")]
+        Glossary {},
+        #[route("/who-to-ask")]
+        WhoToAsk {},
         #[route("/inventory")]
         ComponentInventory {},
         #[route("/blast-radius")]
@@ -566,13 +571,17 @@ fn Shell() -> Element {
     // Where the reader is, said on the top bar: the menu's group, then the screen.
     // Read from the role's whole menu, not the shortened one: a screen the simplified view left out still opens
     // from a link or its address, and the reader there is owed the same "where am I".
-    let crumb = menu(l, Some(signed_in.role())).iter().find_map(|group| {
-        group
-            .entries
-            .iter()
-            .find(|(entry, _)| *entry == route)
-            .map(|(_, name)| (group.heading.get(l), *name))
-    });
+    // The shortened menu is asked first: it names the home "My work" in the simplified view, as the page does.
+    let crumb = groups
+        .iter()
+        .chain(menu(l, Some(signed_in.role())).iter())
+        .find_map(|group| {
+            group
+                .entries
+                .iter()
+                .find(|(entry, _)| *entry == route)
+                .map(|(_, name)| (group.heading.get(l), *name))
+        });
     let searching = !query().trim().is_empty();
     let shown = search(groups, l, &query());
     let first_match = shown

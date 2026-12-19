@@ -11,6 +11,7 @@ pub(in crate::routes) mod build;
 pub(in crate::routes) mod crypto;
 pub(in crate::routes) mod health;
 pub(in crate::routes) mod mfa;
+pub(in crate::routes) mod my_work;
 pub(in crate::routes) mod plugins;
 pub(in crate::routes) mod rule_sets;
 pub(in crate::routes) mod scim;

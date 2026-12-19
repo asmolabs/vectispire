@@ -3348,3 +3348,172 @@ async fn multi_template_contacts_and_reminders_are_scoped_per_template() {
         "expected both lead and ciso to be reminded: {recipients:?}"
     );
 }
+
+/// The simplified view's home and its "who to ask" (`/api/v1/me/…`): the lines linked to the caller, counted as
+/// the weekly reminder counts them, only on a project the caller may still fill in; the champions of its teams,
+/// the CISOs and the other contacts of its checklists, by name — never by an address.
+#[tokio::test]
+async fn the_home_counts_the_lines_that_ask_me_and_names_whom_to_ask() {
+    let app = App::new("my_work").await;
+    app.published("release").await;
+    let project = fixtures::project(&app.db, "Ledger", now())
+        .await
+        .expect("project");
+    let repository = fixtures::repository(&app.db, "https://git.example/ledger.git", "ledger")
+        .await
+        .expect("repo");
+    fixtures::file_in_project(&app.db, true, repository, project)
+        .await
+        .expect("filed");
+    vectispire_storage::settings::put(&app.db, "target_visibility", "assigned")
+        .await
+        .expect("partitioned");
+    let id = async |name: &str| -> i64 {
+        fixtures::scalar(
+            &app.db,
+            &format!("select id from t_user where username = '{name}'"),
+        )
+        .await
+        .expect("id")
+    };
+    let (user, ciso) = (id("user").await, id("ciso").await);
+    fixtures::grant(&app.db, Some(user), None, "repository", repository)
+        .await
+        .expect("grant");
+    let opened = app
+        .call(
+            Method::POST,
+            &format!("/api/v1/projects/{project}/checklists"),
+            &app.lead,
+            Some(json!({"template": "release", "version": 1})),
+        )
+        .await;
+    assert_eq!(opened.status, StatusCode::CREATED, "{}", opened.body);
+    for (profile, account) in [("SECURITY%20OFFICER", user), ("DEVELOPMENT%20LEAD", ciso)] {
+        let linked = app
+            .call(
+                Method::PUT,
+                &format!("/api/v1/projects/{project}/checklists/contacts/{profile}"),
+                &app.lead,
+                Some(json!({"accountId": account})),
+            )
+            .await;
+        assert_eq!(linked.status, StatusCode::OK, "{}", linked.body);
+    }
+    fixtures::execute(
+        &app.db,
+        "update t_user set display_name = 'Carla Ruiz' where username = 'ciso'",
+    )
+    .await
+    .expect("named");
+
+    let lines = async |token: &str| {
+        app.call(Method::GET, "/api/v1/me/checklist-lines", token, None)
+            .await
+    };
+    let mine = lines(&app.user).await;
+    assert_eq!(mine.status, StatusCode::OK, "{}", mine.body);
+    assert_eq!(
+        mine.body,
+        json!([{"projectId": project, "projectName": "Ledger", "profiles": ["Security officer"], "openLines": 2}]),
+        "the plain account's own profile, the reminder's count"
+    );
+    assert_eq!(
+        lines(&app.ciso).await.body,
+        json!([{"projectId": project, "projectName": "Ledger", "profiles": ["Development lead"], "openLines": 3}])
+    );
+    assert_eq!(
+        lines(&app.auditor).await.body,
+        json!([]),
+        "an auditor fills nothing in: nothing asks it"
+    );
+    assert_eq!(
+        lines(&app.lead).await.body,
+        json!([]),
+        "nothing is linked to the lead"
+    );
+
+    // A team with two champions — one deactivated — and a champion shown under an address, which is not handed out.
+    let team = fixtures::team(&app.db, "Payments", now())
+        .await
+        .expect("team");
+    let hash = vectispire_crypto::hash_password_with(PASSWORD, 64, 1, 1).expect("hash");
+    for (name, display, active) in [
+        ("chloe", Some("Chloé Martin"), true),
+        ("gone", Some("Gone Champion"), false),
+        ("dan@example.org", Some("dan@example.org"), true),
+    ] {
+        let champion = users::insert(
+            &app.db,
+            name,
+            display,
+            Role::SecurityChampion,
+            &hash,
+            false,
+            now(),
+        )
+        .await
+        .expect("champion");
+        if !active {
+            fixtures::execute(
+                &app.db,
+                &format!("update t_user set is_active = false where id = {champion}"),
+            )
+            .await
+            .expect("deactivated");
+        }
+        fixtures::member(&app.db, team, champion)
+            .await
+            .expect("member");
+    }
+    fixtures::member(&app.db, team, user).await.expect("member");
+    let asked = app
+        .call(Method::GET, "/api/v1/me/who-to-ask", &app.user, None)
+        .await;
+    assert_eq!(asked.status, StatusCode::OK, "{}", asked.body);
+    assert_eq!(
+        asked.body,
+        json!({
+            "teams": [{"team": "Payments", "champions": [{"name": "Chloé Martin"}, {"name": null}]}],
+            "cisos": [{"name": "Carla Ruiz"}],
+            "checklistContacts": [{"projectId": project, "projectName": "Ledger", "profile": "Development lead", "person": {"name": "Carla Ruiz"}}]
+        }),
+        "the deactivated champion is nobody to ask; the one shown under an address is listed without it; \
+         the caller's own profile is not a contact to ask"
+    );
+    let ciso_asks = app
+        .call(Method::GET, "/api/v1/me/who-to-ask", &app.ciso, None)
+        .await;
+    assert_eq!(
+        ciso_asks.body["cisos"],
+        json!([]),
+        "a CISO is not told to ask itself"
+    );
+    assert_eq!(
+        ciso_asks.body["checklistContacts"][0]["person"],
+        json!({"name": null}),
+        "the plain account has no name to show: listed, not dropped"
+    );
+
+    // The grant gone, the link left behind names nothing: neither the project's lines nor its contacts.
+    fixtures::execute(
+        &app.db,
+        &format!("delete from t_user_target where user_id = {user}"),
+    )
+    .await
+    .expect("revoked");
+    assert_eq!(lines(&app.user).await.body, json!([]));
+    assert_eq!(
+        app.call(Method::GET, "/api/v1/me/who-to-ask", &app.user, None)
+            .await
+            .body["checklistContacts"],
+        json!([])
+    );
+    // Signed out, there is nobody to read about.
+    for path in ["/api/v1/me/checklist-lines", "/api/v1/me/who-to-ask"] {
+        assert_eq!(
+            app.send(Method::GET, path, None, None).await.status,
+            StatusCode::UNAUTHORIZED
+        );
+    }
+}

@@ -21,7 +21,8 @@ would refuse it.
 
 The top bar carries a switch with two sides, **Simplified** and **Normal**; on a phone it is at the foot of the menu.
 
-- **Simplified** keeps the few screens a person opens to do their own part: the dashboard, the issues,
+- **Simplified** keeps the few screens a person opens to do their own part: *My work* in place of the
+  dashboard, the glossary and *Who to ask*, the issues,
   the repositories, the solutions and their projects; for a developer also the remediation plan and
   the scans; for whoever acts or approves the approvals — one's own requests and those to decide; for the roles that read governance the compliance matrix
   and the gate verdicts; for an administrator the accounts. The menu says that it has been shortened.
@@ -35,6 +36,33 @@ next sign-in and from another browser.
 out of the role's own menu, a page left out still opens from its address or a link, and the server
 answers every request exactly as it does in the normal view. The account that only reads the audit
 log has two screens and no switch.
+
+### My work
+
+In the simplified view the home page is **My work**: only what waits for you.
+
+- **What blocks a release** — the repositories and images you can see whose gate fails, each with the
+  first reason the gate gives; those not listed are counted, with a link to the security screen.
+- **Questions asked of you** — for each project whose checklist asks one of your profiles, how many
+  questions are still unanswered or waiting to be confirmed (the count of the weekly reminder), with a
+  link to answer them. Shown to the roles that fill checklists.
+- **Waiting on somebody else** — your own exception requests and proposed rules that wait for a second
+  person, with a link to the approvals. Shown to the roles that act; an approver's queue is not counted
+  here, only what you asked.
+
+A part with nothing in it says so in a sentence; a part your role has no use for is left out rather than
+shown as zero.
+
+### Glossary and Who to ask
+
+The **Help** group of the menu, offered to every account but the audit reader, holds two pages:
+
+- **Glossary** — the words of security the screens use (gate, finding, severity, actively exploited, triage,
+  accepted risk, second person, security champion, CISO, checklist, scan, SBOM), each in one sentence.
+  On *My work* and *Who to ask*, a dotted word opens its definition in place.
+- **Who to ask** — the security champions of your teams, the CISOs, and the people named on your
+  checklists for the profiles that are not yours. **Names only, never an address**: an account with no
+  display name is listed as such. Nothing here reaches beyond your own teams and the projects you may fill.
 
 The code-quality backlog has no menu entry: it is opened from this page, by the **Quality** count
 beside the backlog by severity, marked *never blocks*. It ranks quality findings by rule, file and

@@ -647,8 +647,25 @@ pub fn GradeDistribution(lang: Lang, portfolio: PortfolioScorecard) -> Element {
     }
 }
 
+/// The home: "My work" in the simplified view, the full dashboard in the normal one. Two components rather
+/// than one branching on the view, because the dashboard's hooks would otherwise run, or not, depending on a
+/// switch the person flips — and Dioxus requires the same hooks in the same order on every render.
 #[component]
 pub fn Dashboard() -> Element {
+    let session = crate::session::use_session();
+    let simplified = session
+        .read()
+        .as_ref()
+        .is_some_and(|s| s.user.view == vectispire_contracts::view::ViewMode::Simplified);
+    if simplified {
+        rsx! { super::MyWork {} }
+    } else {
+        rsx! { FullDashboard {} }
+    }
+}
+
+#[component]
+pub fn FullDashboard() -> Element {
     let l = use_lang()();
     let mut days = use_signal(|| 90_u32);
     let overview = use_api(move |api, token| async move { api.dashboard(&token).await });
