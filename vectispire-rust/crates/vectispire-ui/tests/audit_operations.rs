@@ -70,3 +70,19 @@ fn a_known_code_reads_as_words_and_an_unknown_one_as_itself() {
         "gate_policy_updated"
     );
 }
+
+/// The server's refusal sentence — the literal `auth.rs` and `scim_auth.rs` record, which `scim.rs` and
+/// `ci_api.rs` assert on their side — reads in French on the screen, and a description built from data is
+/// left as recorded in both languages.
+#[test]
+fn the_refusal_reads_in_french_and_data_is_left_as_recorded() {
+    let refusal = "Access denied: Access Denied";
+    let french = audit_operations::description(Lang::Fr, refusal);
+    assert!(
+        french.starts_with("Accès refusé") && !french.contains("Access"),
+        "{french}"
+    );
+    assert_eq!(audit_operations::description(Lang::En, refusal), refusal);
+    let built = "Account alice created with role CISO";
+    assert_eq!(audit_operations::description(Lang::Fr, built), built);
+}
