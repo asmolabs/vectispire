@@ -18,6 +18,7 @@ use crate::pages::{
     HistoryDossier, NotificationCenter, ScanQueue, ThreatIntel, TriageHistory,
 };
 use crate::pages::{AsvsOverviewPage, ProjectAsvs};
+use crate::pages::{CanIRelease, Glossary, MyFindings, WhoToAsk};
 use crate::pages::{CertifiedScope, GateVerdicts, ScanCoverage};
 use crate::pages::{ChecklistTemplates, ProjectChecklist};
 use crate::pages::{Compliance, StatementOfApplicability};
@@ -28,7 +29,6 @@ use crate::pages::{
 use crate::pages::{
     ForgeConnections, Integrations, RepositoryApisPage, RepositoryCicdPage, RepositoryImportsPage,
 };
-use crate::pages::{Glossary, WhoToAsk};
 use crate::pages::{Licenses, Plugins, RuleSets, Settings, SettingsQuery};
 use crate::pages::{MyAccount, MySessions, RequiredSecondFactor};
 use crate::pages::{OwaspCoverage, OwaspReport};
@@ -150,6 +150,10 @@ pub enum Route {
         Glossary {},
         #[route("/who-to-ask")]
         WhoToAsk {},
+        #[route("/my-findings")]
+        MyFindings {},
+        #[route("/release/:kind/:id")]
+        CanIRelease { kind: String, id: i64 },
         #[route("/inventory")]
         ComponentInventory {},
         #[route("/blast-radius")]

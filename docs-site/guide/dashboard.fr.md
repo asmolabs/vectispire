@@ -69,6 +69,41 @@ Le groupe **Aide** du menu, proposé à tout compte sauf le lecteur d'audit, con
   adresse** : un compte sans nom d'affichage est listé comme tel. Rien ici ne va au-delà de vos propres
   équipes et des projets que vous pouvez remplir.
 
+### Puis-je livrer ?
+
+Chaque dépôt et chaque image propose **Puis-je livrer ?** dans le menu de sa ligne, et *Mon travail* y
+renvoie chaque cible bloquée. La page a trois parties :
+
+- **Le verdict, d'abord** — *Oui*, *Pas encore* avec le nombre de choses à corriger, ou *Inconnu* pour une
+  cible jamais analysée. Chaque chose à corriger dit pourquoi en mots simples et comment : la version vers
+  laquelle mettre à jour une bibliothèque quand elle existe, et un lien vers le constat. Une analyse qui a
+  échoué retient la livraison et le dit, sans jamais apparaître comme une faille de votre code.
+- **Ce qui bloque une livraison ici** — les règles du gate pour cette cible, en phrases (la gravité qui
+  bloque, si une faille activement exploitée bloque toujours, si un constat accepté par un approbateur
+  compte encore…), et à qui elles appartiennent : fixées pour cette cible, pour toutes, ou celles de
+  l'application par défaut. Seules les règles sont montrées : ni la note laissée avec elles, ni qui les a
+  fixées. Une cible que vous ne voyez pas répond comme une cible qui n'existe pas.
+- **Mon analyse a-t-elle marché ?** — la dernière analyse, vérification par vérification : votre code,
+  les bibliothèques, les secrets et les fichiers d'infrastructure. **Une vérification qui n'a pas tourné se
+  lit « non vérifié : son résultat est inconnu », jamais « rien trouvé »** — une analyse qui n'a pas pu lire
+  les bibliothèques n'a trouvé aucune bibliothèque vulnérable parce qu'elle n'en a regardé aucune. Un
+  administrateur peut relancer l'analyse d'ici ; les autres sont renvoyés vers *À qui demander*.
+
+Consulter cette page n'enregistre aucun verdict du gate : le registre garde ce qui a été répondu aux
+pipelines.
+
+### Mes constats
+
+Pour qui corrige (pas un compte simple, ni le menu court d'un administrateur), **Mes constats** montre ce
+que vous voyez en trois groupes, sans filtre à apprendre :
+
+- **Bloque une livraison** — chaque dépôt ou image en échec avec ses raisons, qui ouvre *Puis-je livrer ?* ;
+- **À corriger** — les constats ouverts sur lesquels personne n'a encore tranché, les plus graves d'abord ;
+- **En attente de quelqu'un** — les constats dont la demande d'écartement attend une seconde personne.
+
+Chaque groupe montre ses dix premiers et renvoie à la liste complète avec le même filtre : le compte et la
+liste ne se contredisent jamais.
+
 Le backlog de qualité du code n'a pas d'entrée de menu : il s'ouvre depuis cette page, par le compte
 **Qualité** à côté du backlog par gravité, marqué *ne bloque jamais*. Il classe les constats de
 qualité par règle, par fichier et par dépôt, et rien de tout cela ne peut faire échouer une

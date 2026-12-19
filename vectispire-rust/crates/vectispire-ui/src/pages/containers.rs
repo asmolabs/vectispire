@@ -9,7 +9,7 @@ use super::targets::{
 };
 use super::{Loaded, LoadedValue, use_api};
 use crate::api::Api;
-use crate::app::use_lang;
+use crate::app::{Route, use_lang};
 use crate::i18n::{Text, fill};
 use crate::session::Bearer;
 use crate::session::use_session;
@@ -104,6 +104,12 @@ pub fn Containers() -> Element {
                         draft.set(ImageDraft::from(row));
                         editing.set(Some(Editing::Existing(id)));
                     }
+                }
+                TargetAction::Release(id) => {
+                    navigator().push(Route::CanIRelease {
+                        kind: "container".to_owned(),
+                        id,
+                    });
                 }
                 TargetAction::Delete(id) => confirming.set(Some(id)),
                 TargetAction::File(id) => filing.set(Some(id)),

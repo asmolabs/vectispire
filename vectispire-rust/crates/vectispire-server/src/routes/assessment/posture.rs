@@ -29,12 +29,14 @@ use vectispire_domain::paging::ListWindow;
 use vectispire_domain::posture::analytics::{self, PostureTrendAnalytics};
 use vectispire_domain::posture::dashboard::{DashboardOverview, DashboardReads, RECENT_SCANS};
 use vectispire_domain::posture::quality::QualityOverview;
+use vectispire_domain::posture::release::{self, ReleaseCheck};
 use vectispire_domain::posture::remediation::RemediationCoverageExt;
 use vectispire_domain::posture::remediation::{
     self, LimitRefused, RemediationCoverage, RemediationDistribution, SecurityDebtReport,
 };
 use vectispire_domain::posture::security::SecurityOverview;
 use vectispire_domain::posture::security::SecurityOverviewExt;
+use vectispire_domain::posture::security::TargetView;
 use vectispire_domain::posture::trends::{self, Trends, WindowDays, WindowRefused};
 use vectispire_domain::query_param;
 use vectispire_domain::scope::{self, Allowance, Scope, SolutionNotFound};
@@ -44,7 +46,7 @@ use vectispire_domain::scorecard::simulation::{ScoreSimulation, SimulationQuery,
 use vectispire_domain::scorecard::{
     self as cards, Names, PortfolioScorecard, ScopeReads, SecurityScorecard, Subject, Weights,
 };
-use vectispire_domain::target::ScanTarget;
+use vectispire_domain::target::{ScanTarget, TargetKind};
 use vectispire_domain::visibility::Visibility;
 use vectispire_kernel::ids::{ContainerId, RepositoryId};
 use vectispire_storage::{gate, issues, posture as store, scans, settings, solutions};
@@ -59,6 +61,7 @@ pub(in crate::routes) fn routes() -> crate::routes::Routes {
             get(posture_analytics),
         )
         .route("/api/v1/security/overview", get(security_overview))
+        .route("/api/v1/targets/{kind}/{id}/release", get(release))
         .route("/api/v1/quality/overview", get(quality_overview))
         .route("/api/v1/scorecards/global", get(portfolio))
         .route("/api/v1/scorecards/simulation", get(simulation))
@@ -238,6 +241,38 @@ pub(in crate::routes) async fn security_overview(
     Ok(Json(SecurityOverview::of(
         &postures(&state, &visible).await?,
     )))
+}
+
+/// `GET /api/v1/targets/{kind}/{id}/release`: "can I release?" — one target's line of the security overview,
+/// and the rules it was judged by.
+///
+/// **The one read of governance a developer has, and only for a target they already see**: the rules, never who
+/// set them or the note left with them, and a target out of sight answers 404 as an absent one does, before
+/// anything about it is read. No verdict is recorded: this is the overview's reading, which records none either —
+/// the register holds what a pipeline was answered, not what somebody looked at.
+pub(in crate::routes) async fn release(
+    State(state): State<AppState>,
+    caller: Caller<AnyAccount>,
+    Path((kind, id)): Path<(String, String)>,
+) -> ApiResult<Json<ReleaseCheck>> {
+    let id = query_param::path_id(&id)?;
+    let kind = TargetKind::from_wire(&kind).ok_or_else(|| {
+        ApiError::bad_request(format!(
+            "Unknown target kind: {}. Expected \"repository\" or \"container\".",
+            kind.chars().take(64).collect::<String>()
+        ))
+    })?;
+    let target = ScanTarget::of(kind, id);
+    caller.allowance(&state).await?.visibility.require(target)?;
+    let posture = postures(&state, &Visibility::only([target]))
+        .await?
+        .into_iter()
+        .find(|posture| posture.target == target)
+        .ok_or_else(|| ApiError::not_found(format!("No {} with id {id}.", kind.wire_name())))?;
+    Ok(Json(ReleaseCheck {
+        rules: release::rules_of(&posture.policy),
+        target: TargetView::from(&posture),
+    }))
 }
 
 /// `GET /api/v1/quality/overview`: the open quality backlog's most frequent rules, files and repositories,

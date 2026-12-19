@@ -143,7 +143,7 @@ fn the_images_say_each_target_and_its_failed_scan() {
         );
     }
     let reader = render("/containers", Role::Auditor, Lang::Fr, estate());
-    // The headers that sort the images, then the two reads every row offers — and nothing that changes a target.
+    // The headers that sort the images, then the three reads every row offers — and nothing that changes a target.
     assert_eq!(
         reader.buttons(),
         [
@@ -152,6 +152,7 @@ fn the_images_say_each_target_and_its_failed_scan() {
             "Palier de criticité métier",
             "Agent requis",
             "Statut",
+            "registry.example/web:1.4 peut-il être livré ?",
             "Dernier SBOM de registry.example/web:1.4",
             "Exporter les issues de registry.example/web:1.4",
         ]

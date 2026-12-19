@@ -117,6 +117,8 @@ pub fn deletion_body(lang: Lang, name: &str, open_issues: i64) -> String {
 /// What a row's button asks of the page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TargetAction {
+    /// "Can I release?" — a reader's.
+    Release(i64),
     Edit(i64),
     Scan(i64),
     /// Into a project, out of one, or from one to another.
@@ -292,6 +294,7 @@ pub fn RepositoryTable(
                                         details { class: "row-menu",
                                             summary { aria_label: fill(Text::TargetsMenuAria.get(l), &[("name", &name)]), "\u{22ef}" }
                                             div { class: "menu-list",
+                                                {item(TargetAction::Release(id), fill(crate::i18n::release::Words::OpenAria.get(l), &[("name", &name)]), crate::i18n::release::Words::Open.get(l).to_owned(), false)}
                                                 {item(TargetAction::Apis(id), fill(crate::i18n::integrations::Words::ApisAria.get(l), &[("name", &name)]), crate::i18n::integrations::Words::ApisTitle.get(l).to_owned(), false)}
                                                 {item(TargetAction::Owasp(id), fill(crate::i18n::owasp::Words::ReportAria.get(l), &[("name", &name)]), crate::i18n::owasp::Words::ReportTitle.get(l).to_owned(), false)}
                                                 {item(TargetAction::Imports(id), fill(ProjectWords::AriaImports.get(l), &[("name", &name)]), ProjectWords::ImportsBtn.get(l).to_owned(), false)}
@@ -468,6 +471,7 @@ pub fn ContainerTable(
                                         details { class: "row-menu",
                                             summary { aria_label: fill(Text::TargetsMenuAria.get(l), &[("name", &name)]), "\u{22ef}" }
                                             div { class: "menu-list",
+                                                {item(TargetAction::Release(id), fill(crate::i18n::release::Words::OpenAria.get(l), &[("name", &name)]), crate::i18n::release::Words::Open.get(l).to_owned(), false)}
                                                 {item(TargetAction::Sbom(id), fill(Text::SbomAria.get(l), &[("name", &name)]), Text::SbomOpen.get(l).to_owned(), false)}
                                                 {item(TargetAction::Export(id), fill(Text::ExportsAria.get(l), &[("name", &name)]), Text::ExportsOpen.get(l).to_owned(), false)}
                                                 if administers {

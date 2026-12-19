@@ -31,12 +31,14 @@ mod issues;
 mod latest_sbom;
 mod licenses;
 mod loaded;
+mod my_findings;
 mod my_work;
 mod owasp;
 mod plugins;
 mod posture;
 mod project;
 mod project_checklist;
+mod release;
 mod remediation;
 mod repositories;
 mod repository_apis;
@@ -155,6 +157,7 @@ pub use loaded::{
     Asked, Failure, Load, LoadFailed, Loaded, LoadedValue, Pending, answered, load_failure,
     restart_if_failed, use_api, use_api_when,
 };
+pub use my_findings::{BlocksGroup, IssuesGroup, MyFindings, to_fix, waiting};
 pub use my_work::{BlockedList, LinesForYou, MyWork, WaitingOnOthers, waiting_of};
 pub use owasp::{OwaspCoverage, OwaspGridTable, OwaspReport, ReportBlocks, WeeklyHeatmap};
 pub use owasp_weekly::{WeeklyPanel, WeeklyView, last_weeks};
@@ -183,6 +186,10 @@ pub use project_plugins::{Fit, ProjectPluginList, ProjectPlugins, fit};
 pub use project_reports::{
     POLL_MILLIS, ProjectReports, ReportRunsTable, RunsFollow, activatable, busy_plugins,
     reason_words as run_reason_words, run_changes, size_words, state_words, under_way,
+};
+pub use release::{
+    CHECKS, CanIRelease, CheckState, ReleaseRulesList, ReleaseVerdict, ScanChecks, ScanReading,
+    read_scan,
 };
 pub use remediation::{CoverageNote, DebtSummary, DistributionTable, FixesTable, Remediation};
 pub use repositories::Repositories;

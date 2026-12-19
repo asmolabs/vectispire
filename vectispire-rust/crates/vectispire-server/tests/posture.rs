@@ -957,3 +957,104 @@ async fn the_evidence_bundle_is_verifiable_and_narrowed() {
     // A session of a governance reader opens it too.
     assert_eq!(app.bytes(PATH, &lead).await.0, StatusCode::OK);
 }
+
+/// "Can I release?": a developer reads the verdict of a repository they see and the rules it was judged by —
+/// the rules only, never the note or who set them — a hidden repository answers 404 as an absent one does, and
+/// looking records no verdict.
+#[tokio::test]
+async fn a_developer_reads_the_release_rules_of_a_repository_they_see_and_nothing_else() {
+    let app = App::new("release").await;
+    let (developer_id, developer) = app.account("developer", Role::Developer).await;
+    let (_, ciso) = app.account("ciso", Role::Ciso).await;
+    let mine = app.repository("mine").await;
+    let theirs = app.repository("theirs").await;
+    fixtures::grant(&app.db, Some(developer_id), None, "repository", mine)
+        .await
+        .expect("grant");
+    app.completed(mine).await;
+    app.issue(mine, "CVE-1", "high", "vulnerability", false)
+        .await;
+
+    // The application's own rules: a high blocks.
+    let path = format!("/api/v1/targets/repository/{mine}/release");
+    let check = app.ok(&path, &developer).await;
+    assert_eq!(check["target"]["name"], "mine");
+    assert_eq!(check["target"]["policy"]["source"], "built-in");
+    assert_eq!(check["target"]["verdict"]["passed"], false);
+    assert_eq!(
+        check["target"]["verdict"]["violations"][0]["rule"],
+        "severity"
+    );
+    assert_eq!(
+        check["target"]["verdict"]["violations"][0]["identifier"],
+        "CVE-1"
+    );
+    assert_eq!(check["rules"]["failOnSeverity"], "high");
+    assert_eq!(check["rules"]["failOnKev"], true);
+    assert_eq!(check["rules"]["includeTriaged"], false);
+
+    // The organisation relaxes to critical, with a note a developer is not shown.
+    let (status, _) = app
+        .call(
+            Method::PUT,
+            "/api/v1/gate/policies/global",
+            Some(&ciso),
+            Some(json!({"failOnSeverity": "critical", "failOnKev": true, "fixableOnly": false,
+                "includeTriaged": false, "includeAiReview": false, "note": "Agreed with the board."})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let check = app.ok(&path, &developer).await;
+    assert_eq!(check["target"]["verdict"]["passed"], true);
+    assert_eq!(check["target"]["policy"]["source"], "global");
+    assert_eq!(check["rules"]["failOnSeverity"], "critical");
+    let text = check.to_string();
+    assert!(!text.contains("Agreed with the board"), "{text}");
+    assert!(
+        !text.contains("ciso"),
+        "who set the rules is not said: {text}"
+    );
+    // The register a developer may not read is not the way in either.
+    let (status, _) = app.get("/api/v1/gate/policies", &developer).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+
+    // Hidden and absent: the same answer, before anything about the target is read.
+    let hidden = app
+        .get(
+            &format!("/api/v1/targets/repository/{theirs}/release"),
+            &developer,
+        )
+        .await;
+    let absent = app
+        .get("/api/v1/targets/repository/9999/release", &developer)
+        .await;
+    assert_eq!(hidden.0, StatusCode::NOT_FOUND);
+    assert_eq!(
+        (hidden.0, problem(&hidden.1)),
+        (absent.0, problem(&absent.1))
+    );
+    let (status, _) = app
+        .get(
+            &format!("/api/v1/targets/repository/{theirs}/release"),
+            &ciso,
+        )
+        .await;
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "a reader of the whole estate reads it"
+    );
+    let (status, _) = app
+        .get(
+            &format!("/api/v1/targets/solution/{mine}/release"),
+            &developer,
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, _) = app.call(Method::GET, &path, None, None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+    // Looking is not asking: the register holds what pipelines were answered, and nothing was.
+    let register = app.ok("/api/v1/gate/verdicts", &ciso).await;
+    assert_eq!(register["verdicts"], json!([]), "{register}");
+}
