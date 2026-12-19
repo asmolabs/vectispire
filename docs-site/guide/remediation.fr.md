@@ -52,6 +52,24 @@ donnent son échelle au plan : combien de constats sont ouverts en tout, combien
 l'effort estimé sur l'ensemble du parc, et la part que ferment les dix lignes en dessous. Les
 constats triés **non affecté**, **ne sera pas corrigé** ou **corrigé** n'y figurent pas : ce n'est pas du travail à planifier.
 
+## En vue simplifiée : une mise à jour, plusieurs corrections
+
+En vue simplifiée, cette page devient **Une mise à jour, plusieurs corrections** : les mêmes actions, dans le
+même ordre, dites comme ce qu'il faut faire — *Mettre spring-web à jour de 6.1.2 en 6.1.14* — et ce qu'elles
+effacent, sans effort, échéance ni périmètre à lire.
+
+- Elle s'ouvre sur une phrase : combien de constats une mise à jour peut effacer, et en combien d'actions.
+- Une action qui efface un constat que le gate retient contre une livraison est marquée **À faire d'abord**
+  et passe en tête, avec le nombre de ses constats qui en bloquent une. La marque est celle du gate : le même
+  paquet et un identifiant que l'action efface, dans un dépôt ou une image dont le verdict échoue — jamais
+  une supposition tirée de la gravité.
+- Une action pour laquelle aucune version corrigée n'est annoncée le dit, au lieu d'en inventer une.
+- Ce qu'aucune mise à jour ne peut effacer (votre propre code, un secret, une configuration) est compté sous
+  la liste, avec un lien vers ces constats.
+
+Chaque action renvoie à ses constats dans la liste complète. La vue normale garde tout le plan décrit
+ci-dessus.
+
 ## Portée et profondeur
 
 Le sélecteur de portée restreint le plan à un dépôt ou à une image — la même question, posée d'une

@@ -50,6 +50,22 @@ findings list — and the repositories and images it touches. The counters at th
 give the plan its scale: how many findings are open in total, how many are critical, the estimated
 effort for the whole estate, and how much of it the ten rows below close. Findings triaged **not affected**, **will not fix** or **fixed** are not in any of them: they are not work to plan.
 
+## In the simplified view: one update, many fixes
+
+In the simplified view this page is **One update, many fixes**: the same actions, in the same order, said as
+what to do — *Update spring-web from 6.1.2 to 6.1.14* — and what it clears, with no effort, deadline or
+scope to read.
+
+- It opens on one sentence: how many findings an update can clear, and by how many actions.
+- An action that clears a finding the gate holds against a release is marked **Do first** and comes first,
+  with how many of its findings block one. The mark is the gate's own: the same package and an identifier
+  the action clears, in a repository or image whose verdict fails — never a guess from the severity.
+- An action with no fixed version announced says so rather than inventing one.
+- What no update can clear (your own code, a secret, a configuration) is counted below the list, with a
+  link to those findings.
+
+Each action links to its findings in the full list. The normal view keeps the whole plan described above.
+
 ## Scope and depth
 
 The scope selector narrows the plan to one repository or one image — the same question, asked of

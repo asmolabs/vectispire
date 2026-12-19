@@ -304,8 +304,24 @@ pub(super) fn plan_total(fixes: &[HighImpactFix]) -> (i64, f64) {
     (closed, (hours * 10.0).round() / 10.0)
 }
 
+/// The remediation page: "One update, many fixes" in the simplified view, the full work order with its effort,
+/// deadlines and scope in the normal one. Two components, so that neither's hooks depend on the switch.
 #[component]
 pub fn Remediation() -> Element {
+    let session = crate::session::use_session();
+    let simplified = session
+        .read()
+        .as_ref()
+        .is_some_and(|s| s.user.view == vectispire_contracts::view::ViewMode::Simplified);
+    if simplified {
+        rsx! { super::FixPlan {} }
+    } else {
+        rsx! { FullRemediation {} }
+    }
+}
+
+#[component]
+pub fn FullRemediation() -> Element {
     let l = use_lang()();
     let mut scope = use_signal(RemediationScope::default);
     let mut wanted = use_signal(|| FIXES_FIRST);

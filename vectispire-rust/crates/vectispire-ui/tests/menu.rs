@@ -319,5 +319,14 @@ fn the_help_is_offered_to_every_account_and_the_simplified_home_is_my_work() {
             .map(|(_, name)| name)
     };
     assert_eq!(home(ViewMode::Simplified), Some("Mon travail"));
+    let fixes = |view| {
+        menu_in(Lang::En, Some(Role::Developer), view)
+            .into_iter()
+            .flat_map(|group| group.entries)
+            .find(|(route, _)| *route == Route::Remediation {})
+            .map(|(_, name)| name)
+    };
+    assert_eq!(fixes(ViewMode::Simplified), Some("One update, many fixes"));
+    assert_ne!(fixes(ViewMode::Normal), Some("One update, many fixes"));
     assert_ne!(home(ViewMode::Normal), Some("Mon travail"));
 }

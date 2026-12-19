@@ -12,7 +12,7 @@ python3 vectispire-rust/scripts/dashboard.py --record   # et ajoute le commit co
 ## En bref _(généré)_
 
 <!-- generated:overview -->
-État au 19/12/2026, `ad56663a3` sur `feat/my-work` + 27 fichier(s) non commités.
+État au 19/12/2026, `d51425ccf` sur `feat/can-i-release` + 11 fichier(s) non commités.
 
 | Indicateur | Valeur | Progression |
 |---|---|---|
@@ -20,8 +20,8 @@ python3 vectispire-rust/scripts/dashboard.py --record   # et ajoute le commit co
 | Contrats externes (agent, CI/CD, entrants) | 70 / 70 | ████████████████████ 100 % |
 | Exigences ASVS niveau 2 implémentées | 178 / 201 applicables | ██████████████████░░ 89 % |
 | Exigences ASVS partielles / à faire | 16 / 0 | |
-| Tests (déclarés) | 2979 | |
-| Lignes de Rust (`src/`) | 304243 | |
+| Tests (déclarés) | 2981 | |
+| Lignes de Rust (`src/`) | 304450 | |
 <!-- /generated:overview -->
 
 ## Décisions en attente
@@ -273,7 +273,7 @@ Le registre complet: [`ASVS_RUST.fr.md`](../docs/architecture/security/fr/ASVS_R
 | `scanning` | 165 | 15065 |
 | `server` | 832 | 61439 |
 | `storage` | 161 | 42382 |
-| `ui` | 399 | 52811 |
+| `ui` | 401 | 53018 |
 | `verify` | 20 | 1088 |
 
 _Déclarés, pas exécutés: les suites base de données tournent par `scripts/test-databases.sh` sur MySQL 9.4, PostgreSQL 17.6 et 19.0._
@@ -353,6 +353,7 @@ Un relevé par commit, ajouté par `--record`; l'écart avec le relevé précéd
 | 2026-12-18 | `03d72679b+` | 377 (+0) | 70 (+0) | 178 / 16 / 0 | 2956 (+0) | 301595 (+33) |
 | 2026-12-19 | `8040df485+` | 379 (+2) | 70 (+0) | 178 / 16 / 0 | 2973 (+17) | 303480 (+1885) |
 | 2026-12-19 | `ad56663a3+` | 380 (+1) | 70 (+0) | 178 / 16 / 0 | 2979 (+6) | 304243 (+763) |
+| 2026-12-19 | `d51425ccf+` | 380 (+0) | 70 (+0) | 178 / 16 / 0 | 2981 (+2) | 304450 (+207) |
 <!-- /generated:history -->
 
 ## Commits _(généré)_
@@ -360,6 +361,7 @@ Un relevé par commit, ajouté par `--record`; l'écart avec le relevé précéd
 <!-- generated:commits -->
 | Date | Commit | Sujet |
 |---|---|---|
+| 2026-12-19 | `d51425ccf` | feat(ui): "Can I release?", the rules behind it, whether the scan worked, and "My findings" |
 | 2026-12-19 | `ad56663a3` | feat(ui): "My work" home, a glossary and whom to ask, in the simplified view |
 | 2026-12-19 | `b351ea4f5` | Merge remote-tracking branch 'github/rust-2' into feat/simplified-view |
 | 2026-12-18 | `cac4bb851` | feat(ui): a list opens at the page size last picked in this browser |
@@ -389,5 +391,4 @@ Un relevé par commit, ajouté par `--record`; l'écart avec le relevé précéd
 | 2026-12-18 | `a9ac5da66` | fix(ui): the licence policy's Save offered to those who may only read it |
 | 2026-12-18 | `9d4d83aa7` | fix(ui,docs): four-eyes says what the code does — champions approve, exemptions always wait |
 | 2026-12-18 | `b29b2b87e` | fix(ui): a plugin's state tag capitalised, as every other tag |
-| 2026-12-18 | `4c7ef3b7a` | fix(ui): the licence policy's categories in words, the licence tags capitalised |
 <!-- /generated:commits -->
