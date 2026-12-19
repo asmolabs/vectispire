@@ -45,7 +45,7 @@ In the simplified view the home page is **My work**: only what waits for you.
   first reason the gate gives; those not listed are counted, with a link to the security screen.
 - **Questions asked of you** — for each project whose checklist asks one of your profiles, how many
   questions are still unanswered or waiting to be confirmed (the count of the weekly reminder), with a
-  link to answer them. Shown to the roles that fill checklists.
+  link that asks them [one at a time](security-checklists.md#one-question-at-a-time). Shown to the roles that fill checklists.
 - **Waiting on somebody else** — your own exception requests and proposed rules that wait for a second
   person, with a link to the approvals. Shown to the roles that act; an approver's queue is not counted
   here, only what you asked.

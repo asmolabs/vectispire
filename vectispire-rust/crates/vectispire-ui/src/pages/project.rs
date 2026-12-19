@@ -203,8 +203,23 @@ pub fn ProjectHeader(lang: Lang, project: ProjectDetail) -> Element {
     }
 }
 
+/// The project page: "My project in one page" in the simplified view, the full page with its components in the
+/// normal one — two components, so that neither's hooks depend on the switch.
 #[component]
 pub fn ProjectPage(id: i64) -> Element {
+    let simplified = use_session()
+        .read()
+        .as_ref()
+        .is_some_and(|s| s.user.view == vectispire_contracts::view::ViewMode::Simplified);
+    if simplified {
+        rsx! { super::ProjectGlance { id } }
+    } else {
+        rsx! { FullProjectPage { id } }
+    }
+}
+
+#[component]
+pub fn FullProjectPage(id: i64) -> Element {
     let l = use_lang()();
     let session = use_session();
     let detail = use_api(move |api, token| async move { api.project(&token, id).await });

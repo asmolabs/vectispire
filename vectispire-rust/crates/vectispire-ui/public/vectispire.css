@@ -8650,3 +8650,43 @@ ol.plan {
 ol.plan > li::marker {
   color: var(--text-muted);
 }
+
+/* Part D2: "One question at a time" — one card, its question first, its answers within reach. */
+.one-question .question {
+  max-width: 44rem;
+}
+.one-question .question h2 {
+  font-size: var(--text-lg);
+  margin: var(--space-2) 0;
+}
+.one-question .answers,
+.one-question .actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: var(--space-3) 0;
+}
+.one-question .actions {
+  justify-content: space-between;
+}
+.one-question .saved,
+.one-question .done {
+  color: var(--success-ink);
+  font-weight: 600;
+}
+
+.tag.ok,
+.badge.ok {
+  background: var(--success-soft);
+  color: var(--success-ink);
+  border-color: var(--success-line);
+}
+
+/* "My project in one page": three cards, each read on its own. */
+.project-glance progress {
+  width: 100%;
+  max-width: 28rem;
+}
+.project-glance .glance .name {
+  font-weight: 600;
+}
