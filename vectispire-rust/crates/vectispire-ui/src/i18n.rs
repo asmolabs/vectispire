@@ -49,6 +49,7 @@ pub mod configuration;
 pub mod coverage;
 pub mod evidence;
 pub mod exploration;
+pub mod fix_plan;
 pub mod glossary;
 pub mod governance;
 pub mod integrations;

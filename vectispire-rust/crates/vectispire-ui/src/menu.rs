@@ -401,10 +401,13 @@ pub fn menu_in(lang: Lang, role: Option<Role>, view: ViewMode) -> Vec<MenuGroup>
             group
                 .entries
                 .retain(|(route, _)| kept_when_simplified(route, role));
-            // The same address, another page: in this view the home is "My work", and its entry says so.
+            // The same address, another page: in this view the home is "My work" and the remediation "One update,
+            // many fixes", and their entries say so.
             for (route, name) in &mut group.entries {
-                if *route == (Route::Dashboard {}) {
-                    *name = MyWorkWords::Title.get(lang);
+                match route {
+                    Route::Dashboard {} => *name = MyWorkWords::Title.get(lang),
+                    Route::Remediation {} => *name = crate::i18n::fix_plan::Words::Title.get(lang),
+                    _ => {}
                 }
             }
             (!group.entries.is_empty()).then_some(group)

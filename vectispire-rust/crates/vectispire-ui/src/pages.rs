@@ -21,6 +21,7 @@ mod credentials;
 mod dashboard;
 mod downloads;
 mod exploration;
+mod fix_plan;
 mod forges;
 mod gate_policies;
 mod gate_verdicts;
@@ -131,6 +132,7 @@ pub use exploration::{
     DossierView, HistoryDossier, HistoryTable, OccurrenceTable, SbomDiffView, SurfaceView,
     TopImpactTable, TriageHistory,
 };
+pub use fix_plan::{ACTIONS, Action, FixPlan, FixPlanView, plan};
 pub use forges::{
     CandidateTable, DiscoverySummary, ForgeAction, ForgeConnectionTable, ForgeConnections,
     NewConnectionForm, PreviewSummary, schedule_choice, schedule_summary,
@@ -191,7 +193,9 @@ pub use release::{
     CHECKS, CanIRelease, CheckState, ReleaseRulesList, ReleaseVerdict, ScanChecks, ScanReading,
     read_scan,
 };
-pub use remediation::{CoverageNote, DebtSummary, DistributionTable, FixesTable, Remediation};
+pub use remediation::{
+    CoverageNote, DebtSummary, DistributionTable, FixesTable, FullRemediation, Remediation,
+};
 pub use repositories::Repositories;
 pub use repository_apis::{DuplicateGroups, Duplicates, EndpointTable, RepositoryApisPage};
 pub use repository_tools::{

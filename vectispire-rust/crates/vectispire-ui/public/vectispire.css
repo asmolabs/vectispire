@@ -8637,3 +8637,16 @@ td.observed > small { display: block; }
 .my-findings .why {
   margin: var(--space-1) 0 0;
 }
+
+/* Part C: "One update, many fixes" — the plan's summary reads as its headline. */
+.plan-summary {
+  font-size: var(--text-lg);
+  font-weight: 600;
+  margin: 0 0 var(--space-3);
+}
+ol.plan {
+  list-style: decimal inside;
+}
+ol.plan > li::marker {
+  color: var(--text-muted);
+}
