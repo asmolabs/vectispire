@@ -19,7 +19,7 @@ use crate::pages::{
 };
 use crate::pages::{AsvsOverviewPage, ProjectAsvs};
 use crate::pages::{CanIRelease, Glossary, MyFindings, WhoToAsk};
-use crate::pages::{CertifiedScope, GateVerdicts, ScanCoverage};
+use crate::pages::{CertifiedScope, GateVerdicts, IsThisUsed, ScanCoverage};
 use crate::pages::{ChecklistTemplates, ProjectChecklist};
 use crate::pages::{Compliance, StatementOfApplicability};
 use crate::pages::{
@@ -112,6 +112,8 @@ pub enum Route {
         CertifiedScope {},
         #[route("/gate-verdicts")]
         GateVerdicts {},
+        #[route("/adoption")]
+        IsThisUsed {},
         #[route("/scan-coverage")]
         ScanCoverage {},
         #[route("/owasp")]

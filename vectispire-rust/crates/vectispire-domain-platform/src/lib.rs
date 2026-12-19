@@ -12,6 +12,7 @@
 pub mod account;
 pub mod account_admin;
 pub mod account_requests;
+pub mod adoption;
 pub mod agent;
 pub mod agent_activity;
 pub mod agent_admin;

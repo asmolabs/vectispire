@@ -323,6 +323,7 @@ fn api() -> Routes {
         // The simplified view's home and its "who to ask": about the caller alone, no account in the path.
         .route("/api/v1/me/checklist-lines", get(my_work::checklist_lines))
         .route("/api/v1/me/who-to-ask", get(my_work::who_to_ask))
+        .route("/api/v1/adoption", get(adoption::adoption))
         .route(
             "/api/v1/auth/change-password",
             post(auth::change_password).bucketed(),

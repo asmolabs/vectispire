@@ -1,5 +1,6 @@
 pub(in crate::routes) mod account_requests;
 pub(in crate::routes) mod accounts;
+pub(in crate::routes) mod adoption;
 pub(in crate::routes) mod agent;
 pub(crate) mod agent_activity;
 pub(in crate::routes) mod agent_plugins;

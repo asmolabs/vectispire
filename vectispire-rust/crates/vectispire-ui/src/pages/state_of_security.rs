@@ -247,6 +247,9 @@ pub fn StateOfSecurity() -> Element {
     let approves = session()
         .map(|s| s.role())
         .is_some_and(Role::can_approve_triage);
+    let governs = session()
+        .map(|s| s.role())
+        .is_some_and(Role::can_read_governance);
     let overview = use_api(move |api, token| async move { api.dashboard(&token).await });
     let analytics =
         use_api(move |api, token| async move { api.posture_analytics(&token, WINDOW_DAYS).await });
@@ -278,6 +281,11 @@ pub fn StateOfSecurity() -> Element {
                 {Loaded::of(l, analytics).lead(Words::WorseLoadFailed.get(l)).show(|analytics| rsx! {
                     WorseList { lang: l, worse: worse(analytics) }
                 })}
+            }
+            // Left out of the short menu, which stays short: reached from the page its readers land on.
+            if governs {
+                p { RouteLink { to: Route::IsThisUsed {}, class: "more-link".to_owned(),
+                    {crate::i18n::adoption::Words::Menu.get(l)} " \u{2192}" } }
             }
         }
     }

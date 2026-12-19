@@ -721,6 +721,42 @@
         "x-vectispire-requirement": "Administrator"
       }
     },
+    "/api/v1/adoption": {
+      "get": {
+        "operationId": "adoption_adoption",
+        "tags": [
+          "adoption"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Adoption"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "A refusal, as an RFC 9457 problem carrying its code.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-vectispire-requirement": "GovernanceReader"
+      }
+    },
     "/api/v1/agent/executors": {
       "put": {
         "operationId": "agent_report_executors",
@@ -20882,6 +20918,32 @@
           "stats"
         ]
       },
+      "Adoption": {
+        "type": "object",
+        "properties": {
+          "windowDays": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RoleAdoption"
+            },
+            "description": "Every role, in the role list's order — a role nobody holds stays, at zero."
+          },
+          "checklists": {
+            "$ref": "#/components/schemas/ChecklistReach"
+          }
+        },
+        "required": [
+          "windowDays",
+          "roles",
+          "checklists"
+        ],
+        "description": "`GET /api/v1/adoption`."
+      },
       "Advice": {
         "type": "object",
         "properties": {
@@ -24063,6 +24125,41 @@
           }
         },
         "description": "`POST …/items/{item}/evidence/links`."
+      },
+      "ChecklistReach": {
+        "type": "object",
+        "properties": {
+          "waitedOn": {
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0,
+            "description": "Accounts a reminder goes to: lines of their profiles are unanswered or waiting for confirmation."
+          },
+          "waitedOnAbsent": {
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0,
+            "description": "Of those, the accounts with no sign-in in the window."
+          },
+          "lines": {
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          },
+          "unreachedProfiles": {
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0,
+            "description": "Profiles with lines waiting that no reminder reaches: nobody linked, or an account gone, inactive,\nunable to fill the checklist in or without an address."
+          }
+        },
+        "required": [
+          "waitedOn",
+          "waitedOnAbsent",
+          "lines",
+          "unreachedProfiles"
+        ],
+        "description": "Whom the checklists wait on — the weekly reminder's own reading."
       },
       "ChecklistStatus": {
         "type": "string",
@@ -37078,6 +37175,45 @@
             "description": "Reads the audit trail and verifies its chain — and nothing else: no target, no governance, no\neffect. Vectispire 2's own: whoever checks the administrators' actions need not see the estate\nthey administer."
           }
         ]
+      },
+      "RoleAdoption": {
+        "type": "object",
+        "properties": {
+          "role": {
+            "$ref": "#/components/schemas/Role"
+          },
+          "accounts": {
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          },
+          "signedIn": {
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0,
+            "description": "Signed in at least once in the window, as the audit trail records it."
+          },
+          "simplified": {
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0,
+            "description": "Open on the simplified view — their own choice, or their role's while they never chose."
+          },
+          "switched": {
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0,
+            "description": "Chose the other view than their role opens on: what the switch is used for."
+          }
+        },
+        "required": [
+          "role",
+          "accounts",
+          "signedIn",
+          "simplified",
+          "switched"
+        ],
+        "description": "One role's active accounts."
       },
       "RoleEntry": {
         "type": "object",

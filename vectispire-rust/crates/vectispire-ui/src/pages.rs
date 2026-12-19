@@ -4,6 +4,7 @@ mod account;
 mod account_requests;
 mod accounts;
 mod admin;
+mod adoption;
 mod agents;
 mod api_keys;
 mod approvals;
@@ -80,6 +81,7 @@ pub use account::{
 pub use account_requests::{PendingRequests, RequestAction, RequestTable, described};
 pub use accounts::{AccountAction, AccountTable, Accounts};
 pub use admin::{Confirm, Dialog, GrantEditor, Grantee, GrantsPanel, SecretOnce};
+pub use adoption::{AdoptionView, IsThisUsed};
 pub use agents::{AgentAction, AgentTable, Agents, ConcurrencyForm, concurrency_of};
 pub use api_keys::{ApiKeyTable, ApiKeys, IssueKeyForm};
 pub use approvals::{

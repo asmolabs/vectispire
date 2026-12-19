@@ -62,6 +62,14 @@ impl Api {
         .await
     }
 
+    /// "Is this being used?" — the governance readers'.
+    pub async fn adoption(
+        &self,
+        token: &Bearer,
+    ) -> ApiResult<vectispire_contracts::adoption::Adoption> {
+        self.get("/api/v1/adoption", token).await
+    }
+
     pub async fn security_overview(&self, token: &Bearer) -> ApiResult<SecurityOverview> {
         self.get("/api/v1/security/overview", token).await
     }

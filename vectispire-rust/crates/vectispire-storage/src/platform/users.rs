@@ -180,6 +180,28 @@ pub async fn active_with_role(db: &Database, role: Role) -> Result<Vec<Account>>
     Ok(found)
 }
 
+/// Every active account, whatever its role — what "Is this being used?" counts.
+pub async fn active(db: &Database) -> Result<Vec<Account>> {
+    let rows: Vec<AccountRow> = rerun_on_eviction(|| async {
+        on!(db, |pool, engine| {
+            Ok(
+                sqlx::query_as::<_, AccountRow>(&select(engine, "1 = 1 order by id"))
+                    .fetch_all(pool)
+                    .await?,
+            )
+        })
+    })
+    .await?;
+    let mut found = Vec::with_capacity(rows.len());
+    for row in rows {
+        let account = Account::try_from(row)?;
+        if account.active {
+            found.push(account);
+        }
+    }
+    Ok(found)
+}
+
 /// These accounts, those that exist, in one statement per thousand — what a list naming accounts reads them by.
 pub async fn find_by_ids(db: &Database, ids: &[UserId]) -> Result<Vec<Account>> {
     let mut found = Vec::with_capacity(ids.len());
