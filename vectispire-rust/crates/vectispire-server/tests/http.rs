@@ -352,6 +352,9 @@ async fn the_audit_reader_reaches_the_trail_and_its_own_account_only() {
         (Method::GET, "/api/v1/targets/{kind}/{id}/scan-coverage"),
         (Method::GET, "/api/v1/audit-log/dossier.zip"),
         (Method::GET, "/api/v1/auth/me"),
+        // The interface's language is the account's own choice, the audit reader's included: it reads its
+        // trail in the language it picked, and the choice opens nothing else.
+        (Method::PUT, "/api/v1/auth/me/language"),
         (Method::DELETE, "/api/v1/auth/session"),
         (Method::POST, "/api/v1/auth/change-password"),
         (Method::POST, "/api/v1/auth/mfa/setup"),
