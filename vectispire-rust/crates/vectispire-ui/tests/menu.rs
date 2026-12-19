@@ -94,9 +94,9 @@ fn the_superuser_is_offered_every_screen_once_and_no_group_is_empty() {
     unique.sort();
     unique.dedup();
     assert_eq!(unique.len(), offered.len(), "a screen listed twice");
-    // The 46 screens the menu reaches (the rest are opened from a row: an issue, a scan, a project, a rule),
-    // including the dedicated OWASP ASVS 5.0 overview beside OWASP Top 10.
-    assert_eq!(offered.len(), 46);
+    // The 48 screens the menu reaches (the rest are opened from a row: an issue, a scan, a project, a rule),
+    // including the dedicated OWASP ASVS 5.0 overview beside OWASP Top 10, the glossary and "Who to ask".
+    assert_eq!(offered.len(), 48);
     // An ordinary account's menu has no Administration group at all, rather than an empty heading.
     assert!(
         menu(Lang::En, Some(Role::User))
@@ -231,11 +231,13 @@ fn each_role_keeps_the_screens_of_its_own_part() {
         Route::issues(BacklogFilter::default()),
         Route::Repositories {},
         Route::Solutions {},
+        Route::Glossary {},
+        Route::WhoToAsk {},
     ];
     assert_eq!(simplified(Some(Role::User)), common);
     assert_eq!(simplified(None), common);
     let developer = simplified(Some(Role::Developer));
-    assert_eq!(developer.len(), 7);
+    assert_eq!(developer.len(), 9);
     assert!(developer.contains(&Route::Remediation {}));
     assert!(
         developer
@@ -269,7 +271,7 @@ fn each_role_keeps_the_screens_of_its_own_part() {
         );
         assert_eq!(short.contains(&Route::Accounts {}), accounts, "{role:?}");
         assert!(
-            short.len() <= 10,
+            short.len() <= 12,
             "{role:?}: {} screens is not short",
             short.len()
         );
@@ -283,4 +285,34 @@ fn the_audit_readers_menu_is_the_same_in_both_views() {
         simplified(Some(Role::AuditReader)),
         routes(Some(Role::AuditReader))
     );
+}
+
+/// The help is every account's — the audit reader's aside, whose menu is its two screens — in both views, and
+/// the simplified home is named for what it shows.
+#[test]
+fn the_help_is_offered_to_every_account_and_the_simplified_home_is_my_work() {
+    for role in ROLES.into_iter().map(Some).chain([None]) {
+        let confined = role.is_some_and(Role::is_confined_to_audit_log);
+        for screen in [Route::Glossary {}, Route::WhoToAsk {}] {
+            assert_eq!(
+                routes(role).contains(&screen),
+                !confined,
+                "{screen} for {role:?}"
+            );
+            assert_eq!(
+                simplified(role).contains(&screen),
+                !confined,
+                "{screen} for {role:?}"
+            );
+        }
+    }
+    let home = |view| {
+        menu_in(Lang::Fr, Some(Role::User), view)
+            .into_iter()
+            .flat_map(|group| group.entries)
+            .find(|(route, _)| *route == Route::Dashboard {})
+            .map(|(_, name)| name)
+    };
+    assert_eq!(home(ViewMode::Simplified), Some("Mon travail"));
+    assert_ne!(home(ViewMode::Normal), Some("Mon travail"));
 }

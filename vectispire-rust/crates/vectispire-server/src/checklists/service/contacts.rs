@@ -11,9 +11,11 @@ use vectispire_domain::checklists::contacts::{
 };
 use vectispire_domain::checklists::requests::ContactRequest;
 use vectispire_domain::checklists::views::current_answers;
+use vectispire_domain::my_work::ChecklistLinesForYou;
 use vectispire_domain::paging::ListWindow;
 use vectispire_domain::role::Role;
 use vectispire_domain::solution_tree::Reader;
+use vectispire_domain::target::ScanTarget;
 use vectispire_storage::checklists as store;
 
 /// Which of these accounts may fill the project's checklist in: a role that fills checklists in, and the whole
@@ -173,6 +175,107 @@ pub async fn contacts(
     project: &Project,
 ) -> Outcome<ContactsView> {
     view(ctx, project, actor.role.can_fill_checklists(), actor.id).await
+}
+
+/// The lines of every open checklist that ask `actor` — those of the profiles linked to its account, without an
+/// answer or with a carried one waiting for confirmation, the weekly reminder's count — one entry a project, in
+/// the drafts' order.
+///
+/// **Only a project `actor` may fill in**: a role that fills checklists in, and the whole project seen through the
+/// credential — the checklist routes' own guard, so that a link offered here never answers "Project not found.".
+/// A link left on an account that lost the project is not a way to learn the project's name.
+///
+/// Every draft is read on each call: drafts are a handful at a time, and the home page is read far less often than
+/// a line is answered — no count is kept that an answer would have to keep in step.
+///
+/// # Errors
+/// The storage's failure.
+pub async fn lines_for(ctx: &Context<'_>, actor: &Actor) -> Outcome<Vec<ChecklistLinesForYou>> {
+    if !actor.role.can_fill_checklists() {
+        return Ok(Vec::new());
+    }
+    let allowance = actor.allowance(ctx.db).await?;
+    let reader = Reader {
+        visibility: &allowance.visibility,
+        granted_projects: &allowance.granted_projects,
+        narrowed_by_credential: actor.narrowed_by_credential(),
+    };
+    let mut found: Vec<ChecklistLinesForYou> = Vec::new();
+    for draft in store::drafts(ctx.db).await? {
+        let Some(template_id) = store::template_of_checklist(ctx.db, draft.id).await? else {
+            continue;
+        };
+        let mine: BTreeSet<String> = store::contacts(ctx.db, draft.project_id, template_id)
+            .await?
+            .into_iter()
+            .filter(|(_, account)| *account == actor.id)
+            .map(|(profile, _)| profile)
+            .collect();
+        if mine.is_empty() {
+            continue;
+        }
+        // A project deleted since: its rows go with it.
+        let Some(members) =
+            vectispire_storage::solutions::project(ctx.db, draft.project_id).await?
+        else {
+            continue;
+        };
+        let repositories: Vec<i64> = members
+            .filed
+            .iter()
+            .filter_map(|filed| match filed.target {
+                ScanTarget::Repository(repository) => Some(repository.0),
+                ScanTarget::Container(_) => None,
+            })
+            .collect();
+        if !reader.sees_whole_project(draft.project_id, &repositories) {
+            continue;
+        }
+        let lines = store::items(ctx.db, draft.template_version_id).await?;
+        let answers = store::answers(ctx.db, draft.id).await?;
+        let current = current_answers(&answers);
+        let mut labels: Vec<String> = Vec::new();
+        let mut open = 0;
+        for line in &lines {
+            if current.get(&line.id).is_some_and(|a| !a.needs_confirmation) {
+                continue;
+            }
+            let theirs: Vec<_> = profiles::of(&line.contact)
+                .into_iter()
+                .filter(|profile| mine.contains(&profile.key))
+                .collect();
+            if theirs.is_empty() {
+                continue;
+            }
+            open += 1;
+            for profile in theirs {
+                if !labels.contains(&profile.label) {
+                    labels.push(profile.label);
+                }
+            }
+        }
+        if open == 0 {
+            continue;
+        }
+        // Two templates' drafts on one project are one entry: the page links to the project's checklist.
+        match found.iter_mut().find(|f| f.project_id == draft.project_id) {
+            Some(known) => {
+                known.open_lines += open;
+                for label in labels {
+                    if !known.profiles.contains(&label) {
+                        known.profiles.push(label);
+                    }
+                }
+            }
+            None => found.push(ChecklistLinesForYou {
+                project_id: draft.project_id,
+                project_name: members.row.name.clone(),
+                profiles: labels,
+                open_lines: open,
+            }),
+        }
+    }
+    Ok(found)
 }
 
 /// The active accounts that may fill the checklist in, by username — filtered before the page is cut, so a

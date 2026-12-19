@@ -26,7 +26,7 @@ pub mod templates;
 mod transitions;
 
 pub use checks::{require_independent, require_renderable, workbook_of};
-pub use contacts::{candidates, contacts, link_contact, unlink_contact};
+pub use contacts::{candidates, contacts, lines_for, link_contact, unlink_contact};
 pub use lines::{
     FileProof, PreparedFile, answer, answer_as_measured, attach_file, attach_link, confirm,
     prepare_file, withdraw,

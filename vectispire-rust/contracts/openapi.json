@@ -8144,6 +8144,45 @@
         "x-vectispire-requirement": "AnyAccount"
       }
     },
+    "/api/v1/me/checklist-lines": {
+      "get": {
+        "operationId": "my_work_checklist_lines",
+        "tags": [
+          "my_work"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ChecklistLinesForYou"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "A refusal, as an RFC 9457 problem carrying its code.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-vectispire-requirement": "AnyAccount"
+      }
+    },
     "/api/v1/me/sessions": {
       "delete": {
         "operationId": "sessions_end_others",
@@ -8294,6 +8333,42 @@
           }
         ],
         "x-vectispire-requirement": "Personal"
+      }
+    },
+    "/api/v1/me/who-to-ask": {
+      "get": {
+        "operationId": "my_work_who_to_ask",
+        "tags": [
+          "my_work"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WhoToAsk"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "A refusal, as an RFC 9457 problem carrying its code.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-vectispire-requirement": "AnyAccount"
       }
     },
     "/api/v1/notifications/channels": {
@@ -23876,6 +23951,38 @@
         ],
         "description": "What a person answers, whatever words the template uses for it."
       },
+      "ChecklistLinesForYou": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "projectName": {
+            "type": "string"
+          },
+          "profiles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The profiles the lines are asked of, as the checklist names them: `Architect`, `Product owner`."
+          },
+          "openLines": {
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0,
+            "description": "A line naming two of the caller's profiles counts once."
+          }
+        },
+        "required": [
+          "projectId",
+          "projectName",
+          "profiles",
+          "openLines"
+        ],
+        "description": "`GET /api/v1/me/checklist-lines`, one entry a project: the lines of its open checklist that ask the caller —\nthose of the profiles linked to the caller's account, still without an answer or with a carried one waiting\nfor confirmation, the weekly reminder's own count. Only a project the caller may fill in, so the link it\noffers never opens on \"Project not found.\"."
+      },
       "ChecklistLinkRequest": {
         "type": "object",
         "additionalProperties": false,
@@ -33321,6 +33428,22 @@
           "executorAvailable"
         ]
       },
+      "Person": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`None` for an account whose display name is unset or reads like an address, and whose sign-in name does\ntoo: the person is still listed, so that \"nobody\" is never said of a team that has somebody."
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "description": "A person to ask, by the name they are shown under — never their address, which this page does not hand out."
+      },
       "PinnedSigningKey": {
         "type": "object",
         "properties": {
@@ -34606,6 +34729,31 @@
           "components"
         ],
         "description": "`GET /api/v1/projects/{id}/components` — Java's `ConsolidatedInventory` record."
+      },
+      "ProjectContact": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "projectName": {
+            "type": "string"
+          },
+          "profile": {
+            "type": "string"
+          },
+          "person": {
+            "$ref": "#/components/schemas/Person"
+          }
+        },
+        "required": [
+          "projectId",
+          "projectName",
+          "profile",
+          "person"
+        ],
+        "description": "Somebody else linked to a profile of a checklist the caller fills in: who answers the lines the caller cannot."
       },
       "ProjectContext": {
         "type": "object",
@@ -40788,6 +40936,26 @@
         ],
         "description": "One target's line."
       },
+      "TeamChampions": {
+        "type": "object",
+        "properties": {
+          "team": {
+            "type": "string"
+          },
+          "champions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Person"
+            },
+            "description": "Empty when the team has none: the page says so rather than leaving the team out."
+          }
+        },
+        "required": [
+          "team",
+          "champions"
+        ],
+        "description": "A team the caller belongs to, and its security champions."
+      },
       "TeamRequest": {
         "type": "object",
         "properties": {
@@ -43012,6 +43180,36 @@
           "weeks"
         ],
         "description": "The weeks, for one reader."
+      },
+      "WhoToAsk": {
+        "type": "object",
+        "properties": {
+          "teams": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TeamChampions"
+            }
+          },
+          "cisos": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Person"
+            },
+            "description": "The active CISOs, who set the release rules."
+          },
+          "checklistContacts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProjectContact"
+            }
+          }
+        },
+        "required": [
+          "teams",
+          "cisos",
+          "checklistContacts"
+        ],
+        "description": "`GET /api/v1/me/who-to-ask`."
       },
       "WidestComponent": {
         "type": "object",

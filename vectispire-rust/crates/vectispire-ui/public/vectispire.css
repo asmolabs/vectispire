@@ -8491,3 +8491,69 @@ td small.when {
 /* The compliance matrix's "Measured on": a day, and under it one short line — never a sentence a row deep. */
 td.observed { white-space: nowrap; }
 td.observed > small { display: block; }
+
+/* Part two of the simplified view: "My work", the glossary and "Who to ask". */
+
+/* A term explained in place: underlined dotted, as a word with more behind it reads — a button, so the keyboard
+   reaches it, but drawn as the word it is, never as a button that would interrupt the sentence. */
+.term-word {
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  text-decoration: underline dotted;
+  text-underline-offset: 0.2em;
+  cursor: help;
+}
+.term-word:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
+.term-definition {
+  display: block;
+  margin: var(--space-2) 0;
+  padding: var(--space-2) var(--space-3);
+  background: var(--surface-2);
+  border-left: 3px solid var(--accent);
+  border-radius: var(--radius-sm);
+  font-size: var(--text-sm);
+}
+
+.glossary-list dt {
+  font-weight: 600;
+  margin-top: var(--space-4);
+}
+.glossary-list dd {
+  margin: var(--space-1) 0 0;
+  color: var(--text-muted);
+  max-width: 48rem;
+}
+/* Reached by the definition's "see all" with the term's anchor: the term read is marked. */
+.glossary-list > div:target {
+  color: var(--text);
+  background: var(--accent-soft);
+}
+
+.work-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.work-list > li {
+  padding: var(--space-3) 0;
+  border-bottom: 1px solid var(--border);
+}
+.work-list > li:last-child {
+  border-bottom: 0;
+}
+.my-work .why {
+  margin: var(--space-1) 0 0;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.ask-group + .ask-group {
+  margin-top: var(--space-5);
+}
