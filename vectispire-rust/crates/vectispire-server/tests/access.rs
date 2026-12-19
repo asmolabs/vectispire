@@ -1429,6 +1429,87 @@ async fn an_account_opens_on_its_roles_view_until_it_chooses_one_which_is_kept()
     assert_eq!(view(&rita).await, "normal");
 }
 
+/// The language an account reads the interface in: none until it chooses — the installation's default then
+/// applies, in the interface — then its own, kept with the account so another browser finds it.
+#[tokio::test]
+async fn an_account_keeps_the_language_it_chose() {
+    let app = App::new("language", Vec::new()).await;
+    app.account("dora", Role::User).await;
+    app.account("dev", Role::Developer).await;
+    app.account("rita", Role::AuditReader).await;
+    let language =
+        async |token: &str| app.get("/api/v1/auth/me", token).await.body["language"].clone();
+    let (dora, dev, rita) = (
+        app.token("dora").await,
+        app.token("dev").await,
+        app.token("rita").await,
+    );
+    assert_eq!(language(&dora).await, Value::Null, "nobody chose yet");
+    let choose = async |token: Option<&str>, body: Value| {
+        app.send(
+            Method::PUT,
+            "/api/v1/auth/me/language",
+            token,
+            Some(body),
+            None,
+        )
+        .await
+    };
+
+    // SCIM answers `updated_at` as the account's last modification: choosing a language must not move it.
+    let modified = || {
+        vectispire_storage::fixtures::texts(
+            &app.db,
+            "select cast(updated_at as char(40)) from t_user where username = 'dora'",
+        )
+    };
+    let before = modified().await.expect("updated_at");
+    let chosen = choose(Some(&dora), json!({"language": "fr"})).await;
+    assert_eq!(chosen.status, StatusCode::OK, "{}", chosen.text);
+    assert_eq!(
+        (
+            chosen.body["language"].as_str(),
+            chosen.body["username"].as_str()
+        ),
+        (Some("fr"), Some("dora"))
+    );
+    assert_eq!(modified().await.expect("updated_at"), before);
+    let elsewhere = app.token("dora").await;
+    assert_eq!(language(&elsewhere).await, json!("fr"));
+    assert_eq!(
+        language(&dev).await,
+        Value::Null,
+        "one account's choice is nobody else's"
+    );
+    assert_eq!(
+        app.login("dora").await.body["user"]["language"],
+        "fr",
+        "the sign-in's own answer carries it, so the first screen is drawn in it"
+    );
+
+    // The audit reader reads its two screens in a language too: the route is its own account's.
+    let reader = choose(Some(&rita), json!({"language": "fr"})).await;
+    assert_eq!(reader.status, StatusCode::OK, "{}", reader.text);
+
+    // A language the interface does not know is refused and nothing stored; signed out, there is no account.
+    let unknown = choose(Some(&dev), json!({"language": "de"})).await;
+    assert_eq!(unknown.status, StatusCode::BAD_REQUEST, "{}", unknown.text);
+    assert_eq!(language(&dev).await, Value::Null);
+    let anonymous = choose(None, json!({"language": "fr"})).await;
+    assert_eq!(anonymous.status, StatusCode::UNAUTHORIZED);
+
+    // A language this version cannot name — a later version's, after a rollback — reads as never chosen, and
+    // the account still signs in.
+    vectispire_storage::fixtures::execute(
+        &app.db,
+        "update t_user set interface_language = 'de' where username = 'dev'",
+    )
+    .await
+    .expect("a later version's language");
+    assert_eq!(language(&dev).await, Value::Null);
+    assert_eq!(app.login("dev").await.status, StatusCode::OK);
+}
+
 /// The challenges' cap: past it, the password step stores nothing and answers that it is saturated.
 #[tokio::test]
 async fn the_challenges_are_capped() {

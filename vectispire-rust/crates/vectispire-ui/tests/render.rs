@@ -32,6 +32,7 @@ fn Host(props: HostProps) -> Element {
             mfa_enabled: false,
             second_factor_required: props.screen == "enrol",
             view: vectispire_domain::view::ViewMode::Normal,
+            language: None,
         },
     });
     use_context_provider::<SessionSignal>(|| Signal::new(session));

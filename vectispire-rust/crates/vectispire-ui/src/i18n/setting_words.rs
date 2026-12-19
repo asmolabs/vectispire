@@ -163,6 +163,8 @@ pub const fn label(lang: Lang, setting: Setting) -> &'static str {
         (Setting::ChecklistSuggestionRetentionDays, Lang::Fr) => {
             "Garder un échange avec le modèle sur lequel aucune réponse ne repose (jours)"
         }
+        (Setting::DefaultLanguage, Lang::En) => "Default language of the interface",
+        (Setting::DefaultLanguage, Lang::Fr) => "Langue par défaut de l'interface",
     }
 }
 
@@ -512,6 +514,12 @@ pub const fn help(lang: Lang, setting: Setting) -> &'static str {
         (Setting::ChecklistSuggestionRetentionDays, Lang::Fr) => {
             "Un échange avec le modèle — les extraits de code envoyés et la réponse brute — derrière une réponse d'une révision approuvée est conservé aussi longtemps qu'elle. Celui sur lequel rien ne repose est supprimé après ce nombre de jours."
         }
+        (Setting::DefaultLanguage, Lang::En) => {
+            "The language the sign-in page opens in, and the interface for every account that never chose one. A person who picks a language on the top bar keeps it, from any browser, until they pick another: changing this setting does not override their choice. Reports and exports keep the language asked for when they are produced."
+        }
+        (Setting::DefaultLanguage, Lang::Fr) => {
+            "La langue dans laquelle s'ouvre la page de connexion, et l'interface de tout compte qui n'en a jamais choisi. Une personne qui choisit une langue dans la barre du haut la garde, depuis n'importe quel navigateur, jusqu'à ce qu'elle en choisisse une autre : changer ce paramètre ne remplace pas son choix. Les rapports et exports gardent la langue demandée au moment de les produire."
+        }
     }
 }
 
@@ -534,6 +542,8 @@ pub fn choice(lang: Lang, setting: Setting, value: &str) -> &str {
         (Setting::FourEyesChampionApproves, "developers_endorsed", Lang::Fr) => {
             "Demandes des développeurs, visées — un RSSI ou un administrateur accorde les exceptions"
         }
+        (Setting::DefaultLanguage, "en", _) => "English",
+        (Setting::DefaultLanguage, "fr", _) => "Français",
         // The visibility rule is read loosely by the server (`VisibilityMode::of`: case and spaces aside, anything
         // but "everyone" partitions); the words follow the same reading.
         (Setting::TargetVisibility, v, lang) => {

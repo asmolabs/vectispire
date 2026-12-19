@@ -39,6 +39,11 @@ pub struct UserSummary {
     /// does not answer it yet, and a missing preference is no reason to refuse the sign-in.
     #[serde(default = "crate::view::ViewMode::unstated")]
     pub view: crate::view::ViewMode,
+    /// The language the account last chose; `null` while it never chose, and the installation's
+    /// `defaultLanguage` ([`SignInMethods`]) applies. Not resolved here on purpose: an account that never
+    /// chose follows the default when an administrator changes it.
+    #[serde(default)]
+    pub language: Option<crate::view::InterfaceLanguage>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -89,6 +94,11 @@ pub struct SignInMethods {
     pub gitlab_url: Option<String>,
     #[serde(default)]
     pub brand_name: Option<String>,
+    /// The language the interface opens in for whoever has not chosen one (`default_language`): read
+    /// before sign-in, so the sign-in page itself is in it. Defaulted on reading, for a server that does
+    /// not answer it yet.
+    #[serde(default = "crate::view::InterfaceLanguage::unstated")]
+    pub default_language: crate::view::InterfaceLanguage,
 }
 
 /// `GET /api/v1/build`: which build an installation runs, for the footer of every screen — Java's `BuildIdentity`.

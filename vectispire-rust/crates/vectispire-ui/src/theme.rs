@@ -121,6 +121,30 @@ pub fn keep_page_size(size: usize) {
     }
 }
 
+const LANG_KEY: &str = "vectispire.lang";
+
+/// The language this browser last chose, if it chose one — what the sign-in page opens in before the server
+/// says the installation's default, and what a signed-in account that never chose keeps reading in. A word
+/// this build cannot name is no choice.
+#[must_use]
+pub fn remembered_lang() -> Option<crate::i18n::Lang> {
+    stored(LANG_KEY)
+        .and_then(|word| vectispire_contracts::view::InterfaceLanguage::from_wire(&word))
+        .map(crate::i18n::Lang::of)
+}
+
+/// Remembers the language just chosen, in this browser — the account keeps it too, when one is signed in.
+pub fn keep_lang(lang: crate::i18n::Lang) {
+    #[cfg(target_arch = "wasm32")]
+    if let Some(storage) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+        let _ = storage.set_item(LANG_KEY, lang.interface().wire_name());
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let _ = lang;
+    }
+}
+
 /// Whether this browser keeps the menu folded to its icons — a layout preference, like the theme.
 #[must_use]
 pub fn menu_folded() -> bool {

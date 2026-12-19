@@ -76,6 +76,25 @@ pub enum Lang {
     Fr,
 }
 
+impl Lang {
+    /// The language as the server keeps it — the account's choice and the installation's default.
+    #[must_use]
+    pub const fn interface(self) -> vectispire_contracts::view::InterfaceLanguage {
+        match self {
+            Self::En => vectispire_contracts::view::InterfaceLanguage::English,
+            Self::Fr => vectispire_contracts::view::InterfaceLanguage::French,
+        }
+    }
+
+    #[must_use]
+    pub const fn of(language: vectispire_contracts::view::InterfaceLanguage) -> Self {
+        match language {
+            vectispire_contracts::view::InterfaceLanguage::English => Self::En,
+            vectispire_contracts::view::InterfaceLanguage::French => Self::Fr,
+        }
+    }
+}
+
 mod problems;
 mod template;
 mod text;

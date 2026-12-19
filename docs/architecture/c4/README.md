@@ -49,7 +49,7 @@ flowchart TB
     subgraph vs["Vectispire Platform 2.0.0"]
         UI["Dioxus 0.7 WASM UI<br/>(vectispire-ui · vectispire-contracts)"]
         API["Axum Control Plane<br/>(vectispire-server · Rust 2024)"]
-        DB[("Database Engine<br/>MySQL 8.4/9.x or PostgreSQL 17/19<br/>Migrations V1–V17")]
+        DB[("Database Engine<br/>MySQL 8.4/9.x or PostgreSQL 17/19<br/>Migrations V1–V18")]
         RT["Container Runtime<br/>Docker Socket Proxy / Kubernetes Pods"]
         AGENT["Vectispire Remote Agent<br/>(vectispire-agent · never storage)"]
         VERIFY["Offline Auditor Verifier<br/>(vectispire-verify · no DB, no network)"]
@@ -82,7 +82,7 @@ flowchart TB
         CONT["vectispire-contracts<br/>Wire DTOs & validators"]
         CRYP["vectispire-crypto<br/>AEAD, Argon2id, Ed25519/X25519/P-256"]
         DOM["vectispire-domain (facade)<br/>platform → findings → assessment → delivery<br/>(128 modules, 0 cycles)"]
-        STOR["vectispire-storage (ONLY sqlx crate)<br/>Typed queries, V1–V17, java_import"]
+        STOR["vectispire-storage (ONLY sqlx crate)<br/>Typed queries, V1–V18, java_import"]
         SCAN["vectispire-scanning (NEVER storage)<br/>git/ssh clone, Docker/K8s executors, excerpts"]
     end
 

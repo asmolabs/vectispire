@@ -39,6 +39,7 @@ fn methods(brand: Option<&str>) -> SignInMethods {
         label: None,
         gitlab_url: None,
         brand_name: brand.map(str::to_owned),
+        default_language: vectispire_domain::view::InterfaceLanguage::English,
     }
 }
 

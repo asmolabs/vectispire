@@ -93,7 +93,7 @@ toujours par `pending_approval` et ne deviennent effectifs que lorsqu'un **secon
 `triage_approved_by`, `triage_approved_at` et `triage_approval = 'four_eyes'` (les acceptations
 préexistantes portent `'legacy'`).
 
-## Schéma Rust (V1–V17) et SQL multi-moteur
+## Schéma Rust (V1–V18) et SQL multi-moteur
 
 Vectispire 2.0.0 possède son propre schéma SQL natif écrit à la main sous
 `vectispire-rust/crates/vectispire-storage/schema/`, suivi dans `vectispire_schema_history` par
@@ -148,7 +148,7 @@ refuse en nommant `vectispire migrate`. Deux sous-commandes dédiées gèrent le
    source (jusqu'à la V106), ouvre une ligne d'import non terminée sur la cible vide, rejoue les
    migrations Java embarquées (`java-flyway/`) si la source est antérieure à V106, copie chaque
    table dans l'ordre des clés étrangères (en gérant les cycles), vérifie les comptages et les
-   empreintes par table, recale les séquences/auto-incréments, applique les migrations Rust V2–V17,
+   empreintes par table, recale les séquences/auto-incréments, applique les migrations Rust V2–V18,
    contrôle la chaîne d'audit et les secrets scellés, puis marque l'import terminé. Supporte la
    conversion croisée (MySQL ↔ PostgreSQL).
 2. **`vectispire upgrade-schema`** : applique les migrations Rust en attente sous un compte

@@ -4,7 +4,7 @@ use crate::eviction::rerun_on_eviction;
 use crate::{Database, Engine, Result, StorageError, flag, on};
 use vectispire_domain::account::Username;
 use vectispire_domain::role::Role;
-use vectispire_domain::view::ViewMode;
+use vectispire_domain::view::{InterfaceLanguage, ViewMode};
 use vectispire_kernel::ids::UserId;
 use vectispire_kernel::instant::Instant;
 
@@ -24,6 +24,8 @@ pub struct Account {
     pub federated: bool,
     /// The view the account last chose — `None` while it never chose, and its role decides (`ViewMode::of`).
     pub view: Option<ViewMode>,
+    /// The language the account last chose — `None` while it never chose, and `default_language` decides.
+    pub language: Option<InterfaceLanguage>,
 }
 
 impl Account {
@@ -68,6 +70,21 @@ pub(crate) fn stored_view(account: i64, stored: Option<&str>) -> Option<ViewMode
     view
 }
 
+/// The language `t_user.interface_language` holds — read as "never chose" when nobody can name it, for the
+/// reason [`stored_view`] gives: a preference, never worth refusing the account over.
+pub(crate) fn stored_language(account: i64, stored: Option<&str>) -> Option<InterfaceLanguage> {
+    let stored = stored?;
+    let language = InterfaceLanguage::from_wire(stored);
+    if language.is_none() {
+        tracing::warn!(
+            account,
+            language = stored,
+            "unknown language: the default is shown"
+        );
+    }
+    language
+}
+
 #[derive(sqlx::FromRow)]
 struct AccountRow {
     id: i64,
@@ -81,6 +98,7 @@ struct AccountRow {
     password: Option<String>,
     federated: i64,
     view_mode: Option<String>,
+    interface_language: Option<String>,
 }
 
 impl TryFrom<AccountRow> for Account {
@@ -88,8 +106,10 @@ impl TryFrom<AccountRow> for Account {
 
     fn try_from(row: AccountRow) -> Result<Self> {
         let view = stored_view(row.id, row.view_mode.as_deref());
+        let language = stored_language(row.id, row.interface_language.as_deref());
         Ok(Self {
             view,
+            language,
             // An unknown role is reported, never mapped to a default: a default role is an
             // authorization nobody granted.
             role: Role::from_wire(&row.role).ok_or_else(|| {
@@ -114,7 +134,7 @@ impl TryFrom<AccountRow> for Account {
 fn select(engine: Engine, condition: &str) -> crate::Sql<'static> {
     let sql = format!(
         "select id, username, email, display_name, role, {} as is_active, {} as must_change_password, \
-         {} as mfa_enabled, password, {} as federated, view_mode from t_user where {condition}",
+         {} as mfa_enabled, password, {} as federated, view_mode, interface_language from t_user where {condition}",
         engine.flag("is_active"),
         engine.flag("must_change_password"),
         engine.flag("mfa_enabled"),
@@ -233,6 +253,19 @@ pub async fn set_view(db: &Database, id: UserId, view: ViewMode) -> Result<()> {
     on!(db, |pool, engine| {
         sqlx::query(&engine.sql("update t_user set view_mode = ? where id = ?"))
             .bind(view.wire_name())
+            .bind(id.0)
+            .execute(pool)
+            .await?;
+        Ok(())
+    })
+}
+
+/// The account's own choice of language, kept for its next sign-in — whichever browser it signs in from.
+/// `updated_at` is left alone, as [`set_view`] leaves it.
+pub async fn set_language(db: &Database, id: UserId, language: InterfaceLanguage) -> Result<()> {
+    on!(db, |pool, engine| {
+        sqlx::query(&engine.sql("update t_user set interface_language = ? where id = ?"))
+            .bind(language.wire_name())
             .bind(id.0)
             .execute(pool)
             .await?;

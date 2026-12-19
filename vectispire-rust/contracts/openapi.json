@@ -2172,6 +2172,52 @@
         "x-vectispire-requirement": "OwnAccount"
       }
     },
+    "/api/v1/auth/me/language": {
+      "put": {
+        "operationId": "auth_choose_language",
+        "tags": [
+          "auth"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LanguageChoice"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserSummary"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "A refusal, as an RFC 9457 problem carrying its code.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-vectispire-requirement": "Personal"
+      }
+    },
     "/api/v1/auth/me/view": {
       "put": {
         "operationId": "auth_choose_view",
@@ -29753,6 +29799,14 @@
         ],
         "description": "One integration as the registry answers it."
       },
+      "InterfaceLanguage": {
+        "type": "string",
+        "enum": [
+          "en",
+          "fr"
+        ],
+        "description": "The language the interface reads in. **A preference, never a right**, as the view is: no route\nanswers differently for it, and an export or a report keeps its own `language` parameter."
+      },
       "InventoryStatus": {
         "oneOf": [
           {
@@ -31112,6 +31166,18 @@
           "yaml"
         ],
         "description": "The languages a rule can be written for, by their Semgrep spelling."
+      },
+      "LanguageChoice": {
+        "type": "object",
+        "properties": {
+          "language": {
+            "$ref": "#/components/schemas/InterfaceLanguage"
+          }
+        },
+        "required": [
+          "language"
+        ],
+        "description": "What the account's own language switch sends."
       },
       "LastScan": {
         "type": "object",
@@ -39102,7 +39168,8 @@
           "licenses",
           "checklists",
           "tickets",
-          "model_review"
+          "model_review",
+          "interface"
         ],
         "description": "The group the screen files a setting under."
       },
@@ -39632,6 +39699,7 @@
           "ai_review_allow_remote_url",
           "ai_review_risk_acknowledged_by",
           "ai_review_risk_acknowledged_at",
+          "default_language",
           "compliance_freshness_days",
           "isms_scope_statement",
           "isms_scope_assets",
@@ -40009,6 +40077,11 @@
               "null"
             ],
             "default": null
+          },
+          "defaultLanguage": {
+            "$ref": "#/components/schemas/InterfaceLanguage",
+            "description": "The language the interface opens in for whoever has not chosen one (`default_language`): read\nbefore sign-in, so the sign-in page itself is in it. Defaulted on reading, for a server that does\nnot answer it yet.",
+            "default": "en"
           }
         },
         "required": [
@@ -40016,7 +40089,8 @@
           "configured",
           "label",
           "gitlabUrl",
-          "brandName"
+          "brandName",
+          "defaultLanguage"
         ]
       },
       "SignatureFields": {
@@ -42734,6 +42808,18 @@
             "$ref": "#/components/schemas/ViewMode",
             "description": "The view the interface opens in: the account's last choice, or its role's while it never chose.\nDefaulted on reading: during a rolling upgrade the new interface may sign in against a replica that\ndoes not answer it yet, and a missing preference is no reason to refuse the sign-in.",
             "default": "normal"
+          },
+          "language": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/InterfaceLanguage"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The language the account last chose; `null` while it never chose, and the installation's\n`defaultLanguage` ([`SignInMethods`]) applies. Not resolved here on purpose: an account that never\nchose follows the default when an administrator changes it.",
+            "default": null
           }
         },
         "required": [
@@ -42743,7 +42829,8 @@
           "mustChangePassword",
           "mfaEnabled",
           "secondFactorRequired",
-          "view"
+          "view",
+          "language"
         ]
       },
       "VerdictRegister": {

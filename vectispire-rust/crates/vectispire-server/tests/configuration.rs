@@ -276,7 +276,7 @@ mod settings_routes {
 
         let read = app.get("/api/v1/settings", &user).await;
         assert_eq!(read.status, StatusCode::OK, "{}", read.text);
-        assert_eq!(read.body["settings"].as_array().map(Vec::len), Some(57));
+        assert_eq!(read.body["settings"].as_array().map(Vec::len), Some(58));
         let url = entry(&read.body, "notification_webhook_url");
         assert_eq!(url["value"], Value::Null);
         assert_eq!(url["configured"], true);
@@ -662,6 +662,68 @@ mod settings_routes {
             .await,
             1
         );
+    }
+
+    /// The interface's default language: English until an administrator says otherwise, read by the sign-in
+    /// page before anyone is signed in, and one of the languages the interface knows.
+    #[tokio::test]
+    async fn the_default_language_is_an_administrators_and_the_sign_in_page_reads_it() {
+        let app = App::new("settings_default_language").await;
+        let admin = app.token("admin", Role::Admin).await;
+        let ciso = app.token("ciso", Role::Ciso).await;
+        let opening = async || {
+            app.call(Method::GET, "/api/v1/auth/methods", None, None)
+                .await
+                .body["defaultLanguage"]
+                .clone()
+        };
+        assert_eq!(
+            opening().await,
+            json!("en"),
+            "nobody chose: English, as before"
+        );
+        let read = app.get("/api/v1/settings", &ciso).await;
+        let language = entry(&read.body, "default_language");
+        assert_eq!(
+            (language["section"].as_str(), language["default"].as_str()),
+            (Some("interface"), Some("en")),
+            "{language}"
+        );
+
+        // Every account that never chose reads in it: an administrator's, not a CISO's.
+        let refused = app
+            .put("/api/v1/settings", &ciso, json!({"default_language": "fr"}))
+            .await;
+        assert_eq!(refused.status, StatusCode::FORBIDDEN, "{}", refused.text);
+        let unknown = app
+            .put(
+                "/api/v1/settings",
+                &admin,
+                json!({"default_language": "de"}),
+            )
+            .await;
+        assert_eq!(unknown.status, StatusCode::BAD_REQUEST, "{}", unknown.text);
+        assert_eq!(
+            unknown.detail(),
+            "Default language of the interface — Expected value: en or fr."
+        );
+        assert_eq!(app.stored("default_language").await, None);
+
+        let saved = app
+            .put(
+                "/api/v1/settings",
+                &admin,
+                json!({"default_language": "fr"}),
+            )
+            .await;
+        assert_eq!(saved.status, StatusCode::OK, "{}", saved.text);
+        assert_eq!(opening().await, json!("fr"));
+
+        // A word a later version wrote, met after a rollback: the sign-in page still opens, in English.
+        vectispire_storage::settings::put(&app.db, "default_language", "de")
+            .await
+            .expect("a later version's language");
+        assert_eq!(opening().await, json!("en"));
     }
 
     #[tokio::test]

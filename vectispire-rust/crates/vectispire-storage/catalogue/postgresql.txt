@@ -1035,6 +1035,7 @@ column t_user.display_name 5 character varying(255) null
 column t_user.email 3 character varying(255) null
 column t_user.github_id 9 character varying(255) null
 column t_user.id 1 bigint not null extra=identity always
+column t_user.interface_language 21 character varying(8) null
 column t_user.is_active 8 boolean not null
 column t_user.keycloak_id 10 character varying(255) null
 column t_user.mfa_backup_codes 16 text null
