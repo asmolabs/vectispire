@@ -593,6 +593,20 @@ impl Api {
         .await
     }
 
+    /// Keeps the language the account chose, for its next sign-in from any browser.
+    pub async fn choose_language(
+        &self,
+        token: &Bearer,
+        language: vectispire_contracts::view::InterfaceLanguage,
+    ) -> ApiResult<UserSummary> {
+        self.put(
+            "/api/v1/auth/me/language",
+            &vectispire_contracts::view::LanguageChoice { language },
+            token,
+        )
+        .await
+    }
+
     /// Which build the server runs, for the footer: signed in only, as the route is.
     pub async fn build(&self, token: &Bearer) -> ApiResult<BuildIdentity> {
         self.get("/api/v1/build", token).await
@@ -1322,6 +1336,7 @@ mod tests {
             mfa_enabled: false,
             second_factor_required: false,
             view: vectispire_contracts::view::ViewMode::Normal,
+            language: None,
         };
         let session: SessionSignal = use_signal(|| {
             Some(Session {

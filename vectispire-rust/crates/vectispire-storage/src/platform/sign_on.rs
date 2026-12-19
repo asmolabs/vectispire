@@ -68,6 +68,7 @@ struct Row {
     keycloak_id: Option<String>,
     scim_lowered_from: Option<String>,
     view_mode: Option<String>,
+    interface_language: Option<String>,
 }
 
 impl Row {
@@ -95,6 +96,7 @@ impl Row {
     fn account(self, role: Role) -> Account {
         Account {
             view: crate::users::stored_view(self.id, self.view_mode.as_deref()),
+            language: crate::users::stored_language(self.id, self.interface_language.as_deref()),
             id: self.id,
             username: self.username,
             email: self.email,
@@ -113,7 +115,7 @@ impl Row {
 fn locked(engine: Engine, condition: &str) -> crate::Sql<'static> {
     let sql = format!(
         "select id, username, email, display_name, role, {} as is_active, {} as must_change_password,
-                {} as mfa_enabled, password, keycloak_id, scim_lowered_from, view_mode
+                {} as mfa_enabled, password, keycloak_id, scim_lowered_from, view_mode, interface_language
            from t_user where {condition} for update",
         engine.flag("is_active"),
         engine.flag("must_change_password"),

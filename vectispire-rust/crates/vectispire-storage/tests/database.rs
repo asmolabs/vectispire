@@ -417,17 +417,20 @@ async fn v16_converts_the_tables_an_earlier_migrator_left_in_the_databases_chara
         )
         .await
         .expect("history"),
-        2
+        3
     );
     // The history is applied in order, so what came after V16 is forgotten with it and applied again behind
-    // it: V17's column is taken out first, or its `add column` would meet the column it adds.
+    // it: V17's and V18's columns are taken out first, or their `add column` would meet the column it adds.
     fixtures::execute(&db, "alter table t_user drop column view_mode")
         .await
         .expect("as before V17");
+    fixtures::execute(&db, "alter table t_user drop column interface_language")
+        .await
+        .expect("as before V18");
 
     assert_eq!(
         migrate::migrate(&db).await.expect("V16 applies").applied,
-        [16, 17]
+        [16, 17, 18]
     );
     assert_eq!(outside_our_character_set(&db).await, Vec::<String>::new());
     assert_eq!(

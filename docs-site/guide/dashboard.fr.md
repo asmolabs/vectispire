@@ -157,6 +157,18 @@ construction — voir [Qualité du code](quality.md).
 
 ![Le tableau de bord en thème sombre.](../assets/screens/fr/dashboard-dark.png)
 
+## Langue de l'interface
+
+Le bouton **FR** / **EN** de la barre du haut change la langue de l'interface. Le choix est conservé avec
+le compte, donc identique à la prochaine connexion et depuis un autre navigateur ; le navigateur le garde
+aussi, pour la page de connexion.
+
+Tant qu'une personne n'a jamais choisi, l'interface s'ouvre dans la **langue par défaut** de
+l'installation : un administrateur la règle dans **Paramètres › Interface** (anglais par défaut). La page
+de connexion s'ouvre dans la dernière langue choisie dans ce navigateur, sinon dans cette langue par
+défaut. Changer la langue par défaut ne remplace pas le choix d'une personne. Les rapports et exports
+gardent la langue demandée au moment de les produire.
+
 ## La vue d'ensemble Sécurité
 
 Par cible : le verdict de barrière, le backlog courant par gravité, et la date du dernier scan.

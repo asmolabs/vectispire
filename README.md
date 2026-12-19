@@ -523,7 +523,7 @@ vectispire-rust/
 │   ├── vectispire-domain-assessment/  # Compliance, OWASP, scorecards, posture, triage, reports
 │   ├── vectispire-domain-delivery/    # Checklists, notifications, tickets, forges, bundles
 │   ├── vectispire-domain/             # Facade re-exporting all 4 domain area crates
-│   ├── vectispire-storage/            # Exclusive sqlx 0.9 SQL layer + V1–V17 schema + migrate
+│   ├── vectispire-storage/            # Exclusive sqlx 0.9 SQL layer + V1–V18 schema + migrate
 │   ├── vectispire-scanning/           # Git/SSH clone, Docker & Kubernetes ContainerExecutor
 │   ├── vectispire-server/             # Axum HTTP API, pipeline, auth, background jobs, built-in worker
 │   ├── vectispire-agent/              # Remote worker binary (no storage dependency in build graph)

@@ -254,6 +254,15 @@ ollama pull gemma4:e4b-it-qat   # ~6,1 Go, plus léger et plus rapide, revue de 
     tourne uniquement sur processeur et l'inférence est nettement plus lente. Installez-le en
     natif sur ces machines.
 
+## Interface
+
+*Langue par défaut de l'interface* (`default_language`, `en` ou `fr`, anglais par défaut) est la langue
+dans laquelle s'ouvrent la page de connexion et l'interface de tout compte qui n'en a jamais choisi.
+Elle revient à un administrateur : tous ces comptes la lisent. Une personne qui choisit **FR** ou **EN**
+dans la barre du haut garde ce choix avec son compte, depuis n'importe quel navigateur ; changer la
+langue par défaut ne le remplace pas. Les rapports et exports gardent la langue demandée au moment de
+les produire.
+
 ## Personnalisation
 
 `VECTISPIRE_BRAND_NAME` pose le nom d'instance affiché dans l'en-tête, dans les rapports PDF et

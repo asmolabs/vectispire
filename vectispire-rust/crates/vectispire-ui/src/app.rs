@@ -223,11 +223,31 @@ impl Route {
 pub fn App() -> Element {
     let session = use_context_provider::<SessionSignal>(|| Signal::new(None::<Session>));
     let notice = use_context_provider::<NoticeSignal>(|| Signal::new(None));
-    let lang = use_context_provider(|| Signal::new(Lang::default()));
+    // The language: this browser's last choice from the first frame, then — the one the account keeps, once
+    // signed in, or while neither chose, the installation's default (`default_language`).
+    let mut lang =
+        use_context_provider(|| Signal::new(theme::remembered_lang().unwrap_or_default()));
     // `<html lang>` follows the reader's choice: a screen reader reads French with French phonetics.
     use_effect(move || page::set_lang(lang()));
     // The one client, which signs out the session the server stopped accepting — every screen's calls.
-    use_context_provider(|| Api::ending(SessionEnd::new(session, notice)));
+    let api = use_context_provider(|| Api::ending(SessionEnd::new(session, notice)));
+    // A hint, as the sign-in page reads it: unread, the browser's choice or English stands.
+    let methods = use_resource(move || {
+        let api = api.clone();
+        async move { api.sign_in_methods().await.ok() }
+    });
+    use_effect(move || {
+        let account = session.read().as_ref().and_then(|s| s.user.language);
+        let default = methods
+            .read()
+            .as_ref()
+            .and_then(|m| m.as_ref().map(|m| m.default_language));
+        if let Some(wanted) = opening_language(account, theme::remembered_lang(), default)
+            && *lang.peek() != wanted
+        {
+            lang.set(wanted);
+        }
+    });
     // The theme and the accent this browser remembers, applied once at the start; the preferences change them
     // from there.
     use_context_provider(|| {
@@ -241,6 +261,19 @@ pub fn App() -> Element {
         Signal::new(remembered)
     });
     rsx! { Router::<Route> {} }
+}
+
+/// The language the interface opens in, **the account's choice first**: it follows the person from one
+/// browser to the next, which is what keeping it with the account is for. Then this browser's own choice — the
+/// sign-in page's, or an account's that never chose — and last the installation's default. `None`: nothing
+/// is known yet, and the language shown stays.
+#[must_use]
+pub fn opening_language(
+    account: Option<vectispire_contracts::view::InterfaceLanguage>,
+    browser: Option<Lang>,
+    default: Option<vectispire_contracts::view::InterfaceLanguage>,
+) -> Option<Lang> {
+    account.map(Lang::of).or(browser).or(default.map(Lang::of))
 }
 
 #[must_use]
@@ -298,6 +331,8 @@ const fn swatch(accent: Accent) -> &'static str {
 #[component]
 fn Preferences() -> Element {
     let mut lang = use_lang();
+    let api = use_context::<Api>();
+    let mut session = use_session();
     let mut chosen = use_context::<Signal<Theme>>();
     let mut accent = use_context::<Signal<Accent>>();
     let mut picking = use_signal(|| false);
@@ -358,8 +393,26 @@ fn Preferences() -> Element {
             // The name a screen reader says starts with what is written on the button (WCAG 2.5.3: "FR" said
             // by voice control finds it), the other language's code in that language, the purpose after it in
             // the page's.
+            //
+            // The choice is kept in this browser and, signed in, with the account — the screen changes at once,
+            // as the view's switch does. A server that did not keep it costs only the next browser: this one
+            // remembers it anyway.
             button { r#type: "button", class: "secondary", title: Text::TopbarLanguage.get(l),
-                onclick: move |_| lang.set(if l == Lang::En { Lang::Fr } else { Lang::En }),
+                onclick: move |_| {
+                    let next = if l == Lang::En { Lang::Fr } else { Lang::En };
+                    theme::keep_lang(next);
+                    lang.set(next);
+                    let token = session.write().as_mut().map(|open| {
+                        open.user.language = Some(next.interface());
+                        Bearer::Session(open.token.clone())
+                    });
+                    if let Some(token) = token {
+                        let api = api.clone();
+                        spawn(async move {
+                            let _ = api.choose_language(&token, next.interface()).await;
+                        });
+                    }
+                },
                 span { lang: if l == Lang::En { "fr" } else { "en" }, if l == Lang::En { "FR" } else { "EN" } }
                 span { class: "visually-hidden", {format!(" — {}", Text::TopbarLanguage.get(l))} }
             }

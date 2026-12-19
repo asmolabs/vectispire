@@ -58,6 +58,7 @@ words! {
         SectionChecklists => "Security checklists", "Checklists de sécurité";
         SectionTickets => "Ticket tracker", "Gestionnaire de tickets";
         SectionModelReview => "OWASP review", "Revue OWASP";
+        SectionInterface => "Interface", "Interface";
 
         RuleSetsTitle => "Rule sets", "Jeux de règles";
         RuleSetsSubtitle => "The Semgrep rules every scan runs beside the bundled one. Activating a set resolves the open issues of the rules that leave it — said before, accepted by its number.", "Les règles Semgrep que chaque analyse exécute à côté de la règle fournie. Activer un jeu résout les constats ouverts des règles qui le quittent — annoncé avant, accepté par leur nombre.";
@@ -202,5 +203,6 @@ pub const fn section(section: Section) -> Words {
         Section::Checklists => Words::SectionChecklists,
         Section::Tickets => Words::SectionTickets,
         Section::ModelReview => Words::SectionModelReview,
+        Section::Interface => Words::SectionInterface,
     }
 }

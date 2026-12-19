@@ -22,6 +22,7 @@ fn methods(configured: bool, password: bool, label: Option<&str>) -> SignInMetho
         label: label.map(str::to_owned),
         gitlab_url: None,
         brand_name: None,
+        default_language: vectispire_domain::view::InterfaceLanguage::English,
     }
 }
 

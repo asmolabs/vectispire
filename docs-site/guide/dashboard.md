@@ -147,6 +147,17 @@ repository, and none of it can fail a build — see [Code quality](quality.md).
 
 ![The dashboard in dark mode.](../assets/screens/en/dashboard-dark.png)
 
+## Interface language
+
+The **FR** / **EN** button on the top bar changes the interface's language. The choice is kept with the
+account, so it is the same at the next sign-in and from another browser; the browser keeps it too, for
+the sign-in page.
+
+While a person never chose, the interface opens in the installation's **default language**: an
+administrator sets it in **Settings › Interface** (English by default). The sign-in page opens in the
+language last chosen in this browser, otherwise in that default. Changing the default does not override
+a person's choice. Reports and exports keep the language asked for when they are produced.
+
 ## The security overview
 
 Per target: the gate verdict, the standing backlog by severity, and when it was last

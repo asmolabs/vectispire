@@ -5,7 +5,7 @@
 //! session, it answers `mfa_required` with a challenge's token, and `/mfa/verify` trades the token and a
 //! code for the session.
 
-use crate::auth::{AnyAccount, Caller, Client, OwnAccount};
+use crate::auth::{AnyAccount, Caller, Client, OwnAccount, Personal};
 use crate::error::{ApiError, ApiResult};
 use crate::extract::Body;
 use crate::mfa_service::{self, Challenge, Verdict};
@@ -25,13 +25,15 @@ use vectispire_domain::oidc;
 use vectispire_domain::password_policy::PasswordContext;
 use vectispire_domain::problem::ProblemCode;
 use vectispire_domain::session::{Assurance, HANDOFF_LIFETIME, Standing};
+use vectispire_domain::settings::Setting;
 use vectispire_domain::siem::SecurityEventType;
-use vectispire_domain::view::{ViewChoice, ViewMode};
+use vectispire_domain::view::{InterfaceLanguage, LanguageChoice, ViewChoice, ViewMode};
 use vectispire_kernel::ids::UserId;
 use vectispire_kernel::secret::Secret;
 use vectispire_kernel::text::is_java_blank;
 use vectispire_storage::audit::Record;
 use vectispire_storage::sessions::{self, Origin, Session};
+use vectispire_storage::settings;
 use vectispire_storage::users::{self, Account};
 
 /// The account as the interface reads it, on a session whose sign-in proved `assurance`.
@@ -45,6 +47,7 @@ pub(crate) fn summary(account: &Account, assurance: Assurance) -> UserSummary {
         second_factor_required: Standing::of(account.role, account.mfa_enabled, assurance)
             == Standing::EnrolmentRequired,
         view: ViewMode::of(account.role, account.view),
+        language: account.language,
     }
 }
 
@@ -523,7 +526,20 @@ pub(in crate::routes) async fn methods(State(state): State<AppState>) -> Json<Si
         label: state.access.sign_on.label().map(str::to_owned),
         gitlab_url: None,
         brand_name: Some(state.documents.brand.as_str().to_owned()),
+        default_language: default_language(&state).await,
     })
+}
+
+/// `default_language`, as the sign-in page opens in. **A database that cannot answer leaves the page in
+/// English rather than closed**: the page is how anyone gets in, and its words are no reason to refuse it.
+async fn default_language(state: &AppState) -> InterfaceLanguage {
+    match settings::get(&state.db, Setting::DefaultLanguage.key()).await {
+        Ok(stored) => InterfaceLanguage::of_setting(stored.as_deref()),
+        Err(error) => {
+            tracing::warn!(%error, "default language unread: the sign-in page opens in English");
+            InterfaceLanguage::unstated()
+        }
+    }
 }
 
 pub(in crate::routes) async fn me(caller: Caller<OwnAccount>) -> Json<UserSummary> {
@@ -547,6 +563,23 @@ pub(in crate::routes) async fn choose_view(
     users::set_view(&state.db, UserId(caller.account.id), body.view).await?;
     let mut account = caller.account.clone();
     account.view = Some(body.view);
+    Ok(Json(summary(&account, caller.credential.assurance)))
+}
+
+/// The account's own choice of language, kept for its next sign-in — the twin of [`choose_view`], neither
+/// authorizing nor audited for the same reasons.
+///
+/// `Personal`, where the view's is `AnyAccount`: the audit reader has no view to shorten, but it reads its two
+/// screens in a language as everyone does. A session that owes a password change or a second factor still may
+/// not: the browser keeps the choice meanwhile, and the account takes it at the next click once it is free.
+pub(in crate::routes) async fn choose_language(
+    State(state): State<AppState>,
+    caller: Caller<Personal>,
+    Body(body): Body<LanguageChoice>,
+) -> ApiResult<Json<UserSummary>> {
+    users::set_language(&state.db, UserId(caller.account.id), body.language).await?;
+    let mut account = caller.account.clone();
+    account.language = Some(body.language);
     Ok(Json(summary(&account, caller.credential.assurance)))
 }
 

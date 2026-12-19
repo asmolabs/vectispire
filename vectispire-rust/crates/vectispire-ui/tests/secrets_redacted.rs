@@ -57,6 +57,7 @@ fn the_session_never_prints_its_token() {
             mfa_enabled: false,
             second_factor_required: false,
             view: vectispire_contracts::view::ViewMode::Normal,
+            language: None,
         },
     };
     assert_redacted(&session, SECRET);

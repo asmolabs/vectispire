@@ -104,14 +104,16 @@ impl Setting {
     }
 
     /// Only an administrator changes it: a credential's destination, the switches that open the
-    /// internal network to the SIEM export and the notifications, the token's declared expiry, and the
-    /// Ollama endpoint — which receives every report's findings and admits private addresses by design.
+    /// internal network to the SIEM export and the notifications, the token's declared expiry, the
+    /// Ollama endpoint — which receives every report's findings and admits private addresses by design —
+    /// and the interface's default language, which every account that never chose one reads in.
     #[must_use]
     pub const fn administrator_only(self) -> bool {
         self.directs_credential().is_some()
             || matches!(
                 self,
                 Self::AiReviewOllamaUrl
+                    | Self::DefaultLanguage
                     | Self::TicketTokenExpiresOn
                     | Self::SiemAllowPrivateDestination
                     | Self::NotificationAllowPrivateUrl
@@ -162,6 +164,8 @@ impl Setting {
             Self::FourEyesChampionApproves => {
                 Some(&["any_request", "developers_only", "developers_endorsed"])
             }
+            // `crate::view::InterfaceLanguage`'s spellings (`tests` hold the two equal).
+            Self::DefaultLanguage => Some(&["en", "fr"]),
             _ => None,
         }
     }
@@ -182,6 +186,7 @@ wire_enum! {
         Checklists => "checklists",
         Tickets => "tickets",
         ModelReview => "model_review",
+        Interface => "interface",
     }
 }
 
@@ -230,6 +235,7 @@ catalogue! {
     AiReviewAllowRemoteUrl => "ai_review_allow_remote_url", Boolean, ModelReview, "Allow a public model endpoint", "false", Plain, security: true;
     AiReviewRiskAcknowledgedBy => "ai_review_risk_acknowledged_by", Text, ModelReview, "Data-leak risk accepted by", "", Plain, security: false;
     AiReviewRiskAcknowledgedAt => "ai_review_risk_acknowledged_at", Text, ModelReview, "Data-leak risk accepted on", "", Plain, security: false;
+    DefaultLanguage => "default_language", Text, Interface, "Default language of the interface", "en", Plain, security: false;
     ComplianceFreshnessDays => "compliance_freshness_days", Integer, Remediation, "Compliance: an observation counts as current for", "30", Plain, security: false;
     IsmsScopeStatement => "isms_scope_statement", Text, Retention, "Certified scope", "", Plain, security: false;
     IsmsScopeAssets => "isms_scope_assets", Integer, Retention, "Assets the certified scope covers", "0", Plain, security: false;

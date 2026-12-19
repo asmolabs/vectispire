@@ -237,6 +237,14 @@ ollama pull gemma4:e4b-it-qat   # ~6.1 GB, lighter and faster, lower review qual
     Docker Desktop has no GPU or Metal passthrough on Apple Silicon, so a containerised
     Ollama runs CPU-only and inference is noticeably slower. Install natively there.
 
+## Interface
+
+*Default language of the interface* (`default_language`, `en` or `fr`, English by default) is the
+language the sign-in page opens in, and the interface of every account that never chose one. It is an
+administrator's: every such account reads in it. A person who picks **FR** or **EN** on the top bar
+keeps that choice with their account, from any browser; changing the default does not override it.
+Reports and exports keep the language asked for when they are produced.
+
 ## Branding
 
 `VECTISPIRE_BRAND_NAME` sets the instance name shown in the header, the PDF reports and
