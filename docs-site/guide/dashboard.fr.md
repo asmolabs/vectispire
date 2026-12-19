@@ -22,8 +22,8 @@ serveur lui refuserait.
 
 La barre du haut porte un sélecteur à deux positions, **Simplifiée** et **Normale** ; sur un téléphone, il est au pied du menu.
 
-- **Simplifiée** garde les quelques écrans qu'une personne ouvre pour faire sa part : *Mon travail* à
-  la place du tableau de bord, le glossaire et *À qui demander*, les issues, les dépôts, les solutions et leurs projets ; pour un développeur, aussi le plan de
+- **Simplifiée** garde les quelques écrans qu'une personne ouvre pour faire sa part : *Mon travail* — ou,
+  pour qui voit tous les dépôts et images, *État de la sécurité* — à la place du tableau de bord, le glossaire et *À qui demander*, les issues, les dépôts, les solutions et leurs projets ; pour un développeur, aussi le plan de
   remédiation et les scans ; pour qui agit ou approuve, les approbations — ses propres demandes et
   celles à décider ; pour les rôles qui lisent la
   gouvernance, la matrice de conformité et les verdicts du gate ; pour un administrateur, les comptes.
@@ -39,9 +39,39 @@ des écrans du menu du rôle, une page retirée s'ouvre toujours par son adresse
 serveur répond à chaque requête exactement comme en vue normale. Le compte qui ne lit que le journal
 d'audit a deux écrans et pas de sélecteur.
 
+### État de la sécurité {#state-of-security}
+
+Pour un administrateur, un CISO ou un auditeur — qui voit tous les dépôts et toutes les images —, la page
+d'accueil de la vue simplifiée est **État de la sécurité** :
+
+- **Une phrase de verdict**, le plus grave d'abord : des failles activement exploitées ouvertes, puis des dépôts et
+  images qui ne peuvent pas être livrés, puis des constats en retard sur leur échéance ; sinon « sous contrôle ».
+- **Cinq chiffres**, chacun un lien vers son détail : combien peuvent être livrés, activement exploitées, en retard
+  sur leur échéance, constats critiques ouverts, et dépôts et images jamais analysés ou dont la dernière analyse a
+  échoué. Ce sont les mêmes chiffres que sur les écrans détaillés.
+- **Ce qui s'est dégradé en 30 jours** : les constats ouverts qui ont augmenté, le temps de correction qui a
+  grandi d'au moins un jour, plus de constats trouvés que corrigés. C'est mesuré sur tout ce que vous voyez, pas
+  dépôt par dépôt — Vectispire ne garde pas d'historique par dépôt à comparer.
+- Pour qui approuve, le nombre de demandes qui attendent sa décision, avec un lien pour les décider.
+
+La vue normale garde le tableau de bord complet.
+
+### Une décision à la fois {#one-decision-at-a-time}
+
+Pour un security champion, un CISO ou un administrateur, les approbations en vue simplifiée deviennent **Une
+décision à la fois** : les demandes d'exception faites par d'autres, la plus ancienne d'abord, une carte chacune —
+qui demande, quel statut, la raison donnée, le constat avec un lien vers lui, et la durée de l'exception.
+
+- **Approuver** (ou **Viser**, quand l'approbation d'un champion ne fait que viser) et **Refuser**, par les mêmes
+  routes que la file complète. Refuser demande une raison : la personne qui a demandé la lit.
+- Une demande réservée à un CISO ou à un administrateur le dit et n'offre pas d'approbation ; elle peut toujours
+  être refusée.
+- **Plus tard** laisse une demande pour plus tard ; après la dernière carte, celles laissées sont comptées.
+- Vos propres demandes et les règles permanentes restent dans la file complète, avec un lien depuis la page.
+
 ### Mon travail
 
-En vue simplifiée, la page d'accueil est **Mon travail** : seulement ce qui vous attend.
+En vue simplifiée, la page d'accueil des autres rôles est **Mon travail** : seulement ce qui vous attend.
 
 - **Ce qui bloque une livraison** — les dépôts et images que vous voyez dont le gate échoue, chacun avec
   la première raison donnée par le gate ; ceux qui ne sont pas listés sont comptés, avec un lien vers

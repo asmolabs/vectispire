@@ -401,11 +401,18 @@ pub fn menu_in(lang: Lang, role: Option<Role>, view: ViewMode) -> Vec<MenuGroup>
             group
                 .entries
                 .retain(|(route, _)| kept_when_simplified(route, role));
-            // The same address, another page: in this view the home is "My work" and the remediation "One update,
-            // many fixes", and their entries say so.
+            // The same address, another page: in this view the home is "My work" — or, for whoever sees the whole
+            // estate, "State of security" —, the remediation "One update, many fixes" and an approver's queue "One
+            // decision at a time", and their entries say so.
             for (route, name) in &mut group.entries {
                 match route {
+                    Route::Dashboard {} if role.is_some_and(Role::has_global_security_scope) => {
+                        *name = crate::i18n::security_roles::Words::StateTitle.get(lang);
+                    }
                     Route::Dashboard {} => *name = MyWorkWords::Title.get(lang),
+                    Route::Approvals {} if role.is_some_and(Role::can_approve_triage) => {
+                        *name = crate::i18n::security_roles::Words::DecideTitle.get(lang);
+                    }
                     Route::Remediation {} => *name = crate::i18n::fix_plan::Words::Title.get(lang),
                     _ => {}
                 }

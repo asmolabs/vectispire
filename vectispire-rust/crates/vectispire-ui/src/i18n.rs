@@ -60,6 +60,7 @@ pub mod posture;
 pub mod project_glance;
 pub mod release;
 pub mod scan_evidence;
+pub mod security_roles;
 pub mod setting_words;
 pub mod shell;
 pub mod triage_rules;
