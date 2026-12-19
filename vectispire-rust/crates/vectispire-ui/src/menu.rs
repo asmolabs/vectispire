@@ -12,7 +12,9 @@ use crate::i18n::configuration::Words as ConfigurationWords;
 use crate::i18n::coverage::Words as CoverageWords;
 use crate::i18n::evidence::Words as EvidenceWords;
 use crate::i18n::exploration::Words as ExplorationWords;
+use crate::i18n::glossary::Words as GlossaryWords;
 use crate::i18n::integrations::Words as IntegrationWords;
+use crate::i18n::my_work::Words as MyWorkWords;
 use crate::i18n::posture::Words as PostureWords;
 use crate::i18n::shell::Words;
 use crate::i18n::triage_rules::Words as RuleWords;
@@ -38,6 +40,7 @@ impl MenuGroup {
             Words::GroupCompliance => Glyph::Compliance,
             Words::GroupConfiguration => Glyph::Configuration,
             Words::GroupAdministration => Glyph::Administration,
+            Words::GroupHelp => Glyph::Book,
             _ => Glyph::Dashboard,
         }
     }
@@ -94,6 +97,8 @@ pub const fn entry_glyph(route: &Route) -> Glyph {
         Route::Agents { .. } => Glyph::Server,
         Route::Credentials { .. } => Glyph::Lock,
         Route::ForgeConnections { .. } => Glyph::Link,
+        Route::Glossary { .. } => Glyph::Book,
+        Route::WhoToAsk { .. } => Glyph::Users,
         _ => Glyph::Chevron,
     }
 }
@@ -323,6 +328,15 @@ pub fn menu(lang: Lang, role: Option<Role>) -> Vec<MenuGroup> {
                 ],
             ),
         },
+        // Last, for every account that reaches this far: what a word means and whom to ask are questions a
+        // newcomer has on any screen, and both pages read only the asker's own teams and checklists.
+        MenuGroup {
+            heading: Words::GroupHelp,
+            entries: vec![
+                (Route::Glossary {}, GlossaryWords::Title.get(l)),
+                (Route::WhoToAsk {}, MyWorkWords::MenuWho.get(l)),
+            ],
+        },
     ];
     groups
         .into_iter()
@@ -341,6 +355,8 @@ fn kept_when_simplified(route: &Route, role: Option<Role>) -> bool {
     let acts = role.is_some_and(Role::can_cause_effects);
     match route {
         Route::Dashboard {}
+        | Route::Glossary {}
+        | Route::WhoToAsk {}
         | Route::Issues { .. }
         | Route::Repositories {}
         | Route::Solutions {} => true,
@@ -371,6 +387,12 @@ pub fn menu_in(lang: Lang, role: Option<Role>, view: ViewMode) -> Vec<MenuGroup>
             group
                 .entries
                 .retain(|(route, _)| kept_when_simplified(route, role));
+            // The same address, another page: in this view the home is "My work", and its entry says so.
+            for (route, name) in &mut group.entries {
+                if *route == (Route::Dashboard {}) {
+                    *name = MyWorkWords::Title.get(lang);
+                }
+            }
             (!group.entries.is_empty()).then_some(group)
         })
         .collect()

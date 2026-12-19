@@ -563,6 +563,22 @@ impl Api {
         self.get("/api/v1/auth/me", token).await
     }
 
+    /// The lines of the open checklists that ask the caller, one entry a project.
+    pub async fn my_checklist_lines(
+        &self,
+        token: &Bearer,
+    ) -> ApiResult<Vec<vectispire_contracts::my_work::ChecklistLinesForYou>> {
+        self.get("/api/v1/me/checklist-lines", token).await
+    }
+
+    /// The security champions of the caller's teams, the CISOs, and the other contacts of its checklists.
+    pub async fn who_to_ask(
+        &self,
+        token: &Bearer,
+    ) -> ApiResult<vectispire_contracts::my_work::WhoToAsk> {
+        self.get("/api/v1/me/who-to-ask", token).await
+    }
+
     /// Keeps the view the account chose, for its next sign-in; the answer is the account as it now stands.
     pub async fn choose_view(
         &self,

@@ -188,6 +188,19 @@ pub async fn members(db: &Database, id: i64) -> Result<Vec<i64>> {
     })
 }
 
+/// The teams `account` belongs to, as `(id, name)`, by name then id.
+pub async fn of_account(db: &Database, account: i64) -> Result<Vec<(i64, String)>> {
+    on!(db, |pool, engine| {
+        Ok(sqlx::query_as(&engine.sql(
+            "select t.id, t.name from t_team t join t_team_member m on m.team_id = t.id \
+             where m.user_id = ? order by t.name, t.id",
+        ))
+        .bind(account)
+        .fetch_all(pool)
+        .await?)
+    })
+}
+
 /// The accounts among `ids` that exist.
 pub async fn existing_accounts(db: &Database, ids: &[i64]) -> Result<BTreeSet<i64>> {
     let mut found = BTreeSet::new();

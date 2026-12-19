@@ -156,6 +156,30 @@ pub async fn find_by_id(db: &Database, id: UserId) -> Result<Option<Account>> {
     row.map(Account::try_from).transpose()
 }
 
+/// The active accounts holding `role`, by name — who a person is told to ask (a CISO). Active is decided here, on
+/// the flag the sign-in reads, rather than in the statement: the engines store it differently.
+pub async fn active_with_role(db: &Database, role: Role) -> Result<Vec<Account>> {
+    let rows: Vec<AccountRow> = rerun_on_eviction(|| async {
+        on!(db, |pool, engine| {
+            Ok(
+                sqlx::query_as::<_, AccountRow>(&select(engine, "role = ? order by username, id"))
+                    .bind(role.wire_name())
+                    .fetch_all(pool)
+                    .await?,
+            )
+        })
+    })
+    .await?;
+    let mut found = Vec::with_capacity(rows.len());
+    for row in rows {
+        let account = Account::try_from(row)?;
+        if account.active {
+            found.push(account);
+        }
+    }
+    Ok(found)
+}
+
 /// These accounts, those that exist, in one statement per thousand — what a list naming accounts reads them by.
 pub async fn find_by_ids(db: &Database, ids: &[UserId]) -> Result<Vec<Account>> {
     let mut found = Vec::with_capacity(ids.len());

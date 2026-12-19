@@ -53,6 +53,7 @@ pub mod issue_view;
 pub mod license_inventory;
 pub mod license_policy;
 pub mod mfa;
+pub mod my_work;
 pub mod net;
 pub mod notification_center;
 pub mod notification_channel;

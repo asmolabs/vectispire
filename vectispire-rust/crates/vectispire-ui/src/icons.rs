@@ -69,6 +69,8 @@ pub enum Glyph {
     Lock,
     Link,
     Sidebar,
+    /// An open book: the glossary, and the help it heads.
+    Book,
 }
 
 impl Glyph {
@@ -229,6 +231,10 @@ impl Glyph {
                 "M5 4h14a1 1 0 011 1v14a1 1 0 01-1 1H5a1 1 0 01-1-1V5a1 1 0 011-1z",
                 "M9 4v16",
                 "M15 10l-2 2 2 2",
+            ],
+            Self::Book => &[
+                "M12 6.5C10.5 5 8 4.5 4 4.5v13c4 0 6.5.5 8 2 1.5-1.5 4-2 8-2v-13c-4 0-6.5.5-8 2z",
+                "M12 6.5v13",
             ],
         }
     }

@@ -15,6 +15,7 @@ words! {
         GroupCompliance => "Compliance", "Conformité";
         GroupConfiguration => "Configuration", "Configuration";
         GroupAdministration => "Administration", "Administration";
+        GroupHelp => "Help", "Aide";
         Theme => "Theme", "Thème";
         ThemeSystem => "System theme", "Thème du système";
         ThemeLight => "Light theme", "Thème clair";

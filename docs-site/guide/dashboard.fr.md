@@ -22,8 +22,8 @@ serveur lui refuserait.
 
 La barre du haut porte un sélecteur à deux positions, **Simplifiée** et **Normale** ; sur un téléphone, il est au pied du menu.
 
-- **Simplifiée** garde les quelques écrans qu'une personne ouvre pour faire sa part : le tableau de
-  bord, les issues, les dépôts, les solutions et leurs projets ; pour un développeur, aussi le plan de
+- **Simplifiée** garde les quelques écrans qu'une personne ouvre pour faire sa part : *Mon travail* à
+  la place du tableau de bord, le glossaire et *À qui demander*, les issues, les dépôts, les solutions et leurs projets ; pour un développeur, aussi le plan de
   remédiation et les scans ; pour qui agit ou approuve, les approbations — ses propres demandes et
   celles à décider ; pour les rôles qui lisent la
   gouvernance, la matrice de conformité et les verdicts du gate ; pour un administrateur, les comptes.
@@ -38,6 +38,36 @@ connexion et depuis un autre navigateur.
 des écrans du menu du rôle, une page retirée s'ouvre toujours par son adresse ou par un lien, et le
 serveur répond à chaque requête exactement comme en vue normale. Le compte qui ne lit que le journal
 d'audit a deux écrans et pas de sélecteur.
+
+### Mon travail
+
+En vue simplifiée, la page d'accueil est **Mon travail** : seulement ce qui vous attend.
+
+- **Ce qui bloque une livraison** — les dépôts et images que vous voyez dont le gate échoue, chacun avec
+  la première raison donnée par le gate ; ceux qui ne sont pas listés sont comptés, avec un lien vers
+  l'écran sécurité.
+- **Questions qui vous sont posées** — pour chaque projet dont la checklist interroge l'un de vos
+  profils, le nombre de questions encore sans réponse ou à confirmer (le compte du rappel
+  hebdomadaire), avec un lien pour y répondre. Montré aux rôles qui remplissent les checklists.
+- **En attente de quelqu'un d'autre** — vos propres demandes d'exception et règles proposées qui
+  attendent une seconde personne, avec un lien vers les approbations. Montré aux rôles qui agissent ;
+  la file d'un approbateur n'est pas comptée ici, seulement ce que vous avez demandé.
+
+Une partie vide le dit en une phrase ; une partie dont votre rôle n'a pas l'usage est omise plutôt
+qu'affichée à zéro.
+
+### Glossaire et À qui demander
+
+Le groupe **Aide** du menu, proposé à tout compte sauf le lecteur d'audit, contient deux pages :
+
+- **Glossaire** — les mots de la sécurité qu'emploient les écrans (gate, constat, sévérité, activement exploitée,
+  triage, risque accepté, seconde personne, champion sécurité, RSSI, checklist, scan, SBOM), chacun en
+  une phrase. Sur *Mon travail* et *À qui demander*, un mot souligné en pointillé ouvre sa définition
+  sur place.
+- **À qui demander** — les champions sécurité de vos équipes, les RSSI, et les personnes désignées sur
+  vos checklists pour les profils qui ne sont pas les vôtres. **Des noms seulement, jamais une
+  adresse** : un compte sans nom d'affichage est listé comme tel. Rien ici ne va au-delà de vos propres
+  équipes et des projets que vous pouvez remplir.
 
 Le backlog de qualité du code n'a pas d'entrée de menu : il s'ouvre depuis cette page, par le compte
 **Qualité** à côté du backlog par gravité, marqué *ne bloque jamais*. Il classe les constats de

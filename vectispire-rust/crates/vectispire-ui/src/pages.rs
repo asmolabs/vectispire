@@ -24,12 +24,14 @@ mod exploration;
 mod forges;
 mod gate_policies;
 mod gate_verdicts;
+mod glossary;
 mod integrations;
 mod issue_tickets;
 mod issues;
 mod latest_sbom;
 mod licenses;
 mod loaded;
+mod my_work;
 mod owasp;
 mod plugins;
 mod posture;
@@ -56,6 +58,7 @@ mod teams;
 mod threats;
 mod ticket_sync;
 mod triage_rules;
+mod who_to_ask;
 mod words;
 // Lot 4: a project's reports and plugins, a repository's tools, the weekly OWASP view, the endpoint filters.
 mod endpoint_filter;
@@ -113,8 +116,8 @@ pub use credentials::{
     encryption_words,
 };
 pub use dashboard::{
-    BacklogBySeverity, Dashboard, FailingTargets, GradeDistribution, KeyFigures, PostureBanner,
-    RecentScans, TrendChart,
+    BacklogBySeverity, Dashboard, FailingTargets, FullDashboard, GradeDistribution, KeyFigures,
+    PostureBanner, RecentScans, TrendChart,
 };
 pub use downloads::{
     Downloads, DownloadsView, Fetch, Offer, draws_scope, reads_documents, takes_bundle,
@@ -135,6 +138,7 @@ pub use gate_policies::{
     PolicyForm, PolicyTable, THRESHOLDS, prepared, target_name, target_of,
 };
 pub use gate_verdicts::{GateVerdicts, VerdictFigures, VerdictTable, refusal_rate};
+pub use glossary::{Glossary, GlossaryList, TermButton, in_sentence};
 pub use integrations::{IntegrationTable, Integrations};
 pub use issue_tickets::{IssueTickets, TicketLinkTable, TicketReference};
 pub use issues::{
@@ -151,6 +155,7 @@ pub use loaded::{
     Asked, Failure, Load, LoadFailed, Loaded, LoadedValue, Pending, answered, load_failure,
     restart_if_failed, use_api, use_api_when,
 };
+pub use my_work::{BlockedList, LinesForYou, MyWork, WaitingOnOthers, waiting_of};
 pub use owasp::{OwaspCoverage, OwaspGridTable, OwaspReport, ReportBlocks, WeeklyHeatmap};
 pub use owasp_weekly::{WeeklyPanel, WeeklyView, last_weeks};
 pub use plugins::{
@@ -222,6 +227,7 @@ pub use triage_rules::{
     ProposeRuleForm, RuleDraft, RuleMatches, RuleSheet, RuleTable, ScopeNames, TriageRuleDetail,
     TriageRules, gestures, rule_state,
 };
+pub use who_to_ask::{WhoToAsk, WhoToAskView};
 
 use crate::api::ApiFailure;
 use crate::app::{Route, use_lang};
@@ -272,11 +278,15 @@ pub fn NotFound(segments: Vec<String>) -> Element {
 /// one — a click stays in the page, and the in-memory session with it — and the same `<a href>` where there is
 /// none, as in a pure component's render test, where a `Link` panics and draws nothing.
 #[component]
-pub(crate) fn RouteLink(to: Route, children: Element) -> Element {
+pub(crate) fn RouteLink(
+    to: Route,
+    #[props(default)] class: Option<String>,
+    children: Element,
+) -> Element {
     if try_consume_context::<dioxus::router::RouterContext>().is_some() {
-        rsx! { Link { to, {children} } }
+        rsx! { Link { to, class, {children} } }
     } else {
-        rsx! { a { href: "{to}", {children} } }
+        rsx! { a { href: "{to}", class, {children} } }
     }
 }
 
