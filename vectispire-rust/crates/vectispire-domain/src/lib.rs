@@ -37,10 +37,10 @@ pub use vectispire_domain_findings::{
     solution_tree, solutions, target_admin, target_view, threat_intel,
 };
 pub use vectispire_domain_platform::{
-    account, account_admin, account_requests, agent, agent_activity, agent_admin, api_key,
-    api_key_admin, asvs_excerpts, audit, audit_anchor, audit_mirror, bearer_ceiling, brand,
-    client_address, credentials, cron, day, encryption_census, erasure, failure, git_hosts, grants,
-    json_tree, mfa, my_work, net, notification_channel, oidc, outbound, outbox, paging,
+    account, account_admin, account_requests, adoption, agent, agent_activity, agent_admin,
+    api_key, api_key_admin, asvs_excerpts, audit, audit_anchor, audit_mirror, bearer_ceiling,
+    brand, client_address, credentials, cron, day, encryption_census, erasure, failure, git_hosts,
+    grants, json_tree, mfa, my_work, net, notification_channel, oidc, outbound, outbox, paging,
     password_policy, pinned_ca, plugins, problem, query_param, queue, rate_window, reactions,
     repository_url, retention, return_path, role, rules, scim, session, settings, signing, target,
     target_names, task, team, ticket_provider, view, visibility,

@@ -61,6 +61,7 @@ pub const fn entry_glyph(route: &Route) -> Glyph {
         Route::Issues { .. } => Glyph::Bug,
         Route::Exceptions { .. } => Glyph::Exempt,
         Route::Approvals { .. } => Glyph::Checklist,
+        Route::IsThisUsed { .. } => Glyph::Users,
         Route::TriageRules { .. } => Glyph::Funnel,
         Route::TriageHistory { .. } => Glyph::History,
         Route::ThreatIntel { .. } => Glyph::Flame,
@@ -285,6 +286,10 @@ pub fn menu(lang: Lang, role: Option<Role>) -> Vec<MenuGroup> {
                         (
                             Route::ChecklistTemplates {},
                             ChecklistWords::MenuChecklistTemplates.get(l),
+                        ),
+                        (
+                            Route::IsThisUsed {},
+                            crate::i18n::adoption::Words::Menu.get(l),
                         ),
                         (Route::AuditLog {}, Text::MenuAuditLog.get(l)),
                     ],

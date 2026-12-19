@@ -69,6 +69,20 @@ qui demande, quel statut, la raison donnée, le constat avec un lien vers lui, e
 - **Plus tard** laisse une demande pour plus tard ; après la dernière carte, celles laissées sont comptées.
 - Vos propres demandes et les règles permanentes restent dans la file complète, avec un lien depuis la page.
 
+### Est-ce utilisé ? {#is-this-being-used}
+
+Pour les rôles qui lisent la gouvernance (administrateur, CISO, auditeur, superuser), **Est-ce utilisé ?** — dans le
+groupe Conformité du menu normal, et en lien depuis *État de la sécurité* — dit si les gens viennent :
+
+- pour chaque rôle, les comptes actifs, ceux qui se sont connectés ces 30 derniers jours, ceux en vue simplifiée
+  et ceux qui ont choisi la vue que leur rôle n'ouvre pas ;
+- qui les checklists attendent : combien de personnes ont des questions en attente, combien d'entre elles ne se
+  sont pas connectées depuis 30 jours, et les profils qu'aucun rappel n'atteint.
+
+**Compté, jamais nommé.** Les connexions sont lues dans la piste d'audit, qui reste le seul endroit où une
+connexion se lit avec un nom. Les écrans que les gens ouvrent ne sont pas enregistrés : la page ne les montre donc
+pas.
+
 ### Mon travail
 
 En vue simplifiée, la page d'accueil des autres rôles est **Mon travail** : seulement ce qui vous attend.

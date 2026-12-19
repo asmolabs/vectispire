@@ -273,6 +273,18 @@ async fn can_fill(
     .sees_whole_project(project, repositories))
 }
 
+/// Whom the checklists wait on, as this job reads it — each account a reminder goes to with how many lines, and
+/// how many profiles no reminder reaches: "Is this being used?" counts the same people the reminders name.
+pub(crate) async fn waiting(state: &AppState) -> Result<(Vec<(i64, usize)>, usize), StorageError> {
+    let due = due(state).await?;
+    let accounts = due
+        .by_account
+        .iter()
+        .map(|(account, profiles)| (account.id, profiles.iter().map(|p| p.lines.len()).sum()))
+        .collect();
+    Ok((accounts, due.unreached.len()))
+}
+
 /// Each draft's unfilled lines by profile, each profile's account or why there is none to remind.
 async fn due(state: &AppState) -> Result<Due, StorageError> {
     let mut due = Due::default();

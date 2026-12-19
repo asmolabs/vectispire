@@ -126,7 +126,7 @@ to these rules at its next change.
 | `AuditLogReader` | SUPERUSER, ADMIN, CISO, AUDITOR, AUDIT_READER | audit log, its operation types, its verification, and `GET /api/v1/audit-log/dossier.zip` |
 | `CoverageReader` | all (including AUDIT_READER) | `/api/v1/scan-coverage`, `/api/v1/scan-coverage.csv`, `/api/v1/targets/{kind}/{id}/scan-coverage` (narrowed by visibility; AUDIT_READER sees every target's coverage dates and names, no findings) |
 | `EstateInventoryReader` | SUPERUSER, ADMIN, CISO, AUDITOR, AUDIT_READER | `/api/v1/scan-coverage/forges`, `/api/v1/scan-coverage/forges.csv` (forge inventory against declared targets) |
-| `GovernanceReader` | SUPERUSER, ADMIN, CISO, AUDITOR | gate policies, compliance's evidence bundle, SIEM configuration, rule sets |
+| `GovernanceReader` | SUPERUSER, ADMIN, CISO, AUDITOR | gate policies, compliance's evidence bundle, SIEM configuration, rule sets; "Is this being used?" (`GET /api/v1/adoption`), sign-ins, views and the checklists' waiting counted by role — never a name |
 | `SecurityLead` | SUPERUSER, ADMIN, CISO | gate policies and rule sets written, exceptions reviewed, SIEM and notification tests, licence policy, checklist templates |
 | `Administrator` | SUPERUSER, ADMIN | accounts, teams and grants, integration keys, agents, clone credentials, forge connections, targets' administration, destinations in the settings |
 | `PlatformGovernor` | SUPERUSER | the integrations' switches, SARIF sources, plugins' and report plugins' approval |
