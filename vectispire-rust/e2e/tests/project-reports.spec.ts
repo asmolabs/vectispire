@@ -58,6 +58,10 @@ test.describe("a project's reports", () => {
             { currentPassword: temporary, newPassword: password },
             signedIn.token,
         );
+        // A `USER` opens on the simplified view, whose project page is "My project in one page", without the reports:
+        // the reports are the full page's, chosen here as the account would on the top bar.
+        const again = await call(request, 'POST', '/api/v1/auth/login', { username, password });
+        await call(request, 'PUT', '/api/v1/auth/me/view', { view: 'normal' }, again.token);
 
         await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' });
         await page.goto('/');
