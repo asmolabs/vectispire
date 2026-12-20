@@ -627,12 +627,12 @@ RULES = {
     "V7.4.4": rule("done", "Sign-out is in the menu of every authenticated screen.", "La déconnexion figure dans le menu de chaque écran authentifié.", f"{UI}/src/app.rs"),
     "V7.4.5": rule("done",
         "An administrator closes an individual account's sessions: deactivating it, resetting its password or its second factor, or changing its role closes every "
-        "session it holds in the same transaction (a reset revokes its keys too), and the account list shows each account's open sessions. There is no gesture that "
+        "session it holds in the same transaction — and, but for a second factor's reset, revokes the API keys it owns, each named in the audit log — and the account list shows each account's open sessions. There is no gesture that "
         "closes every account's sessions at once.",
         "Un administrateur ferme les sessions d'un compte : le désactiver, réinitialiser son mot de passe ou son second facteur, ou changer son rôle ferme toutes ses "
-        "sessions dans la même transaction (une réinitialisation révoque aussi ses clés), et la liste des comptes montre les sessions ouvertes de chacun. Aucun geste ne "
+        "sessions dans la même transaction — et, sauf pour la réinitialisation du second facteur, révoque les clés API qu'il possède, chacune nommée au journal d'audit — et la liste des comptes montre les sessions ouvertes de chacun. Aucun geste ne "
         "ferme d'un coup les sessions de tous les comptes.",
-        f"{SRV}/tests/administration.rs (accounts_are_created_changed_and_deleted, the_password_requirement_and_the_second_factor)"),
+        f"{SRV}/tests/administration.rs (accounts_are_created_changed_and_deleted, a_role_change_and_a_deactivation_revoke_the_account_s_keys, the_password_requirement_and_the_second_factor)"),
     "V7.5.1": rule("done",
         "Every attribute a person changes on their own account that affects authentication asks for proof again: the password change asks the current password, enrolling"
         " a second factor asks the current password and a first code, removing it asks a current or a backup code — each attempt counted against the sign-in's budgets. "

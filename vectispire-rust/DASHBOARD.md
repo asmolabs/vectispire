@@ -12,16 +12,16 @@ python3 vectispire-rust/scripts/dashboard.py --record   # et ajoute le commit co
 ## En bref _(généré)_
 
 <!-- generated:overview -->
-État au 20/12/2026, `1a55b4b56` sur `docs/dashboard-refresh` + 2 fichier(s) non commités.
+État au 20/12/2026, `632e0cecb` sur `fix/rc1-security` + 22 fichier(s) non commités.
 
 | Indicateur | Valeur | Progression |
 |---|---|---|
-| Routes servies par Rust (OpenAPI) | 382 / 384 | ████████████████████ 99 % |
+| Routes servies par Rust (OpenAPI) | 385 / 387 | ████████████████████ 99 % |
 | Contrats externes (agent, CI/CD, entrants) | 70 / 70 | ████████████████████ 100 % |
 | Exigences ASVS niveau 2 implémentées | 178 / 201 applicables | ██████████████████░░ 89 % |
 | Exigences ASVS partielles / à faire | 16 / 0 | |
-| Tests (déclarés) | 3016 | |
-| Lignes de Rust (`src/`) | 306758 | |
+| Tests (déclarés) | 3031 | |
+| Lignes de Rust (`src/`) | 308522 | |
 <!-- /generated:overview -->
 
 ## Décisions en attente
@@ -267,19 +267,19 @@ Le registre complet: [`ASVS_RUST.fr.md`](../docs/architecture/security/fr/ASVS_R
 | Crate | Tests | Lignes (`src/`) |
 |---|---|---|
 | `agent` | 48 | 2711 |
-| `contracts` | 40 | 17323 |
+| `contracts` | 40 | 17480 |
 | `crypto` | 73 | 5134 |
 | `domain` | 139 | 47 |
-| `domain-assessment` | 223 | 22432 |
-| `domain-delivery` | 166 | 27308 |
-| `domain-findings` | 432 | 34299 |
+| `domain-assessment` | 223 | 22455 |
+| `domain-delivery` | 168 | 27591 |
+| `domain-findings` | 433 | 34366 |
 | `domain-platform` | 265 | 20912 |
 | `kernel` | 19 | 1516 |
 | `scanning` | 165 | 15065 |
-| `server` | 835 | 61546 |
-| `storage` | 161 | 42459 |
-| `ui` | 430 | 54918 |
-| `verify` | 20 | 1088 |
+| `server` | 841 | 61914 |
+| `storage` | 161 | 42565 |
+| `ui` | 435 | 55527 |
+| `verify` | 21 | 1239 |
 
 _Déclarés, pas exécutés: les suites base de données tournent par `scripts/test-databases.sh` sur MySQL 9.4, PostgreSQL 17.6 et 19.0._
 <!-- /generated:tests -->
@@ -364,6 +364,7 @@ Un relevé par commit, ajouté par `--record`; l'écart avec le relevé précéd
 | 2026-12-19 | `8248f4c1b+` | 381 (+1) | 70 (+0) | 178 / 16 / 0 | 3000 (+3) | 306168 (+396) |
 | 2026-12-20 | `e495e75be+` | 382 (+1) | 70 (+0) | 178 / 16 / 0 | 3011 (+11) | 306579 (+411) |
 | 2026-12-20 | `1a55b4b56+` | 382 (+0) | 70 (+0) | 178 / 16 / 0 | 3016 (+5) | 306758 (+179) |
+| 2026-12-20 | `632e0cecb+` | 385 (+3) | 70 (+0) | 178 / 16 / 0 | 3031 (+15) | 308522 (+1764) |
 <!-- /generated:history -->
 
 ## Commits _(généré)_
@@ -371,6 +372,12 @@ Un relevé par commit, ajouté par `--record`; l'écart avec le relevé précéd
 <!-- generated:commits -->
 | Date | Commit | Sujet |
 |---|---|---|
+| 2026-12-20 | `632e0cecb` | fix(ui): the transparency screen's guarantees wrap instead of cutting the signing algorithm |
+| 2026-12-20 | `783d4abf7` | feat: the transparency screen lists what Vectispire is built from and hands an auditor one signed dossier |
+| 2026-12-20 | `3e53126cf` | fix(ui): a project's menu no longer covers its description, and a target's stays beside its name |
+| 2026-12-20 | `aa7b915bc` | docs(dashboard): the hand-written sections say what is left, not what was |
+| 2026-12-20 | `da3e0e309` | test(e2e): the demo seed records the Grype database as the agent does, under database.status.built |
+| 2026-12-20 | `5a6726a94` | feat: a transparency screen says what the installation runs, how its scanners are isolated and how to check what it signs |
 | 2026-12-20 | `1a55b4b56` | fix(ui): four screens no longer spill: the compliance history's months, the quality rankings' count, the posture's risk points and the settings' contents |
 | 2026-12-18 | `f55ef0523` | feat(ui): a checklist line reads as a question and is answered on its card; a chapter shows its progress |
 | 2026-12-20 | `fb39b126d` | fix(ui): the licence figures read as cards, the save button keeps its size, and the server's English reason is left out |
@@ -395,10 +402,4 @@ Un relevé par commit, ajouté par `--record`; l'écart avec le relevé précéd
 | 2026-12-18 | `417c09ce5` | fix(ui): the compliance controls read in French, their score beside a long title |
 | 2026-12-18 | `44ba72028` | fix(ui): what the server writes in English reads in French on the screen |
 | 2026-12-18 | `1e8fed11c` | fix(ui): the visibility rule reads in words to whoever may not change it |
-| 2026-12-18 | `6430f568e` | test(checklists): prove a suggestion request read as ended is followed at once; free the queue slot with it |
-| 2026-12-18 | `1377f0fd5` | Merge pull request #274 from asmolabs/feat/quality-screen-layout |
-| 2026-12-18 | `345aa54bc` | fix(storage): a retry that gives up on MySQL 1615 says how many attempts it made, and how long |
-| 2026-12-18 | `d1a658dd0` | Merge rust-2 into feat/quality-screen-layout: the DEVELOPER role, the champion's endorsement and the data-integrity review |
-| 2026-12-18 | `9b96a2da3` | test(server): the checklist writer is a caller the visibility guard reads |
-| 2026-12-18 | `756644acb` | fix(roles): DEVELOPER beside USER in the rules rust-2 added meanwhile |
 <!-- /generated:commits -->
