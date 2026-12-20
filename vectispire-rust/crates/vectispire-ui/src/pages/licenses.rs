@@ -314,7 +314,6 @@ pub fn RefusedLicences(lang: Lang, rows: Vec<LicenseEntry>) -> Element {
                             code { {entry.package_name.clone().unwrap_or_default()} " {entry.package_version}" } " \u{b7} "
                             span { class: "tag severity-critical", "{entry.license}" } " \u{b7} "
                             span { title: "{entry.target_name}", {super::targets::short_image(&entry.target_name)} }
-                            if let Some(reason) = &entry.violation_reason { small { class: "muted", " \u{2014} {reason}" } }
                         }
                     }
                 }
