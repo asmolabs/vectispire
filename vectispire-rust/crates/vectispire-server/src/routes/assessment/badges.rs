@@ -13,6 +13,7 @@
 
 use crate::auth::{AnyAccount, Caller, Writer};
 use crate::error::{ApiError, ApiResult};
+use crate::segment;
 use crate::state::AppState;
 use axum::Json;
 use axum::extract::{Path, State};
@@ -95,7 +96,7 @@ async fn grade(state: &AppState, repository: i64) -> ApiResult<Option<SecurityGr
 pub(in crate::routes) async fn state_of(
     State(state): State<AppState>,
     caller: Caller<AnyAccount>,
-    Path(id): Path<String>,
+    Path(id): Path<segment::Id>,
 ) -> ApiResult<Json<BadgeState>> {
     let id = visible(&state, &caller, &id).await?;
     Ok(Json(BadgeState::of(token_of(&state, id).await?)))
@@ -107,7 +108,7 @@ pub(in crate::routes) async fn state_of(
 pub(in crate::routes) async fn publish(
     State(state): State<AppState>,
     caller: Caller<Writer>,
-    Path(id): Path<String>,
+    Path(id): Path<segment::Id>,
 ) -> ApiResult<Json<BadgeState>> {
     let id = visible(&state, &caller, &id).await?;
     if let Some(token) = token_of(&state, id).await? {
@@ -135,7 +136,7 @@ pub(in crate::routes) async fn publish(
 pub(in crate::routes) async fn revoke(
     State(state): State<AppState>,
     caller: Caller<Writer>,
-    Path(id): Path<String>,
+    Path(id): Path<segment::Id>,
 ) -> ApiResult<Json<BadgeState>> {
     let id = visible(&state, &caller, &id).await?;
     token_of(&state, id).await?;

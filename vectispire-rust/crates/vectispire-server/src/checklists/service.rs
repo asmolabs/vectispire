@@ -371,7 +371,7 @@ pub async fn view(
             control: item.control.clone(),
             contact: item.contact.clone(),
             kpi: item.kpi.clone(),
-            evidence_kind: item.evidence_kind.clone(),
+            evidence_kind: item.evidence_kind.clone().into(),
             evidence_validity_months: item.evidence_validity_months,
             rule: item.rule_view(),
             answer: current.get(&item.id).map(|a| AnswerView::from(*a)),

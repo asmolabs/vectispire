@@ -418,6 +418,7 @@ use crate::api::{
 };
 use crate::target::ScanTarget;
 use vectispire_kernel::instant::Instant;
+use vectispire_kernel::lenient::Lenient;
 
 /// What a stored policy applies to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -653,7 +654,7 @@ impl From<&Violation> for ViolationView {
             rule: v.rule.wire_name().to_lowercase(),
             issue_id: v.issue_id,
             identifier: v.identifier.clone(),
-            severity: v.severity.map(|s| s.wire_name().to_owned()),
+            severity: v.severity.map(Lenient::Known),
             package_name: v.package_name.clone(),
             fix_versions: v.fix_versions.clone(),
             reason: v.reason.clone(),

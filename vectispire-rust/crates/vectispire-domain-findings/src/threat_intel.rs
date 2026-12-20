@@ -775,7 +775,10 @@ impl FleetSummaryExt for FleetSummary {
                 };
                 PrioritizedIssue {
                     issue_id: row.id,
-                    identifier: row.identifier.clone().unwrap_or_else(|| row.kind.clone()),
+                    identifier: row
+                        .identifier
+                        .clone()
+                        .unwrap_or_else(|| row.kind.to_string()),
                     title: row
                         .description
                         .clone()

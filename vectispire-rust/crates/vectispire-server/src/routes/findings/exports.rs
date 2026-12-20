@@ -11,6 +11,7 @@
 use crate::auth::{AnyAccount, Caller, ExportScope};
 use crate::error::{ApiError, ApiResult};
 use crate::extract::Params;
+use crate::segment;
 use crate::state::AppState;
 use axum::extract::{Path, State};
 use axum::http::{HeaderValue, header};
@@ -153,7 +154,7 @@ pub(in crate::routes) fn target_file(target: ScanTarget, extension: &str) -> Str
 pub(in crate::routes) async fn target_sarif(
     State(state): State<AppState>,
     caller: Caller<AnyAccount, ExportScope>,
-    Path((kind, id)): Path<(String, String)>,
+    Path((kind, id)): Path<(String, segment::Id)>,
 ) -> ApiResult<Response> {
     let (target, name) = visible_target(&state, &caller, &kind, &id).await?;
     let issues = exportable(&state, target, None).await?;
@@ -177,7 +178,7 @@ pub(in crate::routes) async fn target_vex(
     State(state): State<AppState>,
     State(documents): State<std::sync::Arc<crate::state::Documents>>,
     caller: Caller<AnyAccount, ExportScope>,
-    Path((kind, id)): Path<(String, String)>,
+    Path((kind, id)): Path<(String, segment::Id)>,
     Params(query): Params<AuthorQuery>,
 ) -> ApiResult<Response> {
     let (target, name) = visible_target(&state, &caller, &kind, &id).await?;
@@ -214,7 +215,7 @@ pub(in crate::routes) async fn target_csaf(
     State(state): State<AppState>,
     State(documents): State<std::sync::Arc<crate::state::Documents>>,
     caller: Caller<AnyAccount, ExportScope>,
-    Path((kind, id)): Path<(String, String)>,
+    Path((kind, id)): Path<(String, segment::Id)>,
     Params(query): Params<AuthorQuery>,
 ) -> ApiResult<Response> {
     let (target, name) = visible_target(&state, &caller, &kind, &id).await?;
@@ -242,7 +243,7 @@ pub(in crate::routes) async fn target_csaf(
 pub(in crate::routes) async fn target_csv(
     State(state): State<AppState>,
     caller: Caller<AnyAccount, ExportScope>,
-    Path((kind, id)): Path<(String, String)>,
+    Path((kind, id)): Path<(String, segment::Id)>,
     Params(query): Params<StateQuery>,
 ) -> ApiResult<Response> {
     let (target, _) = visible_target(&state, &caller, &kind, &id).await?;
@@ -263,7 +264,7 @@ pub(in crate::routes) async fn target_csv(
 pub(in crate::routes) async fn target_posture_pdf(
     State(state): State<AppState>,
     caller: Caller<AnyAccount, ExportScope>,
-    Path((kind, id)): Path<(String, String)>,
+    Path((kind, id)): Path<(String, segment::Id)>,
     Params(query): Params<StateQuery>,
 ) -> ApiResult<Response> {
     let (target, name) = visible_target(&state, &caller, &kind, &id).await?;
@@ -346,7 +347,7 @@ fn produced(state: &AppState) -> Produced<'static> {
 pub(in crate::routes) async fn scan_csaf(
     State(state): State<AppState>,
     caller: Caller<AnyAccount, ExportScope>,
-    Path(scan_id): Path<String>,
+    Path(scan_id): Path<segment::Id>,
 ) -> ApiResult<Response> {
     let (scan, findings) = visible_scan(&state, &caller, &scan_id).await?;
     let document = CsafDocument::for_scan(&scan, &findings, Some(VERSION));
@@ -375,7 +376,7 @@ pub(in crate::routes) async fn aggregate_csaf(
 pub(in crate::routes) async fn scan_openvex(
     State(state): State<AppState>,
     caller: Caller<AnyAccount, ExportScope>,
-    Path(scan_id): Path<String>,
+    Path(scan_id): Path<segment::Id>,
 ) -> ApiResult<Response> {
     let (scan, findings) = visible_scan(&state, &caller, &scan_id).await?;
     let document = OpenVexDocument::for_scan(&scan, &findings);
@@ -405,7 +406,7 @@ pub(in crate::routes) async fn aggregate_openvex(
 pub(in crate::routes) async fn scan_cyclonedx(
     State(state): State<AppState>,
     caller: Caller<AnyAccount, ExportScope>,
-    Path(scan_id): Path<String>,
+    Path(scan_id): Path<segment::Id>,
 ) -> ApiResult<Response> {
     let (scan, findings) = visible_scan(&state, &caller, &scan_id).await?;
     // One lookup per identifier, as Java asks per finding; the scan's target bounds what it may find.
@@ -460,7 +461,7 @@ pub(in crate::routes) async fn aggregate_cyclonedx(
 pub(in crate::routes) async fn project_cyclonedx(
     State(state): State<AppState>,
     caller: Caller<AnyAccount, ExportScope>,
-    Path(project_id): Path<String>,
+    Path(project_id): Path<segment::Id>,
 ) -> ApiResult<Response> {
     let id = path_long("projectId", &project_id)?;
     let allowance = caller.allowance(&state).await?;

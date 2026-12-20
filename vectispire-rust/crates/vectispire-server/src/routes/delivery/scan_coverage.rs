@@ -17,6 +17,7 @@ use crate::auth::{Caller, CoverageReader, EstateInventoryReader, Requirement};
 use crate::error::{ApiError, ApiResult};
 use crate::extract::Params;
 use crate::routes::exports::attachment;
+use crate::segment;
 use crate::state::AppState;
 use axum::Json;
 use axum::extract::{Path, State};
@@ -171,7 +172,7 @@ pub(in crate::routes) async fn report_csv(
 pub(in crate::routes) async fn target(
     State(state): State<AppState>,
     caller: Caller<CoverageReader>,
-    Path((kind, id)): Path<(String, String)>,
+    Path((kind, id)): Path<(String, segment::Id)>,
     Params(query): Params<WindowQuery>,
 ) -> ApiResult<Json<TargetCoverage>> {
     let id = query_param::path_id(&id)?;

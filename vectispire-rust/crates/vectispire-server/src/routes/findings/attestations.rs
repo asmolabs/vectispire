@@ -6,6 +6,7 @@
 
 use crate::auth::{AnyAccount, Caller};
 use crate::error::{ApiError, ApiResult};
+use crate::segment;
 use crate::state::AppState;
 use axum::Json;
 use axum::extract::{Path, State};
@@ -32,7 +33,7 @@ impl From<NotAttestable> for ApiError {
 pub(in crate::routes) async fn scan(
     State(state): State<AppState>,
     caller: Caller<AnyAccount>,
-    Path(raw): Path<String>,
+    Path(raw): Path<segment::Id>,
 ) -> ApiResult<Json<InTotoStatement>> {
     let id = query_param::long("scanId", Some(&raw))?.ok_or_else(|| Unconvertible {
         name: "scanId",

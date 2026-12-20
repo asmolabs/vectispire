@@ -13,6 +13,7 @@ use crate::auth::{Caller, GovernanceReader, PlatformGovernor, SecurityLead};
 use crate::error::{ApiError, ApiResult};
 use crate::extract::{Body, OptionalBody, Params};
 use crate::routes::accounts::ListQuery;
+use crate::segment;
 use crate::state::AppState;
 use axum::Json;
 use axum::extract::{Path, State};
@@ -374,7 +375,7 @@ pub(in crate::routes) async fn require_whole_project(
 pub(in crate::routes) async fn project_plugins(
     State(state): State<AppState>,
     caller: Caller<crate::auth::AnyAccount>,
-    Path(raw): Path<String>,
+    Path(raw): Path<segment::Id>,
     Params(query): Params<ListQuery>,
 ) -> ApiResult<Json<Vec<report_plugins::ReportPluginActivationView>>> {
     let project = crate::routes::accounts::path_id(&raw, "project")?;
@@ -392,7 +393,7 @@ pub(in crate::routes) async fn project_plugins(
 pub(in crate::routes) async fn activate_for_project(
     State(state): State<AppState>,
     caller: Caller<SecurityLead>,
-    Path((raw, plugin)): Path<(String, String)>,
+    Path((raw, plugin)): Path<(segment::Id, String)>,
 ) -> ApiResult<Json<report_plugins::ReportPluginActivationView>> {
     let project = crate::routes::accounts::path_id(&raw, "project")?;
     let allowance = caller.allowance(&state).await?;
@@ -423,7 +424,7 @@ pub(in crate::routes) async fn activate_for_project(
 pub(in crate::routes) async fn deactivate_for_project(
     State(state): State<AppState>,
     caller: Caller<SecurityLead>,
-    Path((raw, plugin)): Path<(String, String)>,
+    Path((raw, plugin)): Path<(segment::Id, String)>,
 ) -> ApiResult<StatusCode> {
     let project = crate::routes::accounts::path_id(&raw, "project")?;
     let allowance = caller.allowance(&state).await?;

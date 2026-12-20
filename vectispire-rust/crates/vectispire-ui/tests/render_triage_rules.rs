@@ -25,14 +25,14 @@ fn at(text: &str) -> Instant {
 fn rule(state: &str) -> TriageRuleView {
     TriageRuleView {
         id: 42,
-        state: state.to_owned(),
+        state: state.to_owned().into(),
         finding_type: "secret".to_owned(),
         identifier: Some("generic-api-key".to_owned()),
         path_glob: "src/test/**".to_owned(),
         tool: None,
         repository_id: Some(3),
         project_id: None,
-        status: "not_affected".to_owned(),
+        status: "not_affected".to_owned().into(),
         justification: Some("component_not_present".to_owned()),
         comment: "Fixtures only.".to_owned(),
         expires_at: at("2026-09-01T00:00:00Z"),
@@ -139,7 +139,7 @@ fn the_list_reads_each_rule_in_the_readers_words() {
         path_glob: "**".to_owned(),
         repository_id: None,
         project_id: Some(5),
-        status: "will_not_fix".to_owned(),
+        status: "will_not_fix".to_owned().into(),
         justification: None,
         ..rule("active")
     };

@@ -8,6 +8,7 @@
 use crate::auth::{AnyAccount, Caller, ExportScope, ReadScope};
 use crate::error::{ApiError, ApiResult};
 use crate::extract::Params;
+use crate::segment;
 use crate::signing::Store;
 use crate::state::AppState;
 use axum::Json;
@@ -126,7 +127,7 @@ async fn visible_scan(state: &AppState, visible: &Visibility, id: i64) -> ApiRes
 pub(in crate::routes) async fn detail(
     State(state): State<AppState>,
     caller: Caller<AnyAccount, ReadScope>,
-    Path(id): Path<String>,
+    Path(id): Path<segment::Id>,
 ) -> ApiResult<Json<ScanDetail>> {
     let id = query_param::path_id(&id)?;
     let visible = caller.allowance(&state).await?.visibility;
@@ -142,7 +143,7 @@ pub(in crate::routes) async fn detail(
 pub(in crate::routes) async fn sbom(
     State(state): State<AppState>,
     caller: Caller<AnyAccount, ReadScope>,
-    Path(id): Path<String>,
+    Path(id): Path<segment::Id>,
 ) -> ApiResult<Response> {
     let id = query_param::path_id(&id)?;
     let visible = caller.allowance(&state).await?.visibility;
@@ -177,7 +178,7 @@ pub(in crate::routes) async fn sbom(
 pub(in crate::routes) async fn latest_sbom(
     State(state): State<AppState>,
     caller: Caller<AnyAccount, ReadScope>,
-    Path(id): Path<String>,
+    Path(id): Path<segment::Id>,
 ) -> ApiResult<Json<LatestSbom>> {
     let repository = RepositoryId(query_param::path_id(&id)?);
     let visible = caller.allowance(&state).await?.visibility;
@@ -209,7 +210,7 @@ pub(in crate::routes) async fn latest_sbom(
 pub(in crate::routes) async fn container_latest_sbom(
     State(state): State<AppState>,
     caller: Caller<AnyAccount, ReadScope>,
-    Path(id): Path<String>,
+    Path(id): Path<segment::Id>,
 ) -> ApiResult<Json<LatestSbom>> {
     let container = ContainerId(query_param::path_id(&id)?);
     let visible = caller.allowance(&state).await?.visibility;
@@ -277,7 +278,7 @@ async fn evidence_read(
 pub(in crate::routes) async fn provenance(
     State(state): State<AppState>,
     caller: Caller<AnyAccount, ReadScope>,
-    Path(id): Path<String>,
+    Path(id): Path<segment::Id>,
 ) -> ApiResult<Json<ScanProvenance>> {
     let id = query_param::path_id(&id)?;
     let visible = caller.allowance(&state).await?.visibility;
@@ -302,7 +303,7 @@ const EVIDENCE_REFUSED: &str = "A scan's evidence is taken by a write account or
 pub(in crate::routes) async fn evidence(
     State(state): State<AppState>,
     caller: Caller<AnyAccount, ExportScope>,
-    Path(id): Path<String>,
+    Path(id): Path<segment::Id>,
 ) -> ApiResult<Response> {
     let id = query_param::path_id(&id)?;
     let visible = caller.allowance(&state).await?.visibility;
@@ -404,7 +405,7 @@ pub(in crate::routes) async fn evidence(
 pub(in crate::routes) async fn tool_evidence(
     State(state): State<AppState>,
     caller: Caller<AnyAccount, ExportScope>,
-    Path((id, tool_name)): Path<(String, String)>,
+    Path((id, tool_name)): Path<(segment::Id, String)>,
 ) -> ApiResult<Response> {
     let id = query_param::path_id(&id)?;
     let visible = caller.allowance(&state).await?.visibility;

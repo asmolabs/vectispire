@@ -79,14 +79,14 @@ impl From<RuleRow> for Rule {
         Self {
             view: TriageRuleView {
                 id: r.id,
-                state: r.state,
+                state: r.state.into(),
                 finding_type: r.finding_type,
                 identifier: r.identifier,
                 path_glob: r.path_glob,
                 tool: r.tool,
                 repository_id: r.repository_id,
                 project_id: r.project_id,
-                status: r.status,
+                status: r.status.into(),
                 justification: r.justification,
                 comment: r.comment,
                 expires_at: r.expires_at.into(),
@@ -628,7 +628,7 @@ pub async fn apply_in(
                         revision = revision + 1
                   where id = ? and triage_status = ?",
             ))
-            .bind(&rule.status)
+            .bind(rule.status.as_str())
             .bind(&rule.justification)
             .bind(&rule.comment)
             .bind(now.offset_date_time())
@@ -651,7 +651,7 @@ pub async fn apply_in(
             ))
             .bind(filed.id)
             .bind(TriageStatus::UnderReview.wire_name())
-            .bind(&rule.status)
+            .bind(rule.status.as_str())
             .bind(&rule.justification)
             .bind(&rule.comment)
             .bind(TriageOrigin::Rule.wire_name())

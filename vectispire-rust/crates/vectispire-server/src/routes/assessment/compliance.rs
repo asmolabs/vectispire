@@ -9,6 +9,7 @@
 use crate::auth::{AnyAccount, Caller, ExportScope, GovernanceReader, ReadScope, SecurityLead};
 use crate::error::{ApiError, ApiResult};
 use crate::extract::{Body, Params};
+use crate::segment;
 use crate::state::AppState;
 use axum::Json;
 use axum::extract::{Path, State};
@@ -330,7 +331,7 @@ async fn set_scope(
 pub(in crate::routes) async fn scope_repository(
     State(state): State<AppState>,
     caller: Caller<SecurityLead>,
-    Path(id): Path<String>,
+    Path(id): Path<segment::Id>,
     Body(membership): Body<ScopeMembership>,
 ) -> ApiResult<Json<ScopeView>> {
     let id = query_param::path_id(&id)?;
@@ -346,7 +347,7 @@ pub(in crate::routes) async fn scope_repository(
 pub(in crate::routes) async fn scope_container(
     State(state): State<AppState>,
     caller: Caller<SecurityLead>,
-    Path(id): Path<String>,
+    Path(id): Path<segment::Id>,
     Body(membership): Body<ScopeMembership>,
 ) -> ApiResult<Json<ScopeView>> {
     let id = query_param::path_id(&id)?;

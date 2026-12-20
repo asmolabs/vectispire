@@ -60,6 +60,23 @@ impl<T: WireEnum> Lenient<T> {
     }
 }
 
+/// The text as stored, read where text is wanted — a label, a sort key, a column. Reading the vocabulary goes
+/// through [`Lenient::known`] or [`Lenient::is`]: an exact variant, never a string compared by hand. This is what
+/// lets a contract field move from `String` to `Lenient<T>` without every reader of its text changing.
+impl<T: WireEnum> std::ops::Deref for Lenient<T> {
+    type Target = str;
+
+    fn deref(&self) -> &str {
+        self.as_str()
+    }
+}
+
+impl<T: WireEnum> AsRef<str> for Lenient<T> {
+    fn as_ref(&self) -> &str {
+        self.as_str()
+    }
+}
+
 impl<T> From<T> for Lenient<T> {
     fn from(value: T) -> Self {
         Self::Known(value)

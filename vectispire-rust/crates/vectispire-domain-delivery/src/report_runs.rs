@@ -457,7 +457,7 @@ impl RunViewExt for RunView {
             project_id: run.project_id,
             project_name: run.project_name.clone(),
             plugin_id: run.plugin_id.clone(),
-            state: run.state.clone(),
+            state: run.state.as_str().into(),
             reason: run.reason.clone(),
             detail: run.detail.clone(),
             requested_at: run.requested_at,

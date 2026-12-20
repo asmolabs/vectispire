@@ -232,8 +232,8 @@ mod tests {
 
     fn decision(origin: &str, actor: Option<&str>) -> Decision {
         Decision {
-            from_status: Some("fixed".to_owned()),
-            to_status: "under_review".to_owned(),
+            from_status: Some("fixed".to_owned().into()),
+            to_status: "under_review".to_owned().into(),
             justification: None,
             comment: None,
             actor: actor.map(str::to_owned),

@@ -38,8 +38,8 @@ fn yes_first(value: Option<bool>) -> SortKey {
     SortKey::number(value.map(|v| i64::from(!v)))
 }
 
-fn optional(value: Option<&String>) -> String {
-    value.cloned().unwrap_or_else(|| "—".to_owned())
+fn optional(value: Option<&str>) -> String {
+    value.map_or_else(|| "—".to_owned(), str::to_owned)
 }
 
 fn refusal(l: Lang, failure: &ApiFailure) -> String {
@@ -111,7 +111,7 @@ pub fn OccurrenceTable(lang: Lang, results: SearchResults) -> Element {
                                     vectispire_contracts::target::TargetKind::Container => crate::i18n::Text::ComplianceKindImage,
                                 }.get(l)} } }
                             td { if let Some(b) = occurrence.branch.as_ref().filter(|b| !b.is_empty()) { code { "{b}" } } else { span { class: "muted", "—" } } }
-                            td { {optional(occurrence.project_version.as_ref())} }
+                            td { {optional(occurrence.project_version.as_deref())} }
                             td { span { class: "tag", {source(occurrence)} } }
                             td { {match occurrence.direct {
                                 Some(true) => rsx! { span { class: "tag verdict-passing", {Words::Yes.get(l)} } },
@@ -177,9 +177,9 @@ pub fn SbomDiffView(lang: Lang, diff: SbomDiff) -> Element {
                         tr { key: "{index}",
                             td { "{delta.name}" }
                             td { {delta.change_type.wire_name()} }
-                            td { {optional(delta.old_version.as_ref())} }
-                            td { {optional(delta.new_version.as_ref())} }
-                            td { {format!("{} → {}", optional(delta.old_license.as_ref()), optional(delta.new_license.as_ref()))} }
+                            td { {optional(delta.old_version.as_deref())} }
+                            td { {optional(delta.new_version.as_deref())} }
+                            td { {format!("{} → {}", optional(delta.old_license.as_deref()), optional(delta.new_license.as_deref()))} }
                         }
                     }
                 }
@@ -199,8 +199,8 @@ pub fn SbomDiffView(lang: Lang, diff: SbomDiff) -> Element {
                         tr { key: "{index}",
                             td { "{delta.cve_id}" }
                             td { {delta.status.wire_name()} }
-                            td { {optional(delta.severity.as_ref())} }
-                            td { {optional(delta.package_name.as_ref())} }
+                            td { {optional(delta.severity.as_deref())} }
+                            td { {optional(delta.package_name.as_deref())} }
                         }
                     }
                 }
@@ -688,7 +688,7 @@ fn EndpointTable(lang: Lang, rows: Vec<EndpointView>, names: Vec<(i64, String)>)
         "method" => SortKey::text(&row.method),
         "path" => SortKey::text(&row.path),
         "auth" => yes_first(Some(row.auth_required)),
-        "visibility" => SortKey::text(&row.visibility.to_string()),
+        "visibility" => SortKey::text(&row.visibility),
         _ => SortKey::text(&name(row.repository_id)),
     });
     rsx! {
@@ -1183,8 +1183,8 @@ fn trail_issue(l: Lang, issue: &ObservedIssue, seen: Option<usize>) -> Element {
     if let Some(times) = seen.filter(|n| *n > 1) {
         beneath.push(fill(Words::SeenIn.get(l), &[("n", &times.to_string())]));
     }
-    let severity = issue.severity.clone().unwrap_or_default();
-    let triage = issue.triage_status.clone().unwrap_or_default();
+    let severity = issue.severity.as_deref().unwrap_or_default();
+    let triage = issue.triage_status.as_deref().unwrap_or_default();
     let line = rsx! {
         span { class: "severity", span { class: "tag severity-{severity}", {super::words::severity(l, issue.severity.as_deref())} } }
         span { class: "what",
@@ -1194,7 +1194,7 @@ fn trail_issue(l: Lang, issue: &ObservedIssue, seen: Option<usize>) -> Element {
         span { class: "state", span { class: "tag state-{issue.state}", {super::words::issue_state(l, &issue.state)} } }
         span { class: "triage",
             if triage.is_empty() { span { class: "muted", "—" } } else {
-                span { class: "tag triage-{triage}", {super::words::triage_status(l, &triage)} } } }
+                span { class: "tag triage-{triage}", {super::words::triage_status(l, triage)} } } }
     };
     let count = issue.decisions.len();
     if count == 0 {
@@ -1321,7 +1321,7 @@ pub fn DossierView(lang: Lang, dossier: Dossier, #[props(default)] documents: bo
                             ("id", &scan.id.to_string()), ("status", &scan.status), ("at", &scan.created_at.display_seconds()),
                         ])} }
                     }
-                    if documents && scan.status == "completed" {
+                    if documents && scan.status.is(vectispire_contracts::scan::ScanStatus::Completed) {
                         div { class: "scan-documents",
                             super::Downloads { lang: l, offers: vec![
                                 super::Offer::new(EvidenceWords::HistoryOpenVex.get(l), ScanExport::OpenVex.document(scan.id))

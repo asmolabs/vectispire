@@ -14,6 +14,7 @@ use crate::checklist_document::{self, Project};
 use crate::checklists::service::Context;
 use crate::error::{ApiError, ApiResult};
 use crate::project_export::{self, Requester};
+use crate::segment;
 use crate::signing::Store;
 use crate::state::AppState;
 use axum::extract::{Path, State};
@@ -79,7 +80,7 @@ fn not_found() -> ApiError {
 pub(in crate::routes) async fn checklist_document(
     State(state): State<AppState>,
     caller: Caller<AnyAccount, ExportScope>,
-    Path((raw_project, raw_revision)): Path<(String, String)>,
+    Path((raw_project, raw_revision)): Path<(segment::Id, segment::Number)>,
 ) -> ApiResult<Response> {
     let project_id = number("projectId", &raw_project)?;
     let revision = int("revision", &raw_revision)?;
@@ -179,7 +180,7 @@ pub(in crate::routes) async fn checklist_document(
 pub(in crate::routes) async fn export(
     State(state): State<AppState>,
     caller: Caller<AnyAccount, ExportScope>,
-    Path(raw): Path<String>,
+    Path(raw): Path<segment::Id>,
     headers: HeaderMap,
 ) -> ApiResult<Response> {
     let project_id = number("projectId", &raw)?;
@@ -239,7 +240,7 @@ pub(in crate::routes) async fn export(
 /// `GET /api/v1/schemas/project-export/{major}`: the JSON Schema of a major this installation produces.
 pub(in crate::routes) async fn schema(
     _caller: Caller<AnyAccount, ExportScope>,
-    Path(raw): Path<String>,
+    Path(raw): Path<segment::Number>,
 ) -> ApiResult<Response> {
     let major = int("major", &raw)?;
     let bytes = doc::schema(major).ok_or_else(|| ApiError::not_found(doc::no_schema(major)))?;

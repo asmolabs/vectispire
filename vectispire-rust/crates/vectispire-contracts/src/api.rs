@@ -6,6 +6,7 @@ pub use crate::target_view::RepositorySummary;
 use serde::Deserialize;
 use serde::Serialize;
 use vectispire_kernel::instant::Instant;
+use vectispire_kernel::lenient::Lenient;
 use vectispire_kernel::secret::Secret;
 use vectispire_kernel::wire_enum;
 
@@ -323,7 +324,7 @@ pub struct ViolationView {
     pub rule: String,
     pub issue_id: Option<i64>,
     pub identifier: Option<String>,
-    pub severity: Option<String>,
+    pub severity: Option<Lenient<crate::issue::Severity>>,
     #[serde(rename = "package")]
     pub package_name: Option<String>,
     pub fix_versions: Option<String>,

@@ -5,6 +5,7 @@
 use crate::auth::{Administrator, Caller};
 use crate::error::{ApiError, ApiResult};
 use crate::extract::{Body, Params};
+use crate::segment;
 use crate::state::AppState;
 use axum::Json;
 use axum::extract::{Path, State};
@@ -145,7 +146,7 @@ pub(in crate::routes) async fn declare(
 pub(in crate::routes) async fn change(
     State(state): State<AppState>,
     caller: Caller<Administrator>,
-    Path(raw): Path<String>,
+    Path(raw): Path<segment::Uuid>,
     Body(body): Body<ChangeRequest>,
 ) -> ApiResult<Json<AgentSummary>> {
     let id = agent_id(&raw)?;
@@ -173,7 +174,7 @@ pub(in crate::routes) async fn change(
 pub(in crate::routes) async fn pin_signing_key(
     State(state): State<AppState>,
     caller: Caller<Administrator>,
-    Path(raw): Path<String>,
+    Path(raw): Path<segment::Uuid>,
     Body(body): Body<SigningKeyRequest>,
 ) -> ApiResult<Json<PinnedSigningKey>> {
     let id = agent_id(&raw)?;
@@ -225,7 +226,7 @@ pub(in crate::routes) async fn pin_signing_key(
 pub(in crate::routes) async fn reset_sealing_key(
     State(state): State<AppState>,
     caller: Caller<Administrator>,
-    Path(raw): Path<String>,
+    Path(raw): Path<segment::Uuid>,
 ) -> ApiResult<StatusCode> {
     let id = agent_id(&raw)?;
     let agent = store::find(&state.db, id).await?.ok_or_else(not_found)?;
@@ -249,7 +250,7 @@ pub(in crate::routes) async fn reset_sealing_key(
 pub(in crate::routes) async fn remove(
     State(state): State<AppState>,
     caller: Caller<Administrator>,
-    Path(raw): Path<String>,
+    Path(raw): Path<segment::Uuid>,
 ) -> ApiResult<StatusCode> {
     let id = agent_id(&raw)?;
     let agent = store::find(&state.db, id).await?.ok_or_else(not_found)?;

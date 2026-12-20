@@ -10,4 +10,5 @@ pub mod metrics;
 pub mod openapi;
 pub mod pipeline;
 pub mod scim_auth;
+pub mod segment;
 pub mod sign_in_bucket;

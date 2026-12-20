@@ -9,6 +9,7 @@
 use crate::auth::{AnyAccount, Caller, Writer};
 use crate::error::{ApiError, ApiResult};
 use crate::extract::{Body, Params};
+use crate::segment;
 use crate::state::AppState;
 use axum::Json;
 use axum::extract::{Path, State};
@@ -143,7 +144,7 @@ pub(in crate::routes) async fn overview(
 pub(in crate::routes) async fn project_view(
     State(state): State<AppState>,
     caller: Caller<AnyAccount>,
-    Path(raw_id): Path<String>,
+    Path(raw_id): Path<segment::Id>,
     Params(params): Params<LangParams>,
 ) -> ApiResult<Json<AsvsProjectView>> {
     let project = resolve_visible_project(&state, &caller, &raw_id).await?;
@@ -157,7 +158,7 @@ pub(in crate::routes) async fn project_view(
 pub(in crate::routes) async fn set_level(
     State(state): State<AppState>,
     caller: Caller<Writer>,
-    Path(raw_id): Path<String>,
+    Path(raw_id): Path<segment::Id>,
     Params(params): Params<LangParams>,
     Body(body): Body<AsvsLevelRequest>,
 ) -> ApiResult<Json<AsvsProjectView>> {
@@ -193,7 +194,7 @@ pub(in crate::routes) async fn set_level(
 pub(in crate::routes) async fn save_entry(
     State(state): State<AppState>,
     caller: Caller<Writer>,
-    Path((raw_id, req_id)): Path<(String, String)>,
+    Path((raw_id, req_id)): Path<(segment::Id, String)>,
     Params(params): Params<LangParams>,
     Body(body): Body<AsvsEntryRequest>,
 ) -> ApiResult<Json<AsvsProjectView>> {
@@ -230,7 +231,7 @@ pub(in crate::routes) async fn save_entry(
 pub(in crate::routes) async fn export_csv(
     State(state): State<AppState>,
     caller: Caller<AnyAccount>,
-    Path(raw_id): Path<String>,
+    Path(raw_id): Path<segment::Id>,
     Params(params): Params<LangParams>,
 ) -> ApiResult<Response> {
     let project = resolve_visible_project(&state, &caller, &raw_id).await?;
@@ -267,7 +268,7 @@ pub(in crate::routes) async fn export_csv(
 pub(in crate::routes) async fn export_json(
     State(state): State<AppState>,
     caller: Caller<AnyAccount>,
-    Path(raw_id): Path<String>,
+    Path(raw_id): Path<segment::Id>,
     Params(params): Params<LangParams>,
 ) -> ApiResult<Json<AsvsProjectView>> {
     let project = resolve_visible_project(&state, &caller, &raw_id).await?;

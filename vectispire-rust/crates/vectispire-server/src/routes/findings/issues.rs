@@ -7,6 +7,7 @@
 use crate::auth::{AnyAccount, Caller, ReadScope};
 use crate::error::{ApiError, ApiResult};
 use crate::extract::Params;
+use crate::segment;
 use crate::state::AppState;
 use axum::Json;
 use axum::extract::{Path, State};
@@ -56,7 +57,7 @@ pub(in crate::routes) async fn tools(
 pub(in crate::routes) async fn detail(
     State(state): State<AppState>,
     caller: Caller<AnyAccount, ReadScope>,
-    Path(id): Path<String>,
+    Path(id): Path<segment::Id>,
 ) -> ApiResult<Json<IssueDetail>> {
     let id = query_param::path_id(&id)?;
     let visible = caller.allowance(&state).await?.visibility;

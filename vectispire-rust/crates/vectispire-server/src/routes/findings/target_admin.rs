@@ -10,6 +10,7 @@ use crate::auth::{Administrator, Caller};
 use crate::error::{ApiError, ApiResult};
 use crate::extract::Body;
 use crate::routes::accounts::path_id;
+use crate::segment;
 use crate::state::AppState;
 use axum::Json;
 use axum::extract::{Path, State};
@@ -193,7 +194,7 @@ pub(in crate::routes) async fn create_repository(
 pub(in crate::routes) async fn change_repository(
     State(state): State<AppState>,
     caller: Caller<Administrator>,
-    Path(raw): Path<String>,
+    Path(raw): Path<segment::Id>,
     Body(body): Body<RepositoryRequest>,
 ) -> ApiResult<Json<RepositorySummary>> {
     let id = path_id(&raw, "repository")?;
@@ -307,7 +308,7 @@ async fn delete(
 pub(in crate::routes) async fn delete_repository(
     State(state): State<AppState>,
     caller: Caller<Administrator>,
-    Path(raw): Path<String>,
+    Path(raw): Path<segment::Id>,
 ) -> ApiResult<StatusCode> {
     let target = ScanTarget::Repository(RepositoryId(path_id(&raw, "repository")?));
     let deleted = delete(&state, &caller, target).await?;
@@ -342,7 +343,7 @@ pub(in crate::routes) async fn create_container(
 pub(in crate::routes) async fn change_container(
     State(state): State<AppState>,
     caller: Caller<Administrator>,
-    Path(raw): Path<String>,
+    Path(raw): Path<segment::Id>,
     Body(body): Body<ContainerRequest>,
 ) -> ApiResult<Json<ContainerSummary>> {
     let id = path_id(&raw, "image")?;
@@ -373,7 +374,7 @@ pub(in crate::routes) async fn change_container(
 pub(in crate::routes) async fn delete_container(
     State(state): State<AppState>,
     caller: Caller<Administrator>,
-    Path(raw): Path<String>,
+    Path(raw): Path<segment::Id>,
 ) -> ApiResult<StatusCode> {
     let target = ScanTarget::Container(ContainerId(path_id(&raw, "image")?));
     let deleted = delete(&state, &caller, target).await?;

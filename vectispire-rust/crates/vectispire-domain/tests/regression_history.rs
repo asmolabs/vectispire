@@ -46,8 +46,8 @@ fn decision(
     occurred_at: &str,
 ) -> Decision {
     Decision {
-        from_status: Some(from.to_owned()),
-        to_status: to.to_owned(),
+        from_status: Some(from.to_owned().into()),
+        to_status: to.to_owned().into(),
         justification: justification.map(str::to_owned),
         comment: comment.map(str::to_owned),
         actor: actor.map(str::to_owned),
@@ -89,7 +89,7 @@ fn the_trail_is_written_as_the_jvm_writes_it() {
         )
     };
     let request = Decision {
-        requested_status: Some("will_not_fix".to_owned()),
+        requested_status: Some("will_not_fix".to_owned().into()),
         ..decision(
             "not_affected",
             "pending_approval",
@@ -119,20 +119,20 @@ fn the_trail_is_written_as_the_jvm_writes_it() {
                  package: Option<&str>,
                  version: Option<&str>| ObservedIssue {
         id,
-        kind: kind.to_owned(),
+        kind: kind.to_owned().into(),
         identifier: Some(identifier.to_owned()),
-        severity: severity.map(str::to_owned),
+        severity: severity.map(str::to_owned).map(Into::into),
         package_name: package.map(str::to_owned),
         package_version: version.map(str::to_owned),
         file_path: None,
-        state: "open".to_owned(),
+        state: "open".to_owned().into(),
         triage_status: None,
         first_seen_at: Some(at("2026-03-03T08:00:00Z")),
         resolved_at: None,
         decisions: Vec::new(),
     };
     let triaged = ObservedIssue {
-        triage_status: Some("pending_approval".to_owned()),
+        triage_status: Some("pending_approval".to_owned().into()),
         decisions: vec![manual, request, reopening],
         ..issue(
             41,
@@ -145,18 +145,18 @@ fn the_trail_is_written_as_the_jvm_writes_it() {
     };
     let untouched = ObservedIssue {
         file_path: Some("src/a,b.py".to_owned()),
-        state: "resolved".to_owned(),
+        state: "resolved".to_owned().into(),
         first_seen_at: Some(at("2026-03-03T08:00:00.5Z")),
         resolved_at: Some(at("2026-03-05T08:00:00Z")),
         ..issue(42, "sast", "-rule.id", Some("low"), None, None)
     };
     let name_only = ObservedIssue {
-        triage_status: Some("under_review".to_owned()),
+        triage_status: Some("under_review".to_owned().into()),
         ..issue(43, "license", "GPL-3.0", None, Some("@scope/pkg"), None)
     };
     let scan = |id, status: &str, created: &str, issues| ScanHistory {
         id,
-        status: status.to_owned(),
+        status: status.to_owned().into(),
         branch: None,
         version: None,
         project_type: None,

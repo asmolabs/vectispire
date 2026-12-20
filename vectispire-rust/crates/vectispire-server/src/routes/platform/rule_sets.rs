@@ -19,6 +19,7 @@ use crate::auth::{Caller, GovernanceReader, SecurityLead};
 use crate::error::{ApiError, ApiResult};
 use crate::extract::{Body, OptionalBody, Params};
 use crate::routes::accounts::{ListQuery, path_id};
+use crate::segment;
 use crate::state::AppState;
 use axum::Json;
 use axum::extract::{Path, State};
@@ -235,7 +236,7 @@ pub(in crate::routes) async fn coverage(
 pub(in crate::routes) async fn impact(
     State(state): State<AppState>,
     _caller: Caller<GovernanceReader>,
-    Path(raw): Path<String>,
+    Path(raw): Path<segment::Id>,
 ) -> ApiResult<Json<TriageImpact>> {
     let id = path_id(&raw, "rule set")?;
     let candidate = store::find(&state.db, id)
@@ -274,7 +275,7 @@ pub(in crate::routes) async fn deactivation_impact(
 pub(in crate::routes) async fn activate(
     State(state): State<AppState>,
     caller: Caller<SecurityLead>,
-    Path(raw): Path<String>,
+    Path(raw): Path<segment::Id>,
     OptionalBody(body): OptionalBody<ActivateRequest>,
 ) -> ApiResult<Json<Activated>> {
     let id = path_id(&raw, "rule set")?;

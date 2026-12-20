@@ -129,7 +129,7 @@ fn components(side: &ScanSide) -> Result<HashMap<String, Component>, UnreadableS
 
 /// A vulnerability: its type says so, or its identifier is a CVE or a GHSA.
 fn is_vulnerability(finding: &FindingRow) -> bool {
-    finding.kind.eq_ignore_ascii_case("vulnerability")
+    finding.kind.as_str().eq_ignore_ascii_case("vulnerability")
         || finding.identifier.as_deref().is_some_and(|id| {
             let upper = id.to_uppercase();
             upper.starts_with("CVE-") || upper.starts_with("GHSA-")

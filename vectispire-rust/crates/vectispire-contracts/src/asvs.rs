@@ -105,7 +105,7 @@ pub struct AsvsFindingRef {
     pub issue_id: i64,
     pub repository_id: i64,
     pub repository: String,
-    pub severity: String,
+    pub severity: Lenient<crate::issue::Severity>,
     pub identifier: Option<String>,
     pub file_path: Option<String>,
     pub line: Option<i32>,

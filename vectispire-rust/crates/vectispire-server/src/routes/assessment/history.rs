@@ -10,6 +10,7 @@
 use crate::auth::{AnyAccount, Caller};
 use crate::error::{ApiError, ApiResult};
 use crate::extract::Params;
+use crate::segment;
 use crate::state::AppState;
 use axum::Json;
 use axum::extract::{Path, State};
@@ -94,7 +95,7 @@ pub(in crate::routes) struct DossierParams {
 pub(in crate::routes) async fn dossier(
     State(state): State<AppState>,
     caller: Caller<AnyAccount>,
-    Path(id): Path<String>,
+    Path(id): Path<segment::Id>,
     Params(params): Params<DossierParams>,
 ) -> ApiResult<Json<Dossier>> {
     let limit = triage_history::scan_limit(query_param::long("limit", params.limit.as_deref())?)?;
@@ -111,7 +112,7 @@ pub(in crate::routes) async fn dossier(
 pub(in crate::routes) async fn csv(
     State(state): State<AppState>,
     caller: Caller<AnyAccount>,
-    Path(id): Path<String>,
+    Path(id): Path<segment::Id>,
 ) -> ApiResult<Response> {
     let facts = visible(&state, &caller, &id).await?;
     let scans = scan_rows(&state, facts.id, MAX_SCANS).await?;
@@ -135,7 +136,7 @@ pub(in crate::routes) async fn csv(
 pub(in crate::routes) async fn pdf(
     State(state): State<AppState>,
     caller: Caller<AnyAccount>,
-    Path(id): Path<String>,
+    Path(id): Path<segment::Id>,
 ) -> ApiResult<Response> {
     let facts = visible(&state, &caller, &id).await?;
     let scans = scan_rows(&state, facts.id, MAX_SCANS).await?;

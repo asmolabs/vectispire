@@ -10,6 +10,7 @@ pub(in crate::routes) use crate::accounts_service::{account_entries, require_gra
 use crate::auth::{Administrator, Caller};
 use crate::error::{ApiError, ApiResult};
 use crate::extract::{Body, Params};
+use crate::segment;
 use crate::state::AppState;
 use axum::Json;
 use axum::extract::{Path, State};
@@ -117,7 +118,7 @@ pub(in crate::routes) async fn create(
 pub(in crate::routes) async fn update(
     State(state): State<AppState>,
     caller: Caller<Administrator>,
-    Path(raw): Path<String>,
+    Path(raw): Path<segment::Id>,
     Body(body): Body<UpdateAccountRequest>,
 ) -> ApiResult<Outcome> {
     let id = path_id(&raw, "account")?;
@@ -128,7 +129,7 @@ pub(in crate::routes) async fn update(
 pub(in crate::routes) async fn remove(
     State(state): State<AppState>,
     caller: Caller<Administrator>,
-    Path(raw): Path<String>,
+    Path(raw): Path<segment::Id>,
 ) -> ApiResult<StatusCode> {
     let id = path_id(&raw, "account")?;
     service::remove(&state, &caller, id).await?;
@@ -140,7 +141,7 @@ pub(in crate::routes) async fn remove(
 pub(in crate::routes) async fn lift_password_requirement(
     State(state): State<AppState>,
     caller: Caller<Administrator>,
-    Path(raw): Path<String>,
+    Path(raw): Path<segment::Id>,
 ) -> ApiResult<Json<AccountSummary>> {
     let id = path_id(&raw, "account")?;
     Ok(Json(
@@ -152,7 +153,7 @@ pub(in crate::routes) async fn lift_password_requirement(
 pub(in crate::routes) async fn reset_second_factor(
     State(state): State<AppState>,
     caller: Caller<Administrator>,
-    Path(raw): Path<String>,
+    Path(raw): Path<segment::Id>,
 ) -> ApiResult<Json<AccountSummary>> {
     let id = path_id(&raw, "account")?;
     Ok(Json(
@@ -164,7 +165,7 @@ pub(in crate::routes) async fn reset_second_factor(
 pub(in crate::routes) async fn grants(
     State(state): State<AppState>,
     _caller: Caller<Administrator>,
-    Path(raw): Path<String>,
+    Path(raw): Path<segment::Id>,
     Params(query): Params<ListQuery>,
 ) -> ApiResult<Json<Vec<TargetGrant>>> {
     let id = path_id(&raw, "account")?;
@@ -176,7 +177,7 @@ pub(in crate::routes) async fn grants(
 pub(in crate::routes) async fn replace_grants(
     State(state): State<AppState>,
     caller: Caller<Administrator>,
-    Path(raw): Path<String>,
+    Path(raw): Path<segment::Id>,
     Body(body): Body<Vec<Option<GrantRequest>>>,
 ) -> ApiResult<Json<Vec<TargetGrant>>> {
     let id = path_id(&raw, "account")?;

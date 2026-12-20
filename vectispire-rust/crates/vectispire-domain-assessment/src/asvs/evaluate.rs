@@ -236,7 +236,7 @@ pub fn evaluate_project(
                     issue_id: issue.issue_id,
                     repository_id: issue.repository_id,
                     repository: repo_name.clone(),
-                    severity: issue.severity.wire_name().to_owned(),
+                    severity: issue.severity.into(),
                     identifier: issue.identifier.clone(),
                     file_path: issue.file_path.clone(),
                     line: issue.line,

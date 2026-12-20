@@ -5,6 +5,7 @@ use crate::auth::{Administrator, AnyAccount, Caller, ReadScope, ScanScope};
 use crate::error::ApiResult;
 use crate::extract::Params;
 use crate::routes::scan_trigger;
+use crate::segment;
 use crate::state::AppState;
 use axum::Json;
 use axum::extract::{Path, State};
@@ -56,7 +57,7 @@ pub(in crate::routes) async fn list(
 pub(in crate::routes) async fn trigger_scan(
     State(state): State<AppState>,
     caller: Caller<Administrator, ScanScope>,
-    Path(id): Path<String>,
+    Path(id): Path<segment::Id>,
 ) -> ApiResult<Json<QueuedScan>> {
     let id = query_param::path_id(&id)?;
     scan_trigger::queue(&state, &caller, ScanTarget::Repository(RepositoryId(id)))

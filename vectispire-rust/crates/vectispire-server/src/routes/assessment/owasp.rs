@@ -12,6 +12,7 @@ use crate::auth::{AnyAccount, Caller, SecurityLead, Writer};
 use crate::error::{ApiError, ApiResult};
 use crate::extract::{Body, Params};
 use crate::owasp;
+use crate::segment;
 use crate::state::AppState;
 use axum::Json;
 use axum::extract::{Path, State};
@@ -381,7 +382,7 @@ async fn linked(
 pub(in crate::routes) async fn latest_review(
     State(state): State<AppState>,
     caller: Caller<AnyAccount>,
-    Path(raw): Path<String>,
+    Path(raw): Path<segment::Id>,
 ) -> ApiResult<Json<Report>> {
     let (repository, visible) = visible_repository(&state, &caller, &raw).await?;
     let stored = store::latest_review(&state.db, repository.id)
@@ -398,7 +399,7 @@ pub(in crate::routes) async fn latest_review(
 pub(in crate::routes) async fn request_review(
     State(state): State<AppState>,
     caller: Caller<Writer>,
-    Path(raw): Path<String>,
+    Path(raw): Path<segment::Id>,
 ) -> ApiResult<Json<Report>> {
     let (repository, visible) = visible_repository(&state, &caller, &raw).await?;
     owasp::require_review(&state).await?;
@@ -435,7 +436,7 @@ pub(in crate::routes) struct LanguageParams {
 pub(in crate::routes) async fn review_pdf(
     State(state): State<AppState>,
     caller: Caller<AnyAccount>,
-    Path(raw): Path<String>,
+    Path(raw): Path<segment::Id>,
     Params(params): Params<LanguageParams>,
 ) -> ApiResult<Response> {
     let language = AdviceLanguage::parse(params.language.as_deref())?;

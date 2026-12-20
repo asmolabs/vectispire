@@ -92,9 +92,9 @@ pub async fn side(db: &Database, scan_id: i64) -> Result<Option<ScanSide>> {
         findings: findings
             .into_iter()
             .map(|f| FindingRow {
-                kind: f.kind,
+                kind: f.kind.into(),
                 identifier: f.identifier,
-                severity: f.severity,
+                severity: f.severity.map(Into::into),
                 package_name: f.package_name,
                 package_version: f.package_version,
                 file_path: f.file_path,

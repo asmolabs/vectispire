@@ -13,6 +13,7 @@ use crate::auth::{Administrator, Caller};
 use crate::error::{ApiError, ApiResult};
 use crate::extract::{Body, Params};
 use crate::routes::accounts::ListQuery;
+use crate::segment;
 use crate::state::AppState;
 use axum::Json;
 use axum::extract::{Path, State};
@@ -165,7 +166,7 @@ pub(in crate::routes) async fn issue(
 pub(in crate::routes) async fn revoke(
     State(state): State<AppState>,
     caller: Caller<Administrator>,
-    Path(raw): Path<String>,
+    Path(raw): Path<segment::Uuid>,
 ) -> ApiResult<StatusCode> {
     let id = uuid::Uuid::parse_str(&raw).map_err(|_| {
         ApiError::bad_request(format!(

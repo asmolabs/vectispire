@@ -11,6 +11,7 @@ use crate::auth::{Administrator, Caller};
 use crate::error::{ApiError, ApiResult};
 use crate::extract::Params;
 use crate::routes::accounts::{ListQuery, account_entries, path_id};
+use crate::segment;
 use crate::state::AppState;
 use axum::Json;
 use axum::extract::{Path, State};
@@ -124,7 +125,7 @@ pub(in crate::routes) async fn list(
 pub(in crate::routes) async fn approve(
     State(state): State<AppState>,
     caller: Caller<Administrator>,
-    Path(raw): Path<String>,
+    Path(raw): Path<segment::Id>,
 ) -> ApiResult<Json<AccountSummary>> {
     let id = path_id(&raw, "account request")?;
     let four_eyes = four_eyes_store::four_eyes(&state.db).await?;
@@ -170,7 +171,7 @@ pub(in crate::routes) async fn approve(
 pub(in crate::routes) async fn reject(
     State(state): State<AppState>,
     caller: Caller<Administrator>,
-    Path(raw): Path<String>,
+    Path(raw): Path<segment::Id>,
 ) -> ApiResult<StatusCode> {
     let id = path_id(&raw, "account request")?;
     let requester =

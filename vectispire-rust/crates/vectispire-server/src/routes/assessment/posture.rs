@@ -15,6 +15,7 @@ use crate::error::{ApiError, ApiResult};
 use crate::extract::Params;
 use crate::routes::compliance;
 use crate::routes::get;
+use crate::segment;
 use crate::state::AppState;
 use axum::Json;
 use axum::extract::{Path, State};
@@ -253,7 +254,7 @@ pub(in crate::routes) async fn security_overview(
 pub(in crate::routes) async fn release(
     State(state): State<AppState>,
     caller: Caller<AnyAccount>,
-    Path((kind, id)): Path<(String, String)>,
+    Path((kind, id)): Path<(String, segment::Id)>,
 ) -> ApiResult<Json<ReleaseCheck>> {
     let id = query_param::path_id(&id)?;
     let kind = TargetKind::from_wire(&kind).ok_or_else(|| {
@@ -355,7 +356,7 @@ async fn target_card(
 pub(in crate::routes) async fn repository_card(
     State(state): State<AppState>,
     caller: Caller<AnyAccount>,
-    Path(raw): Path<String>,
+    Path(raw): Path<segment::Id>,
 ) -> ApiResult<Json<SecurityScorecard>> {
     let id = query_param::path_id(&raw)?;
     target_card(&state, &caller, ScanTarget::Repository(RepositoryId(id))).await
@@ -365,7 +366,7 @@ pub(in crate::routes) async fn repository_card(
 pub(in crate::routes) async fn container_card(
     State(state): State<AppState>,
     caller: Caller<AnyAccount>,
-    Path(raw): Path<String>,
+    Path(raw): Path<segment::Id>,
 ) -> ApiResult<Json<SecurityScorecard>> {
     let id = query_param::path_id(&raw)?;
     target_card(&state, &caller, ScanTarget::Container(ContainerId(id))).await
@@ -544,7 +545,7 @@ async fn scope_compliance(state: &AppState, scope: &Scope) -> ApiResult<Json<Sco
 pub(in crate::routes) async fn project_compliance(
     State(state): State<AppState>,
     caller: Caller<AnyAccount, ReadScope>,
-    Path(raw): Path<String>,
+    Path(raw): Path<segment::Id>,
 ) -> ApiResult<Json<ScopeCompliance>> {
     let id = query_param::path_id(&raw)?;
     let allowance = caller.allowance(&state).await?;
@@ -566,7 +567,7 @@ pub(in crate::routes) async fn project_compliance(
 pub(in crate::routes) async fn solution_compliance(
     State(state): State<AppState>,
     caller: Caller<AnyAccount, ReadScope>,
-    Path(raw): Path<String>,
+    Path(raw): Path<segment::Id>,
 ) -> ApiResult<Json<ScopeCompliance>> {
     let id = query_param::path_id(&raw)?;
     let allowance = caller.allowance(&state).await?;

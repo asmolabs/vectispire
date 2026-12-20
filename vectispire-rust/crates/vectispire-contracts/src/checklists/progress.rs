@@ -4,6 +4,7 @@
 use serde::Deserialize;
 use serde::Serialize;
 use vectispire_kernel::instant::Instant;
+use vectispire_kernel::lenient::Lenient;
 use vectispire_kernel::wire_enum;
 
 /// Counts of one answer value, by who gave it.
@@ -85,7 +86,7 @@ pub struct LineChange {
 #[serde(rename_all = "camelCase")]
 pub struct RevisionProgress {
     pub revision: i64,
-    pub status: String,
+    pub status: Lenient<crate::checklists::answers::ChecklistStatus>,
     pub version: i64,
     pub opened_at: Instant,
     pub signed_off_at: Option<Instant>,

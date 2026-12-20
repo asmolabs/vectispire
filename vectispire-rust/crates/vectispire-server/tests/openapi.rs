@@ -152,7 +152,6 @@ fn the_untyped_answers_are_the_known_ones() {
         .map(|(method, path, _)| format!("{method} {path}"))
         .collect();
     let expected = [
-        "GET /api/v1/agent/jobs",
         "GET /api/v1/audit-log/dossier.zip",
         "GET /api/v1/compliance/evidence-bundle.zip",
         "GET /api/v1/compliance/export.pdf",
@@ -197,6 +196,131 @@ fn the_untyped_answers_are_the_known_ones() {
         "GET /oauth2/authorization/oidc",
     ];
     assert_eq!(untyped, expected);
+}
+
+/// The path parameters left as text: a slug, a CVE, a file's name, a plugin's id, a digest, a target's kind. Every
+/// other is a number or a UUID, published as such (`http::segment`) — the first `v2.*` tag freezes them, and
+/// an identifier published as a string then typed would count as a break. A new route whose identifier is
+/// extracted as a `String` lands here and is reviewed: a row's id belongs in `segment::Id`.
+#[test]
+fn the_path_parameters_left_as_text_are_the_known_ones() {
+    let document = vectispire_server::routes::contract();
+    let mut text = Vec::new();
+    for (method, path, operation) in operations(&document) {
+        for parameter in operation["parameters"].as_array().into_iter().flatten() {
+            if parameter["in"] == "path"
+                && parameter["schema"] == serde_json::json!({ "type": "string" })
+            {
+                text.push(format!(
+                    "{method} {path} {}",
+                    parameter["name"].as_str().unwrap_or_default()
+                ));
+            }
+        }
+    }
+    let mut expected = [
+        "GET /api/v1/agent/plugins/{id}/{digest} id",
+        "GET /api/v1/agent/plugins/{id}/{digest} digest",
+        "GET /api/v1/agent/rules/{hash} hash",
+        "POST /api/v1/ai-advisor/explain/cve/{cve} cve",
+        "GET /api/v1/checklist-templates/{slug} slug",
+        "POST /api/v1/checklist-templates/{slug}/versions slug",
+        "GET /api/v1/checklist-templates/{slug}/versions/{ordinal} slug",
+        "POST /api/v1/checklist-templates/{slug}/versions/{ordinal}/derive slug",
+        "PUT /api/v1/checklist-templates/{slug}/versions/{ordinal}/evidence slug",
+        "PUT /api/v1/checklist-templates/{slug}/versions/{ordinal}/layout slug",
+        "PUT /api/v1/checklist-templates/{slug}/versions/{ordinal}/pairs slug",
+        "GET /api/v1/checklist-templates/{slug}/versions/{ordinal}/preview slug",
+        "POST /api/v1/checklist-templates/{slug}/versions/{ordinal}/publish slug",
+        "POST /api/v1/checklist-templates/{slug}/versions/{ordinal}/retire slug",
+        "PUT /api/v1/checklist-templates/{slug}/versions/{ordinal}/rules slug",
+        "GET /api/v1/compliance/frameworks/{framework} framework",
+        "GET /api/v1/compliance/soa/{framework} framework",
+        "PUT /api/v1/compliance/soa/{framework}/{control} framework",
+        "PUT /api/v1/compliance/soa/{framework}/{control} control",
+        "GET /api/v1/crypto/public-keys/{file} file",
+        "GET /api/v1/epss/cve/{cve} cve",
+        "DELETE /api/v1/gate/policies/{kind}/{id} kind",
+        "PUT /api/v1/gate/policies/{kind}/{id} kind",
+        "PUT /api/v1/integrations/{key}/enabled key",
+        "DELETE /api/v1/me/sessions/{id} id",
+        "POST /api/v1/notifications/test/{channel} channel",
+        "PUT /api/v1/owasp/coverage/{category}/declaration category",
+        "GET /api/v1/plugins/{id} id",
+        "PUT /api/v1/plugins/{id} id",
+        "PUT /api/v1/plugins/{id}/enabled id",
+        "GET /api/v1/plugins/{id}/projects id",
+        "DELETE /api/v1/plugins/{id}/unsigned-waiver id",
+        "PUT /api/v1/plugins/{id}/unsigned-waiver id",
+        "PUT /api/v1/projects/{id}/asvs/requirements/{req_id} req_id",
+        "DELETE /api/v1/projects/{id}/checklists/contacts/{profile} profile",
+        "PUT /api/v1/projects/{id}/checklists/contacts/{profile} profile",
+        "DELETE /api/v1/projects/{id}/plugins/{plugin_id} plugin_id",
+        "PUT /api/v1/projects/{id}/plugins/{plugin_id} plugin_id",
+        "DELETE /api/v1/projects/{id}/report-plugins/{plugin_id} plugin_id",
+        "PUT /api/v1/projects/{id}/report-plugins/{plugin_id} plugin_id",
+        "GET /api/v1/report-documents/{sha256} sha256",
+        "GET /api/v1/report-plugins/{id} id",
+        "PUT /api/v1/report-plugins/{id} id",
+        "PUT /api/v1/report-plugins/{id}/enabled id",
+        "POST /api/v1/report-plugins/{id}/manifests/{digest}/approval id",
+        "POST /api/v1/report-plugins/{id}/manifests/{digest}/approval digest",
+        "POST /api/v1/report-plugins/{id}/manifests/{digest}/withdrawal id",
+        "POST /api/v1/report-plugins/{id}/manifests/{digest}/withdrawal digest",
+        "GET /api/v1/scans/{id}/evidence/{tool} tool",
+        "GET /api/v1/scorecards/badges/{file} file",
+        "GET /api/v1/targets/{kind}/{id}/issues-complete.csv kind",
+        "GET /api/v1/targets/{kind}/{id}/issues-report.pdf kind",
+        "GET /api/v1/targets/{kind}/{id}/issues.csaf.json kind",
+        "GET /api/v1/targets/{kind}/{id}/issues.csv kind",
+        "GET /api/v1/targets/{kind}/{id}/issues.sarif kind",
+        "GET /api/v1/targets/{kind}/{id}/posture.pdf kind",
+        "GET /api/v1/targets/{kind}/{id}/release kind",
+        "GET /api/v1/targets/{kind}/{id}/scan-coverage kind",
+        "GET /api/v1/targets/{kind}/{id}/vex kind",
+        "POST /api/v1/tickets/webhook/{provider} provider",
+        "GET /api/v1/transparency/sbom/{part} part",
+    ];
+    text.sort_unstable();
+    expected.sort_unstable();
+    assert_eq!(text, expected);
+
+    let scan = &document["paths"]["/api/v1/scans/{id}"]["get"]["parameters"][0]["schema"];
+    assert_eq!(
+        scan,
+        &serde_json::json!({ "type": "integer", "format": "int64" })
+    );
+    let revision = &document["paths"]["/api/v1/projects/{id}/checklists/{revision}"]["get"]["parameters"]
+        [1]["schema"];
+    assert_eq!(
+        revision,
+        &serde_json::json!({ "type": "integer", "format": "int32" })
+    );
+    let agent =
+        &document["paths"]["/api/v1/admin/agents/{id}"]["delete"]["parameters"][0]["schema"];
+    assert_eq!(
+        agent,
+        &serde_json::json!({ "type": "string", "format": "uuid" })
+    );
+}
+
+/// The one route every agent calls says what it answers: a task, or nothing before the wait ran out, each
+/// with the number of scans the agent may run at once.
+#[test]
+fn the_agent_s_claim_is_typed() {
+    let document = vectispire_server::routes::contract();
+    let claim = &document["paths"]["/api/v1/agent/jobs"]["get"]["responses"];
+    assert_eq!(
+        claim["200"]["content"]["application/json"]["schema"]["$ref"],
+        "#/components/schemas/AgentTask"
+    );
+    assert!(claim["204"].is_object());
+    for status in ["200", "204"] {
+        assert!(
+            claim[status]["headers"]["x-vectispire-max-concurrent"].is_object(),
+            "{status}"
+        );
+    }
 }
 
 /// What a client reads in the contract is what the handlers' types say: a few anchors, each a fact a
@@ -249,4 +373,11 @@ fn the_contract_says_what_the_handlers_types_say() {
     let read = &schemas["PluginManifest.Input"];
     assert!(written.is_object() && read.is_object());
     assert_ne!(written, read);
+
+    // A state read back as its vocabulary or any other text (`Lenient`): a client learns the values the
+    // server knows, without being told no other can come.
+    assert_eq!(
+        schemas["TriageRuleView"]["properties"]["state"]["anyOf"],
+        serde_json::json!([{ "$ref": "#/components/schemas/TriageRuleState" }, { "type": "string" }])
+    );
 }
