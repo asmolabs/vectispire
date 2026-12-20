@@ -2891,7 +2891,8 @@ table.maturity .score {
 
 table.maturity th.num,
 table.maturity td.num {
-  width: 7rem;
+  /* "Points de risque" on one line, with the sort mark. */
+  width: 8rem;
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
@@ -6196,7 +6197,8 @@ ul.grades strong {
 
 .ranking-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 4.5rem 2.5rem;
+  /* The count's column holds its heading, "Nombre", not only two digits. */
+  grid-template-columns: minmax(0, 1fr) 4.5rem 3.25rem;
   gap: var(--space-3);
   align-items: center;
   min-height: 2.25rem;
@@ -8345,6 +8347,8 @@ ul.scan-chips {
 }
 
 .settings-contents button {
+  /* The global button's right margin pushed each entry 8px past its list, as it did the menu's fold button. */
+  margin: 0;
   display: flex;
   justify-content: space-between;
   align-items: baseline;
@@ -8613,6 +8617,11 @@ table.license-matrix td {
 details.history-months td:first-child,
 details.history-months th {
   white-space: nowrap;
+}
+
+/* The reason under a month is the row's first cell too: kept on one line, it made the card's table scroll sideways. */
+details.history-months tr.row-note td {
+  white-space: normal;
 }
 
 /* A branch and a scan's minute are read whole: `release/2.x` broke as `releas` / `e/2.x`, and the time was cut
