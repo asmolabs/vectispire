@@ -204,8 +204,18 @@ pub async fn change<E>(
     id: i64,
     now: Instant,
     decide: impl Fn(&ProvisionedAccount, Remaining) -> std::result::Result<AccountWrite, E>,
-) -> Result<Locked<(AccountWrite, ProvisionedAccount, ProvisionedAccount), E>> {
+) -> Result<Locked<Written, E>> {
     rerun_on_eviction(|| change_once(db, id, now, &decide)).await
+}
+
+/// What the directory's change wrote: the account before and after, and the keys that went with its
+/// sessions — named, for one audit entry each.
+#[derive(Debug)]
+pub struct Written {
+    pub write: AccountWrite,
+    pub before: ProvisionedAccount,
+    pub after: ProvisionedAccount,
+    pub revoked_keys: Vec<crate::accounts::RevokedKey>,
 }
 
 async fn change_once<E>(
@@ -213,7 +223,7 @@ async fn change_once<E>(
     id: i64,
     now: Instant,
     decide: &impl Fn(&ProvisionedAccount, Remaining) -> std::result::Result<AccountWrite, E>,
-) -> Result<Locked<(AccountWrite, ProvisionedAccount, ProvisionedAccount), E>> {
+) -> Result<Locked<Written, E>> {
     on!(db, |pool, engine| {
         let mut transaction = pool.begin().await?;
         // The account screens' lock first, in the same order, so a directory deactivating one CISO and an
@@ -276,17 +286,26 @@ async fn change_once<E>(
                 .execute(&mut *transaction)
                 .await?;
         }
+        // And its keys, as the account screens' change takes them (`accounts::write_change`): the directory
+        // deactivating a leaver must not leave their integration keys for the day they are reactivated.
+        let revoked_keys = if write.closes_sessions() {
+            let mut tx = InTransaction::from(&mut transaction);
+            crate::accounts::revoke_keys(&mut tx, id).await?
+        } else {
+            Vec::new()
+        };
         let after: AccountRow =
             sqlx::query_as::<_, AccountRow>(&select_accounts(engine, "where id = ?"))
                 .bind(id)
                 .fetch_one(&mut *transaction)
                 .await?;
         transaction.commit().await?;
-        Ok(Locked::Done((
+        Ok(Locked::Done(Written {
             write,
             before,
-            ProvisionedAccount::try_from(after)?,
-        )))
+            after: ProvisionedAccount::try_from(after)?,
+            revoked_keys,
+        }))
     })
 }
 

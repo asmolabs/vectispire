@@ -153,13 +153,21 @@ pub(crate) async fn account_entries(
             ))
             .await;
     }
+    // The gesture that took the keys, the strongest first: a reset says a credential leaked.
+    let cause = if changed.decided.password_hash.is_some() {
+        "password reset"
+    } else if changed.decided.active {
+        "role change"
+    } else {
+        "deactivation"
+    };
     for key in &changed.revoked_keys {
         state
             .audit(caller.record(
                 AuditOperation::ApiKeyDeleted,
                 key.id.clone(),
                 format!(
-                    "API key revoked with its account's password reset: {} (account {username})",
+                    "API key revoked with its account's {cause}: {} (account {username})",
                     key.name
                 ),
             ))
