@@ -259,13 +259,13 @@ async fn a_supported_cycle_is_examined_and_finds_nothing() {
 
 #[tokio::test]
 async fn a_catalogue_outage_makes_the_step_absent_not_empty() {
-    // Nothing listens on this port any more: connection refused.
-    let gone = TcpListener::bind((LOOPBACK, 0))
-        .await
-        .unwrap()
-        .local_addr()
-        .unwrap();
-    let lookup = lookup_at(gone);
+    // Bound and never listening: a connection is refused, and the port stays this test's until `held` is
+    // dropped at the end. A listener bound then dropped freed its port, and another test of this file, run
+    // beside this one, could take it for its own catalogue — which answered, and the outage read as "found
+    // nothing".
+    let held = tokio::net::TcpSocket::new_v4().expect("socket");
+    held.bind(SocketAddr::new(LOOPBACK, 0)).expect("bind");
+    let lookup = lookup_at(held.local_addr().expect("address"));
     assert_eq!(step(&lookup, ON, DEBIAN_10).await, None);
     assert_eq!(step(&lookup, ON, r#"{"artifacts":[]}"#).await, None);
 }
