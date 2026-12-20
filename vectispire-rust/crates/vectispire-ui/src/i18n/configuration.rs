@@ -181,6 +181,14 @@ words! {
         LicensesPolicyDisallowed => "Refused by name (comma-separated SPDX identifiers)", "Refusées nommément (identifiants SPDX séparés par des virgules)";
         LicensesPolicySaved => "Policy saved.", "Politique enregistrée.";
         LicensesErrorLoad => "Could not load the licences.", "Impossible de charger les licences.";
+        LicensesUnknownGroup => "{{count}} dependencies without a declared licence — to check", "{{count}} dépendances sans licence déclarée — à vérifier";
+        LicensesAllRisks => "All risks", "Tous les risques";
+        LicensesAllTargets => "All targets", "Toutes les cibles";
+        LicensesGroupCount => "{{count}} dependencies", "{{count}} dépendances";
+        LicensesGroupCountOne => "1 dependency", "1 dépendance";
+        LicensesOnlyRefused => "Only the dependencies the policy refuses are shown.", "Seules les dépendances refusées par la politique sont affichées.";
+        LicensesFilterRisk => "Risk", "Risque";
+        LicensesFilterTarget => "Target", "Cible";
 
         CommonLoading => "Loading…", "Chargement…";
         CommonCancel => "Cancel", "Annuler";
