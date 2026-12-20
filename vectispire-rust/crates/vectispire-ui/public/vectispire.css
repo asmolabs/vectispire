@@ -8995,6 +8995,12 @@ section.transparency dl.facts dd {
   white-space: nowrap;
 }
 
+/* A guarantee is a phrase, not an identifier: cut, "ECDSA P-256 / SHA-…" no longer says which hash signs. */
+section.transparency-guarantees dl.facts dd {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
 /* The scan in its order: one step a box, an arrow between, the four analyses side by side in theirs. */
 ol.scan-flow {
   display: flex;
