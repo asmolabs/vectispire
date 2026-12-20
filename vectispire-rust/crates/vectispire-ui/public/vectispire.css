@@ -4853,9 +4853,32 @@ article.project > details.card-menu {
   right: var(--space-3);
 }
 
+/* The corner menu the size of a target's, and the head kept clear of it: placed over the card, it covered the
+   end of a description long enough to reach the corner. */
+article.project > details.card-menu > summary {
+  padding: 0 var(--space-2);
+}
+
+article.project:has(> details.card-menu) > .project-head {
+  padding-right: 2.75rem;
+}
+
+/* A target's name and its menu on one line: an image's reference, digest and all, wrapped the menu below it.
+   The name gives way, cut with an ellipsis, the whole of it in its title. */
+section.solution ul.targets > li {
+  flex-wrap: nowrap;
+}
+
+section.solution ul.targets > li > span[title] {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 ul.targets li details.row-menu {
   display: inline-block;
-  margin-left: var(--space-2);
+  flex: none;
 }
 
 td.public-key {
