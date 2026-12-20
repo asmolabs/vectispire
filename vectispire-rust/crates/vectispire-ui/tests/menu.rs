@@ -94,10 +94,10 @@ fn the_superuser_is_offered_every_screen_once_and_no_group_is_empty() {
     unique.sort();
     unique.dedup();
     assert_eq!(unique.len(), offered.len(), "a screen listed twice");
-    // The 48 screens the menu reaches (the rest are opened from a row: an issue, a scan, a project, a rule),
-    // including the dedicated OWASP ASVS 5.0 overview beside OWASP Top 10, the glossary, "Who to ask" and "Is this
-    // being used?" — not "My findings", a list of work the superuser does not do.
-    assert_eq!(offered.len(), 49);
+    // The 50 screens the menu reaches (the rest are opened from a row: an issue, a scan, a project, a rule),
+    // including the dedicated OWASP ASVS 5.0 overview beside OWASP Top 10, the glossary, "Who to ask", "Is this
+    // being used?" and the transparency — not "My findings", a list of work the superuser does not do.
+    assert_eq!(offered.len(), 50);
     // An ordinary account's menu has no Administration group at all, rather than an empty heading.
     assert!(
         menu(Lang::En, Some(Role::User))
@@ -107,11 +107,33 @@ fn the_superuser_is_offered_every_screen_once_and_no_group_is_empty() {
 }
 
 #[test]
-fn the_audit_reader_is_offered_the_audit_log_and_the_scan_coverage_alone() {
+fn the_audit_reader_is_offered_the_audit_log_the_scan_coverage_and_the_transparency_alone() {
     assert_eq!(
         routes(Some(Role::AuditReader)),
-        vec![Route::AuditLog {}, Route::ScanCoverage {}]
+        vec![
+            Route::AuditLog {},
+            Route::ScanCoverage {},
+            Route::Transparency {}
+        ]
     );
+}
+
+/// What the installation runs is every account's, as the server serves it (`Caller<InstallationReader>`), in the
+/// full menu; the simplified one leaves it out, as it does every register.
+#[test]
+fn the_transparency_is_offered_to_every_role() {
+    for role in [
+        None,
+        Some(Role::User),
+        Some(Role::SecurityChampion),
+        Some(Role::Auditor),
+        Some(Role::Ciso),
+        Some(Role::Admin),
+        Some(Role::Superuser),
+        Some(Role::AuditReader),
+    ] {
+        assert!(routes(role).contains(&Route::Transparency {}), "{role:?}");
+    }
 }
 
 /// The scan coverage report is every account's, as the server serves it (`Caller<CoverageReader>`).
@@ -284,7 +306,7 @@ fn each_role_keeps_the_screens_of_its_own_part() {
     }
 }
 
-/// The audit reader's two screens are its whole menu in either view: there is nothing to take out.
+/// The audit reader's three screens are its whole menu in either view: there is nothing to take out.
 #[test]
 fn the_audit_readers_menu_is_the_same_in_both_views() {
     assert_eq!(

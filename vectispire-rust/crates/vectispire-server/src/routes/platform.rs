@@ -20,3 +20,4 @@ pub(in crate::routes) mod sessions;
 pub(in crate::routes) mod settings;
 pub(in crate::routes) mod single_sign_on;
 pub(in crate::routes) mod teams;
+pub(in crate::routes) mod transparency;

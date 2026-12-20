@@ -541,6 +541,15 @@ impl Database {
             .map(drop))?;
         Ok(())
     }
+
+    /// The server's own statement of its version — `8.4.3`, `PostgreSQL 17.2 on …` — as `version()` gives it on
+    /// both engines: the four the campaign runs differ in behaviour, and an auditor asks which one this is.
+    pub async fn server_version(&self) -> Result<String> {
+        let version: String = on!(self, |pool, _engine| sqlx::query_scalar("select version()")
+            .fetch_one(pool)
+            .await)?;
+        Ok(version)
+    }
 }
 
 /// See [`Engine::flag`].

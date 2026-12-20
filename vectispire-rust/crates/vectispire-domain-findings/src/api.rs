@@ -21,6 +21,10 @@ pub use vectispire_contracts::api::{
     LoginRequest, LoginResponse, Page, PasswordChanged, PoliciesResponse, PolicyRequest,
     SignInMethods, UserSummary, ViolationView,
 };
+pub use vectispire_contracts::api::{
+    DatabaseIdentity, Guarantees, ProtocolRange, ScannerImage, ScannerIsolation, Transparency,
+    VulnerabilityDatabase,
+};
 
 // ---- build ---------------------------------------------------------------------------------
 

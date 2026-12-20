@@ -314,6 +314,8 @@ fn api() -> Routes {
         .route("/api/v1/auth/me/language", put(auth::choose_language))
         // Which build this is, for the footer of every screen: any signed-in account, never the anonymous.
         .route("/api/v1/build", get(build::identity))
+        // What it runs, with what, isolated how — for an auditor: any signed-in account, never the anonymous.
+        .route("/api/v1/transparency", get(transparency::describe))
         .route("/api/v1/auth/session", delete(auth::logout))
         // A person's own sessions (ASVS V7.5.2): listed, one ended, or every other one.
         .route(

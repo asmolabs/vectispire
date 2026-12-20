@@ -8933,3 +8933,157 @@ ol.plan > li::marker {
   flex-wrap: wrap;
   gap: var(--space-2);
 }
+
+/* Transparency: what the installation runs, for an auditor. Each part a card; a figure is a term over its value,
+   the values on a grid that wraps rather than squeezes. */
+section.transparency > section.card {
+  margin-bottom: var(--space-4);
+}
+
+section.transparency h2 {
+  margin: 0 0 var(--space-3);
+  font-size: var(--text-lg);
+}
+
+section.transparency dl.facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
+  gap: var(--space-3);
+  margin: 0;
+}
+
+section.transparency dl.facts > div {
+  min-width: 0;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+}
+
+section.transparency dl.facts dt {
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+
+section.transparency dl.facts dd {
+  margin: 2px 0 0;
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The scan in its order: one step a box, an arrow between, the four analyses side by side in theirs. */
+ol.scan-flow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: var(--space-2) var(--space-5);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+ol.scan-flow > li {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-width: 13rem;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+}
+
+ol.scan-flow > li + li::before {
+  content: "\2192";
+  position: absolute;
+  top: 50%;
+  left: calc(-1 * var(--space-5) + 0.35rem);
+  transform: translateY(-50%);
+  color: var(--text-muted);
+}
+
+ol.scan-flow > li small {
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+
+ol.scan-flow > li.parallel {
+  max-width: none;
+  border-color: var(--accent);
+}
+
+ol.scan-flow > li.parallel ul {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 11rem));
+  gap: var(--space-1) var(--space-3);
+  margin: var(--space-1) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+ol.scan-flow > li.parallel li {
+  display: flex;
+  flex-direction: column;
+}
+
+ol.scan-flow .tool {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+table.scanners {
+  table-layout: fixed;
+  width: 100%;
+}
+
+table.scanners .tool {
+  width: 7rem;
+}
+
+table.scanners .role {
+  width: 26%;
+}
+
+table.scanners .network {
+  width: 24%;
+}
+
+table.scanners td.image {
+  overflow-wrap: anywhere;
+}
+
+section.transparency-scanners > h2,
+section.transparency-scanners > p {
+  padding: var(--space-3) var(--space-4) 0;
+}
+
+section.transparency-scanners > p:last-child {
+  padding-bottom: var(--space-3);
+}
+
+ul.guards {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-3);
+  padding: 0;
+  list-style: none;
+}
+
+ul.guards li {
+  padding: 2px var(--space-2);
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: var(--text-sm);
+}
+
+ul.guards li::before {
+  content: "\2713\00a0";
+}
+
+section.transparency-verify pre {
+  margin: var(--space-2) 0;
+}

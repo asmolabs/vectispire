@@ -101,6 +101,105 @@ pub struct SignInMethods {
     pub default_language: crate::view::InterfaceLanguage,
 }
 
+/// `GET /api/v1/transparency`: what this installation runs, with what, isolated how — for an auditor who has an
+/// account and no shell on the host. **Read off the code**, the pins, the isolation and the algorithms being
+/// constants the scanning and crypto crates hold, so the screen cannot say something the binary does not do;
+/// only the database's version, the evidence window and an image mirrored by the deployment are read at the call.
+/// Never an environment variable's value beyond an image's name: those hold secrets.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct Transparency {
+    pub build: BuildIdentity,
+    /// The newest schema migration this binary applies (`18` for `V18`).
+    pub schema_version: u32,
+    pub database: DatabaseIdentity,
+    /// The agent protocol versions this control plane serves, oldest first.
+    pub agent_protocol: ProtocolRange,
+    /// The scanners in the order a scan runs them.
+    pub scanners: Vec<ScannerImage>,
+    pub isolation: ScannerIsolation,
+    /// The matcher's database as the newest scan read it; `null` before any scan reported its evidence.
+    #[serde(default)]
+    pub vulnerability_database: Option<VulnerabilityDatabase>,
+    pub guarantees: Guarantees,
+}
+
+/// The vulnerability database the newest scan matched against — what an auditor asks first: "current as of when?"
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct VulnerabilityDatabase {
+    /// When the database was built, as the matcher said; `null` when its report did not say.
+    #[serde(default)]
+    pub built: Option<Instant>,
+    /// When that scan's matcher run ended.
+    pub used_at: Instant,
+    #[serde(default)]
+    pub grype_version: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct DatabaseIdentity {
+    /// `mysql` or `postgresql`.
+    pub engine: String,
+    /// The server's own `version()`; `null` when it did not answer, never guessed.
+    #[serde(default)]
+    pub version: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct ProtocolRange {
+    pub oldest: u32,
+    pub current: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct ScannerImage {
+    pub tool: crate::scan_evidence::EvidenceTool,
+    /// The image this control plane's own worker runs, by digest unless a mirror names it otherwise.
+    pub image: String,
+    /// Whether it is the digest Vectispire ships; `false` when the deployment replaced it (`VECTISPIRE_IMAGE_*`).
+    pub pinned: bool,
+    /// The one tool that reaches the network, to download its database — never during a scan.
+    pub downloads: bool,
+}
+
+/// The shape every scanner container is created in, on Docker and on Kubernetes alike.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct ScannerIsolation {
+    pub network: bool,
+    pub read_only_root: bool,
+    pub capabilities_dropped: Vec<String>,
+    pub no_new_privileges: bool,
+    pub memory_mib: u64,
+    pub processes: u64,
+    pub timeout_minutes: u64,
+    /// The writable scratch space, mounted `noexec`.
+    pub scratch_mib: u32,
+    /// Whether the scanner sees the Docker socket: never, an image is handed over as a read-only file.
+    pub docker_socket: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct Guarantees {
+    pub secrets_at_rest: String,
+    pub passwords: String,
+    pub document_signing: String,
+    /// `evidence_retention_days`; `0` keeps everything.
+    pub evidence_retention_days: i64,
+}
+
 /// `GET /api/v1/build`: which build an installation runs, for the footer of every screen — Java's `BuildIdentity`.
 /// The version alone does not say it: every build between two releases states the same one.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -836,3 +836,30 @@ fn details_past_their_bound_are_replaced_by_a_sentence_saying_so() {
         MAX_DETAILS_CHARACTERS
     );
 }
+
+// ------------------------------------------------------------------------------------------ database_built
+
+#[test]
+fn the_matcher_s_database_date_reads_in_either_shape_and_never_guessed() {
+    let built = Instant::utc(2026, 12, 19, 1, 31, 43).expect("instant");
+    // grype 0.7x: `descriptor.db.built`; grype 0.87 on: `descriptor.db.status.built`.
+    assert_eq!(
+        database_built(r#"{"database":{"built":"2026-12-19T01:31:43Z","schemaVersion":5}}"#),
+        Some(built)
+    );
+    assert_eq!(
+        database_built(
+            r#"{"database":{"status":{"built":"2026-12-19T01:31:43Z","schemaVersion":"v6.0.2"}}}"#
+        ),
+        Some(built)
+    );
+    assert_eq!(
+        database_built(r#"{"databaseGeneration":"1766100000000-0a1b2c3d"}"#),
+        None
+    );
+    assert_eq!(
+        database_built(r#"{"database":{"built":"yesterday"}}"#),
+        None
+    );
+    assert_eq!(database_built(""), None);
+}

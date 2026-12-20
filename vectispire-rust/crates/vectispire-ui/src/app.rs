@@ -18,7 +18,7 @@ use crate::pages::{
     HistoryDossier, NotificationCenter, ScanQueue, ThreatIntel, TriageHistory,
 };
 use crate::pages::{AsvsOverviewPage, ProjectAsvs};
-use crate::pages::{CanIRelease, Glossary, MyFindings, WhoToAsk};
+use crate::pages::{CanIRelease, Glossary, MyFindings, Transparency, WhoToAsk};
 use crate::pages::{CertifiedScope, GateVerdicts, IsThisUsed, ScanCoverage};
 use crate::pages::{ChecklistTemplates, ProjectChecklist};
 use crate::pages::{Compliance, StatementOfApplicability};
@@ -154,6 +154,8 @@ pub enum Route {
         Glossary {},
         #[route("/who-to-ask")]
         WhoToAsk {},
+        #[route("/transparency")]
+        Transparency {},
         #[route("/my-findings")]
         MyFindings {},
         #[route("/release/:kind/:id")]
