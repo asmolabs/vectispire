@@ -40,6 +40,13 @@ impl App {
     }
 
     async fn with_outbound(name: &str, outbound: vectispire_server::outbound::Outbound) -> Self {
+        Self::configured(name, |builder| builder.outbound(outbound)).await
+    }
+
+    async fn configured(
+        name: &str,
+        configure: impl FnOnce(vectispire_server::state::Builder) -> vectispire_server::state::Builder,
+    ) -> Self {
         // The server's own log, shown with a failing test only: a 500 says nothing of its cause to the caller.
         let _ = tracing_subscriber::fmt()
             .with_test_writer()
@@ -51,10 +58,13 @@ impl App {
             .await
             .expect("a fresh database");
         let clock = Clock::fixed(Instant::utc(2026, 6, 1, 12, 0, 0).expect("instant"));
-        let state = AppState::builder(db.clone(), clock.clone(), vec![test_key()])
-            .outbound(outbound)
-            .build()
-            .expect("state");
+        let state = configure(AppState::builder(
+            db.clone(),
+            clock.clone(),
+            vec![test_key()],
+        ))
+        .build()
+        .expect("state");
         let router = router(state.clone(), None)
             .layer(MockConnectInfo(SocketAddr::from(([10, 0, 0, 7], 4242))));
         Self {
@@ -120,6 +130,35 @@ impl App {
             serde_json::from_slice(&bytes).unwrap_or(Value::Null)
         };
         (status, headers, value)
+    }
+
+    /// The answer's bytes as they are, for a file.
+    async fn download(
+        &self,
+        path: &str,
+        token: &str,
+    ) -> (StatusCode, axum::http::HeaderMap, Vec<u8>) {
+        let request = Request::builder()
+            .method(Method::GET)
+            .uri(path)
+            .header(header::USER_AGENT, "http-test")
+            .header(header::AUTHORIZATION, format!("Bearer {token}"))
+            .body(Body::empty())
+            .expect("request");
+        let response = self
+            .router
+            .clone()
+            .oneshot(request)
+            .await
+            .expect("response");
+        let (status, headers) = (response.status(), response.headers().clone());
+        let bytes = response
+            .into_body()
+            .collect()
+            .await
+            .expect("body")
+            .to_bytes();
+        (status, headers, bytes.to_vec())
     }
 
     async fn login(&self, name: &str, password: &str) -> (StatusCode, Value) {
@@ -354,6 +393,8 @@ async fn the_audit_reader_reaches_the_trail_and_its_own_account_only() {
         (Method::GET, "/api/v1/auth/me"),
         // What the installation runs and how its scanners are isolated is the external auditor's first question.
         (Method::GET, "/api/v1/transparency"),
+        (Method::GET, "/api/v1/transparency/sbom/{part}"),
+        (Method::GET, "/api/v1/transparency/dossier.zip"),
         // The interface's language is the account's own choice, the audit reader's included: it reads its
         // trail in the language it picked, and the choice opens nothing else.
         (Method::PUT, "/api/v1/auth/me/language"),
@@ -880,6 +921,131 @@ async fn any_account_reads_what_the_installation_runs_and_the_anonymous_nothing(
         (status, problem["code"].as_str()),
         (StatusCode::UNAUTHORIZED, Some("authentication-required"))
     );
+}
+
+/// Vectispire's own SBOMs, as the image carries them: summed up in the answer, served as they are, and taken away
+/// with the answer in one signed dossier. A file that does not read as CycloneDX is served but never summed up.
+#[tokio::test]
+async fn the_installation_s_own_sboms_are_summed_up_served_and_signed_into_the_dossier() {
+    let dir = std::env::temp_dir().join(format!("vectispire-own-sbom-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("the directory");
+    let control_plane = br#"{"bomFormat":"CycloneDX","specVersion":"1.5","components":[
+        {"type":"library","name":"serde","version":"1.0.228","licenses":[{"expression":"MIT OR Apache-2.0"}]},
+        {"type":"library","name":"axum","version":"0.8.8","licenses":[{"expression":"MIT"}]}]}"#;
+    let interface = br#"{"bomFormat":"CycloneDX","specVersion":"1.5","components":[
+        {"type":"library","name":"serde","version":"1.0.228","licenses":[{"expression":"MIT OR Apache-2.0"}]}]}"#;
+    std::fs::write(dir.join("vectispire-control-plane.cdx.json"), control_plane).expect("write");
+    std::fs::write(dir.join("vectispire-interface.cdx.json"), interface).expect("write");
+    std::fs::write(dir.join("vectispire-verifier.cdx.json"), b"not json").expect("write");
+    let app = App::configured("own_sbom", |builder| builder.own_sbom(Some(dir.clone()))).await;
+    app.account("reader", Role::AuditReader, false).await;
+    vectispire_storage::fixtures::second_factor_proved(&app.db, "reader")
+        .await
+        .expect("the second factor proved");
+    let token = app.token("reader").await;
+
+    let (status, _, seen) = app
+        .call(Method::GET, "/api/v1/transparency", Some(&token), None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{seen}");
+    assert_eq!(
+        seen["ownSbom"]["parts"],
+        json!([{"part": "control-plane", "components": 2}, {"part": "interface", "components": 1}])
+    );
+    assert_eq!(
+        seen["ownSbom"]["components"],
+        json!([
+            {"name": "axum", "version": "0.8.8", "licence": "MIT", "parts": ["control-plane"]},
+            {"name": "serde", "version": "1.0.228", "licence": "MIT OR Apache-2.0", "parts": ["control-plane", "interface"]}
+        ])
+    );
+
+    let (status, headers, bytes) = app
+        .download("/api/v1/transparency/sbom/control-plane", &token)
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(bytes, control_plane);
+    assert_eq!(
+        headers[header::CONTENT_TYPE],
+        "application/vnd.cyclonedx+json"
+    );
+    assert!(
+        headers[header::CONTENT_DISPOSITION]
+            .to_str()
+            .expect("disposition")
+            .contains("vectispire-control-plane.cdx.json")
+    );
+    let (status, _, bytes) = app
+        .download("/api/v1/transparency/sbom/verifier", &token)
+        .await;
+    assert_eq!(
+        (status, bytes.as_slice()),
+        (StatusCode::OK, b"not json".as_slice())
+    );
+    let (status, _, _) = app
+        .download("/api/v1/transparency/sbom/agent", &token)
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    let (status, headers, archive) = app
+        .download("/api/v1/transparency/dossier.zip", &token)
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(headers[header::CONTENT_TYPE], "application/zip");
+    let files = vectispire_domain::checklists::document_zip::entries(&archive).expect("a zip");
+    let names: Vec<&str> = files.iter().map(|(name, _)| name.as_str()).collect();
+    assert_eq!(
+        names,
+        [
+            "dossier.json",
+            "dossier.json.sig",
+            "transparency.json",
+            "vectispire-control-plane.cdx.json",
+            "vectispire-verifier.cdx.json",
+            "vectispire-interface.cdx.json",
+            "VERIFY.txt",
+        ]
+    );
+    let (_, _, published) = app.download("/api/v1/crypto/public-key.pub", &token).await;
+    let key = vectispire_crypto::cosign::PublicKey::parse(&String::from_utf8_lossy(&published))
+        .expect("key");
+    let manifest = &files[0].1;
+    assert!(
+        key.verify(manifest, &String::from_utf8_lossy(&files[1].1)),
+        "dossier.json.sig verifies"
+    );
+    let document: Value = serde_json::from_slice(manifest).expect("manifest");
+    assert_eq!(document["schema"], "vectispire-transparency-dossier");
+    assert_eq!(document["generated_by"], "reader");
+    for (listed, (name, bytes)) in document["files"]
+        .as_array()
+        .expect("files")
+        .iter()
+        .zip(&files[2..6])
+    {
+        assert_eq!(listed["path"], name.as_str());
+        assert_eq!(
+            listed["sha256"],
+            vectispire_kernel::digest::sha256_hex(bytes),
+            "{name}"
+        );
+    }
+    let answer: Value = serde_json::from_slice(&files[2].1).expect("transparency.json");
+    assert_eq!(answer["ownSbom"], seen["ownSbom"]);
+    std::fs::remove_dir_all(&dir).expect("cleaned");
+
+    // A build that carries none says so, and has none to serve.
+    let bare = App::new("own_sbom_none").await;
+    bare.account("dave", Role::User, false).await;
+    let token = bare.token("dave").await;
+    let (_, _, seen) = bare
+        .call(Method::GET, "/api/v1/transparency", Some(&token), None)
+        .await;
+    assert_eq!(seen["ownSbom"], Value::Null, "{seen}");
+    let (status, _, _) = bare
+        .download("/api/v1/transparency/sbom/control-plane", &token)
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
 }
 
 #[tokio::test]

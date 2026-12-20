@@ -6,8 +6,8 @@
 
 use dioxus::prelude::*;
 use vectispire_domain::api::{
-    BuildIdentity, DatabaseIdentity, Guarantees, ProtocolRange, ScannerImage, ScannerIsolation,
-    Transparency, VulnerabilityDatabase,
+    BuildIdentity, DatabaseIdentity, Guarantees, OwnComponent, OwnSbom, ProtocolRange, SbomFile,
+    SbomPart, ScannerImage, ScannerIsolation, Transparency, VulnerabilityDatabase,
 };
 use vectispire_domain::scan_evidence::EvidenceTool;
 use vectispire_kernel::instant::Instant;
@@ -64,6 +64,7 @@ fn facts(database: Option<VulnerabilityDatabase>, mirrored: bool) -> Transparenc
             document_signing: "ECDSA P-256 / SHA-256".into(),
             evidence_retention_days: 400,
         },
+        own_sbom: None,
     }
 }
 
@@ -152,4 +153,58 @@ fn the_vulnerability_database_is_dated_and_an_old_one_flagged() {
     ] {
         assert!(html.contains(expected), "{expected}: {html}");
     }
+}
+
+/// Vectispire's own components: each SBOM with its count and a download, every component once with the parts that
+/// use it; a build without them says so rather than showing an empty table.
+#[test]
+fn the_own_components_are_listed_with_their_licence_and_the_parts_that_use_them() {
+    let mut with = facts(None, false);
+    with.own_sbom = Some(OwnSbom {
+        parts: vec![
+            SbomFile {
+                part: SbomPart::ControlPlane,
+                components: 283,
+            },
+            SbomFile {
+                part: SbomPart::Interface,
+                components: 120,
+            },
+        ],
+        components: vec![
+            OwnComponent {
+                name: "axum".into(),
+                version: "0.8.8".into(),
+                licence: Some("MIT".into()),
+                parts: vec![SbomPart::ControlPlane],
+            },
+            OwnComponent {
+                name: "serde".into(),
+                version: "1.0.228".into(),
+                licence: None,
+                parts: vec![SbomPart::ControlPlane, SbomPart::Interface],
+            },
+        ],
+    });
+    let html = render(Lang::Fr, with);
+    for expected in [
+        "Composants de Vectispire",
+        "Serveur",
+        "283 composants",
+        "Interface (navigateur)",
+        "Télécharger le SBOM : Serveur",
+        "axum",
+        "0.8.8",
+        "MIT",
+        "non indiquée",
+        "Serveur, Interface (navigateur)",
+        "Télécharger le dossier signé",
+    ] {
+        assert!(html.contains(expected), "{expected}: {html}");
+    }
+    let bare = render(Lang::En, facts(None, false));
+    assert!(
+        bare.contains("This build carries no SBOM of its own components"),
+        "{bare}"
+    );
 }

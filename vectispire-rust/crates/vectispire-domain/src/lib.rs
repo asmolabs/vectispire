@@ -26,7 +26,7 @@ pub use vectispire_domain_assessment::{
 pub use vectispire_domain_delivery::{
     audit_dossier, checklists, evidence_bundle, forges, login_throttle, notification_center,
     notifications, project_export, report_package, report_runs, scan_coverage,
-    scan_evidence_bundle, tickets,
+    scan_evidence_bundle, tickets, transparency_dossier,
 };
 pub use vectispire_domain_findings::{
     advisor, api, api_inventory, backlog, backlog_query, catalogue, component_search,

@@ -123,6 +123,64 @@ pub struct Transparency {
     #[serde(default)]
     pub vulnerability_database: Option<VulnerabilityDatabase>,
     pub guarantees: Guarantees,
+    /// What Vectispire itself is built from, as the image carries it; `null` for a build without one (a
+    /// development run, an image built otherwise than by `vectispire-rust/Dockerfile`).
+    #[serde(default)]
+    pub own_sbom: Option<OwnSbom>,
+}
+
+vectispire_kernel::wire_enum! {
+    /// The parts of this installation an SBOM of Vectispire's own describes: the binaries the image ships and the
+    /// interface the browser runs.
+    pub enum SbomPart {
+        ControlPlane => "control-plane",
+        Verifier => "verifier",
+        Interface => "interface",
+    }
+}
+
+impl SbomPart {
+    /// The file the image carries it as, and the name it downloads and sits in the dossier under.
+    #[must_use]
+    pub const fn file_name(self) -> &'static str {
+        match self {
+            Self::ControlPlane => "vectispire-control-plane.cdx.json",
+            Self::Verifier => "vectispire-verifier.cdx.json",
+            Self::Interface => "vectispire-interface.cdx.json",
+        }
+    }
+}
+
+/// Vectispire's own components, read from the CycloneDX SBOMs the image was built with (`cargo cyclonedx`, from
+/// `Cargo.lock`): what the code is made of, which an image scan cannot see in a Rust binary.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct OwnSbom {
+    /// Each SBOM the image carries, with its component count.
+    pub parts: Vec<SbomFile>,
+    /// Every component once, by name then version, with the parts that use it.
+    pub components: Vec<OwnComponent>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct SbomFile {
+    pub part: SbomPart,
+    pub components: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct OwnComponent {
+    pub name: String,
+    pub version: String,
+    /// The licence as the SBOM states it — an SPDX id or expression; `null` when it states none.
+    #[serde(default)]
+    pub licence: Option<String>,
+    pub parts: Vec<SbomPart>,
 }
 
 /// The vulnerability database the newest scan matched against — what an auditor asks first: "current as of when?"

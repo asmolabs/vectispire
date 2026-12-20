@@ -189,6 +189,8 @@ fn the_untyped_answers_are_the_known_ones() {
         "GET /api/v1/targets/{kind}/{id}/issues.sarif",
         "GET /api/v1/targets/{kind}/{id}/posture.pdf",
         "GET /api/v1/targets/{kind}/{id}/vex",
+        "GET /api/v1/transparency/dossier.zip",
+        "GET /api/v1/transparency/sbom/{part}",
         "GET /api/v1/vex/aggregate.json",
         "GET /api/v1/vex/scans/{scan_id}/openvex.json",
         "GET /login/oauth2/code/oidc",

@@ -171,6 +171,9 @@ pub struct Documents {
     pub brand: vectispire_domain::brand::Brand,
     /// The author a VEX document names when the caller names none: `VECTISPIRE_VEX_AUTHOR`, else the brand.
     pub vex_author: String,
+    /// Where the image keeps the CycloneDX SBOMs of Vectispire's own components (`VECTISPIRE_SBOM_DIR`, set to
+    /// `/app/sbom` by the image); `None` for a build that carries none.
+    pub own_sbom: Option<std::path::PathBuf>,
 }
 
 /// This process as the other instances see it: the host it runs on (`HOSTNAME`, read once by
@@ -306,6 +309,7 @@ pub struct Builder {
     mail: Option<crate::mail::Relay>,
     brand: vectispire_domain::brand::Brand,
     vex_author: Option<String>,
+    own_sbom: Option<std::path::PathBuf>,
     tracked_branches: vectispire_domain::forges::branches::TrackedBranches,
     evidence_raw_cap: u64,
     antivirus: crate::antivirus::Antivirus,
@@ -351,6 +355,7 @@ impl AppState {
             mail: None,
             brand: vectispire_domain::brand::Brand::default(),
             vex_author: None,
+            own_sbom: None,
             tracked_branches: vectispire_domain::forges::branches::TrackedBranches::default(),
             evidence_raw_cap: vectispire_domain::scan_evidence::DEFAULT_RAW_CAP_BYTES,
             antivirus: crate::antivirus::Antivirus::Off,
@@ -532,6 +537,12 @@ impl Builder {
         self
     }
 
+    /// The directory of Vectispire's own SBOMs (`VECTISPIRE_SBOM_DIR`).
+    pub fn own_sbom(mut self, dir: Option<std::path::PathBuf>) -> Self {
+        self.own_sbom = dir;
+        self
+    }
+
     /// The breached-password list [`crate::breached_passwords::BreachedPasswords::open`] checked.
     pub fn breached_passwords(
         mut self,
@@ -659,6 +670,7 @@ impl Builder {
                 signing: crate::signing::SigningKeys::new(self.signing, started_at),
                 brand: self.brand,
                 vex_author,
+                own_sbom: self.own_sbom,
             }),
         })))
     }

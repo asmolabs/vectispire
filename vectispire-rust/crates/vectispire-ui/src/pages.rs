@@ -252,7 +252,7 @@ pub use threats::{
     NotificationCenter, PrioritiesTable, ScanQueue, ThreatIntel,
 };
 pub use ticket_sync::{Copied, TicketCa, TicketSync, WebhookUrls};
-pub use transparency::{Transparency, TransparencyView};
+pub use transparency::{Take as TransparencyTake, Transparency, TransparencyView};
 pub use triage_rules::{
     ProposeRuleForm, RuleDraft, RuleMatches, RuleSheet, RuleTable, ScopeNames, TriageRuleDetail,
     TriageRules, gestures, rule_state,

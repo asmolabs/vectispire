@@ -109,6 +109,8 @@ pub struct Config {
     pub mail: Option<crate::mail::Relay>,
     /// `VECTISPIRE_VEX_AUTHOR`: the author a VEX document names when the caller names none; unset, the brand.
     pub vex_author: Option<String>,
+    /// `VECTISPIRE_SBOM_DIR`: where the image keeps Vectispire's own SBOMs.
+    pub sbom_dir: Option<PathBuf>,
     /// `VECTISPIRE_FORGES_DISCOVERY_TRACKED_BRANCHES` (Java's `vectispire.forges.discovery.tracked-branches`): the
     /// branch names a forge discovery asks every repository about, comma-separated — `main,master,develop` unset.
     /// A name no branch could carry, or more than ten, stops the start.
@@ -195,6 +197,7 @@ impl std::fmt::Debug for Config {
             .field("audit_anchoring", &self.audit_anchoring)
             .field("mail", &self.mail)
             .field("vex_author", &self.vex_author)
+            .field("sbom_dir", &self.sbom_dir)
             .field("tracked_branches", &self.tracked_branches)
             .field("evidence_raw_cap", &self.evidence_raw_cap)
             .field("breached_passwords", &self.breached_passwords)
@@ -310,6 +313,9 @@ impl Config {
                 vectispire_kernel::instant::Instant::now(),
             )?,
             vex_author: env("VECTISPIRE_VEX_AUTHOR"),
+            sbom_dir: env("VECTISPIRE_SBOM_DIR")
+                .filter(|d| !d.is_empty())
+                .map(PathBuf::from),
             tracked_branches: tracked_branches(env)?,
             evidence_raw_cap: vectispire_domain::scan_evidence::raw_cap(
                 env(vectispire_domain::scan_evidence::RAW_CAP_VARIABLE).as_deref(),
