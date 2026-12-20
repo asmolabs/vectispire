@@ -573,7 +573,8 @@ fn Shell() -> Element {
         Some(s) if confined_elsewhere(s.role(), &route) => Place::Screen(&Route::AuditLog {}),
         Some(_) => Place::Screen(&route),
     };
-    let title = page::title(lang(), &place);
+    let reader = current.as_ref().map(|s| (s.role(), s.user.view));
+    let title = page::title_as(lang(), &place, reader);
     // The installation's name for the header, as the server spells it (`VECTISPIRE_BRAND_NAME`). A hint: unread
     // or refused, the product's own name stands, and nothing waits on it.
     let methods = use_resource({

@@ -84,3 +84,45 @@ fn the_page_language_is_the_readers() {
     assert_eq!(lang_tag(Lang::En), "en");
     assert_eq!(lang_tag(Lang::Fr), "fr");
 }
+
+/// The tab says what the reader's own menu and the page's heading say: in the simplified view an approver's
+/// queue is "One decision at a time", and the tab said "Pending approvals" — the full menu's word — until the
+/// title asked the reader's menu first. Signed out, or in the normal view, the full menu's word stands.
+#[test]
+fn the_tab_names_the_screen_as_the_reader_s_own_menu_does() {
+    use vectispire_contracts::view::ViewMode;
+    use vectispire_ui::page::title_as;
+    let approvals = Route::Approvals {};
+    let place = Place::Screen(&approvals);
+    for lang in [Lang::En, Lang::Fr] {
+        let simplified = title_as(
+            lang,
+            &place,
+            Some((Role::SecurityChampion, ViewMode::Simplified)),
+        );
+        let normal = title_as(
+            lang,
+            &place,
+            Some((Role::SecurityChampion, ViewMode::Normal)),
+        );
+        assert_eq!(normal, title(lang, &place));
+        assert_ne!(simplified, normal);
+        assert!(
+            simplified.starts_with(match lang {
+                Lang::En => "One decision at a time",
+                Lang::Fr => "Une décision à la fois",
+            }),
+            "{simplified}"
+        );
+    }
+    // A screen the simplified menu leaves out keeps the full menu's word.
+    let soa = Route::StatementOfApplicability {};
+    assert_eq!(
+        title_as(
+            Lang::Fr,
+            &Place::Screen(&soa),
+            Some((Role::SecurityChampion, ViewMode::Simplified))
+        ),
+        title(Lang::Fr, &Place::Screen(&soa))
+    );
+}

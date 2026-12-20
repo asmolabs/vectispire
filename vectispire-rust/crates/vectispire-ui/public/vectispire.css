@@ -6979,8 +6979,17 @@ table.backlog .target {
   width: 20%;
 }
 
+/* Wide enough for the longest French deadline ("échéance dans 12 jours"): at 7.5rem it ran under the triage
+   tag beside it. The width comes from the actions column, which holds one short button. */
 table.backlog .deadline {
-  width: 7.5rem;
+  width: 11rem;
+}
+
+table.backlog td.deadline > .tag,
+table.backlog td.triage > .tag {
+  max-width: 100%;
+  white-space: normal;
+  text-align: left;
 }
 
 table.backlog .triage {
@@ -6988,7 +6997,7 @@ table.backlog .triage {
 }
 
 table.backlog .actions {
-  width: 9rem;
+  width: 5.5rem;
   text-align: right;
 }
 
@@ -8072,7 +8081,9 @@ ul.scan-chips {
   align-items: center;
   gap: var(--space-2);
   width: 100%;
-  margin-top: var(--space-4);
+  /* Every button's own right margin would add to its full width and push the menu 8px wide of itself: a
+     horizontal scroll bar under the menu, on every screen. */
+  margin: var(--space-4) 0 0;
   justify-content: flex-start;
   font-size: var(--text-sm);
 }
@@ -8644,8 +8655,11 @@ td.observed > small { display: block; }
   font-weight: 600;
   margin: 0 0 var(--space-3);
 }
+/* The number outside, in a gutter of its own: inside, it sat on the action's line only and the line under it
+   ("clears 1 finding…") started under the number, not under the action it explains. */
 ol.plan {
-  list-style: decimal inside;
+  list-style: decimal outside;
+  padding-left: 1.75rem;
 }
 ol.plan > li::marker {
   color: var(--text-muted);
