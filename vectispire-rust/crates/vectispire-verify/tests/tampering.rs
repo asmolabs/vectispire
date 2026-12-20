@@ -179,6 +179,103 @@ fn a_file_added_or_doubled_is_seen() {
     );
 }
 
+/// Where the central directory starts and where its end record does, in an archive `write` made.
+fn directory_of(archive: &[u8]) -> (usize, usize) {
+    let end = archive.len() - 22;
+    assert_eq!(&archive[end..end + 4], b"PK\x05\x06", "an end record");
+    let start = u32::from_le_bytes(archive[end + 16..end + 20].try_into().unwrap()) as usize;
+    (start, end)
+}
+
+/// **What the verifier says is valid is what another tool opens.** This reader walks the local headers;
+/// `unzip`, a file manager and every library walk the central directory. Each archive below keeps the signed
+/// entries intact at the front — so the manifest, its signature and every digest still hold — and makes the
+/// directory say something else.
+#[test]
+fn a_central_directory_that_names_other_bytes_is_seen() {
+    let fixture = Fixture::new();
+    let raw = br#"{"Results":[]}"#;
+    let (authentic, _) = scan_evidence(&fixture.key, raw);
+    assert_eq!(
+        verify("e.zip", &authentic, &fixture.inputs()).verdict,
+        Verdict::Valid
+    );
+    let (start, end) = directory_of(&authentic);
+    let refused = |archive: &[u8], words: &str| {
+        let report = verify("e.zip", archive, &fixture.inputs());
+        assert_eq!(report.verdict, Verdict::Invalid, "{words}: {report:#?}");
+        assert!(
+            report
+                .checks
+                .iter()
+                .any(|c| !c.ok && c.detail.contains(words)),
+            "{words}: {report:#?}"
+        );
+    };
+
+    // The attack: the authentic entries, a few bytes that are no local header — where this reader stops —
+    // then a forged archive whole: its entries, and a directory and end record that know only those. Every
+    // other tool extracts the forgery. (Without the bytes between, the forged entries are read here too, and
+    // refused as doubled or as files the manifest does not list.)
+    let forged = write(&[ZipEntry::of(
+        "raw/trivy.json",
+        br#"{"Results":["forged"]}"#.to_vec(),
+    )]);
+    let (forged_start, forged_end) = directory_of(&forged);
+    let mut hidden = authentic[..start].to_vec();
+    hidden.extend_from_slice(b"stop");
+    let base = hidden.len();
+    hidden.extend_from_slice(&forged);
+    // The forged offsets, moved to where the forgery now sits: a directory a real tool would follow.
+    let central = base + forged_start;
+    let at = central + 42;
+    let offset =
+        u32::from_le_bytes(hidden[at..at + 4].try_into().unwrap()) + u32::try_from(base).unwrap();
+    hidden[at..at + 4].copy_from_slice(&offset.to_le_bytes());
+    let at = base + forged_end + 16;
+    hidden[at..at + 4].copy_from_slice(&u32::try_from(central).unwrap().to_le_bytes());
+    refused(&hidden, "follow the last entry");
+
+    // Bytes that are no entry between the last one and the directory.
+    let mut gap = authentic[..start].to_vec();
+    gap.extend_from_slice(b"not an entry");
+    gap.extend_from_slice(&authentic[start..]);
+    refused(&gap, "follow the last entry");
+
+    // The directory points an entry somewhere else.
+    let mut moved = authentic.clone();
+    moved[start + 42] ^= 0x01;
+    refused(&moved, "otherwise than the archive holds it");
+
+    // The directory gives an entry another size: a stored entry would be cut there.
+    let mut resized = authentic.clone();
+    resized[start + 24] ^= 0x01;
+    refused(&resized, "otherwise than the archive holds it");
+
+    // The directory names an entry otherwise.
+    let mut renamed = authentic.clone();
+    renamed[start + 46] ^= 0x01;
+    refused(&renamed, "central directory names");
+
+    // An entry dropped from the directory: verified here, invisible elsewhere.
+    let first = 46 + "evidence.json".len();
+    let mut dropped = authentic[..start].to_vec();
+    dropped.extend_from_slice(&authentic[start + first..]);
+    refused(&dropped, "central directory");
+
+    // Bytes after the end record, and a comment declared in it.
+    let mut trailing = authentic.clone();
+    trailing.extend_from_slice(b"appended");
+    refused(&trailing, "follow the end of the archive");
+    let mut commented = authentic.clone();
+    commented[end + 20] = 8;
+    commented.extend_from_slice(b"appended");
+    refused(&commented, "follow the end of the archive");
+
+    // The end record cut off.
+    refused(&authentic[..end], "cut short");
+}
+
 #[test]
 fn another_key_is_named_and_refused() {
     let fixture = Fixture::new();

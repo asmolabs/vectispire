@@ -33,6 +33,13 @@ pub fn verify(file: &str, bytes: &[u8], inputs: &Inputs) -> Report {
             inputs,
             format!("the archive holds two entries named {name}: one of them was added"),
         ),
+        Err(Failure::Directory(what)) => damaged(
+            report,
+            inputs,
+            format!(
+                "the archive was altered: {what}. What another tool extracts from it is not what was verified"
+            ),
+        ),
         Ok(entries) => archive(report, &entries, key.as_ref(), inputs),
     }
 }
