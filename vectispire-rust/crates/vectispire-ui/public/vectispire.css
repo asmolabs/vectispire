@@ -4548,9 +4548,9 @@ main .search-bar.search-bar > label.narrow > input[type="date"] {
 /* The licences: the figures narrow the table — a button each, drawn as the card it was; the one in force
    outlined in the accent. */
 button.kpi-filter {
-  display: grid;
-  justify-items: start;
-  align-content: start;
+  /* A card's column, as the figure beside it: a button centres its content otherwise. */
+  align-items: stretch;
+  justify-content: flex-start;
   min-height: 0;
   margin: 0;
   text-align: left;
@@ -4646,7 +4646,7 @@ ul.conflicts > li + li,
 
 /* The policy's button its own size, as on the other settings, not the form's whole width. */
 form.licence-policy button[type="submit"] {
-  justify-self: start;
+  align-self: flex-start;
   width: auto;
 }
 
