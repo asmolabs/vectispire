@@ -141,6 +141,12 @@ fn Host(props: HostProps) -> Element {
             rsx! { BlocksGroup { lang: l, targets: vec![target(&json!({})), target(&json!({"targetId": 8, "name": "green",
             "passed": true, "verdict": {"passed": true, "evaluated": 1, "violations": [], "countsBySeverity": {}}}))] } }
         }
+        "blocks-scan-failed" => {
+            rsx! { BlocksGroup { lang: l, targets: vec![target(&json!({"name": "billing-worker",
+            "observation": "last_scan_failed", "verdict": {"passed": false, "evaluated": 0, "countsBySeverity": {},
+            "violations": [{"rule": "observation", "reason":
+                "the last scan of this target failed — its backlog is not an observation of the code as it is"}]}}))] } }
+        }
         "fix" => rsx! { IssuesGroup { lang: l, title: Words::GroupFix, none: Words::GroupFixNone,
         page: page(23, &["CVE-1", "CVE-2"]), filter: to_fix() } },
         _ => {
@@ -298,4 +304,16 @@ fn my_findings_groups_point_to_the_full_list_they_are_cut_from() {
         "{waiting}"
     );
     assert!(!waiting.contains("liste complète"), "{waiting}");
+}
+
+/// A target held back by its failed scan alone used to show its name and nothing under it. The reason is said,
+/// in the reader's language, and still points to no finding.
+#[test]
+fn a_target_blocked_by_its_last_scan_alone_says_so() {
+    let fr = render(Lang::Fr, "blocks-scan-failed");
+    assert!(
+        fr.contains("billing-worker") && fr.contains("la dernière analyse de cette cible a échoué"),
+        "{fr}"
+    );
+    assert!(!fr.contains("href=\"/issues/"), "{fr}");
 }

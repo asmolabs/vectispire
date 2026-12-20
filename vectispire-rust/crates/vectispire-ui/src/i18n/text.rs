@@ -42,7 +42,7 @@ words! {
         /// `compliance.coverage_freshness_help`
         ComplianceCoverageFreshnessHelp => "targets with a successful scan within the window", "cibles ayant un scan réussi dans la fenêtre";
         /// `compliance.open_issues`
-        ComplianceOpenIssues => "Open issues", "Issues Ouvertes";
+        ComplianceOpenIssues => "Open issues", "Constats ouverts";
         /// `compliance.target`
         ComplianceTarget => "Target", "Cible";
         ScansDuration => "Duration", "Durée";
@@ -706,11 +706,11 @@ words! {
         IssuesJsonCopied => "The JSON is in the clipboard.", "Le JSON est dans le presse-papiers.";
         IssuesJsonCopyRefused => "The browser refused the copy: select the block and copy it.", "Le navigateur a refusé la copie : sélectionnez le bloc et copiez-le.";
         ExportsOpen => "Export", "Exporter";
-        ExportsAria => "Export the issues of {{name}}", "Exporter les issues de {{name}}";
-        ExportsTitle => "Export the issues of {{name}}", "Exporter les issues de {{name}}";
+        ExportsAria => "Export the issues of {{name}}", "Exporter les constats de {{name}}";
+        ExportsTitle => "Export the issues of {{name}}", "Exporter les constats de {{name}}";
         ExportsHint => "The complete exports carry, for each issue, the tool that reported it, its description, the proposed remediation and the whole triage history.", "Les exports complets portent, pour chaque issue, l'outil qui l'a signalée, sa description, la remédiation proposée et tout l'historique de triage.";
         ExportsLanguage => "Language", "Langue";
-        ExportsWhich => "Issues", "Issues";
+        ExportsWhich => "Issues", "Constats";
         ExportsCsv => "Complete CSV", "CSV complet";
         ExportsPdf => "Report (PDF)", "Rapport (PDF)";
         ExportsPreparing => "Preparing…", "Préparation…";
@@ -787,11 +787,11 @@ words! {
         /// `scans.scan_title`
         ScansScanTitle => "Scan", "Analyse";
         /// `scans.issues`
-        ScansIssues => "Issues", "Issues";
+        ScansIssues => "Issues", "Constats";
         /// `scans.new_issues`
-        ScansNewIssues => "New issues", "Nouvelles issues";
+        ScansNewIssues => "New issues", "Nouveaux constats";
         /// `scans.resolved_issues`
-        ScansResolvedIssues => "Resolved issues", "Issues résolues";
+        ScansResolvedIssues => "Resolved issues", "Constats résolus";
         /// `scans.state`
         ScansState => "State", "État";
         /// `scans.status_queued`
@@ -823,7 +823,7 @@ words! {
         /// `scans.examined_title`
         ScansExaminedTitle => "What this scan examined", "Ce que ce scan a examiné";
         /// `scans.examined_explain`
-        ScansExaminedExplain => "A step that produced examined the tree: a type with no finding here was looked for and not found, and its open issues on this target were resolved. A step that did not produce did not look — it failed, or this scan did not run it — and its issues were left as they were. Plugins are listed below, in their own three states.", "Une étape qui a produit a examiné l'arbre : un type sans constat ici a été recherché et non trouvé, et ses issues ouvertes sur cette cible ont été résolues. Une étape qui n'a pas produit n'a pas regardé — elle a échoué, ou ce scan ne l'a pas lancée — et ses issues sont restées en l'état. Les plugins sont listés plus bas, dans leurs trois états.";
+        ScansExaminedExplain => "A step that produced examined the tree: a type with no finding here was looked for and not found, and its open issues on this target were resolved. A step that did not produce did not look — it failed, or this scan did not run it — and its issues were left as they were. Plugins are listed below, in their own three states.", "Une étape qui a produit a examiné l'arbre : un type sans constat ici a été recherché et non trouvé, et ses constats ouverts sur cette cible ont été résolus. Une étape qui n'a pas produit n'a pas regardé — elle a échoué, ou ce scan ne l'a pas lancée — et ses constats sont restés en l'état. Les plugins sont listés plus bas, dans leurs trois états.";
         /// `scans.examined_steps`
         ScansExaminedSteps => "Examined", "Examiné";
         /// `scans.not_examined_steps`
@@ -835,7 +835,7 @@ words! {
         /// `scans.plugins_title`
         ScansPluginsTitle => "Plugins", "Plugins";
         /// `scans.plugins_explain`
-        ScansPluginsExplain => "Not applicable is not a failure: none of the plugin's languages is in this tree, it was not started, and its issues are left as they were. Absent is a failure: the plugin should have run and gave no usable report; its issues are left as they were and the scan lists the failure. Refused is a failure too: the executor would not start the plugin — its image is not signed and no waiver covers it, or the signer it declares did not verify it.", "Non applicable n'est pas un échec : aucun des langages du plugin n'est présent dans cet arbre, il n'a pas été lancé, et ses issues restent en l'état. Absent est un échec : le plugin aurait dû s'exécuter et n'a rendu aucun rapport exploitable ; ses issues restent en l'état et le scan signale l'échec. Refusé est aussi un échec : l’exécuteur n’a pas démarré le plugin — son image n’est pas signée et aucune dérogation ne le couvre, ou le signataire déclaré ne l’a pas vérifiée.";
+        ScansPluginsExplain => "Not applicable is not a failure: none of the plugin's languages is in this tree, it was not started, and its issues are left as they were. Absent is a failure: the plugin should have run and gave no usable report; its issues are left as they were and the scan lists the failure. Refused is a failure too: the executor would not start the plugin — its image is not signed and no waiver covers it, or the signer it declares did not verify it.", "Non applicable n'est pas un échec : aucun des langages du plugin n'est présent dans cet arbre, il n'a pas été lancé, et ses constats restent en l'état. Absent est un échec : le plugin aurait dû s'exécuter et n'a rendu aucun rapport exploitable ; ses constats restent en l'état et le scan signale l'échec. Refusé est aussi un échec : l’exécuteur n’a pas démarré le plugin — son image n’est pas signée et aucune dérogation ne le couvre, ou le signataire déclaré ne l’a pas vérifiée.";
         /// `scans.plugin_state.produced`
         ScansPluginStateProduced => "Produced", "Produit";
         /// `scans.plugin_state.not_applicable`

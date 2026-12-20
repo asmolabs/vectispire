@@ -771,10 +771,22 @@ summary {
   transform: none;
 }
 
+/* A group's entries step in under its heading, a thin rule down from the heading's icon: flush with it, a heading
+   and the entries under it read as one list and the groups did not stand apart. */
 .menu ul {
   list-style: none;
-  margin: 0 0 var(--space-1);
-  padding: 0;
+  margin: 0 0 var(--space-1) calc(var(--space-3) + 0.5rem);
+  padding: 0 0 0 var(--space-1);
+  border-left: 1px solid var(--border);
+}
+
+/* Folded to its icons, the menu has no room to step in: the icons stay under one another. */
+@media (min-width: 861px) {
+  html[data-menu="rail"] .menu ul {
+    margin-left: 0;
+    padding-left: 0;
+    border-left: 0;
+  }
 }
 
 .menu ul[hidden] {
@@ -3043,6 +3055,12 @@ table.scans .num {
   text-align: right;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+
+/* A figure stays on one line; its heading may take two: "Nouveaux constats" and its sort arrow ran 7px past
+   the column's edge. */
+table.scans th.num {
+  white-space: normal;
 }
 
 table.scans td {
@@ -8138,6 +8156,23 @@ ul.scan-chips {
 
   html[data-menu="rail"] .menu-fold > .icon {
     transform: scaleX(-1);
+  }
+
+  /* Folded, a group's heading is an icon among icons: drawn in the accent inside a thin ring, it stands apart
+     from the entries under it, which keep the text's colour — and from the screen open, which is filled. */
+  html[data-menu="rail"] .menu-heading {
+    color: var(--accent);
+    box-shadow: inset 0 0 0 1px var(--accent);
+    margin-bottom: 2px;
+  }
+
+  html[data-menu="rail"] .menu-heading:hover {
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+
+  html[data-menu="rail"] .menu-heading[aria-expanded="false"] {
+    opacity: 0.75;
   }
 }
 
