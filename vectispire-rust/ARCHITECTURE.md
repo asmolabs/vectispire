@@ -51,7 +51,9 @@ twice, `Name` and `Name.Input`. The operation id is the handler's module and nam
 | Every route is in it, and only them (the `/api/{*rest}` catch-all aside) | `the_contract_lists_every_route_and_only_them`, against `routes::route_paths()` |
 | An operation without security is exactly a route of `routes::ANONYMOUS` | `the_anonymous_operations_are_the_anonymous_routes` |
 | Two types of one name are named on purpose (`#[schemars(rename)]`), never by the order schemars met them in | `no_schema_is_named_by_the_order_it_was_met_in` |
-| What a client cannot read in it is listed: the 40 answers a handler builds itself (files, PDFs, redirects), `x-vectispire-untyped` | `the_untyped_answers_are_the_known_ones` — typing one removes it, a new one is added on purpose |
+| What a client cannot read in it is listed: the 42 answers a handler builds itself (files, PDFs, documents in a standard's format, redirects), `x-vectispire-untyped` | `the_untyped_answers_are_the_known_ones` — typing one removes it, a new one is added on purpose |
+| A path parameter is published as the handler reads it — a row's id `int64`, a revision `int32`, an agent or a key `uuid` — while the handler still answers a malformed one itself (`http::segment`); the ones left as text are listed | `the_path_parameters_left_as_text_are_the_known_ones` |
+| A state, a status, a severity or a kind read back from storage is its vocabulary or the text as stored (`Lenient<T>`), published as `anyOf` the enum and a string | `the_contract_says_what_the_handlers_types_say` |
 | No change breaks a client of the last `v2.*` release unless `contracts/accepted-breaks.txt` names it with its reason | `rust.yml`'s `api-compat`: `scripts/api-compat.sh`, oasdiff at the digest `ci/openapi/compat.sh` pins; before the first `v2.*` tag it says so and passes, as a notice on the run |
 | The served document | `GET /v3/api-docs`, to any signed-in account (`tests/http.rs`, `the_api_contract_is_served_to_a_signed_in_account_only`) |
 
