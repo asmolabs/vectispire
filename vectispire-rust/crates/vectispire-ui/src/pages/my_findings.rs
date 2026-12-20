@@ -54,6 +54,14 @@ pub fn BlocksGroup(lang: Lang, targets: Vec<TargetView>) -> Element {
                 li { key: "{target.kind.wire_name()}-{target.target_id}",
                     RouteLink { to: Route::CanIRelease { kind: target.kind.wire_name().to_owned(), id: target.target_id },
                         strong { "{target.name}" } }
+                    // A target held back by its last scan alone had its name and nothing under it: the reader
+                    // could not tell why it blocks. The observation is said then — still not a finding, and no
+                    // link to one.
+                    if target.verdict.violations.iter().all(|v| v.rule == "observation") {
+                        for (i, violation) in target.verdict.violations.iter().enumerate() {
+                            p { key: "o{i}", class: "why", {reason_words(l, violation)} }
+                        }
+                    }
                     for (i, violation) in target.verdict.violations.iter().filter(|v| v.rule != "observation").enumerate() {
                         p { key: "{i}", class: "why",
                             if let Some(id) = violation.identifier.clone() { code { "{id}" } " " }

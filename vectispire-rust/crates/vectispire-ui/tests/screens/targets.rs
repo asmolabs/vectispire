@@ -154,7 +154,7 @@ fn the_images_say_each_target_and_its_failed_scan() {
             "Statut",
             "registry.example/web:1.4 peut-il être livré ?",
             "Dernier SBOM de registry.example/web:1.4",
-            "Exporter les issues de registry.example/web:1.4",
+            "Exporter les constats de registry.example/web:1.4",
         ]
     );
     let main = text(reader.main());
