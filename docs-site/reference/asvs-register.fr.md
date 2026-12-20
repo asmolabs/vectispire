@@ -2,7 +2,7 @@
 
 !!! info "Copie publiée du registre"
     - **Référentiel** : OWASP Application Security Verification Standard 5.0.0, cible **niveau 2**.
-    - **Produit** : Vectispire 2.0.0 — le plan de contrôle Rust, son agent et son interface.
+    - **Produit** : Vectispire 2.0.0-rc.1 — le plan de contrôle Rust, son agent et son interface.
     - **Registre au** : 2026-12-20 — le dernier jour où le registre publié ici a changé.
     - **Source** : `docs/architecture/security/fr/ASVS_RUST.fr.md` dans le dépôt, généré par
       `vectispire-rust/security/asvs/register.py` et recopié tel quel sous cet encadré par

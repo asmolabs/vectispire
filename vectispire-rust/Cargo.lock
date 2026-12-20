@@ -4506,7 +4506,7 @@ checksum = "accd4ea62f7bb7a82fe23066fb0957d48ef677f6eeb8215f372f52e48bb32426"
 
 [[package]]
 name = "vectispire-agent"
-version = "2.0.0"
+version = "2.0.0-rc.1"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -4528,7 +4528,7 @@ dependencies = [
 
 [[package]]
 name = "vectispire-contracts"
-version = "2.0.0"
+version = "2.0.0-rc.1"
 dependencies = [
  "schemars",
  "serde",
@@ -4541,7 +4541,7 @@ dependencies = [
 
 [[package]]
 name = "vectispire-crypto"
-version = "2.0.0"
+version = "2.0.0-rc.1"
 dependencies = [
  "aes-gcm",
  "argon2",
@@ -4569,7 +4569,7 @@ dependencies = [
 
 [[package]]
 name = "vectispire-domain"
-version = "2.0.0"
+version = "2.0.0-rc.1"
 dependencies = [
  "base64 0.22.1",
  "hex",
@@ -4585,7 +4585,7 @@ dependencies = [
 
 [[package]]
 name = "vectispire-domain-assessment"
-version = "2.0.0"
+version = "2.0.0-rc.1"
 dependencies = [
  "regex",
  "schemars",
@@ -4601,7 +4601,7 @@ dependencies = [
 
 [[package]]
 name = "vectispire-domain-delivery"
-version = "2.0.0"
+version = "2.0.0-rc.1"
 dependencies = [
  "base64 0.22.1",
  "crc32fast",
@@ -4624,7 +4624,7 @@ dependencies = [
 
 [[package]]
 name = "vectispire-domain-findings"
-version = "2.0.0"
+version = "2.0.0-rc.1"
 dependencies = [
  "base64 0.22.1",
  "crc32fast",
@@ -4646,7 +4646,7 @@ dependencies = [
 
 [[package]]
 name = "vectispire-domain-platform"
-version = "2.0.0"
+version = "2.0.0-rc.1"
 dependencies = [
  "base64 0.22.1",
  "hex",
@@ -4666,7 +4666,7 @@ dependencies = [
 
 [[package]]
 name = "vectispire-kernel"
-version = "2.0.0"
+version = "2.0.0-rc.1"
 dependencies = [
  "hex",
  "hmac",
@@ -4683,7 +4683,7 @@ dependencies = [
 
 [[package]]
 name = "vectispire-scanning"
-version = "2.0.0"
+version = "2.0.0-rc.1"
 dependencies = [
  "base64 0.22.1",
  "bytes",
@@ -4709,7 +4709,7 @@ dependencies = [
 
 [[package]]
 name = "vectispire-server"
-version = "2.0.0"
+version = "2.0.0-rc.1"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -4754,7 +4754,7 @@ dependencies = [
 
 [[package]]
 name = "vectispire-storage"
-version = "2.0.0"
+version = "2.0.0-rc.1"
 dependencies = [
  "crc32fast",
  "serde_json",
@@ -4771,7 +4771,7 @@ dependencies = [
 
 [[package]]
 name = "vectispire-ui"
-version = "2.0.0"
+version = "2.0.0-rc.1"
 dependencies = [
  "base64 0.22.1",
  "dioxus",
@@ -4793,7 +4793,7 @@ dependencies = [
 
 [[package]]
 name = "vectispire-verify"
-version = "2.0.0"
+version = "2.0.0-rc.1"
 dependencies = [
  "base64 0.22.1",
  "hex",

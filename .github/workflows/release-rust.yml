@@ -39,8 +39,10 @@ jobs:
         with:
           persist-credentials: false
 
-      # **The tag is the workspace's version**: `v2.1.0` (or `v2.1.0-rc.1`) on a tree whose Cargo.toml says 2.1.0.
-      # A binary reporting another version than the release it came in is a support case nobody can untangle. And
+      # **The tag is the workspace's version, suffix included**: `v2.1.0-rc.1` on a tree whose Cargo.toml says
+      # 2.1.0-rc.1, `v2.1.0` on one that says 2.1.0. A candidate that reported 2.1.0 could not be told from the final
+      # release in a log, a SIEM event, an agent's announcement or a transparency file — and a binary reporting another
+      # version than the release it came in is a support case nobody can untangle. And
       # **a patch release carries no migration** (decision 0047, as Java's): a schema change goes into the next
       # minor, so a `v2.Y.Z`, Z > 0, whose Rust migrations differ from `v2.Y.0`'s is refused before anything builds.
       - name: the tag, the version, and a patch's migrations
@@ -54,7 +56,7 @@ jobs:
           fi
           numbers="${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.${BASH_REMATCH[3]}"
           version="$(sed -n '/^\[workspace.package\]/,/^\[/{s/^version = "\(.*\)"$/\1/p}' vectispire-rust/Cargo.toml)"
-          if [ "$version" != "$numbers" ]; then
+          if [ "$version" != "${TAG#v}" ]; then
             echo "::error::$TAG is tagged on a tree whose workspace version is $version."
             exit 1
           fi
