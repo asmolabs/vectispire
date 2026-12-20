@@ -352,6 +352,8 @@ async fn the_audit_reader_reaches_the_trail_and_its_own_account_only() {
         (Method::GET, "/api/v1/targets/{kind}/{id}/scan-coverage"),
         (Method::GET, "/api/v1/audit-log/dossier.zip"),
         (Method::GET, "/api/v1/auth/me"),
+        // What the installation runs and how its scanners are isolated is the external auditor's first question.
+        (Method::GET, "/api/v1/transparency"),
         // The interface's language is the account's own choice, the audit reader's included: it reads its
         // trail in the language it picked, and the choice opens nothing else.
         (Method::PUT, "/api/v1/auth/me/language"),
@@ -800,6 +802,80 @@ async fn any_account_reads_the_build_and_the_anonymous_nothing() {
         );
     }
     let (status, _, problem) = app.call(Method::GET, "/api/v1/build", None, None).await;
+    assert_eq!(
+        (status, problem["code"].as_str()),
+        (StatusCode::UNAUTHORIZED, Some("authentication-required"))
+    );
+}
+
+/// `GET /api/v1/transparency`: the auditor, the user and the audit reader read what this installation runs — the
+/// build, the schema this binary applies, the database's own version, the five scanners by digest and the shape
+/// they run in; the anonymous reads nothing. No value of the environment but an image's name reaches the answer.
+#[tokio::test]
+async fn any_account_reads_what_the_installation_runs_and_the_anonymous_nothing() {
+    let app = App::new("transparency").await;
+    app.account("reader", Role::AuditReader, false).await;
+    vectispire_storage::fixtures::second_factor_proved(&app.db, "reader")
+        .await
+        .expect("the second factor proved");
+    for (name, role) in [
+        ("dave", Role::User),
+        ("auditor", Role::Auditor),
+        ("reader", Role::AuditReader),
+    ] {
+        if role != Role::AuditReader {
+            app.account(name, role, false).await;
+        }
+        let token = app.token(name).await;
+        let (status, _, seen) = app
+            .call(Method::GET, "/api/v1/transparency", Some(&token), None)
+            .await;
+        assert_eq!(status, StatusCode::OK, "{name}: {seen}");
+        assert_eq!(
+            seen["build"]["commit"],
+            json!(checked_out_commit()),
+            "{name}"
+        );
+        let newest = vectispire_storage::migrate::migrations(app.db.engine())
+            .expect("the migrations")
+            .iter()
+            .map(|migration| migration.version)
+            .max();
+        assert_eq!(
+            seen["schemaVersion"].as_u64(),
+            newest.map(u64::from),
+            "{name}"
+        );
+        assert!(
+            seen["database"]["version"]
+                .as_str()
+                .is_some_and(|v| !v.is_empty()),
+            "{seen}"
+        );
+        let tools: Vec<&str> = seen["scanners"]
+            .as_array()
+            .expect("scanners")
+            .iter()
+            .map(|s| s["tool"].as_str().expect("tool"))
+            .collect();
+        assert_eq!(tools, ["syft", "grype", "gitleaks", "semgrep", "checkov"]);
+        assert!(
+            seen["scanners"]
+                .as_array()
+                .expect("scanners")
+                .iter()
+                .all(|s| s["image"]
+                    .as_str()
+                    .is_some_and(|image| image.contains("@sha256:"))),
+            "{seen}"
+        );
+        assert_eq!(seen["isolation"]["network"], json!(false));
+        assert_eq!(seen["isolation"]["capabilitiesDropped"], json!(["ALL"]));
+        assert_eq!(seen["guarantees"]["evidenceRetentionDays"], json!(400));
+    }
+    let (status, _, problem) = app
+        .call(Method::GET, "/api/v1/transparency", None, None)
+        .await;
     assert_eq!(
         (status, problem["code"].as_str()),
         (StatusCode::UNAUTHORIZED, Some("authentication-required"))

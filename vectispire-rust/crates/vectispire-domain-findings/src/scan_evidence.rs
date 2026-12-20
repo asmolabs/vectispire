@@ -490,3 +490,16 @@ fn details(details: &Map<String, Value>) -> String {
     })
     .to_string()
 }
+
+/// When the matcher's database was built, from a run's details as the executor recorded them (`database`, the
+/// matcher's own `descriptor.db`): `built` at its top in grype 0.7x's report, under `status` from grype 0.87 on.
+/// `None` when the details hold neither, or a date that does not read — never guessed.
+#[must_use]
+pub fn database_built(details: &str) -> Option<Instant> {
+    let details: Value = serde_json::from_str(details).ok()?;
+    let database = details.get("database")?;
+    ["/built", "/status/built"]
+        .into_iter()
+        .find_map(|pointer| database.pointer(pointer).and_then(Value::as_str))
+        .and_then(|built| Instant::parse(built.trim()).ok())
+}

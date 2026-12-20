@@ -508,6 +508,43 @@ async fn a_scan_keeps_how_it_was_made_and_serves_it_signed_to_the_export_s_roles
     );
 }
 
+/// The transparency screen dates the vulnerability database from the newest scan's evidence — the agents' hosts hold
+/// it, not the control plane — in grype 0.87's shape (`status.built`); before any scan, it says none.
+#[tokio::test]
+async fn the_newest_scan_dates_the_vulnerability_database_an_auditor_reads() {
+    let app = App::new("database_date").await;
+    let user = app.signed_in("dave", Role::User).await;
+    let before = app
+        .call(Method::GET, "/api/v1/transparency", Some(&user), None)
+        .await;
+    assert_eq!(before.status, StatusCode::OK, "{}", before.text());
+    assert_eq!(before.json()["vulnerabilityDatabase"], Value::Null);
+
+    let repository = fixtures::repository(&app.db, "https://git.example/team/shop.git", "shop")
+        .await
+        .expect("repository");
+    let mut dated = evidence();
+    dated.tools[1].details = json!({
+        "database": {"status": {"built": "2026-05-31T01:31:43Z", "schemaVersion": "v6.0.2"}},
+        "databaseGeneration": "1780190000000-0a1b2c3d",
+    })
+    .as_object()
+    .cloned()
+    .expect("details");
+    app.scanned(repository, &result(Some(dated))).await;
+
+    let after = app
+        .call(Method::GET, "/api/v1/transparency", Some(&user), None)
+        .await;
+    assert_eq!(after.status, StatusCode::OK, "{}", after.text());
+    let database = &after.json()["vulnerabilityDatabase"];
+    assert_eq!(database["built"], "2026-05-31T01:31:43Z", "{database}");
+    assert_eq!(database["grypeVersion"], "1.0.0");
+    assert!(database["usedAt"].is_string(), "{database}");
+    // Nothing of the scan or its target: the database is the installation's, whoever reads it.
+    assert!(!after.text().contains("shop"), "{}", after.text());
+}
+
 #[tokio::test]
 async fn an_agent_that_reports_no_evidence_is_served_and_its_scan_says_so() {
     let app = App::new("older").await;

@@ -120,6 +120,11 @@ requirement!(
     EstateInventoryReader, |role| role.has_global_security_scope() || role.is_confined_to_audit_log(), audit_reader = true
 );
 requirement!(
+    /// What the installation runs — versions, scanner images, their isolation, the algorithms (`/transparency`):
+    /// any account, and the audit reader, whose question it is. Nothing of a target, nothing of a finding.
+    InstallationReader, |_role| true, audit_reader = true
+);
+requirement!(
     /// `@RequiresAdministrator`.
     Administrator, |role| role.is_administrative()
 );

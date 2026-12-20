@@ -18925,6 +18925,42 @@
         "security": []
       }
     },
+    "/api/v1/transparency": {
+      "get": {
+        "operationId": "transparency_describe",
+        "tags": [
+          "transparency"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Transparency"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "A refusal, as an RFC 9457 problem carrying its code.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-vectispire-requirement": "InstallationReader"
+      }
+    },
     "/api/v1/triage-rules": {
       "get": {
         "operationId": "triage_rules_list",
@@ -25613,6 +25649,27 @@
         ],
         "description": "`GET /api/v1/dashboard`."
       },
+      "DatabaseIdentity": {
+        "type": "object",
+        "properties": {
+          "engine": {
+            "type": "string",
+            "description": "`mysql` or `postgresql`."
+          },
+          "version": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The server's own `version()`; `null` when it did not answer, never guessed.",
+            "default": null
+          }
+        },
+        "required": [
+          "engine",
+          "version"
+        ]
+      },
       "DeactivateRequest": {
         "type": "object",
         "properties": {
@@ -29316,6 +29373,31 @@
           "displayName",
           "members",
           "meta"
+        ]
+      },
+      "Guarantees": {
+        "type": "object",
+        "properties": {
+          "secretsAtRest": {
+            "type": "string"
+          },
+          "passwords": {
+            "type": "string"
+          },
+          "documentSigning": {
+            "type": "string"
+          },
+          "evidenceRetentionDays": {
+            "type": "integer",
+            "format": "int64",
+            "description": "`evidence_retention_days`; `0` keeps everything."
+          }
+        },
+        "required": [
+          "secretsAtRest",
+          "passwords",
+          "documentSigning",
+          "evidenceRetentionDays"
         ]
       },
       "HeaderCellForm": {
@@ -35387,6 +35469,25 @@
         ],
         "description": "What a model proposes for a line."
       },
+      "ProtocolRange": {
+        "type": "object",
+        "properties": {
+          "oldest": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0
+          },
+          "current": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "oldest",
+          "current"
+        ]
+      },
       "PublishRequest": {
         "type": "object",
         "additionalProperties": false,
@@ -38485,6 +38586,89 @@
           "lastFailureAt"
         ],
         "description": "One scanner on one target."
+      },
+      "ScannerImage": {
+        "type": "object",
+        "properties": {
+          "tool": {
+            "$ref": "#/components/schemas/EvidenceTool"
+          },
+          "image": {
+            "type": "string",
+            "description": "The image this control plane's own worker runs, by digest unless a mirror names it otherwise."
+          },
+          "pinned": {
+            "type": "boolean",
+            "description": "Whether it is the digest Vectispire ships; `false` when the deployment replaced it (`VECTISPIRE_IMAGE_*`)."
+          },
+          "downloads": {
+            "type": "boolean",
+            "description": "The one tool that reaches the network, to download its database — never during a scan."
+          }
+        },
+        "required": [
+          "tool",
+          "image",
+          "pinned",
+          "downloads"
+        ]
+      },
+      "ScannerIsolation": {
+        "type": "object",
+        "properties": {
+          "network": {
+            "type": "boolean"
+          },
+          "readOnlyRoot": {
+            "type": "boolean"
+          },
+          "capabilitiesDropped": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "noNewPrivileges": {
+            "type": "boolean"
+          },
+          "memoryMib": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0
+          },
+          "processes": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0
+          },
+          "timeoutMinutes": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0
+          },
+          "scratchMib": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0,
+            "description": "The writable scratch space, mounted `noexec`."
+          },
+          "dockerSocket": {
+            "type": "boolean",
+            "description": "Whether the scanner sees the Docker socket: never, an image is handed over as a read-only file."
+          }
+        },
+        "required": [
+          "network",
+          "readOnlyRoot",
+          "capabilitiesDropped",
+          "noNewPrivileges",
+          "memoryMib",
+          "processes",
+          "timeoutMinutes",
+          "scratchMib",
+          "dockerSocket"
+        ],
+        "description": "The shape every scanner container is created in, on Docker and on Kubernetes alike."
       },
       "ScannerState": {
         "oneOf": [
@@ -41903,6 +42087,63 @@
         ],
         "description": "`TrackerState`: the chosen tracker, switched on or off by the governor."
       },
+      "Transparency": {
+        "type": "object",
+        "properties": {
+          "build": {
+            "$ref": "#/components/schemas/BuildIdentity"
+          },
+          "schemaVersion": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0,
+            "description": "The newest schema migration this binary applies (`18` for `V18`)."
+          },
+          "database": {
+            "$ref": "#/components/schemas/DatabaseIdentity"
+          },
+          "agentProtocol": {
+            "$ref": "#/components/schemas/ProtocolRange",
+            "description": "The agent protocol versions this control plane serves, oldest first."
+          },
+          "scanners": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ScannerImage"
+            },
+            "description": "The scanners in the order a scan runs them."
+          },
+          "isolation": {
+            "$ref": "#/components/schemas/ScannerIsolation"
+          },
+          "vulnerabilityDatabase": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VulnerabilityDatabase"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The matcher's database as the newest scan read it; `null` before any scan reported its evidence.",
+            "default": null
+          },
+          "guarantees": {
+            "$ref": "#/components/schemas/Guarantees"
+          }
+        },
+        "required": [
+          "build",
+          "schemaVersion",
+          "database",
+          "agentProtocol",
+          "scanners",
+          "isolation",
+          "vulnerabilityDatabase",
+          "guarantees"
+        ],
+        "description": "`GET /api/v1/transparency`: what this installation runs, with what, isolated how — for an auditor who has an\naccount and no shell on the host. **Read off the code**, the pins, the isolation and the algorithms being\nconstants the scanning and crypto crates hold, so the screen cannot say something the binary does not do;\nonly the database's version, the evidence window and an image mirrored by the deployment are read at the call.\nNever an environment variable's value beyond an image's name: those hold secrets."
+      },
       "TrendPoint": {
         "type": "object",
         "properties": {
@@ -43237,6 +43478,38 @@
           "fixVersions",
           "reason"
         ]
+      },
+      "VulnerabilityDatabase": {
+        "type": "object",
+        "properties": {
+          "built": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When the database was built, as the matcher said; `null` when its report did not say.",
+            "default": null
+          },
+          "usedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When that scan's matcher run ended."
+          },
+          "grypeVersion": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          }
+        },
+        "required": [
+          "built",
+          "usedAt",
+          "grypeVersion"
+        ],
+        "description": "The vulnerability database the newest scan matched against — what an auditor asks first: \"current as of when?\""
       },
       "WaiverRequest": {
         "type": "object",

@@ -612,6 +612,14 @@ impl Api {
         self.get("/api/v1/build", token).await
     }
 
+    /// What this installation runs, with what, isolated how — any account, the audit reader included.
+    pub async fn transparency(
+        &self,
+        token: &Bearer,
+    ) -> ApiResult<vectispire_contracts::api::Transparency> {
+        self.get("/api/v1/transparency", token).await
+    }
+
     pub async fn logout(&self, token: &Bearer) -> ApiResult<()> {
         self.send_as(
             self.http.delete(self.url("/api/v1/auth/session")),

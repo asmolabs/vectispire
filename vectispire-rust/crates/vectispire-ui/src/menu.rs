@@ -18,6 +18,7 @@ use crate::i18n::my_work::Words as MyWorkWords;
 use crate::i18n::posture::Words as PostureWords;
 use crate::i18n::release::Words as ReleaseWords;
 use crate::i18n::shell::Words;
+use crate::i18n::transparency::Words as TransparencyWords;
 use crate::i18n::triage_rules::Words as RuleWords;
 use crate::i18n::{Lang, Text};
 use crate::icons::Glyph;
@@ -102,6 +103,7 @@ pub const fn entry_glyph(route: &Route) -> Glyph {
         Route::Glossary { .. } => Glyph::Book,
         Route::MyFindings { .. } => Glyph::Check,
         Route::WhoToAsk { .. } => Glyph::Users,
+        Route::Transparency { .. } => Glyph::Eye,
         _ => Glyph::Chevron,
     }
 }
@@ -162,6 +164,8 @@ pub fn menu(lang: Lang, role: Option<Role>) -> Vec<MenuGroup> {
                 (Route::AuditLog {}, Text::MenuAuditLog.get(l)),
                 // Whether the perimeter is complete is the audit reader's question: dates and names, no finding.
                 (Route::ScanCoverage {}, CoverageWords::Menu.get(l)),
+                // So is what the installation runs and how its scanners are isolated.
+                (Route::Transparency {}, TransparencyWords::Menu.get(l)),
             ],
         }];
     }
@@ -268,6 +272,8 @@ pub fn menu(lang: Lang, role: Option<Role>) -> Vec<MenuGroup> {
                         crate::i18n::asvs::Words::Menu.get(l),
                     ),
                     (Route::ScanCoverage {}, CoverageWords::Menu.get(l)),
+                    // What the installation runs, for whoever is asked to trust it: every account reads it.
+                    (Route::Transparency {}, TransparencyWords::Menu.get(l)),
                 ],
                 only(
                     governance,

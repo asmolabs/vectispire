@@ -65,6 +65,7 @@ mod targets;
 mod teams;
 mod threats;
 mod ticket_sync;
+mod transparency;
 mod triage_rules;
 mod who_to_ask;
 mod words;
@@ -251,6 +252,7 @@ pub use threats::{
     NotificationCenter, PrioritiesTable, ScanQueue, ThreatIntel,
 };
 pub use ticket_sync::{Copied, TicketCa, TicketSync, WebhookUrls};
+pub use transparency::{Transparency, TransparencyView};
 pub use triage_rules::{
     ProposeRuleForm, RuleDraft, RuleMatches, RuleSheet, RuleTable, ScopeNames, TriageRuleDetail,
     TriageRules, gestures, rule_state,

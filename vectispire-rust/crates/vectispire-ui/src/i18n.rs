@@ -64,6 +64,7 @@ pub mod scan_evidence;
 pub mod security_roles;
 pub mod setting_words;
 pub mod shell;
+pub mod transparency;
 pub mod triage_rules;
 // Lot 4: projects, repositories, remediation, OWASP and exposure.
 pub mod projects;

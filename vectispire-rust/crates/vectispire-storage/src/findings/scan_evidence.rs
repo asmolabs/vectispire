@@ -141,6 +141,35 @@ pub async fn read(db: &Database, scan_id: i64, with_outputs: bool) -> Result<Opt
     })
 }
 
+/// The matcher's newest successful run on any scan: its version, when it ended, and its details — which hold the
+/// database it read as the matcher described it ([`vectispire_domain::scan_evidence::database_built`]). No target is
+/// named, so it is the installation's, not a scan's. `None` before the first scan that reported evidence.
+pub async fn newest_matcher_run(db: &Database) -> Result<Option<MatcherRun>> {
+    on!(db, |pool, engine| {
+        let row: Option<(Option<String>, time::OffsetDateTime, Option<String>)> =
+            sqlx::query_as(&engine.sql(
+                "select tool_version, ended_at, details from t_scan_evidence
+                  where tool = ? and exit_code = 0 order by id desc limit 1",
+            ))
+            .bind(EvidenceTool::Grype.wire_name())
+            .fetch_optional(pool)
+            .await?;
+        Ok(row.map(|(tool_version, ended_at, details)| MatcherRun {
+            tool_version,
+            ended_at: Instant::from(ended_at),
+            details: details.unwrap_or_default(),
+        }))
+    })
+}
+
+/// See [`newest_matcher_run`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MatcherRun {
+    pub tool_version: Option<String>,
+    pub ended_at: Instant,
+    pub details: String,
+}
+
 /// One scanner's stored evidence for a scan: Syft's SBOM, or another scanner's newest record beside whether
 /// the executor reported any evidence at all.
 #[derive(Debug, Clone, PartialEq, Eq)]

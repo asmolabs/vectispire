@@ -71,6 +71,7 @@ pub enum Glyph {
     Sidebar,
     /// An open book: the glossary, and the help it heads.
     Book,
+    Eye,
 }
 
 impl Glyph {
@@ -235,6 +236,10 @@ impl Glyph {
             Self::Book => &[
                 "M12 6.5C10.5 5 8 4.5 4 4.5v13c4 0 6.5.5 8 2 1.5-1.5 4-2 8-2v-13c-4 0-6.5.5-8 2z",
                 "M12 6.5v13",
+            ],
+            Self::Eye => &[
+                "M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z",
+                "M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z",
             ],
         }
     }
