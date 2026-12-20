@@ -2342,6 +2342,25 @@ table.reach .use {
   width: 7rem;
 }
 
+/* The target's column takes what the others leave: given the whole width ("grow") in a fixed table, it pushed
+   the CVEs and the file past the card's edge, behind a scroll bar, and squeezed an identifier onto three
+   lines. */
+table.reach th.grow {
+  width: auto;
+}
+
+table.reach .cves {
+  width: 10rem;
+}
+
+table.reach .source {
+  width: 16rem;
+}
+
+table.reach a.cve-chip {
+  white-space: nowrap;
+}
+
 table.reach td {
   vertical-align: middle;
 }
