@@ -547,6 +547,23 @@ async fn a_deactivation_and_a_role_change_close_the_sessions() {
     let leaver = app.account("scim-leaver", Role::User).await;
     let session = app.token("scim-leaver").await;
     assert_eq!(app.me(&session).await, StatusCode::OK);
+    // A key the leaver owns: it asks for no second factor and has no session's lifetime, so it goes too.
+    fixtures::owned_key(
+        &app.db,
+        &OwnedKey {
+            id: "2c5f39cb-30b2-11d2-883f-0016d3cca427",
+            name: "leaver-ci",
+            prefix: "zsk_leaver00",
+            hash: "unused",
+            scopes: "read",
+            owner: Some(leaver),
+            target: None,
+            expires_at: None,
+        },
+        now(),
+    )
+    .await
+    .expect("key");
     let reply = app
         .patch(
             &path("Users", leaver),
@@ -556,6 +573,21 @@ async fn a_deactivation_and_a_role_change_close_the_sessions() {
     assert_eq!(reply.status, StatusCode::OK, "{}", reply.text);
     assert_eq!(reply.body["active"], false);
     assert_eq!(app.me(&session).await, StatusCode::UNAUTHORIZED);
+    assert_eq!(
+        app.count(&format!(
+            "select count(*) from t_api_key where owner_user_id = {leaver}"
+        ))
+        .await,
+        0,
+        "the directory's deactivation takes the account's keys with its sessions"
+    );
+    assert!(
+        app.audited("API_KEY_DELETED").await.iter().any(|e| e.contains(
+            "API key revoked with its account's change by the directory: leaver-ci (account scim-leaver)"
+        )),
+        "{:?}",
+        app.audited("API_KEY_DELETED").await
+    );
     assert_eq!(
         app.audited("USER_UPDATED").await,
         vec![format!(

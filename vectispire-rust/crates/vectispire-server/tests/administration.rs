@@ -703,6 +703,109 @@ async fn accounts_are_created_changed_and_deleted() {
     );
 }
 
+/// **What closes an account's sessions takes its keys.** A key asks for no second factor and outlives every
+/// session: lowering an administrator, or deactivating an account, while leaving its keys would leave the
+/// longest-lived credential standing after the gesture meant to end the access — and hand it back on
+/// reactivation. A change that closes nothing (an e-mail address) revokes nothing.
+#[tokio::test]
+async fn a_role_change_and_a_deactivation_revoke_the_account_s_keys() {
+    let app = App::new("keys_follow").await;
+    app.account("root", Role::Superuser).await;
+    let token = app.token("root").await;
+    let bob = app.account("bob", Role::Admin).await;
+    let owned = format!("select count(*) from t_api_key where owner_user_id = {bob}");
+
+    // An e-mail address changed: the sessions stay, and so does the key.
+    let kept = app.key("bob-kept", Some(bob), "read").await;
+    let reply = app
+        .patch(
+            &format!("/api/v1/users/{bob}"),
+            &token,
+            json!({"email": "bob@corp.example"}),
+        )
+        .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.text);
+    assert_eq!(app.count(&owned).await, 1);
+    assert_eq!(
+        app.get("/api/v1/issues", &kept).await.status,
+        StatusCode::OK
+    );
+
+    // Lowered: the key that exported the estate as an administrator's is gone, not narrowed.
+    let reply = app
+        .patch(
+            &format!("/api/v1/users/{bob}"),
+            &token,
+            json!({"role": "CISO"}),
+        )
+        .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.text);
+    assert_eq!(app.count(&owned).await, 0);
+    assert_eq!(
+        app.get("/api/v1/issues", &kept).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        app.audited("USER_UPDATED")
+            .await
+            .last()
+            .map(|(_, d)| d.as_str()),
+        Some("Account bob: role ADMIN → CISO, 1 API key revoked")
+    );
+    assert_eq!(
+        app.audited("API_KEY_DELETED")
+            .await
+            .last()
+            .map(|(_, d)| d.as_str()),
+        Some("API key revoked with its account's role change: bob-kept (account bob)")
+    );
+
+    // Deactivated: its keys go, and reactivating the account does not bring them back.
+    app.key("bob-ci", Some(bob), "read").await;
+    app.key("bob-export", Some(bob), "read,export").await;
+    let reply = app
+        .patch(
+            &format!("/api/v1/users/{bob}"),
+            &token,
+            json!({"active": false}),
+        )
+        .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.text);
+    assert_eq!(app.count(&owned).await, 0);
+    assert_eq!(
+        app.audited("USER_UPDATED")
+            .await
+            .last()
+            .map(|(_, d)| d.as_str()),
+        Some("Account bob: deactivated, 2 API keys revoked")
+    );
+    // Both keys were issued at the fixture's one instant: their order is their ids', which are random.
+    let mut revoked: Vec<String> = app
+        .audited("API_KEY_DELETED")
+        .await
+        .into_iter()
+        .map(|(_, d)| d)
+        .filter(|d| d.contains("deactivation"))
+        .collect();
+    revoked.sort();
+    assert_eq!(
+        revoked,
+        [
+            "API key revoked with its account's deactivation: bob-ci (account bob)",
+            "API key revoked with its account's deactivation: bob-export (account bob)"
+        ]
+    );
+    let reply = app
+        .patch(
+            &format!("/api/v1/users/{bob}"),
+            &token,
+            json!({"active": true}),
+        )
+        .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.text);
+    assert_eq!(app.count(&owned).await, 0);
+}
+
 /// The governor's role is a governor's to administer, nobody touches their own role or activation, and
 /// the last active administrator stays — counted under the administrators' lock.
 /// The deletion erases the person from what outlives the account, in its transaction: every audit entry

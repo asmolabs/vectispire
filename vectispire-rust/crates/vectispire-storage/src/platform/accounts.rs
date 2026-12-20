@@ -416,7 +416,35 @@ async fn record_gestures(
     Ok(())
 }
 
-/// An integration key revoked with its account's password reset — named, for one audit entry each.
+/// The account's keys, read to be named, then deleted by owner — so a key issued between the two is revoked
+/// all the same. In the caller's transaction: the keys go with the change that takes them, or not at all.
+pub(crate) async fn revoke_keys(
+    tx: &mut InTransaction<'_, '_>,
+    id: i64,
+) -> Result<Vec<RevokedKey>> {
+    let mut revoked =
+        within!(tx, |connection, engine| {
+            sqlx::query_as::<_, RevokedKey>(&engine.sql(
+                "select id, name from t_api_key where owner_user_id = ? order by created_at, id",
+            ))
+            .bind(id)
+            .fetch_all(&mut *connection)
+            .await?
+        });
+    for key in &mut revoked {
+        key.id = key.id.trim().to_owned();
+    }
+    within!(tx, |connection, engine| {
+        sqlx::query(&engine.sql("delete from t_api_key where owner_user_id = ?"))
+            .bind(id)
+            .execute(&mut *connection)
+            .await?;
+    });
+    Ok(revoked)
+}
+
+/// An integration key revoked with the change that closed its account's sessions — a password reset, a
+/// deactivation, a role change — named, for one audit entry each.
 #[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
 pub struct RevokedKey {
     pub id: String,
@@ -442,8 +470,8 @@ pub enum Locked<T, E> {
 
 /// Changes an account under the administrators' lock: `decide` is handed the account as it now stands
 /// and how many **other active** administrators there are, and answers what to write or why not. The
-/// change, its session closures, a reset's key revocations and the gestures four-eyes remembers commit
-/// together.
+/// change, its session closures, the key revocations that go with them and the gestures four-eyes
+/// remembers commit together.
 pub async fn change<E>(
     db: &Database,
     id: i64,
@@ -557,29 +585,16 @@ pub(crate) async fn write_change(
                 .await?;
         });
     }
-    // **A reset takes the account's keys too**: one minted by whoever held the stolen password would
-    // outlive the reset meant to shut them out. Read to be named, then deleted by owner, so a key
-    // issued between the two is revoked all the same.
-    let mut revoked_keys = Vec::new();
-    if decided.password_hash.is_some() {
-        revoked_keys = within!(tx, |connection, engine| {
-            sqlx::query_as::<_, RevokedKey>(&engine.sql(
-                "select id, name from t_api_key where owner_user_id = ? order by created_at, id",
-            ))
-            .bind(id)
-            .fetch_all(&mut *connection)
-            .await?
-        });
-        for key in &mut revoked_keys {
-            key.id = key.id.trim().to_owned();
-        }
-        within!(tx, |connection, engine| {
-            sqlx::query(&engine.sql("delete from t_api_key where owner_user_id = ?"))
-                .bind(id)
-                .execute(&mut *connection)
-                .await?;
-        });
-    }
+    // **Whatever closes the sessions takes the account's keys too.** A reset: a key minted by whoever held
+    // the stolen password would outlive the reset meant to shut them out. A deactivation or a role change:
+    // a key asks for no second factor and has no session's lifetime, so the gesture that answers an incident
+    // would otherwise leave the longest-lived credential standing — an administrator lowered to a reader
+    // keeping the export of the whole estate, a deactivated account finding its keys again when reactivated.
+    let revoked_keys = if decided.closes_sessions(&before) {
+        revoke_keys(tx, id).await?
+    } else {
+        Vec::new()
+    };
     record_gestures(
         tx,
         id,

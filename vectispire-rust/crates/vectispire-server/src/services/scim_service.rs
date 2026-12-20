@@ -243,7 +243,10 @@ pub(crate) async fn replace_user(
     let (write, after) = match written {
         Locked::Missing => return Err(no_user(id)),
         Locked::Refused(refused) => return Err(refused.into()),
-        Locked::Done((write, _, after)) => (write, after),
+        Locked::Done(written) => {
+            keys_revoked(state, directory, &written).await;
+            (written.write, written.after)
+        }
     };
     if let AccountWrite::Replace(replacement) = &write {
         state
@@ -255,6 +258,22 @@ pub(crate) async fn replace_user(
             .await;
     }
     Ok(User::from(&after))
+}
+
+/// One entry a key the directory's change revoked, as the account screens write theirs.
+async fn keys_revoked(state: &AppState, directory: &ScimClient, written: &store::Written) {
+    for key in &written.revoked_keys {
+        state
+            .audit(directory.record(
+                AuditOperation::ApiKeyDeleted,
+                key.id.clone(),
+                format!(
+                    "API key revoked with its account's change by the directory: {} (account {})",
+                    key.name, written.after.username
+                ),
+            ))
+            .await;
+    }
 }
 
 pub(crate) async fn patch_user(
@@ -273,7 +292,10 @@ pub(crate) async fn patch_user(
     let (write, after) = match written {
         Locked::Missing => return Err(no_user(id)),
         Locked::Refused(refused) => return Err(refused.into()),
-        Locked::Done((write, _, after)) => (write, after),
+        Locked::Done(written) => {
+            keys_revoked(state, directory, &written).await;
+            (written.write, written.after)
+        }
     };
     if let AccountWrite::Patch(patched) = &write
         && patched.deactivated
