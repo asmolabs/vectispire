@@ -547,7 +547,7 @@ pub enum RuleRefusal {
     },
     /// 409 `approver-not-independent`, the other way: the approver administered the proposer's account.
     #[error(
-        "You {} within the last {window_days} days, so you cannot approve what {requester} proposed: a secret rule needs two people independent of each other. Somebody else has to approve it.",
+        "You {} within the last {window_days} days, so you cannot approve what {requester} proposed: a rule's approval takes two people independent of each other. Somebody else has to approve it.",
         done_to(*.gesture, requester)
     )]
     AdministeredTheProposer {

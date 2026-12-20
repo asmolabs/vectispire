@@ -395,6 +395,97 @@ async fn the_author_of_a_request_never_approves_it_nor_extends_it_alone() {
     assert_eq!(reply.status, StatusCode::OK, "{}", reply.json());
 }
 
+/// **Two names are not two people when one made the other.** An administrator creates a developer's account —
+/// no second administrator asked, no second factor owed by it — or resets its password, signs in under it,
+/// asks for an exception and approves it under their own name. Refused 409 `approver-not-independent`,
+/// nothing written, whichever of the three gestures it was and with the four-eyes setting off too: an
+/// exception takes two people under every setting. A gesture older than the window is not held against the
+/// approver, and another approver grants the request all along.
+#[tokio::test]
+async fn an_approver_who_made_the_requester_s_account_does_not_approve_its_request() {
+    let app = App::new("made_requester").await;
+    let (admin_id, admin) = app.signed_in("admin", Role::Admin).await;
+    let (dev_id, dev) = app.signed_in("dev", Role::Developer).await;
+    let (_, ciso) = app.signed_in("ciso", Role::Ciso).await;
+    let repository = app.repository("https://git.example.com/a.git").await;
+    fixtures::grant(&app.db, Some(dev_id), None, "repository", repository)
+        .await
+        .expect("grant");
+    let approve = |issue: i64| format!("/api/v1/exceptions/{issue}/approve");
+
+    for (n, (gesture, done, four_eyes)) in [
+        ("created", "created dev", "true"),
+        ("password_reset", "reset the password of dev", "true"),
+        ("role_changed", "changed the role of dev", "false"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let n = u32::try_from(n).expect("small");
+        settings::put(&app.db, "triage_four_eyes_required", four_eyes)
+            .await
+            .expect("setting");
+        let issue = app.issue(repository, &hash(10 + n)).await;
+        let reply = app.triage(&dev, issue, accept()).await;
+        assert_eq!(
+            reply.json()["triageStatus"],
+            "pending_approval",
+            "{gesture}"
+        );
+        // Days ago, each gesture more recent than the last: the refusal names the newest, and the window is
+        // thirty days.
+        fixtures::account_gesture(
+            &app.db,
+            dev_id,
+            admin_id,
+            gesture,
+            now() - Duration::days(7 - i64::from(n)),
+        )
+        .await
+        .expect("gesture");
+
+        let reply = app.post(&admin, &approve(issue), None).await;
+        assert_eq!(
+            (reply.status, reply.json()["code"].as_str()),
+            (StatusCode::CONFLICT, Some("approver-not-independent")),
+            "{gesture}: {}",
+            reply.json()
+        );
+        let detail = reply.json()["detail"].as_str().expect("detail").to_owned();
+        assert!(
+            detail.starts_with(&format!("You {done} within the last 30 days")),
+            "{gesture}: {detail}"
+        );
+        let view = app.get(&ciso, &format!("/api/v1/issues/{issue}")).await;
+        assert_eq!(
+            view.json()["triageStatus"],
+            "pending_approval",
+            "{gesture}: a refused approval writes nothing"
+        );
+        // Deciding the issue again is the same approval, refused the same.
+        let reply = app.triage(&admin, issue, accept()).await;
+        assert_eq!(
+            reply.status,
+            StatusCode::CONFLICT,
+            "{gesture}: {}",
+            reply.json()
+        );
+        // Somebody who made neither account is the second person.
+        let reply = app.post(&ciso, &approve(issue), None).await;
+        assert_eq!(reply.status, StatusCode::OK, "{gesture}: {}", reply.json());
+    }
+
+    // Past the window the gestures are history — the newest is five days old: the administrator approves.
+    settings::put(&app.db, "four_eyes_independence_days", "4")
+        .await
+        .expect("window");
+    let issue = app.issue(repository, &hash(20)).await;
+    let reply = app.triage(&dev, issue, accept()).await;
+    assert_eq!(reply.json()["triageStatus"], "pending_approval");
+    let reply = app.post(&admin, &approve(issue), None).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.json());
+}
+
 /// `four_eyes_champion_approves`: by default a champion approves a peer's request, as before the setting
 /// existed; held to developers' requests, a champion approves what an account that is a developer **now**
 /// asked for and nothing else — a peer's, a tracker's, a deleted account's, an account promoted since — each
