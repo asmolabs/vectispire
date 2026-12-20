@@ -342,6 +342,15 @@ impl FourEyes {
         (self.required && self.independence_days > 0)
             .then(|| Duration::days(self.independence_days))
     }
+
+    /// The window over which an approver must not have administered the **requester's** account, `None` when
+    /// the window is zero. **Read whatever `required` says**, unlike [`Self::independence_window`]: with
+    /// four-eyes off the only thing left waiting for an approval is an exception, which takes two people
+    /// under every setting — and an approver who made the requester's account is one person with two names.
+    #[must_use]
+    pub fn requester_window(self) -> Option<Duration> {
+        (self.independence_days > 0).then(|| Duration::days(self.independence_days))
+    }
 }
 
 /// The issue as the decision reads it.
@@ -398,6 +407,18 @@ pub enum Refusal {
         gesture: AccountGesture,
         window_days: i64,
     },
+    /// The same refusal read the other way: the approver made the requester's account what it is. An
+    /// administrator who creates an account, or takes one over by resetting its password, can ask under it
+    /// and approve under their own — two names, one person.
+    #[error(
+        "You {} within the last {window_days} days, so you cannot approve what {requester} asked for: the two people an approval takes must not be one administering the other's account. Somebody else has to approve it.",
+        done(*.gesture, requester)
+    )]
+    AdministeredTheRequester {
+        requester: String,
+        gesture: AccountGesture,
+        window_days: i64,
+    },
     #[error(
         "This request asks for {requested}: approve it as {requested}, or turn it down (under_review or affected) and record your own decision. It cannot be granted as {granted}."
     )]
@@ -436,7 +457,9 @@ impl Refusal {
         match self {
             Self::Invalid(_) | Self::SamePerson { .. } | Self::NotAnApprover => "invalid-request",
             Self::NotFound => "not-found",
-            Self::NotIndependent { .. } => "approver-not-independent",
+            Self::NotIndependent { .. } | Self::AdministeredTheRequester { .. } => {
+                "approver-not-independent"
+            }
             Self::ApproverOutOfScope { .. } => APPROVER_OUT_OF_SCOPE,
             Self::AlreadyEndorsed { .. } => ALREADY_ENDORSED,
             Self::ApprovalDiffers { .. } => "triage-approval-differs",

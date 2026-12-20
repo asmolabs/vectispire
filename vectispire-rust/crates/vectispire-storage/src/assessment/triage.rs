@@ -496,9 +496,10 @@ async fn endorse(
     Ok(())
 }
 
-/// Four eyes counted as two people — and, under four-eyes, as two people the requester did not make:
-/// an account the requester created, reset the password of or changed the role of within the window
-/// is refused as the approver (`ApproverIndependence.require`, one way, as a triage asks it). Between the
+/// Four eyes counted as two people — and as two people neither of whom made the other. Under four-eyes, an
+/// account the requester created, reset the password of or changed the role of within the window is refused
+/// as the approver (`ApproverIndependence.require`); under every setting, so is an approver who did any of
+/// that to the requester's account (Java asked the first only — a difference, ARCHITECTURE.md). Between the
 /// two, the champion's scope (`four_eyes_champion_approves`): a security champion held to developers'
 /// requests is refused anybody else's, an unknown requester's included. Answers who endorsed the request
 /// since it was raised, if anybody did.
@@ -546,7 +547,40 @@ async fn require_an_independent_approver(
             role,
         )?;
     }
-    let (Some(requester), Some(window)) = (requester, four_eyes.independence_window()) else {
+    let Some(requester) = requester else {
+        return Ok(endorser);
+    };
+    // **The other way first, and whatever the four-eyes setting**: did the approver make the requester's
+    // account? An administrator who creates a developer's account — no second factor owed, no second
+    // administrator asked — or resets its password signs in under it, asks, and approves under their own
+    // name: two names on an accepted risk, one person. The gestures are already on the table.
+    if let Some(window) = four_eyes.requester_window() {
+        let made: Vec<(String,)> = within!(tx, |conn, engine| {
+            sqlx::query_as(&engine.sql(
+                "select a.gesture from t_account_administration a join t_user u on u.id = a.account_id
+                  where a.administrator_id = ? and u.username = ? and a.administrator_id <> a.account_id
+                    and a.occurred_at >= ?
+                  order by a.occurred_at desc, a.id desc",
+            ))
+            .bind(approver.id)
+            .bind(java_trim(&requester))
+            .bind((now - window).offset_date_time())
+            .fetch_all(&mut *conn)
+            .await?
+        });
+        if let Some(gesture) = made
+            .into_iter()
+            .find_map(|(gesture,)| AccountGesture::from_wire(&gesture))
+        {
+            return Err(Refusal::AdministeredTheRequester {
+                requester,
+                gesture,
+                window_days: four_eyes.independence_days,
+            }
+            .into());
+        }
+    }
+    let Some(window) = four_eyes.independence_window() else {
         return Ok(endorser);
     };
     // By name, as the history records its requester; a name that is no account any more administered

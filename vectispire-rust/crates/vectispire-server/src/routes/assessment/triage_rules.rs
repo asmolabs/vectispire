@@ -643,9 +643,11 @@ async fn require_within_scope(
     .into())
 }
 
-/// `ApproverIndependence`: under four-eyes, an approver the proposer administered within the window is
-/// refused. **A secret rule is asked both ways and whatever the setting**: nobody activates one alone, so did
-/// either hold the other's account in their hands recently?
+/// `ApproverIndependence`, **asked both ways**: did either hold the other's account in their hands within the
+/// window? An approver the proposer administered is refused, and so is an approver who created the
+/// proposer's account or reset its password — the administrator who proposes under a developer's account and
+/// approves under their own is one person. Under four-eyes for every rule; whatever the setting for a secret
+/// one, which nobody activates alone.
 async fn require_independent(
     state: &AppState,
     rule: &Rule,
@@ -674,9 +676,8 @@ async fn require_independent(
         }
         .into());
     }
-    if secret
-        && let Some(gesture) =
-            store::administered(&state.db, caller.account.id, proposer, since).await?
+    if let Some(gesture) =
+        store::administered(&state.db, caller.account.id, proposer, since).await?
     {
         return Err(RuleRefusal::AdministeredTheProposer {
             requester: rule.view.proposed_by.clone(),

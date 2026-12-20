@@ -41,6 +41,7 @@ impl From<Refusal> for ApiError {
             // A 409 naming its cause, so a screen offers what the server accepts rather than parse a
             // sentence: the request is well formed, and the same body succeeds elsewhere or later.
             Refusal::NotIndependent { .. }
+            | Refusal::AdministeredTheRequester { .. }
             | Refusal::ApproverOutOfScope { .. }
             | Refusal::AlreadyEndorsed { .. }
             | Refusal::ApprovalDiffers { .. }
