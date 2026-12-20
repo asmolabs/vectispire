@@ -73,6 +73,17 @@ impl Header {
     }
 }
 
+/// What an entry turned out to be once read and checked: the figures its central directory record must
+/// repeat. A deflated entry written as a stream carries zeros in its local header and these after its data.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Read {
+    pub crc: u32,
+    /// The bytes the entry's data takes in the archive.
+    pub compressed: u64,
+    /// The bytes it inflates to.
+    pub size: u64,
+}
+
 /// The archive, read forward.
 #[derive(Debug)]
 pub struct Archive<'a> {
@@ -96,6 +107,14 @@ impl<'a> Archive<'a> {
     #[must_use]
     pub const fn new(bytes: &'a [u8]) -> Self {
         Self { bytes, at: 0 }
+    }
+
+    /// Where the archive stands: the offset of the next entry's local header, and — once
+    /// [`Self::next_header`] has answered `None` — of the first byte after the last entry. What a reader
+    /// that also holds the central directory to account (the offline verifier) compares its offsets with.
+    #[must_use]
+    pub const fn position(&self) -> usize {
+        self.at
     }
 
     /// The next entry's header, `None` at the end of the entries — the bytes that follow are not a
@@ -153,12 +172,12 @@ impl<'a> Archive<'a> {
     }
 
     /// The entry's bytes, through `counter`, then its size and CRC checked; the archive then stands at
-    /// the next header.
+    /// the next header. Answers what was read.
     pub fn read_entry<E>(
         &mut self,
         header: &Header,
         counter: &mut impl Counter<E>,
-    ) -> Result<(), Unreadable<E>> {
+    ) -> Result<Read, Unreadable<E>> {
         let data = &self.bytes[header.data_at..];
         let mut crc = crc32fast::Hasher::new();
         let (consumed, written) = match header.method {
@@ -213,7 +232,11 @@ impl<'a> Archive<'a> {
             return Err(Unreadable::Malformed);
         }
         self.at = next;
-        Ok(())
+        Ok(Read {
+            crc: expected_crc,
+            compressed: expected_compressed,
+            size: expected_size,
+        })
     }
 }
 
