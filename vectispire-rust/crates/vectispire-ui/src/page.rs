@@ -15,8 +15,9 @@ use crate::i18n::exploration::Words as ExplorationWords;
 use crate::i18n::integrations::Words as IntegrationWords;
 use crate::i18n::owasp::Words as OwaspWords;
 use crate::i18n::{Lang, Text};
-use crate::menu::menu;
+use crate::menu::{menu, menu_in};
 use vectispire_contracts::role::Role;
+use vectispire_contracts::view::ViewMode;
 
 /// The brand every title ends with.
 pub const BRAND: &str = "Vectispire";
@@ -82,7 +83,22 @@ pub fn screen_name(lang: Lang, place: &Place<'_>) -> String {
 /// The document's title: the screen, then the brand.
 #[must_use]
 pub fn title(lang: Lang, place: &Place<'_>) -> String {
-    let name = screen_name(lang, place);
+    title_as(lang, place, None)
+}
+
+/// The document's title as the signed-in reader's menu names the screen, then the brand: in the simplified
+/// view an approver's queue is "One decision at a time" on its link and its heading, and the tab said
+/// "Pending approvals" — the full menu's word — until it asked the reader's own menu first.
+#[must_use]
+pub fn title_as(lang: Lang, place: &Place<'_>, reader: Option<(Role, ViewMode)>) -> String {
+    let own = match (place, reader) {
+        (Place::Screen(route), Some((role, view))) => menu_in(lang, Some(role), view)
+            .into_iter()
+            .flat_map(|group| group.entries)
+            .find_map(|(entry, name)| (entry.screen() == route.screen()).then(|| name.to_owned())),
+        _ => None,
+    };
+    let name = own.unwrap_or_else(|| screen_name(lang, place));
     if name == BRAND {
         name
     } else {
