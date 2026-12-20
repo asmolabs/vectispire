@@ -14,8 +14,13 @@ une énumération de requête restreinte, un type changé ([décision 0043](../.
 version. Un nouveau champ de réponse ou une nouvelle valeur d'énumération n'est pas une rupture : un
 client ignore un champ qu'il ne connaît pas et affiche tel quel une valeur qu'il ne connaît pas.
 Le `x-vectispire-requirement` d'une opération nomme le rôle qu'elle exige, `x-vectispire-api-key-scope` la portée
-qu'il faut à une clé d'API ; une réponse marquée `x-vectispire-untyped` (un fichier, un PDF, une redirection) est
-une réponse que le contrat ne décrit pas.
+qu'il faut à une clé d'API ; une réponse marquée `x-vectispire-untyped` (un fichier, un PDF, un document au format
+d'un standard, une redirection) est une réponse que le contrat ne décrit pas.
+Un identifiant de chemin est publié tel que la route le lit : un `integer` pour l'identifiant d'une ligne ou une
+révision, un `uuid` pour un agent, une clé d'API, une connexion de forge ou un identifiant de connexion. Un
+identifiant mal formé reçoit toujours un problème 400 qui le nomme, ou un 404. Un état, un statut, une sévérité
+ou un type dans une réponse est publié comme ses valeurs connues *ou* toute autre chaîne : une valeur enregistrée
+par une version antérieure est rendue telle qu'elle a été enregistrée.
 
 ---
 

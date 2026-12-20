@@ -12,7 +12,7 @@ python3 vectispire-rust/scripts/dashboard.py --record   # et ajoute le commit co
 ## En bref _(généré)_
 
 <!-- generated:overview -->
-État au 20/12/2026, `632e0cecb` sur `fix/rc1-security` + 22 fichier(s) non commités.
+État au 20/12/2026, `1ff116aaa` sur `fix/rc1-contract` + 91 fichier(s) non commités.
 
 | Indicateur | Valeur | Progression |
 |---|---|---|
@@ -20,8 +20,8 @@ python3 vectispire-rust/scripts/dashboard.py --record   # et ajoute le commit co
 | Contrats externes (agent, CI/CD, entrants) | 70 / 70 | ████████████████████ 100 % |
 | Exigences ASVS niveau 2 implémentées | 178 / 201 applicables | ██████████████████░░ 89 % |
 | Exigences ASVS partielles / à faire | 16 / 0 | |
-| Tests (déclarés) | 3031 | |
-| Lignes de Rust (`src/`) | 308522 | |
+| Tests (déclarés) | 3034 | |
+| Lignes de Rust (`src/`) | 308753 | |
 <!-- /generated:overview -->
 
 ## Décisions en attente
@@ -267,16 +267,16 @@ Le registre complet: [`ASVS_RUST.fr.md`](../docs/architecture/security/fr/ASVS_R
 | Crate | Tests | Lignes (`src/`) |
 |---|---|---|
 | `agent` | 48 | 2711 |
-| `contracts` | 40 | 17480 |
+| `contracts` | 40 | 17493 |
 | `crypto` | 73 | 5134 |
 | `domain` | 139 | 47 |
 | `domain-assessment` | 223 | 22455 |
 | `domain-delivery` | 168 | 27591 |
-| `domain-findings` | 433 | 34366 |
-| `domain-platform` | 265 | 20912 |
-| `kernel` | 19 | 1516 |
+| `domain-findings` | 433 | 34370 |
+| `domain-platform` | 265 | 20915 |
+| `kernel` | 19 | 1533 |
 | `scanning` | 165 | 15065 |
-| `server` | 841 | 61914 |
+| `server` | 844 | 62108 |
 | `storage` | 161 | 42565 |
 | `ui` | 435 | 55527 |
 | `verify` | 21 | 1239 |
@@ -365,6 +365,7 @@ Un relevé par commit, ajouté par `--record`; l'écart avec le relevé précéd
 | 2026-12-20 | `e495e75be+` | 382 (+1) | 70 (+0) | 178 / 16 / 0 | 3011 (+11) | 306579 (+411) |
 | 2026-12-20 | `1a55b4b56+` | 382 (+0) | 70 (+0) | 178 / 16 / 0 | 3016 (+5) | 306758 (+179) |
 | 2026-12-20 | `632e0cecb+` | 385 (+3) | 70 (+0) | 178 / 16 / 0 | 3031 (+15) | 308522 (+1764) |
+| 2026-12-20 | `1ff116aaa+` | 385 (+0) | 70 (+0) | 178 / 16 / 0 | 3034 (+3) | 308753 (+231) |
 <!-- /generated:history -->
 
 ## Commits _(généré)_
@@ -372,6 +373,11 @@ Un relevé par commit, ajouté par `--record`; l'écart avec le relevé précéd
 <!-- generated:commits -->
 | Date | Commit | Sujet |
 |---|---|---|
+| 2026-12-20 | `1ff116aaa` | test(end-of-life): the outage test keeps its port instead of freeing it for a neighbour |
+| 2026-12-20 | `e25b89eef` | docs: the verifier's directory check, independence both ways and keys revoked with sessions, in both languages |
+| 2026-12-20 | `fca038179` | fix(accounts): a role change or a deactivation revokes the account's API keys with its sessions |
+| 2026-12-20 | `79caebeda` | fix(triage): an approver who made the requester's account does not approve its request |
+| 2026-12-20 | `7b9dcb4e4` | fix(verify): an archive whose central directory names other bytes than the entries verified is invalid |
 | 2026-12-20 | `632e0cecb` | fix(ui): the transparency screen's guarantees wrap instead of cutting the signing algorithm |
 | 2026-12-20 | `783d4abf7` | feat: the transparency screen lists what Vectispire is built from and hands an auditor one signed dossier |
 | 2026-12-20 | `3e53126cf` | fix(ui): a project's menu no longer covers its description, and a target's stays beside its name |
@@ -397,9 +403,4 @@ Un relevé par commit, ajouté par `--record`; l'écart avec le relevé précéd
 | 2026-12-19 | `164950dd4` | feat(ui): "Can I release?", the rules behind it, whether the scan worked, and "My findings" |
 | 2026-12-19 | `827f0fee4` | feat(ui): "My work" home, a glossary and whom to ask, in the simplified view |
 | 2026-12-18 | `b4d4afe6b` | fix(ui): what the review of the view switch found — phone and folded menu, a developer's approvals, a tolerant stored view |
-| 2026-12-18 | `66a05c3e1` | feat(ui): a simplified or normal view, chosen on the top bar and kept with the account |
-| 2026-12-18 | `cac4bb851` | feat(ui): a list opens at the page size last picked in this browser |
-| 2026-12-18 | `417c09ce5` | fix(ui): the compliance controls read in French, their score beside a long title |
-| 2026-12-18 | `44ba72028` | fix(ui): what the server writes in English reads in French on the screen |
-| 2026-12-18 | `1e8fed11c` | fix(ui): the visibility rule reads in words to whoever may not change it |
 <!-- /generated:commits -->

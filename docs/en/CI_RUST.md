@@ -33,6 +33,11 @@ default branch, on the pushes and pull requests that move the scanning crate, th
 `release-rust.yml` runs it too and attaches the signed report to the release. A benchmark that cannot be fetched
 fails it.
 
+**A release's tag is its workspace version, suffix included.** `release-rust.yml` refuses `v2.0.0-rc.1` on a tree
+whose `Cargo.toml` says `2.0.0`, and the reverse: a candidate reporting the final version could not be told from
+it in a log, a SIEM event, an agent's announcement or a transparency file. Between two candidates, `rust-2`
+carries the next one's version (`2.0.0-rc.1`, then `2.0.0-rc.2`…), and the final release sets `2.0.0`.
+
 ## DAST (OWASP ZAP)
 
 **An automated dynamic scan of the running control plane**, its own workflow,

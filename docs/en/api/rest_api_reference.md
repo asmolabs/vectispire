@@ -14,7 +14,11 @@ narrowed, a type changed ([decision 0043](../../architecture/en/decisions/0043-w
 notes. New response fields and new enum values are not breaks: a client ignores a field it does not
 know and shows a value it does not know as sent. An operation's `x-vectispire-requirement` names the role
 it asks, `x-vectispire-api-key-scope` the scope an API key needs; an answer marked `x-vectispire-untyped`
-(a file, a PDF, a redirect) is one the contract does not describe.
+(a file, a PDF, a document in a standard's own format, a redirect) is one the contract does not describe.
+A path identifier is published as what the route reads: an `integer` for a row's id or a revision, a `uuid`
+for an agent, an API key, a forge connection or a credential. A malformed one is still answered with a 400
+problem naming it, or a 404. A state, a status, a severity or a kind in an answer is published as its known
+values *or* any other string: a value stored by an earlier version is returned as it was stored.
 
 ---
 

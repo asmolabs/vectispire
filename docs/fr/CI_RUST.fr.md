@@ -33,6 +33,12 @@ depuis la branche par défaut, sur les push et pull requests qui touchent le cra
 terrain, et à la main ; `release-rust.yml` le lance aussi et joint le rapport signé à la release. Un benchmark
 impossible à récupérer le fait échouer.
 
+**Le tag d'une release est la version de son workspace, suffixe compris.** `release-rust.yml` refuse `v2.0.0-rc.1`
+sur un arbre dont le `Cargo.toml` dit `2.0.0`, et l'inverse : une candidate qui annoncerait la version finale ne
+pourrait pas en être distinguée dans un journal, un événement SIEM, l'annonce d'un agent ou un dossier de
+transparence. Entre deux candidates, `rust-2` porte la version de la suivante (`2.0.0-rc.1`, puis `2.0.0-rc.2`…),
+et la release finale fixe `2.0.0`.
+
 ## DAST (OWASP ZAP)
 
 **Un scan dynamique automatisé du plan de contrôle en fonctionnement**, dans son propre workflow,
