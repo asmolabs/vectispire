@@ -14,6 +14,7 @@
 use crate::auth::{Caller, SecurityLead, Writer};
 use crate::error::{ApiError, ApiResult};
 use crate::extract::{Body, OptionalBody, Params, RawBody};
+use crate::segment;
 use crate::state::AppState;
 use axum::Json;
 use axum::extract::{Path, State};
@@ -165,7 +166,7 @@ pub(in crate::routes) async fn register(
 pub(in crate::routes) async fn review(
     State(state): State<AppState>,
     caller: Caller<SecurityLead>,
-    Path(issue): Path<String>,
+    Path(issue): Path<segment::Id>,
     Body(request): Body<ReviewRequest>,
 ) -> ApiResult<Json<Register>> {
     // Before anything is read, so the answer depends neither on the body nor on what exists.
@@ -443,7 +444,7 @@ pub(in crate::routes) const NOT_PENDING: &str = "exception-not-pending";
 pub(in crate::routes) async fn approve(
     State(state): State<AppState>,
     caller: Caller<Writer>,
-    Path(raw): Path<String>,
+    Path(raw): Path<segment::Id>,
 ) -> ApiResult<Json<IssueView>> {
     if !caller.account.role.can_approve_triage() {
         return Err(ApiError::forbidden(
@@ -551,7 +552,7 @@ pub(in crate::routes) async fn approve(
 pub(in crate::routes) async fn refuse(
     State(state): State<AppState>,
     caller: Caller<Writer>,
-    Path(raw): Path<String>,
+    Path(raw): Path<segment::Id>,
     OptionalBody(body): OptionalBody<RefuseRequest>,
 ) -> ApiResult<Json<IssueView>> {
     let reason = body.and_then(|b| b.reason).filter(|r| !r.trim().is_empty());

@@ -347,7 +347,7 @@ pub async fn latest_scan_per_target(
                 row.target_id,
                 LastScan {
                     id: row.id,
-                    status: row.status,
+                    status: row.status.into(),
                     created_at: row.created_at.into(),
                     error: row.error,
                 },

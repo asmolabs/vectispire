@@ -7,6 +7,7 @@ use crate::auth::{Administrator, Caller};
 use crate::error::{ApiError, ApiResult};
 use crate::extract::{Body, Params};
 use crate::routes::accounts::{ListQuery, path_id, require_grantable};
+use crate::segment;
 use crate::state::AppState;
 use axum::Json;
 use axum::extract::{Path, State};
@@ -90,7 +91,7 @@ pub(in crate::routes) async fn create(
 pub(in crate::routes) async fn change(
     State(state): State<AppState>,
     caller: Caller<Administrator>,
-    Path(raw): Path<String>,
+    Path(raw): Path<segment::Id>,
     Body(body): Body<TeamRequest>,
 ) -> ApiResult<Json<TeamSummary>> {
     let held = team(&state, &raw).await?;
@@ -129,7 +130,7 @@ pub(in crate::routes) async fn change(
 pub(in crate::routes) async fn remove(
     State(state): State<AppState>,
     caller: Caller<Administrator>,
-    Path(raw): Path<String>,
+    Path(raw): Path<segment::Id>,
 ) -> ApiResult<StatusCode> {
     let held = team(&state, &raw).await?;
     teams::delete(&state.db, held.id).await?;
@@ -150,7 +151,7 @@ pub(in crate::routes) async fn remove(
 pub(in crate::routes) async fn members(
     State(state): State<AppState>,
     _caller: Caller<Administrator>,
-    Path(raw): Path<String>,
+    Path(raw): Path<segment::Id>,
     Params(query): Params<ListQuery>,
 ) -> ApiResult<Json<Vec<i64>>> {
     let held = team(&state, &raw).await?;
@@ -168,7 +169,7 @@ pub(in crate::routes) async fn members(
 pub(in crate::routes) async fn replace_members(
     State(state): State<AppState>,
     caller: Caller<Administrator>,
-    Path(raw): Path<String>,
+    Path(raw): Path<segment::Id>,
     Body(body): Body<Vec<Option<i64>>>,
 ) -> ApiResult<Json<Vec<i64>>> {
     let held = team(&state, &raw).await?;
@@ -197,7 +198,7 @@ pub(in crate::routes) async fn replace_members(
 pub(in crate::routes) async fn grants(
     State(state): State<AppState>,
     _caller: Caller<Administrator>,
-    Path(raw): Path<String>,
+    Path(raw): Path<segment::Id>,
     Params(query): Params<ListQuery>,
 ) -> ApiResult<Json<Vec<TargetGrant>>> {
     let held = team(&state, &raw).await?;
@@ -215,7 +216,7 @@ pub(in crate::routes) async fn grants(
 pub(in crate::routes) async fn replace_grants(
     State(state): State<AppState>,
     caller: Caller<Administrator>,
-    Path(raw): Path<String>,
+    Path(raw): Path<segment::Id>,
     Body(body): Body<Vec<Option<GrantRequest>>>,
 ) -> ApiResult<Json<Vec<TargetGrant>>> {
     let held = team(&state, &raw).await?;
@@ -243,7 +244,7 @@ pub(in crate::routes) async fn replace_grants(
 pub(in crate::routes) async fn set_webhook(
     State(state): State<AppState>,
     caller: Caller<Administrator>,
-    Path(raw): Path<String>,
+    Path(raw): Path<segment::Id>,
     Body(body): Body<WebhookRequest>,
 ) -> ApiResult<Json<TeamSummary>> {
     let held = team(&state, &raw).await?;

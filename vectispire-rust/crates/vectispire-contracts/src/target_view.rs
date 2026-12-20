@@ -4,6 +4,7 @@
 use serde::Deserialize;
 use serde::Serialize;
 use vectispire_kernel::instant::Instant;
+use vectispire_kernel::lenient::Lenient;
 
 /// A target's latest scan, as both lists carry it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -11,7 +12,7 @@ use vectispire_kernel::instant::Instant;
 #[serde(rename_all = "camelCase")]
 pub struct LastScan {
     pub id: i64,
-    pub status: String,
+    pub status: Lenient<crate::scan::ScanStatus>,
     pub created_at: Instant,
     pub error: Option<String>,
 }

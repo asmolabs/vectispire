@@ -11,6 +11,7 @@ use crate::auth::{AnyAccount, Caller, ExportScope};
 use crate::error::ApiResult;
 use crate::extract::Params;
 use crate::routes::exports::{attachment, target_file, visible_target};
+use crate::segment;
 use crate::state::AppState;
 use axum::extract::{Path, State};
 use axum::response::Response;
@@ -58,7 +59,7 @@ async fn complete_issues(
 pub(in crate::routes) async fn csv(
     State(state): State<AppState>,
     caller: Caller<AnyAccount, ExportScope>,
-    Path((kind, id)): Path<(String, String)>,
+    Path((kind, id)): Path<(String, segment::Id)>,
     Params(query): Params<CompleteQuery>,
 ) -> ApiResult<Response> {
     let language = AdviceLanguage::parse(query.language.as_deref())?;
@@ -76,7 +77,7 @@ pub(in crate::routes) async fn csv(
 pub(in crate::routes) async fn pdf(
     State(state): State<AppState>,
     caller: Caller<AnyAccount, ExportScope>,
-    Path((kind, id)): Path<(String, String)>,
+    Path((kind, id)): Path<(String, segment::Id)>,
     Params(query): Params<CompleteQuery>,
 ) -> ApiResult<Response> {
     let language = AdviceLanguage::parse(query.language.as_deref())?;

@@ -147,14 +147,14 @@ pub fn scan_rows(
                 .take(MAX_ISSUES_PER_SCAN)
                 .map(|issue| ObservedIssue {
                     id: issue.id,
-                    kind: issue.kind.clone(),
+                    kind: issue.kind.as_str().into(),
                     identifier: issue.identifier.clone(),
-                    severity: issue.severity.clone(),
+                    severity: issue.severity.as_deref().map(Into::into),
                     package_name: issue.package_name.clone(),
                     package_version: issue.package_version.clone(),
                     file_path: issue.file_path.clone(),
-                    state: issue.state.clone(),
-                    triage_status: issue.triage_status.clone(),
+                    state: issue.state.as_str().into(),
+                    triage_status: issue.triage_status.as_deref().map(Into::into),
                     first_seen_at: issue.first_seen_at,
                     resolved_at: issue.resolved_at,
                     decisions: decisions
@@ -162,8 +162,8 @@ pub fn scan_rows(
                         .into_iter()
                         .flatten()
                         .map(|event| Decision {
-                            from_status: event.from_status.clone(),
-                            to_status: event.to_status.clone(),
+                            from_status: event.from_status.as_deref().map(Into::into),
+                            to_status: event.to_status.as_str().into(),
                             justification: event.justification.clone(),
                             comment: event.comment.clone(),
                             actor: event.actor.clone(),
@@ -175,7 +175,7 @@ pub fn scan_rows(
                                 .scan_id
                                 .and_then(|id| versions.get(&id).copied().flatten().cloned()),
                             previous_resolved_at: event.previous_resolved_at,
-                            requested_status: event.requested_status.clone(),
+                            requested_status: event.requested_status.as_deref().map(Into::into),
                             rule_id: event.rule_id,
                         })
                         .collect(),
@@ -183,7 +183,7 @@ pub fn scan_rows(
                 .collect();
             ScanHistory {
                 id: scan.id,
-                status: scan.status.clone(),
+                status: scan.status.as_str().into(),
                 branch: scan.branch.clone(),
                 version: scan.version.clone(),
                 project_type: scan.project_type.clone(),
@@ -291,15 +291,15 @@ fn line(
         quote(stamp(issue.first_seen_at).as_deref()),
         quote(stamp(issue.resolved_at).as_deref()),
         d(&|d| stamp(Some(d.occurred_at))),
-        d(&|d| d.from_status.clone()),
-        d(&|d| Some(d.to_status.clone())),
+        d(&|d| d.from_status.as_deref().map(str::to_owned)),
+        d(&|d| Some(d.to_status.to_string())),
         d(&|d| d.justification.clone()),
         d(&|d| d.actor.clone()),
         d(&|d| d.origin.clone()),
         d(&|d| stamp(d.expires_at)),
         d(&|d| d.comment.clone()),
         d(&|d| stamp(d.previous_resolved_at)),
-        d(&|d| d.requested_status.clone()),
+        d(&|d| d.requested_status.as_deref().map(str::to_owned)),
         d(&|d| d.rule_id.map(|id| id.to_string())),
     ]
     .join(",")

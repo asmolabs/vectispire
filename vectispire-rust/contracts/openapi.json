@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Vectispire Control Plane REST API",
-    "version": "2.0.0",
+    "version": "2.0.0-rc.1",
     "license": {
       "name": "Apache-2.0",
       "identifier": "Apache-2.0"
@@ -214,7 +214,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           }
         ],
@@ -260,7 +261,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           }
         ],
@@ -545,7 +547,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "string",
+              "format": "uuid"
             }
           }
         ],
@@ -582,7 +585,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "string",
+              "format": "uuid"
             }
           }
         ],
@@ -638,7 +642,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "string",
+              "format": "uuid"
             }
           }
         ],
@@ -677,7 +682,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "string",
+              "format": "uuid"
             }
           }
         ],
@@ -861,11 +867,34 @@
           }
         ],
         "responses": {
-          "2XX": {
-            "description": "A body the handler builds itself.",
+          "200": {
+            "description": "A scan claimed for this agent.",
             "content": {
-              "*/*": {
-                "schema": {}
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentTask"
+                }
+              }
+            },
+            "headers": {
+              "x-vectispire-max-concurrent": {
+                "description": "Scans this agent may run at once.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "Nothing to run before the wait ran out.",
+            "headers": {
+              "x-vectispire-max-concurrent": {
+                "description": "Scans this agent may run at once.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
               }
             }
           },
@@ -885,8 +914,7 @@
             "agentKey": []
           }
         ],
-        "x-vectispire-requirement": "Agent",
-        "x-vectispire-untyped": true
+        "x-vectispire-requirement": "Agent"
       }
     },
     "/api/v1/agent/jobs/{scan_id}/failure": {
@@ -901,7 +929,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           }
         ],
@@ -958,7 +987,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           }
         ],
@@ -997,7 +1027,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           }
         ],
@@ -1248,7 +1279,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           },
           {
@@ -1486,7 +1518,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "string",
+              "format": "uuid"
             }
           }
         ],
@@ -1637,7 +1670,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           }
         ],
@@ -1746,7 +1780,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           }
         ],
@@ -2905,7 +2940,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int32"
             }
           }
         ],
@@ -2959,7 +2995,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int32"
             }
           }
         ],
@@ -3023,7 +3060,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int32"
             }
           },
           {
@@ -3099,7 +3137,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int32"
             }
           },
           {
@@ -3175,7 +3214,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int32"
             }
           },
           {
@@ -3251,7 +3291,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int32"
             }
           },
           {
@@ -3316,7 +3357,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int32"
             }
           }
         ],
@@ -3380,7 +3422,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int32"
             }
           }
         ],
@@ -3434,7 +3477,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int32"
             }
           },
           {
@@ -3718,7 +3762,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           }
         ],
@@ -3774,7 +3819,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           }
         ],
@@ -4182,7 +4228,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           }
         ],
@@ -4219,7 +4266,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           }
         ],
@@ -4275,7 +4323,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           }
         ],
@@ -4325,7 +4374,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           }
         ],
@@ -4600,7 +4650,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           }
         ],
@@ -4688,7 +4739,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           }
         ],
@@ -4737,7 +4789,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           }
         ],
@@ -5126,7 +5179,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           }
         ],
@@ -5172,7 +5226,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           }
         ],
@@ -5228,7 +5283,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           }
         ],
@@ -5393,7 +5449,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "string",
+              "format": "uuid"
             }
           }
         ],
@@ -5430,7 +5487,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "string",
+              "format": "uuid"
             }
           }
         ],
@@ -5474,7 +5532,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "string",
+              "format": "uuid"
             }
           }
         ],
@@ -5530,7 +5589,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "string",
+              "format": "uuid"
             }
           },
           {
@@ -5601,7 +5661,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "string",
+              "format": "uuid"
             }
           }
         ],
@@ -5647,7 +5708,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "string",
+              "format": "uuid"
             }
           },
           {
@@ -5655,7 +5717,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           }
         ],
@@ -5701,7 +5764,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "string",
+              "format": "uuid"
             }
           },
           {
@@ -5709,7 +5773,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           },
           {
@@ -5790,7 +5855,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "string",
+              "format": "uuid"
             }
           },
           {
@@ -5798,7 +5864,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           },
           {
@@ -5981,7 +6048,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "string",
+              "format": "uuid"
             }
           },
           {
@@ -5989,7 +6057,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           }
         ],
@@ -6045,7 +6114,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "string",
+              "format": "uuid"
             }
           }
         ],
@@ -6101,7 +6171,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "string",
+              "format": "uuid"
             }
           }
         ],
@@ -6157,7 +6228,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "string",
+              "format": "uuid"
             }
           }
         ],
@@ -6353,7 +6425,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           }
         ],
@@ -6398,7 +6471,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           }
         ],
@@ -6627,7 +6701,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "string",
+              "format": "uuid"
             }
           }
         ],
@@ -6729,7 +6804,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           },
           {
@@ -6786,7 +6862,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           }
         ],
@@ -6831,7 +6908,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           }
         ],
@@ -7540,7 +7618,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           }
         ],
@@ -7590,7 +7669,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           }
         ],
@@ -7646,7 +7726,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           },
           {
@@ -7717,7 +7798,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           }
         ],
@@ -7773,7 +7855,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           }
         ],
@@ -9295,7 +9378,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           }
         ],
@@ -9332,7 +9416,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           }
         ],
@@ -9380,7 +9465,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           }
         ],
@@ -9436,7 +9522,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           },
           {
@@ -9493,7 +9580,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           },
           {
@@ -9549,7 +9637,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           },
           {
@@ -9606,7 +9695,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           },
           {
@@ -9673,7 +9763,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           },
           {
@@ -9748,7 +9839,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           },
           {
@@ -9819,7 +9911,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           }
         ],
@@ -9875,7 +9968,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           }
         ],
@@ -9921,7 +10015,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           },
           {
@@ -9994,7 +10089,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           },
           {
@@ -10046,7 +10142,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           },
           {
@@ -10110,7 +10207,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           },
           {
@@ -10167,7 +10265,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           }
         ],
@@ -10211,7 +10310,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           }
         ],
@@ -10267,7 +10367,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           },
           {
@@ -10327,7 +10428,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           },
           {
@@ -10384,7 +10486,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           },
           {
@@ -10392,7 +10495,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int32"
             }
           }
         ],
@@ -10438,7 +10542,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           },
           {
@@ -10446,7 +10551,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int32"
             }
           }
         ],
@@ -10502,7 +10608,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           },
           {
@@ -10510,7 +10617,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int32"
             }
           },
           {
@@ -10566,7 +10674,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           },
           {
@@ -10574,7 +10683,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int32"
             }
           }
         ],
@@ -10623,7 +10733,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           },
           {
@@ -10631,7 +10742,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int32"
             }
           },
           {
@@ -10639,7 +10751,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           }
         ],
@@ -10684,7 +10797,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           },
           {
@@ -10692,7 +10806,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int32"
             }
           },
           {
@@ -10700,7 +10815,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           }
         ],
@@ -10756,7 +10872,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           },
           {
@@ -10764,7 +10881,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int32"
             }
           },
           {
@@ -10772,7 +10890,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           }
         ],
@@ -10828,7 +10947,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           },
           {
@@ -10836,7 +10956,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int32"
             }
           },
           {
@@ -10844,7 +10965,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           }
         ],
@@ -10900,7 +11022,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           },
           {
@@ -10908,7 +11031,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int32"
             }
           },
           {
@@ -10916,7 +11040,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           },
           {
@@ -11007,7 +11132,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           },
           {
@@ -11015,7 +11141,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int32"
             }
           },
           {
@@ -11023,7 +11150,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           }
         ],
@@ -11079,7 +11207,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           },
           {
@@ -11087,7 +11216,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int32"
             }
           },
           {
@@ -11095,7 +11225,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           }
         ],
@@ -11141,7 +11272,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           },
           {
@@ -11149,7 +11281,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int32"
             }
           }
         ],
@@ -11195,7 +11328,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           },
           {
@@ -11203,7 +11337,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int32"
             }
           }
         ],
@@ -11259,7 +11394,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           },
           {
@@ -11267,7 +11403,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int32"
             }
           }
         ],
@@ -11323,7 +11460,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           },
           {
@@ -11331,7 +11469,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int32"
             }
           }
         ],
@@ -11387,7 +11526,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           },
           {
@@ -11395,7 +11535,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int32"
             }
           }
         ],
@@ -11451,7 +11592,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           },
           {
@@ -11459,7 +11601,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int32"
             }
           }
         ],
@@ -11515,7 +11658,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           },
           {
@@ -11523,7 +11667,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int32"
             }
           },
           {
@@ -11531,7 +11676,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           }
         ],
@@ -11576,7 +11722,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           },
           {
@@ -11584,7 +11731,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int32"
             }
           }
         ],
@@ -11630,7 +11778,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           },
           {
@@ -11638,7 +11787,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int32"
             }
           },
           {
@@ -11646,7 +11796,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           }
         ],
@@ -11692,7 +11843,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           }
         ],
@@ -11742,7 +11894,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           }
         ],
@@ -11792,7 +11945,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           },
           {
@@ -11800,7 +11954,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           }
         ],
@@ -11837,7 +11992,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           },
           {
@@ -11845,7 +12001,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           }
         ],
@@ -11884,7 +12041,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           }
         ],
@@ -11933,7 +12091,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           },
           {
@@ -12006,7 +12165,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           },
           {
@@ -12051,7 +12211,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           },
           {
@@ -12105,7 +12266,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           },
           {
@@ -12178,7 +12340,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           },
           {
@@ -12223,7 +12386,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           },
           {
@@ -12277,7 +12441,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           },
           {
@@ -12348,7 +12513,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           }
         ],
@@ -12404,7 +12570,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           },
           {
@@ -12412,7 +12579,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           }
         ],
@@ -12458,7 +12626,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           },
           {
@@ -12466,7 +12635,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           }
         ],
@@ -12511,7 +12681,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           },
           {
@@ -12519,7 +12690,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           }
         ],
@@ -12556,7 +12728,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           },
           {
@@ -12564,7 +12737,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           }
         ],
@@ -13627,7 +13801,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           }
         ],
@@ -13664,7 +13839,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           }
         ],
@@ -13720,7 +13896,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           }
         ],
@@ -13757,7 +13934,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           }
         ],
@@ -13803,7 +13981,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           }
         ],
@@ -13848,7 +14027,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           },
           {
@@ -13921,7 +14101,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           },
           {
@@ -14015,7 +14196,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           },
           {
@@ -14088,7 +14270,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           },
           {
@@ -14182,7 +14365,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           }
         ],
@@ -14226,7 +14410,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           }
         ],
@@ -14272,7 +14457,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           },
           {
@@ -14328,7 +14514,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           },
           {
@@ -14401,7 +14588,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           }
         ],
@@ -14462,7 +14650,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           }
         ],
@@ -14512,7 +14701,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           }
         ],
@@ -14562,7 +14752,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           },
           {
@@ -14635,7 +14826,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           },
           {
@@ -15036,7 +15228,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           }
         ],
@@ -15092,7 +15285,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           }
         ],
@@ -15247,7 +15441,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           }
         ],
@@ -15286,7 +15481,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           }
         ],
@@ -15892,7 +16088,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           }
         ],
@@ -15942,7 +16139,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           }
         ],
@@ -15991,7 +16189,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           },
           {
@@ -16048,7 +16247,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           }
         ],
@@ -16098,7 +16298,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           }
         ],
@@ -16147,7 +16348,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int32"
             }
           }
         ],
@@ -16236,7 +16438,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           }
         ],
@@ -16318,7 +16521,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           }
         ],
@@ -16364,7 +16568,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           }
         ],
@@ -16408,7 +16613,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           }
         ],
@@ -16452,7 +16658,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           }
         ],
@@ -17339,7 +17546,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           }
         ],
@@ -17376,7 +17584,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           }
         ],
@@ -17432,7 +17641,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           }
         ],
@@ -17482,7 +17692,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           }
         ],
@@ -17647,7 +17858,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "string",
+              "format": "uuid"
             }
           }
         ],
@@ -17694,7 +17906,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           },
           {
@@ -17775,7 +17988,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           },
           {
@@ -17856,7 +18070,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           },
           {
@@ -17924,7 +18139,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           },
           {
@@ -17992,7 +18208,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           }
         ],
@@ -18049,7 +18266,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           },
           {
@@ -18117,7 +18335,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           }
         ],
@@ -18171,7 +18390,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           },
           {
@@ -18237,7 +18457,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           },
           {
@@ -18406,7 +18627,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           }
         ],
@@ -18443,7 +18665,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           }
         ],
@@ -18499,7 +18722,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           },
           {
@@ -18571,7 +18795,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           }
         ],
@@ -18638,7 +18863,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           },
           {
@@ -18709,7 +18935,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           }
         ],
@@ -18778,7 +19005,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           }
         ],
@@ -19150,7 +19378,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           }
         ],
@@ -19196,7 +19425,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           }
         ],
@@ -19242,7 +19472,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           }
         ],
@@ -19288,7 +19519,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           }
         ],
@@ -19344,7 +19576,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           }
         ],
@@ -19400,7 +19633,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           }
         ],
@@ -19582,7 +19816,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           }
         ],
@@ -19619,7 +19854,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           }
         ],
@@ -19695,7 +19931,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           }
         ],
@@ -19741,7 +19978,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           }
         ],
@@ -19787,7 +20025,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           },
           {
@@ -19858,7 +20097,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           }
         ],
@@ -20013,7 +20253,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           }
         ],
@@ -20232,7 +20473,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           }
         ],
@@ -20269,7 +20511,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           }
         ],
@@ -20318,7 +20561,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           }
         ],
@@ -20382,7 +20626,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           }
         ],
@@ -20578,7 +20823,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           }
         ],
@@ -20620,7 +20866,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           }
         ],
@@ -20669,7 +20916,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           }
         ],
@@ -20733,7 +20981,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           }
         ],
@@ -21322,6 +21571,28 @@
           "executorsReportedAt"
         ],
         "description": "One agent as the administration screen lists it."
+      },
+      "AgentTask": {
+        "type": "object",
+        "properties": {
+          "scanId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "attempt": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "task": {
+            "$ref": "#/components/schemas/ScanTask"
+          }
+        },
+        "required": [
+          "scanId",
+          "attempt",
+          "task"
+        ],
+        "description": "One claimed scan, at the attempt the claim counted."
       },
       "AgreementCounts": {
         "type": "object",
@@ -22164,7 +22435,14 @@
             "type": "string"
           },
           "severity": {
-            "type": "string"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Severity"
+              },
+              {
+                "type": "string"
+              }
+            ]
           },
           "identifier": {
             "type": [
@@ -24323,6 +24601,19 @@
         ],
         "description": "Whom the checklists wait on — the weekly reminder's own reading."
       },
+      "ChecklistRuleKind": {
+        "type": "string",
+        "enum": [
+          "dependency_analysis",
+          "findings_threshold",
+          "coverage_threshold",
+          "test_suite_passed",
+          "component_versions",
+          "component_present",
+          "change_review"
+        ],
+        "description": "Named in the contract: the OWASP report's markdown has a `Kind` of its own."
+      },
       "ChecklistStatus": {
         "type": "string",
         "enum": [
@@ -25612,9 +25903,20 @@
             "type": "string"
           },
           "severity": {
-            "type": [
-              "string",
-              "null"
+            "anyOf": [
+              {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/Severity"
+                  },
+                  {
+                    "type": "string"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
             ]
           },
           "packageName": {
@@ -25784,13 +26086,31 @@
         "type": "object",
         "properties": {
           "fromStatus": {
-            "type": [
-              "string",
-              "null"
+            "anyOf": [
+              {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/TriageStatus"
+                  },
+                  {
+                    "type": "string"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
             ]
           },
           "toStatus": {
-            "type": "string"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TriageStatus"
+              },
+              {
+                "type": "string"
+              }
+            ]
           },
           "justification": {
             "type": [
@@ -25850,9 +26170,20 @@
             "format": "date-time"
           },
           "requestedStatus": {
-            "type": [
-              "string",
-              "null"
+            "anyOf": [
+              {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/TriageStatus"
+                  },
+                  {
+                    "type": "string"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
             ]
           },
           "ruleId": {
@@ -26744,6 +27075,15 @@
         ],
         "description": "RFC 7644 §3.12's error: `status` a **string**, `scimType` only where the RFC names one."
       },
+      "EvidenceKind": {
+        "type": "string",
+        "enum": [
+          "none",
+          "link_or_file",
+          "file"
+        ],
+        "description": "What proof a \"yes\" on a line needs before its checklist can be submitted."
+      },
       "EvidenceLine": {
         "type": "object",
         "additionalProperties": false,
@@ -26937,9 +27277,20 @@
             ]
           },
           "severity": {
-            "type": [
-              "string",
-              "null"
+            "anyOf": [
+              {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/Severity"
+                  },
+                  {
+                    "type": "string"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
             ]
           },
           "targetKind": {
@@ -26970,9 +27321,20 @@
             "type": "string"
           },
           "requestedStatus": {
-            "type": [
-              "string",
-              "null"
+            "anyOf": [
+              {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/TriageStatus"
+                  },
+                  {
+                    "type": "string"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
             ],
             "description": "On a request awaiting approval, the status it asks for."
           },
@@ -29697,6 +30059,30 @@
         ],
         "description": "One line of the work order: an upgrade, what it closes, what it costs."
       },
+      "HttpsCredential": {
+        "type": "object",
+        "properties": {
+          "host": {
+            "type": "string"
+          },
+          "username": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`None` when the forge wants none, which is not the empty name."
+          },
+          "token": {
+            "type": "string",
+            "description": "Sealed for the agent on the wire; opened only in the built-in worker's own process."
+          }
+        },
+        "required": [
+          "host",
+          "username",
+          "token"
+        ]
+      },
       "HttpsTokenChoice": {
         "type": "object",
         "properties": {
@@ -29716,6 +30102,47 @@
           "id",
           "name",
           "host"
+        ]
+      },
+      "ImageReference": {
+        "type": "object",
+        "properties": {
+          "registry": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "imageName": {
+            "type": "string"
+          },
+          "tag": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "registry",
+          "imageName",
+          "tag"
+        ]
+      },
+      "ImageTarget": {
+        "type": "object",
+        "properties": {
+          "reference": {
+            "$ref": "#/components/schemas/ImageReference"
+          },
+          "platform": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The variant to pull (`linux/amd64`…): the control plane's choice — what runs in production —\nnot the scanning machine's."
+          }
+        },
+        "required": [
+          "reference",
+          "platform"
         ]
       },
       "Implementation": {
@@ -31143,7 +31570,14 @@
             "format": "int64"
           },
           "evidenceKind": {
-            "type": "string"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EvidenceKind"
+              },
+              {
+                "type": "string"
+              }
+            ]
           },
           "evidenceValidityMonths": {
             "type": [
@@ -31349,7 +31783,14 @@
             "format": "int64"
           },
           "status": {
-            "type": "string"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ScanStatus"
+              },
+              {
+                "type": "string"
+              }
+            ]
           },
           "createdAt": {
             "type": "string",
@@ -32057,7 +32498,14 @@
             "type": "string"
           },
           "evidenceKind": {
-            "type": "string"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EvidenceKind"
+              },
+              {
+                "type": "string"
+              }
+            ]
           },
           "evidenceValidityMonths": {
             "type": [
@@ -32517,7 +32965,14 @@
             "type": "string"
           },
           "ruleKind": {
-            "type": "string"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChecklistRuleKind"
+              },
+              {
+                "type": "string"
+              }
+            ]
           },
           "ruleDigest": {
             "type": "string"
@@ -33177,7 +33632,14 @@
             "format": "int64"
           },
           "type": {
-            "type": "string"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FindingType"
+              },
+              {
+                "type": "string"
+              }
+            ]
           },
           "identifier": {
             "type": [
@@ -33186,9 +33648,20 @@
             ]
           },
           "severity": {
-            "type": [
-              "string",
-              "null"
+            "anyOf": [
+              {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/Severity"
+                  },
+                  {
+                    "type": "string"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
             ]
           },
           "packageName": {
@@ -33210,13 +33683,31 @@
             ]
           },
           "state": {
-            "type": "string",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IssueState"
+              },
+              {
+                "type": "string"
+              }
+            ],
             "description": "Where the issue stands **today**: resolved under an old scan means fixed since."
           },
           "triageStatus": {
-            "type": [
-              "string",
-              "null"
+            "anyOf": [
+              {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/TriageStatus"
+                  },
+                  {
+                    "type": "string"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
             ]
           },
           "firstSeenAt": {
@@ -34241,6 +34732,26 @@
         ],
         "description": "What became of one plugin in a scan, as `t_scan.plugin_steps` holds it."
       },
+      "PluginRef": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "digest": {
+            "type": "string"
+          },
+          "runsUnsigned": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "digest",
+          "runsUnsigned"
+        ],
+        "description": "A report plugin the scan runs, by id and manifest digest."
+      },
       "PluginSignature": {
         "type": "object",
         "properties": {
@@ -34793,9 +35304,20 @@
             "type": "string"
           },
           "severity": {
-            "type": [
-              "string",
-              "null"
+            "anyOf": [
+              {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/Severity"
+                  },
+                  {
+                    "type": "string"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
             ]
           },
           "cvssScore": {
@@ -36254,7 +36776,14 @@
             "format": "int64"
           },
           "status": {
-            "type": "string",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReviewStatus"
+              },
+              {
+                "type": "string"
+              }
+            ],
             "description": "`running`, `completed` or `failed` — a failed run is returned, not hidden."
           },
           "model": {
@@ -37068,6 +37597,46 @@
           "detectedLanguages"
         ]
       },
+      "RepositoryTarget": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string"
+          },
+          "branch": {
+            "type": "string"
+          },
+          "subPath": {
+            "type": "string",
+            "description": "`\"\"` for the whole tree, never absent."
+          },
+          "privateKey": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "On the wire, sealed for the agent's verified key, or absent: never in the clear (decision 0031). Only the\nbuilt-in worker's task holds it opened, in the control plane's own process, and moves it straight into its\nexecutor's credentials."
+          },
+          "https": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HttpsCredential"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "url",
+          "branch",
+          "subPath",
+          "privateKey",
+          "https"
+        ],
+        "description": "`Debug` leaves the credentials out: a task is logged more easily than it is read."
+      },
       "RequestKind": {
         "type": "string",
         "enum": [
@@ -37231,6 +37800,15 @@
         },
         "description": "`POST /api/v1/exceptions/{issueId}/reviews`'s body."
       },
+      "ReviewStatus": {
+        "type": "string",
+        "enum": [
+          "running",
+          "completed",
+          "failed"
+        ],
+        "description": "Where a review is — stored lower-case."
+      },
       "RevisionProgress": {
         "type": "object",
         "properties": {
@@ -37239,7 +37817,14 @@
             "format": "int64"
           },
           "status": {
-            "type": "string"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChecklistStatus"
+              },
+              {
+                "type": "string"
+              }
+            ]
           },
           "version": {
             "type": "integer",
@@ -37540,7 +38125,14 @@
             "format": "int64"
           },
           "state": {
-            "type": "string",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TriageRuleState"
+              },
+              {
+                "type": "string"
+              }
+            ],
             "description": "`active`, `pending_approval`, or `retired` while issues still carry its decision."
           },
           "findingType": {
@@ -37768,6 +38360,17 @@
         },
         "description": "`PUT …/rules`: the lines whose rule changes."
       },
+      "RunState": {
+        "type": "string",
+        "enum": [
+          "pending",
+          "running",
+          "produced",
+          "failed",
+          "refused"
+        ],
+        "description": "Where a run stands."
+      },
       "RunView": {
         "type": "object",
         "properties": {
@@ -37789,7 +38392,14 @@
             "type": "string"
           },
           "state": {
-            "type": "string"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunState"
+              },
+              {
+                "type": "string"
+              }
+            ]
           },
           "reason": {
             "type": [
@@ -38462,7 +39072,14 @@
             "format": "int64"
           },
           "status": {
-            "type": "string"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ScanStatus"
+              },
+              {
+                "type": "string"
+              }
+            ]
           },
           "branch": {
             "type": [
@@ -38606,6 +39223,16 @@
           "failed"
         ]
       },
+      "ScanStep": {
+        "type": "string",
+        "enum": [
+          "DEPENDENCIES",
+          "SECRETS",
+          "IAC",
+          "SAST"
+        ],
+        "description": "Declaration order is the wire order (`Ord` is derived from it)."
+      },
       "ScanSummary": {
         "type": "object",
         "properties": {
@@ -38702,6 +39329,45 @@
           "targetKind",
           "targetId",
           "targetName"
+        ]
+      },
+      "ScanTask": {
+        "type": "object",
+        "properties": {
+          "target": {
+            "$ref": "#/components/schemas/Target"
+          },
+          "rulesHash": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Set by the control plane, never looked up by the executor: two agents scanning one target\nrun the same rules. `None` when no rule set is active."
+          },
+          "steps": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "$ref": "#/components/schemas/ScanStep"
+            },
+            "description": "In declaration order, as Java's `EnumSet` writes them — whatever order they were added in."
+          },
+          "plugins": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PluginRef"
+            }
+          },
+          "asvsExcerpts": {
+            "type": "boolean",
+            "description": "The project asks its scans for the source excerpts a model is shown (decision 0051 §4). **Not a\n[`Step`]**: an agent of the previous release would refuse a task naming a step it does not know, and\nignores this field — it reports no excerpts, read as absent. Written only when set."
+          }
+        },
+        "required": [
+          "target",
+          "rulesHash",
+          "steps",
+          "plugins"
         ]
       },
       "ScannerCoverage": {
@@ -41141,6 +41807,36 @@
         ],
         "description": "Whether a suggestion rests on a citation that was checked."
       },
+      "Target": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/RepositoryTarget",
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "repository"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          {
+            "$ref": "#/components/schemas/ImageTarget",
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "image"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          }
+        ]
+      },
       "TargetCompliance": {
         "type": "object",
         "properties": {
@@ -41707,7 +42403,14 @@
             "format": "int64"
           },
           "status": {
-            "type": "string"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChecklistStatus"
+              },
+              {
+                "type": "string"
+              }
+            ]
           }
         },
         "required": [
@@ -42624,6 +43327,41 @@
         ],
         "description": "`GET /api/v1/triage-rules/{id}/matches`: the open issues under review a rule would have matched, for a\nperson to read before deciding them through the bulk triage, under their own name — the rule never\napplies to an issue that already exists (§6)."
       },
+      "TriageRuleState": {
+        "oneOf": [
+          {
+            "type": "string",
+            "const": "pending_approval",
+            "description": "Proposed, waiting for a second person (four-eyes, or a secret rule whatever the setting)."
+          },
+          {
+            "type": "string",
+            "const": "active",
+            "description": "Approved — or proposed by somebody who could approve it alone: settles the new issues it matches."
+          },
+          {
+            "type": "string",
+            "const": "retired",
+            "description": "Stopped by a person: decides nothing new; its issues keep their decision until their review date."
+          },
+          {
+            "type": "string",
+            "const": "revoked",
+            "description": "Withdrawn by a person: decides nothing new, and its issues went back under review when it was."
+          },
+          {
+            "type": "string",
+            "const": "lapsed",
+            "description": "Its review date passed: decides nothing new; its issues come back through the triage expiry."
+          },
+          {
+            "type": "string",
+            "const": "refused",
+            "description": "Turned down by the approver, or withdrawn by its proposer before anybody approved it."
+          }
+        ],
+        "description": "Where a standing triage rule stands (`t_triage_rule.state`, §6). **Only `active` decides anything**:\nwhat happens to the issues a rule already settled is the verb's, not the state's."
+      },
       "TriageRuleView": {
         "type": "object",
         "properties": {
@@ -42632,7 +43370,14 @@
             "format": "int64"
           },
           "state": {
-            "type": "string",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TriageRuleState"
+              },
+              {
+                "type": "string"
+              }
+            ],
             "description": "`pending_approval`, `active`, `retired`, `revoked`, `lapsed` or `refused`. Only `active` settles the\nnew issues it matches; an unknown value decides nothing."
           },
           "findingType": {
@@ -42674,7 +43419,14 @@
             "description": "The project the rule covers; `null` when it covers a repository."
           },
           "status": {
-            "type": "string",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TriageStatus"
+              },
+              {
+                "type": "string"
+              }
+            ],
             "description": "The settling status the rule writes: `not_affected` or `will_not_fix`."
           },
           "justification": {
@@ -43622,9 +44374,20 @@
             ]
           },
           "severity": {
-            "type": [
-              "string",
-              "null"
+            "anyOf": [
+              {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/Severity"
+                  },
+                  {
+                    "type": "string"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
             ]
           },
           "package": {

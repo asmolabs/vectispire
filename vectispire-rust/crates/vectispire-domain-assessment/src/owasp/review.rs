@@ -325,7 +325,7 @@ impl ReportExt for Report {
         let (status, error) = review.effective(now);
         Self {
             id: review.id,
-            status,
+            status: status.into(),
             model: review.model.clone(),
             content: review.response.clone(),
             blocks: super::markdown::parse(review.response.as_deref().unwrap_or("")),

@@ -313,7 +313,7 @@ impl From<&MeasurementRow> for MeasurementView {
             id: row.id,
             item_id: row.item_id,
             purpose: row.purpose.clone(),
-            rule_kind: row.rule_kind.clone(),
+            rule_kind: row.rule_kind.as_str().into(),
             rule_digest: row.rule_digest.clone(),
             bound_rule: serde_json::from_str(&row.bound_rule).ok(),
             outcome: row.outcome.clone(),
@@ -410,7 +410,7 @@ impl From<&ItemRow> for ItemView {
             kpi: row.kpi.clone(),
             content_digest: row.content_digest.clone(),
             sheet_row: row.sheet_row,
-            evidence_kind: row.evidence_kind.clone(),
+            evidence_kind: row.evidence_kind.as_str().into(),
             evidence_validity_months: row.evidence_validity_months,
             bound_rule: row.rule_view(),
         }

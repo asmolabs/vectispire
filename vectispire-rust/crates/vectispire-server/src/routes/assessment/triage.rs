@@ -11,6 +11,7 @@
 use crate::auth::{Caller, Writer};
 use crate::error::{ApiError, ApiResult};
 use crate::extract::Body;
+use crate::segment;
 use crate::state::AppState;
 use axum::Json;
 use axum::extract::{Path, State};
@@ -70,7 +71,7 @@ impl From<TriageFailure> for ApiError {
 pub(in crate::routes) async fn decide(
     State(state): State<AppState>,
     caller: Caller<Writer>,
-    Path(id): Path<String>,
+    Path(id): Path<segment::Id>,
     Body(request): Body<TriageRequest>,
 ) -> ApiResult<Json<IssueView>> {
     let id = query_param::path_id(&id)?;

@@ -11,6 +11,7 @@ use crate::auth::{
 use crate::error::{ApiError, ApiResult};
 use crate::extract::{Params, RawBody};
 use crate::imports_service as service;
+use crate::segment;
 use crate::state::AppState;
 use axum::Json;
 use axum::extract::{Path, Request, State};
@@ -185,7 +186,7 @@ const SBOM_TYPES: &str =
 pub(in crate::routes) async fn import_sarif(
     State(state): State<AppState>,
     caller: Caller<Writer, SarifImportScope>,
-    Path(repository): Path<String>,
+    Path(repository): Path<segment::Id>,
     headers: HeaderMap,
     RawBody(document): RawBody<SARIF_LIMIT>,
 ) -> ImportResult<(StatusCode, Json<SarifImportView>)> {
@@ -207,7 +208,7 @@ pub(in crate::routes) struct HistoryQuery {
 pub(in crate::routes) async fn sarif_history(
     State(state): State<AppState>,
     caller: Caller<AnyAccount, ReadScope>,
-    Path(repository): Path<String>,
+    Path(repository): Path<segment::Id>,
     Params(query): Params<HistoryQuery>,
 ) -> ApiResult<Json<Vec<SarifImportView>>> {
     Ok(Json(
@@ -234,7 +235,7 @@ pub(in crate::routes) struct ReportQuery {
 pub(in crate::routes) async fn import_coverage(
     State(state): State<AppState>,
     caller: Caller<Writer, ReportImportScope>,
-    Path(repository): Path<String>,
+    Path(repository): Path<segment::Id>,
     Params(query): Params<ReportQuery>,
     headers: HeaderMap,
     RawBody(document): RawBody<COVERAGE_LIMIT>,
@@ -261,7 +262,7 @@ pub(in crate::routes) async fn import_coverage(
 pub(in crate::routes) async fn import_test_report(
     State(state): State<AppState>,
     caller: Caller<Writer, ReportImportScope>,
-    Path(repository): Path<String>,
+    Path(repository): Path<segment::Id>,
     Params(query): Params<ReportQuery>,
     headers: HeaderMap,
     RawBody(document): RawBody<TEST_REPORT_LIMIT>,
@@ -288,7 +289,7 @@ pub(in crate::routes) async fn import_test_report(
 pub(in crate::routes) async fn import_build_sbom(
     State(state): State<AppState>,
     caller: Caller<Writer, ReportImportScope>,
-    Path(repository): Path<String>,
+    Path(repository): Path<segment::Id>,
     Params(query): Params<ReportQuery>,
     headers: HeaderMap,
     RawBody(document): RawBody<SBOM_LIMIT>,
@@ -314,7 +315,7 @@ pub(in crate::routes) async fn import_build_sbom(
 pub(in crate::routes) async fn coverage_history(
     State(state): State<AppState>,
     caller: Caller<AnyAccount, ReadScope>,
-    Path(repository): Path<String>,
+    Path(repository): Path<segment::Id>,
     Params(query): Params<HistoryQuery>,
 ) -> ApiResult<Json<Vec<CoverageImportView>>> {
     Ok(Json(
@@ -333,7 +334,7 @@ pub(in crate::routes) async fn coverage_history(
 pub(in crate::routes) async fn test_report_history(
     State(state): State<AppState>,
     caller: Caller<AnyAccount, ReadScope>,
-    Path(repository): Path<String>,
+    Path(repository): Path<segment::Id>,
     Params(query): Params<HistoryQuery>,
 ) -> ApiResult<Json<Vec<TestReportImportView>>> {
     Ok(Json(
@@ -352,7 +353,7 @@ pub(in crate::routes) async fn test_report_history(
 pub(in crate::routes) async fn build_sbom_history(
     State(state): State<AppState>,
     caller: Caller<AnyAccount, ReadScope>,
-    Path(repository): Path<String>,
+    Path(repository): Path<segment::Id>,
     Params(query): Params<HistoryQuery>,
 ) -> ApiResult<Json<Vec<BuildSbomView>>> {
     Ok(Json(

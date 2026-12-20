@@ -6,6 +6,7 @@ use serde::Deserialize;
 use serde::Serialize;
 use std::collections::BTreeMap;
 use vectispire_kernel::instant::Instant;
+use vectispire_kernel::lenient::Lenient;
 use vectispire_kernel::wire_enum;
 
 wire_enum! {
@@ -131,11 +132,11 @@ wire_enum! {
 #[derive(Debug, Clone, PartialEq)]
 pub struct RankedRow {
     pub id: i64,
-    pub kind: String,
+    pub kind: Lenient<crate::issue::FindingType>,
     pub identifier: Option<String>,
     pub description: Option<String>,
     pub package_name: Option<String>,
-    pub severity: Option<String>,
+    pub severity: Option<Lenient<crate::issue::Severity>>,
     pub cvss: Option<f64>,
     pub epss: Option<f64>,
     pub kev: bool,
@@ -187,7 +188,7 @@ pub struct PrioritizedIssue {
     pub issue_id: i64,
     pub identifier: String,
     pub title: String,
-    pub severity: Option<String>,
+    pub severity: Option<Lenient<crate::issue::Severity>>,
     /// `None` when no advisory gave one.
     pub cvss_score: Option<f64>,
     /// `None` when neither the scan nor the feed scores the CVE.

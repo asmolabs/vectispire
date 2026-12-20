@@ -5,6 +5,7 @@ use crate::agent_auth::AgentCaller;
 use crate::dispatch;
 use crate::error::{ApiError, ApiResult};
 use crate::extract::{Body, Params, RawBody};
+use crate::segment;
 use crate::state::AppState;
 use axum::Json;
 use axum::extract::{Extension, Path, State};
@@ -265,7 +266,7 @@ pub(in crate::routes) async fn report_executors(
 pub(in crate::routes) async fn heartbeat(
     State(state): State<AppState>,
     caller: AgentCaller,
-    Path(raw): Path<String>,
+    Path(raw): Path<segment::Id>,
 ) -> ApiResult<StatusCode> {
     let scan = scan_id(&raw)?;
     heard_from(&state, &caller).await?;
@@ -290,7 +291,7 @@ pub(in crate::routes) const AGENT_RESULT_LIMIT: usize =
 pub(in crate::routes) async fn submit_result(
     State(state): State<AppState>,
     caller: AgentCaller,
-    Path(raw): Path<String>,
+    Path(raw): Path<segment::Id>,
     headers: HeaderMap,
     RawBody(body): RawBody<AGENT_RESULT_LIMIT>,
 ) -> ApiResult<Json<serde_json::Value>> {
@@ -374,7 +375,7 @@ pub(in crate::routes) async fn submit_result(
 pub(in crate::routes) async fn report_failure(
     State(state): State<AppState>,
     caller: AgentCaller,
-    Path(raw): Path<String>,
+    Path(raw): Path<segment::Id>,
     headers: HeaderMap,
     RawBody(body): RawBody<{ crate::routes::DEFAULT_BODY_LIMIT }>,
 ) -> ApiResult<Json<FailureReportResponse>> {
@@ -500,6 +501,56 @@ pub(in crate::routes) async fn report_failure(
 /// Every answer of a poll names the limit the claim was held to, the 204 above all: an agent that
 /// polls only when it has room learns a lowered limit from the answer that hands it nothing.
 const MAX_CONCURRENT_HEADER: &str = "x-vectispire-max-concurrent";
+
+/// A poll's answer: a task, or nothing before the wait ran out — each with the number of scans the agent may run
+/// at once. A type rather than a hand-built `Response`, so the contract says what an agent reads here: the one
+/// route every agent calls was the one the published schema left untyped.
+#[derive(Debug)]
+pub(in crate::routes) enum Claim {
+    Task(Box<vectispire_domain::task::AgentTask>, HeaderValue),
+    Idle(HeaderValue),
+}
+
+impl IntoResponse for Claim {
+    fn into_response(self) -> Response {
+        let (mut response, limit) = match self {
+            Self::Task(task, limit) => (Json(task).into_response(), limit),
+            Self::Idle(limit) => (StatusCode::NO_CONTENT.into_response(), limit),
+        };
+        response.headers_mut().insert(MAX_CONCURRENT_HEADER, limit);
+        response
+    }
+}
+
+impl crate::openapi::Responds for Claim {
+    fn describe(
+        operation: &mut crate::openapi::Operation,
+        schemas: &mut crate::openapi::Generators,
+    ) {
+        let limit = serde_json::json!({ "type": "integer", "minimum": 1 });
+        operation.respond(
+            "200",
+            "A scan claimed for this agent.",
+            Some((
+                "application/json",
+                schemas.written::<vectispire_domain::task::AgentTask>(),
+            )),
+        );
+        operation.response_header(
+            "200",
+            MAX_CONCURRENT_HEADER,
+            "Scans this agent may run at once.",
+            limit.clone(),
+        );
+        operation.respond("204", "Nothing to run before the wait ran out.", None);
+        operation.response_header(
+            "204",
+            MAX_CONCURRENT_HEADER,
+            "Scans this agent may run at once.",
+            limit,
+        );
+    }
+}
 /// Unbounded waiting would hold a connection for ever, proxies included.
 pub(crate) const MAX_WAIT_SECONDS: i32 = 30;
 /// The queue is asked again at this rate: faster costs queries, slower makes work wait.
@@ -521,7 +572,7 @@ pub(in crate::routes) async fn claim_job(
     caller: AgentCaller,
     hold: Option<Extension<crate::pipeline::Hold>>,
     Params(query): Params<PollQuery>,
-) -> ApiResult<Response> {
+) -> ApiResult<Claim> {
     // The number its last hello recorded, checked again here: an agent left running across an upgrade
     // that raised `OLDEST_SERVED` said hello to the previous release and would be handed a form it
     // cannot read. Refused before anything is taken from the queue, so no scan is leased to it. Every
@@ -549,17 +600,14 @@ pub(in crate::routes) async fn claim_job(
             heard = true;
         }
         if looks && let Some(claimed) = dispatch::claim(&state, &caller).await? {
-            let mut response = Json(&claimed.task).into_response();
-            response.headers_mut().insert(MAX_CONCURRENT_HEADER, limit);
+            let response = Claim::Task(Box::new(claimed.task.clone()), limit);
             claimed.delivered();
             return Ok(response);
         }
         // As Java's scheduler does: re-checked every interval, answered at the first check past
         // the deadline — so a wait of one second is about a second, never an instant answer.
         if tokio::time::Instant::now() >= deadline {
-            let mut response = StatusCode::NO_CONTENT.into_response();
-            response.headers_mut().insert(MAX_CONCURRENT_HEADER, limit);
-            return Ok(response);
+            return Ok(Claim::Idle(limit));
         }
         // A skipped look has already waited its interval for a permit.
         if looks {

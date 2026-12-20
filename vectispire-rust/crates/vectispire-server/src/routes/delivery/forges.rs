@@ -12,6 +12,7 @@ use crate::error::ApiResult;
 use crate::extract::{Body, ListParams, Params};
 use crate::forges::service;
 use crate::routes::accounts::ListQuery;
+use crate::segment;
 use crate::state::AppState;
 use axum::Json;
 use axum::extract::{Path, State};
@@ -41,7 +42,7 @@ pub(in crate::routes) async fn list(
 pub(in crate::routes) async fn get_one(
     State(state): State<AppState>,
     _caller: Caller<Administrator>,
-    Path(id): Path<String>,
+    Path(id): Path<segment::Uuid>,
 ) -> ApiResult<Json<ForgeConnectionView>> {
     Ok(Json(service::get_one(&state, &id).await?))
 }
@@ -62,7 +63,7 @@ pub(in crate::routes) async fn create(
 pub(in crate::routes) async fn replace_token(
     State(state): State<AppState>,
     caller: Caller<Administrator>,
-    Path(id): Path<String>,
+    Path(id): Path<segment::Uuid>,
     Body(body): Body<ForgeTokenReplacement>,
 ) -> ApiResult<Json<ForgeConnectionView>> {
     Ok(Json(
@@ -75,7 +76,7 @@ pub(in crate::routes) async fn replace_token(
 pub(in crate::routes) async fn update(
     State(state): State<AppState>,
     caller: Caller<Administrator>,
-    Path(id): Path<String>,
+    Path(id): Path<segment::Uuid>,
     Body(body): Body<ForgeConnectionChange>,
 ) -> ApiResult<Json<ForgeConnectionView>> {
     Ok(Json(service::update(&state, &caller, &id, body).await?))
@@ -85,7 +86,7 @@ pub(in crate::routes) async fn update(
 pub(in crate::routes) async fn remove(
     State(state): State<AppState>,
     caller: Caller<Administrator>,
-    Path(id): Path<String>,
+    Path(id): Path<segment::Uuid>,
 ) -> ApiResult<StatusCode> {
     service::remove(&state, &caller, &id).await?;
     Ok(StatusCode::NO_CONTENT)
@@ -97,7 +98,7 @@ pub(in crate::routes) async fn remove(
 pub(in crate::routes) async fn request_discovery(
     State(state): State<AppState>,
     caller: Caller<Administrator>,
-    Path(id): Path<String>,
+    Path(id): Path<segment::Uuid>,
 ) -> ApiResult<(StatusCode, Json<ForgeDiscoveryView>)> {
     Ok((
         StatusCode::ACCEPTED,
@@ -109,7 +110,7 @@ pub(in crate::routes) async fn request_discovery(
 pub(in crate::routes) async fn discoveries(
     State(state): State<AppState>,
     _caller: Caller<Administrator>,
-    Path(id): Path<String>,
+    Path(id): Path<segment::Uuid>,
     Params(query): Params<ListQuery>,
 ) -> ApiResult<Json<Vec<ForgeDiscoveryView>>> {
     let window = ListWindow::requested(query.limit, query.offset)?;
@@ -120,7 +121,7 @@ pub(in crate::routes) async fn discoveries(
 pub(in crate::routes) async fn discovery(
     State(state): State<AppState>,
     _caller: Caller<Administrator>,
-    Path((id, discovery)): Path<(String, String)>,
+    Path((id, discovery)): Path<(segment::Uuid, segment::Id)>,
 ) -> ApiResult<Json<ForgeDiscoveryView>> {
     Ok(Json(service::discovery(&state, &id, &discovery).await?))
 }
@@ -138,7 +139,7 @@ pub(in crate::routes) struct RepositoriesQuery {
 pub(in crate::routes) async fn repositories(
     State(state): State<AppState>,
     _caller: Caller<Administrator>,
-    Path((id, discovery)): Path<(String, String)>,
+    Path((id, discovery)): Path<(segment::Uuid, segment::Id)>,
     Params(query): Params<RepositoriesQuery>,
 ) -> ApiResult<Json<RepositoryPage>> {
     let window = ListWindow::with_default(query.limit, query.offset, 100)?;
@@ -176,7 +177,7 @@ impl crate::extract::ListedParams for CandidatesQuery {
 pub(in crate::routes) async fn candidates(
     State(state): State<AppState>,
     _caller: Caller<Administrator>,
-    Path((id, discovery)): Path<(String, String)>,
+    Path((id, discovery)): Path<(segment::Uuid, segment::Id)>,
     ListParams(query): ListParams<CandidatesQuery>,
 ) -> ApiResult<Json<ForgeCandidatePage>> {
     let filter = SelectionFilter::parse(
@@ -206,7 +207,7 @@ pub(in crate::routes) async fn candidates(
 pub(in crate::routes) async fn select(
     State(state): State<AppState>,
     _caller: Caller<Administrator>,
-    Path((id, discovery)): Path<(String, String)>,
+    Path((id, discovery)): Path<(segment::Uuid, segment::Id)>,
     Body(body): Body<SelectionChange>,
 ) -> ApiResult<Json<ForgeSelection>> {
     Ok(Json(service::select(&state, &id, &discovery, &body).await?))
@@ -216,7 +217,7 @@ pub(in crate::routes) async fn select(
 pub(in crate::routes) async fn preview(
     State(state): State<AppState>,
     _caller: Caller<Administrator>,
-    Path(id): Path<String>,
+    Path(id): Path<segment::Uuid>,
     Body(body): Body<ImportRequest>,
 ) -> ApiResult<Json<ForgeImportPreview>> {
     Ok(Json(service::preview(&state, &id, &body).await?))
@@ -227,7 +228,7 @@ pub(in crate::routes) async fn preview(
 pub(in crate::routes) async fn import(
     State(state): State<AppState>,
     caller: Caller<Administrator>,
-    Path(id): Path<String>,
+    Path(id): Path<segment::Uuid>,
     Body(body): Body<ImportRequest>,
 ) -> ApiResult<Json<ForgeImportResult>> {
     Ok(Json(service::import(&state, &caller, &id, &body).await?))

@@ -17,6 +17,7 @@ use crate::auth::{Administrator, AnyAccount, Caller, Held, ReadScope};
 use crate::error::{ApiError, ApiResult};
 use crate::extract::Body;
 use crate::routes::accounts::path_id;
+use crate::segment;
 use crate::state::AppState;
 use axum::Json;
 use axum::extract::{Path, State};
@@ -92,7 +93,7 @@ async fn visible_project<A: crate::auth::Admission>(
 pub(in crate::routes) async fn get_one(
     State(state): State<AppState>,
     caller: Caller<AnyAccount, ReadScope>,
-    Path(raw): Path<String>,
+    Path(raw): Path<segment::Id>,
 ) -> ApiResult<Json<ProjectDetail>> {
     let (members, scope, allowance) = visible_project(&state, &caller, &raw).await?;
     let reader = Reader {
@@ -129,7 +130,7 @@ pub(in crate::routes) async fn get_one(
 pub(in crate::routes) async fn components(
     State(state): State<AppState>,
     caller: Caller<AnyAccount, ReadScope>,
-    Path(raw): Path<String>,
+    Path(raw): Path<segment::Id>,
 ) -> ApiResult<Json<ProjectComponents>> {
     let (members, scope, _) = visible_project(&state, &caller, &raw).await?;
     let newest = inventory::newest_completed(&state.db, &scope.targets).await?;
@@ -148,7 +149,7 @@ pub(in crate::routes) async fn components(
 pub(in crate::routes) async fn update(
     State(state): State<AppState>,
     caller: Caller<Administrator>,
-    Path(raw): Path<String>,
+    Path(raw): Path<segment::Id>,
     Body(body): Body<ProjectChangeRequest>,
 ) -> ApiResult<Json<ProjectView>> {
     let id = path_id(&raw, "project")?;
@@ -170,7 +171,7 @@ pub(in crate::routes) async fn update(
 pub(in crate::routes) async fn remove(
     State(state): State<AppState>,
     caller: Caller<Administrator>,
-    Path(raw): Path<String>,
+    Path(raw): Path<segment::Id>,
 ) -> ApiResult<StatusCode> {
     let id = path_id(&raw, "project")?;
     let deleted = tree::delete_project(&state.db, id).await??;
@@ -290,7 +291,7 @@ fn image(raw: &str) -> ApiResult<ScanTarget> {
 pub(in crate::routes) async fn file_repository(
     State(state): State<AppState>,
     caller: Caller<Administrator>,
-    Path((project, target)): Path<(String, String)>,
+    Path((project, target)): Path<(segment::Id, segment::Id)>,
 ) -> ApiResult<StatusCode> {
     let project = path_id(&project, "project")?;
     file(&state, &caller, project, repository(&target)?).await
@@ -301,7 +302,7 @@ pub(in crate::routes) async fn file_repository(
 pub(in crate::routes) async fn unfile_repository(
     State(state): State<AppState>,
     caller: Caller<Administrator>,
-    Path((project, target)): Path<(String, String)>,
+    Path((project, target)): Path<(segment::Id, segment::Id)>,
 ) -> ApiResult<StatusCode> {
     let project = path_id(&project, "project")?;
     unfile(&state, &caller, project, repository(&target)?).await
@@ -311,7 +312,7 @@ pub(in crate::routes) async fn unfile_repository(
 pub(in crate::routes) async fn file_container(
     State(state): State<AppState>,
     caller: Caller<Administrator>,
-    Path((project, target)): Path<(String, String)>,
+    Path((project, target)): Path<(segment::Id, segment::Id)>,
 ) -> ApiResult<StatusCode> {
     let project = path_id(&project, "project")?;
     file(&state, &caller, project, image(&target)?).await
@@ -321,7 +322,7 @@ pub(in crate::routes) async fn file_container(
 pub(in crate::routes) async fn unfile_container(
     State(state): State<AppState>,
     caller: Caller<Administrator>,
-    Path((project, target)): Path<(String, String)>,
+    Path((project, target)): Path<(segment::Id, segment::Id)>,
 ) -> ApiResult<StatusCode> {
     let project = path_id(&project, "project")?;
     unfile(&state, &caller, project, image(&target)?).await

@@ -10,6 +10,7 @@ use crate::extract::{Params, RawBody};
 use crate::routes::DEFAULT_BODY_LIMIT;
 use crate::scim_auth::ScimClient;
 use crate::scim_service::{self as service, ScimError};
+use crate::segment;
 use crate::state::AppState;
 use axum::extract::{FromRequestParts, Path, State};
 use axum::http::request::Parts;
@@ -246,7 +247,7 @@ pub(in crate::routes) async fn get_user(
     State(state): State<AppState>,
     _directory: ScimClient,
     _: Negotiated,
-    Path(raw): Path<String>,
+    Path(raw): Path<segment::Id>,
 ) -> Scimmed<Answer<User>> {
     let id = query_param::path_id(&raw)?;
     Ok(Answer(
@@ -279,7 +280,7 @@ pub(in crate::routes) async fn replace_user(
     directory: ScimClient,
     _: Consumes,
     _: Negotiated,
-    Path(raw): Path<String>,
+    Path(raw): Path<segment::Id>,
     RawBody(body): RawBody<DEFAULT_BODY_LIMIT>,
 ) -> Scimmed<Answer<User>> {
     let id = query_param::path_id(&raw)?;
@@ -297,7 +298,7 @@ pub(in crate::routes) async fn patch_user(
     directory: ScimClient,
     _: Consumes,
     _: Negotiated,
-    Path(raw): Path<String>,
+    Path(raw): Path<segment::Id>,
     RawBody(body): RawBody<DEFAULT_BODY_LIMIT>,
 ) -> Scimmed<Answer<User>> {
     let id = query_param::path_id(&raw)?;
@@ -313,7 +314,7 @@ pub(in crate::routes) async fn delete_user(
     State(state): State<AppState>,
     directory: ScimClient,
     _: Negotiated,
-    Path(raw): Path<String>,
+    Path(raw): Path<segment::Id>,
 ) -> Scimmed<StatusCode> {
     let id = query_param::path_id(&raw)?;
     service::delete_user(&state, &directory, id).await?;
@@ -342,7 +343,7 @@ pub(in crate::routes) async fn get_group(
     State(state): State<AppState>,
     _directory: ScimClient,
     _: Negotiated,
-    Path(raw): Path<String>,
+    Path(raw): Path<segment::Id>,
 ) -> Scimmed<Answer<Group>> {
     let id = query_param::path_id(&raw)?;
     Ok(Answer(
@@ -371,7 +372,7 @@ pub(in crate::routes) async fn replace_group(
     directory: ScimClient,
     _: Consumes,
     _: Negotiated,
-    Path(raw): Path<String>,
+    Path(raw): Path<segment::Id>,
     RawBody(body): RawBody<DEFAULT_BODY_LIMIT>,
 ) -> Scimmed<Answer<Group>> {
     let id = query_param::path_id(&raw)?;
@@ -389,7 +390,7 @@ pub(in crate::routes) async fn patch_group(
     directory: ScimClient,
     _: Consumes,
     _: Negotiated,
-    Path(raw): Path<String>,
+    Path(raw): Path<segment::Id>,
     RawBody(body): RawBody<DEFAULT_BODY_LIMIT>,
 ) -> Scimmed<Answer<Group>> {
     let id = query_param::path_id(&raw)?;
@@ -405,7 +406,7 @@ pub(in crate::routes) async fn delete_group(
     State(state): State<AppState>,
     directory: ScimClient,
     _: Negotiated,
-    Path(raw): Path<String>,
+    Path(raw): Path<segment::Id>,
 ) -> ApiResult<StatusCode> {
     let id = query_param::path_id(&raw)?;
     service::delete_group(&state, &directory, id).await?;

@@ -10,6 +10,7 @@ use crate::auth::{Administrator, AnyAccount, Caller, Held, ReadScope};
 use crate::error::{ApiError, ApiResult};
 use crate::extract::Body;
 use crate::routes::accounts::path_id;
+use crate::segment;
 use crate::state::AppState;
 use axum::Json;
 use axum::extract::{Path, State};
@@ -96,7 +97,7 @@ pub(in crate::routes) async fn create(
 pub(in crate::routes) async fn update(
     State(state): State<AppState>,
     caller: Caller<Administrator>,
-    Path(raw): Path<String>,
+    Path(raw): Path<segment::Id>,
     Body(body): Body<NodeRequest>,
 ) -> ApiResult<Json<SolutionView>> {
     let id = path_id(&raw, "solution")?;
@@ -117,7 +118,7 @@ pub(in crate::routes) async fn update(
 pub(in crate::routes) async fn remove(
     State(state): State<AppState>,
     caller: Caller<Administrator>,
-    Path(raw): Path<String>,
+    Path(raw): Path<segment::Id>,
 ) -> ApiResult<StatusCode> {
     let id = path_id(&raw, "solution")?;
     let name = store::delete_solution(&state.db, id).await??;
@@ -135,7 +136,7 @@ pub(in crate::routes) async fn remove(
 pub(in crate::routes) async fn create_project(
     State(state): State<AppState>,
     caller: Caller<Administrator>,
-    Path(raw): Path<String>,
+    Path(raw): Path<segment::Id>,
     Body(body): Body<NodeRequest>,
 ) -> ApiResult<(StatusCode, Json<ProjectView>)> {
     let solution = path_id(&raw, "solution")?;

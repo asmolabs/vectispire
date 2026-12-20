@@ -171,7 +171,7 @@ pub fn progress(inputs: &[RevisionInput<'_>]) -> Vec<RevisionProgress> {
         .enumerate()
         .map(|(index, input)| RevisionProgress {
             revision: input.row.revision,
-            status: input.row.status.as_str().to_owned(),
+            status: input.row.status.as_str().into(),
             version: input.version,
             opened_at: input.row.opened_at,
             signed_off_at: input.row.signed_off_at,

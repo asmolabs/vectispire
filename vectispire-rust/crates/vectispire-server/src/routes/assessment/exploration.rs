@@ -14,6 +14,7 @@
 use crate::auth::{AnyAccount, Caller, SecurityLead};
 use crate::error::{ApiError, ApiResult};
 use crate::extract::Params;
+use crate::segment;
 use crate::state::AppState;
 use axum::Json;
 use axum::extract::{Path, State};
@@ -343,7 +344,7 @@ pub(in crate::routes) async fn attack_paths_overview(
 pub(in crate::routes) async fn attack_path(
     State(state): State<AppState>,
     caller: Caller<AnyAccount>,
-    Path(id): Path<String>,
+    Path(id): Path<segment::Id>,
 ) -> ApiResult<Json<AttackPathGraph>> {
     let id = query_param::path_id(&id)?;
     visibility(&state, &caller)

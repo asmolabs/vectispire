@@ -18,6 +18,7 @@ use crate::checklists::service::{Context, templates};
 use crate::error::{ApiError, ApiResult};
 use crate::extract::{Body, OptionalBody, Params, RawBody};
 use crate::routes::accounts::ListQuery;
+use crate::segment;
 use crate::state::AppState;
 use axum::Json;
 use axum::extract::{Path, State};
@@ -170,7 +171,7 @@ pub(in crate::routes) async fn get_one(
 pub(in crate::routes) async fn version(
     State(state): State<AppState>,
     _caller: Caller<GovernanceReader>,
-    Path((slug, ordinal)): Path<(String, String)>,
+    Path((slug, ordinal)): Path<(String, segment::Number)>,
 ) -> ApiResult<Json<VersionView>> {
     let ordinal = ordinal_of(&ordinal)?;
     Ok(Json(
@@ -183,7 +184,7 @@ pub(in crate::routes) async fn version(
 pub(in crate::routes) async fn preview(
     State(state): State<AppState>,
     _caller: Caller<GovernanceReader>,
-    Path((slug, ordinal)): Path<(String, String)>,
+    Path((slug, ordinal)): Path<(String, segment::Number)>,
     Params(query): Params<SheetQuery>,
 ) -> ApiResult<Json<Preview>> {
     let ordinal = ordinal_of(&ordinal)?;
@@ -254,7 +255,7 @@ pub(in crate::routes) async fn import(
 pub(in crate::routes) async fn confirm_layout(
     State(state): State<AppState>,
     caller: Caller<SecurityLead>,
-    Path((slug, ordinal)): Path<(String, String)>,
+    Path((slug, ordinal)): Path<(String, segment::Number)>,
     Params(query): Params<RevisionQuery>,
     Body(form): Body<LayoutForm>,
 ) -> ApiResult<Json<VersionView>> {
@@ -277,7 +278,7 @@ pub(in crate::routes) async fn confirm_layout(
 pub(in crate::routes) async fn pair_items(
     State(state): State<AppState>,
     caller: Caller<SecurityLead>,
-    Path((slug, ordinal)): Path<(String, String)>,
+    Path((slug, ordinal)): Path<(String, segment::Number)>,
     Params(query): Params<RevisionQuery>,
     Body(request): Body<PairsRequest>,
 ) -> ApiResult<Json<VersionView>> {
@@ -299,7 +300,7 @@ pub(in crate::routes) async fn pair_items(
 pub(in crate::routes) async fn set_evidence(
     State(state): State<AppState>,
     caller: Caller<SecurityLead>,
-    Path((slug, ordinal)): Path<(String, String)>,
+    Path((slug, ordinal)): Path<(String, segment::Number)>,
     Params(query): Params<RevisionQuery>,
     Body(request): Body<EvidenceRequest>,
 ) -> ApiResult<Json<VersionView>> {
@@ -324,7 +325,7 @@ pub(in crate::routes) async fn set_evidence(
 pub(in crate::routes) async fn bind_rules(
     State(state): State<AppState>,
     caller: Caller<SecurityLead>,
-    Path((slug, ordinal)): Path<(String, String)>,
+    Path((slug, ordinal)): Path<(String, segment::Number)>,
     Params(query): Params<RevisionQuery>,
     Body(request): Body<RulesRequest>,
 ) -> ApiResult<Json<VersionView>> {
@@ -346,7 +347,7 @@ pub(in crate::routes) async fn bind_rules(
 pub(in crate::routes) async fn derive(
     State(state): State<AppState>,
     caller: Caller<SecurityLead>,
-    Path((slug, ordinal)): Path<(String, String)>,
+    Path((slug, ordinal)): Path<(String, segment::Number)>,
     OptionalBody(body): OptionalBody<DeriveRequest>,
 ) -> ApiResult<(StatusCode, Json<VersionView>)> {
     let label = rules::optional_text(
@@ -370,7 +371,7 @@ pub(in crate::routes) async fn derive(
 pub(in crate::routes) async fn publish(
     State(state): State<AppState>,
     caller: Caller<SecurityLead>,
-    Path((slug, ordinal)): Path<(String, String)>,
+    Path((slug, ordinal)): Path<(String, segment::Number)>,
     Body(request): Body<PublishRequest>,
 ) -> ApiResult<Json<VersionView>> {
     let Some(reviewed) = request.revision else {
@@ -395,7 +396,7 @@ pub(in crate::routes) async fn publish(
 pub(in crate::routes) async fn retire(
     State(state): State<AppState>,
     caller: Caller<SecurityLead>,
-    Path((slug, ordinal)): Path<(String, String)>,
+    Path((slug, ordinal)): Path<(String, segment::Number)>,
 ) -> ApiResult<Json<VersionView>> {
     let ordinal = ordinal_of(&ordinal)?;
     let view = templates::retire(

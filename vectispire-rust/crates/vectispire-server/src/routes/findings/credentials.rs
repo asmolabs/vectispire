@@ -14,6 +14,7 @@ use crate::error::{ApiError, ApiResult};
 use crate::extract::{Body, Params};
 use crate::kms::Kms;
 use crate::routes::accounts::ListQuery;
+use crate::segment;
 use crate::state::AppState;
 use axum::Json;
 use axum::extract::{Path, State};
@@ -252,7 +253,7 @@ async fn remove(
 pub(in crate::routes) async fn remove_ssh_key(
     State(state): State<AppState>,
     caller: Caller<Administrator>,
-    Path(raw): Path<String>,
+    Path(raw): Path<segment::Uuid>,
 ) -> ApiResult<StatusCode> {
     remove(&state, &caller, CredentialKind::SshKey, &raw).await
 }
@@ -261,7 +262,7 @@ pub(in crate::routes) async fn remove_ssh_key(
 pub(in crate::routes) async fn remove_git_token(
     State(state): State<AppState>,
     caller: Caller<Administrator>,
-    Path(raw): Path<String>,
+    Path(raw): Path<segment::Uuid>,
 ) -> ApiResult<StatusCode> {
     remove(&state, &caller, CredentialKind::HttpsToken, &raw).await
 }

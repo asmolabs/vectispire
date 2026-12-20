@@ -141,7 +141,7 @@ pub struct ItemView {
     pub kpi: String,
     pub content_digest: String,
     pub sheet_row: i64,
-    pub evidence_kind: String,
+    pub evidence_kind: Lenient<crate::checklists::items::EvidenceKind>,
     pub evidence_validity_months: Option<i64>,
     pub bound_rule: Option<Value>,
 }
@@ -311,7 +311,7 @@ pub struct LineView {
     pub control: String,
     pub contact: String,
     pub kpi: String,
-    pub evidence_kind: String,
+    pub evidence_kind: Lenient<crate::checklists::items::EvidenceKind>,
     pub evidence_validity_months: Option<i64>,
     pub rule: Option<Value>,
     pub answer: Option<AnswerView>,
@@ -402,7 +402,7 @@ pub struct MeasurementView {
     pub id: i64,
     pub item_id: i64,
     pub purpose: String,
-    pub rule_kind: String,
+    pub rule_kind: Lenient<crate::checklists::rule::Kind>,
     pub rule_digest: String,
     pub bound_rule: Option<Value>,
     pub outcome: String,
@@ -471,7 +471,7 @@ pub struct TemplateLatest {
     pub template_name: String,
     pub revision: i64,
     pub edition: i64,
-    pub status: String,
+    pub status: Lenient<crate::checklists::answers::ChecklistStatus>,
 }
 
 /// `t_checklist_answer`.

@@ -260,7 +260,7 @@ impl ExceptionEntryExt for ExceptionEntry {
                 Some(origin) if origin == review => reviewed = Some(entry),
                 // Neither moves the decision: an endorsement is named apart (`endorsed_by`).
                 Some(origin) if origin == reopening || origin == endorsement => {}
-                _ if entry.to_status == issue.triage_status => granted = Some(entry),
+                _ if *entry.to_status == *issue.triage_status => granted = Some(entry),
                 _ => {}
             }
         }
@@ -276,7 +276,7 @@ impl ExceptionEntryExt for ExceptionEntry {
             target_kind,
             target_id,
             target_name: target_kind.and(issue.target_name),
-            decision: issue.triage_status,
+            decision: issue.triage_status.to_string(),
             requested_status: issue.requested_status,
             justification: issue.justification,
             comment: issue.comment,

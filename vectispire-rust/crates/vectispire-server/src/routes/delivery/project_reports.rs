@@ -15,6 +15,7 @@ use crate::error::{ApiError, ApiResult};
 use crate::extract::{Body, Params};
 use crate::routes::accounts::{ListQuery, path_id};
 use crate::routes::report_plugins::require_whole_project;
+use crate::segment;
 use crate::state::AppState;
 use axum::Json;
 use axum::extract::{Path, State};
@@ -43,7 +44,7 @@ pub(in crate::routes) struct ReportRequest {
 pub(in crate::routes) async fn request(
     State(state): State<AppState>,
     caller: Caller<AnyAccount>,
-    Path(raw): Path<String>,
+    Path(raw): Path<segment::Id>,
     headers: HeaderMap,
     Body(body): Body<ReportRequest>,
 ) -> ApiResult<crate::openapi::Accepted<RunView>> {
@@ -123,7 +124,7 @@ impl From<RequestRefused> for ApiError {
 pub(in crate::routes) async fn list(
     State(state): State<AppState>,
     caller: Caller<AnyAccount>,
-    Path(raw): Path<String>,
+    Path(raw): Path<segment::Id>,
     Params(query): Params<ListQuery>,
 ) -> ApiResult<Json<Vec<RunView>>> {
     let project = path_id(&raw, "project")?;
@@ -156,7 +157,7 @@ fn run_id(raw: &str) -> ApiResult<i64> {
 pub(in crate::routes) async fn read(
     State(state): State<AppState>,
     caller: Caller<AnyAccount>,
-    Path((raw, raw_run)): Path<(String, String)>,
+    Path((raw, raw_run)): Path<(segment::Id, segment::Id)>,
 ) -> ApiResult<Json<RunView>> {
     let project = path_id(&raw, "project")?;
     let run_id = run_id(&raw_run)?;
@@ -178,7 +179,7 @@ pub(in crate::routes) async fn read(
 pub(in crate::routes) async fn document(
     State(state): State<AppState>,
     caller: Caller<AnyAccount>,
-    Path((raw, raw_run)): Path<(String, String)>,
+    Path((raw, raw_run)): Path<(segment::Id, segment::Id)>,
 ) -> ApiResult<Response> {
     let project = path_id(&raw, "project")?;
     let run_id = run_id(&raw_run)?;

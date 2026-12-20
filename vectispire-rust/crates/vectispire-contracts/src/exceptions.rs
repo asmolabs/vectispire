@@ -7,18 +7,19 @@ use crate::triage_rules::TriageRuleView;
 use serde::Deserialize;
 use serde::Serialize;
 use vectispire_kernel::instant::Instant;
+use vectispire_kernel::lenient::Lenient;
 
 /// An issue carrying an exception, as the register reads it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ExceptedIssue {
     pub id: i64,
     pub identifier: Option<String>,
-    pub severity: Option<String>,
+    pub severity: Option<Lenient<crate::issue::Severity>>,
     pub repository_id: Option<i64>,
     pub container_id: Option<i64>,
     pub target_name: Option<String>,
-    pub triage_status: String,
-    pub requested_status: Option<String>,
+    pub triage_status: Lenient<crate::issue::TriageStatus>,
+    pub requested_status: Option<Lenient<crate::issue::TriageStatus>>,
     pub justification: Option<String>,
     pub comment: Option<String>,
     pub triaged_by: Option<String>,
@@ -40,7 +41,7 @@ pub struct ExceptedIssue {
 pub struct ExceptionEntry {
     pub issue_id: i64,
     pub identifier: Option<String>,
-    pub severity: Option<String>,
+    pub severity: Option<Lenient<crate::issue::Severity>>,
     /// `None`, with the id and the name, for an issue that names no target — listed to whole-estate
     /// readers only.
     pub target_kind: Option<TargetKind>,
@@ -48,7 +49,7 @@ pub struct ExceptionEntry {
     pub target_name: Option<String>,
     pub decision: String,
     /// On a request awaiting approval, the status it asks for.
-    pub requested_status: Option<String>,
+    pub requested_status: Option<Lenient<crate::issue::TriageStatus>>,
     pub justification: Option<String>,
     pub comment: Option<String>,
     pub actor: Option<String>,
@@ -123,7 +124,7 @@ pub struct Register {
 pub struct RuleException {
     pub rule_id: i64,
     /// `active`, `pending_approval`, or `retired` while issues still carry its decision.
-    pub state: String,
+    pub state: Lenient<crate::triage_rules::TriageRuleState>,
     pub finding_type: String,
     pub identifier: Option<String>,
     pub path_glob: String,
@@ -201,7 +202,7 @@ impl RuleException {
             path_glob: rule.path_glob.clone(),
             repository_id: rule.repository_id,
             project_id: rule.project_id,
-            decision: rule.status.clone(),
+            decision: rule.status.to_string(),
             justification: rule.justification.clone(),
             comment: rule.comment.clone(),
             proposed_by: rule.proposed_by.clone(),

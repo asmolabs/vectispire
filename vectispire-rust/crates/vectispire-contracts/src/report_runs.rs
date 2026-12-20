@@ -4,6 +4,7 @@
 use serde::Deserialize;
 use serde::Serialize;
 use vectispire_kernel::instant::Instant;
+use vectispire_kernel::lenient::Lenient;
 use vectispire_kernel::wire_enum;
 
 wire_enum! {
@@ -90,7 +91,7 @@ pub struct RunView {
     pub project_id: i64,
     pub project_name: Option<String>,
     pub plugin_id: String,
-    pub state: String,
+    pub state: Lenient<crate::report_runs::RunState>,
     pub reason: Option<String>,
     pub detail: Option<String>,
     pub requested_at: Instant,

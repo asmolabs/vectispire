@@ -86,7 +86,7 @@ pub async fn context(
             template_name: row.name,
             revision: latest.revision,
             edition: latest.edition,
-            status: latest.status.as_str().to_owned(),
+            status: latest.status.as_str().into(),
         });
     }
     // Named, the template's own newest revision (decision 0051 §2); omitted, the project's newest — what a

@@ -12,6 +12,7 @@ use crate::auth::{AnyAccount, Caller, Writer};
 use crate::error::{ApiError, ApiResult};
 use crate::extract::{Body, Params};
 use crate::routes::accounts::ListQuery;
+use crate::segment;
 use crate::state::AppState;
 use axum::Json;
 use axum::extract::{Path, State};
@@ -63,7 +64,7 @@ async fn visible_issue<R: crate::auth::Requirement>(
 pub(in crate::routes) async fn list(
     State(state): State<AppState>,
     caller: Caller<AnyAccount>,
-    Path(id): Path<String>,
+    Path(id): Path<segment::Id>,
     Params(query): Params<ListQuery>,
 ) -> ApiResult<Json<Vec<IssueTicketView>>> {
     let (id, _) = visible_issue(&state, &caller, &id).await?;
@@ -79,7 +80,7 @@ pub(in crate::routes) async fn list(
 pub(in crate::routes) async fn link(
     State(state): State<AppState>,
     caller: Caller<Writer>,
-    Path(id): Path<String>,
+    Path(id): Path<segment::Id>,
     Body(body): Body<LinkRequest>,
 ) -> ApiResult<(StatusCode, Json<IssueTicketView>)> {
     let (id, _) = visible_issue(&state, &caller, &id).await?;
@@ -105,7 +106,7 @@ pub(in crate::routes) async fn link(
 pub(in crate::routes) async fn attach(
     State(state): State<AppState>,
     caller: Caller<Writer>,
-    Path(id): Path<String>,
+    Path(id): Path<segment::Id>,
     Body(body): Body<AttachTicketRequest>,
 ) -> ApiResult<Json<IssueView>> {
     let (id, issue) = visible_issue(&state, &caller, &id).await?;

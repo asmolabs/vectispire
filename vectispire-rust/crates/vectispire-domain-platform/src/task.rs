@@ -37,6 +37,9 @@ pub struct ScanTask {
 /// Declaration order is the wire order (`Ord` is derived from it).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+// Named in the contract: compliance's history has a `Step` of its own, and the number schemars would append to
+// the second one met follows the order the routes are read in.
+#[cfg_attr(feature = "schema", schemars(rename = "ScanStep"))]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum Step {
     Dependencies,

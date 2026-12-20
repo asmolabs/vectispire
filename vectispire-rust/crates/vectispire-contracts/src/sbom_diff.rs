@@ -3,6 +3,7 @@
 
 use serde::Deserialize;
 use serde::Serialize;
+use vectispire_kernel::lenient::Lenient;
 
 use vectispire_kernel::wire_enum;
 
@@ -53,9 +54,9 @@ pub struct ComponentRow {
 /// A finding of a scan, as the diff reads it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FindingRow {
-    pub kind: String,
+    pub kind: Lenient<crate::issue::FindingType>,
     pub identifier: Option<String>,
-    pub severity: Option<String>,
+    pub severity: Option<Lenient<crate::issue::Severity>>,
     pub package_name: Option<String>,
     pub package_version: Option<String>,
     pub file_path: Option<String>,
@@ -82,7 +83,7 @@ pub struct ComponentDelta {
 #[serde(rename_all = "camelCase")]
 pub struct CveDelta {
     pub cve_id: String,
-    pub severity: Option<String>,
+    pub severity: Option<Lenient<crate::issue::Severity>>,
     /// The package, or the file for a finding that names none.
     pub package_name: Option<String>,
     pub version: Option<String>,

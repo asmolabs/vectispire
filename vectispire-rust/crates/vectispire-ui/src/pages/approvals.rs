@@ -292,7 +292,7 @@ pub fn PendingTable(
                     for entry in issues.iter() {
                         tr { key: "issue-{entry.issue_id}",
                             td { class: "severity",
-                                span { class: "tag severity-{entry.severity.clone().unwrap_or_default()}",
+                                span { class: "tag severity-{entry.severity.as_deref().unwrap_or_default()}",
                                     {super::words::severity(l, entry.severity.as_deref())} } }
                             td { class: "what",
                                 div { class: "cell-line",

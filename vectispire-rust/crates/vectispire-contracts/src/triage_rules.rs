@@ -6,6 +6,7 @@ use crate::issue_view::IssueView;
 use serde::Deserialize;
 use serde::Serialize;
 use vectispire_kernel::instant::Instant;
+use vectispire_kernel::lenient::Lenient;
 use vectispire_kernel::wire_enum;
 
 wire_enum! {
@@ -89,7 +90,7 @@ pub struct TriageRuleView {
     pub id: i64,
     /// `pending_approval`, `active`, `retired`, `revoked`, `lapsed` or `refused`. Only `active` settles the
     /// new issues it matches; an unknown value decides nothing.
-    pub state: String,
+    pub state: Lenient<crate::triage_rules::TriageRuleState>,
     /// The finding type the rule covers.
     pub finding_type: String,
     /// The scanner's rule id, matched exactly; `null` when the rule covers every identifier of its type.
@@ -103,7 +104,7 @@ pub struct TriageRuleView {
     /// The project the rule covers; `null` when it covers a repository.
     pub project_id: Option<i64>,
     /// The settling status the rule writes: `not_affected` or `will_not_fix`.
-    pub status: String,
+    pub status: Lenient<crate::issue::TriageStatus>,
     /// The VEX justification, with `not_affected`; `null` with `will_not_fix`.
     pub justification: Option<String>,
     pub comment: String,
@@ -129,7 +130,7 @@ impl TriageRuleView {
     /// The state as this version reads it; an unknown one decides nothing.
     #[must_use]
     pub fn known_state(&self) -> Option<TriageRuleState> {
-        TriageRuleState::from_wire(&self.state)
+        self.state.known()
     }
 
     /// Whether the rule is about secrets: two people always, mutual independence.
@@ -141,9 +142,10 @@ impl TriageRuleView {
     /// `not_affected (component_not_present)`: the decision as a sentence names it.
     #[must_use]
     pub fn decision(&self) -> String {
-        self.justification
-            .as_deref()
-            .map_or_else(|| self.status.clone(), |j| format!("{} ({j})", self.status))
+        self.justification.as_deref().map_or_else(
+            || self.status.to_string(),
+            |j| format!("{} ({j})", self.status),
+        )
     }
 }
 

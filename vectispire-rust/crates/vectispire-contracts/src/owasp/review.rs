@@ -67,7 +67,7 @@ pub struct IssueLink {
 pub struct Report {
     pub id: i64,
     /// `running`, `completed` or `failed` — a failed run is returned, not hidden.
-    pub status: String,
+    pub status: Lenient<crate::owasp::review::ReviewStatus>,
     pub model: String,
     /// The model's answer as it came.
     pub content: Option<String>,

@@ -8,6 +8,7 @@
 use crate::auth::{Caller, GovernanceReader, ScanScope, SecurityLead, Writer};
 use crate::error::{ApiError, ApiResult};
 use crate::extract::Body;
+use crate::segment;
 use crate::state::AppState;
 use axum::Json;
 use axum::extract::{Path, State};
@@ -239,7 +240,7 @@ pub(in crate::routes) async fn store_global(
 pub(in crate::routes) async fn store_for_target(
     State(state): State<AppState>,
     caller: Caller<SecurityLead>,
-    Path((kind, id)): Path<(String, String)>,
+    Path((kind, id)): Path<(String, segment::Id)>,
     Body(body): Body<PolicyRequest>,
 ) -> ApiResult<Json<GatePolicyView>> {
     store_policy(&state, &caller, target_scope(&kind, &id)?, &body).await
@@ -249,7 +250,7 @@ pub(in crate::routes) async fn store_for_target(
 pub(in crate::routes) async fn clear(
     State(state): State<AppState>,
     caller: Caller<SecurityLead>,
-    Path((kind, id)): Path<(String, String)>,
+    Path((kind, id)): Path<(String, segment::Id)>,
 ) -> ApiResult<StatusCode> {
     let scope = target_scope(&kind, &id)?;
     if !store::clear(&state.db, scope).await? {

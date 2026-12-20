@@ -16,6 +16,7 @@ use crate::ai::{self as model, ModelError};
 use crate::auth::{AnyAccount, Caller, Writer};
 use crate::error::{ApiError, ApiResult};
 use crate::extract::Params;
+use crate::segment;
 use crate::state::AppState;
 use axum::Json;
 use axum::extract::{Path, State};
@@ -131,7 +132,7 @@ fn subject_of(issue: &IssueView) -> Subject {
 pub(in crate::routes) async fn explain_issue(
     State(state): State<AppState>,
     caller: Caller<Writer>,
-    Path(id): Path<String>,
+    Path(id): Path<segment::Id>,
     Params(params): Params<AdviceParams>,
 ) -> ApiResult<Json<Advice>> {
     let language = AdviceLanguage::parse(params.language.as_deref())?;

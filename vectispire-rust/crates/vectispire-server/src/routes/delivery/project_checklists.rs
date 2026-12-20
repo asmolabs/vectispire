@@ -31,6 +31,7 @@ use crate::checklists::suggestions;
 use crate::error::ApiResult;
 use crate::extract::{Body, Params, RawBody};
 use crate::routes::accounts::{ListQuery, path_id};
+use crate::segment;
 use crate::state::AppState;
 use axum::Json;
 use axum::extract::{Path, State};
@@ -72,7 +73,7 @@ async fn guarded<'a, R: Requirement>(
 pub(in crate::routes) async fn list(
     State(state): State<AppState>,
     caller: Caller<AnyAccount>,
-    Path(raw): Path<String>,
+    Path(raw): Path<segment::Id>,
     Params(query): Params<ListQuery>,
 ) -> ApiResult<Json<Vec<RevisionSummary>>> {
     let (ctx, _, project) = guarded(&state, &caller, &raw).await?;
@@ -85,7 +86,7 @@ pub(in crate::routes) async fn list(
 pub(in crate::routes) async fn context(
     State(state): State<AppState>,
     caller: Caller<AnyAccount>,
-    Path(raw): Path<String>,
+    Path(raw): Path<segment::Id>,
     Params(query): Params<TemplateQuery>,
 ) -> ApiResult<Json<ProjectContext>> {
     let (ctx, _, project) = guarded(&state, &caller, &raw).await?;
@@ -99,7 +100,7 @@ pub(in crate::routes) async fn context(
 pub(in crate::routes) async fn offered(
     State(state): State<AppState>,
     caller: Caller<AnyAccount>,
-    Path(raw): Path<String>,
+    Path(raw): Path<segment::Id>,
     Params(query): Params<TemplateQuery>,
 ) -> ApiResult<Json<Vec<OfferedVersion>>> {
     let (ctx, _, _) = guarded(&state, &caller, &raw).await?;
@@ -119,7 +120,7 @@ pub(in crate::routes) struct TemplateQuery {
 pub(in crate::routes) async fn read(
     State(state): State<AppState>,
     caller: Caller<AnyAccount>,
-    Path((raw, number)): Path<(String, String)>,
+    Path((raw, number)): Path<(segment::Id, segment::Number)>,
 ) -> ApiResult<Json<ChecklistView>> {
     let (ctx, _, project) = guarded(&state, &caller, &raw).await?;
     Ok(Json(service::read(&ctx, &project, &number).await?))
@@ -129,7 +130,7 @@ pub(in crate::routes) async fn read(
 pub(in crate::routes) async fn history(
     State(state): State<AppState>,
     caller: Caller<AnyAccount>,
-    Path((raw, number, item)): Path<(String, String, String)>,
+    Path((raw, number, item)): Path<(segment::Id, segment::Number, segment::Id)>,
 ) -> ApiResult<Json<LineHistory>> {
     let (ctx, _, project) = guarded(&state, &caller, &raw).await?;
     Ok(Json(
@@ -143,7 +144,7 @@ pub(in crate::routes) async fn history(
 pub(in crate::routes) async fn download(
     State(state): State<AppState>,
     caller: Caller<AnyAccount>,
-    Path((raw, number, evidence_id)): Path<(String, String, String)>,
+    Path((raw, number, evidence_id)): Path<(segment::Id, segment::Number, segment::Id)>,
 ) -> ApiResult<Response> {
     let (ctx, _, project) = guarded(&state, &caller, &raw).await?;
     let file = service::download(&ctx, &project, &number, &evidence_id).await?;
@@ -194,7 +195,7 @@ fn attachment(name: &str) -> String {
 pub(in crate::routes) async fn measurements(
     State(state): State<AppState>,
     caller: Caller<AnyAccount>,
-    Path((raw, number)): Path<(String, String)>,
+    Path((raw, number)): Path<(segment::Id, segment::Number)>,
 ) -> ApiResult<Json<MeasurementsView>> {
     let (ctx, actor, project) = guarded(&state, &caller, &raw).await?;
     Ok(Json(
@@ -209,7 +210,7 @@ pub(in crate::routes) async fn measurements(
 pub(in crate::routes) async fn open(
     State(state): State<AppState>,
     caller: Caller<ChecklistWriter>,
-    Path(raw): Path<String>,
+    Path(raw): Path<segment::Id>,
     Body(request): Body<OpenRequest>,
 ) -> ApiResult<(StatusCode, Json<ChecklistView>)> {
     let (ctx, actor, project) = guarded(&state, &caller, &raw).await?;
@@ -222,7 +223,7 @@ pub(in crate::routes) async fn open(
 pub(in crate::routes) async fn reopen(
     State(state): State<AppState>,
     caller: Caller<ChecklistWriter>,
-    Path((raw, number)): Path<(String, String)>,
+    Path((raw, number)): Path<(segment::Id, segment::Number)>,
     Body(request): Body<EditionRequest>,
 ) -> ApiResult<(StatusCode, Json<ChecklistView>)> {
     let (ctx, actor, project) = guarded(&state, &caller, &raw).await?;
@@ -237,7 +238,7 @@ pub(in crate::routes) async fn reopen(
 pub(in crate::routes) async fn answer(
     State(state): State<AppState>,
     caller: Caller<ChecklistWriter>,
-    Path((raw, number, item)): Path<(String, String, String)>,
+    Path((raw, number, item)): Path<(segment::Id, segment::Number, segment::Id)>,
     Body(request): Body<AnswerRequest>,
 ) -> ApiResult<(StatusCode, Json<ChecklistView>)> {
     let (ctx, actor, project) = guarded(&state, &caller, &raw).await?;
@@ -250,7 +251,7 @@ pub(in crate::routes) async fn answer(
 pub(in crate::routes) async fn answer_as_measured(
     State(state): State<AppState>,
     caller: Caller<ChecklistWriter>,
-    Path((raw, number)): Path<(String, String)>,
+    Path((raw, number)): Path<(segment::Id, segment::Number)>,
     Body(request): Body<AsMeasuredRequest>,
 ) -> ApiResult<Json<AsMeasuredView>> {
     let (ctx, actor, project) = guarded(&state, &caller, &raw).await?;
@@ -264,7 +265,7 @@ pub(in crate::routes) async fn answer_as_measured(
 pub(in crate::routes) async fn confirm(
     State(state): State<AppState>,
     caller: Caller<ChecklistWriter>,
-    Path((raw, number, item)): Path<(String, String, String)>,
+    Path((raw, number, item)): Path<(segment::Id, segment::Number, segment::Id)>,
     Body(request): Body<EditionRequest>,
 ) -> ApiResult<(StatusCode, Json<ChecklistView>)> {
     let (ctx, actor, project) = guarded(&state, &caller, &raw).await?;
@@ -276,7 +277,7 @@ pub(in crate::routes) async fn confirm(
 pub(in crate::routes) async fn attach_link(
     State(state): State<AppState>,
     caller: Caller<ChecklistWriter>,
-    Path((raw, number, item)): Path<(String, String, String)>,
+    Path((raw, number, item)): Path<(segment::Id, segment::Number, segment::Id)>,
     Body(request): Body<LinkRequest>,
 ) -> ApiResult<(StatusCode, Json<ChecklistView>)> {
     let (ctx, actor, project) = guarded(&state, &caller, &raw).await?;
@@ -291,7 +292,7 @@ pub(in crate::routes) async fn attach_link(
 pub(in crate::routes) async fn attach_file(
     State(state): State<AppState>,
     caller: Caller<ChecklistWriter>,
-    Path((raw, number, item)): Path<(String, String, String)>,
+    Path((raw, number, item)): Path<(segment::Id, segment::Number, segment::Id)>,
     Params(query): Params<FileQuery>,
     headers: HeaderMap,
     RawBody(content): RawBody<EVIDENCE_LIMIT>,
@@ -330,7 +331,7 @@ pub(in crate::routes) async fn attach_file(
 pub(in crate::routes) async fn withdraw(
     State(state): State<AppState>,
     caller: Caller<ChecklistWriter>,
-    Path((raw, number, evidence_id)): Path<(String, String, String)>,
+    Path((raw, number, evidence_id)): Path<(segment::Id, segment::Number, segment::Id)>,
     Body(request): Body<EditionRequest>,
 ) -> ApiResult<Json<ChecklistView>> {
     let (ctx, actor, project) = guarded(&state, &caller, &raw).await?;
@@ -346,7 +347,7 @@ pub(in crate::routes) async fn withdraw(
 pub(in crate::routes) async fn submit(
     State(state): State<AppState>,
     caller: Caller<ChecklistWriter>,
-    Path((raw, number)): Path<(String, String)>,
+    Path((raw, number)): Path<(segment::Id, segment::Number)>,
     Body(request): Body<EditionRequest>,
 ) -> ApiResult<Json<ChecklistView>> {
     let (ctx, actor, project) = guarded(&state, &caller, &raw).await?;
@@ -360,7 +361,7 @@ pub(in crate::routes) async fn submit(
 pub(in crate::routes) async fn return_to_authors(
     State(state): State<AppState>,
     caller: Caller<ChecklistWriter>,
-    Path((raw, number)): Path<(String, String)>,
+    Path((raw, number)): Path<(segment::Id, segment::Number)>,
     Body(request): Body<ReturnRequest>,
 ) -> ApiResult<Json<ChecklistView>> {
     let (ctx, actor, project) = guarded(&state, &caller, &raw).await?;
@@ -374,7 +375,7 @@ pub(in crate::routes) async fn return_to_authors(
 pub(in crate::routes) async fn sign_off(
     State(state): State<AppState>,
     caller: Caller<ChecklistWriter>,
-    Path((raw, number)): Path<(String, String)>,
+    Path((raw, number)): Path<(segment::Id, segment::Number)>,
     Body(request): Body<EditionRequest>,
 ) -> ApiResult<Json<ChecklistView>> {
     decisions::may_sign_off(caller.account.role)?;
@@ -391,7 +392,7 @@ pub(in crate::routes) async fn sign_off(
 pub(in crate::routes) async fn progress(
     State(state): State<AppState>,
     caller: Caller<AnyAccount>,
-    Path(raw): Path<String>,
+    Path(raw): Path<segment::Id>,
     Params(query): Params<TemplateQuery>,
 ) -> ApiResult<Json<ProgressView>> {
     let (ctx, _, project) = guarded(&state, &caller, &raw).await?;
@@ -404,7 +405,7 @@ pub(in crate::routes) async fn progress(
 pub(in crate::routes) async fn excerpts(
     State(state): State<AppState>,
     caller: Caller<AnyAccount>,
-    Path(raw): Path<String>,
+    Path(raw): Path<segment::Id>,
 ) -> ApiResult<Json<ExcerptsView>> {
     let (ctx, _, project) = guarded(&state, &caller, &raw).await?;
     Ok(Json(suggestions::excerpts(&ctx, &project).await?))
@@ -414,7 +415,7 @@ pub(in crate::routes) async fn excerpts(
 pub(in crate::routes) async fn set_excerpts(
     State(state): State<AppState>,
     caller: Caller<ChecklistWriter>,
-    Path(raw): Path<String>,
+    Path(raw): Path<segment::Id>,
     Body(request): Body<ExcerptsRequest>,
 ) -> ApiResult<Json<ExcerptsView>> {
     let (ctx, actor, project) = guarded(&state, &caller, &raw).await?;
@@ -428,7 +429,7 @@ pub(in crate::routes) async fn set_excerpts(
 pub(in crate::routes) async fn suggestions_of(
     State(state): State<AppState>,
     caller: Caller<AnyAccount>,
-    Path((raw, number)): Path<(String, String)>,
+    Path((raw, number)): Path<(segment::Id, segment::Number)>,
 ) -> ApiResult<Json<SuggestionsView>> {
     let (_, _, project) = guarded(&state, &caller, &raw).await?;
     Ok(Json(suggestions::view(&state, &project, &number).await?))
@@ -439,7 +440,7 @@ pub(in crate::routes) async fn suggestions_of(
 pub(in crate::routes) async fn request_suggestions(
     State(state): State<AppState>,
     caller: Caller<ChecklistWriter>,
-    Path((raw, number)): Path<(String, String)>,
+    Path((raw, number)): Path<(segment::Id, segment::Number)>,
     Body(request): Body<SuggestRequest>,
 ) -> ApiResult<(StatusCode, Json<RequestView>)> {
     let (_, actor, project) = guarded(&state, &caller, &raw).await?;
@@ -452,7 +453,7 @@ pub(in crate::routes) async fn request_suggestions(
 pub(in crate::routes) async fn dismiss_suggestion(
     State(state): State<AppState>,
     caller: Caller<ChecklistWriter>,
-    Path((raw, number, suggestion)): Path<(String, String, String)>,
+    Path((raw, number, suggestion)): Path<(segment::Id, segment::Number, segment::Id)>,
 ) -> ApiResult<Json<SuggestionsView>> {
     let (_, actor, project) = guarded(&state, &caller, &raw).await?;
     Ok(Json(
@@ -465,7 +466,7 @@ pub(in crate::routes) async fn dismiss_suggestion(
 pub(in crate::routes) async fn suggestion_exchange(
     State(state): State<AppState>,
     caller: Caller<AnyAccount>,
-    Path((raw, number, request)): Path<(String, String, String)>,
+    Path((raw, number, request)): Path<(segment::Id, segment::Number, segment::Id)>,
 ) -> ApiResult<Response> {
     let (_, actor, project) = guarded(&state, &caller, &raw).await?;
     let (name, content) =
@@ -478,7 +479,7 @@ pub(in crate::routes) async fn suggestion_exchange(
 pub(in crate::routes) async fn bundle(
     State(state): State<AppState>,
     caller: Caller<AnyAccount>,
-    Path((raw, number)): Path<(String, String)>,
+    Path((raw, number)): Path<(segment::Id, segment::Number)>,
     Params(query): Params<BundleQuery>,
 ) -> ApiResult<Response> {
     let (_, actor, project) = guarded(&state, &caller, &raw).await?;
@@ -524,7 +525,7 @@ fn zip_response(body: axum::body::Body, length: Option<u64>, name: &str) -> Resp
 pub(in crate::routes) async fn contacts(
     State(state): State<AppState>,
     caller: Caller<AnyAccount>,
-    Path(raw): Path<String>,
+    Path(raw): Path<segment::Id>,
 ) -> ApiResult<Json<ContactsView>> {
     let (ctx, actor, project) = guarded(&state, &caller, &raw).await?;
     Ok(Json(service::contacts(&ctx, &actor, &project).await?))
@@ -534,7 +535,7 @@ pub(in crate::routes) async fn contacts(
 pub(in crate::routes) async fn contact_candidates(
     State(state): State<AppState>,
     caller: Caller<ChecklistWriter>,
-    Path(raw): Path<String>,
+    Path(raw): Path<segment::Id>,
     Params(query): Params<ListQuery>,
 ) -> ApiResult<Json<Vec<Candidate>>> {
     let (ctx, _, project) = guarded(&state, &caller, &raw).await?;
@@ -546,7 +547,7 @@ pub(in crate::routes) async fn contact_candidates(
 pub(in crate::routes) async fn link_contact(
     State(state): State<AppState>,
     caller: Caller<ChecklistWriter>,
-    Path((raw, profile)): Path<(String, String)>,
+    Path((raw, profile)): Path<(segment::Id, String)>,
     Body(request): Body<ContactRequest>,
 ) -> ApiResult<Json<ContactsView>> {
     let (ctx, actor, project) = guarded(&state, &caller, &raw).await?;
@@ -559,7 +560,7 @@ pub(in crate::routes) async fn link_contact(
 pub(in crate::routes) async fn unlink_contact(
     State(state): State<AppState>,
     caller: Caller<ChecklistWriter>,
-    Path((raw, profile)): Path<(String, String)>,
+    Path((raw, profile)): Path<(segment::Id, String)>,
 ) -> ApiResult<Json<ContactsView>> {
     let (ctx, actor, project) = guarded(&state, &caller, &raw).await?;
     Ok(Json(

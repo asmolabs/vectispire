@@ -8,6 +8,7 @@ use crate::auth::{Caller, GovernanceReader, PlatformGovernor};
 use crate::error::{ApiError, ApiResult};
 use crate::extract::{Body, Params};
 use crate::routes::accounts::{ListQuery, path_id};
+use crate::segment;
 use crate::state::AppState;
 use axum::Json;
 use axum::extract::{Path, State};
@@ -137,7 +138,7 @@ pub(in crate::routes) async fn declare(
 pub(in crate::routes) async fn set_enabled(
     State(state): State<AppState>,
     caller: Caller<PlatformGovernor>,
-    Path(raw): Path<String>,
+    Path(raw): Path<segment::Id>,
     Body(body): Body<EnabledRequest>,
 ) -> ApiResult<Json<SarifSourceView>> {
     let id = path_id(&raw, "SARIF source")?;
@@ -169,7 +170,7 @@ pub(in crate::routes) async fn set_enabled(
 pub(in crate::routes) async fn remove(
     State(state): State<AppState>,
     caller: Caller<PlatformGovernor>,
-    Path(raw): Path<String>,
+    Path(raw): Path<segment::Id>,
 ) -> ApiResult<StatusCode> {
     let id = path_id(&raw, "SARIF source")?;
     let source = store::find(&state.db, id)

@@ -912,11 +912,11 @@ pub async fn ranked_rows(
         .map(|row| RankedRow {
             target_name: named(row.repo_id, row.container_id),
             id: row.id,
-            kind: row.kind,
+            kind: row.kind.into(),
             identifier: row.identifier,
             description: row.description,
             package_name: row.package_name,
-            severity: row.severity,
+            severity: row.severity.map(Into::into),
             cvss: row.cvss_score,
             epss: row.epss_score,
             kev: row.kev.is_some_and(crate::flag),

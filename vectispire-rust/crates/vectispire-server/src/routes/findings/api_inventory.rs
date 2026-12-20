@@ -10,6 +10,7 @@
 
 use crate::auth::{AnyAccount, Caller, SecurityLead};
 use crate::error::{ApiError, ApiResult};
+use crate::segment;
 use crate::state::AppState;
 use axum::Json;
 use axum::extract::{Path, State};
@@ -45,7 +46,7 @@ async fn visible_repository<R: crate::auth::Requirement>(
 pub(in crate::routes) async fn overview(
     State(state): State<AppState>,
     caller: Caller<AnyAccount>,
-    Path(id): Path<String>,
+    Path(id): Path<segment::Id>,
 ) -> ApiResult<Json<RepositoryApis>> {
     let repository = visible_repository(&state, &caller, &id).await?;
     let endpoints = store::endpoints(&state.db, repository).await?;
@@ -62,7 +63,7 @@ pub(in crate::routes) async fn overview(
 pub(in crate::routes) async fn clear(
     State(state): State<AppState>,
     caller: Caller<SecurityLead>,
-    Path(id): Path<String>,
+    Path(id): Path<segment::Id>,
 ) -> ApiResult<StatusCode> {
     let repository = visible_repository(&state, &caller, &id).await?;
     store::clear(&state.db, repository).await?;
@@ -74,7 +75,7 @@ pub(in crate::routes) async fn clear(
 pub(in crate::routes) async fn export_openapi(
     State(state): State<AppState>,
     caller: Caller<AnyAccount>,
-    Path(id): Path<String>,
+    Path(id): Path<segment::Id>,
 ) -> ApiResult<Response> {
     let repository = visible_repository(&state, &caller, &id).await?;
     let document = openapi_document(&store::endpoints(&state.db, repository).await?);

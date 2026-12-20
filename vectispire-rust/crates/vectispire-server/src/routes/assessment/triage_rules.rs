@@ -26,6 +26,7 @@ use crate::auth::{AnyAccount, Caller, Writer};
 use crate::error::{ApiError, ApiResult};
 use crate::extract::{Body, OptionalBody, Params};
 use crate::routes::report_plugins::require_whole_project;
+use crate::segment;
 use crate::state::AppState;
 use axum::Json;
 use axum::extract::{Path, State};
@@ -103,7 +104,7 @@ pub(in crate::routes) async fn list(
     let mut seen_projects = HashMap::new();
     let mut listed = Vec::new();
     for rule in store::all(&state.db).await? {
-        if wanted.is_some_and(|w| w.wire_name() != rule.view.state) {
+        if wanted.is_some_and(|w| !rule.view.state.is(w)) {
             continue;
         }
         if sees_scope(&state, &rule.view, &allowance, &mut seen_projects).await? {
@@ -117,7 +118,7 @@ pub(in crate::routes) async fn list(
 pub(in crate::routes) async fn get_one(
     State(state): State<AppState>,
     caller: Caller<AnyAccount>,
-    Path(raw): Path<String>,
+    Path(raw): Path<segment::Id>,
 ) -> ApiResult<Json<TriageRuleView>> {
     let allowance = caller.allowance(&state).await?;
     Ok(Json(readable(&state, &raw, &allowance).await?.view))
@@ -130,7 +131,7 @@ pub(in crate::routes) async fn get_one(
 pub(in crate::routes) async fn matches(
     State(state): State<AppState>,
     caller: Caller<AnyAccount>,
-    Path(raw): Path<String>,
+    Path(raw): Path<segment::Id>,
 ) -> ApiResult<Json<TriageRuleMatches>> {
     let allowance = caller.allowance(&state).await?;
     let rule = readable(&state, &raw, &allowance).await?.view;
@@ -228,7 +229,7 @@ pub(in crate::routes) async fn propose(
 pub(in crate::routes) async fn approve(
     State(state): State<AppState>,
     caller: Caller<Writer>,
-    Path(raw): Path<String>,
+    Path(raw): Path<segment::Id>,
 ) -> ApiResult<Json<TriageRuleView>> {
     if !caller.account.role.can_approve_triage() {
         return Err(RuleRefusal::Forbidden(
@@ -281,7 +282,7 @@ pub(in crate::routes) async fn approve(
 pub(in crate::routes) async fn refuse(
     State(state): State<AppState>,
     caller: Caller<Writer>,
-    Path(raw): Path<String>,
+    Path(raw): Path<segment::Id>,
     OptionalBody(body): OptionalBody<EndTriageRuleRequest>,
 ) -> ApiResult<Json<TriageRuleView>> {
     let why = rules::bounded_reason(body.and_then(|b| b.reason).as_deref())?;
@@ -333,7 +334,7 @@ pub(in crate::routes) async fn refuse(
 pub(in crate::routes) async fn retire(
     State(state): State<AppState>,
     caller: Caller<Writer>,
-    Path(raw): Path<String>,
+    Path(raw): Path<segment::Id>,
     OptionalBody(body): OptionalBody<EndTriageRuleRequest>,
 ) -> ApiResult<Json<TriageRuleView>> {
     let why = rules::bounded_reason(body.and_then(|b| b.reason).as_deref())?;
@@ -379,7 +380,7 @@ pub(in crate::routes) async fn retire(
 pub(in crate::routes) async fn revoke(
     State(state): State<AppState>,
     caller: Caller<Writer>,
-    Path(raw): Path<String>,
+    Path(raw): Path<segment::Id>,
     OptionalBody(body): OptionalBody<EndTriageRuleRequest>,
 ) -> ApiResult<Json<TriageRuleView>> {
     let why = rules::bounded_reason(body.and_then(|b| b.reason).as_deref())?;
@@ -579,7 +580,7 @@ fn require_state(
     expected: TriageRuleState,
     sentence: &str,
 ) -> Result<(), RuleRefusal> {
-    if rule.view.state == expected.wire_name() {
+    if rule.view.state.is(expected) {
         Ok(())
     } else {
         Err(RuleRefusal::state(sentence, &rule.view.state))

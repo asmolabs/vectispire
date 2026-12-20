@@ -250,8 +250,8 @@ pub async fn open_issues(db: &Database, ids: &[i64]) -> Result<HashMap<i64, Vec<
             };
             issues.entry(repository).or_default().push(OpenIssue {
                 id: row.id,
-                kind: row.kind,
-                severity: row.severity,
+                kind: row.kind.into(),
+                severity: row.severity.map(Into::into),
                 identifier: row.identifier,
                 description: row.description,
                 package_name: row.package_name,

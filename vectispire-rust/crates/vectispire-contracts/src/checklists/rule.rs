@@ -33,6 +33,8 @@ pub const MAX_BRANCH: usize = 255;
 pub const MAX_OPEN: i64 = 1_000_000;
 
 wire_enum! {
+    /// Named in the contract: the OWASP report's markdown has a `Kind` of its own.
+    #[cfg_attr(feature = "schema", schemars(rename = "ChecklistRuleKind"))]
     pub enum Kind {
         DependencyAnalysis => "dependency_analysis",
         FindingsThreshold => "findings_threshold",

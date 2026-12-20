@@ -4,6 +4,7 @@
 use serde::Deserialize;
 use serde::Serialize;
 use std::collections::BTreeMap;
+use vectispire_kernel::lenient::Lenient;
 use vectispire_kernel::wire_enum;
 
 wire_enum! {
@@ -46,8 +47,8 @@ wire_enum! {
 #[derive(Debug, Clone, PartialEq)]
 pub struct OpenIssue {
     pub id: i64,
-    pub kind: String,
-    pub severity: Option<String>,
+    pub kind: Lenient<crate::issue::FindingType>,
+    pub severity: Option<Lenient<crate::issue::Severity>>,
     pub identifier: Option<String>,
     pub description: Option<String>,
     pub package_name: Option<String>,
