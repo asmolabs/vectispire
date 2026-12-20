@@ -22,8 +22,8 @@ pub use vectispire_contracts::api::{
     SignInMethods, UserSummary, ViolationView,
 };
 pub use vectispire_contracts::api::{
-    DatabaseIdentity, Guarantees, ProtocolRange, ScannerImage, ScannerIsolation, Transparency,
-    VulnerabilityDatabase,
+    DatabaseIdentity, Guarantees, OwnComponent, OwnSbom, ProtocolRange, SbomFile, SbomPart,
+    ScannerImage, ScannerIsolation, Transparency, VulnerabilityDatabase,
 };
 
 // ---- build ---------------------------------------------------------------------------------

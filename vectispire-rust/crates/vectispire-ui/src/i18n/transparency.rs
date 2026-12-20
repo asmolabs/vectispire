@@ -91,5 +91,30 @@ words! {
         RetentionForever => "without limit", "sans limite";
         Asvs => "Security requirements", "Exigences de sécurité";
         AsvsLevel => "OWASP ASVS level 2", "OWASP ASVS niveau 2";
+
+        ComponentsTitle => "What Vectispire is built from", "Composants de Vectispire";
+        ComponentsNote => "Read from the CycloneDX SBOMs the image was built with (cargo cyclonedx, from Cargo.lock): the code's own components, which an image scan cannot see in a Rust binary.",
+            "Lus dans les SBOM CycloneDX produits avec l'image (cargo cyclonedx, depuis Cargo.lock) : les composants du code lui-même, qu'une analyse d'image ne voit pas dans un binaire Rust.";
+        ComponentsNone => "This build carries no SBOM of its own components: a development run, or an image built otherwise.",
+            "Cette version ne transporte pas de SBOM de ses propres composants : exécution de développement, ou image construite autrement.";
+        PartControlPlane => "Server", "Serveur";
+        PartVerifier => "Offline verifier", "Vérificateur hors ligne";
+        PartInterface => "Interface (browser)", "Interface (navigateur)";
+        PartCount => "{{count}} components", "{{count}} composants";
+        DownloadSbom => "Download the {{part}} SBOM", "Télécharger le SBOM : {{part}}";
+        Filter => "Filter by name or licence", "Filtrer par nom ou licence";
+        ColComponent => "Component", "Composant";
+        ColVersion => "Version", "Version";
+        ColLicence => "Licence", "Licence";
+        ColParts => "Used by", "Utilisé par";
+        NoLicence => "not stated", "non indiquée";
+        NoMatch => "No component matches.", "Aucun composant ne correspond.";
+
+        Dossier => "Download the signed dossier", "Télécharger le dossier signé";
+        DossierHint => "This screen and the SBOMs in one signed archive, checked offline with VERIFY.txt.",
+            "Cet écran et les SBOM dans une archive signée, vérifiable hors ligne avec VERIFY.txt.";
+        Preparing => "Preparing…", "Préparation…";
+        Save => "Save {{file}}", "Enregistrer {{file}}";
+        DownloadFailed => "The download failed:", "Le téléchargement a échoué :";
     }
 }

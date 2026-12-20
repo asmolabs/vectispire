@@ -612,6 +612,24 @@ impl Api {
         self.get("/api/v1/build", token).await
     }
 
+    /// One SBOM of Vectispire's own, as the image carries it.
+    pub async fn own_sbom(
+        &self,
+        token: &Bearer,
+        part: vectispire_contracts::api::SbomPart,
+    ) -> Checked<Vec<u8>> {
+        self.bytes(
+            &format!("/api/v1/transparency/sbom/{}", part.wire_name()),
+            token,
+        )
+        .await
+    }
+
+    /// The transparency dossier: the answer and the SBOMs under one signed manifest.
+    pub async fn transparency_dossier(&self, token: &Bearer) -> Checked<Vec<u8>> {
+        self.bytes("/api/v1/transparency/dossier.zip", token).await
+    }
+
     /// What this installation runs, with what, isolated how — any account, the audit reader included.
     pub async fn transparency(
         &self,

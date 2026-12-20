@@ -5,14 +5,21 @@
 //! no version, digest or limit, so it cannot drift from the binary it describes. The flow is the one fixed order of
 //! a scan; it names steps, not values.
 
+use super::project_checklist::save_href;
+use super::scan_evidence::EvidenceSave;
+use super::table::{SortHeader, SortKey, TablePager, use_table};
 use super::words::day;
-use super::{Loaded, use_api};
+use super::{Loaded, failure_text, use_api};
+use crate::api::Api;
 use crate::app::use_lang;
 use crate::i18n::transparency::Words;
 use crate::i18n::{Lang, fill};
 use crate::page;
+use crate::session::{Bearer, use_session};
 use dioxus::prelude::*;
-use vectispire_contracts::api::{ScannerImage, Transparency as Facts, VulnerabilityDatabase};
+use vectispire_contracts::api::{
+    OwnComponent, OwnSbom, SbomPart, ScannerImage, Transparency as Facts, VulnerabilityDatabase,
+};
 use vectispire_contracts::scan_evidence::EvidenceTool;
 
 /// Where the public key is served: unauthenticated, as a verifier on another machine fetches it.
@@ -48,9 +55,49 @@ fn amount(lang: Lang, words: Words, count: impl ToString) -> String {
     fill(words.get(lang), &[("count", &count.to_string())])
 }
 
-/// The whole page from the server's answer — a pure component.
+/// What a reader takes away from the page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Take {
+    Sbom(SbomPart),
+    Dossier,
+}
+
+fn part_name(lang: Lang, part: SbomPart) -> &'static str {
+    match part {
+        SbomPart::ControlPlane => Words::PartControlPlane,
+        SbomPart::Verifier => Words::PartVerifier,
+        SbomPart::Interface => Words::PartInterface,
+    }
+    .get(lang)
+}
+
+/// Where a download stands, under the button that asked for it.
+fn download_status(lang: Lang, save: &EvidenceSave) -> Element {
+    let l = lang;
+    match save {
+        EvidenceSave::Idle => rsx! {},
+        EvidenceSave::Preparing => {
+            rsx! { p { class: "muted", role: "status", {Words::Preparing.get(l)} } }
+        }
+        EvidenceSave::Ready { file, href } => rsx! {
+            p { class: "download", a { href: "{href}", download: "{file}", {fill(Words::Save.get(l), &[("file", file)])} } }
+        },
+        EvidenceSave::Failed(message) => {
+            rsx! { p { class: "error", role: "alert", {Words::DownloadFailed.get(l)} " {message}" } }
+        }
+    }
+}
+
+/// The whole page from the server's answer — a pure component. `save` is the download `taken` asked for, shown
+/// under its own button.
 #[component]
-pub fn TransparencyView(lang: Lang, facts: Facts) -> Element {
+pub fn TransparencyView(
+    lang: Lang,
+    facts: Facts,
+    #[props(default = EvidenceSave::Idle)] save: EvidenceSave,
+    #[props(default)] taken: Option<Take>,
+    #[props(default)] on_take: EventHandler<Take>,
+) -> Element {
     let l = lang;
     let unknown = Words::Unknown.get(l);
     let commit = facts
@@ -174,8 +221,17 @@ pub fn TransparencyView(lang: Lang, facts: Facts) -> Element {
             p { {Words::VerifyText.get(l)} }
             pre { code { "vectispire-verify evidence.zip --key vectispire-signing-key.pub" } }
             p { class: "hint", {Words::VerifyExit.get(l)} }
-            a { class: "button", href: PUBLIC_KEY, download: "vectispire-signing-key.pub", {Words::PublicKey.get(l)} }
+            div { class: "actions",
+                a { class: "button", href: PUBLIC_KEY, download: "vectispire-signing-key.pub", {Words::PublicKey.get(l)} }
+                button { r#type: "button", disabled: save == EvidenceSave::Preparing,
+                    onclick: move |_| on_take.call(Take::Dossier), {Words::Dossier.get(l)} }
+            }
+            p { class: "hint", {Words::DossierHint.get(l)} }
+            if taken == Some(Take::Dossier) { {download_status(l, &save)} }
         }
+        OwnComponents { lang: l, sbom: facts.own_sbom.clone(),
+            save: if matches!(taken, Some(Take::Sbom(_))) { save.clone() } else { EvidenceSave::Idle },
+            on_take }
         section { class: "card transparency-guarantees",
             h2 { {Words::GuaranteesTitle.get(l)} }
             dl { class: "facts",
@@ -190,6 +246,99 @@ pub fn TransparencyView(lang: Lang, facts: Facts) -> Element {
                     } }
                 }
                 div { dt { {Words::Asvs.get(l)} } dd { {Words::AsvsLevel.get(l)} } }
+            }
+        }
+    }
+}
+
+/// Vectispire's own components: each SBOM the image carries, to download, and every component once, filtered,
+/// sorted and paged.
+#[component]
+fn OwnComponents(
+    lang: Lang,
+    sbom: Option<OwnSbom>,
+    save: EvidenceSave,
+    on_take: EventHandler<Take>,
+) -> Element {
+    let l = lang;
+    let table = use_table();
+    let mut filter = use_signal(String::new);
+    let Some(sbom) = sbom else {
+        return rsx! {
+            section { class: "card transparency-components",
+                h2 { {Words::ComponentsTitle.get(l)} }
+                p { class: "muted", {Words::ComponentsNone.get(l)} }
+            }
+        };
+    };
+    let wanted = filter().trim().to_lowercase();
+    let matching: Vec<OwnComponent> = sbom
+        .components
+        .iter()
+        .filter(|component| {
+            wanted.is_empty()
+                || component.name.to_lowercase().contains(&wanted)
+                || component
+                    .licence
+                    .as_deref()
+                    .is_some_and(|licence| licence.to_lowercase().contains(&wanted))
+        })
+        .cloned()
+        .collect();
+    let total = matching.len();
+    let rows = table.arrange(&matching, |component, column| match column {
+        "licence" => SortKey::text(component.licence.as_deref().unwrap_or_default()),
+        "version" => SortKey::text(&component.version),
+        _ => SortKey::text(&component.name),
+    });
+    let busy = save == EvidenceSave::Preparing;
+    rsx! {
+        section { class: "card flush transparency-components",
+            h2 { {Words::ComponentsTitle.get(l)} }
+            p { class: "muted", {Words::ComponentsNote.get(l)} }
+            ul { class: "sbom-parts",
+                for file in sbom.parts.clone() {
+                    li { key: "{file.part.wire_name()}",
+                        strong { {part_name(l, file.part)} }
+                        " \u{b7} "
+                        {amount(l, Words::PartCount, file.components)}
+                        button { r#type: "button", class: "secondary", disabled: busy,
+                            aria_label: fill(Words::DownloadSbom.get(l), &[("part", part_name(l, file.part))]),
+                            onclick: move |_| on_take.call(Take::Sbom(file.part)),
+                            "\u{2193} CycloneDX" }
+                    }
+                }
+            }
+            {download_status(l, &save)}
+            div { class: "search-bar",
+                input { r#type: "search", aria_label: Words::Filter.get(l), placeholder: Words::Filter.get(l),
+                    value: "{filter}", oninput: move |event: FormEvent| filter.set(event.value()) }
+            }
+            if total == 0 {
+                p { class: "empty", {Words::NoMatch.get(l)} }
+            } else {
+                div { class: "table-scroll", tabindex: "0", role: "region", aria_label: Words::ComponentsTitle.get(l),
+                    table { class: "own-components",
+                        thead { tr {
+                            SortHeader { table, column: "name", label: Words::ColComponent.get(l) }
+                            SortHeader { table, column: "version", label: Words::ColVersion.get(l) }
+                            SortHeader { table, column: "licence", label: Words::ColLicence.get(l) }
+                            th { {Words::ColParts.get(l)} }
+                        } }
+                        tbody {
+                            for component in rows {
+                                tr { key: "{component.name}@{component.version}",
+                                    td { code { "{component.name}" } }
+                                    td { "{component.version}" }
+                                    td { {component.licence.clone().unwrap_or_else(|| Words::NoLicence.get(l).to_owned())} }
+                                    td { class: "muted",
+                                        {component.parts.iter().map(|part| part_name(l, *part)).collect::<Vec<_>>().join(", ")} }
+                                }
+                            }
+                        }
+                    }
+                }
+                TablePager { lang: l, table, total }
             }
         }
     }
@@ -253,6 +402,35 @@ const fn tool_name(tool: EvidenceTool) -> &'static str {
 pub fn Transparency() -> Element {
     let l = use_lang()();
     let facts = use_api(|api, token| async move { api.transparency(&token).await });
+    let session = use_session();
+    let api = use_context::<Api>();
+    let mut save = use_signal(|| EvidenceSave::Idle);
+    let mut taken = use_signal(|| None::<Take>);
+    let take = move |what: Take| {
+        save.set(EvidenceSave::Preparing);
+        taken.set(Some(what));
+        let api = api.clone();
+        let token = Bearer::of(&session());
+        spawn(async move {
+            let (file, fetched) = match what {
+                Take::Sbom(part) => (
+                    part.file_name().to_owned(),
+                    api.own_sbom(&token, part).await,
+                ),
+                Take::Dossier => (
+                    "vectispire-transparency.zip".to_owned(),
+                    api.transparency_dossier(&token).await,
+                ),
+            };
+            match fetched {
+                Ok(bytes) => save.set(EvidenceSave::Ready {
+                    file,
+                    href: save_href(&bytes),
+                }),
+                Err(refused) => save.set(EvidenceSave::Failed(failure_text(l, &refused.failure))),
+            }
+        });
+    };
     rsx! {
         section { class: "transparency",
             div { class: "page-head",
@@ -262,7 +440,7 @@ pub fn Transparency() -> Element {
                 }
             }
             {Loaded::of(l, facts).lead(Words::LoadFailed.get(l)).show(|facts| rsx! {
-                TransparencyView { lang: l, facts: facts.clone() }
+                TransparencyView { lang: l, facts: facts.clone(), save: save(), taken: taken(), on_take: take }
             })}
         }
     }

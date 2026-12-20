@@ -176,7 +176,8 @@ impl Part {
         })
     }
 
-    fn sha256(&self) -> String {
+    #[must_use]
+    pub fn sha256(&self) -> String {
         vectispire_kernel::digest::sha256_hex(&self.bytes)
     }
 }

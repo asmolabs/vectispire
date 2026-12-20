@@ -18961,6 +18961,86 @@
         "x-vectispire-requirement": "InstallationReader"
       }
     },
+    "/api/v1/transparency/dossier.zip": {
+      "get": {
+        "operationId": "transparency_export",
+        "tags": [
+          "transparency"
+        ],
+        "responses": {
+          "2XX": {
+            "description": "A body the handler builds itself.",
+            "content": {
+              "*/*": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "description": "A refusal, as an RFC 9457 problem carrying its code.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-vectispire-requirement": "InstallationReader",
+        "x-vectispire-untyped": true
+      }
+    },
+    "/api/v1/transparency/sbom/{part}": {
+      "get": {
+        "operationId": "transparency_sbom",
+        "tags": [
+          "transparency"
+        ],
+        "parameters": [
+          {
+            "name": "part",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "A body the handler builds itself.",
+            "content": {
+              "*/*": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "description": "A refusal, as an RFC 9457 problem carrying its code.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-vectispire-requirement": "InstallationReader",
+        "x-vectispire-untyped": true
+      }
+    },
     "/api/v1/triage-rules": {
       "get": {
         "operationId": "triage_rules_list",
@@ -33474,6 +33554,61 @@
         ],
         "description": "How the installed rule files declare their OWASP category — the rule coverage's `owasp`."
       },
+      "OwnComponent": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "licence": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The licence as the SBOM states it — an SPDX id or expression; `null` when it states none.",
+            "default": null
+          },
+          "parts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SbomPart"
+            }
+          }
+        },
+        "required": [
+          "name",
+          "version",
+          "licence",
+          "parts"
+        ]
+      },
+      "OwnSbom": {
+        "type": "object",
+        "properties": {
+          "parts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SbomFile"
+            },
+            "description": "Each SBOM the image carries, with its component count."
+          },
+          "components": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OwnComponent"
+            },
+            "description": "Every component once, by name then version, with the parts that use it."
+          }
+        },
+        "required": [
+          "parts",
+          "components"
+        ],
+        "description": "Vectispire's own components, read from the CycloneDX SBOMs the image was built with (`cargo cyclonedx`, from\n`Cargo.lock`): what the code is made of, which an image scan cannot see in a Rust binary."
+      },
       "Page": {
         "type": "object",
         "properties": {
@@ -38223,6 +38358,32 @@
           "cveDeltas"
         ]
       },
+      "SbomFile": {
+        "type": "object",
+        "properties": {
+          "part": {
+            "$ref": "#/components/schemas/SbomPart"
+          },
+          "components": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "part",
+          "components"
+        ]
+      },
+      "SbomPart": {
+        "type": "string",
+        "enum": [
+          "control-plane",
+          "verifier",
+          "interface"
+        ],
+        "description": "The parts of this installation an SBOM of Vectispire's own describes: the binaries the image ships and the\ninterface the browser runs."
+      },
       "ScanDetail": {
         "type": "object",
         "properties": {
@@ -42130,6 +42291,18 @@
           },
           "guarantees": {
             "$ref": "#/components/schemas/Guarantees"
+          },
+          "ownSbom": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OwnSbom"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What Vectispire itself is built from, as the image carries it; `null` for a build without one (a\ndevelopment run, an image built otherwise than by `vectispire-rust/Dockerfile`).",
+            "default": null
           }
         },
         "required": [
@@ -42140,7 +42313,8 @@
           "scanners",
           "isolation",
           "vulnerabilityDatabase",
-          "guarantees"
+          "guarantees",
+          "ownSbom"
         ],
         "description": "`GET /api/v1/transparency`: what this installation runs, with what, isolated how — for an auditor who has an\naccount and no shell on the host. **Read off the code**, the pins, the isolation and the algorithms being\nconstants the scanning and crypto crates hold, so the screen cannot say something the binary does not do;\nonly the database's version, the evidence window and an image mirrored by the deployment are read at the call.\nNever an environment variable's value beyond an image's name: those hold secrets."
       },

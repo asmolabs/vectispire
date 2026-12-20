@@ -33,3 +33,4 @@ pub mod report_runs;
 pub mod scan_coverage;
 pub mod scan_evidence_bundle;
 pub mod tickets;
+pub mod transparency_dossier;

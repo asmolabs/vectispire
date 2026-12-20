@@ -70,6 +70,9 @@ COPY vectispire-rust/security/tools.txt vectispire-rust/security/install-tools.s
 RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
     rustup target add wasm32-unknown-unknown \
     && ./security/install-tools.sh dioxus-cli wasm-bindgen-cli
+# A layer of its own, so that adding it left dx's, the longest to build, in the cache.
+RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
+    ./security/install-tools.sh cargo-cyclonedx
 COPY vectispire-rust/ ./
 WORKDIR /src/crates/vectispire-ui
 # `--debug-symbols false`: dx's own flag, true by default, which overrides Dioxus.toml — the standard library's DWARF
@@ -83,6 +86,27 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
     && cp -R /src/target/dx/vectispire-ui/release/web/public /ui \
     && /src/scripts/precompress-ui.sh /ui \
     && ls /ui/index.html /ui/vectispire.css /ui/assets/*.wasm /ui/assets/*.wasm.br /ui/assets/*.wasm.gz > /dev/null
+
+# **Vectispire's own SBOMs, carried by the image** (`GET /api/v1/transparency/sbom/{part}`): an image scan names the
+# Debian packages and not the crates a Rust binary is made of, so they are read from Cargo.lock — the command and
+# the pinned version the release signs its SBOMs with — for the platform the image runs and for the browser's.
+# Written beside each crate's manifest by cargo-cyclonedx, then moved out under the names the server reads.
+ARG TARGETARCH
+WORKDIR /src
+RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
+    case "$TARGETARCH" in \
+      amd64) triple=x86_64-unknown-linux-gnu ;; \
+      arm64) triple=aarch64-unknown-linux-gnu ;; \
+      *) echo "no SBOM target for the platform $TARGETARCH" >&2; exit 1 ;; \
+    esac \
+    && mkdir /sbom \
+    && cargo cyclonedx --format json --spec-version 1.5 --describe binaries --no-build-deps --target "$triple" \
+    && mv crates/vectispire-server/vectispire_bin.cdx.json /sbom/vectispire-control-plane.cdx.json \
+    && mv crates/vectispire-verify/vectispire-verify_bin.cdx.json /sbom/vectispire-verifier.cdx.json \
+    && find crates -name '*.cdx.json' -delete \
+    && cargo cyclonedx --format json --spec-version 1.5 --describe binaries --no-build-deps --target wasm32-unknown-unknown \
+    && mv crates/vectispire-ui/vectispire-ui_bin.cdx.json /sbom/vectispire-interface.cdx.json \
+    && find crates -name '*.cdx.json' -delete
 
 # --- The control plane -----------------------------------------------------------------------------------------------
 # On the image's own platform: a native build, no cross linker to keep in step with the runtime's glibc.
@@ -126,11 +150,13 @@ COPY --from=build /vectispire /usr/local/bin/vectispire
 # release takes its bytes out of the image it signed, as it takes the control plane's.
 COPY --from=build /vectispire-verify /usr/local/bin/vectispire-verify
 COPY --from=ui /ui /app/ui
+COPY --from=ui /sbom /app/sbom
 # The image is a redistribution: Apache-2.0 clause 4 asks for the licence and the notice in every copy.
 COPY LICENSE NOTICE ./
 
 USER 1000:1000
 ENV VECTISPIRE_UI_DIR=/app/ui \
+    VECTISPIRE_SBOM_DIR=/app/sbom \
     VECTISPIRE_PORT=3180
 EXPOSE 3180
 
