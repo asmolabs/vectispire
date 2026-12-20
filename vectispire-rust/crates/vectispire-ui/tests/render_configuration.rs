@@ -5,7 +5,9 @@
 #![allow(clippy::expect_used)]
 
 use dioxus::prelude::*;
-use vectispire_domain::license_inventory::{LicenseEntry, TargetKind};
+use vectispire_domain::license_inventory::{
+    Compatibility, ConflictVerdict, LicenseConflict, LicenseEntry, TargetKind,
+};
 use vectispire_domain::license_policy::LicenseRiskCategory;
 use vectispire_domain::plugins::PluginView;
 use vectispire_domain::role::Role;
@@ -15,8 +17,8 @@ use vectispire_domain::settings::{Catalogue, Setting, Snapshot};
 use vectispire_kernel::instant::Instant;
 use vectispire_ui::i18n::Lang;
 use vectispire_ui::pages::{
-    Draft, LicenseTable, PluginTable, RuleSetTable, SettingsCatalogue, changes, coverage_line,
-    impact_line, uploaded_line,
+    Draft, LicenseConflicts, LicenseTable, PluginTable, RefusedLicences, RuleSetTable,
+    SettingsCatalogue, changes, coverage_line, impact_line, uploaded_line,
 };
 
 fn at() -> Instant {
@@ -60,6 +62,16 @@ fn Host(props: HostProps) -> Element {
         }
         "plugins" => {
             rsx! { PluginTable { lang, rows: vec![plugin()], governs, reads_projects: governs, on_action: move |_| {} } }
+        }
+        "licences-grouped" => {
+            rsx! { LicenseTable { lang, rows: vec![entry(), unknown("ledger"), unknown("payments")] } }
+        }
+        "licences-refused" => {
+            rsx! { RefusedLicences { lang, rows: vec![entry(), unknown("ledger")] } }
+        }
+        "conflicts" => {
+            rsx! { LicenseConflicts { lang, found: vec![conflict("ledger", ConflictVerdict::UnknownLicence),
+            conflict("payments", ConflictVerdict::StrongCopyleftProprietary), conflict("payments", ConflictVerdict::UnknownLicence)] } }
         }
         _ => rsx! { LicenseTable { lang, rows: vec![entry()] } },
     }
@@ -212,4 +224,95 @@ fn the_licence_inventory_says_what_the_policy_refuses() {
             "{html}"
         );
     }
+}
+
+/// An inventory line whose licence and version the scanner did not read.
+fn unknown(target: &str) -> LicenseEntry {
+    LicenseEntry {
+        package_name: Some("jackson-databind".into()),
+        package_version: "UNKNOWN".into(),
+        license: "UNKNOWN".into(),
+        risk_category: LicenseRiskCategory::Unknown,
+        compliant: true,
+        target_name: target.into(),
+        ..entry()
+    }
+}
+
+fn conflict(target: &str, verdict: ConflictVerdict) -> LicenseConflict {
+    LicenseConflict {
+        package_name: Some(
+            if verdict == ConflictVerdict::UnknownLicence {
+                "lodash"
+            } else {
+                "pdf-writer-ext"
+            }
+            .into(),
+        ),
+        package_version: "1.2.0".into(),
+        license_expression: if verdict == ConflictVerdict::UnknownLicence {
+            "UNKNOWN"
+        } else {
+            "AGPL-3.0-only"
+        }
+        .into(),
+        risk_category: if verdict == ConflictVerdict::UnknownLicence {
+            LicenseRiskCategory::Unknown
+        } else {
+            LicenseRiskCategory::StrongCopyleft
+        },
+        target_kind: TargetKind::Repository,
+        target_name: target.into(),
+        compatibility: Compatibility::IncompatibleBlocking,
+        verdict,
+    }
+}
+
+/// A licence not read is said "Unknown", never "Allowed" in green and never the scanner's `UNKNOWN`; each target
+/// is named once, over its dependencies, with their count.
+#[test]
+fn the_inventory_names_a_target_once_and_an_unread_licence_as_unknown() {
+    let html = render(Lang::Fr, "licences-grouped", Role::User);
+    let body = &html[html.find("<tbody").expect("a body")..];
+    assert!(!body.contains("UNKNOWN"), "{html}");
+    assert!(html.contains(">Inconnue<"), "{html}");
+    assert!(
+        !html.contains("Autorisée"),
+        "an unread licence is not allowed: {html}"
+    );
+    assert_eq!(html.matches("class=\"group\"").count(), 2, "{html}");
+    assert!(
+        html.contains("2 dépendances") && html.contains("1 dépendance<"),
+        "{html}"
+    );
+}
+
+/// What the policy refuses opens the page; what it allows is not listed there.
+#[test]
+fn the_refused_dependencies_come_first() {
+    let html = render(Lang::Fr, "licences-refused", Role::User);
+    assert!(
+        html.contains("Refusées par la politique") && html.contains("gpl-lib"),
+        "{html}"
+    );
+    assert!(!html.contains("jackson-databind"), "{html}");
+}
+
+/// The conflict that matters is a line of its own; the unread licences fold into one line that opens.
+#[test]
+fn a_real_conflict_stands_apart_from_the_unread_licences() {
+    let html = render(Lang::Fr, "conflicts", Role::User);
+    assert!(
+        html.contains("pdf-writer-ext")
+            && html.contains("Copyleft fort dans un produit propriétaire"),
+        "{html}"
+    );
+    assert!(
+        html.contains("<details") && html.contains("2 dépendances sans licence déclarée"),
+        "{html}"
+    );
+    assert!(
+        html.find("pdf-writer-ext") < html.find("<details"),
+        "{html}"
+    );
 }

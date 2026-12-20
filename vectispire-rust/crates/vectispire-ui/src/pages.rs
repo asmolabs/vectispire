@@ -160,7 +160,7 @@ pub use latest_sbom::{
     ImageSbomPanel, ImageWithoutSbom, LatestSbomDialog, LatestSbomPanel, SbomLooking, SbomSave,
     SbomSource,
 };
-pub use licenses::{LicenseTable, Licenses};
+pub use licenses::{LicenseConflicts, LicenseTable, Licenses, RefusedLicences};
 pub use loaded::{
     Asked, Failure, Load, LoadFailed, Loaded, LoadedValue, Pending, answered, load_failure,
     restart_if_failed, use_api, use_api_when,

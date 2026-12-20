@@ -4545,11 +4545,109 @@ main .search-bar.search-bar > label.narrow > input[type="date"] {
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
-table.licences td.target {
-  max-width: 22rem;
+/* The licences: the figures narrow the table — a button each, drawn as the card it was; the one in force
+   outlined in the accent. */
+button.kpi-filter {
+  display: grid;
+  justify-items: start;
+  align-content: start;
+  min-height: 0;
+  margin: 0;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+button.kpi-filter[aria-pressed="true"] {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+button.kpi-filter:disabled {
+  cursor: default;
+  opacity: 1;
+}
+
+.licence-filters {
+  margin: var(--space-3) 0;
+}
+
+/* A target named once over its dependencies. */
+table.licences {
+  table-layout: fixed;
+  width: 100%;
+}
+
+table.licences .version {
+  width: 9rem;
+}
+
+table.licences .license {
+  width: 34%;
+}
+
+table.licences .risk {
+  width: 10rem;
+}
+
+table.licences tr.group > th {
+  padding-top: var(--space-3);
+  background: var(--surface-2);
+  font-weight: 600;
+  text-align: left;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+table.licences tr.group > th > small {
+  font-weight: 400;
+}
+
+/* What the policy refuses, first, and the conflicts that matter, a line each. */
+.refused-licences {
+  border-color: var(--danger, var(--border));
+  margin: var(--space-4) 0;
+}
+
+.refused-licences h2 {
+  margin-top: 0;
+  font-size: var(--text-md);
+}
+
+.refused-licences ul,
+ul.conflicts,
+.unknown-licences ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.refused-licences li + li,
+ul.conflicts > li + li,
+.unknown-licences li + li {
+  margin-top: var(--space-2);
+}
+
+.unknown-licences {
+  margin-top: var(--space-3);
+  color: var(--text-muted);
+}
+
+.unknown-licences > summary {
+  cursor: pointer;
+}
+
+.unknown-licences ul {
+  margin-top: var(--space-2);
+  color: var(--text);
+}
+
+/* The policy's button its own size, as on the other settings, not the form's whole width. */
+form.licence-policy button[type="submit"] {
+  justify-self: start;
+  width: auto;
 }
 
 /* The scan queue: four figures, what runs and what waits as cards, what blocks nothing side by side. */

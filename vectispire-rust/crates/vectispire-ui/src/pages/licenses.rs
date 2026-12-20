@@ -9,12 +9,13 @@ use crate::api::{Api, ApiFailure};
 use crate::app::use_lang;
 use crate::i18n::configuration::Words;
 use crate::i18n::governance::Words as Gov;
-use crate::i18n::{Lang, fill};
+use crate::i18n::{Lang, Text, fill};
 use crate::session::Bearer;
 use crate::session::use_session;
 use dioxus::prelude::*;
 use vectispire_contracts::license_inventory::{
-    Compatibility, CompatibilityCell, ConflictVerdict, LicenseEntry, LicensePolicyRequest, RuleNote,
+    Compatibility, CompatibilityCell, ConflictVerdict, LicenseConflict, LicenseEntry,
+    LicensePolicyRequest, RuleNote, TargetKind,
 };
 use vectispire_contracts::license_policy::LicenseRiskCategory;
 use vectispire_contracts::role::Role;
@@ -167,48 +168,196 @@ pub fn CompatibilityMatrix(lang: Lang, cells: Vec<CompatibilityCell>) -> Element
     }
 }
 
+/// Whether the inventory read no licence or no version: the scanners write `UNKNOWN`, `NOASSERTION` or nothing,
+/// and the screen showed those words as they came, in capitals and in English.
+fn unread(value: &str) -> bool {
+    let value = value.trim();
+    value.is_empty()
+        || value.eq_ignore_ascii_case("unknown")
+        || value.eq_ignore_ascii_case("noassertion")
+}
+
+/// How many dependencies a target's group holds, in the reader's words.
+fn group_count(lang: Lang, count: usize) -> String {
+    if count == 1 {
+        Words::LicensesGroupCountOne.get(lang).to_owned()
+    } else {
+        fill(
+            Words::LicensesGroupCount.get(lang),
+            &[("count", &count.to_string())],
+        )
+    }
+}
+
+/// A target's kind in the reader's words.
+fn kind_word(lang: Lang, kind: TargetKind) -> &'static str {
+    if kind == TargetKind::Container {
+        Text::IssuesKindImage.get(lang)
+    } else {
+        Text::IssuesKindRepository.get(lang)
+    }
+}
+
+/// The inventory, a group a target — the target named once over its dependencies rather than on every line —,
+/// narrowed by risk and by target, and, from the figures above it, to what the policy refuses. A pure component.
 #[component]
-pub fn LicenseTable(lang: Lang, rows: Vec<LicenseEntry>) -> Element {
+pub fn LicenseTable(
+    lang: Lang,
+    rows: Vec<LicenseEntry>,
+    #[props(default)] only_refused: bool,
+) -> Element {
     let l = lang;
     let table = use_table();
-    let total = rows.len();
-    let rows = table.arrange(&rows, |entry, column| match column {
-        "version" => SortKey::text(&entry.package_version),
-        "license" => SortKey::text(&entry.license),
-        // The categories are declared from the most open to the most restricted: that order, not the alphabet's.
-        "risk" => SortKey::number(Some(entry.risk_category as i64)),
-        "target" => SortKey::text(&entry.target_name),
-        _ => SortKey::text(entry.package_name.as_deref().unwrap_or_default()),
+    let mut risk = use_signal(|| None::<LicenseRiskCategory>);
+    let mut target = use_signal(String::new);
+    let mut targets: Vec<String> = rows.iter().map(|r| r.target_name.clone()).collect();
+    targets.sort();
+    targets.dedup();
+    let mut kept: Vec<LicenseEntry> = rows
+        .into_iter()
+        .filter(|r| !only_refused || !r.compliant)
+        .filter(|r| risk().is_none_or(|wanted| r.risk_category == wanted))
+        .filter(|r| target().is_empty() || r.target_name == target())
+        .collect();
+    // Grouped first, sorted within: the column asked orders each target's lines, never mixes the targets.
+    kept.sort_by(|a, b| a.target_name.cmp(&b.target_name));
+    let total = kept.len();
+    let count_of = |name: &str| kept.iter().filter(|r| r.target_name == name).count();
+    let counts: Vec<(String, usize)> = targets.iter().map(|t| (t.clone(), count_of(t))).collect();
+    let page = table.arrange(&kept, |entry, column| {
+        let within = match column {
+            "version" => entry.package_version.clone(),
+            "license" => entry.license.clone(),
+            // The categories are declared from the most open to the most restricted: that order, not the alphabet's.
+            "risk" => format!("{:02}", entry.risk_category as i64),
+            _ => entry.package_name.clone().unwrap_or_default(),
+        };
+        SortKey::text(&format!("{}\u{1}{within}", entry.target_name))
     });
     rsx! {
-        if rows.is_empty() {
+        div { class: "filters licence-filters",
+            label { span { class: "visually-hidden", {Words::LicensesFilterRisk.get(l)} }
+                select { onchange: move |e| risk.set(LicenseRiskCategory::from_wire(&e.value())),
+                    option { value: "", selected: risk().is_none(), {Words::LicensesAllRisks.get(l)} }
+                    for category in LicenseRiskCategory::ALL.iter().copied() {
+                        option { key: "{category.wire_name()}", value: "{category.wire_name()}", selected: risk() == Some(category), {risk_word(l, category)} }
+                    }
+                } }
+            label { span { class: "visually-hidden", {Words::LicensesFilterTarget.get(l)} }
+                select { onchange: move |e| target.set(e.value()),
+                    option { value: "", selected: target().is_empty(), {Words::LicensesAllTargets.get(l)} }
+                    for name in targets.iter() {
+                        option { key: "{name}", value: "{name}", selected: target() == *name, {super::targets::short_image(name)} }
+                    }
+                } }
+        }
+        if only_refused { p { class: "hint", role: "status", {Words::LicensesOnlyRefused.get(l)} } }
+        if page.is_empty() {
             p { {Words::LicensesNone.get(l)} }
         } else {
             div { class: "table-scroll card flush",
             table { class: "licences",
                 thead { tr {
-                    SortHeader { table, column: "package", label: Words::LicensesColPackage.get(l) }
-                    SortHeader { table, column: "version", label: Words::LicensesColVersion.get(l) }
-                    SortHeader { table, column: "license", label: Words::LicensesColLicense.get(l) }
-                    SortHeader { table, column: "risk", label: Words::LicensesColRisk.get(l) }
-                    SortHeader { table, column: "target", label: Words::LicensesColTarget.get(l) }
+                    SortHeader { table, column: "package", label: Words::LicensesColPackage.get(l), class: "package" }
+                    SortHeader { table, column: "version", label: Words::LicensesColVersion.get(l), class: "version" }
+                    SortHeader { table, column: "license", label: Words::LicensesColLicense.get(l), class: "license" }
+                    SortHeader { table, column: "risk", label: Words::LicensesColRisk.get(l), class: "risk" }
                 } }
                 tbody {
-                    for (index, entry) in rows.into_iter().enumerate() {
-                        tr { key: "{index}", class: if entry.compliant { "" } else { "danger" },
+                    for (index, entry) in page.iter().enumerate() {
+                        Fragment { key: "{index}",
+                        if index == 0 || page[index - 1].target_name != entry.target_name {
+                            tr { class: "group",
+                                th { colspan: "4", scope: "rowgroup", title: "{entry.target_name}",
+                                    {super::targets::short_image(&entry.target_name)}
+                                    small { class: "muted",
+                                        " \u{b7} " {kind_word(l, entry.target_kind)} " \u{b7} "
+                                        {group_count(l, counts.iter().find(|(t, _)| *t == entry.target_name).map_or(0, |(_, c)| *c))} } } }
+                        }
+                        tr { class: if entry.compliant { "" } else { "danger" },
                             td { strong { {entry.package_name.clone().unwrap_or_default()} } }
-                            td { code { "{entry.package_version}" } }
-                            td { code { "{entry.license}" } " "
-                                span { class: if entry.compliant { "tag verdict-passing" } else { "tag severity-critical" },
-                                    {if entry.compliant { Words::LicensesCompliant.get(l) } else { Words::LicensesRefused.get(l) }} } }
+                            td { if unread(&entry.package_version) { span { class: "muted", "\u{2014}" } } else { code { "{entry.package_version}" } } }
+                            td {
+                                if unread(&entry.license) {
+                                    // No licence read is not one allowed: said as unknown, not "Allowed" in green.
+                                    span { class: "tag", {Words::LicensesRiskUnknown.get(l)} }
+                                } else {
+                                    code { "{entry.license}" } " "
+                                    span { class: if entry.compliant { "tag verdict-passing" } else { "tag severity-critical" },
+                                        {if entry.compliant { Words::LicensesCompliant.get(l) } else { Words::LicensesRefused.get(l) }} }
+                                }
+                            }
                             td { span { class: "tag {risk_tint(entry.risk_category)}", {risk_word(l, entry.risk_category)} } }
-                            td { class: "target", title: "{entry.target_name}", {super::targets::short_image(&entry.target_name)} }
+                        }
                         }
                     }
                 }
             }
             }
             TablePager { lang: l, table, total }
+        }
+    }
+}
+
+/// What the policy refuses, first on the page — a pure component; nothing when nothing is refused.
+#[component]
+pub fn RefusedLicences(lang: Lang, rows: Vec<LicenseEntry>) -> Element {
+    let l = lang;
+    let refused: Vec<&LicenseEntry> = rows.iter().filter(|r| !r.compliant).collect();
+    rsx! {
+        if !refused.is_empty() {
+            div { class: "card refused-licences",
+                h2 { {Words::LicensesKpiRefused.get(l)} }
+                ul {
+                    for (index, entry) in refused.iter().enumerate() {
+                        li { key: "{index}",
+                            code { {entry.package_name.clone().unwrap_or_default()} " {entry.package_version}" } " \u{b7} "
+                            span { class: "tag severity-critical", "{entry.license}" } " \u{b7} "
+                            span { title: "{entry.target_name}", {super::targets::short_image(&entry.target_name)} }
+                            if let Some(reason) = &entry.violation_reason { small { class: "muted", " \u{2014} {reason}" } }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The conflicts with the release: the real ones a line each, worst first; the dependencies whose licence was not
+/// read in one line that opens — twenty-five of them drowned the one that mattered. A pure component.
+#[component]
+pub fn LicenseConflicts(lang: Lang, found: Vec<LicenseConflict>) -> Element {
+    let l = lang;
+    let (mut real, unknown): (Vec<LicenseConflict>, Vec<LicenseConflict>) = found
+        .into_iter()
+        .filter(|c| c.verdict != ConflictVerdict::Permissive)
+        .partition(|c| c.verdict != ConflictVerdict::UnknownLicence);
+    real.sort_by_key(|c| std::cmp::Reverse(c.risk_category as i64));
+    rsx! {
+        if real.is_empty() && unknown.is_empty() { p { {Words::LicensesNoConflict.get(l)} } }
+        ul { class: "conflicts",
+            for (index, conflict) in real.iter().enumerate() {
+                li { key: "{index}",
+                    span { class: "tag {verdict_tint(conflict.verdict)}", {verdict_word(l, conflict.verdict)} } " "
+                    code { {conflict.package_name.clone().unwrap_or_default()} " {conflict.package_version}" } " \u{b7} "
+                    "{conflict.license_expression} \u{b7} "
+                    span { title: "{conflict.target_name}", {super::targets::short_image(&conflict.target_name)} }
+                }
+            }
+        }
+        if !unknown.is_empty() {
+            details { class: "unknown-licences",
+                summary { {fill(Words::LicensesUnknownGroup.get(l), &[("count", &unknown.len().to_string())])} }
+                ul {
+                    for (index, conflict) in unknown.iter().enumerate() {
+                        li { key: "{index}",
+                            code { {conflict.package_name.clone().unwrap_or_default()}
+                                if !unread(&conflict.package_version) { " {conflict.package_version}" } } " \u{b7} "
+                            span { title: "{conflict.target_name}", {super::targets::short_image(&conflict.target_name)} }
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -241,6 +390,8 @@ pub fn Licenses() -> Element {
     // The release the conflicts are judged for — a proprietary product by default, as the server answers with
     // no `proprietary`: a strong copyleft is forbidden there, reciprocal under an open licence.
     let mut proprietary = use_signal(|| true);
+    // The figures above the table narrow it: "refused" shows what the policy refuses, "dependencies" all again.
+    let mut only_refused = use_signal(|| false);
     let conflicts = use_api(move |api, token| {
         let proprietary = proprietary();
         async move { api.license_conflicts_for(&token, proprietary).await }
@@ -297,11 +448,16 @@ pub fn Licenses() -> Element {
             // The estate's figures answer 404 to an account that does not see the whole estate: that is an answer.
             {Loaded::of(l, summary).pending(rsx! {}).refusal(withheld(l)).show(|figures| rsx! {
                 div { class: "kpis licence-kpis",
-                    div { class: "card kpi", span { class: "kpi-label", {Words::LicensesKpiDependencies.get(l)} }
+                    button { r#type: "button", class: "card kpi kpi-filter", aria_pressed: "{!only_refused()}",
+                        onclick: move |_| only_refused.set(false),
+                        span { class: "kpi-label", {Words::LicensesKpiDependencies.get(l)} }
                         span { class: "kpi-value", "{figures.total_dependencies}" } }
                     div { class: "card kpi", span { class: "kpi-label", {Words::LicensesKpiLicences.get(l)} }
                         span { class: "kpi-value", "{figures.unique_licenses}" } }
-                    div { class: "card kpi", span { class: "kpi-label", {Words::LicensesKpiRefused.get(l)} }
+                    button { r#type: "button", class: "card kpi kpi-filter", aria_pressed: "{only_refused()}",
+                        disabled: figures.non_compliant_count == 0,
+                        onclick: move |_| only_refused.set(true),
+                        span { class: "kpi-label", {Words::LicensesKpiRefused.get(l)} }
                         span { class: if figures.non_compliant_count > 0 { "kpi-value danger-ink" } else { "kpi-value ok-ink" }, "{figures.non_compliant_count}" } }
                 }
                 p { class: "visually-hidden", {fill(Words::LicensesTotal.get(l), &[
@@ -313,7 +469,8 @@ pub fn Licenses() -> Element {
             // The whole inventory goes to the table, which pages it: sorting one page cut beforehand would order
             // the wrong rows.
             {Loaded::of(l, inventory).worded(|failure| refused(Words::LicensesErrorLoad, failure)).show(|rows| rsx! {
-                    LicenseTable { lang: l, rows: rows.clone() }
+                    RefusedLicences { lang: l, rows: rows.clone() }
+                    LicenseTable { lang: l, rows: rows.clone(), only_refused: only_refused() }
                 })}
             h2 { {if proprietary() { Words::LicensesConflicts.get(l) } else { Gov::LicensesConflictsOpen.get(l) }} }
             div { class: "switches",
@@ -325,23 +482,13 @@ pub fn Licenses() -> Element {
                 small { {Gov::LicensesProprietaryHint.get(l)} }
             }
             {Loaded::of(l, conflicts).refusal(withheld(l)).show(|found| rsx! {
-                    if found.is_empty() { p { {Words::LicensesNoConflict.get(l)} } }
-                    ul {
-                        for (index, conflict) in found.iter().enumerate() {
-                            li { key: "{index}",
-                                strong { {conflict.package_name.clone().unwrap_or_default()} }
-                                " {conflict.package_version} — {conflict.license_expression} — "
-                                span { title: "{conflict.target_name}", {super::targets::short_image(&conflict.target_name)} }
-                                " "
-                                span { class: "tag {verdict_tint(conflict.verdict)}", {verdict_word(l, conflict.verdict)} } }
-                        }
-                    }
+                    LicenseConflicts { lang: l, found: found.clone() }
             })}
             h2 { {Words::LicensesMatrix.get(l)} }
             {Loaded::of(l, matrix).show(|cells| rsx! { CompatibilityMatrix { lang: l, cells: cells.clone() } })}
             h2 { {Words::LicensesPolicy.get(l)} }
             {Loaded::of(l, policy).show(|_| rsx! {
-            form { onsubmit: save_policy.clone(),
+            form { class: "licence-policy", onsubmit: save_policy.clone(),
                 fieldset { disabled: !writes,
                     legend { {Words::LicensesPolicyCategories.get(l)} }
                     for category in LicenseRiskCategory::ALL.iter().copied() {
