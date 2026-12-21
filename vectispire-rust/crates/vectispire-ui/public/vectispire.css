@@ -6966,6 +6966,14 @@ form.weights > button {
   margin: 0;
 }
 
+/* A card a third of the page wide holds its title or its link on one line, not both: at 1280 px "Open backlog
+   by severity" and "Issues →" each broke in two beside one another (RC 1 review, E-12). The link goes under. */
+.card-head.stacked {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+}
+
 .more-link {
   font-size: var(--text-sm);
   font-weight: 500;

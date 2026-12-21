@@ -310,7 +310,7 @@ pub fn BacklogBySeverity(lang: Lang, counts: BTreeMap<String, i64>, quality: i64
         ],
     );
     rsx! {
-        div { class: "card-head",
+        div { class: "card-head stacked",
             h2 { {Words::BacklogTitle.get(l)} }
             Link { to: NavigationTarget::Internal(super::backlog_address(&BacklogFilter::default())), class: "more-link",
                 {crate::i18n::Text::MenuIssues.get(l)} " \u{2192}" }
