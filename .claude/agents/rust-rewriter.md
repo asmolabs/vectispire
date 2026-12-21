@@ -289,6 +289,21 @@ corrected rather than reproduced. **Record each deliberate difference** in `ARCH
   anything goes to the domain (`checklists::decisions`) with its unit tests; the service holds the order of the
   reads and writes around it and is called by a test with no request. `project_checklists::sign_off` was 250
   lines of reads, refusals, audits and signing in a handler, testable only through HTTP and a database.
+- **A route does not name `vectispire_storage`** (`tests/layering.rs`): its reads and writes are a service's
+  (`src/services/`, or the module's own application layer), its refusals the domain's. The four-eyes rule of
+  a standing triage rule, its expiry and the approver's independence were handler lines, as were an
+  exception's approval and refusal (A-3): they are `triage_rules::gestures` and `exceptions::requests` now.
+  `NOT_YET_MOVED` lists the files still to move and takes no new one.
+- **A route that names something to a caller who may be restricted takes it as `Scoped<R>`** — never a bare
+  `Caller<R>` whose allowance the body is trusted to resolve. The proof was a reading of the source: the
+  caller's name anywhere in the body passed, an audit entry included, and a query's identifier was not looked
+  at (A-6). `every_target_route_resolves_visibility` reads the extractors from the router; a service that
+  reaches a target takes the `&Allowance` as a parameter.
+- **A route is declared in its module's function** (`routes/{platform,findings,assessment,delivery}.rs`,
+  `fn <module>_routes()`), never in one function for the whole API: 302 paths in one function were a conflict
+  at every pull request (A-8).
+- **A list is narrowed in the statement, by state and by scope** — `triage_rules::seen`: the rules list read
+  the whole table and asked, rule by rule, whether its reader saw the scope (A-9).
 - **A list is paged in storage, after the visibility — never `ListWindow::cut()` over a full load.** The
   visibility predicate (`narrowing::targets_in`, `repositories_in`) and `limit ? offset ?` go into one
   statement, then the page's rows are read together by a batched `*_for_ids`-style read (`triage_history::

@@ -5488,134 +5488,277 @@ fn caller_of(signature: &str) -> Option<(&str, &str)> {
     Some((name, &marker[..marker.find('>')?]))
 }
 
-/// Whether a caller admitted under `marker` may be one that does not see every target: an account of any
-/// role, a writer, a checklist writer, a coverage reader — or **a key**, whatever role the route asks of its owner. A key
-/// restricted to one target keeps its owner's role: an administrator's restricted key once triggered a
-/// scan of every repository through a route "for administrators".
-fn may_be_restricted(marker: &str) -> bool {
-    let role = marker
-        .split(',')
-        .next()
-        .unwrap_or_default()
-        .rsplit("::")
-        .next()
-        .unwrap_or_default()
-        .trim();
-    let takes_a_key = marker.contains(',');
-    matches!(
-        role,
-        "AnyAccount" | "Writer" | "ChecklistWriter" | "CoverageReader"
-    ) || takes_a_key
-}
-
-fn word_in(text: &str, word: &str) -> bool {
-    text.match_indices(word).any(|(at, _)| {
-        let before = text[..at].chars().next_back();
-        let after = text[at + word.len()..].chars().next();
-        let part = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || c == '_');
-        !part(before) && !part(after)
+/// Whether `body` hands `caller` on **as an argument** — `service::read(&state, &caller, id)`,
+/// `Actor::from(&caller)` — which is what handing a caller to the service that resolves its allowance looks
+/// like. The caller's name anywhere in the body used to pass: `caller.record(…)`, an audit entry, read as a
+/// resolved visibility.
+fn handed_as_argument(body: &str, caller: &str) -> bool {
+    body.match_indices(caller).any(|(at, _)| {
+        let before = body[..at].trim_end().chars().next_back();
+        let after = body[at + caller.len()..].trim_start().chars().next();
+        matches!(before, Some('&' | '(' | ',')) && matches!(after, Some(',' | ')'))
     })
 }
 
-/// **Handler by handler**, not file by file: a handler that takes an id from its path and admits a caller
-/// who may not see every target either resolves `caller.allowance(&state)` itself or hands its caller to
-/// the service that does. One that does neither — `_caller`, a path id, a query — is the route that answers
-/// about a target its caller cannot see. Read per file, one `.allowance(` passed every handler beside it;
-/// read by three markers, every route a restricted key reaches under another one was not looked at.
+/// `vectispire_server::routes::assessment::triage_rules::list` → `triage_rules::list`: the handler as the
+/// lists below name it.
+fn short(handler: &str) -> String {
+    let mut parts: Vec<&str> = handler.rsplit("::").take(2).collect();
+    parts.reverse();
+    parts.join("::")
+}
+
+/// The handlers whose path or query names nothing a visibility narrows: `(module::handler, why)`.
+const INSTALLATION_WIDE: &[(&str, &str)] = &[
+    (
+        "plugins::get",
+        "a scanner plugin of the catalogue, the same for every account",
+    ),
+    (
+        "plugins::list",
+        "the catalogue of scanner plugins, the same for every account; the query is a filter on it",
+    ),
+    (
+        "threat_intel::lookup",
+        "what the public feeds record about a CVE",
+    ),
+    (
+        "project_documents::schema",
+        "the JSON Schema of an export's major version",
+    ),
+    (
+        "audit::page",
+        "the audit trail, read whole by whoever may read it: an entry belongs to no target's estate",
+    ),
+    (
+        "audit_dossier::export",
+        "the audit dossier of a period, the trail's own export",
+    ),
+    (
+        "scan_coverage::forges",
+        "the forges' inventory, served only to a reader of the whole estate (`EstateInventoryReader`)",
+    ),
+    (
+        "scan_coverage::forges_csv",
+        "the forges' inventory as CSV, served only to a reader of the whole estate",
+    ),
+    (
+        "sessions::end",
+        "one of the caller's own sessions, looked for among the caller's and nowhere else",
+    ),
+    ("sessions::end_others", "the caller's own sessions"),
+    ("sessions::list", "the caller's own sessions"),
+    (
+        "transparency::sbom",
+        "the product's own bill of materials, the same for every account",
+    ),
+];
+
+/// The handlers that still take a bare `Caller` and hand it to the function that resolves its allowance,
+/// as they did before [`vectispire_server::auth::Scoped`] existed. **This list only shrinks**: a handler
+/// added here is a route whose visibility no type proves, and one moved to `Scoped` must leave it (a stale
+/// line fails). Until then each is held to the reading below — its caller handed on as an argument.
+const HANDS_ITS_CALLER_ON: &[&str] = &[
+    "api_inventory::export_openapi",
+    "api_inventory::overview",
+    "asvs::export_csv",
+    "asvs::export_json",
+    "asvs::project_view",
+    "asvs::save_entry",
+    "asvs::set_level",
+    "badges::publish",
+    "badges::revoke",
+    "badges::state_of",
+    "containers::trigger_scan",
+    "exploration::attack_path",
+    "exploration::attack_paths_overview",
+    "exploration::diff",
+    "exploration::diff_latest",
+    "exploration::explore",
+    "exploration::search",
+    "exploration::top",
+    "exploration::versions",
+    "exports::scan_csaf",
+    "exports::scan_cyclonedx",
+    "exports::scan_openvex",
+    "exports::target_csaf",
+    "exports::target_csv",
+    "exports::target_posture_pdf",
+    "exports::target_sarif",
+    "exports::target_vex",
+    "history::csv",
+    "history::dossier",
+    "history::pdf",
+    "imports::build_sbom_history",
+    "imports::coverage_history",
+    "imports::import_build_sbom",
+    "imports::import_coverage",
+    "imports::import_sarif",
+    "imports::import_test_report",
+    "imports::sarif_history",
+    "imports::test_report_history",
+    "issue_reports::csv",
+    "issue_reports::pdf",
+    "issue_tickets::attach",
+    "issue_tickets::link",
+    "issue_tickets::list",
+    "licenses::conflicts",
+    "licenses::inventory",
+    "licenses::summary",
+    "owasp::coverage",
+    "owasp::coverage_csv",
+    "owasp::latest_review",
+    "owasp::request_review",
+    "owasp::review_pdf",
+    "owasp::weekly_coverage",
+    "posture::container_card",
+    "posture::coverage",
+    "posture::debt",
+    "posture::distribution",
+    "posture::high_impact_fixes",
+    "posture::repository_card",
+    "project_checklists::answer",
+    "project_checklists::answer_as_measured",
+    "project_checklists::attach_file",
+    "project_checklists::attach_link",
+    "project_checklists::bundle",
+    "project_checklists::confirm",
+    "project_checklists::contact_candidates",
+    "project_checklists::contacts",
+    "project_checklists::context",
+    "project_checklists::dismiss_suggestion",
+    "project_checklists::download",
+    "project_checklists::excerpts",
+    "project_checklists::history",
+    "project_checklists::link_contact",
+    "project_checklists::list",
+    "project_checklists::measurements",
+    "project_checklists::offered",
+    "project_checklists::open",
+    "project_checklists::progress",
+    "project_checklists::read",
+    "project_checklists::reopen",
+    "project_checklists::request_suggestions",
+    "project_checklists::return_to_authors",
+    "project_checklists::set_excerpts",
+    "project_checklists::sign_off",
+    "project_checklists::submit",
+    "project_checklists::suggestion_exchange",
+    "project_checklists::suggestions_of",
+    "project_checklists::unlink_contact",
+    "project_checklists::withdraw",
+    "projects::components",
+    "projects::get_one",
+    "repositories::trigger_scan",
+    "scan_coverage::report",
+    "scan_coverage::report_csv",
+    "scan_coverage::target",
+    "triage::decide",
+];
+
+/// **The "404, never 403" guarantee, read from the router's types** (A-6). Every route whose signature takes
+/// a path parameter or a query from a caller that may not see every target — a role without the global
+/// scope, or a key — takes that caller as `Scoped`: its visibility is resolved as the request is admitted
+/// and is in the handler's hands, where leaving it unused does not compile. The routes come from the router
+/// itself (`routes::visibility`), so a handler in a file nobody reads, or one that takes its identifier from
+/// the query, is in the count; the requirement is its extractor's type, not a word of its source.
 ///
-/// What it does not prove: that the service a caller is handed to resolves the allowance — each module's
-/// own HTTP tests do, with a restricted account and a restricted key.
+/// A route that does not must be named: in [`INSTALLATION_WIDE`] with why nothing it names is narrowed, or in
+/// [`HANDS_ITS_CALLER_ON`], the handlers not yet moved — which a new route cannot join unseen, and which are
+/// held to the stricter of the two readings this test used to make of every handler.
+///
+/// What it does not prove: that the allowance a handler holds is applied to the identifier it was given —
+/// each module's own HTTP tests do, with a restricted account and a restricted key.
 #[test]
 fn every_target_route_resolves_visibility() {
-    /// The handlers whose path names nothing a visibility narrows: `(file, handler, why)`.
-    const INSTALLATION_WIDE: &[(&str, &str, &str)] = &[
-        (
-            "plugins.rs",
-            "get",
-            "a scanner plugin of the catalogue, the same for every account",
-        ),
-        (
-            "threat_intel.rs",
-            "lookup",
-            "what the public feeds record about a CVE",
-        ),
-        (
-            "project_documents.rs",
-            "schema",
-            "the JSON Schema of an export's major version",
-        ),
-    ];
-
-    fn collect_route_files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
-        for entry in std::fs::read_dir(dir).expect("read src/routes") {
-            let path = entry.expect("dir entry").path();
-            if path.is_dir() {
-                collect_route_files(&path, out);
-            } else if path.extension().and_then(|e| e.to_str()) == Some("rs") {
-                out.push(path);
-            }
-        }
-    }
-
-    let routes_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/routes");
-    let mut route_files = Vec::new();
-    collect_route_files(&routes_dir, &mut route_files);
-    route_files.sort();
-    let mut checked = 0usize;
-    let mut unresolved = Vec::new();
-
-    for path in route_files {
-        let file = path
-            .file_name()
-            .and_then(|n| n.to_str())
-            .expect("utf-8 file name")
-            .to_owned();
-        let source = std::fs::read_to_string(&path).expect("read route file");
-        for handler in route_fns(&source) {
-            let Some((caller, marker)) = caller_of(handler.signature) else {
-                continue;
-            };
-            if !handler.signature.contains("Path") || !may_be_restricted(marker) {
-                continue;
-            }
-            checked += 1;
-            let resolves = handler.body.contains(".allowance(");
-            let hands_over = !caller.starts_with('_') && word_in(handler.body, caller);
-            if !resolves && !hands_over {
-                unresolved.push((file.clone(), handler.name.to_owned()));
-            }
-        }
-    }
-
-    assert!(
-        checked >= 100,
-        "expected at least 100 handlers taking a path id from a caller that may be restricted, saw {checked}"
-    );
-    let listed: Vec<(String, String)> = INSTALLATION_WIDE
+    let routes = vectispire_server::routes::visibility();
+    let narrowed: Vec<_> = routes
         .iter()
-        .map(|(file, handler, _)| ((*file).to_owned(), (*handler).to_owned()))
+        .filter(|(_, _, _, scope)| scope.names_something && scope.restrictable)
         .collect();
-    let missing: Vec<_> = unresolved.iter().filter(|h| !listed.contains(h)).collect();
     assert!(
-        missing.is_empty(),
-        "a handler taking a path id from a caller that may not see every target must resolve .allowance(&state) or hand its caller to the service that does — or be listed in INSTALLATION_WIDE with its reason: {missing:?}"
+        narrowed.len() >= 130,
+        "expected at least 130 routes naming something to a caller that may be restricted, saw {}",
+        narrowed.len()
     );
-    // A line of the list that no longer excuses anything is a handler somebody would add beside it, unread.
-    let stale: Vec<_> = listed.iter().filter(|h| !unresolved.contains(h)).collect();
+    let resolved = narrowed.iter().filter(|route| route.3.resolved).count();
+    assert!(
+        resolved >= 45,
+        "expected at least 45 routes taking their caller as Scoped, saw {resolved}"
+    );
+    let unresolved: std::collections::BTreeSet<String> = narrowed
+        .iter()
+        .filter(|route| !route.3.resolved)
+        .map(|route| short(route.2))
+        .collect();
+    let installation_wide: std::collections::BTreeSet<String> = INSTALLATION_WIDE
+        .iter()
+        .map(|(handler, _)| (*handler).to_owned())
+        .collect();
+    let hands_on: std::collections::BTreeSet<String> = HANDS_ITS_CALLER_ON
+        .iter()
+        .map(|handler| (*handler).to_owned())
+        .collect();
+
+    let unlisted: Vec<_> = unresolved
+        .iter()
+        .filter(|handler| !installation_wide.contains(*handler) && !hands_on.contains(*handler))
+        .collect();
+    assert!(
+        unlisted.is_empty(),
+        "a route taking a path parameter or a query from a caller that may not see every target takes its \
+         caller as `Scoped<…>` — or is listed in INSTALLATION_WIDE with its reason: {unlisted:?}"
+    );
+    // A line of a list that no longer excuses anything is a handler somebody would add beside it, unread.
+    let stale: Vec<_> = installation_wide
+        .union(&hands_on)
+        .filter(|handler| !unresolved.contains(*handler))
+        .collect();
     assert!(
         stale.is_empty(),
-        "INSTALLATION_WIDE lists a handler that needs no excuse any more: {stale:?}"
+        "a list names a handler that needs no excuse any more — remove it: {stale:?}"
     );
-    // Also verify the router itself is non-empty and matches `route_paths()`.
-    let paths = vectispire_server::routes::route_paths();
+    let both: Vec<_> = installation_wide.intersection(&hands_on).collect();
+    assert!(both.is_empty(), "listed twice: {both:?}");
+
+    // The handlers not yet moved, read as text: each resolves the allowance itself or hands its caller on.
+    let routes_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/routes");
+    let mut forgetful = Vec::new();
+    for (_, _, handler, _) in narrowed.iter().filter(|route| !route.3.resolved) {
+        let name = short(handler);
+        if !hands_on.contains(&name) {
+            continue;
+        }
+        let mut parts = handler.rsplit("::");
+        let (function, module, area) = (
+            parts.next().unwrap_or_default(),
+            parts.next().unwrap_or_default(),
+            parts.next().unwrap_or_default(),
+        );
+        let path = routes_dir.join(area).join(format!("{module}.rs"));
+        let source =
+            std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        let handlers = route_fns(&source);
+        let found = handlers
+            .iter()
+            .find(|h| h.name == function)
+            .unwrap_or_else(|| panic!("{name}: not found in {}", path.display()));
+        let hands_over = caller_of(found.signature).is_some_and(|(caller, _)| {
+            !caller.starts_with('_') && handed_as_argument(found.body, caller)
+        });
+        if !found.body.contains(".allowance(") && !hands_over {
+            forgetful.push(name);
+        }
+    }
     assert!(
-        paths.len() > 100,
-        "unexpectedly few routes: {}",
-        paths.len()
+        forgetful.is_empty(),
+        "a handler of HANDS_ITS_CALLER_ON neither resolves .allowance(&state) nor hands its caller on as an \
+         argument: {forgetful:?}"
     );
 }
 
-/// The reading above, on the three shapes it must tell apart — and on the two it was blind to.
+/// The reading of the handlers not yet moved, on the shapes it must tell apart — and on the one it was
+/// blind to: a caller named only to write an audit entry.
 #[test]
 fn the_visibility_guard_reads_handlers_and_keys() {
     let source = "
@@ -5643,11 +5786,21 @@ pub(in crate::routes) async fn forgets(
 ) -> ApiResult<Json<View>> {
     Ok(Json(read(&state.db, id).await?))
 }
+
+pub(in crate::routes) async fn only_audits(
+    State(state): State<AppState>,
+    caller: Caller<Administrator, ScanScope>,
+    Path(id): Path<i64>,
+) -> ApiResult<Json<View>> {
+    let view = read(&state.db, id).await?;
+    state.audit(caller.record(Operation::Read, id.to_string(), caller.actor())).await;
+    Ok(Json(view))
+}
 ";
     let handlers = route_fns(source);
     assert_eq!(
         handlers.iter().map(|h| h.name).collect::<Vec<_>>(),
-        ["resolves", "hands_over", "forgets"]
+        ["resolves", "hands_over", "forgets", "only_audits"]
     );
     assert_eq!(
         caller_of(handlers[1].signature),
@@ -5657,16 +5810,49 @@ pub(in crate::routes) async fn forgets(
         caller_of(handlers[2].signature).map(|c| c.0),
         Some("_caller")
     );
-    // A key under an administrator's marker may be restricted; a session's administrator sees everything.
-    assert!(may_be_restricted("Administrator, ScanScope"));
-    assert!(may_be_restricted("R, A"));
-    assert!(may_be_restricted("crate::auth::Writer"));
-    assert!(!may_be_restricted("Administrator"));
-    assert!(!may_be_restricted("GovernanceReader"));
     assert!(handlers[0].body.contains(".allowance("));
-    assert!(word_in(handlers[1].body, "caller"));
-    assert!(!word_in(handlers[2].body, "caller"));
-    assert!(!word_in("the_caller_id", "caller"));
+    assert!(handed_as_argument(handlers[1].body, "caller"));
+    assert!(!handed_as_argument(handlers[2].body, "caller"));
+    // The caller's name is all over this body, and its visibility nowhere.
+    assert!(!handed_as_argument(handlers[3].body, "caller"));
+    assert!(handed_as_argument(
+        "let actor = Actor::from(&caller);",
+        "caller"
+    ));
+    assert!(!handed_as_argument("the_caller_id(x)", "caller"));
+    assert_eq!(
+        short("vectispire_server::routes::assessment::triage_rules::list"),
+        "triage_rules::list"
+    );
+}
+
+/// What the router's types say of a caller: a session's administrator sees everything, a key under an
+/// administrator's marker may be restricted, and `Scoped` is what resolves.
+#[test]
+fn the_router_knows_which_callers_may_be_restricted() {
+    let routes = vectispire_server::routes::visibility();
+    let scope_of = |method: &Method, path: &str| {
+        routes
+            .iter()
+            .find(|(m, p, _, _)| m == method && *p == path)
+            .map(|route| route.3)
+            .unwrap_or_else(|| panic!("{method} {path}"))
+    };
+    // Any account, a path id, taken as `Scoped`.
+    let rule = scope_of(&Method::GET, "/api/v1/triage-rules/{id}");
+    assert!(rule.names_something && rule.restrictable && rule.resolved);
+    // An identifier in the query is in the count as one in the path.
+    let rules = scope_of(&Method::GET, "/api/v1/triage-rules");
+    assert!(rules.names_something && rules.restrictable && rules.resolved);
+    // An administrator's session sees everything: nothing to resolve.
+    let account = scope_of(&Method::PATCH, "/api/v1/users/{id}");
+    assert!(account.names_something && !account.restrictable);
+    // An administrator's key is narrowed by its restriction, whatever its owner's role.
+    let scan = scope_of(&Method::POST, "/api/v1/repositories/{id}/scan");
+    assert!(scan.names_something && scan.restrictable);
+    // No caller at all: the sign-in door.
+    let login = scope_of(&Method::POST, "/api/v1/auth/login");
+    assert!(!login.restrictable && !login.resolved);
 }
 
 #[tokio::test]

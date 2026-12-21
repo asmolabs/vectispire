@@ -10,7 +10,7 @@
 //! stored: an attachment, `nosniff`, `Content-Security-Policy: sandbox`, and `Vectispire-Document-Status`
 //! saying whether the installation still stands by it.
 
-use crate::auth::{AnyAccount, Caller};
+use crate::auth::{AnyAccount, Scoped};
 use crate::error::{ApiError, ApiResult};
 use crate::extract::{Body, Params};
 use crate::routes::accounts::{ListQuery, path_id};
@@ -43,13 +43,12 @@ pub(in crate::routes) struct ReportRequest {
 /// 202 with the run, pending. Audited `REPORT_REQUESTED`.
 pub(in crate::routes) async fn request(
     State(state): State<AppState>,
-    caller: Caller<AnyAccount>,
+    Scoped { caller, allowance }: Scoped<AnyAccount>,
     Path(raw): Path<segment::Id>,
     headers: HeaderMap,
     Body(body): Body<ReportRequest>,
 ) -> ApiResult<crate::openapi::Accepted<RunView>> {
     let project = path_id(&raw, "project")?;
-    let allowance = caller.allowance(&state).await?;
     let project_name = require_whole_project(&state, &allowance, project).await?;
     if !may_export(caller.account.role) {
         return Err(ApiError::forbidden(GOVERNOR_REFUSED));
@@ -123,13 +122,12 @@ impl From<RequestRefused> for ApiError {
 /// `GET /api/v1/projects/{id}/reports`: newest first, the latest 200 — or one window of them.
 pub(in crate::routes) async fn list(
     State(state): State<AppState>,
-    caller: Caller<AnyAccount>,
+    Scoped { allowance, .. }: Scoped<AnyAccount>,
     Path(raw): Path<segment::Id>,
     Params(query): Params<ListQuery>,
 ) -> ApiResult<Json<Vec<RunView>>> {
     let project = path_id(&raw, "project")?;
     let window = ListWindow::requested(query.limit, query.offset)?;
-    let allowance = caller.allowance(&state).await?;
     require_whole_project(&state, &allowance, project).await?;
     let page = store::runs(&state.db, project, window).await?;
     let digests: Vec<String> = page
@@ -156,12 +154,11 @@ fn run_id(raw: &str) -> ApiResult<i64> {
 /// `GET /api/v1/projects/{id}/reports/{run}`.
 pub(in crate::routes) async fn read(
     State(state): State<AppState>,
-    caller: Caller<AnyAccount>,
+    Scoped { allowance, .. }: Scoped<AnyAccount>,
     Path((raw, raw_run)): Path<(segment::Id, segment::Id)>,
 ) -> ApiResult<Json<RunView>> {
     let project = path_id(&raw, "project")?;
     let run_id = run_id(&raw_run)?;
-    let allowance = caller.allowance(&state).await?;
     require_whole_project(&state, &allowance, project).await?;
     let run = store::run(&state.db, project, run_id)
         .await?
@@ -178,12 +175,11 @@ pub(in crate::routes) async fn read(
 /// `VECTI-SEC-032` as well.
 pub(in crate::routes) async fn document(
     State(state): State<AppState>,
-    caller: Caller<AnyAccount>,
+    Scoped { caller, allowance }: Scoped<AnyAccount>,
     Path((raw, raw_run)): Path<(segment::Id, segment::Id)>,
 ) -> ApiResult<Response> {
     let project = path_id(&raw, "project")?;
     let run_id = run_id(&raw_run)?;
-    let allowance = caller.allowance(&state).await?;
     require_whole_project(&state, &allowance, project).await?;
     let run = store::run(&state.db, project, run_id)
         .await?
@@ -273,11 +269,10 @@ pub(in crate::routes) async fn document(
 /// anything else answers `unknown`, alike.
 pub(in crate::routes) async fn status(
     State(state): State<AppState>,
-    caller: Caller<AnyAccount>,
+    Scoped { allowance, .. }: Scoped<AnyAccount>,
     Path(raw): Path<String>,
 ) -> ApiResult<Json<DocumentStatus>> {
     let digest = runs::document_digest(&raw).map_err(|e| ApiError::bad_request(e.to_string()))?;
-    let allowance = caller.allowance(&state).await?;
     let produced = store::produced_with_digest(&state.db, &digest).await?;
     let mut seen_whole: std::collections::BTreeMap<i64, bool> = std::collections::BTreeMap::new();
     let mut visible = Vec::new();

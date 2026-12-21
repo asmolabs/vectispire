@@ -8,7 +8,7 @@
 //! number. A target or a scan the caller may not see is refused exactly as an absent one (404); an
 //! aggregate is read through the caller's visibility, never filtered after the read.
 
-use crate::auth::{AnyAccount, Caller, ExportScope};
+use crate::auth::{AnyAccount, Caller, ExportScope, Scoped};
 use crate::error::{ApiError, ApiResult};
 use crate::extract::Params;
 use crate::segment;
@@ -460,11 +460,10 @@ pub(in crate::routes) async fn aggregate_cyclonedx(
 /// found." for a project absent and for one the caller sees nothing of.
 pub(in crate::routes) async fn project_cyclonedx(
     State(state): State<AppState>,
-    caller: Caller<AnyAccount, ExportScope>,
+    Scoped { allowance, .. }: Scoped<AnyAccount, ExportScope>,
     Path(project_id): Path<segment::Id>,
 ) -> ApiResult<Response> {
     let id = path_long("projectId", &project_id)?;
-    let allowance = caller.allowance(&state).await?;
     let (name, filed) = match store::project(&state.db, id).await? {
         Some((name, filed)) => (Some(name), filed),
         None => (None, std::collections::BTreeSet::new()),

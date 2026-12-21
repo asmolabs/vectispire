@@ -6,7 +6,9 @@
 //! estate. A target the summary is asked for but the caller does not see is not refused — it reads
 //! as a target with nothing, as Java answers it.
 
-use crate::auth::{AnyAccount, Caller, ExportScope, GovernanceReader, ReadScope, SecurityLead};
+use crate::auth::{
+    AnyAccount, Caller, ExportScope, GovernanceReader, ReadScope, Scoped, SecurityLead,
+};
 use crate::error::{ApiError, ApiResult};
 use crate::extract::{Body, Params};
 use crate::segment;
@@ -97,11 +99,11 @@ pub(crate) async fn estate(state: &AppState, visible: &Visibility) -> ApiResult<
 /// of the estate, or of the target `targetId` names (`repository:<id>` or `container:<id>`).
 pub(in crate::routes) async fn summary(
     State(state): State<AppState>,
-    caller: Caller<AnyAccount, ReadScope>,
+    Scoped { allowance, .. }: Scoped<AnyAccount, ReadScope>,
     Params(query): Params<SummaryQuery>,
 ) -> ApiResult<Json<ComplianceSummary>> {
     let scope = SummaryScope::parse(query.target_id.as_deref())?;
-    let visible = caller.allowance(&state).await?.visibility;
+    let visible = allowance.visibility;
     Ok(Json(estate(&state, &visible).await?.summary(scope)))
 }
 
@@ -111,11 +113,11 @@ pub(in crate::routes) async fn summary(
 /// read: an absent, blank, `ALL`, `null` or `undefined` target is the whole estate, never a target so named.
 pub(in crate::routes) async fn export_pdf(
     State(state): State<AppState>,
-    caller: Caller<AnyAccount, ExportScope>,
+    Scoped { caller, allowance }: Scoped<AnyAccount, ExportScope>,
     Params(query): Params<SummaryQuery>,
 ) -> ApiResult<Response> {
     let scope = SummaryScope::parse(query.target_id.as_deref())?;
-    let visible = caller.allowance(&state).await?.visibility;
+    let visible = allowance.visibility;
     let summary = estate(&state, &visible).await?.summary(scope);
     state
         .audit(caller.record(
@@ -155,11 +157,11 @@ pub(in crate::routes) async fn export_pdf(
 /// as people spell it (`NIS2`, `iso-27001`, `EU_CRA`).
 pub(in crate::routes) async fn framework(
     State(state): State<AppState>,
-    caller: Caller<AnyAccount, ReadScope>,
+    Scoped { allowance, .. }: Scoped<AnyAccount, ReadScope>,
     Path(framework): Path<String>,
 ) -> ApiResult<Json<ComplianceEvaluation>> {
     let framework = Framework::from_identifier(&framework)?;
-    let visible = caller.allowance(&state).await?.visibility;
+    let visible = allowance.visibility;
     let summary = estate(&state, &visible)
         .await?
         .summary(SummaryScope::Estate);

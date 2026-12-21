@@ -10,7 +10,7 @@
 //! (`parity/Scorecards.java`). The rest are screen routes, designed with the screens
 //! (`ARCHITECTURE.md`, "Differences with Java").
 
-use crate::auth::{Administrator, AnyAccount, Caller, GovernanceReader, ReadScope};
+use crate::auth::{Administrator, AnyAccount, Caller, GovernanceReader, ReadScope, Scoped};
 use crate::error::{ApiError, ApiResult};
 use crate::extract::Params;
 use crate::routes::compliance;
@@ -173,11 +173,11 @@ pub(in crate::routes) struct DaysQuery {
 /// 1 to 365), and the mean time to resolve what was resolved in them.
 pub(in crate::routes) async fn trends(
     State(state): State<AppState>,
-    caller: Caller<AnyAccount>,
+    Scoped { allowance, .. }: Scoped<AnyAccount>,
     Params(query): Params<DaysQuery>,
 ) -> ApiResult<Json<Trends>> {
     let window = WindowDays::parse(query.days, 90, 1)?;
-    let visible = caller.allowance(&state).await?.visibility;
+    let visible = allowance.visibility;
     let today = Day::of(state.clock.now());
     let since = today.minus_days(i64::from(window.get()) - 1).start();
     let lifespans = store::lifespans_since(&state.db, &visible, Some(since)).await?;
@@ -194,11 +194,11 @@ pub(in crate::routes) async fn trends(
 /// default, 7 to 365), and the all-time maturity ranking graded by the cards.
 pub(in crate::routes) async fn posture_analytics(
     State(state): State<AppState>,
-    caller: Caller<AnyAccount>,
+    Scoped { allowance, .. }: Scoped<AnyAccount>,
     Params(query): Params<DaysQuery>,
 ) -> ApiResult<Json<PostureTrendAnalytics>> {
     let window = WindowDays::parse(query.days, 30, 7)?;
-    let visible = caller.allowance(&state).await?.visibility;
+    let visible = allowance.visibility;
     let now = state.clock.now();
     let issues =
         store::observations(&state.db, &visible, analytics::window_start(window, now)).await?;
@@ -253,7 +253,7 @@ pub(in crate::routes) async fn security_overview(
 /// the register holds what a pipeline was answered, not what somebody looked at.
 pub(in crate::routes) async fn release(
     State(state): State<AppState>,
-    caller: Caller<AnyAccount>,
+    Scoped { allowance, .. }: Scoped<AnyAccount>,
     Path((kind, id)): Path<(String, segment::Id)>,
 ) -> ApiResult<Json<ReleaseCheck>> {
     let id = query_param::path_id(&id)?;
@@ -264,7 +264,7 @@ pub(in crate::routes) async fn release(
         ))
     })?;
     let target = ScanTarget::of(kind, id);
-    caller.allowance(&state).await?.visibility.require(target)?;
+    allowance.visibility.require(target)?;
     let posture = postures(&state, &Visibility::only([target]))
         .await?
         .into_iter()
@@ -544,11 +544,10 @@ async fn scope_compliance(state: &AppState, scope: &Scope) -> ApiResult<Json<Sco
 /// does not exist and one the caller sees nothing of.
 pub(in crate::routes) async fn project_compliance(
     State(state): State<AppState>,
-    caller: Caller<AnyAccount, ReadScope>,
+    Scoped { allowance, .. }: Scoped<AnyAccount, ReadScope>,
     Path(raw): Path<segment::Id>,
 ) -> ApiResult<Json<ScopeCompliance>> {
     let id = query_param::path_id(&raw)?;
-    let allowance = caller.allowance(&state).await?;
     let members = solutions::project(&state.db, id)
         .await?
         .ok_or(ProjectNotFound)?;
@@ -566,11 +565,10 @@ pub(in crate::routes) async fn project_compliance(
 /// projects; "Solution not found." for one that does not exist and one the caller sees nothing of.
 pub(in crate::routes) async fn solution_compliance(
     State(state): State<AppState>,
-    caller: Caller<AnyAccount, ReadScope>,
+    Scoped { allowance, .. }: Scoped<AnyAccount, ReadScope>,
     Path(raw): Path<segment::Id>,
 ) -> ApiResult<Json<ScopeCompliance>> {
     let id = query_param::path_id(&raw)?;
-    let allowance = caller.allowance(&state).await?;
     let estate = solutions::estate(&state.db).await?;
     let solution = scope::solution(
         &estate,
