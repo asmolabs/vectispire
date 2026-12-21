@@ -571,6 +571,13 @@ impl<const LIMIT: usize> Extracts for crate::extract::RawBody<LIMIT> {
     }
 }
 
+/// The same bytes, written to a file as they arrive: the contract does not say where a body is held.
+impl<const LIMIT: usize> Extracts for crate::extract::SpooledBody<LIMIT> {
+    fn describe(operation: &mut Operation, schemas: &mut Generators) {
+        <crate::extract::RawBody<LIMIT> as Extracts>::describe(operation, schemas);
+    }
+}
+
 /// What reads nothing a client sends in the contract's terms: the state, the client's address, the headers
 /// a route inspects itself, the raw query a route parses itself.
 macro_rules! silent {

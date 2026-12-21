@@ -432,6 +432,8 @@ impl Produced {
     }
 }
 
+const BYTE_ORDER_MARK: &[u8; 3] = b"\xEF\xBB\xBF";
+
 impl ScanArtifacts {
     /// The body as the JVM's mapper reads it.
     ///
@@ -440,10 +442,53 @@ impl ScanArtifacts {
     /// document is never read (`{…} trailing` is accepted), a UTF-8 byte-order mark is skipped, and a
     /// scalar is coerced as `jackson` describes. What is not the same is written in `ARCHITECTURE.md`.
     pub fn read(body: &[u8]) -> Result<Self, UnreadableArtifacts> {
-        let body = body.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(body);
-        let document = serde_json::Deserializer::from_slice(body)
+        let body = body.strip_prefix(BYTE_ORDER_MARK).unwrap_or(body);
+        Self::from_first(
+            serde_json::Deserializer::from_slice(body)
+                .into_iter::<Value>()
+                .next(),
+        )
+    }
+
+    /// [`Self::read`] for a body that was not kept in memory: a result runs to 256 MiB, and the control
+    /// plane spools it to a file. The same document is read from the same bytes — `the_two_readings_agree`
+    /// holds them to it.
+    ///
+    /// # Errors
+    /// The outer error is the reader's — the file could not be read, which is this side's failure and not
+    /// the agent's; the inner one is [`Self::read`]'s.
+    pub fn read_from(
+        mut reader: impl std::io::Read,
+    ) -> std::io::Result<Result<Self, UnreadableArtifacts>> {
+        // The first bytes, to skip a byte-order mark: a short read is not the end, so read until three
+        // are there or nothing follows.
+        let mut start = [0_u8; BYTE_ORDER_MARK.len()];
+        let mut held = 0;
+        while held < start.len() {
+            match reader.read(&mut start[held..]) {
+                Ok(0) => break,
+                Ok(read) => held += read,
+                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
+                Err(error) => return Err(error),
+            }
+        }
+        let start = if start[..held] == *BYTE_ORDER_MARK {
+            &[][..]
+        } else {
+            &start[..held]
+        };
+        let first = serde_json::Deserializer::from_reader(std::io::Read::chain(start, reader))
             .into_iter::<Value>()
-            .next()
+            .next();
+        match first {
+            Some(Err(error)) if error.is_io() => Err(error.into()),
+            first => Ok(Self::from_first(first)),
+        }
+    }
+
+    /// The first document of the body, whatever follows it never read.
+    fn from_first(first: Option<serde_json::Result<Value>>) -> Result<Self, UnreadableArtifacts> {
+        let document = first
             .ok_or_else(|| Unreadable::new("no content"))?
             .map_err(|_| Unreadable::new("not JSON"))?;
         match document {

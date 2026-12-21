@@ -3897,6 +3897,76 @@ async fn a_result_is_refused_unsigned_from_a_pinned_agent_unreadable_or_too_larg
         "The request body is larger than the 1048576 bytes this route accepts."
     );
 
+    // A result is written to a file as it arrives and never held whole (S-14): its ceiling is still
+    // 256 MiB and its refusal the same problem — here on the length declared, before a byte is read.
+    let (status, problem) = app
+        .send(
+            Method::POST,
+            &format!("/api/v1/agent/jobs/{scan}/result"),
+            &[
+                ("authorization", &bearer(&key)),
+                ("content-length", "268435457"),
+            ],
+            b"{",
+        )
+        .await;
+    assert_eq!(
+        (status, problem["code"].as_str(), problem["detail"].as_str()),
+        (
+            StatusCode::PAYLOAD_TOO_LARGE,
+            Some("content-too-large"),
+            Some("The request body is larger than the 268435456 bytes this route accepts.")
+        ),
+        "{problem}"
+    );
+    // A signed result with a byte-order mark and bytes after the document: the signature is over the
+    // bytes as sent, and the document is read from the file as it was from memory.
+    let marked = [
+        b"\xEF\xBB\xBF".as_slice(),
+        body.to_string().as_bytes(),
+        b" trailing",
+    ]
+    .concat();
+    let over_other_bytes =
+        sign(Report::Result, SEED, scan, body.to_string().as_bytes()).expect("signature");
+    let auth = bearer(&key);
+    let path = format!("/api/v1/agent/jobs/{scan}/result");
+    let signed_send = |signature: String| {
+        let (app, auth, path, marked) = (&app, &auth, &path, &marked);
+        async move {
+            app.send(
+                Method::POST,
+                path,
+                &[
+                    ("authorization", auth.as_str()),
+                    (vectispire_crypto::attestation::HEADER, signature.as_str()),
+                ],
+                marked,
+            )
+            .await
+        }
+    };
+    assert_eq!(
+        signed_send(over_other_bytes).await.0,
+        StatusCode::FORBIDDEN,
+        "a signature over the document alone is not one over what was sent"
+    );
+    let (status, answer) =
+        signed_send(sign(Report::Result, SEED, scan, &marked).expect("signature")).await;
+    assert_eq!(
+        (status, &answer),
+        (StatusCode::OK, &json!({"accepted": true})),
+        "{answer}"
+    );
+    // Accepted once: the scan is no longer held, and the same result sent again says so.
+    let signature =
+        sign(Report::Result, SEED, scan, body.to_string().as_bytes()).expect("signature");
+    assert_eq!(
+        app.submit(&key, scan, &body, Some(&signature)).await.0,
+        StatusCode::CONFLICT
+    );
+    let scan = app.held_scan(AGENT, 2).await;
+
     let signature =
         sign(Report::Result, SEED, scan, body.to_string().as_bytes()).expect("signature");
     let (status, answer) = app.submit(&key, scan, &body, Some(&signature)).await;

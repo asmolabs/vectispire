@@ -4,7 +4,7 @@
 use crate::agent_auth::AgentCaller;
 use crate::dispatch;
 use crate::error::{ApiError, ApiResult};
-use crate::extract::{Body, Params, RawBody};
+use crate::extract::{Body, Params, RawBody, SpooledBody};
 use crate::segment;
 use crate::state::AppState;
 use axum::Json;
@@ -285,15 +285,20 @@ pub(in crate::routes) const AGENT_RESULT_LIMIT: usize =
     vectispire_domain::scan_artifacts::MAX_RESULT_BYTES;
 
 /// `POST /api/v1/agent/jobs/{scanId}/result`: what the scan found, folded into the target's backlog.
-/// **The body arrives as bytes, and that is what the signature covers**: parsing first and verifying
-/// a re-serialization would verify what this side chose to write. An agent whose key is pinned must
-/// sign it — present-and-empty artifacts resolve a target's whole backlog of that type.
+/// **The signature covers the bytes as they arrived**: parsing first and verifying a re-serialization
+/// would verify what this side chose to write. An agent whose key is pinned must sign it —
+/// present-and-empty artifacts resolve a target's whole backlog of that type.
+///
+/// **The body is never held whole** (S-14): it is written to a file as it arrives
+/// ([`SpooledBody`]), its SHA-256 taken on the way — which is all the signed message ever held of it —
+/// and the document is parsed from the file once the signature has verified. A result refused for its
+/// signature cost a frame of memory, not 256 MiB.
 pub(in crate::routes) async fn submit_result(
     State(state): State<AppState>,
     caller: AgentCaller,
     Path(raw): Path<segment::Id>,
     headers: HeaderMap,
-    RawBody(body): RawBody<AGENT_RESULT_LIMIT>,
+    SpooledBody(mut body): SpooledBody<AGENT_RESULT_LIMIT>,
 ) -> ApiResult<Json<serde_json::Value>> {
     let scan = scan_id(&raw)?;
     let agent = &caller.agent;
@@ -310,7 +315,7 @@ pub(in crate::routes) async fn submit_result(
         .get(attestation::HEADER)
         .and_then(|v| v.to_str().ok());
     if let Some(pinned) = &agent.signing_public_key
-        && !attestation::verify(Report::Result, pinned, scan, &body, signature)
+        && !attestation::verify_digest(Report::Result, pinned, scan, body.sha256(), signature)
     {
         let how = if signature.is_none_or(|s| s.trim().is_empty()) {
             "Result submitted with no attestation"
@@ -334,7 +339,15 @@ pub(in crate::routes) async fn submit_result(
         )));
     }
 
-    let artifacts = ScanArtifacts::read(&body).map_err(|unreadable| {
+    // Off the runtime's threads: reading a file blocks, and so did parsing a document this size.
+    let read = tokio::task::spawn_blocking(move || {
+        let reader = body.reader()?;
+        ScanArtifacts::read_from(reader)
+    })
+    .await
+    .map_err(|e| ApiError::internal(&e))?
+    .map_err(|e| ApiError::internal(&e))?;
+    let artifacts = read.map_err(|unreadable| {
         tracing::info!(scan, agent = %agent.name, reason = %unreadable.reason(), "an unreadable result");
         // 400 and not 500: the agent sent something, and what it sent is the problem.
         ApiError::bad_request(unreadable.to_string())

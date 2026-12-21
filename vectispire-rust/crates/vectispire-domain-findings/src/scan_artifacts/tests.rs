@@ -752,3 +752,77 @@ fn the_unreadable_reason_says_where() {
         "The result body is not a readable ScanArtifacts document."
     );
 }
+
+/// A reader that hands over one byte at a time: the byte-order mark and every token arrive in pieces.
+struct ByteByByte<'a>(&'a [u8]);
+
+impl std::io::Read for ByteByByte<'_> {
+    fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+        match (self.0.split_first(), buffer.first_mut()) {
+            (Some((first, rest)), Some(slot)) => {
+                *slot = *first;
+                self.0 = rest;
+                Ok(1)
+            }
+            _ => Ok(0),
+        }
+    }
+}
+
+/// The control plane reads a result from the file it spooled it to: the same answer as from the bytes,
+/// for every leniency and every refusal — or an agent's result would be read one way under 256 MiB of
+/// memory and another without.
+#[test]
+fn the_two_readings_agree() {
+    let bodies: &[&[u8]] = &[
+        AGENT_BODY.as_bytes(),
+        br#"{"dependencies":[],"secrets":[]}"#,
+        // A byte-order mark, skipped; alone, or cut short, it is no content or not JSON.
+        b"\xEF\xBB\xBF{\"dependencies\":[],\"secrets\":[]}",
+        b"\xEF\xBB\xBF",
+        b"\xEF\xBB",
+        b"\xEF\xBB{}",
+        // Whatever follows the document is never read.
+        br#"{"dependencies":[],"secrets":[]} trailing"#,
+        br#"{"dependencies":[],"secrets":[]}{"dependencies":"none"}"#,
+        // A field given twice keeps its last value.
+        br#"{"dependencies":"none","dependencies":[],"secrets":[]}"#,
+        b"",
+        b" ",
+        b"{",
+        b"{}",
+        b"n",
+        b"null",
+        b"[]",
+        b"12",
+        b"not json",
+        br#"{"dependencies":"none"}"#,
+        br#"{"dependencies":[],"secrets":[],"sbom":{"bomFormat":"CycloneDX","components":[]}}"#,
+        // Not UTF-8 inside a string.
+        b"{\"dependencies\":[],\"secrets\":[],\"x\":\"\xFF\"}",
+    ];
+    for body in bodies {
+        let from_bytes = ScanArtifacts::read(body);
+        let whole = ScanArtifacts::read_from(*body).expect("a slice does not fail");
+        let in_pieces = ScanArtifacts::read_from(ByteByByte(body)).expect("nor does this");
+        let shown = String::from_utf8_lossy(body);
+        assert_eq!(whole, from_bytes, "{shown}");
+        assert_eq!(in_pieces, from_bytes, "{shown}");
+    }
+    // Both an accepted and a refused document were among them.
+    assert!(ScanArtifacts::read(bodies[1]).is_ok() && ScanArtifacts::read(bodies[18]).is_err());
+}
+
+/// The file failing is this side's failure, and is not told to the agent as a document it sent wrong.
+#[test]
+fn a_reader_that_fails_is_an_error_of_its_own() {
+    struct Failing;
+    impl std::io::Read for Failing {
+        fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+            Err(std::io::Error::other("the disk"))
+        }
+    }
+    assert!(ScanArtifacts::read_from(Failing).is_err());
+    let after_a_start = std::io::Read::chain(&b"{\"dependencies\":["[..], Failing);
+    assert!(ScanArtifacts::read_from(after_a_start).is_err());
+}
