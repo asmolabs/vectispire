@@ -88,7 +88,7 @@ pub fn ProvenanceCard(lang: Lang, provenance: ScanProvenance) -> Element {
     let l = lang;
     let missing = Words::Missing.get(l);
     rsx! {
-        p { class: "muted", {Words::Explain.get(l)} }
+        crate::pages::Explained { lang: l, class: "muted", text: Words::Explain.get(l).to_owned() }
         dl { class: "facts",
             // The target's kind decides which of the two is the fact: a repository has no image digest, and
             // saying "not reported" for it would suggest one was expected.
@@ -222,7 +222,7 @@ pub fn RunTimeline(lang: Lang, tools: Vec<ToolProvenance>) -> Element {
                 text { class: "axis", x: format!("{:.0}", label + plot), y: format!("{:.0}", height - 4.0), text_anchor: "end",
                     {charts::duration(total)} }
             }
-            p { class: "hint", {Words::TimelineHint.get(l)} }
+            crate::pages::Explained { lang: l, class: "hint", text: Words::TimelineHint.get(l).to_owned() }
         }
     }
 }
@@ -233,7 +233,7 @@ pub fn EvidenceDownload(lang: Lang, save: EvidenceSave, on_take: EventHandler<()
     let l = lang;
     let busy = save == EvidenceSave::Preparing;
     rsx! {
-        p { class: "muted", {Words::DownloadHint.get(l)} }
+        crate::pages::Explained { lang: l, class: "muted", text: Words::DownloadHint.get(l).to_owned() }
         div { class: "actions",
             button { r#type: "button", disabled: busy,
                 onclick: move |_| on_take.call(()), {Words::Download.get(l)} }

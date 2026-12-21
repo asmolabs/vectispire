@@ -60,7 +60,7 @@ pub fn ContactsPanel(
     rsx! {
         section { class: "contacts",
             h3 { {Words::CTitle.get(l)} }
-            p { class: "muted", {Words::CIntro.get(l)} }
+            crate::pages::Explained { lang: l, class: "muted", text: Words::CIntro.get(l).to_owned() }
             if contacts.profiles.is_empty() {
                 p { class: "muted", {Words::CNone.get(l)} }
             } else {

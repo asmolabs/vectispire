@@ -534,7 +534,7 @@ pub fn ChecklistTemplates() -> Element {
 
                     h3 { {if summary.has_layout { Words::TLayoutConfirmedTitle.get(l) } else { Words::TLayoutProposedTitle.get(l) }} }
                     if editable {
-                        p { class: "muted", {Words::TLayoutExplain.get(l)} }
+                        crate::pages::Explained { lang: l, class: "muted", text: Words::TLayoutExplain.get(l).to_owned() }
                     }
                     fieldset { disabled: !editable,
                         for column in Column::ALL {
@@ -595,7 +595,7 @@ pub fn ChecklistTemplates() -> Element {
 
                     h3 { {fill(Words::TItemsTitle.get(l), &[("count", &view.items.len().to_string())])} }
                     if items_editable {
-                        p { class: "muted", {Words::TEvidenceExplain.get(l)} }
+                        crate::pages::Explained { lang: l, class: "muted", text: Words::TEvidenceExplain.get(l).to_owned() }
                     } else if summary.status.is(TemplateVersionStatus::Draft) {
                         p { class: "muted", {Words::TRulesReadOnly.get(l)} }
                     }
@@ -675,7 +675,7 @@ pub fn ChecklistTemplates() -> Element {
                         div { class: "acts",
                             match summary.status.as_str() {
                                 "draft" => rsx! {
-                                    p { class: "muted", {Words::TPublishExplain.get(l)} }
+                                    crate::pages::Explained { lang: l, class: "muted", text: Words::TPublishExplain.get(l).to_owned() }
                                     if !summary.has_layout { p { class: "muted", {Words::TPublishNeedsLayout.get(l)} } }
                                     if publish_blocked { p { class: "warning", {Words::TPublishFourEyes.get(l)} } }
                                     button { r#type: "button", disabled: busy() || !summary.has_layout || publish_blocked,
@@ -724,7 +724,7 @@ pub fn ChecklistTemplates() -> Element {
             div { class: "page-head with-action",
                 div {
                     h1 { {Words::TTitle.get(l)} }
-                    p { class: "subtitle", {Words::TSubtitle.get(l)} }
+                    crate::pages::Explained { lang: l, class: "subtitle", text: Words::TSubtitle.get(l).to_owned() }
                 }
                 if writes {
                     div { class: "head-actions",
