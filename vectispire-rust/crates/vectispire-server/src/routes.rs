@@ -6,7 +6,6 @@ mod findings;
 mod platform;
 
 pub(crate) use delivery::project_checklists;
-pub(crate) use platform::{agent_activity, auth};
 use {assessment::*, delivery::*, findings::*, platform::*};
 
 use crate::error::ApiError;
