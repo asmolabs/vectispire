@@ -29,7 +29,9 @@ hold the frozen golden test vectors). **Changing one is now allowed and must be 
 ## The API's contract — generated from the code, compared with the last `v2.*` (12/12/2026)
 
 **`contracts/openapi.json` is an OpenAPI 3.1 document generated from the handlers, never written beside them**
-(`crates/vectispire-server/src/http/openapi.rs`). The router is declared once (`routes::api`) through
+(`crates/vectispire-server/src/http/openapi.rs`). The router is declared once (`routes::api`, which merges one function per
+module from each area's file — `routes/{platform,findings,assessment,delivery}.rs` — so two changes meet only when
+they touch the same module's routes) through
 `get`/`post`/`put`/`patch`/`delete` functions that take the handler itself; each records, beside axum's
 `MethodRouter`, how to describe that handler. The description is read off the handler's signature, as axum reads
 it to call the handler: every argument is an extractor implementing `openapi::Extracts` — `Path<T>` its parameters
