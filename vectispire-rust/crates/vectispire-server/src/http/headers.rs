@@ -33,8 +33,22 @@ pub const CONTENT_SECURITY_POLICY: &str = "default-src 'self'; script-src 'self'
 pub const PERMISSIONS_POLICY: &str = "accelerometer=(), camera=(), display-capture=(), geolocation=(), \
     gyroscope=(), hid=(), magnetometer=(), microphone=(), midi=(), payment=(), serial=(), usb=()";
 
+/// The paths whose answers are about one caller at one moment, and so never cached: the API, SCIM — which
+/// carries accounts and groups to an identity provider — and the actuator, whose `/actuator/encryption`
+/// says how the keys are set. Only `/api/` was covered: a shared proxy could keep a SCIM listing of every
+/// account (RC 1 review, S-12; ASVS V14.2.2, V14.3.2). The interface's files are not here: they are cached
+/// by their own route, fingerprinted for good or revalidated on every load.
+const PRIVATE_PREFIXES: [&str; 3] = ["/api/", "/scim/", "/actuator/"];
+
+/// Whether the answer to `path` must never be kept by a cache.
+pub(crate) fn private(path: &str) -> bool {
+    PRIVATE_PREFIXES
+        .iter()
+        .any(|prefix| path.starts_with(prefix))
+}
+
 pub async fn security_headers(request: Request, next: Next) -> Response {
-    let api = request.uri().path().starts_with("/api/");
+    let api = private(request.uri().path());
     let mut response = next.run(request).await;
     let headers = response.headers_mut();
     // Spring Security's cache writer leaves a response that set its own `Cache-Control` alone — the
@@ -67,7 +81,7 @@ pub async fn security_headers(request: Request, next: Next) -> Response {
         "same-origin",
     );
     if api && !cached_by_its_route {
-        // An API answer is about one caller at one moment: no cache keeps it.
+        // An API, SCIM or actuator answer is about one caller at one moment: no cache keeps it.
         set(
             header::CACHE_CONTROL,
             "no-cache, no-store, max-age=0, must-revalidate",
@@ -79,7 +93,31 @@ pub async fn security_headers(request: Request, next: Next) -> Response {
 
 #[cfg(test)]
 mod tests {
-    use super::CONTENT_SECURITY_POLICY;
+    use super::{CONTENT_SECURITY_POLICY, private};
+
+    /// S-12: SCIM and the actuator are as private as the API; the interface's pages and files are not.
+    #[test]
+    fn scim_and_the_actuator_are_never_cached_and_the_interface_is_left_to_its_routes() {
+        for path in [
+            "/api/v1/users",
+            "/scim/v2/Users",
+            "/scim/v2/Groups/7",
+            "/actuator/health",
+            "/actuator/encryption",
+        ] {
+            assert!(private(path), "{path}");
+        }
+        for path in [
+            "/",
+            "/index.html",
+            "/assets/ui-0123abcd.wasm",
+            "/issues/42",
+            "/scimitar",
+            "/apiary",
+        ] {
+            assert!(!private(path), "{path}");
+        }
+    }
 
     /// ASVS 5.0 V3.4.3 (L2): a global policy with `object-src 'none'` and `base-uri 'none'` and an
     /// allowlist; V3.4.6: `frame-ancestors`. `'unsafe-eval'` would undo V1.3.2.

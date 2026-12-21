@@ -394,6 +394,7 @@ Operational tuning (all optional, shown with their defaults):
 | `VECTISPIRE_DB_URL` | `jdbc:mysql://localhost:3306/vectispire` | JDBC connection URL. The engine is read from the URL itself — there is no separate dialect variable to keep in step with it. |
 | `VECTISPIRE_DB_USER` / `VECTISPIRE_DB_PASSWORD` | `vectispire` / — | Database credentials. |
 | `VECTISPIRE_PORT` | `3180` | HTTP port. The API and the agent protocol share it. |
+| `VECTISPIRE_PUBLISH_ADDRESS` | `127.0.0.1` | Compose only: the host address the port is published on. The port is plain HTTP, so it stays on the loopback behind a TLS proxy; `0.0.0.0` publishes it on every interface, in clear. |
 | `VECTISPIRE_PUBLIC_URL` | — | Public base URL, used in exports and tracker tickets so a link written today still resolves tomorrow. |
 | `VECTISPIRE_HOST_SSH` | `true` | A repository with no deployment key attached falls back to the scanning host's own `~/.ssh` — identities, `config`, agent and `known_hosts`, used whole. `false` on any installation where the people adding targets are not the people who own that key: the fallback is host-wide, so adding a URL is then enough to have Vectispire clone it with an identity nobody attached to it. `false` in the shipped `docker-compose.yml`, which mounts no `~/.ssh`. |
 | `VECTISPIRE_EMBEDDED_WORKER` | `true` | `false` for a control plane that runs no scan itself. Queued scans then wait for a remote agent instead of quietly using the web instance. |

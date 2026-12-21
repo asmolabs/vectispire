@@ -204,7 +204,7 @@ catalogue! {
     NotificationSlackUrl => "notification_slack_url", Text, Notifications, "Slack webhook URL", "", Secret, security: false;
     NotificationDiscordUrl => "notification_discord_url", Text, Notifications, "Discord webhook URL", "", Secret, security: false;
     NotificationWebhookSecret => "notification_webhook_secret", Text, Notifications, "Webhook signing secret", "", Encrypted, security: true;
-    NotificationMailTo => "notification_mail_to", Text, Notifications, "E-mail recipients", "", Plain, security: false;
+    NotificationMailTo => "notification_mail_to", Text, Notifications, "E-mail recipients", "", Secret, security: false;
     NotificationDigestEnabled => "notification_digest_enabled", Boolean, Notifications, "Send a weekly posture report", "false", Plain, security: false;
     ChecklistRemindersEnabled => "checklist_reminders_enabled", Boolean, Notifications, "Remind checklist contacts weekly", "false", Plain, security: false;
     NotificationMinSeverity => "notification_min_severity", Severity, Notifications, "Minimum severity notified", "high", Plain, security: false;
@@ -219,7 +219,7 @@ catalogue! {
     TicketToken => "ticket_token", Text, Tickets, "Access token", "", Encrypted, security: true;
     TicketWebhookSecret => "ticket_webhook_secret", Text, Tickets, "Inbound webhook secret", "", Encrypted, security: true;
     TicketTokenExpiresOn => "ticket_token_expires_on", Text, Tickets, "Token expiry date", "", Plain, security: false;
-    TicketUser => "ticket_user", Text, Tickets, "Jira account", "", Plain, security: true;
+    TicketUser => "ticket_user", Text, Tickets, "Jira account", "", Secret, security: true;
     TicketIssueType => "ticket_issue_type", Text, Tickets, "Jira issue type", "Bug", Plain, security: false;
     TicketLabels => "ticket_labels", Text, Tickets, "Labels", "vectispire,security", Plain, security: false;
     TicketAllowPrivateUrl => "ticket_allow_private_url", Boolean, Tickets, "Allow an internal URL", "true", Plain, security: true;
@@ -228,7 +228,7 @@ catalogue! {
     AiReviewOwaspAfterScan => "ai_review_owasp_after_scan", Boolean, ModelReview, "Write the OWASP report after each repository scan", "false", Plain, security: false;
     AiReviewProvider => "ai_review_provider", Text, ModelReview, "Provider", "ollama", Plain, security: false;
     AiReviewOllamaUrl => "ai_review_ollama_url", Text, ModelReview, "Ollama service URL", DEFAULT_OLLAMA_URL, Secret, security: true;
-    AiReviewOpenaiUrl => "ai_review_openai_url", Text, ModelReview, "OpenAI-compatible API URL", DEFAULT_OPENAI_URL, Plain, security: true;
+    AiReviewOpenaiUrl => "ai_review_openai_url", Text, ModelReview, "OpenAI-compatible API URL", DEFAULT_OPENAI_URL, Secret, security: true;
     AiReviewOpenaiKey => "ai_review_openai_key", Text, ModelReview, "OpenAI API key", "", Encrypted, security: true;
     AiReviewModel => "ai_review_model", Text, ModelReview, "Model", "gemma4:12b-it-qat", Plain, security: false;
     AiReviewTimeoutSeconds => "ai_review_timeout_seconds", Integer, ModelReview, "How long to wait for the model (seconds)", "300", Plain, security: false;
@@ -257,7 +257,8 @@ pub enum Sensitivity {
     /// Readable by any signed-in account.
     Plain,
     /// Stored as written, hidden from non-administrators: a webhook URL posts in a channel, an internal
-    /// endpoint maps the estate.
+    /// endpoint maps the estate. So are the alert recipients (whom to phish), the tracker's account (half a
+    /// credential) and the model's endpoint (where the code goes): any account read them (RC 1 review, S-9).
     Secret,
     /// A credential: encrypted at rest, written only by its own route, never returned.
     Encrypted,

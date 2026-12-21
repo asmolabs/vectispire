@@ -213,11 +213,14 @@ un compte de toute façon.
 Cette hypothèse est portante, donc autant l'énoncer clairement plutôt que de la laisser déduire
 des valeurs par défaut :
 
-- Le plan de contrôle publie le port `3180` sur **toutes les interfaces** de son hôte. C'est
-  délibéré — il faut bien atteindre l'interface — mais cela signifie qu'un hôte doté d'une
-  adresse publique sert Vectispire à Internet dès qu'il démarre. La base de données, elle, ne
-  publie aucun port — pas même en loopback, que les autres conteneurs de l'hôte joindraient encore ;
-  la différence est volontaire et visible dans `docker-compose.yml`.
+- Le plan de contrôle publie le port `3180` sur la **boucle locale seulement** (`127.0.0.1`) de son
+  hôte, depuis la 2.0.0-rc.1. Le port est en HTTP simple : publié sur toutes les interfaces, il
+  portait en clair mots de passe, sessions et clés des agents à tout le réseau — et un agent sur un
+  autre hôte refuse de toute façon le HTTP simple. Placez un proxy TLS sur l'hôte devant lui ;
+  ne réglez `VECTISPIRE_PUBLISH_ADDRESS=0.0.0.0` que sur un réseau où le clair est acceptable, en
+  sachant qu'un hôte doté d'une adresse publique sert alors Vectispire à Internet dès qu'il démarre.
+  La base de données ne publie aucun port — pas même en loopback, que les autres conteneurs de
+  l'hôte joindraient encore.
 - Un utilisateur connecté capable d'enregistrer un dépôt peut faire cloner au plan de contrôle
   une URL qu'il a choisie. C'est le produit qui fonctionne comme prévu, et c'est aussi pourquoi
   *qui peut se connecter* est la frontière qui compte le plus.

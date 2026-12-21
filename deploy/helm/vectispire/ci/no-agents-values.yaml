@@ -20,3 +20,5 @@ ingress:
     secretName: vectispire-tls
 networkPolicy:
   enabled: true
+clamav:
+  address: clamav.vectispire.svc.cluster.local:3310

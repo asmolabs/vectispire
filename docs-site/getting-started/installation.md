@@ -206,11 +206,13 @@ to anyway.
 That assumption is load-bearing, so it is worth stating plainly rather than leaving it to be
 inferred from the defaults:
 
-- The control plane publishes port `3180` on **every interface** of its host. That is
-  deliberate — you have to reach the interface — but it means a host with a public address
-  serves Vectispire to the internet the moment it starts. The database, by contrast, publishes
-  no port at all — not even on loopback, which other containers on the host would still reach;
-  the difference is intentional and visible in `docker-compose.yml`.
+- The control plane publishes port `3180` on the host's **loopback only** (`127.0.0.1`), since
+  2.0.0-rc.1. The port is plain HTTP: on every interface, it carried passwords, sessions and the
+  agents' keys in clear to anyone on the network — and an agent on another host refuses plain HTTP
+  anyway. Put a TLS proxy on the host in front of it; set `VECTISPIRE_PUBLISH_ADDRESS=0.0.0.0` only
+  on a network where clear text is acceptable, knowing a host with a public address then serves
+  Vectispire to the internet the moment it starts. The database publishes no port at all — not
+  even on loopback, which other containers on the host would still reach.
 - A signed-in user who can register a repository can make the control plane clone a URL they
   chose. That is the product working as intended, and it is also why *who can sign in* is the
   boundary that matters most.

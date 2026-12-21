@@ -309,6 +309,8 @@ resources:
   requests: {cpu: 250m, memory: 768Mi}
   limits: {memory: 2Gi}
 auditMirror: {enabled: false}
+# What this check proves is a scan, not an upload: no clamd, and the chart told so (S-11).
+clamav: {acknowledgeUnscanned: true}
 agents:
   enabled: true
   executor: kubernetes

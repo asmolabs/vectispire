@@ -38,3 +38,5 @@ agents:
     variant: rootless
     rootless:
       acknowledgeUnreadableWorkspaces: true
+clamav:
+  address: clamav.vectispire.svc.cluster.local:3310

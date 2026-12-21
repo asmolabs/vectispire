@@ -207,7 +207,8 @@ The relay says where messages leave from; who receives them is a setting in the 
 
 `clamav.address` (`host:port`) makes ClamAV's clamd scan every uploaded file — checklist proofs and
 workbooks, the SARIF, coverage, test-report, SBOM and VEX imports, rule sets — before it is read or stored
-(ASVS V5.4.3). Empty, no variable is rendered and uploads are stored unscanned; the start logs it. The chart
+(ASVS V5.4.3). **It is required:** without it the chart refuses to render, unless `clamav.acknowledgeUnscanned`
+says uploads may be stored unscanned — then no variable is rendered and the start logs it. The chart
 does not run clamd: deploy `clamav/clamav` (a `-debian` tag, which is multi-architecture, pinned by digest) as
 a Deployment with a Service on 3310, or as a sidecar, and give it `CLAMD_CONF_AlertExceedsMax=yes` so a file
 it would not scan whole is refused rather than passed. clamd needs about 1 GiB of memory, twice that briefly

@@ -365,7 +365,8 @@ RULES = {
         "the files served back — and workbooks, the SARIF, coverage, test-report and build-SBOM imports, VEX documents, and each file of a rule set on its own. Malware: 422 "
         "`upload-infected` naming the signature, nothing stored, audited `UPLOAD_INFECTED` and sent to the SIEM (`VECTI-SEC-044`). Fails closed: clamd unreachable, slow or "
         "erroring refuses the upload 503 with nothing stored, and the start stops unless clamd answers `PING` and accepts a stream as long as the largest upload. clamd is reached "
-        "through the outbound guard, a private address required (it has no TLS). The shipped compose file runs it; unset, uploads are stored unscanned and every start warns that "
+        "through the outbound guard, a private address required (it has no TLS). The shipped compose file runs it, and the Helm chart refuses to render without `clamav.address` unless "
+        "`clamav.acknowledgeUnscanned` is set (`scripts/check-chart.sh`, refused case `antivirus-missing`); unset, uploads are stored unscanned and every start warns that "
         "V5.4.3 is not active. Not scanned: the agent's signed result and the tracker webhook's JSON event, no file a person chose. Proven against the pinned `clamav/clamav` "
         "image (`scripts/test-clamav.sh`, CI job `clamav`).",
         "Chaque fichier téléversé est analysé par le clamd de ClamAV (`VECTISPIRE_CLAMAV_ADDRESS`, `antivirus`) une fois l'appelant admis et avant qu'un octet n'en soit lu ou "
@@ -373,7 +374,8 @@ RULES = {
         "documents VEX, et chaque fichier d'un jeu de règles séparément. Logiciel malveillant : 422 `upload-infected` qui nomme la signature, rien d'enregistré, audité "
         "`UPLOAD_INFECTED` et transmis au SIEM (`VECTI-SEC-044`). Échoue fermé : un clamd injoignable, lent ou en erreur fait refuser le téléversement en 503 sans rien "
         "enregistrer, et le démarrage s'arrête sauf si clamd répond à `PING` et accepte un flux aussi long que le plus grand téléversement. clamd est joint par la garde "
-        "sortante, une adresse privée exigée (il n'a pas de TLS). Le fichier compose livré le lance ; sans la variable, les téléversements sont enregistrés sans analyse et "
+        "sortante, une adresse privée exigée (il n'a pas de TLS). Le fichier compose livré le lance, et le chart Helm refuse le rendu sans `clamav.address` sauf si "
+        "`clamav.acknowledgeUnscanned` est posé (`scripts/check-chart.sh`, cas refusé `antivirus-missing`) ; sans la variable, les téléversements sont enregistrés sans analyse et "
         "chaque démarrage avertit que V5.4.3 n'est pas active. Non analysés : le résultat signé de l'agent et l'événement JSON du webhook des outils de suivi, aucun fichier "
         "choisi par une personne. Prouvé contre l'image épinglée `clamav/clamav` (`scripts/test-clamav.sh`, job CI `clamav`).",
         f"{SRV}/tests/clamav.rs (the_start_pings_clamd_and_streams_the_largest_upload_to_it, an_infected_proof_is_refused_audited_and_never_stored_and_a_clean_one_is, "
@@ -605,7 +607,7 @@ RULES = {
     "V7.2.4": rule("done",
         "Each sign-in issues a new token; a client cannot choose one (no token is accepted before authentication), so there is no session to fix.",
         "Chaque connexion émet un nouveau jeton ; un client ne peut pas en choisir (aucun jeton n'est accepté avant l'authentification), il n'y a donc pas de session à fixer.",
-        f"{HTTP}"),
+        f"{HTTP} (sign_in_then_the_password_change_gate)"),
     "V7.3.1": rule("done",
         "60 minutes idle; an idle session's row is deleted at its next use, and one past its lifetime never presented again by the hourly housekeeping.",
         "60 minutes d'inactivité ; la ligne d'une session inactive est supprimée à son usage suivant, "
@@ -697,7 +699,7 @@ RULES = {
         "Responses are typed views (`vectispire_domain::api` and each module's), so no hidden field leaks; the settings' values are withheld field by field (V8.1.2), and the licences' estate figures — counts no route can narrow afterwards — are a 404 for a reader who does not see the whole estate.",
         "Les réponses sont des vues typées (`vectispire_domain::api` et celles de chaque module), aucun champ caché ne fuit donc ; les valeurs des réglages sont masquées champ par champ (V8.1.2), et les chiffres du parc pour les licences — des totaux qu'aucune route ne peut restreindre après coup — répondent 404 à qui ne voit pas tout le parc.",
         f"{SRV}/tests/configuration.rs (a_reader_sees_the_licences_of_their_own_targets_only, an_images_scan_that_is_a_hidden_repositorys_shows_nothing_of_that_repository), {SRV}/tests/posture.rs (the_evidence_bundle_is_verifiable_and_narrowed)"),
-    "V8.3.1": rule("done", "Every decision is the server's; the interface hides what the server refuses anyway.", "Chaque décision est celle du serveur ; l'interface masque ce que le serveur refuse de toute façon.", f"{HTTP}"),
+    "V8.3.1": rule("done", "Every decision is the server's; the interface hides what the server refuses anyway.", "Chaque décision est celle du serveur ; l'interface masque ce que le serveur refuse de toute façon.", f"{HTTP} (every_route_refuses_the_anonymous_unless_listed, every_target_route_resolves_visibility), {SRV}/tests/administration.rs (every_route_states_its_requirement)"),
     "V8.4.1": rule("na", "Single-tenant: one organisation per installation.", "Mono-locataire : une organisation par installation."),
 
     # ------------------------------------------------------------------ V9 Self-contained Tokens
@@ -952,7 +954,7 @@ RULES = {
     "V14.1.1": rule("done", "The annex \"Sensitive data\".", "L'annexe « Données sensibles »."),
     "V14.1.2": rule("done", "The annex \"Sensitive data\" states each class's protection.", "L'annexe « Données sensibles » énonce la protection de chaque classe."),
     "V14.2.1": rule("done", "Credentials travel in the body (sign-in, password change) or the `Authorization` header; no token is ever in a URL.", "Les identifiants voyagent dans le corps (connexion, changement de mot de passe) ou l'en-tête `Authorization` ; aucun jeton n'est jamais dans une URL.", f"{UI}/src/api.rs"),
-    "V14.2.2": rule("done", "API responses carry `Cache-Control: no-cache, no-store, max-age=0, must-revalidate`.", "Les réponses de l'API portent `Cache-Control: no-cache, no-store, max-age=0, must-revalidate`.", f"{SRV}/src/http/headers.rs"),
+    "V14.2.2": rule("done", "Every API, SCIM and actuator response carries `Cache-Control: no-cache, no-store, max-age=0, must-revalidate` (`/api/`, `/scim/`, `/actuator/`); the interface's files are cached by their own routes, fingerprinted or revalidated.", "Chaque réponse de l'API, de SCIM et de l'actuator porte `Cache-Control: no-cache, no-store, max-age=0, must-revalidate` (`/api/`, `/scim/`, `/actuator/`) ; les fichiers de l'interface sont mis en cache par leurs propres routes, empreintés ou revalidés.", f"{SRV}/src/http/headers.rs (scim_and_the_actuator_are_never_cached_and_the_interface_is_left_to_its_routes), {HTTP} (the_pipeline_wraps_the_router_the_binary_serves)"),
     "V14.2.3": rule("done", "No third-party script, tracker or font: the content security policy allows the application's own origin only.", "Aucun script, traceur ou police tiers : la politique de sécurité du contenu n'autorise que l'origine de l'application.", f"{SRV}/src/http/headers.rs"),
     "V14.2.4": rule("done",
         "Encryption, integrity and logging are in place as the annex \"Sensitive data\" states, and so is retention, hourly, on every instance (each write "
