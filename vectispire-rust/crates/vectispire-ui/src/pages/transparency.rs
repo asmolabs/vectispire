@@ -121,6 +121,7 @@ pub fn TransparencyView(
     rsx! {
         section { class: "card transparency-installation",
             h2 { {Words::InstallationTitle.get(l)} }
+            p { class: "transparency-scope", {Words::ScopeNote.get(l)} }
             dl { class: "facts",
                 div { dt { {Words::Version.get(l)} } dd { "{facts.build.version}" } }
                 div { dt { {Words::Commit.get(l)} } dd { code { title: "{commit}", "{short_commit}" } } }

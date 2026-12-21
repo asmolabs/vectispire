@@ -111,6 +111,10 @@ fn the_page_says_what_runs_how_it_is_closed_and_how_to_check_it() {
         "AES-256-GCM",
         "400 jours",
         "Aucune analyse n'a encore indiqué quelle base elle a lue.",
+        // What it describes, before anything it claims (S-3): the control plane, not the agents.
+        "décrivent ce plan de contrôle",
+        "Ils ne décrivent pas les agents",
+        "un agent d'une version antérieure applique le sien",
     ] {
         assert!(html.contains(expected), "{expected}: {html}");
     }
