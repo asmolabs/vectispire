@@ -1,13 +1,14 @@
 # Vectispire Helm chart
 
-The control plane on Kubernetes, as [decision 0038](../../../docs/architecture/en/decisions/0038-deploying-on-kubernetes.md)
+Vectispire 2's control plane on Kubernetes, as [decision 0038](../../../docs/architecture/en/decisions/0038-deploying-on-kubernetes.md)
 lays it out. The installation guide's [Kubernetes section](../../../docs-site/getting-started/installation.md#kubernetes)
 is the walkthrough. This file is the chart's reference.
 
 ## What it deploys
 
 - **The control plane**, a Deployment pinned by digest, one replica, `strategy: Recreate`, the built-in
-  worker off. It serves the interface from the same jar, behind a Service and an Ingress.
+  worker off. It serves the interface from the same binary, behind a Service and an Ingress. Before it starts,
+  an init container brings the schema up to date under the schema's owner — see [The database](#the-database).
 - **The audit mirror's volume**, one file per pod, kept by an uninstall (`helm.sh/resource-policy: keep`).
 - **Optional:** NetworkPolicies, and scan agents in pods with a Docker-in-Docker sidecar (`agents.enabled`).
 
@@ -16,7 +17,7 @@ from 1.29 and GA in 1.33 — see [Scan agents](#scan-agents).
 
 What it does not deploy:
 
-- **The database**: point `database.url` at your MySQL.
+- **The database**: point `database.url` at your MySQL or PostgreSQL, and create its two accounts.
 - **The Secrets**: create them yourself, as shown below.
 - **Agents on a Docker host outside the cluster**, which is where they are recommended to run.
 
@@ -35,6 +36,8 @@ Each Secret reaches the pod as a file under `/run/secrets`, never as a variable.
 ```bash
 kubectl -n vectispire create secret generic vectispire-database \
   --from-literal=password="$(openssl rand -base64 24)"   # gitleaks:allow
+kubectl -n vectispire create secret generic vectispire-database-owner \
+  --from-literal=password="$(openssl rand -base64 24)"   # gitleaks:allow
 kubectl -n vectispire create secret generic vectispire-keys \
   --from-literal=encryption-key="$(openssl rand -base64 32)" \
   --from-literal=bootstrap-password="$(openssl rand -base64 24)"   # gitleaks:allow
@@ -44,20 +47,23 @@ kubectl -n vectispire create secret tls vectispire-tls --cert=tls.crt --key=tls.
 | Value | Key (default) | Becomes |
 |---|---|---|
 | `secrets.encryptionKey` | `encryption-key` | `/run/secrets/encryption_key`, read through `ENCRYPTION_KEY_FILE`. **Back it up**: it decrypts every deployment key and token. |
-| `database.password` | `password` | `/run/secrets/VECTISPIRE_DB_PASSWORD` |
+| `database.password` | `password` | `/run/secrets/VECTISPIRE_DB_PASSWORD`, the application's account |
+| `database.owner.password` | `password` | `/run/secrets/owner/password` in the `upgrade-schema` init container alone, read through `VECTISPIRE_DB_PASSWORD_FILE` |
 | `secrets.bootstrapPassword` | `bootstrap-password` | the first administrator's password, read while no account exists |
 | `secrets.signingKey` | `signing-key` | `vectispire.signing.key` — optional; set it with two replicas, and keep it |
 | `secrets.oidcClientSecret` | `oidc-client-secret` | `vectispire.oidc.client-secret`, with `oidc.issuer` |
 | `secrets.previousEncryptionKeys` | `previous-encryption-keys` | during a key rotation only |
-| `secrets.mailPassword` | `mail-password` | `vectispire.mail.password`, the relay's password, with `mail.username` |
+| `secrets.mailPassword` | `mail-password` | `VECTISPIRE_MAIL_PASSWORD`, the relay's password, with `mail.username` |
 | `secrets.metricsScrapeToken` | `metrics-scrape-token` | `vectispire.metrics.scrape-token`, the bearer a Prometheus server scrapes `/actuator/prometheus` with — optional, at least 32 characters |
 
 ## Required values
 
 The chart refuses to render without these. Each refusal names its reason.
 
-- `image.digest`
-- `database.url` and `database.password.secretName`
+- `image.digest` — and `agents.image.digest` with agents. **Empty in this chart until the release has
+  pushed the images**: the release notes name both digests.
+- `database.url`, a JDBC URL (`jdbc:mysql://…` or `jdbc:postgresql://…`), and `database.password.secretName`
+- `database.owner.password.secretName`, unless `database.acknowledgeSingleAccount` is set
 - `secrets.encryptionKey.secretName`
 - `trustedProxies` — the ingress controller's addresses or CIDR. Empty, every audit entry names the
   controller and TLS ending at the Ingress reads as plain HTTP. **With `networkPolicy.enabled`**: a peer
@@ -86,89 +92,61 @@ refuses each.
 
 ## The database
 
-MySQL, installed and backed up by you:
+MySQL 8.4 LTS or 9.x, or PostgreSQL 17 or 19, installed and backed up by you:
 
-- **One host in the URL.** `mysql+srv` and several hosts are refused at startup.
-- **TLS through Connector/J** (the Java control plane): `sslMode=VERIFY_IDENTITY`. Put the server's CA in
-  a PKCS12 truststore, set `database.trustStore` to its Secret, and name the truststore in the URL with
-  `trustCertificateKeyStoreUrl=file:/etc/vectispire/mysql/truststore.p12`. Vectispire 2 (Rust) refuses
-  that option — see [Certificate authorities](#certificate-authorities).
-- **Server settings:** `max_allowed_packet` at least `160M`, and `default_time_zone` `'+00:00'`.
-- **Connections (Vectispire 2):** `database.poolSize` (16, from 1 to 1000) per pod, plus two at its start for
-  the migrations — keep replicas × (poolSize + 2) under the server's `max_connections`. Java ignores it.
-- Flyway migrates at startup under a MySQL named lock. **Back up before every upgrade**: there is no
-  down migration.
+- **A JDBC URL**, `jdbc:mysql://host:3306/db` or `jdbc:postgresql://host:5432/db`, **one host**: `mysql+srv`
+  and several hosts are refused at startup. The accounts' names reach the pod as `VECTISPIRE_DB_USER` and
+  their passwords as files, which the control plane applies to a `jdbc:` URL only — sqlx's own form
+  (`mysql://user:password@…`) keeps the credentials written in it and would leave the Secrets unread, so the
+  schema refuses it.
+- **TLS** is required when nothing says otherwise and the host is not a one-label name (`mysql`, a Service in
+  the same namespace). The URL's `sslMode` / `sslmode`, or `VECTISPIRE_DB_SSL_MODE` in `extraEnv`, says it;
+  `database.caCert` gives the server's CA — see [Certificate authorities](#certificate-authorities).
+- **MySQL's settings:** `max_allowed_packet` at least `160M`, and `default_time_zone` `'+00:00'`.
+- **Connections:** `database.poolSize` (16, from 1 to 1000) per pod, plus two at its start and two for the
+  schema's upgrade before it — keep replicas × (poolSize + 2) under the server's `max_connections`.
+- **Back up before every upgrade**: there is no down migration.
 
-**Vectispire 2 (Rust): the schema owner migrates, the application's account serves.** The Rust control
-plane also migrates at startup, but it is meant to run under an account with no right on the schema
-([`docs/en/SWITCH_TO_RUST.md`](../../../docs/en/SWITCH_TO_RUST.md#database-accounts-and-their-privileges)).
-`vectispire upgrade-schema` applies the new version's migrations under the owner's account and exits —
-it never serves, and reads only the database settings (no `ENCRYPTION_KEY`). The chart deploys the Java
-images, which have no such command, so it renders nothing for it; with the Rust image, run it before the
-control plane starts, for example as a `pre-install,pre-upgrade` hook Job:
+**Two accounts: the schema's owner migrates, the application's serves** (ASVS V13.2.2). Create both with the
+statements of [`docs/en/SWITCH_TO_RUST.md`](../../../docs/en/SWITCH_TO_RUST.md#database-accounts-and-their-privileges):
+the owner (`database.owner.user`, `vectispire_owner` by default) may change the schema, the application
+(`database.user`, `vectispire_app`) reads and writes rows and nothing else.
 
-```yaml
-apiVersion: batch/v1
-kind: Job
-metadata:
-  name: vectispire-upgrade-schema
-  annotations:
-    helm.sh/hook: pre-install,pre-upgrade
-    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
-spec:
-  backoffLimit: 0
-  template:
-    spec:
-      restartPolicy: Never
-      automountServiceAccountToken: false
-      securityContext: { runAsNonRoot: true, runAsUser: 1000, seccompProfile: { type: RuntimeDefault } }
-      containers:
-        - name: upgrade-schema
-          image: <the Rust control plane's image, by digest>
-          args: ["upgrade-schema"]
-          env:
-            - { name: VECTISPIRE_DB_URL, value: "jdbc:mysql://mysql.db.svc:3306/vectispire2" }
-            - { name: VECTISPIRE_DB_USER, value: vectispire_owner }
-            - { name: VECTISPIRE_DB_PASSWORD_FILE, value: /run/secrets/owner/password }
-          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: ["ALL"] } }
-          volumeMounts: [{ name: owner, mountPath: /run/secrets/owner, readOnly: true }]
-      volumes: [{ name: owner, secret: { secretName: vectispire-db-owner, defaultMode: 0440 } }]
-```
+Each pod starts with an **init container, `upgrade-schema`**, under the owner: `vectispire upgrade-schema`
+applies this release's migrations under the database's migration lock and exits — `schema up to date at
+version N: applied […]` or `nothing to apply` in its log (`kubectl logs <pod> -c upgrade-schema`). It exits 1
+when the migration or the connection failed: the pod then never starts, and the database is where the failed
+step left it — restore the backup, or fix and start again. The owner's password is mounted in that container
+alone; the control plane serves under the application's account, and its own migration step finds nothing to
+apply, which is a read.
 
-The Job exits 0 with the schema current (`schema up to date at version N` in its log), 1 when the
-migration or the connection failed, 2 when it refused its settings. A failed hook stops `helm upgrade`
-before the control plane is replaced, so `database.user` and `database.password` stay the application's
-account. The control plane's own migration step then finds nothing to apply, which is a read.
+**An init container, not a `pre-upgrade` hook Job.** A hook migrates while the previous release still serves,
+and nothing asks a migration to keep the previous release working — the reason the Deployment is `Recreate`.
+The init container runs once the previous pod has stopped.
+
+**One account**, the application's owning the schema: set `database.acknowledgeSingleAccount`. No init
+container is rendered and the control plane migrates at its start, under an account that serves — an
+injection in any request would reach the schema. `database.user` must then hold the owner's privileges.
+
+**From a 1.0 chart release.** `helm upgrade --reuse-values` carries the previous chart's defaults, the Java
+keys among them (`database.trustStore`, `agents.trustStore`), which this chart's schema refuses. Upgrade with
+`--reset-then-reuse-values`, or with your values file, once `vectispire migrate` has converted the Java
+database ([`docs/en/SWITCH_TO_RUST.md`](../../../docs/en/SWITCH_TO_RUST.md)).
 
 ## Certificate authorities
 
-**The trust stores this chart renders are the JVM's**: `database.trustStore` is a PKCS12 file Connector/J
-reads, `agents.trustStore` one the Java agent's JVM takes as `-Djavax.net.ssl.trustStore`, in place of its
-`cacerts`. They serve the Java control plane and the Java agent of this chart's `appVersion`.
+**Vectispire 2 reads no keystore.** It verifies every TLS peer against the public roots it carries (webpki),
+never the image's or the host's store, and a destination behind a private CA is given that CA as PEM —
+trusted **in place of** the public roots, for that destination alone, its name still verified, and a bundle
+holding a leaf or a lapsed CA refused at start:
 
-**Vectispire 2, the Rust control plane and agent, has no JVM and reads no keystore.** It verifies every
-TLS peer against the public roots it carries (webpki), never the image's or the host's store, and a
-destination behind a private CA is given that CA as PEM — trusted **in place of** the public roots, for that
-destination alone, its name still verified, and a bundle holding a leaf or a lapsed CA refused at start:
-
-| Destination | Rust setting |
+| Destination | Setting |
 |---|---|
-| The database | `VECTISPIRE_DB_SSL_ROOT_CERT`, a PEM file (or the URL's `sslrootcert` / `ssl-ca`); a Java keystore option in the URL stops the start |
-| The mail relay | `VECTISPIRE_MAIL_CA`, the PEM itself, or `VECTISPIRE_MAIL_CA_FILE` / `/run/secrets/VECTISPIRE_MAIL_CA` |
+| The database | `database.caCert`, a Secret holding the PEM: mounted at `/etc/vectispire/db-ca` and named by `VECTISPIRE_DB_SSL_ROOT_CERT`, in the control plane and in `upgrade-schema` alike. Alone, it means `verify-identity`; set `VECTISPIRE_DB_SSL_MODE=verify-ca` in `extraEnv` (passed to the init container too) for a certificate that does not name the host. A Java keystore option in the URL stops the start |
+| The mail relay | `VECTISPIRE_MAIL_CA`, the PEM itself, or `VECTISPIRE_MAIL_CA_FILE` / `/run/secrets/VECTISPIRE_MAIL_CA`, in `extraEnv` (a `valueFrom.secretKeyRef`) |
 | The OIDC provider | `VECTISPIRE_OIDC_CA`, the same three ways |
-| The agent's link to the control plane | `VECTISPIRE_TLS_CA_BUNDLE`, a PEM file, on the agent |
+| The agent's link to the control plane | `agents.caBundle`, a Secret holding the PEM, named by `VECTISPIRE_TLS_CA_BUNDLE`; its `git` reads `SSL_CERT_FILE` / `SSL_CERT_DIR` (`agents.extraEnv`) for a forge behind a private CA |
 | A tracker, a forge, a SIEM collector | the CA pasted in the interface, per destination (`ticket_ca_pem`, the forge connection's, the collector's) |
-
-Until the chart carries the Rust images, a Rust installation through it uses the chart's mounts with a PEM
-in them, and names the file in `extraEnv` / `agents.extraEnv`:
-
-- the database: `database.trustStore` holding the PEM (`key: ca.pem`, mounted under `mountPath`), and
-  `VECTISPIRE_DB_SSL_ROOT_CERT=/etc/vectispire/mysql/ca.pem`, the URL without `trustCertificateKeyStore*`;
-- the mail relay and the OIDC provider: the PEM itself in `VECTISPIRE_MAIL_CA` / `VECTISPIRE_OIDC_CA`,
-  from a Secret (`valueFrom.secretKeyRef`);
-- the agent: `agents.trustStore` holding the PEM, and `VECTISPIRE_TLS_CA_BUNDLE=/etc/vectispire/trust/<key>`.
-  The `-Djavax.net.ssl.*` options the chart renders beside it are the JVM's; the Rust agent ignores them.
-  Its `git` reads `SSL_CERT_FILE` and `SSL_CERT_DIR` for a forge behind a private CA.
 
 ## The Ingress
 
@@ -192,7 +170,7 @@ client writes that header — with every proxy that appends its address named in
 installation guide's [Ingress section](../../../docs-site/getting-started/installation.md#the-ingress)
 details the three.
 
-**One replica is what 1.0 supports** (decision 0043 §4); the installation guide's
+**One replica is what is supported** (decision 0043 §4); the installation guide's
 [One control-plane instance](../../../docs-site/getting-started/installation.md#one-instance) says why.
 A second one, at your own risk, needs `replicaCount: 2` and:
 
@@ -263,8 +241,7 @@ so a request that reaches the API server is anonymous.
 ## Prometheus
 
 `/actuator/prometheus` answers the token `secrets.metricsScrapeToken` names, as a bearer — never an anonymous
-scrape. The Java control plane also answers an administrator's session; Vectispire 2 answers the token and nothing
-else, so without it nobody reads its metrics (`vectispire-rust/ARCHITECTURE.md`, "Metrics").
+scrape, and nothing else: without it nobody reads the metrics (`vectispire-rust/ARCHITECTURE.md`, "Metrics").
 
 `metrics.serviceMonitor.enabled` renders a `ServiceMonitor` for the Prometheus Operator, scraping every replica with
 the same Secret the control plane reads. Off by default: it needs the operator's resource definitions, which the
@@ -277,14 +254,13 @@ what your Prometheus selects. Without the operator, the user guide's scrape conf
 ## Stopping: the grace periods
 
 Kubernetes kills a pod `terminationGracePeriodSeconds` after its SIGTERM — thirty seconds by default, which
-cut both Vectispire 2 processes short. The chart sets both, and a longer grace costs the Java images
-nothing:
+cut both processes short. The chart sets both:
 
-- **The control plane, `terminationGracePeriodSeconds: 90`.** The Rust control plane gives the requests
+- **The control plane, `terminationGracePeriodSeconds: 90`.** The control plane gives the requests
   in flight 35 s (an agent's claim is held open up to 30), then its background jobs 10 s, the changes
   still running for a client that left 15 s, and the built-in worker's container removals 15 s: 75 s.
   The schema refuses less than 75.
-- **The agents, `agents.shutdown`.** The Rust agent drains: it claims nothing more and waits up to
+- **The agents, `agents.shutdown`.** The agent drains: it claims nothing more and waits up to
   `drainTimeoutSeconds` (60) for its running scans, then interrupts them and reports each as a transient
   failure, which puts the scan back in the queue at once — up to 15 s for those reports. The pod's grace is
   drain + 15 + `marginSeconds` (15), 90 s by default, and the drain is rendered as
@@ -405,19 +381,24 @@ kubectl -n vectispire-agents create secret generic vectispire-agent \
 ## Checking the chart
 
 ```bash
-helm lint deploy/helm/vectispire -f deploy/helm/vectispire/ci/no-agents-values.yaml --strict
-helm template vs deploy/helm/vectispire -f deploy/helm/vectispire/ci/dind-privileged-values.yaml
+scripts/check-chart.sh
 ```
 
-CI renders the five value sets under `ci/`: no agents, privileged DinD, rootless DinD, a single
-namespace with the agents beside the control plane, and the Kubernetes executor — whose isolation it then
-checks as rendered: the Role's rules, the scans' namespace level, its policies, the control plane's
-anti-affinity. It checks that the first and the last render nothing
-outside the release's namespace.
+The `chart` job of `.github/workflows/rust.yml` runs it with Helm 4, by its digest. Every value set under
+`ci/` lints `--strict` and renders — no agents, privileged DinD, rootless DinD, a single namespace with the
+agents beside the control plane and one account for the schema, and the Kubernetes executor on PostgreSQL —
+each given `ci/release-digests.yaml` first, placeholders for the digests the chart leaves empty. Every file
+under `ci/refused/` must be refused, each for its own reason, named in the script. The control plane alone and
+the single namespace render nothing outside the release's namespace; the owner's password reaches the init
+container alone; the images' tags are the chart's `appVersion`.
+
+`scripts/kubernetes-scan-check.sh` installs the chart on k3s with both accounts and runs a scan through the
+Kubernetes executor, end to end.
 
 ## At a release
 
 `appVersion` and both images' `tag` and `digest` move together, once the release has pushed its images
 (`docker buildx imagetools inspect ghcr.io/asmolabs/vectispire:<tag>`). CI fails a chart whose pinned tags
 are not its `appVersion`; nothing can check the digests before the images exist, so this is a step of the
-release, after the tag.
+release, after the tag. Until then `image.digest` and `agents.image.digest` are empty, and the chart refuses to
+render without the digests the release notes name.

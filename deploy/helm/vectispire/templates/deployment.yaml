@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/component: control-plane
 spec:
   replicas: {{ .Values.replicaCount }}
-  # **Recreate, never a rolling update.** Flyway's lock keeps two migrations apart, but a rolling update
+  # **Recreate, never a rolling update.** The migration lock keeps two upgrades apart, but a rolling update
   # keeps the previous release serving against the migrated schema, and nothing asks a migration to keep
   # the previous release working (decision 0038 §7).
   strategy:
@@ -43,6 +43,52 @@ spec:
         fsGroup: 1000
         seccompProfile:
           type: RuntimeDefault
+      {{- if not .Values.database.acknowledgeSingleAccount }}
+      # **The schema's upgrade, under its owner, before anything serves** (ASVS V13.2.2). `upgrade-schema` applies
+      # this release's migrations and exits: 0 with the schema current, 1 when the migration or the connection
+      # failed — the pod then never starts, and the previous schema is what a restore needs. The owner's password
+      # is mounted here and nowhere else; the control plane below finds nothing to apply, which is a read.
+      initContainers:
+        - name: upgrade-schema
+          image: {{ include "vectispire.image" .Values.image }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: ["upgrade-schema"]
+          env:
+            - name: VECTISPIRE_DB_URL
+              value: {{ .Values.database.url | quote }}
+            - name: VECTISPIRE_DB_USER
+              value: {{ .Values.database.owner.user | quote }}
+            - name: VECTISPIRE_DB_PASSWORD_FILE
+              value: /run/secrets/owner/{{ .Values.database.owner.password.key }}
+            {{- if .Values.database.caCert.secretName }}
+            - name: VECTISPIRE_DB_SSL_ROOT_CERT
+              value: /etc/vectispire/db-ca/{{ .Values.database.caCert.key }}
+            {{- end }}
+            {{- range .Values.extraEnv }}
+            {{- if hasPrefix "VECTISPIRE_DB_SSL_" .name }}
+            # The connection's TLS as the control plane's: the owner's link is no less worth protecting.
+            - {{ toYaml . | nindent 14 | trim }}
+            {{- end }}
+            {{- end }}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: owner
+              mountPath: /run/secrets/owner
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+            {{- if .Values.database.caCert.secretName }}
+            - name: db-ca
+              mountPath: /etc/vectispire/db-ca
+              readOnly: true
+            {{- end }}
+      {{- end }}
       containers:
         - name: control-plane
           image: {{ include "vectispire.image" .Values.image }}
@@ -84,13 +130,10 @@ spec:
             - name: VECTISPIRE_AUDIT_MIRROR
               value: /var/lib/vectispire/audit/$(POD_NAME).ndjson
             {{- end }}
-            # A pod that lost its database stops receiving traffic rather than answering 500.
-            - name: MANAGEMENT_ENDPOINT_HEALTH_GROUP_READINESS_INCLUDE
-              value: readinessState,db
             {{- if .Values.database.caCert.secretName }}
-            # Vectispire 2's trust for the database, in place of the public roots; Java reads the truststore.
+            # The database's CA, in place of the public roots for that connection alone.
             - name: VECTISPIRE_DB_SSL_ROOT_CERT
-              value: /etc/vectispire/mysql-ca/{{ .Values.database.caCert.key }}
+              value: /etc/vectispire/db-ca/{{ .Values.database.caCert.key }}
             {{- end }}
             {{- if .Values.oidc.issuer }}
             - name: VECTISPIRE_OIDC_ISSUER
@@ -164,8 +207,7 @@ spec:
               mountPath: /run/secrets
               readOnly: true
             # The image's root is read-only; these two are what the process writes: the temporary directory
-            # (java.io.tmpdir, Vectispire 2's `TMPDIR` left at /tmp) and the home (both images' user's,
-            # /home/vectispire). Started this way against MySQL before the chart said so (decision 0038 §6).
+            # (`TMPDIR` left at /tmp) and the home (the image's user's, /home/vectispire) (decision 0038 §6).
             - name: tmp
               mountPath: /tmp
             - name: home
@@ -174,14 +216,9 @@ spec:
             - name: audit
               mountPath: /var/lib/vectispire/audit
             {{- end }}
-            {{- if .Values.database.trustStore.secretName }}
-            - name: mysql-trust
-              mountPath: {{ .Values.database.trustStore.mountPath }}
-              readOnly: true
-            {{- end }}
             {{- if .Values.database.caCert.secretName }}
-            - name: mysql-ca
-              mountPath: /etc/vectispire/mysql-ca
+            - name: db-ca
+              mountPath: /etc/vectispire/db-ca
               readOnly: true
             {{- end }}
       volumes:
@@ -230,14 +267,10 @@ spec:
               {{- if .Values.mail.host }}
               {{- with .Values.secrets.mailPassword }}
               {{- if .secretName }}
-              # Named after the property, not the variable: a config-tree file binds by its name, and
-              # `vectispire.mail.password` is the name the Java application reads. Vectispire 2 reads the
-              # variable's name, `/run/secrets/VECTISPIRE_MAIL_PASSWORD`: the same key under both.
+              # Named after the variable: `/run/secrets/VECTISPIRE_MAIL_PASSWORD` answers it.
               - secret:
                   name: {{ .secretName }}
                   items:
-                    - key: {{ .key }}
-                      path: vectispire.mail.password
                     - key: {{ .key }}
                       path: VECTISPIRE_MAIL_PASSWORD
               {{- end }}
@@ -245,7 +278,7 @@ spec:
               {{- end }}
               {{- with .Values.secrets.metricsScrapeToken }}
               {{- if .secretName }}
-              # Named after the property, as the mail password is.
+              # Named after the property, which the control plane reads beside the variable's name.
               - secret:
                   name: {{ .secretName }}
                   items:
@@ -273,17 +306,17 @@ spec:
           persistentVolumeClaim:
             claimName: {{ $fullname }}-audit
         {{- end }}
-        {{- if .Values.database.trustStore.secretName }}
-        - name: mysql-trust
+        {{- if not .Values.database.acknowledgeSingleAccount }}
+        - name: owner
           secret:
-            secretName: {{ .Values.database.trustStore.secretName }}
+            secretName: {{ .Values.database.owner.password.secretName }}
             defaultMode: 0440
             items:
-              - key: {{ .Values.database.trustStore.key }}
-                path: {{ .Values.database.trustStore.key }}
+              - key: {{ .Values.database.owner.password.key }}
+                path: {{ .Values.database.owner.password.key }}
         {{- end }}
         {{- if .Values.database.caCert.secretName }}
-        - name: mysql-ca
+        - name: db-ca
           secret:
             secretName: {{ .Values.database.caCert.secretName }}
             defaultMode: 0440

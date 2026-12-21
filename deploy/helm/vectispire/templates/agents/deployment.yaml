@@ -203,25 +203,13 @@ spec:
             - name: DOCKER_HOST
               value: unix://{{ $socketDir }}/docker.sock
             {{- end }}
-            # The token and the signing key as files, read through a config tree, rather than as variables
+            # The token and the signing key as files, named by their `_FILE` variables, rather than as variables
             # any reader of the pod sees. **Not under /run/secrets**: /var/run is /run in the agent's image,
             # and a read-only volume there leaves the kubelet no place for the service account's token
             # (/var/run/secrets/kubernetes.io/serviceaccount) — the Kubernetes executor's agent never
             # started, "mkdirat …/run/secrets/kubernetes.io: read-only file system" (measured, k3s 1.34).
-            - name: SPRING_CONFIG_IMPORT
-              value: optional:configtree:/etc/vectispire/secrets/
-            # The work directory is where scans live, at the path the daemon sees too; the home under it,
-            # where a keyed clone records the forges' host keys.
-            - name: JDK_JAVA_OPTIONS
-              value: >-
-                -Djava.io.tmpdir={{ $work }}
-                -Duser.home={{ $work }}/home
-                {{- if .Values.agents.trustStore.secretName }}
-                -Djavax.net.ssl.trustStore=/etc/vectispire/trust/{{ .Values.agents.trustStore.key }}
-                -Djavax.net.ssl.trustStoreType=PKCS12
-                {{- end }}
-            # **The Rust agent's equivalents**, which the JVM ignores as it ignores theirs: the same two files through
-            # their `_FILE` variables, the work directory as the temporary one and the home under it.
+            # The work directory is where scans live, at the path the daemon sees too: the temporary directory,
+            # and the home under it, where a keyed clone records the forges' host keys.
             - name: VECTISPIRE_AGENT_TOKEN_FILE
               value: /etc/vectispire/secrets/VECTISPIRE_AGENT_TOKEN
             {{- if .Values.agents.signingKey.secretName }}
@@ -237,7 +225,7 @@ spec:
             - name: VECTISPIRE_TLS_CA_BUNDLE
               value: /etc/vectispire/ca/{{ .Values.agents.caBundle.key }}
             {{- end }}
-            # The Rust agent's drain, from the value the pod's grace is computed from; Java's ignores it.
+            # The drain, from the value the pod's grace is computed from.
             - name: VECTISPIRE_AGENT_DRAIN_TIMEOUT
               value: {{ printf "%ds" (int .Values.agents.shutdown.drainTimeoutSeconds) | quote }}
             - name: VECTISPIRE_PLUGIN_REGISTRY
@@ -267,11 +255,6 @@ spec:
             - name: secrets
               mountPath: /etc/vectispire/secrets
               readOnly: true
-            {{- if .Values.agents.trustStore.secretName }}
-            - name: trust
-              mountPath: /etc/vectispire/trust
-              readOnly: true
-            {{- end }}
             {{- if .Values.agents.caBundle.secretName }}
             - name: ca-bundle
               mountPath: /etc/vectispire/ca
@@ -282,8 +265,7 @@ spec:
               mountPath: /etc/vectispire/registry
               readOnly: true
             {{- end }}
-            # The JVM's temporary directory is the work directory; this is for whatever writes to /tmp by
-            # name rather than through java.io.tmpdir.
+            # `TMPDIR` is the work directory; this is for whatever writes to /tmp by name rather than through it.
             - name: tmp
               mountPath: /tmp
       volumes:
@@ -324,15 +306,6 @@ spec:
                       path: VECTISPIRE_AGENT_SIGNING_KEY
               {{- end }}
               {{- end }}
-        {{- if .Values.agents.trustStore.secretName }}
-        - name: trust
-          secret:
-            secretName: {{ .Values.agents.trustStore.secretName }}
-            defaultMode: 0440
-            items:
-              - key: {{ .Values.agents.trustStore.key }}
-                path: {{ .Values.agents.trustStore.key }}
-        {{- end }}
         {{- if .Values.agents.caBundle.secretName }}
         - name: ca-bundle
           secret:

@@ -279,40 +279,45 @@ cluster (recommandé), ou dans le cluster, en pods, sur option.
     distant. Les rapports et exports intégrés ne sont pas concernés : l'application les produit
     elle-même.
 
-### Le serveur MySQL
+### Le serveur de base de données
 
-Installé et sauvegardé à part. La chart pointe vers lui :
+MySQL 8.4 LTS ou 9.x, ou PostgreSQL 17 ou 19, installé et sauvegardé à part. La chart pointe vers lui :
 
-- **Un seul hôte dans l'URL.** `jdbc:mysql://mysql.example.org:3306/vectispire`. Une URL qui liste
-  plusieurs hôtes, ou `mysql+srv`, est refusée au démarrage : Vectispire doit connaître l'adresse de
-  la base pour empêcher les webhooks de l'atteindre.
-- **TLS.** Ajoutez `sslMode=VERIFY_IDENTITY` à l'URL. Si le certificat du serveur vient d'une
-  autorité privée, mettez cette autorité dans un truststore PKCS12, rangé dans un Secret nommé par
-  `database.trustStore`. Ajoutez ensuite
-  `trustCertificateKeyStoreUrl=file:/etc/vectispire/mysql/truststore.p12&trustCertificateKeyStoreType=PKCS12`
-  à l'URL.
-- **`max_allowed_packet` d'au moins `160M`.** Les exports de rapport voyagent en hexadécimal, au double
-  de leur taille.
-- **UTC** : `default_time_zone = '+00:00'`. Certaines colonnes ont `CURRENT_TIMESTAMP` pour défaut, que
-  le serveur évalue dans le fuseau de la session. Ne fixez pas `TZ` sur le pod.
-- **Sauvegardez avant chaque mise à jour.** Les migrations tournent au démarrage et n'ont pas de retour
-  arrière. Revenir en arrière, c'est restaurer la sauvegarde et l'empreinte de l'image précédente.
-  Le passage depuis la version précédente est exécuté chaque nuit sur MySQL, sur une
-  base qui contient des données et qui se relit ensuite à l'identique ; aucune version n'est publiée
-  sur une nuit en échec.
+- **Une URL JDBC, un seul hôte.** `jdbc:mysql://mysql.example.org:3306/vectispire` ou
+  `jdbc:postgresql://…`. Une URL qui liste plusieurs hôtes, ou `mysql+srv`, est refusée au démarrage :
+  Vectispire doit connaître l'adresse de la base pour empêcher les webhooks de l'atteindre. Les mots de
+  passe des comptes viennent de Secrets, appliqués à une URL `jdbc:` seulement ; la chart refuse la forme
+  propre à sqlx (`mysql://utilisateur:motdepasse@…`).
+- **TLS.** Ajoutez `sslMode=VERIFY_IDENTITY` à l'URL. Si le certificat du serveur vient d'une autorité
+  privée, rangez cette autorité en PEM dans un Secret nommé par `database.caCert`.
+- **Deux comptes.** Le propriétaire du schéma, qui peut le modifier, et celui de l'application, qui ne
+  fait que lire et écrire des lignes. Créez-les avec les instructions de
+  [Comptes de base de données et leurs privilèges](https://github.com/asmolabs/vectispire/blob/main/docs/fr/SWITCH_TO_RUST.fr.md).
+  Avant chaque démarrage, un conteneur d'initialisation met le schéma à jour sous le propriétaire, seul à
+  recevoir son mot de passe ; le plan de contrôle sert ensuite sous le compte de l'application.
+- **`max_allowed_packet` d'au moins `160M`** (MySQL). Les exports de rapport voyagent en hexadécimal, au
+  double de leur taille.
+- **UTC** : `default_time_zone = '+00:00'` (MySQL). Certaines colonnes ont `CURRENT_TIMESTAMP` pour défaut,
+  que le serveur évalue dans le fuseau de la session. Ne fixez pas `TZ` sur le pod.
+- **Sauvegardez avant chaque mise à jour.** Les migrations n'ont pas de retour arrière. Revenir en
+  arrière, c'est restaurer la sauvegarde et l'empreinte de l'image précédente. Le passage depuis la
+  version précédente est exécuté à chaque changement, sur une base qui contient des données et qui se
+  relit ensuite à l'identique.
 
 ### Installer
 
 ```bash
 kubectl create namespace vectispire
 kubectl -n vectispire create secret generic vectispire-database \
-  --from-literal=password='<le mot de passe de la base>'   # gitleaks:allow
+  --from-literal=password='<le mot de passe du compte de l'application>'   # gitleaks:allow
+kubectl -n vectispire create secret generic vectispire-database-owner \
+  --from-literal=password='<le mot de passe du propriétaire du schéma>'   # gitleaks:allow
 kubectl -n vectispire create secret generic vectispire-keys \
   --from-literal=encryption-key="$(openssl rand -base64 32)" \
   --from-literal=bootstrap-password="$(openssl rand -base64 24)"   # gitleaks:allow
 kubectl -n vectispire create secret tls vectispire-tls --cert=tls.crt --key=tls.key
 
-cp deploy/helm/vectispire/values.example.yaml mes-valeurs.yaml   # à adapter
+cp deploy/helm/vectispire/values.example.yaml mes-valeurs.yaml   # à adapter, avec les condensats d'images de la version
 helm install vectispire deploy/helm/vectispire -n vectispire -f mes-valeurs.yaml
 ```
 

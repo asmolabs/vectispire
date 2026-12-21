@@ -177,10 +177,14 @@ fichiers, les proxys de socket, les répertoires de travail et le lien TLS de l'
 docker compose up -d
 ```
 
-**Avec le chart Helm**, faites pointer `image` et `agents.image` vers les images de Vectispire 2 par leurs digests ;
-le chart rend les réglages des deux lignes et chacune lit les siens. Remplacez les fichiers PKCS12
-`database.trustStore` et `agents.trustStore` par des fichiers PEM : `database.caCert` et `agents.caBundle`. Les
-sondes ont les mêmes chemins.
+**Avec le chart Helm**, installez le chart `2.0.0` (`deploy/helm/vectispire/`), qui ne déploie que les images de
+Vectispire 2, par les digests que nomment les notes de version. Ses fichiers PEM remplacent les fichiers PKCS12
+`database.trustStore` et `agents.trustStore` du chart 1.0, qu'il ne connaît plus : `database.caCert` et
+`agents.caBundle`. Il demande les deux comptes de base ci-dessous : `database.user` celui de l'application,
+`database.owner` celui du propriétaire du schéma, sous lequel un conteneur d'initialisation lance `vectispire
+upgrade-schema` avant chaque démarrage. Pour mettre à niveau une release du chart 1.0 : `helm upgrade
+--reset-then-reuse-values`, car `--reuse-values` reporte les clés Java que son schéma refuse. Les sondes ont les
+mêmes chemins.
 
 **Vérifier une release.** Chaque release `v2.*` publie les deux images sur `ghcr.io`, signées par leur digest,
 avec un SBOM CycloneDX et la provenance du build attestés ; les binaires Linux et les SBOM sont joints à la release,
@@ -438,8 +442,8 @@ démarrage —, affiche la version atteinte (`schema up to date at version 5: ap
 une migration a échoué (une base Java est refusée ici, en nommant `vectispire migrate`) ; `2` refus avant
 toute connexion — un argument, ou un réglage de la base. Le nom ne commence pas par `migrate` à dessein :
 `migrate` convertit une base Java en une nouvelle, une fois ; `upgrade-schema` amène la base de Vectispire 2
-à sa version, à chaque mise à jour. Dans Kubernetes, c'est un Job, ou un hook `pre-upgrade`
-([le README du chart](../../deploy/helm/vectispire/README.md#the-database)).
+à sa version, à chaque mise à jour. Le chart Helm le lance en conteneur d'initialisation sous `database.owner`, une
+fois le pod précédent arrêté ([le README du chart](../../deploy/helm/vectispire/README.md#the-database)).
 
 Démarrée par erreur avec le compte de l'application sur une base en retard d'une version, une nouvelle
 version s'arrête à la première instruction que ce compte ne peut pas exécuter, sans rien écrire :

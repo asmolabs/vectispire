@@ -900,7 +900,9 @@ RULES = {
         "(and `references` on PostgreSQL, whose `information_schema` hides a table's keys from an account holding only `select`). Exercised on MySQL 9.4 and "
         "PostgreSQL 17.6: the application's account starts on a migrated database, signs in, writes and verifies the audit chain, and is refused at start on "
         "an empty one; a new version started under it writes nothing and the owner's start then migrates (`migrate::apply_pending` records a MySQL script "
-        "failed only once a statement took effect). **The agent** holds an integration key of the `agent` scope, admitted on the agent protocol alone, "
+        "failed only once a statement took effect). **The Helm chart** renders the two: `vectispire upgrade-schema` in an init container under `database.owner`, "
+        "whose password is mounted there alone, the control plane under `database.user`; one account needs `database.acknowledgeSingleAccount` "
+        "(`scripts/check-chart.sh`, CI's `chart` job). **The agent** holds an integration key of the `agent` scope, admitted on the agent protocol alone, "
         "and no way to the database; on Kubernetes it acts under the chart's namespaced Role (pods, `pods/exec`, `pods/log`). The Docker executor needs the "
         "daemon's socket, which has no narrower grant: run it on the agent's own host, or use the Kubernetes executor.",
         "**La base** : deux comptes, écrits avec leurs droits pour MySQL et PostgreSQL (`docs/*/SWITCH_TO_RUST*`, « Comptes de base de données et leurs "
@@ -910,7 +912,9 @@ RULES = {
         "`vectispire migrate` lit la base Java avec `select` (et `references` sur PostgreSQL, dont l'`information_schema` cache les clés d'une table à un "
         "compte qui n'a que `select`). Exercé sur MySQL 9.4 et PostgreSQL 17.6 : le compte de l'application démarre sur une base migrée, se connecte, écrit "
         "et vérifie la chaîne d'audit, et il est refusé au démarrage sur une base vide ; une nouvelle version démarrée sous lui n'écrit rien et le démarrage du "
-        "propriétaire migre ensuite (`migrate::apply_pending` n'enregistre un script MySQL en échec qu'une fois qu'une instruction a pris effet). **L'agent** "
+        "propriétaire migre ensuite (`migrate::apply_pending` n'enregistre un script MySQL en échec qu'une fois qu'une instruction a pris effet). **Le chart Helm** "
+        "rend les deux : `vectispire upgrade-schema` dans un conteneur d'initialisation sous `database.owner`, dont le mot de passe n'est monté que là, le plan de "
+        "contrôle sous `database.user` ; un compte unique demande `database.acknowledgeSingleAccount` (`scripts/check-chart.sh`, job `chart` de la CI). **L'agent** "
         "tient une clé d'intégration de portée `agent`, admise sur le seul protocole des agents, et aucun chemin vers la base ; sur Kubernetes il agit sous le "
         "Role à espace de noms de la charte (pods, `pods/exec`, `pods/log`). L'exécuteur Docker a besoin du socket du démon, qui n'a pas de droit plus étroit : "
         "faites-le tourner sur l'hôte propre de l'agent, ou utilisez l'exécuteur Kubernetes.",

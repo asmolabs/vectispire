@@ -5,6 +5,8 @@ database:
   url: jdbc:mysql://db.example.org:3306/vectispire
   password:
     secretName: vectispire-database
+  # One account owns the schema and serves: no init container, the start migrates.
+  acknowledgeSingleAccount: true
 secrets:
   encryptionKey:
     secretName: vectispire-keys

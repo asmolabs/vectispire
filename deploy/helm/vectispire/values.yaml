@@ -1,25 +1,21 @@
 # Vectispire on Kubernetes — decision 0038 (docs/architecture/en/decisions/0038-deploying-on-kubernetes.md).
 #
-# What this chart deploys: the control plane (a Deployment, the interface served by the same jar), its
+# What this chart deploys: the control plane (a Deployment, the interface served by the same binary), its
 # Service, an Ingress, the audit mirror's volume, and — off by default — scan agents in pods with a
-# Docker-in-Docker sidecar. What it does not deploy: the database (an external MySQL), the Secrets (yours,
+# Docker-in-Docker sidecar. What it does not deploy: the database (MySQL or PostgreSQL), the Secrets (yours,
 # named below), and agents on a Docker host outside the cluster, which is the recommended place for them.
 #
 # **The control plane runs no container.** The built-in worker is off and cannot be switched on here: a
 # pod has no Docker daemon, and the report plugins that would need one answer 409 until an executor can
 # reach a remote daemon (decision 0038, option A). Every scan runs on an agent.
 #
-# **The chart runs either line's images**, chosen by `image` and `agents.image` below: Java's 1.0 (the default
-# until Vectispire 2's images are published with a digest to pin) or Vectispire 2's, the Rust control plane and
-# agent (`ghcr.io/asmolabs/vectispire:2.0.0` and `vectispire-agent:2.0.0`, by the digests the release names).
-# Each reads its own settings and ignores the other's: the JVM's flags and config tree on one side, `TMPDIR`,
-# `HOME` and the `_FILE` variables on the other, both rendered. Switch only after `vectispire migrate`
-# (docs/en/SWITCH_TO_RUST.md): started on a Java database, Vectispire 2 refuses it. Both answer the probes
-# below, `/actuator/health/liveness` and `/readiness`.
+# **Vectispire 2's images, and only them.** The Rust control plane and agent, `ghcr.io/asmolabs/vectispire` and
+# `vectispire-agent` at the chart's `appVersion`, by the digests the release names. Java's 1.0 is deployed by the
+# 1.0 chart, from its own tag: this one renders none of the JVM's settings. A Java installation's database is
+# converted first (`vectispire migrate`, docs/en/SWITCH_TO_RUST.md): started on one, Vectispire 2 refuses it.
 #
-# **The trust settings are per line.** `database.trustStore` and `agents.trustStore` are PKCS12 files handed to
-# Connector/J and to the JVM. Vectispire 2 reads no keystore: it trusts the public roots it carries (webpki), and
-# in their place, for one destination at a time, a PEM file of CA certificates — the database's
+# **Trust is a PEM file per destination.** Vectispire 2 reads no keystore: it trusts the public roots it carries
+# (webpki), and in their place, for one destination at a time, a PEM file of CA certificates — the database's
 # `database.caCert` (`VECTISPIRE_DB_SSL_ROOT_CERT`), the agent's link to the control plane `agents.caBundle`
 # (`VECTISPIRE_TLS_CA_BUNDLE`), the mail relay's `VECTISPIRE_MAIL_CA[_FILE]` and the OIDC provider's
 # `VECTISPIRE_OIDC_CA[_FILE]` in `extraEnv`; a tracker's, a forge's and a SIEM collector's CA are set in the
@@ -27,55 +23,64 @@
 
 image:
   repository: ghcr.io/asmolabs/vectispire
-  tag: "1.0.0-rc.1"
+  tag: "2.0.0-rc.1"
   # **By digest.** A tag can be moved; what was reviewed and what runs are then two images. The chart
-  # refuses to render without one. `docker buildx imagetools inspect ghcr.io/asmolabs/vectispire:<tag>`.
-  digest: "sha256:733e051fea68beee1b5d080b50331c709b945e122fd33e84cd8aa591fb5e2bf6"
+  # refuses to render without one. Empty until the release has pushed the images: its notes name the digest,
+  # and so does `docker buildx imagetools inspect ghcr.io/asmolabs/vectispire:<tag>`.
+  digest: ""
   pullPolicy: IfNotPresent
 
 imagePullSecrets: []
 
-# **One, and only one is supported in 1.0** (decision 0043 §4). The code is written for several instances
+# **One, and only one is supported** (decision 0043 §4). The code is written for several instances
 # (decision 0038 §1), and none of its mechanisms — the maintenance tasks, the audit chain's lock, the
 # outbox — has been exercised by two running applications. Two would also need cookie affinity on the Ingress for
 # single sign-on (`ingress.stickySessions`) and a ReadWriteMany volume for the audit mirror, one file per
 # pod; the chart refuses two replicas with a ReadWriteOnce mirror.
 replicaCount: 1
 
-# The external database. Only MySQL is offered here, at 8.4 LTS or 9.x (decision 0043 §3); PostgreSQL's
-# code is kept and takes the same keys, but nothing tests it and 1.0 does not promise it.
+# The external database: MySQL 8.4 LTS or 9.x, or PostgreSQL 17 or 19 — the four engines the campaign runs.
 database:
   # **Required.** One host, no `mysql+srv`: the application must know the database's address to keep
-  # webhooks off it, and refuses to start otherwise. TLS through Connector/J's own properties, e.g.
-  #   jdbc:mysql://db.example.org:3306/vectispire?sslMode=VERIFY_IDENTITY&trustCertificateKeyStoreUrl=file:/etc/vectispire/mysql/truststore.p12&trustCertificateKeyStoreType=PKCS12
-  # The server: `max_allowed_packet` at least 160M, `default_time_zone` '+00:00' (decision 0038 §4).
+  # webhooks off it, and refuses to start otherwise. **A JDBC URL**, `jdbc:mysql://` or `jdbc:postgresql://`: the
+  # accounts below reach the pod as VECTISPIRE_DB_USER and a file, applied to a jdbc: URL only — sqlx's own form
+  # keeps the credentials written in it. E.g.
+  #   jdbc:mysql://db.example.org:3306/vectispire?sslMode=VERIFY_IDENTITY
+  # TLS is required when nothing says and the host is not a one-label name; `caCert` below replaces the public
+  # roots for this connection. MySQL: `max_allowed_packet` at least 160M, `default_time_zone` '+00:00'.
   url: ""
-  user: vectispire
-  # Vectispire 2's serving pool (`VECTISPIRE_DB_POOL_SIZE`), 1 to 1000; each pod also opens two connections at its
-  # start for the migrations. Keep replicas × (poolSize + 2) under the server's `max_connections`. The Java
-  # control plane ignores it (Hikari's own default applies).
+  # **The application's account: rows only, nothing on the schema** (ASVS V13.2.2). The schema's owner,
+  # below, applies the migrations before it starts.
+  user: vectispire_app
+  # The serving pool (`VECTISPIRE_DB_POOL_SIZE`), 1 to 1000; each pod also opens two connections at its start,
+  # and the schema's upgrade two more before it. Keep replicas × (poolSize + 2) under `max_connections`.
   poolSize: 16
   password:
     secretName: ""
     key: password
-  # The MySQL server's CA as a PKCS12 truststore, mounted at mountPath for the URL above to name — read by
-  # the Java control plane (Connector/J). Vectispire 2 refuses `trustCertificateKeyStoreUrl`: it takes the
-  # CA as a PEM file named by `VECTISPIRE_DB_SSL_ROOT_CERT`.
-  trustStore:
-    secretName: ""
-    key: truststore.p12
-    mountPath: /etc/vectispire/mysql
-  # The MySQL server's CA as a PEM file, for Vectispire 2: mounted at /etc/vectispire/mysql-ca and named by
+  # **The schema's owner**, the account allowed to change it: `vectispire upgrade-schema` runs under it in an
+  # init container, applies the release's migrations and exits before the control plane starts — so the
+  # account that changes the schema never serves a request, and its password is mounted in that container
+  # alone. The statements creating both accounts: docs/en/SWITCH_TO_RUST.md, "Database accounts and their
+  # privileges". Required, unless `acknowledgeSingleAccount` says the application's account owns the schema.
+  owner:
+    user: vectispire_owner
+    password:
+      secretName: ""
+      key: password
+  # One account for both: no init container, the control plane migrates at its start under `user`, which must
+  # then hold `create`, `alter`, `index` and `references` — an injection in any request would reach the schema.
+  acknowledgeSingleAccount: false
+  # The database server's CA as a PEM file: mounted at /etc/vectispire/db-ca and named by
   # `VECTISPIRE_DB_SSL_ROOT_CERT`, in place of the public roots for that connection alone. Given alone, the
   # certificate must be signed by it and name the database's host (`verify-identity`); set
-  # `VECTISPIRE_DB_SSL_MODE=verify-ca` in `extraEnv` if it does not name the service's host. The Java control
-  # plane ignores it.
+  # `VECTISPIRE_DB_SSL_MODE=verify-ca` in `extraEnv` if it does not name the service's host.
   caCert:
     secretName: ""
     key: ca.pem
 
-# Each secret reaches the pod as a file under /run/secrets — the config tree the application imports —
-# never as an environment variable. Create the Secrets yourself (see the chart's README).
+# Each secret reaches the pod as a file under /run/secrets — `/run/secrets/<NAME>` answers `<NAME>` as the variable
+# would — never as an environment variable. Create the Secrets yourself (see the chart's README).
 secrets:
   # **Required.** Decrypts every deployment key and token Vectispire holds. Lose it and they are lost.
   encryptionKey:
@@ -99,13 +104,13 @@ secrets:
   previousEncryptionKeys:
     secretName: ""
     key: previous-encryption-keys
-  # Optional: the mail relay's password, with `mail.username` set. Read as `vectispire.mail.password`.
+  # Optional: the mail relay's password, with `mail.username` set. Read as `VECTISPIRE_MAIL_PASSWORD`.
   mailPassword:
     secretName: ""
     key: mail-password
   # Optional: the token a Prometheus server scrapes `/actuator/prometheus` with, at least 32 characters.
-  # Read as `vectispire.metrics.scrape-token`. Unset, the Java control plane's page answers an administrator's
-  # session only, and Vectispire 2's answers nobody: it reads this token and no session (`metrics` below).
+  # Read as `vectispire.metrics.scrape-token`. Unset, the page answers nobody: it reads this token and no
+  # session (`metrics` below).
   # Generate one with `openssl rand -base64 32`.
   metricsScrapeToken:
     secretName: ""
@@ -139,7 +144,7 @@ mail:
   # On unless the relay refuses it: the messages name unfixed vulnerabilities.
   starttls: true
 
-# **The antivirus every uploaded file is scanned by** (Vectispire 2.0, ASVS V5.4.3): ClamAV's clamd, off while
+# **The antivirus every uploaded file is scanned by** (ASVS V5.4.3): ClamAV's clamd, off while
 # `address` is empty — uploads are then stored unscanned, and the start says so. Set, it is `host:port` of a clamd
 # this chart does not run (a Deployment of `clamav/clamav` — the `-debian` tags are multi-architecture — with a
 # Service on 3310, or a sidecar): the control plane PINGs it and streams it the largest upload (32 MiB) at start,
@@ -221,8 +226,8 @@ ingress:
     nginx.ingress.kubernetes.io/proxy-send-timeout: "120"
     nginx.ingress.kubernetes.io/proxy-body-size: "256m"
 
-# Starting values; measure. Java's heap is 75 % of the limit (`-XX:MaxRAMPercentage=75` in its image); Vectispire 2
-# has no heap to size and needs far less.
+# Starting values; measure. No heap to size: the process holds what its requests and reports hold, and an
+# agent's result (up to 256 MB) is the largest of them.
 resources:
   requests:
     cpu: 500m
@@ -230,11 +235,12 @@ resources:
   limits:
     memory: 2Gi
 
-# Room for Tomcat's and the reports' temporary files, and the home JGit and the JVM write to.
+# Room for uploads and reports on their way, written under `TMPDIR`.
 tmpSize: 1Gi
 
 probes:
-  # Long enough for the migrations of an upgrade: thirty times ten seconds.
+  # Thirty times ten seconds: the schema's upgrade runs before, in its init container, and the start migrates
+  # only with `database.acknowledgeSingleAccount`.
   startup:
     periodSeconds: 10
     failureThreshold: 30
@@ -245,13 +251,12 @@ probes:
     periodSeconds: 10
     failureThreshold: 3
 
-# **How long Kubernetes waits between SIGTERM and SIGKILL**, past its default of thirty seconds. The Rust
-# control plane stops its listener at SIGTERM and gives the requests in flight 35 s — an agent's claim is
+# **How long Kubernetes waits between SIGTERM and SIGKILL**, past its default of thirty seconds. The control
+# plane stops its listener at SIGTERM and gives the requests in flight 35 s — an agent's claim is
 # held open up to 30 — then its background jobs 10 s, the changes still running for a client that left
 # 15 s, and the built-in worker's container removals 15 s: 75 s, which the default cut at 30, dropping
-# changes between their commit and their audit entry. Ninety leaves a margin for the process to exit. The
-# Java control plane stops sooner; a longer grace costs it nothing. Raise it with the Rust graces, never
-# below 75.
+# changes between their commit and their audit entry. Ninety leaves a margin for the process to exit. Raise it
+# with those graces, never below 75.
 terminationGracePeriodSeconds: 90
 
 nodeSelector: {}
@@ -299,8 +304,9 @@ agents:
 
   image:
     repository: ghcr.io/asmolabs/vectispire-agent
-    tag: "1.0.0-rc.1"
-    digest: "sha256:6fb00c8fe51ef287a97d3e13f93d3a0262bda7f03887e3d86103aa58308b232e"
+    tag: "2.0.0-rc.1"
+    # Empty until the release has pushed the image, as `image.digest`.
+    digest: ""
     pullPolicy: IfNotPresent
 
   # **Required, and https://.** The control plane as the agent reaches it — through the Ingress. The agent
@@ -316,16 +322,9 @@ agents:
   signingKey:
     secretName: ""
     key: signing-key
-  # A PKCS12 truststore, when the Ingress certificate is from a private CA — for the Java agent, through
-  # `-Djavax.net.ssl.trustStore`. It replaces the JVM's own: include every authority the agent must trust,
-  # the forges' included. The Rust agent reads no PKCS12: it takes `VECTISPIRE_TLS_CA_BUNDLE`, a PEM file
-  # of CA certificates trusted for its link to the control plane alone, in place of the public roots;
-  # its `git` reads `SSL_CERT_FILE` / `SSL_CERT_DIR` for the forges.
-  trustStore:
-    secretName: ""
-    key: truststore.p12
-  # The Rust agent's: a PEM file of the CA certificates it trusts for its link to the control plane — the
-  # Ingress's private CA — named by `VECTISPIRE_TLS_CA_BUNDLE`. The Java agent ignores it.
+  # A PEM file of the CA certificates the agent trusts for its link to the control plane — the Ingress's private
+  # CA — named by `VECTISPIRE_TLS_CA_BUNDLE`, in place of the public roots for that link alone. Its `git` reads
+  # `SSL_CERT_FILE` / `SSL_CERT_DIR` for the forges (`extraEnv`).
   caBundle:
     secretName: ""
     key: ca.pem
@@ -344,14 +343,13 @@ agents:
     limits:
       memory: 1Gi
 
-  # **The agent's stop, and the grace Kubernetes gives it.** At SIGTERM the Rust agent claims nothing more
+  # **The agent's stop, and the grace Kubernetes gives it.** At SIGTERM the agent claims nothing more
   # and waits up to `drainTimeoutSeconds` for its running scans; past it, it interrupts them and reports
   # each as a transient failure — up to 15 s for those reports — which puts the scan back in the queue at
   # once rather than under its lease for twenty minutes. The pod's `terminationGracePeriodSeconds` is
   # therefore drain + 15 + `marginSeconds` (90 by default): Kubernetes' default thirty killed the agent
   # mid-drain, before any report. The drain is rendered as `VECTISPIRE_AGENT_DRAIN_TIMEOUT`, so set it
-  # here and never in `extraEnv`, where the grace would not follow it. The Java agent reads neither: it
-  # stops without draining, and the longer grace costs it nothing. With `executor: dind` the Docker daemon, a
+  # here and never in `extraEnv`, where the grace would not follow it. With `executor: dind` the Docker daemon, a
   # native sidecar, is stopped only after the agent has exited, from what remains of the grace — at least
   # `marginSeconds` when the agent stops in time; dockerd waits 10 s for a container still running before it
   # kills it, so the schema holds the margin at 15 s at least.
