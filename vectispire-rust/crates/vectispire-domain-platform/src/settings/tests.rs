@@ -448,7 +448,7 @@ fn the_plan_holds_the_channels_it_starts_and_checks_the_model_endpoint() {
     );
     assert_eq!(
         plan.description(),
-        "notification_slack_url changed; notification_teams_enabled = false; notification_mail_to = (empty); isms_scope_statement = (empty)"
+        "notification_slack_url changed; notification_teams_enabled = false; notification_mail_to cleared; isms_scope_statement = (empty)"
     );
     assert!(!plan.governs_security());
 }

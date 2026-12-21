@@ -145,7 +145,7 @@ Administrator and Superuser.
 | Role | What it can do |
 |---|---|
 | **User** | Reads the findings of its own targets, exports them, and **fills in project checklists** — nothing else: no triage, no ticket, no rule. The role of a new account, and of every account that held it before Developer existed. |
-| **Developer** | Sees and triages the findings of its own targets, opens tickets, proposes standing triage rules. Settles nothing alone: an exemption always waits for a champion, a CISO or an administrator, and a *fixed* too while four-eyes approval is on. Give it to whoever triages — an upgrade leaves those accounts User. |
+| **Developer** | Sees and triages the findings of its own targets, opens tickets, proposes standing triage rules. Settles nothing alone: an exemption always waits for a champion, a CISO or an administrator, and a *fixed* too while four-eyes approval is on. Signs in with a second factor, since 2.0.0-rc.1: what it writes carries its name. Give it to whoever triages — an upgrade leaves those accounts User. |
 | **Security Champion** | As above, and may approve a triage — but only within the scope its teams grant. |
 | **Auditor** | Sees the whole estate and **changes nothing**, anywhere. Reads the audit log, the compliance evidence, the gate policy, the rule sets and the SIEM configuration. Approves no triage. |
 | **CISO / Security Lead** | Sees the whole estate, approves triages, and **writes** governance: gate policies, rule sets, SIEM destination, licence policy, settings. Does not administer accounts. |

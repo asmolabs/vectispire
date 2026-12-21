@@ -112,12 +112,15 @@ impl Role {
     /// It was the two administrative roles only, and the others held as much that a stolen password
     /// should not open: a CISO rewrites the gate policy and reads every target, a governor declares who
     /// deposits reports, an auditor and an audit reader read every account's actions, a security
-    /// champion's approvals settle. One rule with [`Self::is_privileged`] on purpose — what is too much to
-    /// hand over on a claim is too much to hand over on a password — and a method of its own so that the
-    /// places that ask this question say so.
+    /// champion's approvals settle. **And a developer** (RC 1 review, S-7): no decision of its own settles,
+    /// but it writes — triage requests, tickets, standing-rule proposals, repositories registered for
+    /// cloning — under its name, which a stolen password should not put there. So this is
+    /// [`Self::is_privileged`] plus a developer: linking by an identity provider's claim stays refused for the
+    /// privileged alone, since a developer's account bound on a claim still owes the provider's second factor
+    /// at every sign-on.
     #[must_use]
     pub const fn owes_second_factor(self) -> bool {
-        self.is_privileged()
+        self.is_privileged() || matches!(self, Self::Developer)
     }
 
     /// Too much to hand over on an identity provider's claim — `ExternalIdentityService.privileged`:

@@ -31,9 +31,10 @@ ne se connecte que par le fournisseur n'a pas de mot de passe qu'il connaisse, n
 
 Le mot de passe seul d'un compte qui porte un rôle n'ouvre rien (ASVS V6.3.3). **Tous les rôles sont
 concernés sauf User** : les administrateurs, mais aussi le gouverneur de la plateforme, le CISO,
-l'auditeur, le lecteur d'audit et le champion sécurité — chacun détient ce qu'un mot de passe volé ne doit
-pas ouvrir : la politique de gate et toutes les cibles, la trace des actions de chacun, des approbations
-qui tranchent. Un tel compte qui n'a pas encore de second facteur — le premier compte créé par
+l'auditeur, le lecteur d'audit, le champion sécurité et, depuis la 2.0.0-rc.1, le développeur — chacun
+détient ce qu'un mot de passe volé ne doit pas ouvrir : la politique de gate et toutes les cibles, la trace
+des actions de chacun, des approbations qui tranchent, des demandes de triage, des tickets et des dépôts
+enregistrés à son nom. Un tel compte qui n'a pas encore de second facteur — le premier compte créé par
 l'installation, un compte qui vient de recevoir un rôle, un compte dont un administrateur a réinitialisé
 le facteur — est conduit de la connexion directement à
 l'enrôlement : le secret, le mot de passe et un premier code, les codes de secours. D'ici là, cette

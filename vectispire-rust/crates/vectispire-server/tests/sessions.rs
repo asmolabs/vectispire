@@ -248,8 +248,9 @@ async fn an_administrator_without_a_second_factor_only_enrols() {
     // Every role but a plain account's owes one, not the administrators alone: a CISO's, an auditor's or a
     // champion's password opened everything their role holds.
     for role in Role::ALL.iter().copied() {
-        // The developer owes none either: what it decides waits for an approver who does.
-        if matches!(role, Role::User | Role::Developer | Role::Admin) {
+        // A developer owes one too since RC 1 (S-7): what it decides waits for an approver, but what it
+        // writes carries its name.
+        if matches!(role, Role::User | Role::Admin) {
             continue;
         }
         let name = format!("held-{}", role.wire_name().to_lowercase().replace('_', "-"));
