@@ -26,7 +26,7 @@ fn log() -> Server {
                 {"id": "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d", "timestamp": "2026-12-01T08:00:03Z",
                  "operationType": "LOGIN_SUCCESS", "resourceId": "user:3", "description": "Signed in",
                  "userId": "ada", "ipAddress": null, "userAgent": null, "previousHash": null, "entryHash": "aa"}
-            ], "total": 1532, "limit": 50, "offset": 0}),
+            ], "total": 1532, "limit": 25, "offset": 0}),
         )
 }
 
@@ -34,7 +34,7 @@ fn log() -> Server {
 fn the_log_says_its_chain_then_each_entry() {
     let screen = render("/audit-log", Role::Ciso, Lang::En, log());
     assert!(
-        screen.asked("GET /api/v1/audit-log?limit=50&offset=0"),
+        screen.asked("GET /api/v1/audit-log?limit=25&offset=0"),
         "{:?}",
         screen.requests
     );
@@ -116,7 +116,7 @@ fn a_broken_chain_is_an_alert_naming_where() {
 fn an_empty_log_and_a_refused_one() {
     let empty = log().ok(
         "/api/v1/audit-log",
-        json!({"items": [], "total": 0, "limit": 50, "offset": 0}),
+        json!({"items": [], "total": 0, "limit": 25, "offset": 0}),
     );
     let main = text(render("/audit-log", Role::Ciso, Lang::En, empty).main());
     assert!(

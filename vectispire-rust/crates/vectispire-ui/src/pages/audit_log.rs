@@ -14,7 +14,9 @@ use crate::i18n::governance::Words as Gov;
 use crate::i18n::{Lang, Text, fill};
 use dioxus::prelude::*;
 
-const PAGE: u32 = 50;
+/// The entries a page shows until the reader picks another size: fifty rows of sentences that wrap made the log
+/// 5,000 px tall at 1280 px (RC 1 review, E-10), with its pager above and under them.
+const PAGE: u32 = 25;
 
 /// Why a filter is not sent — the server refuses the same, in words.
 #[must_use]

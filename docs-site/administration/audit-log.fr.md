@@ -69,6 +69,15 @@ pas être montré à un auditeur comme une preuve : son contenu appartient à l'
 par un vérificateur, et sa date est celle du collecteur. Un jeton d'horodatage est une petite signature
 autonome que chacun peut vérifier hors ligne.
 
+## Lire une entrée
+
+Le journal montre 25 entrées par page tant qu'une autre taille n'est pas choisie, sa pagination au-dessus et
+au-dessous. L'opération de chaque entrée est dans la langue du lecteur, et sa description aussi : le serveur
+l'enregistre en anglais, telle que la chaîne de hachage la signe, et l'écran traduit les mots du serveur
+autour des données — un nom, un chemin, un nombre restent exactement tels qu'enregistrés. Une phrase que
+l'interface ne connaît pas est montrée telle qu'enregistrée. La recherche ci-dessous lit le texte
+enregistré : elle se fait donc en anglais.
+
 ## Filtrer
 
 Trois filtres restreignent la liste, et seulement la liste :

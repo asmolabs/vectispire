@@ -21,7 +21,6 @@ mod containers;
 mod credentials;
 mod dashboard;
 mod downloads;
-mod explained;
 mod exploration;
 mod fix_plan;
 mod forges;
@@ -34,6 +33,7 @@ mod issues;
 mod latest_sbom;
 mod licenses;
 mod loaded;
+mod long_pages;
 mod my_findings;
 mod my_work;
 mod one_decision;
@@ -134,7 +134,6 @@ pub use downloads::{
     Downloads, DownloadsView, Fetch, Offer, draws_scope, reads_documents, takes_bundle,
 };
 pub use endpoint_filter::{EndpointFilter, EndpointFilterBar, filter_endpoints};
-pub use explained::{Explained, first_sentence};
 pub use exploration::critical_nodes;
 pub use exploration::{
     AttackPathCard, AttackPaths, AttackSurface, BlastRadius, BlastReportView, ComponentInventory,
@@ -168,6 +167,7 @@ pub use loaded::{
     Asked, Failure, Load, LoadFailed, Loaded, LoadedValue, Pending, answered, load_failure,
     restart_if_failed, use_api, use_api_when,
 };
+pub use long_pages::{Explained, Fold, first_sentence};
 pub use my_findings::{BlocksGroup, IssuesGroup, MyFindings, to_fix, waiting};
 pub use my_work::{BlockedList, LinesForYou, MyWork, WaitingOnOthers, waiting_of};
 pub use one_decision::{DecisionAct, DecisionCard, DecisionsState, OneDecision, to_decide};

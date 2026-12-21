@@ -73,7 +73,7 @@ décision de focus du dialogue par `tests/dialog.rs`.
 | Constat | Critère | Correction |
 |---|---|---|
 | `<html>` n'avait pas de `lang` | 3.1.1 (A) | posé selon la langue du lecteur, et changé avec elle |
-| Chaque écran s'intitulait « Vectispire » | 2.4.2 (A) | « *écran* — Vectispire », le mot du menu pour cet écran ; l'écran d'un élément ajoute son identifiant (« Constat 42 ») |
+| Chaque écran s'intitulait « Vectispire » | 2.4.2 (A) | « *écran* — Vectispire », le mot du menu pour cet écran ; l'écran d'un élément ajoute son identifiant (« Constat 42 ») ; un écran qui lit ce qu'il montre dit, une fois lu, le nom que montre son titre (« Checkout — Vectispire » pour un projet, « Checklist de sécurité — Checkout — Vectispire » pour sa checklist ; `page::use_subject`) |
 | Un changement d'écran était muet, le focus laissé sur le lien du menu | 2.4.3 (A), 4.1.3 (AA) | le focus va au nouveau contenu ; une région live polie nomme l'écran |
 | Le lien du compte et le bouton de langue étaient nommés par des mots qui n'y sont pas écrits | 2.5.3 (A) | le texte visible d'abord, la fonction ensuite (« admin — Mon compte », « EN — Langue ») |
 | Les boutons « Ranger dans un projet » et « Déplacer vers… » des solutions, de même | 2.5.3 (A) | leur nom commence par les mots visibles |
