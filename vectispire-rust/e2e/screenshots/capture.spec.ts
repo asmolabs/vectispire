@@ -76,6 +76,19 @@ async function scrollElementTop(target: Locator): Promise<void> {
     await target.page().waitForTimeout(120);
 }
 
+// A target's gestures sit behind its row's menu (the ⋯ summary at the end of the line): open it, then choose.
+async function rowMenu(page: Page, rowText: string, action: RegExp): Promise<void> {
+    const row = page.locator('table tbody tr', { hasText: rowText }).first();
+    await row.locator('details.row-menu > summary').click();
+    await row.getByRole('button', { name: action }).click();
+}
+
+async function dialogShown(page: Page): Promise<Locator> {
+    const dialog = page.getByRole('dialog').or(page.getByRole('alertdialog')).first();
+    await expect(dialog).toBeVisible();
+    return dialog;
+}
+
 async function scrollToHeading(page: Page, pattern: RegExp): Promise<void> {
     const heading = page
         .locator('main#content h2, main#content h3, main#content legend')
@@ -190,23 +203,16 @@ test('capture all Rust UI screenshots in EN and FR', async ({ browser }) => {
         await gotoAndScrollTop(page, '/repositories');
         await snap(page, lang, 'repositories.png');
 
-        // Repository imports panel
-        await page
-            .locator('table tbody tr', { hasText: 'checkout-api' })
-            .getByRole('button', { name: /Imports/i })
-            .click();
-        await ready(page);
-        await snap(page, lang, 'repository-imports.png');
-
-        // Repository edit form (HTTPS token selector)
-        await page
-            .locator('table tbody tr', { hasText: 'checkout-api' })
-            .locator('td.actions button')
-            .nth(1)
-            .click();
-        await page.evaluate(() => window.scrollTo(0, 0));
+        // Repository edit form (HTTPS token selector), in a dialog from the row's menu
+        await rowMenu(page, 'checkout-api', /^(Edit|Modifier) /);
+        await dialogShown(page);
         await ready(page);
         await snap(page, lang, 'repository-form.png');
+        await page.keyboard.press('Escape');
+
+        // A repository's imports are a page of their own
+        await gotoAndScrollTop(page, `/repositories/${checkoutRepo}/imports`);
+        await snap(page, lang, 'repository-imports.png');
 
         await gotoAndScrollTop(page, `/repositories/${checkoutRepo}/apis`);
         await snap(page, lang, 'repository-apis.png');
@@ -216,15 +222,11 @@ test('capture all Rust UI screenshots in EN and FR', async ({ browser }) => {
 
         await gotoAndScrollTop(page, '/containers');
         await snap(page, lang, 'containers.png');
-        await page
-            .locator('table tbody tr', { hasText: 'checkout-api:2.4.1' })
-            .getByRole('button', { name: /SBOM/i })
-            .click();
-        await expect(page.getByRole('alertdialog')).toBeVisible();
+        await rowMenu(page, 'checkout-api', /^(Latest SBOM of|Dernier SBOM de) /);
+        await dialogShown(page);
         await ready(page);
         await snap(page, lang, 'container-sbom.png');
-        await page.getByRole('alertdialog').getByRole('button', { name: /^(Close|Fermer)$/i }).click();
-        await expect(page.getByRole('alertdialog')).toHaveCount(0);
+        await page.keyboard.press('Escape');
 
         await gotoAndScrollTop(page, '/solutions');
         await snap(page, lang, 'solutions.png');
@@ -249,7 +251,13 @@ test('capture all Rust UI screenshots in EN and FR', async ({ browser }) => {
         await snap(page, lang, 'inventory.png');
 
         await scrollToHeading(page, /Compare two scans|Comparer deux analyses/i);
-        await page.locator('main#content div.row input').first().fill(String(checkoutRepo));
+        // The repository is chosen by its name when the estate lists them, typed as a number otherwise.
+        const diffBox = page.locator('main#content section.inventory-diff div.search-bar').first();
+        if (await diffBox.locator('select').count()) {
+            await diffBox.locator('select').selectOption(String(checkoutRepo));
+        } else {
+            await diffBox.locator('input').fill(String(checkoutRepo));
+        }
         await page.getByRole('button', { name: /Compare the newest two|Comparer les deux dernières/i }).click();
         await ready(page);
         await scrollToHeading(page, /Compare two scans|Comparer deux analyses/i);
