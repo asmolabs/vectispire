@@ -193,6 +193,10 @@ pub fn OneQuestion(id: i64) -> Element {
     let mut view = use_api_when(move |api, token| {
         revision().map(|revision| async move { api.checklist(&token, id, revision).await })
     });
+    crate::page::use_subject(
+        Route::OneQuestion { id },
+        view.loaded().map(|v| v.project_name),
+    );
     let mut at = use_signal(|| 0_usize);
     let mut answered_here = use_signal(Vec::<i64>::new);
     let mut comment = use_signal(String::new);

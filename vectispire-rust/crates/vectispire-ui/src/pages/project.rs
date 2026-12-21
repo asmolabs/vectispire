@@ -223,6 +223,7 @@ pub fn FullProjectPage(id: i64) -> Element {
     let l = use_lang()();
     let session = use_session();
     let detail = use_api(move |api, token| async move { api.project(&token, id).await });
+    crate::page::use_subject(Route::ProjectPage { id }, detail.loaded().map(|p| p.name));
     let inventory =
         use_api(move |api, token| async move { api.project_components(&token, id).await });
     let mut filter = use_signal(String::new);

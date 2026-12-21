@@ -579,7 +579,12 @@ fn Shell() -> Element {
         Some(_) => Place::Screen(&route),
     };
     let reader = current.as_ref().map(|s| (s.role(), s.user.view));
-    let title = page::title_as(lang(), &place, reader);
+    let subject = use_context_provider(|| page::Subject(Signal::new(None)));
+    let named = match place {
+        Place::Screen(shown) => subject.of(shown),
+        _ => None,
+    };
+    let title = page::titled(lang(), &place, reader, named.as_deref());
     // The installation's name for the header, as the server spells it (`VECTISPIRE_BRAND_NAME`). A hint: unread
     // or refused, the product's own name stands, and nothing waits on it.
     let methods = use_resource({

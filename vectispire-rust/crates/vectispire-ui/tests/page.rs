@@ -14,6 +14,15 @@ fn outside_the_menu() -> Vec<Route> {
         Route::ScanDetail { id: 7 },
         Route::ProjectPage { id: 3 },
         Route::ProjectChecklist { id: 3 },
+        Route::OneQuestion { id: 3 },
+        Route::ProjectAsvs { id: 3 },
+        Route::CanIRelease {
+            kind: "repository".to_owned(),
+            id: 5,
+        },
+        Route::TriageRuleDetail { id: 4 },
+        Route::RepositoryImportsPage { id: 5 },
+        Route::RepositoryCicdPage { id: 5 },
         Route::ProjectCompliance { id: 3 },
         Route::SolutionCompliance { id: 2 },
         Route::RepositoryApisPage { id: 5 },
@@ -124,5 +133,36 @@ fn the_tab_names_the_screen_as_the_reader_s_own_menu_does() {
             Some((Role::SecurityChampion, ViewMode::Simplified))
         ),
         title(Lang::Fr, &Place::Screen(&soa))
+    );
+}
+
+/// The tab says the name the page's heading shows once the screen has read it: "Project 1" beside a heading
+/// reading "Checkout" was the review's E-8. A screen about the subject keeps its own word before the name.
+#[test]
+fn the_tab_names_what_the_heading_shows() {
+    use vectispire_ui::page::titled;
+    let project = Route::ProjectPage { id: 1 };
+    assert_eq!(
+        titled(Lang::Fr, &Place::Screen(&project), None, Some("Checkout")),
+        "Checkout — Vectispire"
+    );
+    assert_eq!(
+        titled(Lang::Fr, &Place::Screen(&project), None, None),
+        "Projet 1 — Vectispire"
+    );
+    let checklist = Route::ProjectChecklist { id: 1 };
+    assert_eq!(
+        titled(Lang::En, &Place::Screen(&checklist), None, Some("Checkout")),
+        "Security checklist — Checkout — Vectispire"
+    );
+    let question = Route::OneQuestion { id: 1 };
+    assert_eq!(
+        titled(Lang::Fr, &Place::Screen(&question), None, None),
+        "Une question à la fois — Vectispire"
+    );
+    // A blank name is no name: the screen's own word stands.
+    assert_eq!(
+        titled(Lang::Fr, &Place::Screen(&project), None, Some("  ")),
+        "Projet 1 — Vectispire"
     );
 }
