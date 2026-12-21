@@ -6,7 +6,10 @@ use crate::{Inputs, Kind, Report, Verdict, log};
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use vectispire_crypto::cosign::PublicKey;
-use vectispire_domain::{audit_anchor, evidence_bundle, project_export, scan_evidence_bundle};
+use vectispire_domain::{
+    audit_anchor, audit_dossier, evidence_bundle, project_export, scan_evidence_bundle,
+    transparency_dossier,
+};
 
 /// Verifies `bytes`, read from `file`, with what the auditor brought.
 #[must_use]
@@ -90,9 +93,17 @@ fn archive(
         Kind::ProjectExport
     } else if has(BUNDLE_MANIFEST) {
         Kind::EvidenceBundle
+    } else if has(DOSSIER) {
+        // Both dossiers name their manifest `dossier.json`: the schema it states tells them apart. Read
+        // before the signature is checked, and only to choose which document to expect — a schema edited to
+        // name the other dossier is a manifest edited, which the signature then refuses.
+        match dossier_kind(entries) {
+            Ok(kind) => kind,
+            Err(reason) => return report.unreadable(reason),
+        }
     } else {
         return report.unreadable(
-            "a zip, but no Vectispire document: it holds no evidence.json, export.json or manifest.json",
+            "a zip, but no Vectispire document: it holds no evidence.json, export.json, manifest.json or dossier.json",
         );
     };
     if let Some(expected) = inputs.expected.filter(|k| *k != report.kind) {
@@ -108,6 +119,23 @@ fn archive(
     match report.kind {
         Kind::ScanEvidence => scan_evidence(&mut report, &by_name, key),
         Kind::ProjectExport => project(&mut report, &by_name, key),
+        Kind::TransparencyDossier => dossier(
+            &mut report,
+            &by_name,
+            key,
+            transparency_dossier::SCHEMA,
+            transparency_dossier::VERIFY,
+        ),
+        Kind::AuditDossier => {
+            dossier(
+                &mut report,
+                &by_name,
+                key,
+                audit_dossier::SCHEMA,
+                audit_dossier::VERIFY,
+            );
+            audit_dossier_verdict(&mut report, &by_name);
+        }
         _ => bundle(&mut report, &by_name, key, inputs),
     }
     report
@@ -117,6 +145,10 @@ const EXPORT: &str = "export.json";
 const EXPORT_SIGNATURE: &str = "export.json.sig";
 const BUNDLE_MANIFEST: &str = "manifest.json";
 const BUNDLE_SIGNATURE: &str = "manifest.json.sig";
+/// The manifest of both dossiers, and its signature: the two modules name them alike, and a test holds them
+/// equal so that one renamed is seen here.
+const DOSSIER: &str = transparency_dossier::MANIFEST;
+const DOSSIER_SIGNATURE: &str = transparency_dossier::SIGNATURE;
 
 /// The document's content, or a check saying why it is not there.
 fn content<'a>(
@@ -290,6 +322,110 @@ fn scan_evidence(report: &mut Report, entries: &BTreeMap<&str, &Entry>, key: &Pu
 }
 
 #[derive(Deserialize)]
+struct DossierManifest {
+    schema: String,
+    signing_key_id: Option<String>,
+    files: Vec<ScanFile>,
+}
+
+/// Which dossier `dossier.json` says it is.
+fn dossier_kind(entries: &[Entry]) -> Result<Kind, String> {
+    let manifest = entries
+        .iter()
+        .find(|entry| entry.name == DOSSIER)
+        .and_then(|entry| entry.content.as_deref())
+        .ok_or("dossier.json is too large to be a Vectispire manifest")?;
+    let head: ExportHead = serde_json::from_slice(manifest)
+        .map_err(|e| format!("dossier.json is not a dossier's manifest ({e})"))?;
+    match head.schema.as_str() {
+        transparency_dossier::SCHEMA => Ok(Kind::TransparencyDossier),
+        audit_dossier::SCHEMA => Ok(Kind::AuditDossier),
+        other => Err(format!(
+            "dossier.json names the schema {other:?}, which this verifier does not know: neither {} nor {}",
+            transparency_dossier::SCHEMA,
+            audit_dossier::SCHEMA
+        )),
+    }
+}
+
+/// A dossier: the signature over `dossier.json`, then every file it lists against the digest and size it
+/// states, and nothing else in the archive but the commands an auditor runs.
+fn dossier(
+    report: &mut Report,
+    entries: &BTreeMap<&str, &Entry>,
+    key: &PublicKey,
+    schema: &str,
+    commands: &str,
+) {
+    let Some(manifest_bytes) = content(report, entries, DOSSIER) else {
+        return;
+    };
+    let Some(manifest) = parse::<DossierManifest>(report, DOSSIER, manifest_bytes) else {
+        return;
+    };
+    let signed = signature(
+        report,
+        entries,
+        DOSSIER,
+        DOSSIER_SIGNATURE,
+        key,
+        manifest.signing_key_id.as_deref(),
+    );
+    report.check(
+        "schema",
+        manifest.schema == schema,
+        format!("{} (expected {schema})", manifest.schema),
+    );
+    if !signed {
+        return;
+    }
+    let listed: Vec<_> = manifest
+        .files
+        .into_iter()
+        .map(|f| (f.path, f.sha256, Some(f.bytes)))
+        .collect();
+    // `VERIFY.txt` copies the digests for convenience and is vouched for by nothing: it is allowed, never
+    // relied on.
+    files(
+        report,
+        entries,
+        &listed,
+        &[DOSSIER, DOSSIER_SIGNATURE, commands],
+    );
+}
+
+#[derive(Deserialize)]
+struct AuditDossierHead {
+    audit_chain: serde_json::Value,
+}
+
+/// What the audit dossier says of the audit trail, reported as the installation's word and not as this
+/// verifier's: the dossier carries the period's entries only, whose first link is to an entry outside it, so
+/// the chain cannot be rechecked from the dossier alone — the evidence bundle, or the exported log with its
+/// anchors, is the document for that. Saying "valid" without this line would let the dossier's `audit_chain`
+/// pass for a chain verified here.
+fn audit_dossier_verdict(report: &mut Report, entries: &BTreeMap<&str, &Entry>) {
+    if !report.holds() {
+        return;
+    }
+    let Some(head) = entries
+        .get(DOSSIER)
+        .and_then(|entry| entry.content.as_deref())
+        .and_then(|bytes| serde_json::from_slice::<AuditDossierHead>(bytes).ok())
+    else {
+        return;
+    };
+    report.check(
+        "installation's own verdict",
+        true,
+        format!(
+            "the signed manifest states audit_chain {}; the chain itself is not rechecked here — the dossier holds the period's entries only: verify the evidence bundle, or the exported log with its anchors",
+            head.audit_chain
+        ),
+    );
+}
+
+#[derive(Deserialize)]
 struct ExportHead {
     schema: String,
 }
@@ -395,5 +531,18 @@ impl Report {
     #[must_use]
     pub fn holds(&self) -> bool {
         self.verdict == Verdict::Valid
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// One reading serves both dossiers: it holds only while they name their manifest alike.
+    #[test]
+    fn the_two_dossiers_name_their_manifest_alike() {
+        assert_eq!(transparency_dossier::MANIFEST, audit_dossier::MANIFEST);
+        assert_eq!(transparency_dossier::SIGNATURE, audit_dossier::SIGNATURE);
+        assert_ne!(transparency_dossier::SCHEMA, audit_dossier::SCHEMA);
     }
 }

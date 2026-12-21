@@ -3,13 +3,15 @@
 Ce que Vectispire vous remet se vérifie sans Vectispire : sans compte, sans accès au serveur ni à sa base,
 avec, de l'installation, sa seule clé publique. `vectispire-verify` est la commande qui le fait.
 
-Elle vérifie quatre sortes de documents :
+Elle vérifie six sortes de documents :
 
 | Document | D'où il vient | Ce qui est vérifié |
 |---|---|---|
 | **Le paquet de preuves d'un scan** | **Télécharger les preuves** sur un scan, ou `GET /api/v1/scans/{id}/evidence` ([Exports](exports.fr.md#scan-evidence)) | la signature d'`evidence.json`, puis chaque fichier brut contre la taille et le SHA-256 qu'il en donne ; un fichier qu'il ne liste pas est un échec |
 | **L'export d'un projet** | `GET /api/v1/projects/{id}/export` | la signature d'`export.json` |
 | **Le paquet de preuves de conformité** | [Conformité](compliance.fr.md#le-paquet-de-preuves) | la signature du manifeste, chaque section contre sa taille et son SHA-256, les signatures détachées du VEX et du SBOM, puis le journal d'audit de la section 02 comme ci-dessous, contre les ancrages de la section 16 |
+| **Le dossier d'audit d'une période** | **Dossier d'audit** sous le journal d'audit, ou `GET /api/v1/audit-log/dossier.zip` ([Journal d'audit](../administration/audit-log.fr.md#the-audit-dossier-of-a-period)) | la signature de `dossier.json`, puis chaque fichier contre la taille et le SHA-256 qu'il en donne ; un fichier qu'il ne liste pas est un échec. Le dossier ne contient que les entrées d'une période : la chaîne n'y est **pas** revérifiée, et le rapport répète ce que le manifeste signé en dit, comme la parole de l'installation — vérifiez le paquet de preuves pour la chaîne elle-même |
+| **Le dossier de transparence** | `GET /api/v1/transparency/dossier.zip` — ce que l'installation exécute, et les SBOM des binaires de Vectispire | la signature de `dossier.json`, puis chaque fichier contre la taille et le SHA-256 qu'il en donne ; un fichier qu'il ne liste pas est un échec |
 | **Un journal d'audit** | la section `02_immutable_audit_log.jsonl` du paquet de preuves | la chaîne de hachage de bout en bout, le premier maillon rompu nommé ; avec les ancrages, sa tête contre les jetons de l'autorité d'horodatage |
 
 ## Obtenir l'outil
@@ -57,15 +59,17 @@ depuis la publication de l'autorité elle-même, pas depuis l'installation.
 vectispire-verify evidence.zip --key vectispire.pub
 vectispire-verify project-export.zip --key vectispire.pub
 vectispire-verify evidence-bundle.zip --key vectispire.pub --tsa-cert tsa-ca.pem
+vectispire-verify vectispire-audit-dossier-2026-01-01-2026-12-31.zip --key vectispire.pub
+vectispire-verify vectispire-transparency-2026-12-21.zip --key vectispire.pub
 vectispire-verify audit.jsonl --anchors anchors.json --tsa-cert tsa-ca.pem
 ```
 
 | Option | |
 |---|---|
-| `--key FICHIER` | la clé publique épinglée (PEM) — obligatoire pour les trois documents signés |
+| `--key FICHIER` | la clé publique épinglée (PEM) — obligatoire pour tout document signé, c'est-à-dire tous sauf un journal d'audit seul |
 | `--tsa-cert FICHIER` | le certificat de l'autorité d'horodatage ou de son AC (PEM) ; répétable, et un fichier peut en contenir plusieurs |
 | `--anchors FICHIER` | le document des ancrages (`GET /api/v1/audit-log/anchors`) à côté d'un journal seul ; le paquet de preuves porte les siens en section 16 |
-| `--kind SORTE` | `scan-evidence`, `project-export`, `evidence-bundle` ou `audit-log` : refuse tout le reste comme illisible |
+| `--kind SORTE` | `scan-evidence`, `project-export`, `evidence-bundle`, `audit-dossier`, `transparency-dossier` ou `audit-log` : refuse tout le reste comme illisible |
 | `--json` | le rapport en JSON, pour un pipeline ou un dossier de travail |
 
 Chaque vérification est affichée avec son résultat, et la dernière ligne est le verdict.

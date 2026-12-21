@@ -10,17 +10,18 @@ pub const USAGE: &str = "\
 Verifies a Vectispire document offline, with nothing of the installation but its public key.
 
 usage: vectispire-verify FILE [--key PUBLIC_KEY.pem] [--tsa-cert TSA_OR_CA.pem]... [--anchors ANCHORS.json]
-                              [--kind scan-evidence|project-export|evidence-bundle|audit-log] [--json]
+                              [--kind KIND] [--json]
 
-FILE        a scan's evidence package, a project export, the compliance evidence bundle (zip), or an
-            audit log as the bundle's section 02 writes it
+FILE        a scan's evidence package, a project export, the compliance evidence bundle, the transparency
+            dossier or the audit dossier (zip), or an audit log as the bundle's section 02 writes it
 --key       the installation's document signing key, obtained out of band and pinned
             (GET /api/v1/crypto/public-key.pub) — required for the signed documents
 --tsa-cert  the time-stamping authority's certificate, or its CA's, pinned: verifies the audit chain's
             anchors (repeatable; a file may hold several)
 --anchors   the anchors document (GET /api/v1/audit-log/anchors) beside a bare audit log; the bundle
             carries its own (section 16)
---kind      fail as unreadable unless FILE is this kind of document
+--kind      fail as unreadable unless FILE is this kind of document: scan-evidence, project-export,
+            evidence-bundle, transparency-dossier, audit-dossier or audit-log
 --json      the report as JSON
 
 exit status: 0 valid, 1 invalid (altered, or a signature, digest, link or anchor that does not hold),

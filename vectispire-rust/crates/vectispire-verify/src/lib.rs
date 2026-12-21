@@ -1,12 +1,14 @@
 //! The offline verifier — what an auditor runs on what an installation handed them, with nothing of the
 //! installation but its public key: no server to ask, no database to read.
 //!
-//! **Four documents**, told apart by what they contain:
+//! **Six documents**, told apart by what they contain:
 //!
 //! - a scan's evidence package (`evidence.json`, its signature, the raw outputs it lists);
 //! - a project export (`export.json` and its signature);
 //! - the compliance evidence bundle (`manifest.json`, its signature, every section it lists — among them the
 //!   audit log, section 02, and the chain's anchors, section 16);
+//! - the transparency dossier and the audit dossier (`dossier.json`, its signature, every file it lists),
+//!   told from one another by the schema the manifest names;
 //! - an audit log on its own, as section 02 writes it, with its anchors document beside it (`--anchors`).
 //!
 //! **Three verdicts and three exit codes** ([`Verdict`]): *valid* (0), *invalid* (1) — a signature, a digest, a
@@ -53,6 +55,8 @@ pub enum Kind {
     ScanEvidence,
     ProjectExport,
     EvidenceBundle,
+    TransparencyDossier,
+    AuditDossier,
     AuditLog,
     Unknown,
 }
@@ -64,6 +68,8 @@ impl Kind {
             Self::ScanEvidence => "scan-evidence",
             Self::ProjectExport => "project-export",
             Self::EvidenceBundle => "evidence-bundle",
+            Self::TransparencyDossier => "transparency-dossier",
+            Self::AuditDossier => "audit-dossier",
             Self::AuditLog => "audit-log",
             Self::Unknown => "unknown",
         }
@@ -76,6 +82,8 @@ impl Kind {
             Self::ScanEvidence,
             Self::ProjectExport,
             Self::EvidenceBundle,
+            Self::TransparencyDossier,
+            Self::AuditDossier,
             Self::AuditLog,
         ]
         .into_iter()

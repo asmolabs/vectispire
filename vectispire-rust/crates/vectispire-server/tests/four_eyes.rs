@@ -1031,6 +1031,29 @@ async fn the_audit_dossier_is_signed_and_served_to_the_audit_readers_only() {
             key.verify(manifest, &String::from_utf8_lossy(&files[1].1)),
             "dossier.json.sig verifies"
         );
+        // The offline verifier knows this document as the control plane writes it (S-14).
+        let offline = vectispire_verify::verify(
+            "dossier.zip",
+            &reply.bytes,
+            &vectispire_verify::Inputs {
+                public_key: Some(String::from_utf8_lossy(&published.bytes).into_owned()),
+                ..vectispire_verify::Inputs::default()
+            },
+        );
+        assert_eq!(
+            (offline.kind, offline.verdict),
+            (
+                vectispire_verify::Kind::AuditDossier,
+                vectispire_verify::Verdict::Valid
+            ),
+            "{offline:#?}"
+        );
+        for (name, _) in &files[2..9] {
+            assert!(
+                offline.checks.iter().any(|c| c.ok && &c.name == name),
+                "{name} was not checked: {offline:#?}"
+            );
+        }
         let document: Value = serde_json::from_slice(manifest).expect("manifest");
         assert_eq!(document["schema"], "vectispire-audit-dossier");
         assert_eq!(document["signing_key_id"], key.key_id());

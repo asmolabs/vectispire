@@ -1,5 +1,5 @@
 //! Every document the verifier reads, valid, then altered the ways an auditor must see: one byte of a package,
-//! of an export, of a chain row; a row moved, a row deleted, the newest rows deleted after an anchor, an anchor
+//! of an export, of a dossier, of a chain row; a row moved, a row deleted, the newest rows deleted after an anchor, an anchor
 //! forged or edited. Each alteration has to change the verdict — a verifier that says "valid" to a tampered
 //! file is worse than none.
 
@@ -11,8 +11,10 @@ use vectispire_crypto::cosign::SigningKey;
 use vectispire_crypto::timestamp::authority::Authority;
 use vectispire_domain::audit::{Entry, VerifiableEntry, rebuild_chain};
 use vectispire_domain::audit_anchor::{self, Anchor, AnchorsDocument};
-use vectispire_domain::checklists::document_zip::{Entry as ZipEntry, write};
+use vectispire_domain::audit_dossier::{self, Part};
+use vectispire_domain::checklists::document_zip::{Entry as ZipEntry, entries, write};
 use vectispire_domain::evidence_bundle::{self, AuditLine, Bundle};
+use vectispire_domain::transparency_dossier;
 use vectispire_kernel::instant::Instant;
 use vectispire_verify::{AnchorStatus, Inputs, Kind, Verdict, verify};
 
@@ -328,6 +330,282 @@ fn a_project_export_verifies_and_one_changed_byte_does_not() {
             "byte {at} altered and accepted"
         );
     }
+}
+
+// ---------------------------------------------------------------------------------------------- the dossiers
+
+/// A dossier's parts, as the two routes make them: JSON documents and, for the transparency dossier, SBOMs.
+fn dossier_parts() -> Vec<Part> {
+    vec![
+        Part::json(
+            "transparency.json",
+            "What the installation runs",
+            &serde_json::json!({ "schemaVersion": 19, "database": { "engine": "postgresql" } }),
+        )
+        .expect("json"),
+        Part {
+            path: "vectispire-control-plane.cdx.json",
+            description: "The control plane's SBOM",
+            bytes: br#"{"bomFormat":"CycloneDX","components":[]}"#.to_vec(),
+        },
+    ]
+}
+
+/// The transparency dossier, written by the functions the route calls: manifest, signature, zip.
+fn transparency_dossier(key: &SigningKey, parts: &[Part]) -> (Vec<u8>, Vec<u8>) {
+    let key_id = key.key_id();
+    let manifest = transparency_dossier::manifest(
+        &transparency_dossier::Facts {
+            generated_at: Instant::utc(2026, 12, 14, 10, 0, 0).expect("instant"),
+            generated_by: "reader",
+            product_version: "2.0.0",
+            commit: Some("0123abc"),
+            signing_key_id: &key_id,
+        },
+        parts,
+    )
+    .expect("manifest");
+    let zip = transparency_dossier::zip(&manifest, &key.sign(&manifest), parts);
+    (zip, manifest)
+}
+
+/// The audit dossier, likewise.
+fn audit_dossier(key: &SigningKey, parts: &[Part]) -> (Vec<u8>, Vec<u8>) {
+    let key_id = key.key_id();
+    let manifest = audit_dossier::manifest(
+        &audit_dossier::Facts {
+            period: audit_dossier::Period::parse(Some("2026-05-01"), Some("2026-06-30"))
+                .expect("period"),
+            generated_at: Instant::utc(2026, 12, 14, 10, 0, 0).expect("instant"),
+            generated_by: "auditor",
+            product_version: "2.0.0",
+            signing_key_id: &key_id,
+            audit_chain: serde_json::json!({ "status": "VALID", "entries": 3 }),
+            counts: serde_json::json!({ "exceptions": 0 }),
+            coverage_source: audit_dossier::COVERAGE_LAST_SCAN,
+        },
+        parts,
+    )
+    .expect("manifest");
+    let zip = audit_dossier::zip(&manifest, &key.sign(&manifest), parts);
+    (zip, manifest)
+}
+
+/// The archive of a dossier rebuilt entry by entry, one of them replaced, added or dropped — its CRCs right.
+fn rebuilt(zip: &[u8], change: impl Fn(&str, Vec<u8>) -> Option<Vec<u8>>) -> Vec<u8> {
+    let entries: Vec<ZipEntry> = entries(zip)
+        .expect("a zip")
+        .into_iter()
+        .filter_map(|(name, bytes)| change(&name, bytes).map(|bytes| ZipEntry::of(&name, bytes)))
+        .collect();
+    write(&entries)
+}
+
+#[test]
+fn both_dossiers_verify_and_are_told_apart() {
+    let fixture = Fixture::new();
+    let parts = dossier_parts();
+    for (kind, (zip, _)) in [
+        (
+            Kind::TransparencyDossier,
+            transparency_dossier(&fixture.key, &parts),
+        ),
+        (Kind::AuditDossier, audit_dossier(&fixture.key, &parts)),
+    ] {
+        let report = verify("dossier.zip", &zip, &fixture.inputs());
+        assert_eq!(
+            (report.kind, report.verdict),
+            (kind, Verdict::Valid),
+            "{report:#?}"
+        );
+        // The signature, the schema, and each listed file by name.
+        for name in [
+            "signature of dossier.json",
+            "schema",
+            "transparency.json",
+            "vectispire-control-plane.cdx.json",
+        ] {
+            assert!(
+                report.checks.iter().any(|c| c.ok && c.name == name),
+                "{name}: {report:#?}"
+            );
+        }
+        // Asked for the other dossier, it is not what was expected.
+        let other = if kind == Kind::AuditDossier {
+            Kind::TransparencyDossier
+        } else {
+            Kind::AuditDossier
+        };
+        let refused = verify(
+            "dossier.zip",
+            &zip,
+            &Inputs {
+                expected: Some(other),
+                ..fixture.inputs()
+            },
+        );
+        assert_eq!(refused.verdict, Verdict::Unreadable, "{refused:#?}");
+        // Without the key nothing is vouched for.
+        let keyless = verify("dossier.zip", &zip, &Inputs::default());
+        assert_eq!(keyless.verdict, Verdict::Unreadable, "{keyless:#?}");
+    }
+}
+
+#[test]
+fn the_audit_dossier_s_chain_verdict_is_reported_as_the_installation_s() {
+    let fixture = Fixture::new();
+    let (zip, _) = audit_dossier(&fixture.key, &dossier_parts());
+    let report = verify("dossier.zip", &zip, &fixture.inputs());
+    let said = report
+        .checks
+        .iter()
+        .find(|c| c.name == "installation's own verdict")
+        .expect("the installation's verdict is named as such");
+    assert!(
+        said.detail.contains("VALID") && said.detail.contains("not rechecked here"),
+        "{said:?}"
+    );
+    // No chain was verified, and the report does not say one was.
+    assert_eq!(report.audit_log, None);
+}
+
+#[test]
+fn one_byte_of_a_dossier_s_file_or_manifest_changed_is_seen() {
+    let fixture = Fixture::new();
+    let parts = dossier_parts();
+    for (zip, _) in [
+        transparency_dossier(&fixture.key, &parts),
+        audit_dossier(&fixture.key, &parts),
+    ] {
+        // Every entry in turn, one byte of it: the manifest and its signature included. `VERIFY.txt` alone is
+        // vouched for by nothing — it is a convenience, and the verifier relies on nothing in it.
+        for (target, original) in entries(&zip).expect("a zip") {
+            if target == "VERIFY.txt" {
+                continue;
+            }
+            for at in [0, original.len() / 2, original.len() - 1] {
+                let altered = rebuilt(&zip, |name, mut bytes| {
+                    if name == target {
+                        bytes[at] ^= 0x01;
+                    }
+                    Some(bytes)
+                });
+                let report = verify("dossier.zip", &altered, &fixture.inputs());
+                assert_ne!(
+                    report.verdict,
+                    Verdict::Valid,
+                    "byte {at} of {target} altered and accepted: {report:#?}"
+                );
+            }
+        }
+        // A listed file altered is named.
+        let altered = rebuilt(&zip, |name, bytes| {
+            Some(if name == "transparency.json" {
+                b"{}".to_vec()
+            } else {
+                bytes
+            })
+        });
+        let report = verify("dossier.zip", &altered, &fixture.inputs());
+        assert_eq!(report.verdict, Verdict::Invalid);
+        assert!(
+            report
+                .checks
+                .iter()
+                .any(|c| !c.ok && c.name == "transparency.json" && c.detail.contains("altered")),
+            "{report:#?}"
+        );
+    }
+}
+
+#[test]
+fn a_dossier_with_a_file_dropped_or_added_is_seen() {
+    let fixture = Fixture::new();
+    let parts = dossier_parts();
+    for (zip, _) in [
+        transparency_dossier(&fixture.key, &parts),
+        audit_dossier(&fixture.key, &parts),
+    ] {
+        let dropped = rebuilt(&zip, |name, bytes| {
+            (name != "vectispire-control-plane.cdx.json").then_some(bytes)
+        });
+        let report = verify("dossier.zip", &dropped, &fixture.inputs());
+        assert_eq!(report.verdict, Verdict::Invalid);
+        assert!(
+            report.checks.iter().any(|c| !c.ok
+                && c.name == "vectispire-control-plane.cdx.json"
+                && c.detail.contains("missing")),
+            "{report:#?}"
+        );
+
+        let mut added: Vec<ZipEntry> = entries(&zip)
+            .expect("a zip")
+            .into_iter()
+            .map(|(name, bytes)| ZipEntry::of(&name, bytes))
+            .collect();
+        added.push(ZipEntry::of("extra.json", b"{}".to_vec()));
+        let report = verify("dossier.zip", &write(&added), &fixture.inputs());
+        assert_eq!(report.verdict, Verdict::Invalid);
+        assert!(
+            report
+                .checks
+                .iter()
+                .any(|c| !c.ok && c.name == "extra.json"),
+            "{report:#?}"
+        );
+    }
+}
+
+#[test]
+fn a_dossier_signed_by_another_key_or_renamed_to_the_other_schema_is_refused() {
+    let fixture = Fixture::new();
+    let parts = dossier_parts();
+    let (zip, manifest) = transparency_dossier(&fixture.key, &parts);
+
+    // Another installation's key: refused, and the key the document names is said.
+    let other = Fixture::new();
+    let report = verify("dossier.zip", &zip, &other.inputs());
+    assert_eq!(report.verdict, Verdict::Invalid);
+    assert!(
+        report
+            .checks
+            .iter()
+            .any(|c| !c.ok && c.detail.contains(&fixture.key.key_id())),
+        "{report:#?}"
+    );
+
+    // The manifest edited to name the audit dossier's schema, its signature left: the signature refuses it.
+    let renamed = String::from_utf8(manifest.clone())
+        .expect("utf-8")
+        .replace(transparency_dossier::SCHEMA, audit_dossier::SCHEMA);
+    let altered = rebuilt(&zip, |name, bytes| {
+        Some(if name == "dossier.json" {
+            renamed.clone().into_bytes()
+        } else {
+            bytes
+        })
+    });
+    let report = verify("dossier.zip", &altered, &fixture.inputs());
+    assert_eq!(
+        (report.kind, report.verdict),
+        (Kind::AuditDossier, Verdict::Invalid),
+        "{report:#?}"
+    );
+
+    // A schema nobody knows is not a document this verifier reads — and is not called valid.
+    let unknown = String::from_utf8(manifest)
+        .expect("utf-8")
+        .replace(transparency_dossier::SCHEMA, "vectispire-something-else");
+    let signature = fixture.key.sign(unknown.as_bytes());
+    let resigned = rebuilt(&zip, |name, bytes| {
+        Some(match name {
+            "dossier.json" => unknown.clone().into_bytes(),
+            "dossier.json.sig" => signature.clone().into_bytes(),
+            _ => bytes,
+        })
+    });
+    let report = verify("dossier.zip", &resigned, &fixture.inputs());
+    assert_eq!(report.verdict, Verdict::Unreadable, "{report:#?}");
 }
 
 // ------------------------------------------------------------------------------------------- the audit chain
@@ -714,6 +992,11 @@ fn the_exit_codes_tell_valid_invalid_unreadable_and_usage_apart() {
         .0,
         2
     );
+    let (dossier, _) = transparency_dossier(&fixture.key, &dossier_parts());
+    std::fs::write(path("dossier.zip"), &dossier).expect("write");
+    let named = |kind: &str| run(&[&path("dossier.zip"), "--key", &key, "--kind", kind]).0;
+    assert_eq!(named("transparency-dossier"), 0);
+    assert_eq!(named("audit-dossier"), 2);
     assert_eq!(run(&["--frobnicate"]).0, 64);
     assert_eq!(run(&[]).0, 64);
     let (code, json) = run(&[&path("valid.zip"), "--key", &key, "--json"]);

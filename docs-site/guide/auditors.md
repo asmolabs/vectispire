@@ -3,13 +3,15 @@
 What Vectispire hands you can be checked without Vectispire: no account, no access to the server or its
 database, nothing of the installation but its public key. `vectispire-verify` is the command that does it.
 
-It verifies four kinds of document:
+It verifies six kinds of document:
 
 | Document | Where it comes from | What is checked |
 |---|---|---|
 | **A scan's evidence package** | **Download evidence** on a scan, or `GET /api/v1/scans/{id}/evidence` ([Exports](exports.md#scan-evidence)) | `evidence.json`'s signature, then every raw file against the size and SHA-256 it lists; a file it does not list is a failure |
 | **A project export** | `GET /api/v1/projects/{id}/export` | `export.json`'s signature |
 | **The compliance evidence bundle** | [Compliance](compliance.md#the-evidence-bundle) | the manifest's signature, every section against its size and SHA-256, the detached signatures beside the VEX and SBOM, then the audit log of section 02 as below, against the anchors of section 16 |
+| **The audit dossier of a period** | **Audit dossier** below the audit log, or `GET /api/v1/audit-log/dossier.zip` ([Audit log](../administration/audit-log.md#the-audit-dossier-of-a-period)) | `dossier.json`'s signature, then every file against the size and SHA-256 it lists; a file it does not list is a failure. The dossier holds a period's entries only, so the chain is **not** rechecked from it: the report repeats what the signed manifest states of the chain, as the installation's word — verify the evidence bundle for the chain itself |
+| **The transparency dossier** | `GET /api/v1/transparency/dossier.zip` — what the installation runs, and the SBOMs of Vectispire's own binaries | `dossier.json`'s signature, then every file against the size and SHA-256 it lists; a file it does not list is a failure |
 | **An audit log** | section `02_immutable_audit_log.jsonl` of the bundle | the hash chain end to end, the first broken link named; with the anchors, its head against the time-stamping authority's tokens |
 
 ## Getting the tool
@@ -55,15 +57,17 @@ authority's own publication, not from the installation.
 vectispire-verify evidence.zip --key vectispire.pub
 vectispire-verify project-export.zip --key vectispire.pub
 vectispire-verify evidence-bundle.zip --key vectispire.pub --tsa-cert tsa-ca.pem
+vectispire-verify vectispire-audit-dossier-2026-01-01-2026-12-31.zip --key vectispire.pub
+vectispire-verify vectispire-transparency-2026-12-21.zip --key vectispire.pub
 vectispire-verify audit.jsonl --anchors anchors.json --tsa-cert tsa-ca.pem
 ```
 
 | Option | |
 |---|---|
-| `--key FILE` | the pinned public key (PEM) — required for the three signed documents |
+| `--key FILE` | the pinned public key (PEM) — required for every signed document, which is all of them but a bare audit log |
 | `--tsa-cert FILE` | the time-stamping authority's certificate or its CA's (PEM); repeatable, and a file may hold several |
 | `--anchors FILE` | the anchors document (`GET /api/v1/audit-log/anchors`) beside a bare audit log; the bundle carries its own as section 16 |
-| `--kind KIND` | `scan-evidence`, `project-export`, `evidence-bundle` or `audit-log`: refuse anything else as unreadable |
+| `--kind KIND` | `scan-evidence`, `project-export`, `evidence-bundle`, `audit-dossier`, `transparency-dossier` or `audit-log`: refuse anything else as unreadable |
 | `--json` | the report as JSON, for a pipeline or a working paper |
 
 Each check is printed with its result, and the last line is the verdict.

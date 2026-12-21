@@ -1030,6 +1030,30 @@ async fn the_installation_s_own_sboms_are_summed_up_served_and_signed_into_the_d
         key.verify(manifest, &String::from_utf8_lossy(&files[1].1)),
         "dossier.json.sig verifies"
     );
+    // The offline verifier knows this document as the control plane writes it (S-14): the signature, the
+    // manifest and every file it lists.
+    let offline = vectispire_verify::verify(
+        "dossier.zip",
+        &archive,
+        &vectispire_verify::Inputs {
+            public_key: Some(String::from_utf8_lossy(&published).into_owned()),
+            ..vectispire_verify::Inputs::default()
+        },
+    );
+    assert_eq!(
+        (offline.kind, offline.verdict),
+        (
+            vectispire_verify::Kind::TransparencyDossier,
+            vectispire_verify::Verdict::Valid
+        ),
+        "{offline:#?}"
+    );
+    for (name, _) in &files[2..6] {
+        assert!(
+            offline.checks.iter().any(|c| c.ok && &c.name == name),
+            "{name} was not checked: {offline:#?}"
+        );
+    }
     let document: Value = serde_json::from_slice(manifest).expect("manifest");
     assert_eq!(document["schema"], "vectispire-transparency-dossier");
     assert_eq!(document["generated_by"], "reader");
