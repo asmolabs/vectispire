@@ -34,6 +34,8 @@ use vectispire_domain::target::ScanTarget;
 use vectispire_domain::visibility::Visibility;
 use vectispire_kernel::ids::{RepositoryId, SessionId, UserId};
 use vectispire_kernel::instant::{Duration, Instant};
+use vectispire_storage::accounts;
+use vectispire_storage::api_key_admin as accounts_keys;
 use vectispire_storage::fixtures::{self, sibling};
 use vectispire_storage::{
     Database, Engine, audit, java_schema, migrate, posture, sessions, settings, targets, users,
@@ -417,20 +419,24 @@ async fn v16_converts_the_tables_an_earlier_migrator_left_in_the_databases_chara
         )
         .await
         .expect("history"),
-        3
+        4
     );
     // The history is applied in order, so what came after V16 is forgotten with it and applied again behind
-    // it: V17's and V18's columns are taken out first, or their `add column` would meet the column it adds.
+    // it: V17's and V18's columns and V19's table are taken out first, or their `add column` and `create table`
+    // would meet what they add.
     fixtures::execute(&db, "alter table t_user drop column view_mode")
         .await
         .expect("as before V17");
     fixtures::execute(&db, "alter table t_user drop column interface_language")
         .await
         .expect("as before V18");
+    fixtures::execute(&db, "drop table t_audit_held")
+        .await
+        .expect("as before V19");
 
     assert_eq!(
         migrate::migrate(&db).await.expect("V16 applies").applied,
-        [16, 17, 18]
+        [16, 17, 18, 19]
     );
     assert_eq!(outside_our_character_set(&db).await, Vec::<String>::new());
     assert_eq!(
@@ -884,6 +890,152 @@ async fn the_audit_chain_holds_under_concurrent_writers() {
         .map(audit::StoredEntry::verifiable)
         .collect();
     assert!(verify_chain(&after).broken.is_some());
+}
+
+/// **An action and its audit entry commit together** (A-4, V19): the entry is held in the action's transaction,
+/// chained once after the commit whoever moves it, and what a stopped process left is chained by the job's
+/// pass once its grace is over — the chain intact, the entry the action wrote.
+#[tokio::test]
+async fn a_held_audit_entry_commits_with_its_action_and_is_chained_once() {
+    let db = migrated("audit_held").await;
+    let now = Instant::utc(2026, 6, 1, 12, 0, 0).expect("instant");
+    let bob = users::insert(&db, "bob", None, Role::User, "x", false, now)
+        .await
+        .expect("bob");
+    let count = |table: &'static str| {
+        let db = db.clone();
+        async move {
+            fixtures::scalar(&db, &format!("select count(*) from {table}"))
+                .await
+                .expect("count")
+        }
+    };
+    let record = |what: &str| {
+        audit::Record::new(AuditOperation::UserUpdated, bob.to_string(), what)
+            .by("admin")
+            .signalling(vectispire_domain::siem::SecurityEventType::TriageSettled)
+    };
+
+    // An action that writes nothing holds nothing: the key is not there, the transaction is rolled back.
+    assert!(
+        accounts_keys::delete(&db, uuid::Uuid::new_v4(), &[record("no key")], now)
+            .await
+            .expect("delete")
+            .is_none()
+    );
+    assert_eq!(count("t_audit_held").await, 0);
+
+    // Committed with the reset, not chained yet.
+    let held = accounts::reset_second_factor(&db, bob, now, &[record("reset")])
+        .await
+        .expect("reset");
+    assert_eq!(held.len(), 1);
+    assert_eq!(
+        (count("t_audit_held").await, count("t_audit_log").await),
+        (1, 0)
+    );
+
+    // Two instances move it at once: one entry.
+    let writers = [audit::AuditWriter::new(), audit::AuditWriter::new()];
+    let (first, second) = tokio::join!(
+        writers[0].chain_held(&db, held[0], now),
+        writers[1].chain_held(&db, held[0], now),
+    );
+    assert_eq!(
+        [first, second].iter().flatten().collect::<Vec<_>>(),
+        [&held[0].0],
+        "chained once, under the id it was held with"
+    );
+    assert_eq!(
+        (count("t_audit_held").await, count("t_audit_log").await),
+        (0, 1)
+    );
+    assert_eq!(writers[0].chain_held(&db, held[0], now).await, None);
+
+    // A process stopped after its commit: the job leaves the entry to its request for the grace, then takes it.
+    let left = accounts::reset_second_factor(&db, bob, now, &[record("left by a stopped process")])
+        .await
+        .expect("reset");
+    let grace = Duration::seconds(30);
+    assert_eq!(
+        writers[1]
+            .chain_waiting(&db, now + Duration::seconds(10), grace, 100)
+            .await
+            .expect("pass"),
+        0
+    );
+    assert_eq!(audit::held_waiting(&db).await.expect("waiting").0, 1);
+    assert_eq!(
+        writers[1]
+            .chain_waiting(&db, now + Duration::minutes(2), grace, 100)
+            .await
+            .expect("pass"),
+        1
+    );
+    assert_eq!(audit::held_waiting(&db).await.expect("waiting"), (0, None));
+
+    let entries = audit::all_in_chain_order(&db).await.expect("read");
+    let verifiable: Vec<_> = entries.iter().map(audit::StoredEntry::verifiable).collect();
+    assert_eq!(verify_chain(&verifiable).broken, None);
+    let last = entries.last().expect("an entry");
+    assert_eq!(last.id, left[0].0.to_string());
+    assert_eq!(last.description, "left by a stopped process");
+    assert_eq!(last.operation_type, AuditOperation::UserUpdated.wire_name());
+    assert_eq!(last.user_id.as_deref(), Some("admin"));
+}
+
+/// An erasure reaches the entries still held: the chain never takes in the name of a person erased before
+/// their entry was moved into it.
+#[tokio::test]
+async fn an_erasure_rewrites_the_held_entries_that_name_the_person() {
+    let db = migrated("audit_held_erasure").await;
+    let now = Instant::utc(2026, 6, 1, 12, 0, 0).expect("instant");
+    let keeper = users::insert(&db, "keeper", None, Role::Admin, "x", false, now)
+        .await
+        .expect("keeper");
+    let alice = users::insert(&db, "alice", None, Role::User, "x", false, now)
+        .await
+        .expect("alice");
+    let record = audit::Record::new(
+        AuditOperation::UserUpdated,
+        alice.to_string(),
+        "Account alice: second factor reset",
+    )
+    .by("alice");
+    let held = accounts::reset_second_factor(&db, alice, now, &[record])
+        .await
+        .expect("reset");
+    let deleted = match accounts::delete(
+        &db,
+        alice,
+        accounts::Removal {
+            by: Some(keeper),
+            at: now,
+            erasure: uuid::Uuid::new_v4(),
+        },
+        |_, _| Ok::<_, ()>(()),
+    )
+    .await
+    .expect("delete alice")
+    {
+        accounts::Locked::Done(deleted) => deleted,
+        other => panic!("expected Done, got {other:?}"),
+    };
+    audit::AuditWriter::new()
+        .chain_held(&db, held[0], now)
+        .await
+        .expect("chained");
+    let entry = audit::all_in_chain_order(&db)
+        .await
+        .expect("read")
+        .pop()
+        .expect("the entry");
+    assert_eq!(entry.user_id.as_deref(), Some(deleted.pseudonym().as_str()));
+    assert!(
+        !entry.description.contains("alice"),
+        "{}",
+        entry.description
+    );
 }
 
 /// A person's live sessions (ASVS V7.5.2): theirs only, the newest first, neither expired nor idle nor a
@@ -3317,9 +3469,11 @@ async fn short_char_ids_and_four_eyes_attributions_are_erased_purged_and_deleted
         },
         keeper,
         now,
+        |_| Vec::new(),
     )
     .await
-    .expect("alice");
+    .expect("alice")
+    .value;
 
     let repo = fixtures::repository(&db, "https://git.example/char-pad.git", "char-pad")
         .await

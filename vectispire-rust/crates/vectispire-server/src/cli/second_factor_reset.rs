@@ -60,7 +60,7 @@ pub enum Outcome {
     NoFactor,
 }
 
-/// Why nothing was changed — or, for [`Refused::Unaudited`], why the change has no entry.
+/// Why nothing was changed — or, for [`Refused::Unaudited`], why the change's entry is not chained yet.
 #[derive(Debug, thiserror::Error)]
 pub enum Refused {
     #[error("no account is named {0:?}")]
@@ -75,7 +75,7 @@ pub enum Refused {
     Storage(#[from] StorageError),
     /// The reset happened and its entry could not be written: said, never hidden.
     #[error(
-        "the second factor of {username:?} was reset, but its audit entry could not be written ({cause}): record who ran this, when and why"
+        "the second factor of {username:?} was reset and its audit entry kept with it, but the entry could not be added to the audit chain yet ({cause}): a running control plane adds it within a minute"
     )]
     Unaudited {
         username: String,
@@ -112,7 +112,6 @@ pub async fn reset(
             others,
         });
     }
-    accounts::reset_second_factor(db, account.id, now).await?;
     let record = Record {
         user_id: Some(operator.to_owned()),
         ..Record::new(
@@ -125,13 +124,17 @@ pub async fn reset(
             ),
         )
     };
-    audit
-        .append(db, &record, now)
-        .await
-        .map_err(|cause| Refused::Unaudited {
-            username: account.username.clone(),
-            cause,
-        })?;
+    // Held with the reset: the reset and its entry commit together, or neither does.
+    let held = accounts::reset_second_factor(db, account.id, now, &[record]).await?;
+    for entry in held {
+        audit
+            .try_chain_held(db, entry, now)
+            .await
+            .map_err(|cause| Refused::Unaudited {
+                username: account.username.clone(),
+                cause,
+            })?;
+    }
     Ok(Outcome::Reset {
         account: account.id,
     })

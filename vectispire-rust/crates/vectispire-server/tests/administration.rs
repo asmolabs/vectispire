@@ -1140,7 +1140,7 @@ async fn the_governor_and_the_last_administrator() {
             email: EmailOutcome::Kept,
         })
     };
-    let refused = accounts::change(&app.db, root, alice, now(), deactivate)
+    let refused = accounts::change(&app.db, root, alice, now(), deactivate, |_| Vec::new())
         .await
         .expect("change");
     assert!(
@@ -1178,7 +1178,7 @@ async fn the_governor_and_the_last_administrator() {
     )
     .await
     .expect("alice");
-    let allowed = accounts::change(&app.db, root, alice, now(), deactivate)
+    let allowed = accounts::change(&app.db, root, alice, now(), deactivate, |_| Vec::new())
         .await
         .expect("change");
     assert!(matches!(allowed, Locked::Done(_)));

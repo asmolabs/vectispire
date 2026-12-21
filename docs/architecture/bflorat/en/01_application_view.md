@@ -60,7 +60,7 @@ flowchart TB
         API["Typed Axum Router & OpenAPI 3.1<br/>(308 paths / 377 operations)"]
         Domain["4-Area Pure Domain via vectispire-domain<br/>(platform → findings → assessment → delivery)"]
         Crypto["vectispire-crypto<br/>(AEAD, Argon2id, Ed25519, X25519, P-256, RFC 3161)"]
-        Storage["vectispire-storage (sqlx 0.9)<br/>(MySQL 8.4/9.x & PostgreSQL 17/19 · V1–V18)"]
+        Storage["vectispire-storage (sqlx 0.9)<br/>(MySQL 8.4/9.x & PostgreSQL 17/19 · V1–V19)"]
         API --> Domain
         API --> Crypto
         API --> Storage
@@ -101,7 +101,7 @@ flowchart TB
   RS256 verification, TOTP, and RFC 3161 DER timestamp verification.
 - **`vectispire-storage`**: Sole crate permitted to speak SQL (`sqlx` 0.9 over two database
   families: MySQL 8.4 LTS / 9.x and PostgreSQL 17 / 19). Manages Rust schema history
-  (`vectispire_schema_history`, V1–V18) and offline Java V106 database conversion (`java_import`).
+  (`vectispire_schema_history`, V1–V19) and offline Java V106 database conversion (`java_import`).
 - **`vectispire-server` (`vectispire` binary)**: Axum 0.8 control plane serving the REST API,
   request pipeline, 21 supervised background jobs (`maintenance::JOBS`), built-in worker, and static
   precompressed UI assets. Also provides CLI subcommands: `migrate`, `upgrade-schema`,
@@ -145,25 +145,26 @@ sha256( target_id + type + rule_or_cve_id + purl_or_package + file_path )
 In-line source suppressions never alter the fingerprint, preserving issue continuity and triage
 decisions across code changes.
 
-### 3.2 Rust SQL Schema (V1–V18) & Java V106 Migration (`vectispire migrate`)
+### 3.2 Rust SQL Schema (V1–V19) & Java V106 Migration (`vectispire migrate`)
 - **Native SQL migrations**: Hand-written SQL under `crates/vectispire-storage/schema/` split into
   `common/` (with `MigrationDialect` type placeholders) and `mysql/` / `postgresql/` where DDL
   diverges, tracked in `vectispire_schema_history` via normalized SHA-256 checksums.
-- **V1 Baseline & V2–V18**: `V1__baseline.sql` reproduces the final Java 1.0 schema (V106) and is
+- **V1 Baseline & V2–V19**: `V1__baseline.sql` reproduces the final Java 1.0 schema (V106) and is
   verified byte-for-byte against a real Flyway 12.4.0 oracle on both database families. Migrations
-  V2–V18 add Rust capabilities: `t_schema_milestone` (V2), `suppressed_in_source` (V3),
+  V2–V19 add Rust capabilities: `t_schema_milestone` (V2), `suppressed_in_source` (V3),
   `t_administrator_removal` (V4), `t_session` public IDs and second-factor assurance (V5), GDPR
   audit erasure `erased_by` (V6), `t_issue.severity_rank` (V7), mandatory SAST cleanup (V8),
   canonical lowercase issue severities (V9), `t_audit_anchor` (V11), four-eyes acceptance (V12),
   checklist AI suggestions and multi-template open slots (V13), gate policy / checklist
   contacts adjustments (V14), `cwes` / `asvs_refs` metadata plus dedicated OWASP ASVS 5.0
   project assessment tables (V15), and MySQL's schema brought to PostgreSQL's — character set,
-  `longtext`, microsecond instants (V16).
+  `longtext`, microsecond instants (V16), an account's view and language (V17, V18), and the audit
+  entries governance actions hold in their own transaction until they are chained (V19).
 - **Offline one-way switch (`vectispire migrate --from <java> --to <empty>`)**: Reads the frozen
   Java Flyway files in `crates/vectispire-storage/java-flyway/`, copies all tables in topological
   foreign-key order with keyset pagination, verifies row counts, digests, audit-chain integrity, and
   sealed secret censuses under `ENCRYPTION_KEY` / Vault Transit, advances identity sequences, and
-  applies V2–V18. A Java database passed directly to server startup is refused.
+  applies V2–V19. A Java database passed directly to server startup is refused.
 
 ---
 

@@ -495,6 +495,10 @@ pub const JOBS: &[(&str, Start)] = &[
     // The audit chain's head stamped by the configured time-stamping authority, at its interval; idle without
     // one. Two instances may stamp one head twice: a duplicate anchor, harmless to every reader.
     ("audit-anchoring", crate::audit_anchoring::spawn),
+    // The audit entries governance actions held in their transactions and nobody chained — a process stopped
+    // between its commit and the chaining: each minute from the start. Moving one deletes its row under the
+    // chain's lock, so two instances chain it once.
+    ("audit-held", crate::audit_held::spawn),
 ];
 
 #[cfg(test)]
@@ -736,6 +740,6 @@ mod tests {
         let names: Vec<&str> = JOBS.iter().map(|(name, _)| *name).collect();
         let distinct: std::collections::BTreeSet<&str> = names.iter().copied().collect();
         assert_eq!(names.len(), distinct.len(), "{names:?}");
-        assert_eq!(names.len(), 21, "{names:?}");
+        assert_eq!(names.len(), 22, "{names:?}");
     }
 }

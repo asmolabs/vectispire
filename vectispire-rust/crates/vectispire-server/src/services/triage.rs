@@ -75,7 +75,19 @@ pub fn expiry_description(expired: &[i64]) -> String {
 /// own. Audited with no actor, like any lapse; not signalled, since nothing was decided. **Never fails the
 /// tick**: a failure is logged and the next pass tries again. The ids lapsed.
 pub async fn lapse_rules(state: &AppState) -> Vec<i64> {
-    let lapsed = match triage_rules::lapse_due(&state.db, state.clock.now()).await {
+    // Each lapse commits with its entry (A-4).
+    let audit = |rule: &triage_rules::Rule| {
+        vec![Record::new(
+            AuditOperation::TriageRuleLapsed,
+            rule.view.id.to_string(),
+            format!(
+                "Standing triage rule {} lapsed: its review date passed; the issues it settled come back under review: {}",
+                rule.view.id,
+                rule.view.describe()
+            ),
+        )]
+    };
+    let lapsed = match triage_rules::lapse_due(&state.db, state.clock.now(), audit).await {
         Ok(lapsed) => lapsed,
         Err(error) => {
             tracing::error!(%error, "maintenance: the standing triage rules past their date could not be marked lapsed");
@@ -83,18 +95,9 @@ pub async fn lapse_rules(state: &AppState) -> Vec<i64> {
         }
     };
     for rule in &lapsed {
-        state
-            .audit(Record::new(
-                AuditOperation::TriageRuleLapsed,
-                rule.view.id.to_string(),
-                format!(
-                    "Standing triage rule {} lapsed: its review date passed; the issues it settled come back under review: {}",
-                    rule.view.id,
-                    rule.view.describe()
-                ),
-            ))
-            .await;
+        state.chain(&rule.held).await;
     }
+    let lapsed: Vec<_> = lapsed.into_iter().map(|rule| rule.value).collect();
     if !lapsed.is_empty() {
         tracing::info!(
             count = lapsed.len(),

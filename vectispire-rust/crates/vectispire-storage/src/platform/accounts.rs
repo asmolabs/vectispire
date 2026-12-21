@@ -11,6 +11,7 @@
 //! counts the others: two administrators demoting each other at once are ordered, and the second sees
 //! the first one's demotion. Java counts without the lock, and the race it leaves can empty the list.
 
+use crate::audit::{Audited, Held, Record};
 use crate::eviction::rerun_on_eviction;
 use crate::{Database, Engine, InTransaction, Result, StorageError, flag, on, within};
 use vectispire_domain::account::Username;
@@ -335,19 +336,17 @@ pub async fn create(
     account: &Creation<'_>,
     administrator: i64,
     now: Instant,
-) -> Result<i64> {
+    audit: impl Fn(i64) -> Vec<Record>,
+) -> Result<Audited<i64>> {
     rerun_on_eviction(|| async {
         on!(db, |pool, _engine| {
             let mut transaction = pool.begin().await?;
-            let id = create_in(
-                &mut (&mut transaction).into(),
-                account,
-                &[administrator],
-                now,
-            )
-            .await?;
+            let mut tx: InTransaction<'_, '_> = (&mut transaction).into();
+            let id = create_in(&mut tx, account, &[administrator], now).await?;
+            // An account made, an approver among them perhaps: its entry commits with it (A-4).
+            let held = crate::audit::hold_all(&mut tx, &audit(id), now).await?;
             transaction.commit().await?;
-            Ok(id)
+            Ok(Audited { value: id, held })
         })
     })
     .await
@@ -478,8 +477,9 @@ pub async fn change<E>(
     acting: i64,
     now: Instant,
     decide: impl Fn(&AdministeredAccount, Remaining) -> Result<DecidedChange, E>,
-) -> Result<Locked<Changed, E>> {
-    rerun_on_eviction(|| change_once(db, id, acting, now, &decide)).await
+    audit: impl Fn(&Changed) -> Vec<Record>,
+) -> Result<Locked<Audited<Changed>, E>> {
+    rerun_on_eviction(|| change_once(db, id, acting, now, &decide, &audit)).await
 }
 
 async fn change_once<E>(
@@ -488,7 +488,8 @@ async fn change_once<E>(
     acting: i64,
     now: Instant,
     decide: &impl Fn(&AdministeredAccount, Remaining) -> Result<DecidedChange, E>,
-) -> Result<Locked<Changed, E>> {
+    audit: &impl Fn(&Changed) -> Vec<Record>,
+) -> Result<Locked<Audited<Changed>, E>> {
     on!(db, |pool, _engine| {
         let mut transaction = pool.begin().await?;
         let mut tx: InTransaction<'_, '_> = (&mut transaction).into();
@@ -500,8 +501,12 @@ async fn change_once<E>(
             Err(refusal) => return Ok(Locked::Refused(refusal)),
         };
         let changed = write_change(&mut tx, before, decided, &[acting], now).await?;
+        let held = crate::audit::hold_all(&mut tx, &audit(&changed), now).await?;
         transaction.commit().await?;
-        Ok(Locked::Done(changed))
+        Ok(Locked::Done(Audited {
+            value: changed,
+            held,
+        }))
     })
 }
 
@@ -745,8 +750,9 @@ pub async fn lift_password_requirement(
     id: i64,
     replacement: Option<&str>,
     now: Instant,
-) -> Result<()> {
-    rerun_on_eviction(|| lift_password_requirement_once(db, id, replacement, now)).await
+    audit: &[Record],
+) -> Result<Vec<Held>> {
+    rerun_on_eviction(|| lift_password_requirement_once(db, id, replacement, now, audit)).await
 }
 
 async fn lift_password_requirement_once(
@@ -754,7 +760,8 @@ async fn lift_password_requirement_once(
     id: i64,
     replacement: Option<&str>,
     now: Instant,
-) -> Result<()> {
+    audit: &[Record],
+) -> Result<Vec<Held>> {
     on!(db, |pool, engine| {
         let mut transaction = pool.begin().await?;
         sqlx::query(&engine.sql(
@@ -769,17 +776,28 @@ async fn lift_password_requirement_once(
             .bind(id)
             .execute(&mut *transaction)
             .await?;
+        let held = crate::audit::hold_all(&mut (&mut transaction).into(), audit, now).await?;
         transaction.commit().await?;
-        Ok(())
+        Ok(held)
     })
 }
 
 /// Clears the second factor and closes the sessions — together.
-pub async fn reset_second_factor(db: &Database, id: i64, now: Instant) -> Result<()> {
-    rerun_on_eviction(|| reset_second_factor_once(db, id, now)).await
+pub async fn reset_second_factor(
+    db: &Database,
+    id: i64,
+    now: Instant,
+    audit: &[Record],
+) -> Result<Vec<Held>> {
+    rerun_on_eviction(|| reset_second_factor_once(db, id, now, audit)).await
 }
 
-async fn reset_second_factor_once(db: &Database, id: i64, now: Instant) -> Result<()> {
+async fn reset_second_factor_once(
+    db: &Database,
+    id: i64,
+    now: Instant,
+    audit: &[Record],
+) -> Result<Vec<Held>> {
     on!(db, |pool, engine| {
         let mut transaction = pool.begin().await?;
         sqlx::query(&engine.sql(
@@ -805,8 +823,9 @@ async fn reset_second_factor_once(db: &Database, id: i64, now: Instant) -> Resul
                 .execute(&mut *transaction)
                 .await?;
         }
+        let held = crate::audit::hold_all(&mut (&mut transaction).into(), audit, now).await?;
         transaction.commit().await?;
-        Ok(())
+        Ok(held)
     })
 }
 
@@ -846,11 +865,23 @@ pub async fn grants(db: &Database, id: i64) -> Result<Vec<Grant>> {
 
 /// Replaces the account's grants wholesale, in one transaction: half applied, it would see an arbitrary
 /// subset of what was sent — the one state nobody would think to check for.
-pub async fn replace_grants(db: &Database, id: i64, grants: &[Grant]) -> Result<()> {
-    rerun_on_eviction(|| replace_grants_once(db, id, grants)).await
+pub async fn replace_grants(
+    db: &Database,
+    id: i64,
+    grants: &[Grant],
+    audit: &[Record],
+    now: Instant,
+) -> Result<Vec<Held>> {
+    rerun_on_eviction(|| replace_grants_once(db, id, grants, audit, now)).await
 }
 
-async fn replace_grants_once(db: &Database, id: i64, grants: &[Grant]) -> Result<()> {
+async fn replace_grants_once(
+    db: &Database,
+    id: i64,
+    grants: &[Grant],
+    audit: &[Record],
+    now: Instant,
+) -> Result<Vec<Held>> {
     on!(db, |pool, engine| {
         let mut transaction = pool.begin().await?;
         sqlx::query(&engine.sql("delete from t_user_target where user_id = ?"))
@@ -867,7 +898,8 @@ async fn replace_grants_once(db: &Database, id: i64, grants: &[Grant]) -> Result
             .execute(&mut *transaction)
             .await?;
         }
+        let held = crate::audit::hold_all(&mut (&mut transaction).into(), audit, now).await?;
         transaction.commit().await?;
-        Ok(())
+        Ok(held)
     })
 }

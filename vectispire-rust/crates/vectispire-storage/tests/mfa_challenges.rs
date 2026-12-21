@@ -572,7 +572,7 @@ async fn a_challenge_does_not_outlive_what_shuts_its_holder_out() {
             })
         };
     assert!(matches!(
-        accounts::change(&db, reset, root, now(), reset_password)
+        accounts::change(&db, reset, root, now(), reset_password, |_| Vec::new())
             .await
             .expect("reset"),
         Locked::Done(_)
@@ -593,7 +593,7 @@ async fn a_challenge_does_not_outlive_what_shuts_its_holder_out() {
         })
     };
     assert!(matches!(
-        accounts::change(&db, off, root, now(), deactivate)
+        accounts::change(&db, off, root, now(), deactivate, |_| Vec::new())
             .await
             .expect("deactivation"),
         Locked::Done(_)

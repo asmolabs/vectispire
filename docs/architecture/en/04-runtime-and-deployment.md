@@ -98,13 +98,13 @@ Every HTTP request traverses `pipeline::layered` from outside in:
    `2 × deadline` (auditing `REQUEST_CUT` if cut) so client disconnects never abort an audit append
    after a database commit.
 
-## 21 supervised background jobs (`maintenance::JOBS`) and health probes
+## 22 supervised background jobs (`maintenance::JOBS`) and health probes
 
-All **21 background jobs** (`outbox-relay`, `lease-reclaim`, `triage-expiry`, `housekeeping`,
+All **22 background jobs** (`outbox-relay`, `lease-reclaim`, `triage-expiry`, `housekeeping`,
 `scan-scheduler`, `ticket-sweep`, `forge-discovery`, `forge-token-watch`, `change-reviews`,
 `compliance-history`, `owasp-weekly`, `threat-feeds`, `posture-digest`, `checklist-reminders`,
 `built-in-worker`, `credentialed-backlog`, `report-worker`, `report-run-sweep`,
-`report-evidence-retention`, `vault-token`, `audit-anchoring`) are started together by
+`report-evidence-retention`, `vault-token`, `audit-anchoring`, `audit-held`) are started together by
 `maintenance::spawn` under `maintenance::supervise`:
 
 - **Supervision & `Pulse`**: each job beats `Pulse::beat(next_within)` at every pass or declares
@@ -118,7 +118,8 @@ All **21 background jobs** (`outbox-relay`, `lease-reclaim`, `triage-expiry`, `h
   plus per-target row locks; `outbox-relay`, `forge-discovery`, `change-reviews`, `report-worker`,
   `ticket-sweep`, `threat-feeds`, and `built-in-worker` use conditional database claims;
   `housekeeping`, `compliance-history`, `owasp-weekly`, and `audit-anchoring` are idempotent or
-  key-arbitrated.
+  key-arbitrated; `audit-held` moves each held audit entry by deleting its row under the chain's
+  lock, so two instances chain it once.
 - **Liveness vs readiness (`routes::health`)**:
   - `/actuator/health/liveness` fails **only** when a supervised job stalls — never on a database
     outage or during crash-loop restarts.

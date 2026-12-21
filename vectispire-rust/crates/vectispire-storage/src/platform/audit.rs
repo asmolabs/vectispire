@@ -5,7 +5,7 @@
 //! and dates the entry after that head, so the chain order is the timestamp order whatever the
 //! clocks of the instances say. Same statements on both engines.
 
-use crate::{Database, Result, StorageError, is_lock_failure, on};
+use crate::{Database, InTransaction, Result, StorageError, is_lock_failure, on, within};
 use sqlx::QueryBuilder;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, Ordering};
@@ -85,6 +85,117 @@ impl Record {
         self.user_agent = user_agent;
         self
     }
+}
+
+/// An entry written in an action's own transaction (`t_audit_held`, V19) and not chained yet.
+///
+/// **The action and its entry commit together, or neither does.** The chain is appended under one lock across
+/// instances; taken inside the action's transaction it would line every governance action up behind every
+/// other. Written after the commit, as before, a process stopped in between left an approval with no trace (RC 1
+/// review, A-4). So the entry is held with the action, chained right after the commit
+/// ([`AuditWriter::chain_held`]) and, if the process stopped first, by the next pass of the `audit-held` job
+/// ([`AuditWriter::chain_waiting`]). Moving it deletes the row in the chain's transaction: chained once.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[must_use = "a held entry is chained once the action's transaction has committed"]
+pub struct Held(pub Uuid);
+
+/// A governance write's result and the audit entries it held in its transaction ([`Held`]), to hand to
+/// [`AuditWriter::chain_all_held`] now that it has committed.
+#[derive(Debug)]
+#[must_use = "the held entries are chained once the write has committed"]
+pub struct Audited<T> {
+    pub value: T,
+    pub held: Vec<Held>,
+}
+
+/// Holds `record` in the caller's transaction ([`Held`]).
+pub(crate) async fn hold(
+    tx: &mut InTransaction<'_, '_>,
+    record: &Record,
+    now: Instant,
+) -> Result<Held> {
+    let id = record.id.unwrap_or_else(Uuid::new_v4);
+    within!(tx, |connection, engine| {
+        sqlx::query(&engine.sql(
+            "insert into t_audit_held (id, held_at, operation_type, resource_id, description, user_id,
+                                       ip_address, user_agent, security_event)
+             values (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        ))
+        .bind(id.to_string())
+        .bind(now.offset_date_time())
+        .bind(record.operation.wire_name())
+        .bind(&record.resource_id)
+        .bind(&record.description)
+        .bind(&record.user_id)
+        .bind(&record.ip_address)
+        .bind(&record.user_agent)
+        .bind(record.signal.map(SecurityEventType::wire_name))
+        .execute(&mut *connection)
+        .await?;
+    });
+    Ok(Held(id))
+}
+
+/// Holds every record, in order.
+pub(crate) async fn hold_all(
+    tx: &mut InTransaction<'_, '_>,
+    records: &[Record],
+    now: Instant,
+) -> Result<Vec<Held>> {
+    let mut held = Vec::with_capacity(records.len());
+    for record in records {
+        held.push(hold(tx, record, now).await?);
+    }
+    Ok(held)
+}
+
+#[derive(sqlx::FromRow)]
+struct HeldRow {
+    operation_type: String,
+    resource_id: Option<String>,
+    description: String,
+    user_id: Option<String>,
+    ip_address: Option<String>,
+    user_agent: Option<String>,
+    security_event: Option<String>,
+}
+
+impl HeldRow {
+    /// The record as it was held. A vocabulary this binary does not know is refused, not guessed: the row
+    /// stays, and the job says which one at every pass until a binary that knows it chains it.
+    fn record(self, held: Held) -> Result<Record> {
+        let unknown = |what: &str, value: &str| {
+            StorageError::Corrupt(format!(
+                "the held audit entry {} names the {what} {value:?}, which this version does not know",
+                held.0
+            ))
+        };
+        let operation = AuditOperation::from_wire(&self.operation_type)
+            .ok_or_else(|| unknown("operation", &self.operation_type))?;
+        let signal = self
+            .security_event
+            .map(|event| {
+                SecurityEventType::from_wire(&event).ok_or_else(|| unknown("event", &event))
+            })
+            .transpose()?;
+        Ok(Record {
+            operation,
+            resource_id: self.resource_id,
+            description: self.description,
+            user_id: self.user_id,
+            ip_address: self.ip_address,
+            user_agent: self.user_agent,
+            signal,
+            id: Some(held.0),
+        })
+    }
+}
+
+/// What an append writes: a record given now, or one an action held in its transaction.
+#[derive(Debug, Clone)]
+enum Source {
+    Given(Record),
+    Held(Held),
 }
 
 /// The SIEM event an entry raises, built from the values stored (the record's own resource id, not
@@ -239,10 +350,71 @@ impl AuditWriter {
     /// ([`Self::tasks`]): the caller may stop waiting, the entry is written all the same, and a stopping
     /// process waits for it.
     pub async fn append(&self, db: &Database, record: &Record, now: Instant) -> Result<Uuid> {
-        let (writer, db, record) = (self.clone(), db.clone(), record.clone());
+        self.spawned(db, Source::Given(record.clone()), now)
+            .await?
+            .ok_or_else(|| StorageError::Corrupt("a given audit entry was not written".to_owned()))
+    }
+
+    /// Chains an entry `held` in an action's transaction, once that transaction has committed; its id, or
+    /// `None` when another instance or the job chained it first. **Never fails the caller**, like
+    /// [`Self::record`]: the action has happened, and a held entry the call could not move stays held for the
+    /// job's next pass, which says so if it cannot either.
+    pub async fn chain_held(&self, db: &Database, held: Held, now: Instant) -> Option<Uuid> {
+        match self.try_chain_held(db, held, now).await {
+            Ok(chained) => chained,
+            Err(failure) => {
+                tracing::error!(entry = %held.0, error = %failure, "a held audit entry could not be chained yet; the audit-held job will retry");
+                None
+            }
+        }
+    }
+
+    /// [`Self::chain_held`], its failure answered — for a caller that reports it, the command line's.
+    ///
+    /// # Errors
+    /// The chain could not be written; the entry stays held.
+    pub async fn try_chain_held(
+        &self,
+        db: &Database,
+        held: Held,
+        now: Instant,
+    ) -> Result<Option<Uuid>> {
+        self.spawned(db, Source::Held(held), now).await
+    }
+
+    /// Every entry in `held`, in order ([`Self::chain_held`]).
+    pub async fn chain_all_held(&self, db: &Database, held: &[Held], now: Instant) {
+        for entry in held {
+            self.chain_held(db, *entry, now).await;
+        }
+    }
+
+    /// The entries held longer than `grace` — their actions' processes stopped before chaining them, or the
+    /// chain refused them — chained oldest first, at most `limit`; how many were chained. The first failure
+    /// ends the pass: the next entry would meet the same lock or the same database.
+    pub async fn chain_waiting(
+        &self,
+        db: &Database,
+        now: Instant,
+        grace: Duration,
+        limit: i64,
+    ) -> Result<usize> {
+        let waiting = held_before(db, now - grace, limit).await?;
+        let mut chained = 0;
+        for held in waiting {
+            if self.spawned(db, Source::Held(held), now).await?.is_some() {
+                chained += 1;
+            }
+        }
+        Ok(chained)
+    }
+
+    /// Runs the append in a task of its own, tracked ([`Self::tasks`]).
+    async fn spawned(&self, db: &Database, source: Source, now: Instant) -> Result<Option<Uuid>> {
+        let (writer, db) = (self.clone(), db.clone());
         let tasks = self.0.tasks.clone();
         tasks
-            .spawn(async move { writer.append_now(&db, &record, now).await })
+            .spawn(async move { writer.append_now(&db, &source, now).await })
             .await
             .map_err(|failure| {
                 StorageError::Corrupt(format!(
@@ -251,21 +423,28 @@ impl AuditWriter {
             })?
     }
 
-    async fn append_now(&self, db: &Database, record: &Record, now: Instant) -> Result<Uuid> {
+    async fn append_now(
+        &self,
+        db: &Database,
+        record: &Source,
+        now: Instant,
+    ) -> Result<Option<Uuid>> {
         match self.append_with(db, record, now, true).await {
-            Ok((id, _)) => Ok(id),
+            Ok(written) => Ok(written.map(|(id, _)| id)),
             // Lock failures were retried; anything else is the event's write failing the entry's
             // transaction. The entry is the record and is written alone, then the event apart —
             // Java's order: a SIEM that cannot be told must not cost the audit log its entry.
             Err(StorageError::Database(error)) if !is_lock_failure(&error) => {
                 tracing::warn!(%error, "an audit entry and its SIEM event could not be written together; the entry is written alone");
-                let (id, event) = self.append_with(db, record, now, false).await?;
+                let Some((id, event)) = self.append_with(db, record, now, false).await? else {
+                    return Ok(None);
+                };
                 if let Some(event) = event
                     && let Err(failure) = crate::siem::queue(db, &event, now).await
                 {
                     tracing::error!(%failure, "the SIEM event of an audit entry could not be queued");
                 }
-                Ok(id)
+                Ok(Some(id))
             }
             Err(other) => Err(other),
         }
@@ -274,10 +453,10 @@ impl AuditWriter {
     async fn append_with(
         &self,
         db: &Database,
-        record: &Record,
+        record: &Source,
         now: Instant,
         signalled: bool,
-    ) -> Result<(Uuid, Option<CefEvent>)> {
+    ) -> Result<Option<(Uuid, Option<CefEvent>)>> {
         let mut attempt = 0;
         loop {
             match self.write(db, record, now, signalled).await {
@@ -287,11 +466,12 @@ impl AuditWriter {
                     tokio::time::sleep(Pause::from_millis(LOCK_BACKOFF_MS[attempt])).await;
                     attempt += 1;
                 }
-                Ok((id, event, line)) => {
+                Ok(Some((id, event, line))) => {
                     // Committed, the chain's lock released: the file is written now.
                     self.mirror(line).await;
-                    return Ok((id, event));
+                    return Ok(Some((id, event)));
                 }
+                Ok(None) => return Ok(None),
                 Err(failure) => return Err(failure),
             }
         }
@@ -300,12 +480,11 @@ impl AuditWriter {
     async fn write(
         &self,
         db: &Database,
-        record: &Record,
+        source: &Source,
         now: Instant,
         signalled: bool,
-    ) -> Result<(Uuid, Option<CefEvent>, MirroredEntry)> {
+    ) -> Result<Option<(Uuid, Option<CefEvent>, MirroredEntry)>> {
         let candidate = self.monotonic(now);
-        let id = record.id.unwrap_or_else(Uuid::new_v4);
         on!(db, |pool, engine| {
             let mut transaction = pool.begin().await?;
             let locked: Option<i32> =
@@ -317,6 +496,32 @@ impl AuditWriter {
                     "t_audit_chain_head has lost its row: audit entries are not written without the chain's lock".to_owned(),
                 ));
             }
+            // A held entry is read and deleted under the chain's lock, in the transaction that chains it: two
+            // instances, or the job and the action's own call, move it once. Gone already, nothing is written.
+            let from_held;
+            let record = match source {
+                Source::Given(record) => record,
+                Source::Held(held) => {
+                    let row: Option<HeldRow> = sqlx::query_as(&engine.sql(
+                        "select operation_type, resource_id, description, user_id, ip_address, user_agent,
+                                security_event
+                         from t_audit_held where id = ?",
+                    ))
+                    .bind(held.0.to_string())
+                    .fetch_optional(&mut *transaction)
+                    .await?;
+                    let Some(row) = row else {
+                        return Ok(None);
+                    };
+                    sqlx::query(&engine.sql("delete from t_audit_held where id = ?"))
+                        .bind(held.0.to_string())
+                        .execute(&mut *transaction)
+                        .await?;
+                    from_held = row.record(*held)?;
+                    &from_held
+                }
+            };
+            let id = record.id.unwrap_or_else(Uuid::new_v4);
             let head = sqlx::query_as::<_, Head>(&engine.sql(
                 "select entry_hash, `timestamp` from t_audit_log order by `timestamp` desc, id desc limit 1",
             ))
@@ -377,7 +582,11 @@ impl AuditWriter {
                 .await?;
             }
             transaction.commit().await?;
-            Ok((id, event, MirroredEntry::of(&id.to_string(), &entry, &hash)))
+            Ok(Some((
+                id,
+                event,
+                MirroredEntry::of(&id.to_string(), &entry, &hash),
+            )))
         })
     }
 
@@ -571,6 +780,38 @@ where
 }
 
 /// One page, newest first unless the filter asks the oldest first, and the total.
+/// The entries held since before `cutoff`, oldest first, at most `limit`.
+async fn held_before(db: &Database, cutoff: Instant, limit: i64) -> Result<Vec<Held>> {
+    let ids: Vec<String> = on!(db, |pool, engine| {
+        sqlx::query_scalar(
+            &engine
+                .sql("select id from t_audit_held where held_at < ? order by held_at, id limit ?"),
+        )
+        .bind(cutoff.offset_date_time())
+        .bind(limit)
+        .fetch_all(pool)
+        .await?
+    });
+    ids.iter()
+        .map(|id| {
+            Uuid::parse_str(id.trim())
+                .map(Held)
+                .map_err(|_| StorageError::Corrupt(format!("t_audit_held holds the id {id:?}")))
+        })
+        .collect()
+}
+
+/// How many entries wait in `t_audit_held`, and since when the oldest — what the job reports when it cannot
+/// chain them.
+pub async fn held_waiting(db: &Database) -> Result<(i64, Option<Instant>)> {
+    let (count, oldest): (i64, Option<time::OffsetDateTime>) = on!(db, |pool, engine| {
+        sqlx::query_as(&engine.sql("select count(*), min(held_at) from t_audit_held"))
+            .fetch_one(pool)
+            .await?
+    });
+    Ok((count, oldest.map(Instant::from)))
+}
+
 pub async fn page(
     db: &Database,
     filter: &Filter,

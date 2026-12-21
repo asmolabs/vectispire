@@ -13,6 +13,7 @@
 //! done and two administrators filing at once are ordered.
 
 use crate::accounts::{Changed, Creation, create_in, lock_account, write_change};
+use crate::audit::{Audited, Record};
 use crate::eviction::rerun_on_eviction;
 use crate::{Database, InTransaction, Result, StorageError, flag, on, within};
 use vectispire_domain::account::Username;
@@ -187,7 +188,8 @@ pub async fn file_creation(
     filed: &FiledCreation<'_>,
     requester: Administrator<'_>,
     now: Instant,
-) -> Result<Result<AccountRequestView, FilingRefusal>> {
+    audit: impl Fn(&AccountRequestView) -> Vec<Record>,
+) -> Result<Result<Audited<AccountRequestView>, FilingRefusal>> {
     on!(db, |pool, engine| {
         let mut transaction = pool.begin().await?;
         let waiting: Option<i64> = sqlx::query_scalar(&engine.sql(&format!(
@@ -219,8 +221,10 @@ pub async fn file_creation(
             now,
         )
         .await?;
+        let held =
+            crate::audit::hold_all(&mut (&mut transaction).into(), &audit(&view), now).await?;
         transaction.commit().await?;
-        Ok(Ok(view))
+        Ok(Ok(Audited { value: view, held }))
     })
 }
 
@@ -251,8 +255,10 @@ pub async fn file_change(
     requester: Administrator<'_>,
     four_eyes: FourEyes,
     now: Instant,
-) -> Result<Result<Filed, FilingRefusal>> {
-    rerun_on_eviction(|| file_change_once(db, id, asked.clone(), requester, four_eyes, now)).await
+    audit: impl Fn(&Filed) -> Vec<Record>,
+) -> Result<Result<Audited<Filed>, FilingRefusal>> {
+    rerun_on_eviction(|| file_change_once(db, id, asked.clone(), requester, four_eyes, now, &audit))
+        .await
 }
 
 async fn file_change_once(
@@ -262,15 +268,18 @@ async fn file_change_once(
     requester: Administrator<'_>,
     four_eyes: FourEyes,
     now: Instant,
-) -> Result<Result<Filed, FilingRefusal>> {
+    audit: &impl Fn(&Filed) -> Vec<Record>,
+) -> Result<Result<Audited<Filed>, FilingRefusal>> {
     on!(db, |pool, _engine| {
         let mut transaction = pool.begin().await?;
         let mut tx: InTransaction<'_, '_> = (&mut transaction).into();
-        let filed = file_change_in(&mut tx, id, asked, requester, four_eyes, now).await?;
-        if filed.is_ok() {
-            transaction.commit().await?;
-        }
-        Ok(filed)
+        let filed = match file_change_in(&mut tx, id, asked, requester, four_eyes, now).await? {
+            Ok(filed) => filed,
+            Err(refusal) => return Ok(Err(refusal)),
+        };
+        let held = crate::audit::hold_all(&mut tx, &audit(&filed), now).await?;
+        transaction.commit().await?;
+        Ok(Ok(Audited { value: filed, held }))
     })
 }
 
@@ -436,8 +445,9 @@ pub async fn approve(
     approver: Administrator<'_>,
     four_eyes: FourEyes,
     now: Instant,
-) -> Result<Result<Approved, DecisionRefusal>> {
-    rerun_on_eviction(|| approve_once(db, id, approver, four_eyes, now)).await
+    audit: impl Fn(&Approved) -> Vec<Record>,
+) -> Result<Result<Audited<Approved>, DecisionRefusal>> {
+    rerun_on_eviction(|| approve_once(db, id, approver, four_eyes, now, &audit)).await
 }
 
 async fn approve_once(
@@ -446,15 +456,22 @@ async fn approve_once(
     approver: Administrator<'_>,
     four_eyes: FourEyes,
     now: Instant,
-) -> Result<Result<Approved, DecisionRefusal>> {
+    audit: &impl Fn(&Approved) -> Vec<Record>,
+) -> Result<Result<Audited<Approved>, DecisionRefusal>> {
     on!(db, |pool, _engine| {
         let mut transaction = pool.begin().await?;
         let mut tx: InTransaction<'_, '_> = (&mut transaction).into();
-        let decided = approve_in(&mut tx, id, approver, four_eyes, now).await?;
-        if decided.is_ok() {
-            transaction.commit().await?;
-        }
-        Ok(decided)
+        let approved = match approve_in(&mut tx, id, approver, four_eyes, now).await? {
+            Ok(approved) => approved,
+            Err(refusal) => return Ok(Err(refusal)),
+        };
+        // An approval can make an approver: it commits with its entries, or neither does (A-4).
+        let held = crate::audit::hold_all(&mut tx, &audit(&approved), now).await?;
+        transaction.commit().await?;
+        Ok(Ok(Audited {
+            value: approved,
+            held,
+        }))
     })
 }
 
@@ -770,7 +787,8 @@ pub async fn reject(
     id: i64,
     decider: &str,
     now: Instant,
-) -> Result<Result<String, DecisionRefusal>> {
+    audit: impl Fn(&str) -> Vec<Record>,
+) -> Result<Result<Audited<String>, DecisionRefusal>> {
     on!(db, |pool, _engine| {
         let mut transaction = pool.begin().await?;
         let mut tx: InTransaction<'_, '_> = (&mut transaction).into();
@@ -779,7 +797,11 @@ pub async fn reject(
             Err(refusal) => return Ok(Err(refusal)),
         };
         settle(&mut tx, id, RequestStatus::Rejected, decider, now).await?;
+        let held = crate::audit::hold_all(&mut tx, &audit(&request.requested_by), now).await?;
         transaction.commit().await?;
-        Ok(Ok(request.requested_by))
+        Ok(Ok(Audited {
+            value: request.requested_by,
+            held,
+        }))
     })
 }

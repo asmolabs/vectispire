@@ -11,6 +11,7 @@
 //! history entry, the SOC's `TRIAGE_SETTLED` and the audit entry's outbox message all commit with the
 //! issues they describe, or none does.
 
+use crate::audit::{Audited, Record};
 use crate::{Database, InTransaction, Result, StorageError, on, within};
 use std::collections::HashMap;
 use time::OffsetDateTime;
@@ -133,6 +134,34 @@ pub async fn find(db: &Database, id: i64) -> Result<Option<Rule>> {
     Ok(row.map(Rule::from))
 }
 
+/// [`find`], in the caller's transaction: the rule as the gesture being written leaves it.
+async fn find_in(tx: &mut InTransaction<'_, '_>, id: i64) -> Result<Option<Rule>> {
+    let row: Option<RuleRow> = within!(tx, |connection, engine| {
+        sqlx::query_as::<_, RuleRow>(
+            &engine.sql(&format!("select {COLUMNS} from t_triage_rule where id = ?")),
+        )
+        .bind(id)
+        .fetch_optional(&mut *connection)
+        .await?
+    });
+    Ok(row.map(Rule::from))
+}
+
+/// The rule as the gesture left it, read in its transaction, with the audit entries `audit` makes of it held
+/// there too — **a rule granted, refused or withdrawn commits with its entry, or neither does** (A-4).
+async fn audited(
+    tx: &mut InTransaction<'_, '_>,
+    id: i64,
+    audit: &impl Fn(&Rule) -> Vec<Record>,
+    now: Instant,
+) -> Result<Option<Audited<Rule>>> {
+    let Some(rule) = find_in(tx, id).await? else {
+        return Ok(None);
+    };
+    let held = crate::audit::hold_all(tx, &audit(&rule), now).await?;
+    Ok(Some(Audited { value: rule, held }))
+}
+
 /// The rules of these ids that exist, by id — what an export names an issue's rule and its approver by.
 pub async fn by_ids(db: &Database, ids: &[i64]) -> Result<HashMap<i64, Rule>> {
     let mut found = HashMap::new();
@@ -232,12 +261,20 @@ pub struct Proposed<'a> {
     pub at: Instant,
 }
 
-/// Writes a new rule; the rule as stored.
-pub async fn insert(db: &Database, proposed: &Proposed<'_>) -> Result<Rule> {
-    crate::eviction::rerun_on_eviction(|| insert_once(db, proposed)).await
+/// Writes a new rule; the rule as stored, and the entries `audit` makes of it, held with it.
+pub async fn insert(
+    db: &Database,
+    proposed: &Proposed<'_>,
+    audit: impl Fn(&Rule) -> Vec<Record>,
+) -> Result<Audited<Rule>> {
+    crate::eviction::rerun_on_eviction(|| insert_once(db, proposed, &audit)).await
 }
 
-async fn insert_once(db: &Database, proposed: &Proposed<'_>) -> Result<Rule> {
+async fn insert_once(
+    db: &Database,
+    proposed: &Proposed<'_>,
+    audit: &impl Fn(&Rule) -> Vec<Record>,
+) -> Result<Audited<Rule>> {
     let Proposed {
         terms,
         scope,
@@ -275,22 +312,32 @@ async fn insert_once(db: &Database, proposed: &Proposed<'_>) -> Result<Rule> {
                 .bind(at.offset_date_time())
         };
     }
-    let id: i64 = match db.pool() {
+    let vanished = |id: i64| StorageError::Corrupt(format!("rule {id} vanished after its insert"));
+    match db.pool() {
         crate::Pool::MySql(pool) => {
-            let done = bound!(sqlx::query(sql)).execute(pool).await?;
-            i64::try_from(done.last_insert_id())
-                .map_err(|_| StorageError::Corrupt("a rule id past i64".to_owned()))?
+            let mut transaction = pool.begin().await?;
+            let done = bound!(sqlx::query(sql)).execute(&mut *transaction).await?;
+            let id = i64::try_from(done.last_insert_id())
+                .map_err(|_| StorageError::Corrupt("a rule id past i64".to_owned()))?;
+            let written = audited(&mut (&mut transaction).into(), id, audit, at)
+                .await?
+                .ok_or_else(|| vanished(id))?;
+            transaction.commit().await?;
+            Ok(written)
         }
         crate::Pool::Postgres(pool) => {
+            let mut transaction = pool.begin().await?;
             let text = format!("{} returning id", crate::Engine::Postgres.sql(sql));
-            bound!(sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(text)))
-                .fetch_one(pool)
+            let id = bound!(sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(text)))
+                .fetch_one(&mut *transaction)
+                .await?;
+            let written = audited(&mut (&mut transaction).into(), id, audit, at)
                 .await?
+                .ok_or_else(|| vanished(id))?;
+            transaction.commit().await?;
+            Ok(written)
         }
-    };
-    find(db, id)
-        .await?
-        .ok_or_else(|| StorageError::Corrupt(format!("rule {id} vanished after its insert")))
+    }
 }
 
 /// What a gesture's write found.
@@ -310,10 +357,12 @@ pub async fn activate(
     rule: &Rule,
     approver: &str,
     at: Instant,
-) -> Result<Gesture<Rule>> {
-    let updated = crate::eviction::rerun_on_eviction(|| async {
-        Ok(on!(db, |pool, engine| {
-            sqlx::query(&engine.sql(
+    audit: impl Fn(&Rule) -> Vec<Record>,
+) -> Result<Gesture<Audited<Rule>>> {
+    crate::eviction::rerun_on_eviction(|| async {
+        on!(db, |pool, engine| {
+            let mut transaction = pool.begin().await?;
+            let updated = sqlx::query(&engine.sql(
                 "update t_triage_rule set state = ?, approved_by = ?, approved_at = ?, approval = ?, revision = revision + 1
                   where id = ? and revision = ?",
             ))
@@ -323,13 +372,15 @@ pub async fn activate(
             .bind(vectispire_domain::triage::Approval::FourEyes.wire_name())
             .bind(rule.view.id)
             .bind(rule.revision)
-            .execute(pool)
+            .execute(&mut *transaction)
             .await?
-            .rows_affected()
-        }))
+            .rows_affected();
+            let written = reread(&mut (&mut transaction).into(), rule.view.id, updated, &audit, at).await?;
+            transaction.commit().await?;
+            Ok(written)
+        })
     })
-    .await?;
-    reread(db, rule.view.id, updated).await
+    .await
 }
 
 /// How a rule stopped applying.
@@ -344,35 +395,56 @@ pub struct Ending<'a> {
 
 /// Ends a rule — refused, retired — if nobody acted on it since it was read. A revocation is [`revoke`]:
 /// its issues move with it.
-pub async fn end(db: &Database, rule: &Rule, ending: Ending<'_>) -> Result<Gesture<Rule>> {
-    let updated = crate::eviction::rerun_on_eviction(|| async {
-        Ok(on!(db, |pool, engine| {
-            sqlx::query(&engine.sql(END))
+pub async fn end(
+    db: &Database,
+    rule: &Rule,
+    ending: Ending<'_>,
+    audit: impl Fn(&Rule) -> Vec<Record>,
+) -> Result<Gesture<Audited<Rule>>> {
+    crate::eviction::rerun_on_eviction(|| async {
+        on!(db, |pool, engine| {
+            let mut transaction = pool.begin().await?;
+            let updated = sqlx::query(&engine.sql(END))
                 .bind(ending.state.wire_name())
                 .bind(ending.actor)
                 .bind(ending.at.offset_date_time())
                 .bind(ending.reason)
                 .bind(rule.view.id)
                 .bind(rule.revision)
-                .execute(pool)
+                .execute(&mut *transaction)
                 .await?
-                .rows_affected()
-        }))
+                .rows_affected();
+            let written = reread(
+                &mut (&mut transaction).into(),
+                rule.view.id,
+                updated,
+                &audit,
+                ending.at,
+            )
+            .await?;
+            transaction.commit().await?;
+            Ok(written)
+        })
     })
-    .await?;
-    reread(db, rule.view.id, updated).await
+    .await
 }
 
 const END: &str = "update t_triage_rule set state = ?, ended_by = ?, ended_at = ?, ended_reason = ?, revision = revision + 1
                     where id = ? and revision = ?";
 
-async fn reread(db: &Database, id: i64, updated: u64) -> Result<Gesture<Rule>> {
+async fn reread(
+    tx: &mut InTransaction<'_, '_>,
+    id: i64,
+    updated: u64,
+    audit: &impl Fn(&Rule) -> Vec<Record>,
+    now: Instant,
+) -> Result<Gesture<Audited<Rule>>> {
     // The revision always moves, so MySQL's affected rows (changed, not matched) is one exactly when the row
-    // matched.
+    // matched. Nothing written, nothing held: the commit that follows commits nothing.
     if updated != 1 {
         return Ok(Gesture::ChangedMeanwhile);
     }
-    Ok(find(db, id)
+    Ok(audited(tx, id, audit, now)
         .await?
         .map_or(Gesture::ChangedMeanwhile, Gesture::Done))
 }
@@ -388,8 +460,9 @@ pub async fn revoke(
     rule: &Rule,
     ending: Ending<'_>,
     comment: &str,
-) -> Result<Gesture<(Rule, usize)>> {
-    crate::eviction::rerun_on_eviction(|| revoke_once(db, rule, ending, comment)).await
+    audit: impl Fn(&Rule, usize) -> Vec<Record>,
+) -> Result<Gesture<Audited<(Rule, usize)>>> {
+    crate::eviction::rerun_on_eviction(|| revoke_once(db, rule, ending, comment, &audit)).await
 }
 
 async fn revoke_once(
@@ -397,8 +470,9 @@ async fn revoke_once(
     rule: &Rule,
     ending: Ending<'_>,
     comment: &str,
-) -> Result<Gesture<(Rule, usize)>> {
-    let withdrawn = on!(db, |pool, engine| {
+    audit: &impl Fn(&Rule, usize) -> Vec<Record>,
+) -> Result<Gesture<Audited<(Rule, usize)>>> {
+    on!(db, |pool, engine| {
         let mut transaction = pool.begin().await?;
         let updated = sqlx::query(&engine.sql(END))
             .bind(TriageRuleState::Revoked.wire_name())
@@ -425,14 +499,22 @@ async fn revoke_once(
         else {
             return Ok(Gesture::IssueChangedMeanwhile);
         };
-        transaction.commit().await?;
-        withdrawn
-    });
-    Ok(find(db, rule.view.id)
+        let Some(written) = audited(
+            &mut (&mut transaction).into(),
+            rule.view.id,
+            &|revoked: &Rule| audit(revoked, withdrawn),
+            ending.at,
+        )
         .await?
-        .map_or(Gesture::ChangedMeanwhile, |rule| {
-            Gesture::Done((rule, withdrawn))
+        else {
+            return Ok(Gesture::ChangedMeanwhile);
+        };
+        transaction.commit().await?;
+        Ok(Gesture::Done(Audited {
+            value: (written.value, withdrawn),
+            held: written.held,
         }))
+    })
 }
 
 #[derive(sqlx::FromRow)]
@@ -522,7 +604,11 @@ async fn withdraw_in(
 /// turn: the rules marked. Their issues come back under review through the triage expiry, which they reach
 /// the same hour: each took the rule's date as its own. A rule somebody acted on meanwhile is left as they
 /// left it; the next turn reads it again.
-pub async fn lapse_due(db: &Database, now: Instant) -> Result<Vec<Rule>> {
+pub async fn lapse_due(
+    db: &Database,
+    now: Instant,
+    audit: impl Fn(&Rule) -> Vec<Record>,
+) -> Result<Vec<Audited<Rule>>> {
     let due: Vec<RuleRow> = on!(db, |pool, engine| {
         sqlx::query_as::<_, RuleRow>(&engine.sql(&format!(
             "select {COLUMNS} from t_triage_rule where state in (?, ?) and expires_at <= ? order by id"
@@ -541,7 +627,7 @@ pub async fn lapse_due(db: &Database, now: Instant) -> Result<Vec<Rule>> {
             at: now,
             reason: Some("Its review date passed."),
         };
-        if let Gesture::Done(rule) = end(db, &rule, ending).await? {
+        if let Gesture::Done(rule) = end(db, &rule, ending, &audit).await? {
             lapsed.push(rule);
         }
     }

@@ -4,6 +4,7 @@
 //! **Only the hash is written**, with the first twelve characters: nothing here can return a secret,
 //! because nothing here was ever given one.
 
+use crate::audit::{Held, Record};
 use crate::eviction::rerun_on_eviction;
 use crate::{Database, Engine, Result, StorageError, flag, on};
 use vectispire_domain::api_key::{ApiKeyScope, Scopes};
@@ -203,13 +204,19 @@ pub struct NewKey<'a> {
     pub expires_at: Option<Instant>,
 }
 
-pub async fn insert(db: &Database, key: &NewKey<'_>, now: Instant) -> Result<()> {
+pub async fn insert(
+    db: &Database,
+    key: &NewKey<'_>,
+    now: Instant,
+    audit: &[Record],
+) -> Result<Vec<Held>> {
     let (kind, target) = match key.restriction {
         Some(ScanTarget::Repository(id)) => (Some("repository"), Some(id.0)),
         Some(ScanTarget::Container(id)) => (Some("container"), Some(id.0)),
         None => (None, None),
     };
     on!(db, |pool, engine| {
+        let mut transaction = pool.begin().await?;
         sqlx::query(&engine.sql(
             "insert into t_api_key (id, name, key_hash, prefix, created_at, scopes, target_kind, target_id, expires_at, owner_user_id)
              values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -224,24 +231,44 @@ pub async fn insert(db: &Database, key: &NewKey<'_>, now: Instant) -> Result<()>
         .bind(target)
         .bind(key.expires_at.map(Instant::offset_date_time))
         .bind(key.owner)
-        .execute(pool)
+        .execute(&mut *transaction)
         .await?;
-        Ok(())
+        // A credential issued commits with its entry, or neither does (A-4).
+        let held = crate::audit::hold_all(&mut (&mut transaction).into(), audit, now).await?;
+        transaction.commit().await?;
+        Ok(held)
     })
 }
 
 /// Revokes by deleting the row: a "disabled" key something could re-enable by accident would be worse
-/// than an absent one. The audit trail keeps the record.
-pub async fn delete(db: &Database, id: uuid::Uuid) -> Result<bool> {
-    rerun_on_eviction(|| delete_once(db, id)).await
+/// than an absent one. The audit trail keeps the record, held with the deletion; `None`, no such key and
+/// nothing written.
+pub async fn delete(
+    db: &Database,
+    id: uuid::Uuid,
+    audit: &[Record],
+    now: Instant,
+) -> Result<Option<Vec<Held>>> {
+    rerun_on_eviction(|| delete_once(db, id, audit, now)).await
 }
 
-async fn delete_once(db: &Database, id: uuid::Uuid) -> Result<bool> {
+async fn delete_once(
+    db: &Database,
+    id: uuid::Uuid,
+    audit: &[Record],
+    now: Instant,
+) -> Result<Option<Vec<Held>>> {
     on!(db, |pool, engine| {
+        let mut transaction = pool.begin().await?;
         let done = sqlx::query(&engine.sql("delete from t_api_key where id = ?"))
             .bind(id.to_string())
-            .execute(pool)
+            .execute(&mut *transaction)
             .await?;
-        Ok(done.rows_affected() > 0)
+        if done.rows_affected() == 0 {
+            return Ok(None);
+        }
+        let held = crate::audit::hold_all(&mut (&mut transaction).into(), audit, now).await?;
+        transaction.commit().await?;
+        Ok(Some(held))
     })
 }

@@ -23,6 +23,7 @@ use vectispire_domain::query_param;
 use vectispire_domain::triage::{
     self, BulkTriageRequest, Decision, InvalidTriage, Refusal, TriageRequest,
 };
+use vectispire_storage::audit::{Audited, Record};
 use vectispire_storage::issues;
 use vectispire_storage::triage::{self as store, Approver, TriageFailure, Triaged};
 
@@ -76,23 +77,34 @@ pub(in crate::routes) async fn decide(
 ) -> ApiResult<Json<IssueView>> {
     let id = query_param::path_id(&id)?;
     let decision = Decision::decide(&request, &caller.actor(), state.clock.now())?;
-    // One id, one issue decided: `decide` answers every id or refuses.
-    for issue in written(&state, &caller, &[id], decision).await? {
-        // A triage can dismiss a finding: a security decision, recorded with what it asked for.
-        let description = match issue.requested {
-            Some(requested) if issue.endorsed => triage::endorsement_description(requested),
-            _ => triage::audit_description(issue.status, issue.requested, issue.justification),
-        };
-        let mut record = caller.record(
-            AuditOperation::IssueTriaged,
-            issue.id.to_string(),
-            description,
-        );
-        if let Some(event) = triage::signal([issue.previous.as_str()], issue.status) {
-            record = record.signalling(event);
-        }
-        state.audit(record).await;
-    }
+    // One id, one issue decided: `decide` answers every id or refuses. A triage can dismiss a finding: a
+    // security decision, recorded with what it asked for — in the decision's transaction.
+    let audit = |triaged: &[Triaged]| {
+        triaged
+            .iter()
+            .map(|issue| {
+                let description = match issue.requested {
+                    Some(requested) if issue.endorsed => triage::endorsement_description(requested),
+                    _ => triage::audit_description(
+                        issue.status,
+                        issue.requested,
+                        issue.justification,
+                    ),
+                };
+                let record = caller.record(
+                    AuditOperation::IssueTriaged,
+                    issue.id.to_string(),
+                    description,
+                );
+                match triage::signal([issue.previous.as_str()], issue.status) {
+                    Some(event) => record.signalling(event),
+                    None => record,
+                }
+            })
+            .collect()
+    };
+    let written = written(&state, &caller, &[id], decision, audit).await?;
+    state.chain(&written.held).await;
     let mut views = issues::find_all(&state.db, &[vectispire_kernel::ids::IssueId(id)]).await?;
     views
         .pop()
@@ -110,26 +122,29 @@ pub(in crate::routes) async fn decide_many(
     let ids = triage::selection(&request.ids)?;
     let decision = Decision::decide(&request.decision, &caller.actor(), state.clock.now())?;
     let (asked, justification) = (decision.status, decision.justification);
-    let triaged = written(&state, &caller, &ids, decision).await?;
-    let mut description = triage::bulk_audit_description(asked, ids.len(), justification);
-    let endorsed = triaged.iter().filter(|t| t.endorsed).count();
-    if endorsed > 0 {
-        // A bulk approval by a champion held to endorsing grants nothing it endorsed: said, not left implied.
-        description.push_str(&format!(
-            "; {endorsed} endorsed, waiting for a CISO or an administrator to grant them"
-        ));
-    }
-    let mut record = caller.record(
-        AuditOperation::IssueTriaged,
-        format!("{} issues", ids.len()),
-        description,
-    );
-    if let Some(result) = triaged.first().map(|t| t.status)
-        && let Some(event) = triage::signal(triaged.iter().map(|t| t.previous.as_str()), result)
-    {
-        record = record.signalling(event);
-    }
-    state.audit(record).await;
+    let audit = |triaged: &[Triaged]| {
+        let mut description = triage::bulk_audit_description(asked, ids.len(), justification);
+        let endorsed = triaged.iter().filter(|t| t.endorsed).count();
+        if endorsed > 0 {
+            // A bulk approval by a champion held to endorsing grants nothing it endorsed: said, not left implied.
+            description.push_str(&format!(
+                "; {endorsed} endorsed, waiting for a CISO or an administrator to grant them"
+            ));
+        }
+        let mut record = caller.record(
+            AuditOperation::IssueTriaged,
+            format!("{} issues", ids.len()),
+            description,
+        );
+        if let Some(result) = triaged.first().map(|t| t.status)
+            && let Some(event) = triage::signal(triaged.iter().map(|t| t.previous.as_str()), result)
+        {
+            record = record.signalling(event);
+        }
+        vec![record]
+    };
+    let written = written(&state, &caller, &ids, decision, audit).await?;
+    state.chain(&written.held).await;
     let issue_ids: Vec<vectispire_kernel::ids::IssueId> = ids
         .into_iter()
         .map(vectispire_kernel::ids::IssueId)
@@ -146,7 +161,8 @@ async fn written(
     caller: &Caller<Writer>,
     ids: &[i64],
     decision: Decision,
-) -> ApiResult<Vec<Triaged>> {
+    audit: impl Fn(&[Triaged]) -> Vec<Record>,
+) -> ApiResult<Audited<Vec<Triaged>>> {
     let four_eyes = store::four_eyes(&state.db).await?;
     let authority = triage::Authority::of(caller.account.role, four_eyes);
     let visible = caller.allowance(state).await?.visibility;
@@ -156,7 +172,7 @@ async fn written(
         role: caller.account.role,
     };
     Ok(store::decide(
-        &state.db, ids, &visible, &decision, authority, approver, four_eyes,
+        &state.db, ids, &visible, &decision, authority, approver, four_eyes, audit,
     )
     .await?)
 }

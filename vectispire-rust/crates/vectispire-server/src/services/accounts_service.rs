@@ -118,40 +118,36 @@ async fn four_eyes(state: &AppState, acting: i64, role: Role) -> ApiResult<Hold>
     })
 }
 
-async fn audit_filed(
-    state: &AppState,
+fn filed_record(
     caller: &Caller<Administrator>,
     request: &AccountRequestView,
     description: &str,
-) {
-    state
-        .audit(caller.record(
-            AuditOperation::AccountRequestFiled,
-            request.id.to_string(),
-            request_sentences::filed(description, request.id),
-        ))
-        .await;
+) -> Record {
+    caller.record(
+        AuditOperation::AccountRequestFiled,
+        request.id.to_string(),
+        request_sentences::filed(description, request.id),
+    )
 }
 
-pub(crate) async fn account_entries(
-    state: &AppState,
+/// The entries a change of an account makes: what changed, then each API key it took with it.
+pub(crate) fn account_records(
     caller: &Caller<Administrator>,
     changed: &Changed,
     suffix: &str,
-) {
+) -> Vec<Record> {
     let id = changed.before.id;
     let username = &changed.before.username;
     let changes = changed
         .decided
         .described(&changed.before, changed.revoked_keys.len());
+    let mut records = Vec::with_capacity(1 + changed.revoked_keys.len());
     if !changes.is_empty() {
-        state
-            .audit(entry(
-                caller,
-                id,
-                format!("Account {username}: {}{suffix}", changes.join(", ")),
-            ))
-            .await;
+        records.push(entry(
+            caller,
+            id,
+            format!("Account {username}: {}{suffix}", changes.join(", ")),
+        ));
     }
     // The gesture that took the keys, the strongest first: a reset says a credential leaked.
     let cause = if changed.decided.password_hash.is_some() {
@@ -162,17 +158,16 @@ pub(crate) async fn account_entries(
         "deactivation"
     };
     for key in &changed.revoked_keys {
-        state
-            .audit(caller.record(
-                AuditOperation::ApiKeyDeleted,
-                key.id.clone(),
-                format!(
-                    "API key revoked with its account's {cause}: {} (account {username})",
-                    key.name
-                ),
-            ))
-            .await;
+        records.push(caller.record(
+            AuditOperation::ApiKeyDeleted,
+            key.id.clone(),
+            format!(
+                "API key revoked with its account's {cause}: {} (account {username})",
+                key.name
+            ),
+        ));
     }
+    records
 }
 
 async fn refuse_taken_email(state: &AppState, email: &Email, except: Option<i64>) -> ApiResult<()> {
@@ -277,12 +272,17 @@ pub(crate) async fn create(
                 },
                 person(caller),
                 now,
+                |request| {
+                    let description = request_sentences::creation_requested(
+                        account.username.as_str(),
+                        account.role,
+                    );
+                    vec![filed_record(caller, request, &description)]
+                },
             )
             .await??;
-            let description =
-                request_sentences::creation_requested(account.username.as_str(), account.role);
-            audit_filed(state, caller, &request, &description).await;
-            return Ok(AccountOutcome::Filed(request));
+            state.chain(&request.held).await;
+            return Ok(AccountOutcome::Filed(request.value));
         }
     };
     let id = accounts::create(
@@ -296,18 +296,20 @@ pub(crate) async fn create(
         },
         caller.account.id,
         now,
+        |id| {
+            vec![entry(
+                caller,
+                id,
+                format!(
+                    "Account created: {} ({}){alone}",
+                    account.username, account.role
+                ),
+            )]
+        },
     )
     .await?;
-    state
-        .audit(entry(
-            caller,
-            id,
-            format!(
-                "Account created: {} ({}){alone}",
-                account.username, account.role
-            ),
-        ))
-        .await;
+    state.chain(&id.held).await;
+    let id = id.value;
     let created = accounts::find(&state.db, id).await?.ok_or_else(not_found)?;
     Ok(AccountOutcome::Created(AccountSummary::of(&created, 0)))
 }
@@ -380,16 +382,26 @@ pub(crate) async fn update(
                 person(caller),
                 four_eyes,
                 state.clock.now(),
+                |filed| {
+                    let mut records = filed
+                        .applied
+                        .as_ref()
+                        .map(|applied| account_records(caller, applied, ""))
+                        .unwrap_or_default();
+                    let raised = filed.request.requested_role;
+                    let description = request_sentences::change_requested(
+                        &held.username,
+                        held.role,
+                        raised,
+                        reset,
+                    );
+                    records.push(filed_record(caller, &filed.request, &description));
+                    records
+                },
             )
             .await??;
-            if let Some(applied) = &filed.applied {
-                account_entries(state, caller, applied, "").await;
-            }
-            let raised = filed.request.requested_role;
-            let description =
-                request_sentences::change_requested(&held.username, held.role, raised, reset);
-            audit_filed(state, caller, &filed.request, &description).await;
-            return Ok(AccountOutcome::Filed(filed.request));
+            state.chain(&filed.held).await;
+            return Ok(AccountOutcome::Filed(filed.value.request));
         }
     };
 
@@ -415,6 +427,7 @@ pub(crate) async fn update(
                 },
             )
         },
+        |changed| account_records(caller, changed, alone),
     )
     .await?;
     let changed = match written {
@@ -422,7 +435,8 @@ pub(crate) async fn update(
         Locked::Refused(refusal) => return Err(refusal.into()),
         Locked::Done(changed) => changed,
     };
-    account_entries(state, caller, &changed, alone).await;
+    state.chain(&changed.held).await;
+    let changed = changed.value;
     let sessions = if changed.decided.closes_sessions(&changed.before) {
         0
     } else {
@@ -497,17 +511,23 @@ pub(crate) async fn lift_password_requirement(
     } else {
         None
     };
-    accounts::lift_password_requirement(&state.db, account.id, replacement.as_deref(), now).await?;
-    state
-        .audit(entry(
-            caller,
-            account.id,
-            format!(
-                "Account {}: password-change requirement lifted, local password discarded",
-                account.username
-            ),
-        ))
-        .await;
+    let record = entry(
+        caller,
+        account.id,
+        format!(
+            "Account {}: password-change requirement lifted, local password discarded",
+            account.username
+        ),
+    );
+    let held = accounts::lift_password_requirement(
+        &state.db,
+        account.id,
+        replacement.as_deref(),
+        now,
+        &[record],
+    )
+    .await?;
+    state.chain(&held).await;
     let after = accounts::find(&state.db, account.id)
         .await?
         .ok_or_else(not_found)?;
@@ -525,17 +545,16 @@ pub(crate) async fn reset_second_factor(
         let sessions = accounts::active_sessions(&state.db, account.id, now).await?;
         return Ok(AccountSummary::of(&account, sessions));
     }
-    accounts::reset_second_factor(&state.db, account.id, now).await?;
-    state
-        .audit(entry(
-            caller,
-            account.id,
-            format!(
-                "Account {}: second factor reset by an administrator, sessions closed",
-                account.username
-            ),
-        ))
-        .await;
+    let record = entry(
+        caller,
+        account.id,
+        format!(
+            "Account {}: second factor reset by an administrator, sessions closed",
+            account.username
+        ),
+    );
+    let held = accounts::reset_second_factor(&state.db, account.id, now, &[record]).await?;
+    state.chain(&held).await;
     let after = accounts::find(&state.db, account.id)
         .await?
         .ok_or_else(not_found)?;
@@ -567,18 +586,18 @@ pub(crate) async fn replace_grants(
     let wanted = grants::requested(&body)?;
     let granter = caller.allowance(state).await?.visibility;
     require_grantable(state, &wanted, &held, &granter).await?;
-    accounts::replace_grants(&state.db, id, &wanted).await?;
     let said = if wanted.is_empty() {
         "none".to_owned()
     } else {
         format!("{} assigned", wanted.len())
     };
-    state
-        .audit(entry(
-            caller,
-            id,
-            format!("Visible targets of {}: {said}", account.username),
-        ))
-        .await;
+    let record = entry(
+        caller,
+        id,
+        format!("Visible targets of {}: {said}", account.username),
+    );
+    let held =
+        accounts::replace_grants(&state.db, id, &wanted, &[record], state.clock.now()).await?;
+    state.chain(&held).await;
     Ok(grant_store::named(&state.db, &wanted).await?)
 }

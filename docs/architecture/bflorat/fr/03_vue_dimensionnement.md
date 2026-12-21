@@ -78,14 +78,14 @@ la vérifiabilité complète de la chaîne.
 ## 3. Coordination d'Échelle (`t_leader_lease` & `t_rate_window`)
 
 ### 3.1 Baux de Leadership (`t_leader_lease`) & Prises Conditionnelles
-Le plan de contrôle exécute **21 tâches de fond supervisées** (`maintenance::JOBS`) sur chaque
+Le plan de contrôle exécute **22 tâches de fond supervisées** (`maintenance::JOBS`) sur chaque
 instance. Seul **`scan-scheduler`** s'appuie sur `t_leader_lease` via compare-and-swap optimiste
 (jamais de `SELECT … FOR UPDATE`) complété par un verrou de ligne par cible ; toutes les autres
 tâches (`outbox-relay`, `lease-reclaim`, `triage-expiry`, `housekeeping`, `ticket-sweep`,
 `forge-discovery`, `forge-token-watch`, `change-reviews`, `compliance-history`, `owasp-weekly`,
 `threat-feeds`, `posture-digest`, `checklist-reminders`, `built-in-worker`,
 `credentialed-backlog`, `report-worker`, `report-run-sweep`, `report-evidence-retention`,
-`vault-token`, `audit-anchoring`) reposent sur des `UPDATE` conditionnels ou des clés uniques afin
+`vault-token`, `audit-anchoring`, `audit-held`) reposent sur des `UPDATE` conditionnels ou des clés uniques afin
 de coordonner les réplicas sans conflit.
 
 ```sql

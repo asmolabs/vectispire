@@ -128,7 +128,12 @@ pub(in crate::routes) async fn issue(
     let now = state.clock.now();
     let id = uuid::Uuid::new_v4();
     let scopes = request.stored_scopes();
-    store::insert(
+    let record = caller.record(
+        AuditOperation::ApiKeyCreated,
+        id.to_string(),
+        format!("API key issued: {} ({scopes})", request.name),
+    );
+    let held = store::insert(
         &state.db,
         &NewKey {
             id,
@@ -141,15 +146,10 @@ pub(in crate::routes) async fn issue(
             expires_at: request.lifetime.map(|lifetime| now + lifetime),
         },
         now,
+        &[record],
     )
     .await?;
-    state
-        .audit(caller.record(
-            AuditOperation::ApiKeyCreated,
-            id.to_string(),
-            format!("API key issued: {} ({scopes})", request.name),
-        ))
-        .await;
+    state.chain(&held).await;
     let key = store::find(&state.db, id).await?.ok_or_else(not_found)?;
     let names = names_for(&state, std::slice::from_ref(&key)).await?;
     Ok((
@@ -184,17 +184,16 @@ pub(in crate::routes) async fn revoke(
     if let Some(owner) = &key.owner {
         account_admin::refuse_governor_administration(caller.account.role, Some(owner.role), None)?;
     }
-    if !store::delete(&state.db, id).await? {
+    let record = caller.record(
+        AuditOperation::ApiKeyDeleted,
+        id.to_string(),
+        format!("API key revoked: {}", key.name),
+    );
+    let Some(held) = store::delete(&state.db, id, &[record], state.clock.now()).await? else {
         return Err(not_found());
-    }
+    };
     state.access.verified_keys.forget(&id.to_string());
-    state
-        .audit(caller.record(
-            AuditOperation::ApiKeyDeleted,
-            id.to_string(),
-            format!("API key revoked: {}", key.name),
-        ))
-        .await;
+    state.chain(&held).await;
     Ok(StatusCode::NO_CONTENT)
 }
 

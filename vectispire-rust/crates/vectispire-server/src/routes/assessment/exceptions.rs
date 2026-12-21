@@ -244,13 +244,7 @@ pub(in crate::routes) async fn ingest_vex(
         username: &caller.account.username,
         role: caller.account.role,
     };
-    let imported = triage_store::import_vex(&state.db, &clearances, &visible, approver, four_eyes)
-        .await
-        .map_err(|failure| match failure {
-            triage_store::TriageFailure::Refused(refusal) => ApiError::from(refusal),
-            triage_store::TriageFailure::Storage(error) => error.into(),
-        })?;
-    let result = IngestionResult {
+    let ingested = |imported: &triage_store::VexImported| IngestionResult {
         statements_processed: document.statements,
         matched_issues: imported.matched,
         triaged_issues: imported.triaged.len(),
@@ -264,16 +258,36 @@ pub(in crate::routes) async fn ingest_vex(
             .iter()
             .any(|t| t.status == TriageStatus::PendingApproval),
     };
-    let settled = imported.triaged.iter().any(|t| t.status.is_settled());
-    let mut record = caller.record(
-        AuditOperation::IssueTriaged,
-        format!("{} issues", result.triaged_issues),
-        vex_ingest::audit_description(&result),
-    );
-    if settled {
-        record = record.signalling(SecurityEventType::TriageSettled);
-    }
-    state.audit(record).await;
+    // The import's entry commits with what it triaged.
+    let audit = |imported: &triage_store::VexImported| {
+        let result = ingested(imported);
+        let record = caller.record(
+            AuditOperation::IssueTriaged,
+            format!("{} issues", result.triaged_issues),
+            vex_ingest::audit_description(&result),
+        );
+        if imported.triaged.iter().any(|t| t.status.is_settled()) {
+            vec![record.signalling(SecurityEventType::TriageSettled)]
+        } else {
+            vec![record]
+        }
+    };
+    let written = triage_store::import_vex(
+        &state.db,
+        &clearances,
+        &visible,
+        approver,
+        four_eyes,
+        audit,
+        state.clock.now(),
+    )
+    .await
+    .map_err(|failure| match failure {
+        triage_store::TriageFailure::Refused(refusal) => ApiError::from(refusal),
+        triage_store::TriageFailure::Storage(error) => error.into(),
+    })?;
+    state.chain(&written.held).await;
+    let result = ingested(&written.value);
     Ok(Json(result))
 }
 
@@ -490,18 +504,11 @@ pub(in crate::routes) async fn approve(
         username: &caller.account.username,
         role: caller.account.role,
     };
-    let triaged = triage_store::decide(
-        &state.db,
-        &[id],
-        &allowance.visibility,
-        &decision,
-        authority,
-        approver,
-        four_eyes,
-    )
-    .await?;
-    for done in &triaged {
-        let mut record = caller.record(
+    let audit = |triaged: &[triage_store::Triaged]| {
+        triaged
+            .iter()
+            .map(|done| {
+                let mut record = caller.record(
             AuditOperation::IssueTriaged,
             done.id.to_string(),
             format!(
@@ -534,11 +541,25 @@ pub(in crate::routes) async fn approve(
                     ))
             ),
         );
-        if let Some(event) = triage::signal([done.previous.as_str()], done.status) {
-            record = record.signalling(event);
-        }
-        state.audit(record).await;
-    }
+                if let Some(event) = triage::signal([done.previous.as_str()], done.status) {
+                    record = record.signalling(event);
+                }
+                record
+            })
+            .collect()
+    };
+    let written = triage_store::decide(
+        &state.db,
+        &[id],
+        &allowance.visibility,
+        &decision,
+        authority,
+        approver,
+        four_eyes,
+        audit,
+    )
+    .await?;
+    state.chain(&written.held).await;
     issues::find_all(&state.db, &[vectispire_kernel::ids::IssueId(id)])
         .await?
         .pop()
@@ -586,7 +607,39 @@ pub(in crate::routes) async fn refuse(
         username: &caller.account.username,
         role: caller.account.role,
     };
-    let triaged = triage_store::decide(
+    let audit = |triaged: &[triage_store::Triaged]| {
+        triaged
+            .iter()
+            .map(|done| {
+                let mut record = caller.record(
+                    AuditOperation::IssueTriaged,
+                    done.id.to_string(),
+                    format!(
+                        "Exception {} \"{}\" asked by {}{}",
+                        if author {
+                            "withdrawn by its author:"
+                        } else {
+                            "turned down:"
+                        },
+                        issue
+                            .triage_requested_status
+                            .as_ref()
+                            .map_or("", |r| r.as_str()),
+                        issue
+                            .triage_requested_by
+                            .as_deref()
+                            .unwrap_or("an unrecorded author"),
+                        vectispire_domain::triage_rules::reason_suffix(reason.as_deref())
+                    ),
+                );
+                if let Some(event) = triage::signal([done.previous.as_str()], done.status) {
+                    record = record.signalling(event);
+                }
+                record
+            })
+            .collect()
+    };
+    let written = triage_store::decide(
         &state.db,
         &[id],
         &allowance.visibility,
@@ -594,35 +647,10 @@ pub(in crate::routes) async fn refuse(
         Authority::of(caller.account.role, four_eyes),
         approver,
         four_eyes,
+        audit,
     )
     .await?;
-    for done in &triaged {
-        let mut record = caller.record(
-            AuditOperation::IssueTriaged,
-            done.id.to_string(),
-            format!(
-                "Exception {} \"{}\" asked by {}{}",
-                if author {
-                    "withdrawn by its author:"
-                } else {
-                    "turned down:"
-                },
-                issue
-                    .triage_requested_status
-                    .as_ref()
-                    .map_or("", |r| r.as_str()),
-                issue
-                    .triage_requested_by
-                    .as_deref()
-                    .unwrap_or("an unrecorded author"),
-                vectispire_domain::triage_rules::reason_suffix(reason.as_deref())
-            ),
-        );
-        if let Some(event) = triage::signal([done.previous.as_str()], done.status) {
-            record = record.signalling(event);
-        }
-        state.audit(record).await;
-    }
+    state.chain(&written.held).await;
     issues::find_all(&state.db, &[vectispire_kernel::ids::IssueId(id)])
         .await?
         .pop()
