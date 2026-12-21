@@ -3,8 +3,8 @@
 //! Called by `routes::mfa` and `routes::auth`.
 
 use crate::auth::{Caller, Client, Enrolling, Personal};
+use crate::auth_service::{open_session, summary};
 use crate::error::{ApiError, ApiResult};
-use crate::routes::auth::{open_session, summary};
 use crate::state::AppState;
 use axum::http::StatusCode;
 use vectispire_crypto::totp::{self, ISSUER};

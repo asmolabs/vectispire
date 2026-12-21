@@ -15,7 +15,7 @@ pub const TICK: std::time::Duration = std::time::Duration::from_secs(60);
 
 /// One look: what the backlog is now, and what the log says of it given what it last said.
 pub async fn look(state: &AppState, said: &mut BacklogWarning) -> Say {
-    let unserved = match crate::routes::agent_activity::unserved_now(state).await {
+    let unserved = match crate::agent_activity_service::unserved_now(state).await {
         Ok(unserved) => unserved,
         Err(error) => {
             tracing::warn!(?error, "the credentialed backlog could not be read");

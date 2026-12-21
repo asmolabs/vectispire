@@ -9,61 +9,21 @@
 //! **Ending another session asks for a recent sign-in** (ASVS V7.5.2: "having authenticated again"): a
 //! session that began more than five minutes ago is refused `403 reauthentication-required`, and the screen
 //! signs in again. A thief holding one stolen token cannot shut the owner out of the other sessions; ending
-//! this one is signing out, and asks nothing.
+//! this one is signing out, and asks nothing. That rule, the reads and the audit entries are
+//! [`crate::sessions_service`]'s.
 
 use crate::auth::{Caller, Personal};
-use crate::error::{ApiError, ApiResult};
+use crate::error::ApiResult;
 use crate::extract::Params;
 use crate::routes::accounts::ListQuery;
+use crate::sessions_service as service;
 use crate::state::AppState;
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
-use vectispire_domain::audit::AuditOperation;
 use vectispire_domain::paging::ListWindow;
-use vectispire_domain::problem::ProblemCode;
-use vectispire_domain::session::SessionViewExt;
-use vectispire_domain::session::{
-    EndSessionsQuery, OthersNotSaid, ReauthenticationRequired, SessionView, SessionsEnded,
-    recently_signed_in,
-};
-use vectispire_kernel::ids::{InvalidSessionId, SessionId};
-use vectispire_storage::sessions;
-
-impl From<InvalidSessionId> for ApiError {
-    fn from(error: InvalidSessionId) -> Self {
-        Self::bad_request(error.to_string())
-    }
-}
-
-impl From<OthersNotSaid> for ApiError {
-    fn from(error: OthersNotSaid) -> Self {
-        Self::bad_request(error.to_string())
-    }
-}
-
-impl From<ReauthenticationRequired> for ApiError {
-    fn from(error: ReauthenticationRequired) -> Self {
-        Self::new(
-            StatusCode::FORBIDDEN,
-            ProblemCode::ReauthenticationRequired,
-            error.to_string(),
-        )
-    }
-}
-
-/// The caller's sign-in is recent enough to end another of its sessions.
-fn recent(state: &AppState, caller: &Caller<Personal>) -> Result<(), ReauthenticationRequired> {
-    if recently_signed_in(caller.credential.opened_at, state.clock.now()) {
-        Ok(())
-    } else {
-        Err(ReauthenticationRequired)
-    }
-}
-
-fn not_found() -> ApiError {
-    ApiError::not_found("Session not found.")
-}
+use vectispire_domain::session::{EndSessionsQuery, SessionView, SessionsEnded};
+use vectispire_kernel::ids::SessionId;
 
 /// `GET /api/v1/me/sessions`: the caller's live sessions, the newest first, the one asking marked — all of
 /// them or one page.
@@ -73,22 +33,7 @@ pub(in crate::routes) async fn list(
     Params(query): Params<ListQuery>,
 ) -> ApiResult<Json<Vec<SessionView>>> {
     let window = ListWindow::requested(query.limit, query.offset)?;
-    let now = state.clock.now();
-    let live = sessions::live(
-        &state.db,
-        vectispire_kernel::ids::UserId(caller.account.id),
-        now,
-        now - state.access.sessions.idle_lifetime,
-    )
-    .await?;
-    let views: Vec<SessionView> = live
-        .into_iter()
-        .map(|session| SessionView::of(session, &caller.credential.id))
-        .collect();
-    Ok(Json(match window {
-        Some(window) => window.cut(&views),
-        None => views,
-    }))
+    Ok(Json(service::list(&state, &caller, window).await?))
 }
 
 /// `DELETE /api/v1/me/sessions/{id}`: ends one of the caller's sessions — this one too, which is signing out.
@@ -98,30 +43,7 @@ pub(in crate::routes) async fn end(
     Path(raw): Path<String>,
 ) -> ApiResult<StatusCode> {
     let id = SessionId::parse(&raw)?;
-    if id != caller.credential.id {
-        recent(&state, &caller)?;
-    }
-    if !sessions::end(
-        &state.db,
-        vectispire_kernel::ids::UserId(caller.account.id),
-        &id,
-    )
-    .await?
-    {
-        return Err(not_found());
-    }
-    let which = if id == caller.credential.id {
-        "this session (signed out)"
-    } else {
-        "another of its sessions"
-    };
-    state
-        .audit(caller.record(
-            AuditOperation::SessionEnded,
-            caller.account.id.to_string(),
-            format!("{} ended {which}", caller.account.username),
-        ))
-        .await;
+    service::end(&state, &caller, &id).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -132,22 +54,5 @@ pub(in crate::routes) async fn end_others(
     Params(query): Params<EndSessionsQuery>,
 ) -> ApiResult<Json<SessionsEnded>> {
     query.others()?;
-    recent(&state, &caller)?;
-    let ended = sessions::delete_others(
-        &state.db,
-        vectispire_kernel::ids::UserId(caller.account.id),
-        Some(&caller.credential.hash),
-    )
-    .await?;
-    state
-        .audit(caller.record(
-            AuditOperation::SessionEnded,
-            caller.account.id.to_string(),
-            format!(
-                "{} ended every other session ({ended})",
-                caller.account.username
-            ),
-        ))
-        .await;
-    Ok(Json(SessionsEnded { ended }))
+    Ok(Json(service::end_others(&state, &caller).await?))
 }

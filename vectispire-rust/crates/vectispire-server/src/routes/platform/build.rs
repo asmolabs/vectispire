@@ -8,14 +8,9 @@
 //! It names nothing of a target, so no visibility is resolved.
 
 use crate::auth::{AnyAccount, Caller};
+use crate::transparency_service::commit;
 use axum::Json;
 use vectispire_domain::api::BuildIdentity;
-
-/// The commit `build.rs` froze into the binary, or `None` when the build could not tell.
-#[must_use]
-pub(in crate::routes) fn commit() -> Option<&'static str> {
-    Some(env!("VECTISPIRE_BUILD_COMMIT")).filter(|commit| *commit != "unknown")
-}
 
 pub(in crate::routes) async fn identity(_caller: Caller<AnyAccount>) -> Json<BuildIdentity> {
     Json(BuildIdentity {
