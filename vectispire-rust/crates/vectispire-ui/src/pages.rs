@@ -21,6 +21,7 @@ mod containers;
 mod credentials;
 mod dashboard;
 mod downloads;
+mod explained;
 mod exploration;
 mod fix_plan;
 mod forges;
@@ -133,6 +134,7 @@ pub use downloads::{
     Downloads, DownloadsView, Fetch, Offer, draws_scope, reads_documents, takes_bundle,
 };
 pub use endpoint_filter::{EndpointFilter, EndpointFilterBar, filter_endpoints};
+pub use explained::{Explained, first_sentence};
 pub use exploration::critical_nodes;
 pub use exploration::{
     AttackPathCard, AttackPaths, AttackSurface, BlastRadius, BlastReportView, ComponentInventory,

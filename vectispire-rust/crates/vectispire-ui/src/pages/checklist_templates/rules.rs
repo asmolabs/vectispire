@@ -108,7 +108,7 @@ pub fn RuleEditor(
                 p { strong { {Words::TRuleKpi.get(l)} } " {item.kpi}" }
                 p { class: "muted", {Words::TRuleKpiHint.get(l)} }
             }
-            p { class: "muted", {Words::TRulesExplain.get(l)} }
+            crate::pages::Explained { lang: l, class: "muted", text: Words::TRulesExplain.get(l).to_owned() }
             label { {Words::RuleStartFrom.get(l)}
                 select { onchange: move |e: FormEvent| {
                         let kind = Kind::from_wire(&e.value());

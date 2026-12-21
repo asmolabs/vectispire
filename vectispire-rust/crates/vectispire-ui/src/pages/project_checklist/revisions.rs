@@ -97,7 +97,7 @@ pub fn RevisionHeader(lang: Lang, view: ChecklistView, latest: bool, writes: boo
                 "cosign verify-blob --key vectispire-signing-key.pub --signature checklist.json.sig --insecure-ignore-tlog=true checklist.json\n"
                 "cosign verify-blob --key vectispire-signing-key.pub --signature checklist.xlsx.sig --insecure-ignore-tlog=true checklist.xlsx"
             }
-            p { class: "muted", {Words::PVerifyTlog.get(l)} }
+            crate::pages::Explained { lang: l, class: "muted", text: Words::PVerifyTlog.get(l).to_owned() }
         }
     }
 }

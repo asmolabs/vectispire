@@ -795,12 +795,12 @@ fn ChecklistActs(checklist: ChecklistView) -> Element {
                 },
                 Some(ChecklistStatus::SignedOff) => rsx! {
                     button { r#type: "button", disabled: busy, onclick: { let transition = transition.clone(); move |_| transition(Step::Reopen) }, {Words::PReopenBtn.get(l)} }
-                    p { class: "muted", {Words::PReopenExplain.get(l)} }
+                    crate::pages::Explained { lang: l, class: "muted", text: Words::PReopenExplain.get(l).to_owned() }
                 },
                 _ => rsx! {},
             }
             h4 { {Words::PMoveTitle.get(l)} }
-            p { class: "muted", {Words::PMoveExplain.get(l)} }
+            crate::pages::Explained { lang: l, class: "muted", text: Words::PMoveExplain.get(l).to_owned() }
             {Loaded::of(l, offered).show(|offered| {
                 let move_to: Vec<OfferedVersion> = offered
                     .iter()

@@ -368,7 +368,7 @@ pub fn Siem() -> Element {
     rsx! {
         section {
             h1 { {Gov::SiemTitle.get(l)} }
-            p { class: "subtitle", {Gov::SiemSubtitle.get(l)} }
+            crate::pages::Explained { lang: l, class: "subtitle", text: Gov::SiemSubtitle.get(l).to_owned() }
             if !writes { p { class: "hint", {Gov::SiemReadOnly.get(l)} } }
             if let Some(message) = notice() { p { class: "ok", role: "status", "{message}" } }
             {Loaded::of(l, config).lead(Gov::SiemErrorLoad.get(l)).show(|stored| rsx! {

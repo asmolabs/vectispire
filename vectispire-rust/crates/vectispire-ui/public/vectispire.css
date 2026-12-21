@@ -3262,6 +3262,11 @@ details.explain > p {
   margin: var(--space-1) 0 0;
 }
 
+/* The rest of an explanation (`pages::Explained`), under its first sentence: drawn as the paragraph it folds. */
+details.explain.more {
+  margin: calc(-1 * var(--space-2)) 0 var(--space-3);
+}
+
 p.examined {
   display: flex;
   flex-wrap: wrap;
