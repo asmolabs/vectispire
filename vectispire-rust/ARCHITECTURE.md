@@ -910,8 +910,8 @@ caught), `server/tests/scim.rs` (the directory's deletion), `server/tests/housek
 
 ## The offline verifier (14/12/2026)
 
-An auditor is handed a scan's evidence package, a project export, the compliance evidence bundle or the audit log,
-and the question is whether they can check it **without the installation** — no account, no server, no database,
+An auditor is handed a scan's evidence package, a project export, the compliance evidence bundle, the audit
+dossier of a period, the transparency dossier or the audit log, and the question is whether they can check it **without the installation** — no account, no server, no database,
 nothing but the public key they pinned beforehand. `vectispire-verify` answers it, in two forms:
 
 - **a crate of its own, `vectispire-verify`, library and binary**, whose graph holds the domain, crypto and the
@@ -937,6 +937,18 @@ other tool walks the directory, so the two are held equal entry by entry and not
 record: `tampering.rs`, `a_central_directory_that_names_other_bytes_is_seen`), **2**
 unreadable (not one of these documents, a key that cannot be read or was not given), **64** a usage error;
 `--json` gives the report whole.
+
+**The two dossiers (21/12/2026, S-14).** The audit dossier and the transparency dossier were signed like the
+others and unknown to the verifier: an auditor was left with the two commands of `VERIFY.txt`, a file nothing
+vouches for. Both name their manifest `dossier.json`; the schema it states tells them apart — read before the
+signature only to choose which document to expect, since a schema edited is a manifest edited and the
+signature refuses it. Then the same three checks as a scan's evidence: the signature, each listed file's size
+and SHA-256, nothing unlisted but `VERIFY.txt`. **The audit dossier's chain is not rechecked**: it holds a
+period's entries, whose first link is to an entry outside it, so the report repeats the manifest's
+`audit_chain` as *the installation's own verdict* and says where the chain is verified — "valid" must not
+read as a chain proven here. Held by `tampering.rs` (documents written by the domain's own `manifest` and
+`zip`, every entry altered in turn, a file dropped, a file added, the other schema named) and, on documents
+the routes serve, `server/tests/http.rs` and `four_eyes.rs`.
 
 **A signed document is verified against a key given on the command line, never one found inside it**: the
 bundle's `00_vectispire_public_key.pub` and the evidence package's `VERIFY.txt` are not read. A key other than

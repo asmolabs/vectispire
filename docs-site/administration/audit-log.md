@@ -105,7 +105,8 @@ It holds, one file each:
 - `scanner_versions.json` — the scanners and versions the period's scans ran.
 
 `dossier.json` lists every file with its SHA-256 and is signed with the platform's document key, as the
-exports and a scan's evidence are: `VERIFY.txt` spells out the two commands that check it offline
+exports and a scan's evidence are: `vectispire-verify` checks the signature and every file in one command
+([Auditor's guide](../guide/auditors.md)), and `VERIFY.txt` spells out the two that do it without it
 (`cosign verify-blob`, then `sha256sum --check`). The dossier covers **the whole estate**, like the log
 itself, and is served to the same readers: the governance roles and the audit reader. Each one taken is
 recorded as `AUDIT_DOSSIER_EXPORTED`, with the manifest's digest.

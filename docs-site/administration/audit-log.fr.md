@@ -113,8 +113,9 @@ Il contient, un fichier chacun :
 - `scanner_versions.json` — les scanners et versions que les scans de la période ont exécutés.
 
 `dossier.json` liste chaque fichier avec son SHA-256 et est signé avec la clé documentaire de la
-plateforme, comme les exports et les preuves d'un scan : `VERIFY.txt` détaille les deux commandes qui le
-vérifient hors ligne (`cosign verify-blob`, puis `sha256sum --check`). Le dossier couvre **tout le parc**,
+plateforme, comme les exports et les preuves d'un scan : `vectispire-verify` vérifie la signature et chaque
+fichier en une commande ([Guide de l'auditeur](../guide/auditors.fr.md)), et `VERIFY.txt` détaille les deux
+qui le font sans lui (`cosign verify-blob`, puis `sha256sum --check`). Le dossier couvre **tout le parc**,
 comme le journal lui-même, et est servi aux mêmes lecteurs : les rôles de gouvernance et le lecteur
 d'audit. Chaque dossier pris est enregistré comme `AUDIT_DOSSIER_EXPORTED`, avec l'empreinte du manifeste.
 
