@@ -69,7 +69,8 @@ vectispire-kernel  ◄──  vectispire-crypto
 ## 3. Continuous Integration Pipeline (CI/CD) & Supply Chain Security
 
 The Rust pipeline lives in [`.github/workflows/`](../../../../.github/workflows/) across four
-dedicated workflows:
+dedicated workflows, beside [`docs.yml`](../../../../.github/workflows/docs.yml), which builds the
+user guide on `rust-2` and pull requests and publishes it from a `v2.*` tag only:
 
 ```mermaid
 flowchart LR
@@ -91,8 +92,8 @@ flowchart LR
      and `cargo-cyclonedx` generating **CycloneDX 1.5** SBOMs for server, agent, and UI.
    - `vulnerabilities`: Runs digest-pinned **Grype** against all three SBOMs (zero fixable High/Critical).
    - `browser`: Compiles `vectispire-ui` (`dx build --release --features web`, `NO_DOWNLOADS=1`),
-     verifies zero inline `<script>`/`<style>`, enforces raw (`8,005,000 B`) and Brotli
-     (`1,904,000 B`) budgets, and runs Playwright + `axe-core` WCAG 2.1 AA across light/dark themes.
+     verifies zero inline `<script>`/`<style>`, enforces raw (`9,300,000 B`) and Brotli
+     (`2,177,000 B`) budgets, and runs Playwright + `axe-core` WCAG 2.1 AA across light/dark themes.
    - `databases`: Runs `scripts/test-databases.sh` across two database families (`mysql`, `mysql84`,
      `postgres17`, `postgres19`, plus `cross` migration checks).
    - `coverage`: Measures per-crate coverage via `cargo-llvm-cov` against `coverage-floors.txt`,

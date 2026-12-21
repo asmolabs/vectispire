@@ -52,7 +52,7 @@ flowchart TB
         API["API HTTP & OpenAPI<br/>routes/* → services"]
         DOM["Domaine pur<br/>vectispire-domain (4 crates de bande)"]
         STOR["Couche SQL<br/>vectispire-storage (sqlx 0.9)"]
-        JOBS["Tâches de fond<br/>maintenance::JOBS (21 tâches supervisées)"]
+        JOBS["Tâches de fond<br/>maintenance::JOBS (22 tâches supervisées)"]
         WORK["Worker intégré & plugins de rapport<br/>vectispire-scanning"]
     end
 
@@ -93,12 +93,12 @@ de dépendances est vérifié par Cargo, `deny.toml` et des tests d'empreinte :
 |---|---|---|
 | `vectispire-kernel` | Vocabulaire socle (`wire_enum!`, `Lenient<T>`, `Instant`, `Secret`, SHA-256/HMAC) | Liste blanche de dépendances (`tests/light.rs`) ; compatible `wasm32` |
 | `vectispire-contracts` | Vues, requêtes et validateurs purs partagés | N'ajoute rien au graphe du kernel (`tests/footprint.rs`) ; compatible `wasm32` |
-| `vectispire-domain-{platform,findings,assessment,delivery}` + `vectispire-domain` | Logique métier pure en quatre bandes ordonnées (128 modules de premier niveau, 0 cycle) | Rust pur (sans E/S, ni SQL, ni HTTP) ; chaque bande ne dépend que de celles en dessous (`area_graph.rs`, `module_graph.rs`) |
+| `vectispire-domain-{platform,findings,assessment,delivery}` + `vectispire-domain` | Logique métier pure en quatre bandes ordonnées (133 modules de premier niveau, 0 cycle) | Rust pur (sans E/S, ni SQL, ni HTTP) ; chaque bande ne dépend que de celles en dessous (`area_graph.rs`, `module_graph.rs`) |
 | `vectispire-crypto` | `SecretCipher` (AES-256-GCM), `Keyring`, Argon2id, Ed25519, X25519, ECDSA P-256, OIDC RS256, DER RFC 3161 | Ne dépend que de `vectispire-kernel` — jamais du domaine ni du stockage |
 | `vectispire-storage` | Modules de requêtes typées sur `sqlx` 0.9, migrations de schéma (V1–V19) et import Java | Le **seul** crate du workspace autorisé à dépendre de `sqlx` |
 | `vectispire-scanning` | Exécuteur de scan partagé : clonage `git`/`ssh`, `ContainerExecutor` (`Docker` & `KubernetesExecutor`), budget mémoire, extraits ASVS | Dépend de `vectispire-domain`, **jamais** de `vectispire-storage` |
 | `vectispire-agent` | Binaire d'agent autonome (`vectispire-agent`) : long-polling HTTP, échange X25519, signature Ed25519 des résultats, `settle()` | Lie `vectispire-scanning` et `vectispire-crypto` ; n'atteint **jamais** le stockage (`tests/isolation.rs`) |
-| `vectispire-server` | Plan de contrôle HTTP Axum (`vectispire`) : auth, pipeline, 21 tâches supervisées, worker intégré, sous-commandes CLI (`migrate`, `upgrade-schema`, `reseal-secrets`, `reset-second-factor`, `verify`, `probe`) | Compose `domain`, `crypto`, `storage`, `scanning` et `verify` |
+| `vectispire-server` | Plan de contrôle HTTP Axum (`vectispire`) : auth, pipeline, 22 tâches supervisées, worker intégré, sous-commandes CLI (`migrate`, `upgrade-schema`, `reseal-secrets`, `reset-second-factor`, `verify`, `probe`) | Compose `domain`, `crypto`, `storage`, `scanning` et `verify` |
 | `vectispire-verify` | Vérificateur hors ligne pour auditeur (binaire `vectispire-verify` + bibliothèque) | Lie uniquement `domain`, `crypto`, `kernel` — ni stockage, ni tokio, ni réseau (`tests/footprint.rs`) |
 | `vectispire-ui` | Interface WebAssembly Dioxus 0.7 (`wasm32-unknown-unknown`) | Ne compile que `vectispire-contracts` et `vectispire-kernel` (`tests/footprint.rs`) |
 

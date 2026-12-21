@@ -40,7 +40,7 @@ flowchart TB
 
 ### 1.1 Artefacts Livrés
 - **`vectispire`** (`vectispire-server`) : Binaire unique hébergeant le plan de contrôle Axum,
-  l'interface statique (`/app/ui`, précompressée `.br`/`.gz`), 21 tâches de fond, le worker intégré
+  l'interface statique (`/app/ui`, précompressée `.br`/`.gz`), 22 tâches de fond, le worker intégré
   optionnel et les sous-commandes d'exploitation (`migrate`, `upgrade-schema`, `reseal-secrets`,
   `reset-second-factor`, `verify`, `probe`).
 - **`vectispire-agent`** : Agent distant autonome prenant en charge les exécuteurs `docker` et
@@ -73,6 +73,9 @@ PostgreSQL 17 / 19)** via `sqlx` 0.9 (macro `on!` et adaptation de dialecte `Eng
   refusées au démarrage du serveur et converties hors ligne à sens unique vers une base cible vide
   via `vectispire migrate --from <java> --to <empty>`
   ([`SWITCH_TO_RUST.fr.md`](../../../fr/SWITCH_TO_RUST.fr.md)).
+- **TLS de la base** : Un certificat racine fourni (`VECTISPIRE_DB_SSL_ROOT_CERT`) vérifie l'identité
+  du serveur (`verify-identity`) sauf si `VECTISPIRE_DB_SSL_MODE` dit autre chose ; une connexion non
+  vérifiée vers une base hors de cette machine est journalisée à chaque démarrage.
 
 ---
 
@@ -87,7 +90,9 @@ PostgreSQL 17 / 19)** via `sqlx` 0.9 (macro `on!` et adaptation de dialecte `Eng
    utilise `vectispire probe` en `HEALTHCHECK`, place `TMPDIR`/`HOME` sous le répertoire de
    travail UID `1000` et fait transiter les agents par un proxy Caddy (`agent-tls` sur
    `https://agent-tls:8443`, `/api/v1/agent/*` uniquement, 404 ailleurs) avec
-   `VECTISPIRE_TLS_CA_BUNDLE`.
+   `VECTISPIRE_TLS_CA_BUNDLE`. Le port du plan de contrôle est en HTTP simple : il est publié sur
+   `127.0.0.1` par défaut (`VECTISPIRE_PUBLISH_ADDRESS`), pour un proxy TLS de l'hôte ; `0.0.0.0` est
+   un choix que l'opérateur énonce.
 3. **Chart Helm ([`deploy/helm/vectispire/values.yaml`](../../../../deploy/helm/vectispire/values.yaml))** :
    - **Arrêt gracieux du Plan de Contrôle** : `terminationGracePeriodSeconds: 90` (plancher du
      schéma à `75 s` : `35 s` requêtes HTTP, `10 s` tâches de fond, `15 s` mutations détachées et
@@ -103,6 +108,11 @@ PostgreSQL 17 / 19)** via `sqlx` 0.9 (macro `on!` et adaptation de dialecte `Eng
      `ValidatingAdmissionPolicy` et un PVC de cache pour la base de vulnérabilités.
    - **Séparation des Nœuds** : Une anti-affinité obligatoire interdit aux pods d'agents de partager
      les nœuds du plan de contrôle (qui détient `ENCRYPTION_KEY`).
+   - **Mise à Niveau du Schéma & Analyse des Téléversements** : un conteneur d'initialisation
+     `upgrade-schema` applique les migrations en attente sous le propriétaire du schéma avant que
+     rien ne serve (ASVS V13.2.2), et le chart refuse de se rendre sans `clamav.address` sauf si
+     `clamav.acknowledgeUnscanned: true` énonce que les téléversements peuvent être stockés sans
+     analyse (ASVS V5.4.3).
 
 ---
 

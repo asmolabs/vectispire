@@ -55,7 +55,13 @@ plafonné à 2 minutes avec gigue.
 
 - **Garde des secrets et base obligatoires** : refuse de démarrer sans `VECTISPIRE_DB_URL` ou sans
   garde de chiffrement (`ENCRYPTION_KEY` ou `VECTISPIRE_ENCRYPTION_KMS_TYPE=vault`, où
-  `Transit::start` vérifie la clé Transit avant de servir).
+  `Transit::start` vérifie la clé Transit avant de servir). Un `VECTISPIRE_ENCRYPTION_VAULT_ENDPOINT`
+  en HTTP simple est refusé sauf si Vault est sur cette machine : le jeton et chaque secret scellé
+  traverseraient le réseau en clair.
+- **TLS de la base** : un certificat racine fourni (`VECTISPIRE_DB_SSL_ROOT_CERT`) implique
+  `verify-identity` sauf si `VECTISPIRE_DB_SSL_MODE` dit autre chose ; une connexion dont le
+  certificat n'est pas vérifié est journalisée en avertissement à chaque démarrage, sauf vers une
+  base sur cette machine.
 - **Pool et délais** : `VECTISPIRE_DB_POOL_SIZE` (16 par défaut, `1..=1000`),
   `VECTISPIRE_DB_STATEMENT_TIMEOUT` (aligné sur le délai de requête de 60 s ; désactivé sur le pool
   de migration à 2 connexions), `VECTISPIRE_TRUSTED_PROXIES` (vide par défaut, validé au
@@ -64,7 +70,9 @@ plafonné à 2 minutes avec gigue.
   à la création du premier compte ; `VECTISPIRE_BREACHED_PASSWORDS_FILE` est ouvert et vérifié avant
   de servir ; `VECTISPIRE_CLAMAV_ADDRESS` est éprouvé au démarrage par `PING` et un flux de 32 Mio
   (le plus grand téléversement) afin qu'un `StreamMaxLength` insuffisant bloque le démarrage plutôt
-  que les utilisateurs.
+  que les utilisateurs. La variable reste facultative pour le binaire ; le chart Helm refuse de se
+  rendre sans `clamav.address` sauf si `clamav.acknowledgeUnscanned: true` dit que les téléversements
+  peuvent être stockés sans analyse — ce n'est pas à un oubli d'en décider.
 
 ## Base de données
 
@@ -137,7 +145,7 @@ Sur `SIGTERM` ou Ctrl-C (`main.rs`), le plan de contrôle déroule un arrêt ord
 
 1. **Écouteur HTTP (`SHUTDOWN_GRACE = 35 s`)** : annule le jeton d'arrêt et attend jusqu'à 35 s les
    requêtes en vol (au-delà des 30 s du long-poll agent) avant de fermer les sockets restants.
-2. **Tâches de fond (`JOBS_GRACE = 10 s`)** : `maintenance::stop` interrompt et attend les 21
+2. **Tâches de fond (`JOBS_GRACE = 10 s`)** : `maintenance::stop` interrompt et attend les 22
    superviseurs.
 3. **Tâches détachées et audit (`TASKS_GRACE = 15 s`)** : `pipeline::drain` ferme et attend le
    `TaskTracker` des mutations détachées, finalisations OIDC et écritures d'audit.
@@ -159,5 +167,7 @@ au schéma) pour le plan de contrôle et `agents.shutdown.drainTimeoutSeconds + 
   `debian:trixie-slim` avec `git` et `openssh-client` sous uid/gid `1000:1000`, et `vectispire probe`
   en `HEALTHCHECK` (sans `curl` ni `wget`). `docker-compose.yml` déploie les images Rust, le volume
   nommé du miroir d'audit, les répertoires `work` et un proxy TLS Caddy (`agent-tls`) limitant le
-  réseau agent à `/api/v1/agent/*`. Les
+  réseau agent à `/api/v1/agent/*`. Le port du plan de contrôle est en HTTP simple : Compose le
+  publie donc sur `127.0.0.1` par défaut (`VECTISPIRE_PUBLISH_ADDRESS`), pour un proxy TLS de l'hôte ;
+  `0.0.0.0` se règle en connaissance de cause. Les
   étiquettes de version (`2.Y.Z`, `2.Y`, `2`) ne déplacent jamais `latest`.

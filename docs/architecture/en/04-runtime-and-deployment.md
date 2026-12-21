@@ -52,7 +52,11 @@ immediately; a **transient** failure requeues it with `t_scan.not_before` back-o
 
 - **Required custody & database**: refuses loudly without `VECTISPIRE_DB_URL` or without sealing
   custody (`ENCRYPTION_KEY` or `VECTISPIRE_ENCRYPTION_KMS_TYPE=vault`, where `Transit::start` verifies
-  the Transit key before serving).
+  the Transit key before serving). A plain-HTTP `VECTISPIRE_ENCRYPTION_VAULT_ENDPOINT` is refused
+  unless Vault is on this machine: the token and every sealed secret would cross the network in clear.
+- **Database TLS**: a root certificate given (`VECTISPIRE_DB_SSL_ROOT_CERT`) implies
+  `verify-identity` unless `VECTISPIRE_DB_SSL_MODE` says otherwise; a connection whose certificate is
+  not checked is logged as a warning at every start, except to a database on this machine.
 - **Pool & timeouts**: `VECTISPIRE_DB_POOL_SIZE` (default 16, valid `1..=1000`),
   `VECTISPIRE_DB_STATEMENT_TIMEOUT` (defaults to the 60 s request deadline; disabled on the
   two-connection migration pool), `VECTISPIRE_TRUSTED_PROXIES` (empty by default, validated at
@@ -61,7 +65,9 @@ immediately; a **transient** failure requeues it with `t_scan.not_before` back-o
   `NewPassword::parse` when creating the first user; `VECTISPIRE_BREACHED_PASSWORDS_FILE` is opened
   and format-checked before serving; `VECTISPIRE_CLAMAV_ADDRESS` is tested at start with `PING` and
   a stream equal to the largest upload ceiling (32 MiB) so an undersized `StreamMaxLength` stops
-  boot instead of failing user uploads.
+  boot instead of failing user uploads. The variable stays optional for the binary; the Helm chart
+  refuses to render without `clamav.address` unless `clamav.acknowledgeUnscanned: true` says uploads
+  may be stored unscanned — an omission must not be what decides it.
 
 ## Database
 
@@ -133,7 +139,7 @@ On `SIGTERM` or Ctrl-C (`main.rs`), the control plane executes an ordered 75-sec
 
 1. **HTTP listener (`SHUTDOWN_GRACE = 35 s`)**: cancels the shutdown token and waits up to 35 s for
    in-flight HTTP requests (exceeding the 30 s agent long-poll) before dropping remaining sockets.
-2. **Background jobs (`JOBS_GRACE = 10 s`)**: `maintenance::stop` aborts/awaits all 21 supervisors.
+2. **Background jobs (`JOBS_GRACE = 10 s`)**: `maintenance::stop` aborts/awaits all 22 supervisors.
 3. **Detached tasks & audit appends (`TASKS_GRACE = 15 s`)**: `pipeline::drain` closes and awaits
    the `TaskTracker` holding detached mutations, OIDC completions, and audit writes.
 4. **Container removals (`REMOVALS_GRACE = 15 s`)**: `tokio::join!(worker.settle(15 s),
@@ -152,5 +158,7 @@ agents so Kubernetes never sends `SIGKILL` mid-drain.
 - **Container images & Compose**: `vectispire-rust/Dockerfile` and `Dockerfile.agent` build on
   `debian:trixie-slim` with `git` and `openssh-client` as uid/gid `1000:1000`, using `vectispire
   probe` as `HEALTHCHECK` (no `curl`/`wget`). `docker-compose.yml` deploys the Rust images, named audit
-  mirror volume, `work` directory mounts, and a Caddy TLS proxy (`agent-tls`) isolating `/api/v1/agent/*`. Release tags (`2.Y.Z`, `2.Y`,
+  mirror volume, `work` directory mounts, and a Caddy TLS proxy (`agent-tls`) isolating `/api/v1/agent/*`.
+  The control plane's port is plain HTTP, so Compose publishes it on `127.0.0.1` by default
+  (`VECTISPIRE_PUBLISH_ADDRESS`) for a TLS proxy on the host; `0.0.0.0` is set knowingly. Release tags (`2.Y.Z`, `2.Y`,
   `2`) never move `latest`.

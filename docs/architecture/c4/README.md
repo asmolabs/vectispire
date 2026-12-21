@@ -73,7 +73,7 @@ flowchart TB
         PIPE["pipeline.rs & auth.rs<br/>Load shedding (64 default), ReadBy,<br/>detach / detach_future, Caller&lt;R, A&gt;, CSP"]
         ROUTES["routes/* & openapi.rs<br/>Single router declaration → openapi.json"]
         SVC["Services (extract → service → map)<br/>accounts_service, mfa_service, scim_service,<br/>imports_service, forges/service, checklists/service"]
-        JOBS["maintenance::JOBS (21 supervised jobs)<br/>Pulse, spawn_in_slot, LeaseKeeper, BuiltInWorker, Reports"]
+        JOBS["maintenance::JOBS (22 supervised jobs)<br/>Pulse, spawn_in_slot, LeaseKeeper, BuiltInWorker, Reports"]
         EGRESS["Pinned Outbound & Custody<br/>PinnedSender, OutboundGuard, Kms, clamd, syslog, mail"]
     end
 
@@ -81,7 +81,7 @@ flowchart TB
         KERN["vectispire-kernel<br/>Secret, Lenient, Instant"]
         CONT["vectispire-contracts<br/>Wire DTOs & validators"]
         CRYP["vectispire-crypto<br/>AEAD, Argon2id, Ed25519/X25519/P-256"]
-        DOM["vectispire-domain (facade)<br/>platform → findings → assessment → delivery<br/>(128 modules, 0 cycles)"]
+        DOM["vectispire-domain (facade)<br/>platform → findings → assessment → delivery<br/>(133 modules, 0 cycles)"]
         STOR["vectispire-storage (ONLY sqlx crate)<br/>Typed queries, V1–V19, java_import"]
         SCAN["vectispire-scanning (NEVER storage)<br/>git/ssh clone, Docker/K8s executors, excerpts"]
     end
@@ -101,14 +101,14 @@ flowchart TB
 
 ---
 
-## Browsing `workspace-rust.dsl` interactively / Explorer `workspace-rust.dsl`
+## Browsing `workspace.dsl` interactively / Explorer `workspace.dsl`
 
-Structurizr Lite can render `workspace-rust.dsl` locally:
+Structurizr Lite can render `workspace.dsl` locally:
 
 ```bash
 docker run --rm -it -p 8080:8080 \
   -v "$(pwd)/docs/architecture/c4:/structurizr" \
-  -e STRUCTURIZR_WORKSPACE_FILENAME=workspace-rust \
+  -e STRUCTURIZR_WORKSPACE_FILENAME=workspace \
   structurizr/lite
 ```
 

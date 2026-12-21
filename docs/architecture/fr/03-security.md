@@ -32,7 +32,7 @@ Dans Vectispire 2.0.0, les règles fondamentales de sûreté sont imposées par 
 |---|---|---|
 | Clés SSH, jetons HTTPS, jetons de forges, clé(s) de signature de documents, secrets TOTP et codes de secours, secrets trackers/notifications, clé OpenAI, en-tête SIEM, extraits ASVS, échanges de suggestions de checklists | **14 magasins scellés** (`encryption_census::Store::ALL`) | AES-256-GCM (`v2:`, `SecretCipher`) lié à un `Context` de ligne (`ssh_key:<id>`, `scan:<id>:asvs_excerpts`, …) ou délégué à **HashiCorp Vault Transit** (`vault:v1:`, `Kms`), vérifié au démarrage (`Transit::start`) et recensé sur `GET /actuator/encryption` |
 | `ENCRYPTION_KEY` / jeton Vault | Environnement ou `/run/secrets/*` (`*_FILE`) | `EncryptionKey` implémente `ZeroizeOnDrop` avec `Debug` masqué ; rotation via `vectispire reseal-secrets` ; jeton Vault entretenu chaque minute (tâche `vault-token` : relecture du fichier + `renew-self`) |
-| Mots de passe & MFA | `t_user`, `t_mfa_challenge` | Argon2id (`m=19 Mio, t=2, p=1`) sous sémaphore ; `NewPassword::parse` impose 12+ caractères, rejette 46 296 mots de passe SecLists hors ligne, mots contextuels et fichier HIBP hors ligne optionnel (`VECTISPIRE_BREACHED_PASSWORDS_FILE`) ; MFA obligatoire pour les administrateurs (`Standing::EnrolmentRequired` / `t_session.second_factor`) |
+| Mots de passe & MFA | `t_user`, `t_mfa_challenge` | Argon2id (`m=19 Mio, t=2, p=1`) sous sémaphore ; `NewPassword::parse` impose 12+ caractères, rejette 46 296 mots de passe SecLists hors ligne, mots contextuels et fichier HIBP hors ligne optionnel (`VECTISPIRE_BREACHED_PASSWORDS_FILE`) ; second facteur dû par **tous les rôles sauf le compte simple** — développeurs compris, dont un mot de passe volé ne doit signer ni demandes de triage, ni tickets, ni dépôts enregistrés (`Role::owes_second_factor`, `Standing::EnrolmentRequired` / `t_session.second_factor` ; une authentification unique sans le second facteur du fournisseur est refusée) |
 | Exécution Docker / Kubernetes | `vectispire-scanning` (`ContainerExecutor`) | `docker-socket-proxy` ou Pod Security `restricted` ([0018](decisions/0018-the-docker-socket-is-never-mounted.md), [0045](decisions/0045-on-a-cluster-without-docker-agents-run-each-scanner-as-a-pod.md)) ; `cap_drop ALL`, `no-new-privileges`, racine en lecture seule, jamais uid 0, réseau coupé sauf Syft/Grype |
 | Journal d'audit | `t_audit_log`, `t_audit_held`, `VECTISPIRE_AUDIT_MIRROR`, `t_audit_anchor` | Chaîne de hachage SHA-256 sérialisée sous verrou de ligne `t_audit_chain_head` ; l'entrée d'un geste de gouvernance (triage, exceptions, règles de triage, comptes et leurs demandes, clés d'API) mise en attente dans la transaction même du geste (`t_audit_held`, V19) et chaînée juste après son commit, ou dans la minute par `audit-held` si le processus s'est arrêté ; miroir JSON externe écrit après commit, ancrage TSA RFC 3161 (`audit-anchoring`), vérification hors ligne via `vectispire-verify`, effacement RGPD en place (`erased_by`) |
 
@@ -70,7 +70,7 @@ flowchart LR
 ## Authentification, visibilité et confinement 404 furtif
 
 1. **Admission typée des routes (`auth::Caller<R, A>`)** : chaque handler déclare son exigence de
-   rôle `R` (`Admin`, `GovernanceReader`, `SecurityLead`, `AuditLogReader`, `AnyAccount`, …) et son
+   rôle `R` (`Administrator`, `GovernanceReader`, `SecurityLead`, `AuditLogReader`, `AnyAccount`, …) et son
    type d'identifiant `A` (`SessionOnly` par défaut, ou `ReadScope` / `ScanScope` / `ExportScope`
    pour une clé API). Tout handler sans `Caller` doit figurer dans `routes::ANONYMOUS`, vérifié
    contre le routeur réel par `tests/http.rs`.
@@ -81,9 +81,22 @@ flowchart LR
    routes acceptant un appelant restreint pour garantir la résolution de `.allowance(&state)`.
 3. **Confinement furtif de `Role::AuditReader`** : un `AuditReader` consulte le journal d'audit,
    vérifie la chaîne, télécharge le dossier d'audit, lit le rapport de couverture des scans (noms et
-   dates uniquement, aucun constat) et gère son propre compte (`Requirement::OPEN_TO_THE_AUDIT_READER`).
+   dates uniquement, aucun constat) et ce que l'installation exécute, et gère son propre compte
+   (`Requirement::OPEN_TO_THE_AUDIT_READER`).
    Toute autre route répond **`404 no-such-route`**, journalisée `ACCESS_DENIED`.
-4. **Limitation de débit multi-instance** : les échecs de connexion sont comptés dans
+4. **Ce que l'installation dit d'elle-même (`/api/v1/transparency`, `InstallationReader`)** : tout
+   compte et le lecteur d'audit lisent le build, le schéma, les images d'analyseurs et leur
+   isolement. Deux détails cartographient le réseau ou désignent les défauts publiés à essayer :
+   `transparency::Detail` les réserve aux rôles d'administration et au lecteur d'audit — le registre
+   d'où une image d'analyseur est mise en miroir, et la version exacte de la base (les autres lisent
+   l'image sans son registre et la version majeure). Le dossier signé coûte une signature et la
+   lecture de chaque SBOM : cinq par compte en dix minutes, comptés entre instances
+   (`Ceiling::TRANSPARENCY_DOSSIER`, `429`).
+5. **Un paramètre qui désigne une destination se lit en administrateur** : les destinataires des
+   alertes (`notification_mail_to`), le compte du tracker (`ticket_user`) et l'URL compatible OpenAI
+   (`ai_review_openai_url`) sont `Sensitivity::Secret` comme les URL de webhooks — qui lit les
+   paramètres n'apprend ni qui est alerté ni où partent les constats.
+6. **Limitation de débit multi-instance** : les échecs de connexion sont comptés dans
    `t_login_attempt` avant vérification (délai Argon2 uniforme sur utilisateur inconnu), les webhooks
    partagent des fenêtres fixes dans `t_rate_window`, les jetons porteurs refusés déclenchent
    `bearer_ceiling` (60 en 5 min par IP ou `/64` IPv6) et `VECTISPIRE_TRUSTED_PROXIES` encadre
@@ -111,8 +124,23 @@ flowchart LR
   partir d'une clé publique épinglée.
 - **Content Security Policy** : `headers::security_headers` émet `base-uri 'none'`,
   `style-src 'self'`, `script-src 'self' 'wasm-unsafe-eval'`, `frame-ancestors 'none'`,
-  `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer` et `Cache-Control: no-store` sur l'API.
+  `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer` et `Cache-Control: no-store` sur `/api/`,
+  `/scim/` et `/actuator/` — une liste SCIM de tous les comptes ou le recensement des clés ne doit
+  pas plus rester dans le cache d'un proxy partagé qu'une réponse d'API.
   Aucun composant n'émet `<style>` ni attribut `style=`, vérifié sous Chromium à chaque poussée.
+
+## Le transport vers ce dont dépend le plan de contrôle
+
+- **Vault** : un point d'accès `VECTISPIRE_ENCRYPTION_VAULT_ENDPOINT` en HTTP simple arrête le démarrage
+  sauf si Vault est sur cette machine (`config::vault_settings`) — le jeton et chaque secret scellé
+  ou ouvert traverseraient le réseau en clair. C'est la règle de l'agent pour son plan de contrôle.
+- **Base de données** : un certificat racine fourni (`VECTISPIRE_DB_SSL_ROOT_CERT`, ou celui de
+  l'URL) implique `verify-identity` ; auparavant le mode par défaut l'ignorait et tout certificat
+  était accepté. Un `VECTISPIRE_DB_SSL_MODE` explicite tient parole, et une connexion dont le
+  certificat n'est pas vérifié est signalée à chaque démarrage sauf si la base est sur cette machine.
+- **Navigateurs et agents** : Vectispire sert du HTTP simple et laisse TLS à un proxy. Le
+  `docker-compose.yml` livré publie donc le port sur `127.0.0.1` (`VECTISPIRE_PUBLISH_ADDRESS`), où
+  un proxy TLS de l'hôte le joint ; `0.0.0.0` est un choix que l'opérateur énonce.
 
 ## Risques résiduels, dits plutôt que sous-entendus
 

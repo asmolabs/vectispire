@@ -73,7 +73,8 @@ vectispire-kernel  ◄──  vectispire-crypto
 ## 3. Chaîne d'Intégration Continue (CI/CD) & Sécurité Supply Chain
 
 Le pipeline Rust est défini dans [`.github/workflows/`](../../../../.github/workflows/) à travers
-quatre workflows dédiés :
+quatre workflows dédiés, à côté de [`docs.yml`](../../../../.github/workflows/docs.yml), qui construit
+le guide utilisateur sur `rust-2` et les pull requests et ne le publie que depuis un tag `v2.*` :
 
 ```mermaid
 flowchart LR
@@ -97,8 +98,8 @@ flowchart LR
    - `vulnerabilities` : Audite les trois SBOM avec **Grype** épinglé par condensé (zéro
      vulnérabilité High/Critical corrigeable).
    - `browser` : Compile `vectispire-ui` (`dx build --release --features web`, `NO_DOWNLOADS=1`),
-     vérifie l'absence de `<script>`/`<style>` en ligne, contrôle les budgets brut (`8 005 000 o`)
-     et Brotli (`1 904 000 o`) et exécute Playwright + `axe-core` WCAG 2.1 AA en thèmes clair et
+     vérifie l'absence de `<script>`/`<style>` en ligne, contrôle les budgets brut (`9 300 000 o`)
+     et Brotli (`2 177 000 o`) et exécute Playwright + `axe-core` WCAG 2.1 AA en thèmes clair et
      sombre.
    - `databases` : Exécute `scripts/test-databases.sh` sur les deux familles de bases de données
      (`mysql`, `mysql84`, `postgres17`, `postgres19`, plus les tests `cross`).

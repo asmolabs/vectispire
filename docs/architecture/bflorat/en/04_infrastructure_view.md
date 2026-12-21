@@ -40,7 +40,7 @@ flowchart TB
 
 ### 1.1 Shipped Artifacts
 - **`vectispire`** (`vectispire-server`): Single binary hosting the Axum control plane, static UI
-  bundle (`/app/ui`, precompressed `.br`/`.gz`), 21 background jobs, optional built-in worker, and
+  bundle (`/app/ui`, precompressed `.br`/`.gz`), 22 background jobs, optional built-in worker, and
   operational subcommands (`migrate`, `upgrade-schema`, `reseal-secrets`, `reset-second-factor`,
   `verify`, `probe`).
 - **`vectispire-agent`**: Standalone remote scanning agent supporting `docker` and `kubernetes`
@@ -72,6 +72,9 @@ through `sqlx` 0.9 (`on!` macro and `Engine::sql` dialect adaptation, no ORM).
 - **Offline Conversion (`vectispire migrate`)**: Legacy Java 1.0 (V106) databases are refused at
   server startup and migrated offline one-way into an empty target database via `vectispire migrate
   --from <java> --to <empty>` ([`SWITCH_TO_RUST.md`](../../../en/SWITCH_TO_RUST.md)).
+- **Database TLS**: A root certificate given (`VECTISPIRE_DB_SSL_ROOT_CERT`) verifies the server's
+  identity (`verify-identity`) unless `VECTISPIRE_DB_SSL_MODE` says otherwise; an unverified
+  connection to a database off this machine is logged at every start.
 
 ---
 
@@ -85,7 +88,9 @@ through `sqlx` 0.9 (`on!` macro and `Engine::sql` dialect adaptation, no ORM).
    Runs the Rust images (`ghcr.io/asmolabs/vectispire:2.0.0` and `vectispire-agent:2.0.0`),
    uses `vectispire probe` as `HEALTHCHECK`, sets `TMPDIR`/`HOME` under the UID `1000` work
    directory, and routes remote agents through Caddy (`agent-tls` on `https://agent-tls:8443`,
-   exposing `/api/v1/agent/*` only, 404 otherwise) with `VECTISPIRE_TLS_CA_BUNDLE`.
+   exposing `/api/v1/agent/*` only, 404 otherwise) with `VECTISPIRE_TLS_CA_BUNDLE`. The control
+   plane's port is plain HTTP, so it is published on `127.0.0.1` by default
+   (`VECTISPIRE_PUBLISH_ADDRESS`) for a TLS proxy on the host; `0.0.0.0` is an operator's stated choice.
 3. **Helm Chart ([`deploy/helm/vectispire/values.yaml`](../../../../deploy/helm/vectispire/values.yaml))**:
    - **Control Plane Shutdown**: `terminationGracePeriodSeconds: 90` (schema minimum `75` —
      `35 s` HTTP drain, `10 s` background jobs, `15 s` detached mutations/audit appends, `15 s`
@@ -99,6 +104,10 @@ through `sqlx` 0.9 (`on!` macro and `Engine::sql` dialect adaptation, no ORM).
      `ValidatingAdmissionPolicy` and matcher cache PVC.
    - **Workload Separation**: Required pod anti-affinity prevents agent pods from co-locating on
      nodes running the control plane (which holds `ENCRYPTION_KEY`).
+   - **Schema Upgrade & Upload Screening**: an `upgrade-schema` init container applies pending
+     migrations under the schema owner before anything serves (ASVS V13.2.2), and the chart refuses
+     to render without `clamav.address` unless `clamav.acknowledgeUnscanned: true` states that
+     uploads may be stored unscanned (ASVS V5.4.3).
 
 ---
 

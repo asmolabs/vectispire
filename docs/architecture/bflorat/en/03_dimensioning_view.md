@@ -47,9 +47,9 @@
      `codegen-units = 1`, `overflow-checks = true` for CPU-intensive server/crypto paths.
    - **`[profile.wasm-release]`** (`vectispire-ui` browser bundle): `opt-level = "z"`,
      `strip = "none"` (post-processed by `wasm-opt -Oz` and `scripts/precompress-ui.sh` into `.br`
-     and `.gz`), and `overflow-checks = false` — yielding `~6.96 MB` raw (`6,960,245 B` vs
-     `WASM_BUDGET_BYTES = 8,005,000`) and `~1.66 MB` Brotli (`1,655,505 B` vs
-     `WASM_BROTLI_BUDGET_BYTES = 1,904,000`).
+     and `.gz`), and `overflow-checks = false` — yielding `~8.09 MB` raw (`8,087,084 B` on 18/12/2026 vs
+     `WASM_BUDGET_BYTES = 9,300,000`) and `~1.89 MB` Brotli (`1,893,020 B` vs
+     `WASM_BROTLI_BUDGET_BYTES = 2,177,000`), each budget the measure plus 15 % (`rust.yml`).
 
 ---
 
