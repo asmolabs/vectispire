@@ -9,7 +9,7 @@
 //! not found." (404, never 403). The router names the path variable `{id}`; the 400 of a value Spring cannot
 //! convert names it `projectId`, as Java's route does.
 
-use crate::auth::{AnyAccount, Caller, ExportScope, Held as _};
+use crate::auth::{AnyAccount, Caller, ExportScope, Held as _, Scoped};
 use crate::checklist_document::{self, Project};
 use crate::checklists::service::Context;
 use crate::error::{ApiError, ApiResult};
@@ -79,7 +79,7 @@ fn not_found() -> ApiError {
 /// was signed, stored; any other revision rendered now, unsigned. Audited `CHECKLIST_EXPORTED`.
 pub(in crate::routes) async fn checklist_document(
     State(state): State<AppState>,
-    caller: Caller<AnyAccount, ExportScope>,
+    Scoped { caller, allowance }: Scoped<AnyAccount, ExportScope>,
     Path((raw_project, raw_revision)): Path<(segment::Id, segment::Number)>,
 ) -> ApiResult<Response> {
     let project_id = number("projectId", &raw_project)?;
@@ -95,7 +95,6 @@ pub(in crate::routes) async fn checklist_document(
             ScanTarget::Container(_) => None,
         })
         .collect();
-    let allowance = caller.allowance(&state).await?;
     let narrowed = caller.credential.restriction() != Visibility::Everything;
     let reader = Reader {
         visibility: &allowance.visibility,
@@ -179,12 +178,11 @@ pub(in crate::routes) async fn checklist_document(
 /// the platform's key. Audited `PROJECT_EXPORTED` (signalled `VECTI-SEC-032`) once built.
 pub(in crate::routes) async fn export(
     State(state): State<AppState>,
-    caller: Caller<AnyAccount, ExportScope>,
+    Scoped { caller, allowance }: Scoped<AnyAccount, ExportScope>,
     Path(raw): Path<segment::Id>,
     headers: HeaderMap,
 ) -> ApiResult<Response> {
     let project_id = number("projectId", &raw)?;
-    let allowance = caller.allowance(&state).await?;
     let locale = doc::locale(
         headers
             .get(header::ACCEPT_LANGUAGE)

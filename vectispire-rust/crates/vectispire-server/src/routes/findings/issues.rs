@@ -4,7 +4,7 @@
 //! `total` is counted with the same filters as the page — one definition, in `storage::issues` — and
 //! both with the caller's visibility, which a request cannot omit since it does not carry it.
 
-use crate::auth::{AnyAccount, Caller, ReadScope};
+use crate::auth::{AnyAccount, Caller, ReadScope, Scoped};
 use crate::error::{ApiError, ApiResult};
 use crate::extract::Params;
 use crate::segment;
@@ -21,11 +21,11 @@ use vectispire_storage::{issues, targets};
 /// `GET /api/v1/issues`.
 pub(in crate::routes) async fn list(
     State(state): State<AppState>,
-    caller: Caller<AnyAccount, ReadScope>,
+    Scoped { allowance, .. }: Scoped<AnyAccount, ReadScope>,
     Params(params): Params<BacklogParams>,
 ) -> ApiResult<Json<IssuePage>> {
     let query = BacklogQuery::parse(&params)?;
-    let visible = caller.allowance(&state).await?.visibility;
+    let visible = allowance.visibility;
     let now = state.clock.now();
     // Read once for the page, not once per row.
     let sla = issues::remediation_sla(&state.db).await?;
@@ -56,11 +56,11 @@ pub(in crate::routes) async fn tools(
 /// whether it is absent or hidden.
 pub(in crate::routes) async fn detail(
     State(state): State<AppState>,
-    caller: Caller<AnyAccount, ReadScope>,
+    Scoped { allowance, .. }: Scoped<AnyAccount, ReadScope>,
     Path(id): Path<segment::Id>,
 ) -> ApiResult<Json<IssueDetail>> {
     let id = query_param::path_id(&id)?;
-    let visible = caller.allowance(&state).await?.visibility;
+    let visible = allowance.visibility;
     let issue = issues::find(&state.db, vectispire_kernel::ids::IssueId(id))
         .await?
         .filter(|issue| visible.permits_row(issue.target()))

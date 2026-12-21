@@ -9,7 +9,7 @@
 //! account is refused 403 like that account. The verdict a pipeline acts on is the answer to its own
 //! `POST /api/v1/gate`, which this does not touch.
 
-use crate::auth::{Caller, GovernanceReader, ReadScope};
+use crate::auth::{GovernanceReader, ReadScope, Scoped};
 use crate::error::ApiResult;
 use crate::extract::Params;
 use crate::state::AppState;
@@ -31,13 +31,13 @@ pub(in crate::routes) struct RegisterQuery {
 /// `GET /api/v1/gate/verdicts`.
 pub(in crate::routes) async fn register(
     State(state): State<AppState>,
-    caller: Caller<GovernanceReader, ReadScope>,
+    Scoped { allowance, .. }: Scoped<GovernanceReader, ReadScope>,
     Params(query): Params<RegisterQuery>,
 ) -> ApiResult<Json<VerdictRegister>> {
     let limit =
         query_param::int("limit", query.limit.as_deref(), DEFAULT_VERDICTS)?.clamp(1, MAX_VERDICTS);
     let cursor = RegisterCursor::parse(query.cursor.as_deref());
-    let visible = caller.allowance(&state).await?.visibility;
+    let visible = allowance.visibility;
     let read =
         gate_register::verdicts(&state.db, &visible, cursor.as_ref(), i64::from(limit)).await?;
     let names = targets::names(&state.db).await?;

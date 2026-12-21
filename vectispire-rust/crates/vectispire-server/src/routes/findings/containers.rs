@@ -1,7 +1,7 @@
 //! `/api/v1/containers` — the images under watch, narrowed to what the caller sees, and a scan of one
 //! requested. **CI/CD contracts**, as for the repositories.
 
-use crate::auth::{Administrator, AnyAccount, Caller, ReadScope, ScanScope};
+use crate::auth::{Administrator, AnyAccount, Caller, ReadScope, ScanScope, Scoped};
 use crate::error::ApiResult;
 use crate::extract::Params;
 use crate::routes::repositories::ListQuery;
@@ -19,11 +19,10 @@ use vectispire_storage::targets;
 
 pub(in crate::routes) async fn list(
     State(state): State<AppState>,
-    caller: Caller<AnyAccount, ReadScope>,
+    Scoped { allowance, .. }: Scoped<AnyAccount, ReadScope>,
     Params(query): Params<ListQuery>,
 ) -> ApiResult<Json<Vec<ContainerSummary>>> {
     let window = query.window()?;
-    let allowance = caller.allowance(&state).await?;
     Ok(Json(
         targets::list_containers(&state.db, &allowance.visibility, window).await?,
     ))

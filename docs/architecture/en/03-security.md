@@ -76,8 +76,10 @@ flowchart LR
 2. **404, never 403, for target visibility**: `Visibility` intersects the account's direct and
    team grants (including project grants resolved per request) with any API key restriction. A target
    outside that estate returns **404**, indistinguishable from absence. `tests/http.rs`
-   (`every_target_route_resolves_visibility`) checks every route file taking a scoped caller to
-   ensure `.allowance(&state)` is resolved (or explicitly allow-listed as org-wide).
+   (`every_target_route_resolves_visibility`) reads each route's extractors from the router itself:
+   a route that takes a path parameter or a query from a caller who may not see every target takes
+   that caller as `Scoped<R>`, whose visibility is resolved as the request is admitted — or is named,
+   with its reason, as installation-wide, or in the list of handlers not yet moved, which only shrinks.
 3. **`Role::AuditReader` stealth confinement**: an `AuditReader` may inspect the audit log, verify
    the chain, download the audit dossier, read the scan coverage report (names and dates only, no
    findings) and what the installation runs, and manage its own account
