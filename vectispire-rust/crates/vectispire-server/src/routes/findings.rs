@@ -9,7 +9,6 @@ pub(in crate::routes) mod licenses;
 pub(in crate::routes) mod projects;
 pub(in crate::routes) mod repositories;
 pub(in crate::routes) mod sarif_sources;
-pub(in crate::routes) mod scan_trigger;
 pub(in crate::routes) mod scans;
 pub(in crate::routes) mod solutions;
 pub(in crate::routes) mod target_admin;

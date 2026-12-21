@@ -20,7 +20,6 @@ use vectispire_domain::gate_register::{
     DEFAULT_VERDICTS, MAX_VERDICTS, RegisterCursor, VerdictRegister,
 };
 use vectispire_domain::query_param;
-use vectispire_storage::{gate_register, targets};
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub(in crate::routes) struct RegisterQuery {
@@ -37,10 +36,7 @@ pub(in crate::routes) async fn register(
     let limit =
         query_param::int("limit", query.limit.as_deref(), DEFAULT_VERDICTS)?.clamp(1, MAX_VERDICTS);
     let cursor = RegisterCursor::parse(query.cursor.as_deref());
-    let visible = allowance.visibility;
-    let read =
-        gate_register::verdicts(&state.db, &visible, cursor.as_ref(), i64::from(limit)).await?;
-    let names = targets::names(&state.db).await?;
-    let limit = usize::try_from(limit).unwrap_or(usize::MAX);
-    Ok(Json(VerdictRegister::page(&read, limit, &visible, &names)))
+    Ok(Json(
+        crate::gate_register_service::page(&state, &allowance, cursor.as_ref(), limit).await?,
+    ))
 }

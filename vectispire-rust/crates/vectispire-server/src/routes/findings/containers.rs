@@ -1,11 +1,11 @@
 //! `/api/v1/containers` — the images under watch, narrowed to what the caller sees, and a scan of one
 //! requested. **CI/CD contracts**, as for the repositories.
 
-use crate::auth::{Administrator, AnyAccount, Caller, ReadScope, ScanScope, Scoped};
+use crate::auth::{Administrator, AnyAccount, ReadScope, ScanScope, Scoped};
 use crate::error::ApiResult;
 use crate::extract::Params;
 use crate::routes::repositories::ListQuery;
-use crate::routes::scan_trigger;
+use crate::scan_trigger;
 use crate::segment;
 use crate::state::AppState;
 use axum::Json;
@@ -15,7 +15,6 @@ use vectispire_domain::scan_view::QueuedScan;
 use vectispire_domain::target::ScanTarget;
 use vectispire_domain::target_view::ContainerSummary;
 use vectispire_kernel::ids::ContainerId;
-use vectispire_storage::targets;
 
 pub(in crate::routes) async fn list(
     State(state): State<AppState>,
@@ -24,18 +23,23 @@ pub(in crate::routes) async fn list(
 ) -> ApiResult<Json<Vec<ContainerSummary>>> {
     let window = query.window()?;
     Ok(Json(
-        targets::list_containers(&state.db, &allowance.visibility, window).await?,
+        crate::targets_service::containers(&state, &allowance, window).await?,
     ))
 }
 
 /// `POST /api/v1/containers/{id}/scan`, under the repository trigger's rules.
 pub(in crate::routes) async fn trigger_scan(
     State(state): State<AppState>,
-    caller: Caller<Administrator, ScanScope>,
+    Scoped { caller, allowance }: Scoped<Administrator, ScanScope>,
     Path(id): Path<segment::Id>,
 ) -> ApiResult<Json<QueuedScan>> {
     let id = query_param::path_id(&id)?;
-    scan_trigger::queue(&state, &caller, ScanTarget::Container(ContainerId(id)))
-        .await
-        .map(Json)
+    scan_trigger::queue(
+        &state,
+        &caller,
+        &allowance,
+        ScanTarget::Container(ContainerId(id)),
+    )
+    .await
+    .map(Json)
 }

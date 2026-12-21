@@ -82,8 +82,9 @@ These fail the pipeline, so knowing them saves a round trip:
   `sqlx`, `vectispire-ui` depends only on `vectispire-contracts` + `vectispire-kernel`, and
   `vectispire-agent` cannot depend on storage at compile time.
 - **Authorization coverage** — `every_target_route_resolves_visibility`. Every route naming a target
-  resolves `caller.allowance(&state)` into a `Visibility` and refuses with **404, never 403**: a refusal
-  must look like an absence. Being signed in is not the same as being allowed to see *this* repository.
+  resolves its caller's `Visibility` and refuses with **404, never 403**: a refusal
+  must look like an absence. A new route takes its caller as `Scoped<R>`, which resolves it as the request
+  is admitted; the test reads that from the router's types. Being signed in is not the same as being allowed to see *this* repository.
 - **Migrations** — the native SQL schema (`V1`–`V14`) lives in `vectispire-rust/crates/vectispire-storage/schema/`,
   run by `vectispire upgrade-schema` and checked across both MySQL and PostgreSQL.
 - **The API contract** — `contracts/openapi.json` (kept aligned by `crates/vectispire-server/tests/openapi.rs`
@@ -222,7 +223,9 @@ Elles font échouer le pipeline ; les connaître évite un aller-retour :
   `sqlx`, `vectispire-ui` ne dépend que de `vectispire-contracts` + `vectispire-kernel`, et
   `vectispire-agent` ne peut pas dépendre du stockage à la compilation.
 - **Couverture de l'autorisation** — `every_target_route_resolves_visibility`. Une route qui nomme une cible
-  résout `caller.allowance(&state)` en `Visibility` et refuse par **404, jamais 403** : un refus doit ressembler à une absence.
+  résout la `Visibility` de son appelant et refuse par **404, jamais 403** : un refus doit ressembler à une absence.
+  Une nouvelle route prend son appelant comme `Scoped<R>`, qui la résout à l'admission de la requête ; le test le lit
+  dans les types du routeur.
   Être connecté n'est pas être autorisé à voir *ce* dépôt.
 - **Migrations** — le schéma SQL natif (`V1`–`V14`) vit dans `vectispire-rust/crates/vectispire-storage/schema/`,
   appliqué par `vectispire upgrade-schema` et vérifié sur MySQL comme sur PostgreSQL.

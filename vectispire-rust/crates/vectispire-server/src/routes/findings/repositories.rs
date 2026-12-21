@@ -4,21 +4,19 @@
 use crate::auth::{Administrator, AnyAccount, Caller, ReadScope, ScanScope, Scoped};
 use crate::error::ApiResult;
 use crate::extract::Params;
-use crate::routes::scan_trigger;
+use crate::scan_trigger;
 use crate::segment;
 use crate::state::AppState;
 use axum::Json;
 use axum::extract::{Path, State};
 use serde::Deserialize;
 use vectispire_domain::api::RepositorySummary;
-use vectispire_domain::duplicates::{self, DuplicateTarget, Filing};
+use vectispire_domain::duplicates::DuplicateTarget;
 use vectispire_domain::paging::ListWindow;
 use vectispire_domain::query_param;
 use vectispire_domain::scan_view::QueuedScan;
 use vectispire_domain::target::ScanTarget;
-use vectispire_domain::visibility::Visibility;
 use vectispire_kernel::ids::RepositoryId;
-use vectispire_storage::targets;
 
 /// `limit` and `offset`, read as Spring reads an `Integer` — then held to `ListWindow`'s rule.
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -47,7 +45,7 @@ pub(in crate::routes) async fn list(
 ) -> ApiResult<Json<Vec<RepositorySummary>>> {
     let window = query.window()?;
     Ok(Json(
-        targets::list_repositories(&state.db, &allowance.visibility, window).await?,
+        crate::targets_service::repositories(&state, &allowance, window).await?,
     ))
 }
 
@@ -55,13 +53,18 @@ pub(in crate::routes) async fn list(
 /// is shared — or a key with the `scan` scope whose account is one.
 pub(in crate::routes) async fn trigger_scan(
     State(state): State<AppState>,
-    caller: Caller<Administrator, ScanScope>,
+    Scoped { caller, allowance }: Scoped<Administrator, ScanScope>,
     Path(id): Path<segment::Id>,
 ) -> ApiResult<Json<QueuedScan>> {
     let id = query_param::path_id(&id)?;
-    scan_trigger::queue(&state, &caller, ScanTarget::Repository(RepositoryId(id)))
-        .await
-        .map(Json)
+    scan_trigger::queue(
+        &state,
+        &caller,
+        &allowance,
+        ScanTarget::Repository(RepositoryId(id)),
+    )
+    .await
+    .map(Json)
 }
 
 /// `GET /api/v1/repositories/duplicates`: the repositories filed more than once on one branch and
@@ -74,43 +77,8 @@ pub(in crate::routes) async fn duplicates(
     Params(query): Params<crate::routes::accounts::ListQuery>,
 ) -> ApiResult<Json<Vec<DuplicateTarget>>> {
     let window = ListWindow::requested(query.limit, query.offset)?;
-    let visibility = caller.allowance(&state).await?.visibility;
-    let seen: Vec<Filing> = vectispire_storage::duplicates::filings(&state.db)
-        .await?
-        .into_iter()
-        .filter(|f| visibility.permits(ScanTarget::Repository(RepositoryId(f.id))))
-        .collect();
-    // Grouping needs every filing the caller sees, so the groups are computed whole before the window
-    // is cut from them; only the page's repositories are then read as the list shows them.
-    let every = duplicates::groups(&seen);
-    let groups = match window {
-        Some(window) => window.cut(&every),
-        None => every,
-    };
-    if groups.is_empty() {
-        return Ok(Json(Vec::new()));
-    }
-    let on_page = Visibility::only(
-        groups
-            .iter()
-            .flat_map(|(_, ids)| ids.iter())
-            .map(|id| ScanTarget::Repository(RepositoryId(*id))),
-    );
-    let mut summaries: std::collections::HashMap<i64, RepositorySummary> =
-        targets::list_repositories(&state.db, &visibility.and(on_page), None)
-            .await?
-            .into_iter()
-            .map(|summary| (summary.id, summary))
-            .collect();
+    let allowance = caller.allowance(&state).await?;
     Ok(Json(
-        groups
-            .into_iter()
-            .map(|(identity, ids)| DuplicateTarget {
-                repository: identity.repository,
-                branch: identity.branch,
-                sub_path: identity.sub_path,
-                targets: ids.iter().filter_map(|id| summaries.remove(id)).collect(),
-            })
-            .collect(),
+        crate::targets_service::duplicates(&state, &allowance, window).await?,
     ))
 }
