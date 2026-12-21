@@ -21,6 +21,27 @@ figure avec sa raison dans `ci/openapi/accepted-breaks.txt`. La règle
 couvre les appels de l'interface elle-même : ils passent par la même API. Avant la 1.0, une mineure peut
 encore rompre, et le dit sous *Avant la mise à jour*.
 
+## 2.0.0-rc.1
+
+La première candidate de Vectispire 2 : le plan de contrôle, son agent et son interface réécrits en Rust, qui
+convertit une fois, hors ligne, une base Vectispire 1.0 finale. Les notes complètes — ce qui change par rapport
+à la 1.0 et chaque nouvel écran — sont jointes à la version et tenues dans
+[`vectispire-rust/release-notes/2.0.0.fr.md`](https://github.com/asmolabs/vectispire/blob/rust-2/vectispire-rust/release-notes/2.0.0.fr.md).
+
+### Avant la mise à jour {#before-you-upgrade-200-rc1}
+
+- **La bascule est une conversion**, `vectispire migrate`, vers une nouvelle base vide ; la base Java est
+  seulement lue. Suivez le guide de bascule pas à pas. L'agent Java n'est pas servi : remplacez-le par l'agent
+  Rust.
+- **Le `USER` de Java triait ; celui de Vectispire 2 lit.** `DEVELOPER` trie, `USER` lit et remplit les
+  checklists. Les comptes convertis gardent leur rôle : promouvez ceux qui triaient.
+- **Tout compte sauf un simple `USER` se connecte avec un second facteur**, développeurs compris : chacun enrôle
+  une application d'authentification à sa prochaine connexion.
+- **Docker Compose ne publie que sur `127.0.0.1`** : un proxy TLS devant, ou `VECTISPIRE_PUBLISH_ADDRESS`.
+- **Le chart Helm passe en 2.0.0** et refuse de se rendre sans `clamav.address` ou `clamav.acknowledgeUnscanned`.
+- **Un Vault en HTTP simple est refusé**, sauf sur cette machine.
+- **L'image n'est étiquetée que `2.0.0-rc.1`**, comme pré-version ; `latest`, `2` et `2.0` ne bougent pas.
+
 ## 1.0.0-rc.2 — 12 novembre 2026
 
 Ce qui suit se compare à 1.0.0-rc.1.

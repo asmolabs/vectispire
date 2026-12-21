@@ -20,6 +20,26 @@ reason in `ci/openapi/accepted-breaks.txt`. The rule covers the interface's own
 calls: they use the same API. Before 1.0 a minor may still break, and says so under *Before you
 upgrade*.
 
+## 2.0.0-rc.1
+
+The first candidate of Vectispire 2: the control plane, its agent and its interface rewritten in Rust, which
+converts a Vectispire 1.0 final database once, offline. The complete notes — what changes against 1.0 and
+every new screen — are attached to the release and kept in
+[`vectispire-rust/release-notes/2.0.0.en.md`](https://github.com/asmolabs/vectispire/blob/rust-2/vectispire-rust/release-notes/2.0.0.en.md).
+
+### Before you upgrade {#before-you-upgrade-200-rc1}
+
+- **The switch is a conversion**, `vectispire migrate`, into a new, empty database; the Java database is only
+  read. Follow the switch guide step by step. The Java agent is not served: replace it with the Rust agent.
+- **Java's `USER` could triage; Vectispire 2's reads.** `DEVELOPER` triages, `USER` reads and fills checklists
+  in. Converted accounts keep their role: promote the people who triaged.
+- **Every account but a plain `USER` signs in with a second factor**, developers included: each enrols an
+  authenticator app at its next sign-in.
+- **Docker Compose publishes on `127.0.0.1` only**: a TLS proxy in front, or `VECTISPIRE_PUBLISH_ADDRESS`.
+- **The Helm chart is 2.0.0** and refuses to render without `clamav.address` or `clamav.acknowledgeUnscanned`.
+- **A Vault over plain HTTP is refused** unless it is on this machine.
+- **The image is tagged `2.0.0-rc.1` only**, as a pre-release; `latest`, `2` and `2.0` do not move.
+
 ## 1.0.0-rc.2 — 2026-11-12
 
 What follows is against 1.0.0-rc.1.
