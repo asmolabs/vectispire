@@ -11,6 +11,7 @@
 //! cell, never another operation's name.
 
 use super::Lang;
+use std::borrow::Cow;
 use vectispire_contracts::audit::AuditOperation;
 
 /// The operation's words, in English and in French.
@@ -380,13 +381,234 @@ pub fn of_code(lang: Lang, code: &str) -> &str {
 /// by the server's tests — and only its display in French is translated.
 const ACCESS_DENIED: &str = "Access denied: Access Denied";
 
-/// An entry's description as the reader's language reads it. Only the server's fixed sentences have
-/// words here; a description built from data (a name, a path, a count) is shown as recorded, since
-/// guessing at its grammar would put words in the trail it never held.
+/// The server's sentences that carry no data, whole, and their French.
+const SENTENCES: &[(&str, &str)] = &[
+    (
+        ACCESS_DENIED,
+        "Accès refusé : le rôle du compte ne permet pas cette requête",
+    ),
+    ("Login succeeded", "Connexion réussie"),
+    ("Login failed", "Échec de connexion"),
+    (
+        "Login succeeded with password and second factor, past the account's spent budget",
+        "Connexion réussie avec le mot de passe et le second facteur, au-delà du budget épuisé du compte",
+    ),
+    (
+        "Password accepted, second factor required",
+        "Mot de passe accepté, second facteur requis",
+    ),
+    (
+        "Invalid MFA verification code attempt",
+        "Code de vérification MFA invalide",
+    ),
+    (
+        "MFA enrolment refused: the current password was wrong",
+        "Activation du MFA refusée : le mot de passe actuel était faux",
+    ),
+    (
+        "MFA replacement refused: the current code or backup code was wrong",
+        "Remplacement du MFA refusé : le code actuel ou le code de secours était faux",
+    ),
+    (
+        "MFA replacement refused: the current password was wrong",
+        "Remplacement du MFA refusé : le mot de passe actuel était faux",
+    ),
+    (
+        "Password change refused: the current password was wrong",
+        "Changement de mot de passe refusé : le mot de passe actuel était faux",
+    ),
+    (
+        "Password sign-in is disabled on this deployment",
+        "La connexion par mot de passe est désactivée sur ce déploiement",
+    ),
+    (
+        "Gate policy removed; the target inherits again.",
+        "Politique de barrière supprimée ; la cible hérite de nouveau.",
+    ),
+    (
+        "Weekly posture report sent.",
+        "Rapport hebdomadaire de posture envoyé.",
+    ),
+    (
+        "Certified Audit Evidence Bundle exported",
+        "Dossier de preuves d'audit certifié exporté",
+    ),
+    ("OWASP report after scan", "Rapport OWASP après une analyse"),
+];
+
+/// The server's sentences built around data: what comes before the data and what comes after it, each
+/// with its French. The first that fits is taken, so a longer ending is listed before a shorter one on the
+/// same beginning.
+const FRAMES: &[(&str, &str, &str, &str)] = &[
+    (
+        "Signed in with MFA / TOTP: ",
+        "",
+        "Connexion avec MFA / TOTP : ",
+        "",
+    ),
+    (
+        "MFA / TOTP enabled for user: ",
+        "; the session it was enrolled from is ended, to sign in again with it",
+        "MFA / TOTP activé pour le compte : ",
+        " ; la session d'où il a été activé est fermée, pour se reconnecter avec lui",
+    ),
+    (
+        "MFA / TOTP enabled for user: ",
+        "",
+        "MFA / TOTP activé pour le compte : ",
+        "",
+    ),
+    (
+        "MFA / TOTP disabled for user: ",
+        "",
+        "MFA / TOTP désactivé pour le compte : ",
+        "",
+    ),
+    (
+        "Emergency backup recovery code used by: ",
+        "",
+        "Code de secours d'urgence utilisé par : ",
+        "",
+    ),
+    (
+        "MFA challenge destroyed after ",
+        " invalid verification codes",
+        "Défi MFA détruit après ",
+        " codes de vérification invalides",
+    ),
+    (
+        "MFA enrolment refused by the throttle (",
+        "s to wait)",
+        "Activation du MFA refusée par la limitation (",
+        " s à attendre)",
+    ),
+    (
+        "MFA replacement refused by the throttle (",
+        "s to wait)",
+        "Remplacement du MFA refusé par la limitation (",
+        " s à attendre)",
+    ),
+    (
+        "Password change refused by the throttle (",
+        "s to wait)",
+        "Changement de mot de passe refusé par la limitation (",
+        " s à attendre)",
+    ),
+    (
+        "",
+        " ended this session (signed out)",
+        "",
+        " a fermé cette session (déconnexion)",
+    ),
+    (
+        "",
+        " ended another of its sessions",
+        "",
+        " a fermé une autre de ses sessions",
+    ),
+    ("Password changed by ", "", "Mot de passe modifié par ", ""),
+    ("Account created: ", "", "Compte créé : ", ""),
+    (
+        "SCIM provisioned account: ",
+        "",
+        "Compte provisionné par SCIM : ",
+        "",
+    ),
+    ("API key issued: ", "", "Clé d'API émise : ", ""),
+    ("API key revoked: ", "", "Clé d'API révoquée : ", ""),
+    ("Agent declared: ", "", "Agent déclaré : ", ""),
+    ("Agent deleted: ", "", "Agent supprimé : ", ""),
+    ("Repository added: ", "", "Dépôt ajouté : ", ""),
+    ("Repository updated: ", "", "Dépôt modifié : ", ""),
+    ("Image added: ", "", "Image ajoutée : ", ""),
+    ("Image updated: ", "", "Image modifiée : ", ""),
+    ("Scan requested: ", "", "Analyse demandée : ", ""),
+    ("Project created: ", "", "Projet créé : ", ""),
+    ("Solution created: ", "", "Solution créée : ", ""),
+    ("Solution deleted: ", "", "Solution supprimée : ", ""),
+    ("Team created: ", "", "Équipe créée : ", ""),
+    ("Members of ", "", "Membres de ", ""),
+    ("Targets of ", "", "Cibles de ", ""),
+    (
+        "Settings change refused: ",
+        "",
+        "Modification des paramètres refusée : ",
+        "",
+    ),
+    (
+        "Regulatory Compliance PDF report exported for ",
+        "",
+        "Rapport PDF de conformité réglementaire exporté pour ",
+        "",
+    ),
+    (
+        "OWASP report requested (",
+        ")",
+        "Rapport OWASP demandé (",
+        ")",
+    ),
+    (
+        "Security badge published for repository ",
+        ": its grade is now readable by anyone holding the badge URL.",
+        "Badge de sécurité publié pour le dépôt ",
+        " : sa note est désormais lisible par quiconque détient l'URL du badge.",
+    ),
+    (
+        "Security badge revoked for repository ",
+        ".",
+        "Badge de sécurité révoqué pour le dépôt ",
+        ".",
+    ),
+    (
+        "",
+        " resolved ticket(s) automatically closed on tracker.",
+        "",
+        " ticket(s) résolu(s) fermé(s) automatiquement dans l'outil de suivi.",
+    ),
+    ("", " ticket(s) opened.", "", " ticket(s) ouvert(s)."),
+];
+
+/// The fixed clauses the server appends after the data of a framed sentence (an account request's
+/// provenance, the keys a password change revoked, an address that moved): replaced where they stand, the
+/// data around them untouched.
+const CLAUSES: &[(&str, &str)] = &[
+    (", requested by ", ", demandé par "),
+    (" and approved by ", " et approuvé par "),
+    ("(account request #", "(demande de compte n° "),
+    ("; 1 API key revoked", "; 1 clé d'API révoquée"),
+    (" API keys revoked", " clés d'API révoquées"),
+    (" (was ", " (auparavant "),
+];
+
+/// An entry's description as the reader's language reads it.
+///
+/// What is recorded stays as recorded — exported, signed in the hash chain — and only its display is
+/// translated: a sentence the server writes whole is replaced whole; one built around data keeps the data
+/// exactly as recorded (a name, a path, a count is never translated, nor reordered) and only the server's
+/// own words around it change. A sentence this build does not know — a newer server's, or one whose words
+/// changed — is shown as recorded: an English sentence is better than a wrong French one.
+/// `tests/audit_operations.rs` builds the sentences with the domain's own functions, so a sentence the
+/// server rewords fails there rather than silently falling back to English.
 #[must_use]
-pub fn description(lang: Lang, recorded: &str) -> &str {
-    match (lang, recorded) {
-        (Lang::Fr, ACCESS_DENIED) => "Accès refusé : le rôle du compte ne permet pas cette requête",
-        _ => recorded,
+pub fn description(lang: Lang, recorded: &str) -> Cow<'_, str> {
+    if lang == Lang::En {
+        return Cow::Borrowed(recorded);
     }
+    if let Some((_, french)) = SENTENCES.iter().find(|(english, _)| *english == recorded) {
+        return Cow::Borrowed(french);
+    }
+    FRAMES
+        .iter()
+        .find_map(|(head, tail, french_head, french_tail)| {
+            let data = recorded.strip_prefix(head)?.strip_suffix(tail)?;
+            (!data.is_empty()).then(|| {
+                let data = CLAUSES
+                    .iter()
+                    .fold(data.to_owned(), |text, (english, french)| {
+                        text.replace(english, french)
+                    });
+                Cow::Owned(format!("{french_head}{data}{french_tail}"))
+            })
+        })
+        .unwrap_or(Cow::Borrowed(recorded))
 }

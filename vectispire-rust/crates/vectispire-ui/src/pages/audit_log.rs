@@ -201,7 +201,7 @@ pub fn AuditLog() -> Element {
                                             span { class: if ["DENIED", "FAIL", "REJECT", "LOCK"].iter().any(|word| entry.operation_type.to_ascii_uppercase().contains(word)) { "tag severity-critical" } else { "tag" },
                                                 {audit_operations::of_code(l, &entry.operation_type)} } }
                                         td { {entry.user_id.clone().unwrap_or_default()} }
-                                        td { {audit_operations::description(l, &entry.description)} }
+                                        td { {audit_operations::description(l, &entry.description).into_owned()} }
                                         td { {entry.ip_address.clone().unwrap_or_default()} }
                                     }
                                 }
