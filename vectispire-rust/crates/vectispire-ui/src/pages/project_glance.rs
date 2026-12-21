@@ -263,6 +263,10 @@ pub fn ProjectGlance(id: i64) -> Element {
         .map(|s| s.role())
         .is_some_and(Role::can_cause_effects);
     let detail = use_api(move |api, token| async move { api.project(&token, id).await });
+    crate::page::use_subject(
+        crate::app::Route::ProjectPage { id },
+        detail.loaded().map(|p| p.name),
+    );
     let overview = use_api(move |api, token| async move { api.security_overview(&token).await });
     let contacts =
         use_api(move |api, token| async move { api.checklist_contacts(&token, id).await });

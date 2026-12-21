@@ -12,7 +12,7 @@
 use super::downloads::{Downloads, Offer, reads_documents};
 use super::table::{PAGE_SIZES, SortHeader, SortKey, TablePager, use_table_sized};
 use super::words::{minute, safe_href};
-use super::{Dialog, Loaded, failure_text, use_api};
+use super::{Dialog, Loaded, LoadedValue, failure_text, use_api};
 use crate::api::{Api, Document};
 use crate::app::{Route, use_lang};
 use crate::i18n::asvs::Words;
@@ -791,6 +791,10 @@ pub fn ProjectAsvs(id: i64) -> Element {
     let exports = reads_documents(role);
     let mut data =
         use_api(move |api, token| async move { api.project_asvs(&token, id, lang_code(l)).await });
+    crate::page::use_subject(
+        crate::app::Route::ProjectAsvs { id },
+        data.loaded().map(|v| v.project_name),
+    );
     let mut busy = use_signal(|| false);
     let mut error = use_signal(|| Option::<String>::None);
     let api_level = api.clone();

@@ -265,6 +265,10 @@ pub fn ProjectChecklist(id: i64) -> Element {
     let keyed = use_signal(|| false);
     let mut saved = use_signal(|| None::<(String, DownloadHref)>);
     let context = use_api(move |api, token| async move { api.checklist_context(&token, id).await });
+    crate::page::use_subject(
+        Route::ProjectChecklist { id },
+        context.loaded().map(|c| c.project_name),
+    );
     // The revision chosen, or the latest: the same rule `Desk::revision` holds, before the desk exists.
     let revision = move || chosen().or_else(|| context.loaded().and_then(|c| c.latest_revision));
     let view = use_api_when(move |api, token| {

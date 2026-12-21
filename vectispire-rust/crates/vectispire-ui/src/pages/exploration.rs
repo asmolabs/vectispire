@@ -1439,6 +1439,10 @@ pub fn HistoryDossier(id: i64) -> Element {
     let l = use_lang()();
     let documents = super::reads_documents(use_session()().map(|s| s.role()));
     let dossier = use_api(move |api, token| async move { api.dossier(&token, id).await });
+    crate::page::use_subject(
+        Route::HistoryDossier { id },
+        dossier.loaded().map(|d| d.repository.name),
+    );
     // The CSV is fetched with the session's token (it lives in memory, never in a link) and offered as a
     // file; nothing of it is rendered as markup.
     let csv = use_api(move |api, token| async move { api.history_csv(&token, id).await });

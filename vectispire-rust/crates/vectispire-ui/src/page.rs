@@ -16,6 +16,7 @@ use crate::i18n::integrations::Words as IntegrationWords;
 use crate::i18n::owasp::Words as OwaspWords;
 use crate::i18n::{Lang, Text};
 use crate::menu::{menu, menu_in};
+use dioxus::prelude::*;
 use vectispire_contracts::role::Role;
 use vectispire_contracts::view::ViewMode;
 
@@ -57,11 +58,21 @@ pub fn screen_name(lang: Lang, place: &Place<'_>) -> String {
     match route {
         Route::IssueDetail { id } => format!("{} {id}", Text::IssuesColIssue.get(l)),
         Route::ScanDetail { id } => format!("{} {id}", Text::ScansScanTitle.get(l)),
-        Route::ProjectPage { id }
-        | Route::ProjectChecklist { id }
-        | Route::ProjectAsvs { id }
-        | Route::ProjectCompliance { id } => format!("{} {id}", Text::ProjectTitle.get(l)),
-        Route::SolutionCompliance { .. } => Text::MenuSolutions.get(l).to_owned(),
+        // Until the screen has read its subject's name (`use_subject`): the kind of screen, never a bare brand.
+        Route::ProjectPage { id } => format!("{} {id}", Text::ProjectTitle.get(l)),
+        Route::ProjectChecklist { .. } => crate::i18n::checklists::Words::PTitle.get(l).to_owned(),
+        Route::OneQuestion { .. } => crate::i18n::project_glance::Words::QuestionsTitle
+            .get(l)
+            .to_owned(),
+        Route::ProjectAsvs { .. } => "OWASP ASVS".to_owned(),
+        Route::ProjectCompliance { .. } | Route::SolutionCompliance { .. } => {
+            Text::MenuCompliance.get(l).to_owned()
+        }
+        Route::CanIRelease { .. } => crate::i18n::release::Words::Title.get(l).to_owned(),
+        Route::TriageRuleDetail { id } => crate::i18n::fill(
+            crate::i18n::triage_rules::Words::RuleNumber.get(l),
+            &[("id", &id.to_string())],
+        ),
         Route::RepositoryApisPage { .. } => IntegrationWords::ApisTitle.get(l).to_owned(),
         Route::RepositoryImportsPage { .. } => crate::i18n::projects::ProjectWords::ImportsBtn
             .get(l)
@@ -91,6 +102,36 @@ pub fn title(lang: Lang, place: &Place<'_>) -> String {
 /// "Pending approvals" — the full menu's word — until it asked the reader's own menu first.
 #[must_use]
 pub fn title_as(lang: Lang, place: &Place<'_>, reader: Option<(Role, ViewMode)>) -> String {
+    titled(lang, place, reader, None)
+}
+
+/// The document's title once the screen has read what it shows (`use_subject`): the tab read "Project 1" while
+/// the page's heading read "Checkout" (RC 1 review, E-8). A screen whose heading is the subject's name is titled
+/// by that name alone; one about it — its checklist, its compliance — by its own word, then the name.
+#[must_use]
+pub fn titled(
+    lang: Lang,
+    place: &Place<'_>,
+    reader: Option<(Role, ViewMode)>,
+    subject: Option<&str>,
+) -> String {
+    let name = screen_title(lang, place, reader);
+    let name = match (place, subject.map(str::trim).filter(|s| !s.is_empty())) {
+        (
+            Place::Screen(Route::ProjectPage { .. } | Route::HistoryDossier { .. }),
+            Some(subject),
+        ) => subject.to_owned(),
+        (Place::Screen(_), Some(subject)) => format!("{name} \u{2014} {subject}"),
+        _ => name,
+    };
+    if name == BRAND {
+        name
+    } else {
+        format!("{name} \u{2014} {BRAND}")
+    }
+}
+
+fn screen_title(lang: Lang, place: &Place<'_>, reader: Option<(Role, ViewMode)>) -> String {
     let own = match (place, reader) {
         (Place::Screen(route), Some((role, view))) => menu_in(lang, Some(role), view)
             .into_iter()
@@ -98,12 +139,37 @@ pub fn title_as(lang: Lang, place: &Place<'_>, reader: Option<(Role, ViewMode)>)
             .find_map(|(entry, name)| (entry.screen() == route.screen()).then(|| name.to_owned())),
         _ => None,
     };
-    let name = own.unwrap_or_else(|| screen_name(lang, place));
-    if name == BRAND {
-        name
-    } else {
-        format!("{name} — {BRAND}")
+    own.unwrap_or_else(|| screen_name(lang, place))
+}
+
+/// The name of what the screen on display shows — a project, a repository —, as its heading spells it, for the
+/// tab's title. Keyed by the screen's route: a name left by the screen before is never read for another one.
+#[derive(Clone, Copy, Debug)]
+pub struct Subject(pub Signal<Option<(Route, String)>>);
+
+impl Subject {
+    /// The subject's name, when it is the one of `route`.
+    #[must_use]
+    pub fn of(&self, route: &Route) -> Option<String> {
+        self.0
+            .read()
+            .as_ref()
+            .filter(|(named, _)| named == route)
+            .map(|(_, name)| name.clone())
     }
+}
+
+/// Says what the screen at `route` shows, once read, for the tab's title. Outside the shell (a component
+/// rendered alone, in the tests) there is no title to write, and nothing happens.
+pub fn use_subject(route: Route, name: Option<String>) {
+    let subject = try_use_context::<Subject>();
+    use_effect(use_reactive!(|route, name| {
+        if let (Some(mut subject), Some(name)) = (subject, name)
+            && subject.0.peek().as_ref() != Some(&(route.clone(), name.clone()))
+        {
+            subject.0.set(Some((route, name)));
+        }
+    }));
 }
 
 /// The installation's name the header shows: the server's, exactly as it is spelt — case, spaces and all —, and

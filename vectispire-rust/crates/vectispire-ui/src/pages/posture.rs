@@ -1386,6 +1386,11 @@ fn scope_page(kind: ScopeKind, id: i64) -> Element {
     let l = use_lang()();
     let scope =
         use_api(move |api, token| async move { api.scope_compliance(&token, kind, id).await });
+    let route = match kind {
+        ScopeKind::Project => Route::ProjectCompliance { id },
+        ScopeKind::Solution => Route::SolutionCompliance { id },
+    };
+    crate::page::use_subject(route, scope.loaded().map(|s| s.name));
     rsx! {
         section { class: "scope-compliance",
             {Loaded::of(l, scope).show(|scope| rsx! { ScopeCompliancePanel { lang: l, scope: scope.clone() } })}
