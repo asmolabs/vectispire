@@ -23,7 +23,7 @@ use super::failure_text;
 use super::project_checklist::{DownloadHref, save_href};
 use super::table::{SortHeader, SortKey, TablePager, use_table};
 use super::words::minute;
-use super::{Loaded, LoadedValue, use_api};
+use super::{Load, Loaded, LoadedValue, use_api};
 use crate::api::{Api, ApiFailure};
 use crate::i18n::projects::ProjectWords;
 use crate::i18n::{Lang, fill};
@@ -398,7 +398,7 @@ pub fn ProjectReports(lang: Lang, project: i64, partial: bool) -> Element {
     let role = session().map(|s| s.role());
     let leads = role.is_some_and(Role::can_write_governance);
     let may_request = role.is_some_and(may_export);
-    let mut activations = use_api(move |api, token| async move {
+    let activations = use_api(move |api, token| async move {
         if partial {
             Ok(Vec::new())
         } else {
@@ -421,10 +421,9 @@ pub fn ProjectReports(lang: Lang, project: i64, partial: bool) -> Element {
         }
     });
     let mut error = use_signal(|| None::<String>);
-    let mut notice = use_signal(|| None::<String>);
+    let notice = use_signal(|| None::<String>);
     let mut withdrawn_notice = use_signal(|| None::<String>);
     let mut busy = use_signal(|| None::<String>);
-    let mut to_activate = use_signal(String::new);
     let mut saving = use_signal(|| None::<Saving>);
     // The last reading, to tell what changed; `None` until the first, which announces nothing.
     let mut seen = use_signal(|| None::<Vec<RunView>>);
@@ -474,46 +473,6 @@ pub fn ProjectReports(lang: Lang, project: i64, partial: bool) -> Element {
     let activations_now = activations.loaded().unwrap_or_default();
     let runs_now = runs.loaded().unwrap_or_default();
     let under_way = busy_plugins(&runs_now);
-
-    // The three files a reader takes: each read with the session, then offered to save.
-    let take = {
-        let api = api.clone();
-        move |(what, file): (&'static str, String)| {
-            let api = api.clone();
-            error.set(None);
-            saving.set(Some(Saving::Preparing(file.clone())));
-            spawn(async move {
-                let read = match what {
-                    "export" => api.project_export(&token(), project).await,
-                    _ => api.project_cyclonedx(&token(), project).await,
-                };
-                match read {
-                    Ok(bytes) => saving.set(Some(Saving::Ready {
-                        file,
-                        href: save_href(&bytes),
-                    })),
-                    Err(refused) => {
-                        saving.set(None);
-                        let failure = &refused.failure;
-                        error.set(Some(match (what, failure.status) {
-                            ("export", 409) => ProjectWords::ErrorExportTooLarge.get(l).to_owned(),
-                            (_, 404) => ProjectWords::ReportsErrorNotFound.get(l).to_owned(),
-                            ("export", _) => format!(
-                                "{} {}",
-                                ProjectWords::ErrorExport.get(l),
-                                failure_text(l, failure)
-                            ),
-                            _ => format!(
-                                "{} {}",
-                                ProjectWords::ErrorCyclonedx.get(l),
-                                failure_text(l, failure)
-                            ),
-                        }));
-                    }
-                }
-            });
-        }
-    };
 
     let download = {
         let api = api.clone();
@@ -565,6 +524,175 @@ pub fn ProjectReports(lang: Lang, project: i64, partial: bool) -> Element {
         }
     };
 
+    let busy_now = busy();
+    let downloading = busy_now
+        .as_deref()
+        .and_then(|b| b.strip_prefix("download:"))
+        .and_then(|id| id.parse().ok());
+    rsx! {
+        section { class: "project-reports", aria_labelledby: "project-reports-heading",
+            h2 { id: "project-reports-heading", {ProjectWords::ReportsTitle.get(l)} }
+            if let Some(message) = error() { p { class: "error", role: "alert", "{message}" } }
+            if let Some(message) = withdrawn_notice() { p { class: "warning", role: "status", "{message}" } }
+            if let Some(message) = notice() { p { class: "notice", role: "status", "{message}" } }
+            match saving() {
+                None => rsx! {},
+                Some(Saving::Preparing(file)) => rsx! { p { class: "muted", role: "status", {fill(ProjectWords::Preparing.get(l), &[("file", &file)])} } },
+                Some(Saving::Ready { file, href }) => rsx! {
+                    p { class: "download", a { href: "{href}", download: "{file}", {fill(ProjectWords::SaveFile.get(l), &[("file", &file)])} } }
+                },
+            }
+
+            ExportCard { lang: l, project, may_request, saving, error }
+            PluginsCard { lang: l, project, leads, may_request, activations, registry, runs, under_way: under_way.clone(), busy, error, notice }
+            div { class: "card",
+                div { class: "card-head",
+                    h3 { {ProjectWords::RunsTitle.get(l)} }
+                    button { r#type: "button", class: "link", onclick: move |_| runs.restart(), {ProjectWords::RunsReload.get(l)} }
+                }
+                RunsFollow { lang: l, following: !under_way.is_empty(), changes: changes() }
+                {Loaded::of(l, runs).lead(ProjectWords::ReportsErrorLoad.get(l)).show(|list| rsx! {
+                    ReportRunsTable { lang: l, runs: list.clone(), activations: activations_now.clone(), busy: downloading,
+                        on_download: download.clone() }
+                })}
+            }
+            PackageCard { lang: l }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_size_is_said_in_binary_units_and_the_readers_decimals() {
+        assert_eq!(size_words(Lang::En, Some(512)), "512 B");
+        assert_eq!(size_words(Lang::En, Some(1536)), "1.5 KiB");
+        assert_eq!(size_words(Lang::Fr, Some(3 * 1024 * 1024 / 2)), "1,5 Mio");
+        assert_eq!(size_words(Lang::Fr, None), "—");
+    }
+
+    #[test]
+    fn a_media_type_reads_as_its_extension_and_an_unknown_one_as_sent() {
+        assert_eq!(extension(Some("application/pdf")), "PDF");
+        assert_eq!(extension(Some("text/csv")), "CSV");
+        assert_eq!(
+            extension(Some("application/x-made-up")),
+            "application/x-made-up"
+        );
+        assert_eq!(extension(None), "");
+    }
+
+    #[test]
+    fn an_unknown_state_or_reason_is_shown_as_sent() {
+        assert_eq!(state_words(Lang::Fr, "produced"), "Produit");
+        assert_eq!(
+            state_words(Lang::En, "queued-somewhere"),
+            "queued-somewhere"
+        );
+    }
+}
+
+/// The project's export and its CycloneDX VEX: each read with the session, then offered to save.
+#[component]
+fn ExportCard(
+    lang: Lang,
+    project: i64,
+    may_request: bool,
+    saving: Signal<Option<Saving>>,
+    error: Signal<Option<String>>,
+) -> Element {
+    let l = lang;
+    let session = use_session();
+    let api = use_context::<Api>();
+    let token = move || Bearer::of(&session());
+    // The three files a reader takes: each read with the session, then offered to save.
+    let take = {
+        let api = api.clone();
+        move |(what, file): (&'static str, String)| {
+            let api = api.clone();
+            error.set(None);
+            saving.set(Some(Saving::Preparing(file.clone())));
+            spawn(async move {
+                let read = match what {
+                    "export" => api.project_export(&token(), project).await,
+                    _ => api.project_cyclonedx(&token(), project).await,
+                };
+                match read {
+                    Ok(bytes) => saving.set(Some(Saving::Ready {
+                        file,
+                        href: save_href(&bytes),
+                    })),
+                    Err(refused) => {
+                        saving.set(None);
+                        let failure = &refused.failure;
+                        error.set(Some(match (what, failure.status) {
+                            ("export", 409) => ProjectWords::ErrorExportTooLarge.get(l).to_owned(),
+                            (_, 404) => ProjectWords::ReportsErrorNotFound.get(l).to_owned(),
+                            ("export", _) => format!(
+                                "{} {}",
+                                ProjectWords::ErrorExport.get(l),
+                                failure_text(l, failure)
+                            ),
+                            _ => format!(
+                                "{} {}",
+                                ProjectWords::ErrorCyclonedx.get(l),
+                                failure_text(l, failure)
+                            ),
+                        }));
+                    }
+                }
+            });
+        }
+    };
+
+    let preparing = matches!(saving(), Some(Saving::Preparing(_)));
+    let export_file = format!("vectispire-project-{project}-export.zip");
+    let vex_file = format!("vectispire-project-{project}.cyclonedx-vex.json");
+    rsx! {
+    div { class: "card",
+        h3 { {ProjectWords::ExportTitle.get(l)} }
+        p { class: "muted", {ProjectWords::ExportExplain.get(l)} }
+        div { class: "actions",
+            button { r#type: "button", disabled: !may_request || preparing,
+                onclick: { let mut take = take.clone(); let file = export_file.clone(); move |_| take(("export", file.clone())) },
+                {ProjectWords::ExportBtn.get(l)}
+            }
+            button { r#type: "button", disabled: preparing,
+                onclick: { let mut take = take.clone(); let file = vex_file.clone(); move |_| take(("vex", file.clone())) },
+                {ProjectWords::CyclonedxBtn.get(l)}
+            }
+        }
+        p { class: "hint", {ProjectWords::CyclonedxExplain.get(l)} }
+        if !may_request { p { class: "hint", {ProjectWords::NotAllowed.get(l)} } }
+    }
+    }
+}
+
+/// The report plugins active on the project — a run requested of one, one switched off — and, for a security
+/// lead, one of the registry's switched on.
+#[component]
+#[allow(clippy::too_many_arguments)]
+fn PluginsCard(
+    lang: Lang,
+    project: i64,
+    leads: bool,
+    may_request: bool,
+    activations: Load<Vec<ReportPluginActivationView>>,
+    registry: Load<Vec<ReportPluginView>>,
+    runs: Load<Vec<RunView>>,
+    under_way: BTreeSet<String>,
+    busy: Signal<Option<String>>,
+    error: Signal<Option<String>>,
+    notice: Signal<Option<String>>,
+) -> Element {
+    let l = lang;
+    let session = use_session();
+    let api = use_context::<Api>();
+    let token = move || Bearer::of(&session());
+    let mut to_activate = use_signal(String::new);
+    let activations_now = activations.loaded().unwrap_or_default();
     let request = {
         let api = api.clone();
         move |activation: ReportPluginActivationView| {
@@ -672,163 +800,87 @@ pub fn ProjectReports(lang: Lang, project: i64, partial: bool) -> Element {
     };
 
     let busy_now = busy();
-    let downloading = busy_now
-        .as_deref()
-        .and_then(|b| b.strip_prefix("download:"))
-        .and_then(|id| id.parse().ok());
-    let preparing = matches!(saving(), Some(Saving::Preparing(_)));
-    let export_file = format!("vectispire-project-{project}-export.zip");
-    let vex_file = format!("vectispire-project-{project}.cyclonedx-vex.json");
     rsx! {
-        section { class: "project-reports", aria_labelledby: "project-reports-heading",
-            h2 { id: "project-reports-heading", {ProjectWords::ReportsTitle.get(l)} }
-            if let Some(message) = error() { p { class: "error", role: "alert", "{message}" } }
-            if let Some(message) = withdrawn_notice() { p { class: "warning", role: "status", "{message}" } }
-            if let Some(message) = notice() { p { class: "notice", role: "status", "{message}" } }
-            match saving() {
-                None => rsx! {},
-                Some(Saving::Preparing(file)) => rsx! { p { class: "muted", role: "status", {fill(ProjectWords::Preparing.get(l), &[("file", &file)])} } },
-                Some(Saving::Ready { file, href }) => rsx! {
-                    p { class: "download", a { href: "{href}", download: "{file}", {fill(ProjectWords::SaveFile.get(l), &[("file", &file)])} } }
-                },
-            }
-
-            div { class: "card",
-                h3 { {ProjectWords::ExportTitle.get(l)} }
-                p { class: "muted", {ProjectWords::ExportExplain.get(l)} }
-                div { class: "actions",
-                    button { r#type: "button", disabled: !may_request || preparing,
-                        onclick: { let mut take = take.clone(); let file = export_file.clone(); move |_| take(("export", file.clone())) },
-                        {ProjectWords::ExportBtn.get(l)}
-                    }
-                    button { r#type: "button", disabled: preparing,
-                        onclick: { let mut take = take.clone(); let file = vex_file.clone(); move |_| take(("vex", file.clone())) },
-                        {ProjectWords::CyclonedxBtn.get(l)}
-                    }
-                }
-                p { class: "hint", {ProjectWords::CyclonedxExplain.get(l)} }
-                if !may_request { p { class: "hint", {ProjectWords::NotAllowed.get(l)} } }
-            }
-
-            div { class: "card",
-                h3 { {ProjectWords::PluginsTitle.get(l)} }
-                {Loaded::of(l, activations).lead(ProjectWords::ReportsErrorLoad.get(l)).show(|list| rsx! {
-                    if list.is_empty() { p { class: "muted", {ProjectWords::NoActivations.get(l)} } }
-                    ul { class: "report-activations",
-                        for activation in list.iter() {
-                            {
-                                let name = activation.plugin_name.clone().unwrap_or_else(|| activation.plugin_id.clone());
-                                let id = activation.plugin_id.clone();
-                                let (asked, off) = (activation.clone(), activation.clone());
-                                rsx! {
-                                    li { key: "{id}",
-                                        strong { "{name}" } " " small { class: "muted", code { "({id})" } }
-                                        br {}
-                                        small { class: "muted",
-                                            {fill(ProjectWords::ActivatedBy.get(l), &[("who", &activation.activated_by)])} " " {minute(activation.activated_at)}
-                                        }
-                                        div { class: "actions",
-                                            button { r#type: "button",
-                                                disabled: !may_request || under_way.contains(&id) || busy_now.is_some(),
-                                                aria_label: fill(ProjectWords::AriaRequest.get(l), &[("name", &name)]),
-                                                onclick: { let mut request = request.clone(); move |_| request(asked.clone()) },
-                                                {ProjectWords::RequestBtn.get(l)}
-                                            }
-                                            if leads {
-                                                button { r#type: "button",
-                                                    disabled: busy_now.is_some(),
-                                                    aria_label: fill(ProjectWords::AriaDeactivate.get(l), &[("name", &name)]),
-                                                    onclick: { let mut deactivate = deactivate.clone(); move |_| deactivate(off.clone()) },
-                                                    {ProjectWords::DeactivateBtn.get(l)}
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    if !may_request {
-                        p { class: "hint", {ProjectWords::NotAllowed.get(l)} }
-                    } else if !under_way.is_empty() {
-                        p { class: "hint", {ProjectWords::OneAtATime.get(l)} }
-                    }
-                })}
-                if leads {
-                    {Loaded::of(l, registry).lead(ProjectWords::RegistryErrorLoad.get(l)).show(|plugins| {
-                        let offered = activatable(plugins, &activations_now);
+    div { class: "card",
+        h3 { {ProjectWords::PluginsTitle.get(l)} }
+        {Loaded::of(l, activations).lead(ProjectWords::ReportsErrorLoad.get(l)).show(|list| rsx! {
+            if list.is_empty() { p { class: "muted", {ProjectWords::NoActivations.get(l)} } }
+            ul { class: "report-activations",
+                for activation in list.iter() {
+                    {
+                        let name = activation.plugin_name.clone().unwrap_or_else(|| activation.plugin_id.clone());
+                        let id = activation.plugin_id.clone();
+                        let (asked, off) = (activation.clone(), activation.clone());
                         rsx! {
-                            div { class: "filters",
-                                label { {ProjectWords::ActivateLabel.get(l)} " "
-                                    select { value: "{to_activate}", onchange: move |e| to_activate.set(e.value()),
-                                        option { value: "", {if offered.is_empty() { ProjectWords::ActivateNone } else { ProjectWords::ActivatePlaceholder }.get(l)} }
-                                        for (id, label) in offered.iter() { option { key: "{id}", value: "{id}", "{label}" } }
-                                    }
+                            li { key: "{id}",
+                                strong { "{name}" } " " small { class: "muted", code { "({id})" } }
+                                br {}
+                                small { class: "muted",
+                                    {fill(ProjectWords::ActivatedBy.get(l), &[("who", &activation.activated_by)])} " " {minute(activation.activated_at)}
                                 }
-                                button { r#type: "button", disabled: to_activate().is_empty() || busy_now.is_some(), onclick: activate.clone(),
-                                    {ProjectWords::ActivateBtn.get(l)}
+                                div { class: "actions",
+                                    button { r#type: "button",
+                                        disabled: !may_request || under_way.contains(&id) || busy_now.is_some(),
+                                        aria_label: fill(ProjectWords::AriaRequest.get(l), &[("name", &name)]),
+                                        onclick: { let mut request = request.clone(); move |_| request(asked.clone()) },
+                                        {ProjectWords::RequestBtn.get(l)}
+                                    }
+                                    if leads {
+                                        button { r#type: "button",
+                                            disabled: busy_now.is_some(),
+                                            aria_label: fill(ProjectWords::AriaDeactivate.get(l), &[("name", &name)]),
+                                            onclick: { let mut deactivate = deactivate.clone(); move |_| deactivate(off.clone()) },
+                                            {ProjectWords::DeactivateBtn.get(l)}
+                                        }
+                                    }
                                 }
                             }
                         }
-                    })}
+                    }
                 }
             }
-
-            div { class: "card",
-                div { class: "card-head",
-                    h3 { {ProjectWords::RunsTitle.get(l)} }
-                    button { r#type: "button", class: "link", onclick: move |_| runs.restart(), {ProjectWords::RunsReload.get(l)} }
-                }
-                RunsFollow { lang: l, following: !under_way.is_empty(), changes: changes() }
-                {Loaded::of(l, runs).lead(ProjectWords::ReportsErrorLoad.get(l)).show(|list| rsx! {
-                    ReportRunsTable { lang: l, runs: list.clone(), activations: activations_now.clone(), busy: downloading,
-                        on_download: download.clone() }
-                })}
+            if !may_request {
+                p { class: "hint", {ProjectWords::NotAllowed.get(l)} }
+            } else if !under_way.is_empty() {
+                p { class: "hint", {ProjectWords::OneAtATime.get(l)} }
             }
-
-            div { class: "card",
-                h3 { {ProjectWords::PackageTitle.get(l)} }
-                ul {
-                    li { {ProjectWords::PackageFile.get(l)} }
-                    li { {ProjectWords::PackageSig.get(l)} }
-                    li { {ProjectWords::PackageProvenance.get(l)} }
+        })}
+        if leads {
+            {Loaded::of(l, registry).lead(ProjectWords::RegistryErrorLoad.get(l)).show(|plugins| {
+                let offered = activatable(plugins, &activations_now);
+                rsx! {
+                    div { class: "filters",
+                        label { {ProjectWords::ActivateLabel.get(l)} " "
+                            select { value: "{to_activate}", onchange: move |e| to_activate.set(e.value()),
+                                option { value: "", {if offered.is_empty() { ProjectWords::ActivateNone } else { ProjectWords::ActivatePlaceholder }.get(l)} }
+                                for (id, label) in offered.iter() { option { key: "{id}", value: "{id}", "{label}" } }
+                            }
+                        }
+                        button { r#type: "button", disabled: to_activate().is_empty() || busy_now.is_some(), onclick: activate.clone(),
+                            {ProjectWords::ActivateBtn.get(l)}
+                        }
+                    }
                 }
-                p { {ProjectWords::PackageClaim.get(l)} }
-                p { a { href: verify_doc(l), target: "_blank", rel: "noopener noreferrer", {ProjectWords::VerifyLink.get(l)} } }
-            }
+            })}
         }
+    }
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_size_is_said_in_binary_units_and_the_readers_decimals() {
-        assert_eq!(size_words(Lang::En, Some(512)), "512 B");
-        assert_eq!(size_words(Lang::En, Some(1536)), "1.5 KiB");
-        assert_eq!(size_words(Lang::Fr, Some(3 * 1024 * 1024 / 2)), "1,5 Mio");
-        assert_eq!(size_words(Lang::Fr, None), "—");
+/// What a report package holds and how to verify it — a pure component.
+#[component]
+fn PackageCard(lang: Lang) -> Element {
+    let l = lang;
+    rsx! {
+    div { class: "card",
+        h3 { {ProjectWords::PackageTitle.get(l)} }
+        ul {
+            li { {ProjectWords::PackageFile.get(l)} }
+            li { {ProjectWords::PackageSig.get(l)} }
+            li { {ProjectWords::PackageProvenance.get(l)} }
+        }
+        p { {ProjectWords::PackageClaim.get(l)} }
+        p { a { href: verify_doc(l), target: "_blank", rel: "noopener noreferrer", {ProjectWords::VerifyLink.get(l)} } }
     }
-
-    #[test]
-    fn a_media_type_reads_as_its_extension_and_an_unknown_one_as_sent() {
-        assert_eq!(extension(Some("application/pdf")), "PDF");
-        assert_eq!(extension(Some("text/csv")), "CSV");
-        assert_eq!(
-            extension(Some("application/x-made-up")),
-            "application/x-made-up"
-        );
-        assert_eq!(extension(None), "");
-    }
-
-    #[test]
-    fn an_unknown_state_or_reason_is_shown_as_sent() {
-        assert_eq!(state_words(Lang::Fr, "produced"), "Produit");
-        assert_eq!(
-            state_words(Lang::En, "queued-somewhere"),
-            "queued-somewhere"
-        );
     }
 }
