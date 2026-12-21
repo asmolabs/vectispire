@@ -5,7 +5,7 @@
 //! **The detail is the scan's findings, not the target's backlog**: an issue seen three scans ago and
 //! still open belongs to the backlog; a scan reports what it observed that day.
 
-use crate::auth::{AnyAccount, Caller, ExportScope, ReadScope};
+use crate::auth::{AnyAccount, ExportScope, ReadScope, Scoped};
 use crate::error::{ApiError, ApiResult};
 use crate::extract::Params;
 use crate::segment;
@@ -68,7 +68,7 @@ pub(in crate::routes) struct HistoryQuery {
 /// `GET /api/v1/scans`: newest first unless sorted otherwise, among the targets the caller sees.
 pub(in crate::routes) async fn history(
     State(state): State<AppState>,
-    caller: Caller<AnyAccount, ReadScope>,
+    Scoped { allowance, .. }: Scoped<AnyAccount, ReadScope>,
     Params(query): Params<HistoryQuery>,
 ) -> ApiResult<Json<Vec<ScanSummary>>> {
     let repository = query_param::long("repo_id", query.repo_id.as_deref())?;
@@ -102,7 +102,7 @@ pub(in crate::routes) async fn history(
         new_issues: query_param::boolean("new_issues", query.new_issues.as_deref())?,
     })
     .map_err(|e| ApiError::bad_request(e.to_string()))?;
-    let visible = caller.allowance(&state).await?.visibility;
+    let visible = allowance.visibility;
     let page = scans::history(
         &state.db, &visible, repository, container, &narrowing, window, order,
     )
@@ -126,11 +126,11 @@ async fn visible_scan(state: &AppState, visible: &Visibility, id: i64) -> ApiRes
 /// `GET /api/v1/scans/{id}`: the scan, its most severe five hundred findings and how many it had.
 pub(in crate::routes) async fn detail(
     State(state): State<AppState>,
-    caller: Caller<AnyAccount, ReadScope>,
+    Scoped { allowance, .. }: Scoped<AnyAccount, ReadScope>,
     Path(id): Path<segment::Id>,
 ) -> ApiResult<Json<ScanDetail>> {
     let id = query_param::path_id(&id)?;
-    let visible = caller.allowance(&state).await?.visibility;
+    let visible = allowance.visibility;
     let scan = visible_scan(&state, &visible, id).await?;
     let (findings, total) = scans::findings(&state.db, vectispire_kernel::ids::ScanId(id)).await?;
     let names = targets::names(&state.db).await?;
@@ -142,11 +142,11 @@ pub(in crate::routes) async fn detail(
 /// inventoried nothing.
 pub(in crate::routes) async fn sbom(
     State(state): State<AppState>,
-    caller: Caller<AnyAccount, ReadScope>,
+    Scoped { allowance, .. }: Scoped<AnyAccount, ReadScope>,
     Path(id): Path<segment::Id>,
 ) -> ApiResult<Response> {
     let id = query_param::path_id(&id)?;
-    let visible = caller.allowance(&state).await?.visibility;
+    let visible = allowance.visibility;
     visible_scan(&state, &visible, id).await?;
     let document = scans::sbom(&state.db, vectispire_kernel::ids::ScanId(id))
         .await?
@@ -177,11 +177,11 @@ pub(in crate::routes) async fn sbom(
 /// A repository without an SBOM is a 200 saying so — it exists, and the caller sees it.
 pub(in crate::routes) async fn latest_sbom(
     State(state): State<AppState>,
-    caller: Caller<AnyAccount, ReadScope>,
+    Scoped { allowance, .. }: Scoped<AnyAccount, ReadScope>,
     Path(id): Path<segment::Id>,
 ) -> ApiResult<Json<LatestSbom>> {
     let repository = RepositoryId(query_param::path_id(&id)?);
-    let visible = caller.allowance(&state).await?.visibility;
+    let visible = allowance.visibility;
     visible.require(ScanTarget::Repository(repository))?;
     if !api_inventory::repository_exists(&state.db, repository).await? {
         return Err(ApiError::not_found("Target not found."));
@@ -209,11 +209,11 @@ pub(in crate::routes) async fn latest_sbom(
 /// SBOM in the window, since there is then nothing to name. A visible image's answer always has `scan`.
 pub(in crate::routes) async fn container_latest_sbom(
     State(state): State<AppState>,
-    caller: Caller<AnyAccount, ReadScope>,
+    Scoped { allowance, .. }: Scoped<AnyAccount, ReadScope>,
     Path(id): Path<segment::Id>,
 ) -> ApiResult<Json<LatestSbom>> {
     let container = ContainerId(query_param::path_id(&id)?);
-    let visible = caller.allowance(&state).await?.visibility;
+    let visible = allowance.visibility;
     visible.require(ScanTarget::Container(container))?;
     let window = ListWindow::new(LATEST_SBOM_WINDOW, 0)?;
     // An absent image has no scans: the history is empty and the answer is the 404 below, no lookup needed.
@@ -277,11 +277,11 @@ async fn evidence_read(
 /// nothing ran.
 pub(in crate::routes) async fn provenance(
     State(state): State<AppState>,
-    caller: Caller<AnyAccount, ReadScope>,
+    Scoped { allowance, .. }: Scoped<AnyAccount, ReadScope>,
     Path(id): Path<segment::Id>,
 ) -> ApiResult<Json<ScanProvenance>> {
     let id = query_param::path_id(&id)?;
-    let visible = caller.allowance(&state).await?.visibility;
+    let visible = allowance.visibility;
     let scan = visible_scan(&state, &visible, id).await?;
     let read = evidence_read(&state, id, false).await?;
     let names = targets::names(&state.db).await?;
@@ -302,11 +302,11 @@ const EVIDENCE_REFUSED: &str = "A scan's evidence is taken by a write account or
 /// temporary file (ARCHITECTURE.md, "Differences with Java").
 pub(in crate::routes) async fn evidence(
     State(state): State<AppState>,
-    caller: Caller<AnyAccount, ExportScope>,
+    Scoped { caller, allowance }: Scoped<AnyAccount, ExportScope>,
     Path(id): Path<segment::Id>,
 ) -> ApiResult<Response> {
     let id = query_param::path_id(&id)?;
-    let visible = caller.allowance(&state).await?.visibility;
+    let visible = allowance.visibility;
     let scan = visible_scan(&state, &visible, id).await?;
     if !may_export(caller.account.role) {
         return Err(ApiError::forbidden(EVIDENCE_REFUSED));
@@ -404,11 +404,11 @@ pub(in crate::routes) async fn evidence(
 /// `SCAN_EVIDENCE_EXPORTED`.
 pub(in crate::routes) async fn tool_evidence(
     State(state): State<AppState>,
-    caller: Caller<AnyAccount, ExportScope>,
+    Scoped { caller, allowance }: Scoped<AnyAccount, ExportScope>,
     Path((id, tool_name)): Path<(segment::Id, String)>,
 ) -> ApiResult<Response> {
     let id = query_param::path_id(&id)?;
-    let visible = caller.allowance(&state).await?.visibility;
+    let visible = allowance.visibility;
     let scan = visible_scan(&state, &visible, id).await?;
     if !may_export(caller.account.role) {
         return Err(ApiError::forbidden(EVIDENCE_REFUSED));

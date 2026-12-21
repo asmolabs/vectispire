@@ -77,8 +77,12 @@ flowchart LR
 2. **404, jamais 403, pour la visibilité des cibles** : `Visibility` réalise l'intersection des
    attributions directes et d'équipes du compte (y compris les attributions de projets résolues par
    requête) avec la restriction de la clé API. Une cible hors périmètre répond **404**, indiscernable
-   d'une absence. `tests/http.rs` (`every_target_route_resolves_visibility`) contrôle chaque fichier de
-   routes acceptant un appelant restreint pour garantir la résolution de `.allowance(&state)`.
+   d'une absence. `tests/http.rs` (`every_target_route_resolves_visibility`) lit les extracteurs de
+   chaque route dans le routeur lui-même : une route qui prend un paramètre de chemin ou de requête
+   d'un appelant susceptible de ne pas voir toutes les cibles prend cet appelant comme `Scoped<R>`,
+   dont la visibilité est résolue à l'admission de la requête — ou est nommée, avec sa raison, comme
+   valable pour toute l'installation, ou dans la liste des gestionnaires pas encore déplacés, qui ne
+   fait que raccourcir.
 3. **Confinement furtif de `Role::AuditReader`** : un `AuditReader` consulte le journal d'audit,
    vérifie la chaîne, télécharge le dossier d'audit, lit le rapport de couverture des scans (noms et
    dates uniquement, aucun constat) et gère son propre compte (`Requirement::OPEN_TO_THE_AUDIT_READER`).

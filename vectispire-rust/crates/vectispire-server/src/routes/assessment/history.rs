@@ -7,7 +7,7 @@
 //! attachment, not a document a browser renders in the tab. **The PDF says what Java's says**
 //! (`report::history`, read back against the JVM's in `tests/java_parity_pdf.rs`), over the same 200 scans.
 
-use crate::auth::{AnyAccount, Caller};
+use crate::auth::{AnyAccount, Caller, Scoped};
 use crate::error::{ApiError, ApiResult};
 use crate::extract::Params;
 use crate::segment;
@@ -44,14 +44,14 @@ pub(in crate::routes) struct ListParams {
 /// rows read together (`triage_history::repositories`), not four statements a repository.
 pub(in crate::routes) async fn repositories(
     State(state): State<AppState>,
-    caller: Caller<AnyAccount>,
+    Scoped { allowance, .. }: Scoped<AnyAccount>,
     Params(params): Params<ListParams>,
 ) -> ApiResult<Json<Vec<RepositoryHistory>>> {
     let window = ListWindow::requested(
         query_param::long("limit", params.limit.as_deref())?,
         query_param::long("offset", params.offset.as_deref())?,
     )?;
-    let visible = caller.allowance(&state).await?.visibility;
+    let visible = allowance.visibility;
     let page = store::visible_page(&state.db, &visible, window).await?;
     // One gone between the two reads is left out, as a list read a moment later would.
     let rows = store::repositories(&state.db, &page).await?;

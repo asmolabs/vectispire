@@ -1,7 +1,7 @@
 //! `/api/v1/repositories` — the inventory, narrowed to what the caller sees, and a scan of one
 //! requested. **CI/CD contracts**: a session and an API key get the same answer.
 
-use crate::auth::{Administrator, AnyAccount, Caller, ReadScope, ScanScope};
+use crate::auth::{Administrator, AnyAccount, Caller, ReadScope, ScanScope, Scoped};
 use crate::error::ApiResult;
 use crate::extract::Params;
 use crate::routes::scan_trigger;
@@ -42,11 +42,10 @@ impl ListQuery {
 /// what the caller sees, the visibility applied first.
 pub(in crate::routes) async fn list(
     State(state): State<AppState>,
-    caller: Caller<AnyAccount, ReadScope>,
+    Scoped { allowance, .. }: Scoped<AnyAccount, ReadScope>,
     Params(query): Params<ListQuery>,
 ) -> ApiResult<Json<Vec<RepositorySummary>>> {
     let window = query.window()?;
-    let allowance = caller.allowance(&state).await?;
     Ok(Json(
         targets::list_repositories(&state.db, &allowance.visibility, window).await?,
     ))

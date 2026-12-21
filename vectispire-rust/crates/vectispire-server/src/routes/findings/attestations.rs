@@ -4,7 +4,7 @@
 //! **Refused here, before anything is read**: the scan is looked up through the caller's visibility, and an
 //! absent scan and a hidden one are the same "Scan not found." (404) — ids are sequential.
 
-use crate::auth::{AnyAccount, Caller};
+use crate::auth::{AnyAccount, Scoped};
 use crate::error::{ApiError, ApiResult};
 use crate::segment;
 use crate::state::AppState;
@@ -32,14 +32,14 @@ impl From<NotAttestable> for ApiError {
 
 pub(in crate::routes) async fn scan(
     State(state): State<AppState>,
-    caller: Caller<AnyAccount>,
+    Scoped { allowance, .. }: Scoped<AnyAccount>,
     Path(raw): Path<segment::Id>,
 ) -> ApiResult<Json<InTotoStatement>> {
     let id = query_param::long("scanId", Some(&raw))?.ok_or_else(|| Unconvertible {
         name: "scanId",
         value: raw.chars().take(256).collect(),
     })?;
-    let visible = caller.allowance(&state).await?.visibility;
+    let visible = allowance.visibility;
     let scan = scans::find(&state.db, vectispire_kernel::ids::ScanId(id))
         .await?
         .filter(|scan| visible.permits_row(scan.target()))

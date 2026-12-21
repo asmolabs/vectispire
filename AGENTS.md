@@ -87,9 +87,13 @@ rules are in [`vectispire-rust/ARCHITECTURE.md`](vectispire-rust/ARCHITECTURE.md
   `ENCRYPTION_KEY` ([decision 0003](docs/architecture/en/decisions/0003-long-polling-for-agents.md)).
 - **The agent contract is a range (`OLDEST_SERVED..=CURRENT`)** ([0043](docs/architecture/en/decisions/0043-what-1-0-promises.md) §2),
   verified by `previous-agent.sh` against the newest `v2.*` release.
-- **Role extractors are not object authorization**: every target-scoped route resolves `caller.allowance(&state)`
-  into a `Visibility` and answers **404, never 403**, verified across all target route files by
-  `every_target_route_resolves_visibility`.
+- **Role extractors are not object authorization**: every target-scoped route resolves its caller's
+  `Visibility` and answers **404, never 403**. A new one takes its caller as `Scoped<R>` (the visibility
+  resolved by the extractor); `every_target_route_resolves_visibility` reads that from the router's types and
+  keeps the handlers not yet moved in a list that only shrinks.
+- **A route does not reach the storage**: a handler is extract → service → map, the decision in the domain
+  with its unit tests. `tests/layering.rs` refuses `vectispire_storage` in `src/routes/` outside the list of
+  files not yet moved, which only shrinks.
 - **Anything entering `Issue::fingerprint` is a data contract**: changing a rule id or path normalization
   silently recreates issues and loses triage across every target.
 - **An analyzer that fails returns `None`, never `[]`** ([0007](docs/architecture/en/decisions/0007-none-is-not-an-empty-list.md)).

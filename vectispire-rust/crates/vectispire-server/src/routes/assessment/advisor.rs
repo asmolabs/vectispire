@@ -13,7 +13,7 @@
 //! carried only by such issues is explained from the feeds alone, exactly as one carried nowhere.
 
 use crate::ai::{self as model, ModelError};
-use crate::auth::{AnyAccount, Caller, Writer};
+use crate::auth::{AnyAccount, Caller, Scoped, Writer};
 use crate::error::{ApiError, ApiResult};
 use crate::extract::Params;
 use crate::segment;
@@ -131,13 +131,13 @@ fn subject_of(issue: &IssueView) -> Subject {
 /// `POST /api/v1/ai-advisor/explain/issue/{id}?language=`: one issue the caller may see, explained.
 pub(in crate::routes) async fn explain_issue(
     State(state): State<AppState>,
-    caller: Caller<Writer>,
+    Scoped { allowance, .. }: Scoped<Writer>,
     Path(id): Path<segment::Id>,
     Params(params): Params<AdviceParams>,
 ) -> ApiResult<Json<Advice>> {
     let language = AdviceLanguage::parse(params.language.as_deref())?;
     let id = query_param::path_id(&id)?;
-    let visible = caller.allowance(&state).await?.visibility;
+    let visible = allowance.visibility;
     // An absent row goes to the same refusal as a hidden one: the words alone must not tell which ids exist.
     let issue = issues::find(&state.db, vectispire_kernel::ids::IssueId(id))
         .await?
@@ -155,14 +155,14 @@ pub(in crate::routes) async fn explain_issue(
 /// carries it, or from the stored feeds alone — narrowed before anything is read.
 pub(in crate::routes) async fn explain_cve(
     State(state): State<AppState>,
-    caller: Caller<Writer>,
+    Scoped { allowance, .. }: Scoped<Writer>,
     Path(cve): Path<String>,
     Params(params): Params<AdviceParams>,
 ) -> ApiResult<Json<Advice>> {
     let language = AdviceLanguage::parse(params.language.as_deref())?;
     let wanted = SearchTerm::optional(Some(&cve), "cve")?
         .ok_or_else(|| ApiError::bad_request("cve is required."))?;
-    let visible = caller.allowance(&state).await?.visibility;
+    let visible = allowance.visibility;
     let carriers = threat_feeds::issues_with_identifier(&state.db, wanted.as_str()).await?;
     let first = carriers.into_iter().find(|(_, repository, container)| {
         visible.permits_row(ScanTarget::of_columns(*repository, *container))

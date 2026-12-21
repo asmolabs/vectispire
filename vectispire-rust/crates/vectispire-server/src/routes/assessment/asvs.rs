@@ -6,7 +6,7 @@
 //! project granted as such, or sees every repository filed in it (and there is at least one). Any
 //! other project answers `404` in the same words an absent project does.
 
-use crate::auth::{AnyAccount, Caller, Writer};
+use crate::auth::{AnyAccount, Caller, Scoped, Writer};
 use crate::error::{ApiError, ApiResult};
 use crate::extract::{Body, Params};
 use crate::segment;
@@ -117,10 +117,9 @@ async fn load_facts_with_excerpts(
 /// `GET /api/v1/asvs`: overview of every fully visible project's OWASP ASVS 5.0 posture.
 pub(in crate::routes) async fn overview(
     State(state): State<AppState>,
-    caller: Caller<AnyAccount>,
+    Scoped { allowance, .. }: Scoped<AnyAccount>,
     Params(params): Params<LangParams>,
 ) -> ApiResult<Json<AsvsOverview>> {
-    let allowance = caller.allowance(&state).await?;
     let lang = CatalogueLang::parse(params.lang.as_deref());
     let now = state.clock.now();
     let all = store::list_projects(&state.db).await?;
