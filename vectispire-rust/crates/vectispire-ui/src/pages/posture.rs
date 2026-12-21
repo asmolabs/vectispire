@@ -143,7 +143,7 @@ pub fn SecurityTable(
                     tr { key: "{row.kind.wire_name()}-{row.target_id}",
                         class: if chosen == Some(ScanTarget::of(row.kind, row.target_id)) { "previewed" } else { "" },
                         td { class: "what",
-                            strong { "{row.name}" }
+                            strong { title: "{row.name}", "{row.name}" }
                             small { class: "muted", {kind_word(l, row.kind)} " \u{b7} " {policy_word(l, &row.policy)} } }
                         td { class: "verdict",
                             span { class: if row.passed { "tag verdict-passing" } else { "tag verdict-failing" },
@@ -863,7 +863,7 @@ fn scope_row(
     let l = lang;
     rsx! {
         li { class: if nested { "scope-row nested" } else { "scope-row" },
-            span { class: "ranking-label", Link { to, "{name}" } }
+            span { class: "ranking-label", title: "{name}", Link { to, "{name}" } }
             match weakest {
                 Some(w) => rsx! {
                     span { class: "grade-badge small {grade_class(w.maturity_grade)}", "aria-hidden": "true", {w.maturity_grade.label()} }
@@ -1188,7 +1188,7 @@ pub fn SimulationTable(lang: Lang, simulation: ScoreSimulation) -> Element {
             tbody {
                 for row in simulation.targets.iter() {
                     tr { key: "{row.target_kind}-{row.target_id}",
-                        td { "{row.target_name}" }
+                        td { title: "{row.target_name}", "{row.target_name}" }
                         td { {words::grade(l, row.current_grade)} " " {score(row.current_score)} }
                         td { {words::grade(l, row.candidate_grade)} " " {score(row.candidate_score)} }
                         td { {row.candidate_risk_points.map_or_else(|| dash.to_owned(), |p| format!("{p:.1}"))} }
@@ -1207,7 +1207,7 @@ pub fn SimulationTable(lang: Lang, simulation: ScoreSimulation) -> Element {
             tbody {
                 for row in simulation.scopes.iter() {
                     tr { key: "{row.kind}-{row.id}",
-                        td { "{row.name}" if row.partial { " (" {Words::SimulationPartial.get(l)} ")" } }
+                        td { title: "{row.name}", "{row.name}" if row.partial { " (" {Words::SimulationPartial.get(l)} ")" } }
                         td { {words::grade(l, row.current_grade)} " " {score(row.current_score)} }
                         td { {words::grade(l, row.candidate_grade)} " " {score(row.candidate_score)} }
                         td { {words::grade(l, row.weakest_grade)} " " {score(row.weakest_score)} }
