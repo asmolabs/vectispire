@@ -187,6 +187,7 @@ words! {
         DossierNoDecision => "Detected and never decided upon.", "Détecté et jamais tranché.";
         DossierDecision => "{{at}}: {{from}} → {{to}} by {{actor}} ({{origin}})", "{{at}} : {{from}} → {{to}} par {{actor}} ({{origin}})";
         DossierNobody => "nobody", "personne";
+        DossierFailures => "{{n}} failures from {{from}} to {{to}}", "{{n}} échecs du {{from}} au {{to}}";
         DossierBack => "All repositories", "Tous les dépôts";
 
         ExceptionsTitle => "Exceptions register", "Registre des exceptions";
@@ -207,6 +208,7 @@ words! {
         ReviewConfirm => "Confirm", "Confirmer";
         ReviewExtend => "Extend", "Prolonger";
         ReviewRevoke => "Revoke", "Révoquer";
+        ReviewMenuAria => "Other reviews of {{name}}", "Autres revues de {{name}}";
         ReviewComment => "Comment", "Commentaire";
         ReviewDate => "New date (YYYY-MM-DD)", "Nouvelle date (AAAA-MM-JJ)";
         ReviewDone => "The review was recorded.", "La revue a été enregistrée.";

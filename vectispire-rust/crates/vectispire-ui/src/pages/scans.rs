@@ -79,8 +79,8 @@ pub fn ScanTable(
                     ServerSortHeader { label: Text::ScansState.get(l), column: "status", current: sort.clone(), on_sort, class: "state" }
                     ServerSortHeader { label: Text::ScansDuration.get(l), column: "duration", current: sort.clone(), on_sort, class: "num" }
                     ServerSortHeader { label: Text::ScansIssues.get(l), column: "findings", current: sort.clone(), on_sort, class: "num" }
-                    ServerSortHeader { label: Text::ScansNewIssues.get(l), column: "new_issues", current: sort.clone(), on_sort, class: "num" }
-                    th { class: "num", {Text::ScansResolvedIssues.get(l)} }
+                    ServerSortHeader { label: Text::ScansNewShort.get(l), column: "new_issues", current: sort.clone(), on_sort, class: "num" }
+                    th { class: "num", title: Text::ScansResolvedIssues.get(l), {Text::ScansResolvedShort.get(l)} }
                 } }
                 tbody {
                     for scan in rows.iter().cloned() {
@@ -101,10 +101,15 @@ pub fn ScanTable(
                                 }
                             }
                             td { class: "num", {duration(scan.duration_ms)} }
-                            td { class: "num", "{scan.findings_count}" }
-                            td { class: if scan.new_issues_count > 0 { "num danger-ink" } else { "num" },
-                                if scan.new_issues_count > 0 { "+" } "{scan.new_issues_count}" }
-                            td { class: if scan.resolved_issues_count > 0 { "num ok-ink" } else { "num" }, "{scan.resolved_issues_count}" }
+                            // A scan that did not finish counted nothing: its zeros read as "clean" (E-2).
+                            if counted(&scan) {
+                                td { class: "num", "{scan.findings_count}" }
+                                td { class: if scan.new_issues_count > 0 { "num danger-ink" } else { "num" },
+                                    if scan.new_issues_count > 0 { "+" } "{scan.new_issues_count}" }
+                                td { class: if scan.resolved_issues_count > 0 { "num ok-ink" } else { "num" }, "{scan.resolved_issues_count}" }
+                            } else {
+                                for which in ["found", "new", "resolved"] { td { key: "{which}", class: "num muted", "\u{2014}" } }
+                            }
                         }
                     }
                 }
@@ -112,6 +117,11 @@ pub fn ScanTable(
             }
         }
     }
+}
+
+/// Whether a scan's figures were counted: only a completed scan counted anything.
+fn counted(scan: &ScanSummary) -> bool {
+    scan.status.is(ScanStatus::Completed)
 }
 
 /// A state tab: the label and the status it asks, `None` for every status.
@@ -468,9 +478,7 @@ pub fn FindingTable(lang: Lang, rows: Vec<FindingView>) -> Element {
     let table = use_table();
     let total = rows.len();
     let shown = table.arrange(&rows, |finding, column| match column {
-        "type" => SortKey::text(finding.kind.as_str()),
         "identifier" => SortKey::text(finding.identifier.as_deref().unwrap_or_default()),
-        "component" => SortKey::text(finding.package_name.as_deref().unwrap_or_default()),
         "location" => SortKey::text(finding.file_path.as_deref().unwrap_or_default()),
         _ => SortKey::number(Some(rank(finding))),
     });
@@ -479,13 +487,13 @@ pub fn FindingTable(lang: Lang, rows: Vec<FindingView>) -> Element {
             p { class: "empty", {Text::QualityNoFinding.get(l)} }
         } else {
             div { class: "table-scroll", tabindex: "0", role: "region", aria_label: Text::ScansFindingsTitle.get(l),
+            // Three columns (RC 1 review, E-4): the type, the component and the tool go under the identifier, which
+            // gives the location the width a path needs. Five columns made the table scroll both ways in its card.
             table { class: "findings",
                 thead { tr {
                     SortHeader { table, column: "severity", label: Text::IssuesFilterSeverity.get(l), class: "severity" }
-                    SortHeader { table, column: "type", label: Text::IssuesFilterType.get(l), class: "kind" }
                     SortHeader { table, column: "identifier", label: Text::ScansColIdentifier.get(l) }
-                    SortHeader { table, column: "component", label: Text::IssuesComponent.get(l) }
-                    SortHeader { table, column: "location", label: Text::IssuesLocation.get(l) }
+                    SortHeader { table, column: "location", label: Text::IssuesLocation.get(l), class: "location" }
                 } }
                 tbody {
                     for finding in shown.iter() {
@@ -493,22 +501,21 @@ pub fn FindingTable(lang: Lang, rows: Vec<FindingView>) -> Element {
                             td { class: "severity",
                                 span { class: "tag severity-{finding.severity.as_ref().map(Lenient::as_str).unwrap_or_default()}",
                                     {severity(l, finding.severity.as_ref().map(Lenient::as_str))} } }
-                            td { class: "kind", {finding_type(l, finding.kind.as_str())} }
                             td { class: "what",
                                 strong { {finding.identifier.clone().unwrap_or_else(|| "\u{2014}".to_owned())} }
-                                if let Some(tool) = &finding.tool_name {
-                                    small { class: "muted", {fill(Text::ScansReportedBy.get(l), &[("tool", tool)])} }
-                                }
-                            }
-                            td { class: "what",
-                                span { {finding.package_name.clone().unwrap_or_else(|| "\u{2014}".to_owned())}
-                                    if let Some(version) = &finding.package_version { " " code { "{version}" } } }
-                                if finding.package_name.is_some() {
-                                    small { class: "muted",
+                                small { class: "muted",
+                                    {finding_type(l, finding.kind.as_str())}
+                                    if let Some(package) = &finding.package_name {
+                                        " \u{b7} {package}"
+                                        if let Some(version) = &finding.package_version { " " code { "{version}" } }
+                                        " \u{b7} "
                                         {match &finding.fix_versions {
                                             Some(versions) => fill(Text::ScansFixedIn.get(l), &[("versions", versions)]),
                                             None => Text::IssuesFixNonePublished.get(l).to_owned(),
                                         }}
+                                    }
+                                    if let Some(tool) = &finding.tool_name {
+                                        " \u{b7} " {fill(Text::ScansReportedBy.get(l), &[("tool", tool)])}
                                     }
                                 }
                             }
@@ -576,7 +583,7 @@ pub fn ScanSheet(
             div { class: "card kpi",
                 p { class: "kpi-label", {Text::ScansIssues.get(l)} }
                 p { class: "kpi-value", "{scan.findings_count}" }
-                p { class: "kpi-note", {Text::ScansFindingsSubtitle.get(l)} } }
+                details { class: "kpi-note explain", summary { {Text::ScansLearnMore.get(l)} } p { {Text::ScansFindingsSubtitle.get(l)} } } }
             div { class: "card kpi",
                 p { class: "kpi-label", {Text::ScansNewIssues.get(l)} }
                 p { class: if scan.new_issues_count > 0 { "kpi-value danger-ink" } else { "kpi-value" }, "{scan.new_issues_count}" } }
@@ -605,7 +612,7 @@ pub fn ScanSheet(
                         None => rsx! { p { class: "muted", {Text::ScansExaminedUnrecorded.get(l)} } },
                         Some(types) if types.is_empty() => rsx! { p { {Text::ScansExaminedNone.get(l)} } },
                         Some(types) => rsx! {
-                            p { class: "kpi-note", {Text::ScansExaminedExplain.get(l)} }
+                            details { class: "kpi-note explain", summary { {Text::ScansLearnMore.get(l)} } p { {Text::ScansExaminedExplain.get(l)} } }
                             p { class: "examined",
                                 span { class: "visually-hidden", {Text::ScansExaminedSteps.get(l)} " : " }
                                 for t in types.iter() { span { key: "{t}", class: "tag", {finding_type(l, t)} } } }
@@ -615,7 +622,7 @@ pub fn ScanSheet(
                 if !detail.plugins.is_empty() {
                     section { class: "card",
                         h2 { {Text::ScansPluginsTitle.get(l)} }
-                        p { class: "kpi-note", {Text::ScansPluginsExplain.get(l)} }
+                        details { class: "kpi-note explain", summary { {Text::ScansLearnMore.get(l)} } p { {Text::ScansPluginsExplain.get(l)} } }
                         ul { class: "plugins",
                             for (i, plugin) in detail.plugins.iter().enumerate() {
                                 li { key: "{i}", class: "{plugin_tint(plugin)}", {plugin_line(l, plugin)} }

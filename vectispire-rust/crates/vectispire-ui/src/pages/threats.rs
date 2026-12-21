@@ -534,15 +534,16 @@ pub fn ExceptionTable(
         }
         section { class: "card exceptions",
         if register.entries.is_empty() { p { class: "empty", {Words::Nothing.get(l)} } } else {
-            div { class: "table-scroll", tabindex: "0", role: "region", aria_label: Words::ExceptionsTitle.get(l),
+            div { class: if reviews { "table-scroll with-menus" } else { "table-scroll" }, tabindex: "0", role: "region", aria_label: Words::ExceptionsTitle.get(l),
+            // Two lines an exception and four columns (RC 1 review, E-1): seven columns shared 1280 px, "Decided by"
+            // ran to six lines and the buttons were cut. Who decided goes under the issue with its target, the
+            // justification under the decision, and the review's two rarer outcomes behind a menu beside "Confirm".
             table { class: "exceptions",
                 thead { tr {
                     SortHeader { table, column: "identifier", label: Words::ColIdentifier.get(l) }
                     SortHeader { table, column: "decision", label: Words::ColDecision.get(l) }
-                    th { {Words::ColJustification.get(l)} }
-                    th { {Words::ColDecidedBy.get(l)} }
-                    SortHeader { table, column: "expires", label: Words::ColExpires.get(l) }
-                    SortHeader { table, column: "reviewed", label: Words::ColReviewed.get(l) }
+                    SortHeader { table, column: "expires", label: Words::ColExpires.get(l), class: "when" }
+                    SortHeader { table, column: "reviewed", label: Words::ColReviewed.get(l), class: "when" }
                     if reviews { th { class: "actions", span { class: "visually-hidden", {Words::ReviewTitle.get(l)} } } }
                 } }
                 tbody {
@@ -551,26 +552,51 @@ pub fn ExceptionTable(
                             td { class: "what",
                                 super::RouteLink { to: Route::IssueDetail { id: entry.issue_id },
                                     {entry.identifier.clone().unwrap_or_else(|| format!("#{}", entry.issue_id))} }
-                                small { class: "muted", {entry.target_name.clone().unwrap_or_else(|| "—".to_owned())} }
+                                small { class: "muted",
+                                    {entry.target_name.clone().unwrap_or_else(|| "—".to_owned())}
+                                    span { class: "visually-hidden", " \u{2014} {Words::ColDecidedBy.get(l)} : " }
+                                    span { aria_hidden: "true", " \u{b7} " }
+                                    // A rule's issue names the rule where a person's names who asked and who approved
+                                    // (decision 0050 §4, lot I §4) — or that it was granted before 2.1 recorded a second person.
+                                    {entry.rule_id.map_or_else(|| rsx! { {super::acceptance_line(l, entry).unwrap_or_default()} },
+                                        |rule| rsx! { super::RouteLink { to: Route::TriageRuleDetail { id: rule },
+                                            {fill(RuleWords::ByRule.get(l), &[("id", &rule.to_string())])} } })}
+                                }
                             }
-                            td { {decision_tag(&entry.decision)}
-                                if let Some(asked) = &entry.requested_status { " \u{2192} " {decision_tag(asked)} } }
-                            td { {entry.justification.as_deref().map(why).unwrap_or_default()} }
-                            // A rule's issue names the rule where a person's names who asked and who approved (decision
-                            // 0050 §4, lot I §4) — or that it was granted before 2.1 recorded a second person.
-                            td { {entry.rule_id.map_or_else(|| rsx! { {super::acceptance_line(l, entry).unwrap_or_default()} },
-                                |rule| rsx! { super::RouteLink { to: Route::TriageRuleDetail { id: rule },
-                                    {fill(RuleWords::ByRule.get(l), &[("id", &rule.to_string())])} } })} }
+                            td { class: "decision",
+                                span { class: "tags", {decision_tag(&entry.decision)}
+                                    if let Some(asked) = &entry.requested_status { " \u{2192} " {decision_tag(asked)} } }
+                                if let Some(justification) = entry.justification.as_deref() {
+                                    small { class: "muted",
+                                        span { class: "visually-hidden", "{Words::ColJustification.get(l)} : " }
+                                        {why(justification)} }
+                                }
+                            }
                             td { class: "when", title: "{when(entry.expires_at)}", {on_day(entry.expires_at)} if entry.lapsed { " " span { class: "tag severity-critical", {Words::Lapsed.get(l)} } } }
                             td { class: if entry.last_reviewed_at.is_none() { "when muted" } else { "when" },
                                 {entry.last_reviewed_at.map_or_else(|| Words::NeverReviewed.get(l).to_owned(), super::words::day)} }
                             if reviews {
                                 td { class: "actions",
-                                    for (outcome, word) in [("CONFIRMED", Words::ReviewConfirm), ("EXTENDED", Words::ReviewExtend), ("REVOKED", Words::ReviewRevoke)] {
-                                        button { key: "{outcome}", r#type: "button",
-                                            class: if outcome == "REVOKED" { "small danger" } else { "small secondary" },
-                                            onclick: { let id = entry.issue_id; move |_| on_review.call((id, outcome.to_owned())) },
-                                            {word.get(l)} }
+                                    {
+                                        let id = entry.issue_id;
+                                        let name = entry.identifier.clone().unwrap_or_else(|| format!("#{id}"));
+                                        rsx! {
+                                            button { r#type: "button", class: "small secondary",
+                                                onclick: move |_| on_review.call((id, "CONFIRMED".to_owned())),
+                                                {Words::ReviewConfirm.get(l)} }
+                                            details { class: "row-menu",
+                                                summary { aria_label: fill(Words::ReviewMenuAria.get(l), &[("name", &name)]), "\u{22ef}" }
+                                                div { class: "menu-list",
+                                                    button { r#type: "button", class: "menu-item",
+                                                        onclick: move |_| on_review.call((id, "EXTENDED".to_owned())),
+                                                        {Words::ReviewExtend.get(l)} "\u{2026}" }
+                                                    hr {}
+                                                    button { r#type: "button", class: "menu-item danger",
+                                                        onclick: move |_| on_review.call((id, "REVOKED".to_owned())),
+                                                        {Words::ReviewRevoke.get(l)} "\u{2026}" }
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }

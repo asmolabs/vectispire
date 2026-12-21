@@ -792,6 +792,9 @@ words! {
         ScansNewIssues => "New issues", "Nouveaux constats";
         /// `scans.resolved_issues`
         ScansResolvedIssues => "Resolved issues", "Constats résolus";
+        // The list's own headings, short: four columns of figures took half the width the target needed (E-2).
+        ScansNewShort => "New", "Nouv.";
+        ScansResolvedShort => "Resolved", "Résolus";
         /// `scans.state`
         ScansState => "State", "État";
         /// `scans.status_queued`
@@ -813,6 +816,9 @@ words! {
         /// `scans.findings_title`
         ScansFindingsTitle => "Occurrences in this scan", "Occurrences dans ce scan";
         /// `scans.findings_subtitle`
+        // The explanations under a scan's figures and beside its findings, folded: three paragraphs stood in the
+        // column the findings needed (E-4).
+        ScansLearnMore => "Learn more", "En savoir plus";
         ScansFindingsSubtitle => "— one row per place a tool reported, so an issue found in several places has several rows; what this scan observed, not the target's backlog", "— une ligne par endroit signalé par un outil, si bien qu'une issue trouvée à plusieurs endroits a plusieurs lignes ; ce que ce scan a observé, et non le backlog de la cible";
         /// `scans.col_identifier`
         ScansColIdentifier => "Identifier", "Identifiant";
