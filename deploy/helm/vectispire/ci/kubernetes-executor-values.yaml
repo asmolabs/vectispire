@@ -52,3 +52,5 @@ agents:
             app.kubernetes.io/name: ingress-nginx
         ports:
           - port: 443
+clamav:
+  address: clamav.vectispire.svc.cluster.local:3310

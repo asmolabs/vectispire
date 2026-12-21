@@ -1217,6 +1217,27 @@ pub fn vault_settings(
                 ),
             )
         })?;
+    // Plain HTTP only to this machine, as the agent's rule for its control plane: the token and every secret
+    // sealed or opened cross the connection, and a warning in a log nobody reads protected none of them (RC 1
+    // review, S-13). `localhost` by its exact name, an address by its literal: nothing here resolves a name.
+    if url.scheme() == "http" {
+        let loopback = url.host_str().is_some_and(|host| {
+            host == "localhost"
+                || host
+                    .trim_start_matches('[')
+                    .trim_end_matches(']')
+                    .parse::<std::net::IpAddr>()
+                    .is_ok_and(|address| address.is_loopback())
+        });
+        if !loopback {
+            return Err(invalid(
+                ENDPOINT,
+                format!(
+                    "{endpoint:?} is plain HTTP to a host that is not this machine: the Vault token and every secret sealed or opened would cross the network in clear. Give Vault's https:// address, and {CA} for a private CA. Plain HTTP is accepted only to localhost, 127.0.0.0/8 or [::1]"
+                ),
+            ));
+        }
+    }
     if set(TOKEN).is_some() && set(TOKEN_FILE).is_some() {
         return Err(invalid(
             TOKEN,
@@ -1703,6 +1724,32 @@ mod tests {
             "VECTISPIRE_ENCRYPTION_VAULT_TOKEN_FILE: /run/absent cannot be read"
         );
         // Where Java was silent.
+        // S-13: plain HTTP to another host is refused, as the agent refuses it; to this machine it is not.
+        for (address, accepted) in [
+            ("http://vault.internal:8200", false),
+            ("http://10.0.0.7:8200", false),
+            ("http://localhost.evil.example:8200", false),
+            ("http://localhost:8200", true),
+            ("http://127.0.0.1:8200", true),
+            ("http://[::1]:8200", true),
+        ] {
+            let said = vault(
+                &[
+                    asked,
+                    ("VECTISPIRE_ENCRYPTION_VAULT_ENDPOINT", address),
+                    token,
+                ],
+                &[],
+            );
+            if accepted {
+                assert!(said.is_ok(), "{address}: {said:?}");
+            } else {
+                assert!(
+                    said.as_ref().is_err_and(|e| e.contains("plain HTTP to a host that is not this machine")),
+                    "{address}: {said:?}"
+                );
+            }
+        }
         assert_eq!(
             refused(
                 &[("VECTISPIRE_ENCRYPTION_KMS_TYPE", "vualt"), endpoint, token],

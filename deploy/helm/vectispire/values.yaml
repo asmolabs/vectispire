@@ -144,8 +144,9 @@ mail:
   # On unless the relay refuses it: the messages name unfixed vulnerabilities.
   starttls: true
 
-# **The antivirus every uploaded file is scanned by** (ASVS V5.4.3): ClamAV's clamd, off while
-# `address` is empty — uploads are then stored unscanned, and the start says so. Set, it is `host:port` of a clamd
+# **The antivirus every uploaded file is scanned by** (ASVS V5.4.3): ClamAV's clamd, **required** — the chart
+# refuses to render without `address` unless `acknowledgeUnscanned` says uploads may be stored unscanned (RC 1
+# review, S-11: the chart shipped it off while the register called the control done). `address` is `host:port` of a clamd
 # this chart does not run (a Deployment of `clamav/clamav` — the `-debian` tags are multi-architecture — with a
 # Service on 3310, or a sidecar): the control plane PINGs it and streams it the largest upload (32 MiB) at start,
 # and **refuses to start** when it does not answer or would not scan that much; a clamd that stops answering later
@@ -156,6 +157,8 @@ mail:
 # scan whole is refused rather than passed.
 clamav:
   address: ""
+  # Uploads stored unscanned, knowingly: the start says so in the log, and nothing else does.
+  acknowledgeUnscanned: false
   # Durations (`5s`, `PT1M`); empty keeps the defaults — 5 s to connect, 50 s for one file.
   connectTimeout: ""
   scanTimeout: ""

@@ -54,3 +54,5 @@ agents:
         ports:
           - port: 22
             protocol: TCP
+clamav:
+  address: clamav.vectispire.svc.cluster.local:3310

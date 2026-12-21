@@ -22,6 +22,7 @@ Le moteur est lu depuis l'URL. Il n'y a pas de réglage de dialecte séparé.
 | Variable | Défaut | Notes |
 |---|---|---|
 | `VECTISPIRE_PORT` | `3180` | Le port HTTP. L'API, l'interface et le protocole des agents le partagent. |
+| `VECTISPIRE_PUBLISH_ADDRESS` | `127.0.0.1` | Docker Compose seulement : l'adresse de l'hôte sur laquelle le port est publié. Le port est en HTTP simple : il reste sur la boucle locale, où le proxy TLS de l'hôte le joint ; `0.0.0.0` le publie sur toutes les interfaces, mots de passe, sessions et clés d'agent en clair. |
 | `VECTISPIRE_TRUSTED_PROXIES` | *aucun* | Adresses ou plages CIDR, séparées par des virgules, dont on croit le `X-Forwarded-For`. Vide signifie que rien n'est devant : l'en-tête est ignoré et c'est l'adresse du pair que les limiteurs de débit et le journal d'audit retiennent. Derrière un répartiteur de charge ou un ingress, nommez-le — sinon chaque requête arrive de lui et tout le parc partage un seul compteur. L'adresse crue est la plus à droite de `X-Forwarded-For` que la liste ne nomme pas — toutes les lignes de l'en-tête lues, dans l'ordre, pour un proxy qui ajoute son passage sur une ligne à lui — et elle n'est que ce que ce proxy a vu : un proxy joint par une source traduite (SNAT, celle d'un nœud Kubernetes en `externalTrafficPolicy: Cluster`) transmet cette adresse-là — voir [Kubernetes](../getting-started/installation.fr.md#kubernetes). Ne nommez que des proxys : un appelant dans une plage nommée est cru sur n'importe quelle adresse. Un port écrit après une adresse (`203.0.113.7:51234`, `[2001:db8::7]:51234`) est retiré, pour qu'un client soit une adresse quel que soit son port source ; une valeur qui n'est pas une adresse (`unknown`, un nom masqué) vaut pour le proxy qui l'a écrite, pas pour un client à part. |
 | `VECTISPIRE_PUBLIC_URL` | *aucun* | L'URL de base à laquelle on joint cette instance. Nommée dans l'URI d'information d'un export SARIF et dans l'identifiant d'un document VEX, pour qu'un document remis à quelqu'un d'autre dise d'où il vient, et utilisée pour les liens des notifications par courriel et des exports de projet. Vectispire 2.0 (Rust) l'exige quand `VECTISPIRE_OIDC_ISSUER` est réglée — `https://`, `http://` en clair seulement sur `localhost` — : l'URI de retour de l'authentification unique est construite dessus et ses cookies sont `Secure`. |
 | `VECTISPIRE_REQUEST_TIMEOUT` | `60s` | Vectispire 2.0 (Rust) seulement. La durée maximale d'une requête, corps compris ; au-delà, `503`. Elle doit dépasser l'attente longue de 30 secondes des agents. Une modification qui la dépasse est tout de même menée à son terme — relisez avant de la refaire. |
@@ -48,7 +49,10 @@ Voir [Rotation et purge](../administration/maintenance.md).
 avec `VECTISPIRE_ENCRYPTION_VAULT_ENDPOINT`, `VECTISPIRE_ENCRYPTION_VAULT_TOKEN` (ou `…_TOKEN_FILE`),
 `VECTISPIRE_ENCRYPTION_VAULT_KEY_NAME` (par défaut `vectispire`) et `VECTISPIRE_ENCRYPTION_VAULT_MOUNT_PATH`
 (par défaut `transit`). Demander Vault sans point d'accès ou sans jeton arrête l'application plutôt que
-de se rabattre sur une clé locale.
+de se rabattre sur une clé locale. Le point d'accès est en `https://` — une CA privée dans
+`VECTISPIRE_ENCRYPTION_VAULT_CA` — : depuis la 2.0.0-rc.1, un `http://` simple arrête le démarrage sauf si
+Vault est sur cette machine (`localhost`, `127.0.0.0/8`, `[::1]`), comme l'agent le refuse pour son plan de
+contrôle — le jeton et chaque secret traverseraient le réseau en clair.
 
 **La clé Transit doit être dérivée** : `vault write -f transit/keys/vectispire derived=true`. Chaque
 secret est chiffré avec la ligne à laquelle il appartient comme contexte, si bien qu'un chiffré déplacé

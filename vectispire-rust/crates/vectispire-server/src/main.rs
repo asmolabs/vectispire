@@ -665,12 +665,7 @@ async fn custody(
     let Some(settings) = vault else {
         return Ok(Kms::Local(keys));
     };
-    if settings.endpoint.starts_with("http:") {
-        tracing::warn!(
-            endpoint = settings.endpoint,
-            "Vault is reached over plain HTTP: its token and every secret sealed or opened cross the network in the clear. Use https:// (and VECTISPIRE_ENCRYPTION_VAULT_CA for a private CA)."
-        );
-    }
+    // Plain HTTP reaches this far only to this machine: `config::vault_settings` refuses it to any other (S-13).
     let transit = Transit::start(settings, Arc::clone(guard))
         .await
         .inspect_err(|refused| tracing::error!(%refused, "Vault Transit stops the start"))?;

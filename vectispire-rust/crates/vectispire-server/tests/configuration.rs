@@ -273,6 +273,16 @@ mod settings_routes {
         settings::put(&app.db, "ticket_token", "v2:sealed")
             .await
             .expect("setting");
+        // S-9: whom alerts reach, the tracker's account and where the code goes to a model are an
+        // administrator's to read, like the webhook.
+        let administrative = [
+            ("notification_mail_to", "soc@example.org"),
+            ("ticket_user", "svc-vectispire@example.org"),
+            ("ai_review_openai_url", "https://models.internal/v1"),
+        ];
+        for (key, value) in administrative {
+            settings::put(&app.db, key, value).await.expect("setting");
+        }
 
         let read = app.get("/api/v1/settings", &user).await;
         assert_eq!(read.status, StatusCode::OK, "{}", read.text);
@@ -289,8 +299,20 @@ mod settings_routes {
         );
         assert_eq!(sla["configured"], false);
         assert_eq!(entry(&read.body, "target_visibility")["governorOnly"], true);
+        for (key, value) in administrative {
+            let seen = entry(&read.body, key);
+            assert_eq!(seen["value"], Value::Null, "{key}: {seen}");
+            assert!(
+                !read.text.contains(value),
+                "{key} reached a user: {}",
+                read.text
+            );
+        }
 
         let administered = app.get("/api/v1/settings", &admin).await;
+        for (key, value) in administrative {
+            assert_eq!(entry(&administered.body, key)["value"], value, "{key}");
+        }
         assert_eq!(
             entry(&administered.body, "notification_webhook_url")["value"],
             "https://hooks.example/x"

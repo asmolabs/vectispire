@@ -52,6 +52,7 @@ done
 # Each refused set, with the words its refusal must carry: refused for another reason, it proves nothing.
 reason() {
   case "$(basename "$1")" in
+    antivirus-missing.yaml)        echo "clamav.address is required" ;;
     dind-without-digest.yaml)      echo "/agents/dind/privileged/image" ;;
     missing-required.yaml)         echo "/database/url" ;;
     pool-size-zero.yaml)           echo "/database/poolSize" ;;

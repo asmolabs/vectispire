@@ -613,6 +613,18 @@ async fn sign_in_then_the_password_change_gate() {
     app.account("alice", Role::Admin, true).await;
     let token = app.token("alice").await;
     let second = app.token("alice").await;
+    // ASVS V7.2.4: each sign-in issues a token of its own, and a token nobody issued opens nothing, so a
+    // client has no session it could have chosen to fix.
+    assert_ne!(token, second);
+    let (status, _, _) = app
+        .call(
+            Method::GET,
+            "/api/v1/auth/me",
+            Some("chosen-by-the-client"),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
 
     // Owing a password change: who am I, yes; anything else, no.
     let (status, _, me) = app
@@ -4765,6 +4777,16 @@ async fn the_pipeline_wraps_the_router_the_binary_serves() {
     );
     let (_, headers, _) = app.call(Method::GET, "/actuator/health", None, None).await;
     assert!(headers.contains_key("x-request-id"));
+    // S-12: the actuator and SCIM, answered or refused, are kept by no cache — as the API is.
+    assert_eq!(
+        headers[axum::http::header::CACHE_CONTROL],
+        "no-cache, no-store, max-age=0, must-revalidate"
+    );
+    let (_, headers, _) = app.call(Method::GET, "/scim/v2/Users", None, None).await;
+    assert_eq!(
+        headers[axum::http::header::CACHE_CONTROL],
+        "no-cache, no-store, max-age=0, must-revalidate"
+    );
 
     let served = vectispire_server::routes::route_paths();
     for (method, path) in vectispire_server::pipeline::LONG_ROUTES {

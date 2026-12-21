@@ -184,6 +184,7 @@
       "additionalProperties": false,
       "properties": {
         "address": { "type": "string" },
+        "acknowledgeUnscanned": { "type": "boolean" },
         "connectTimeout": { "type": "string" },
         "scanTimeout": { "type": "string" }
       }

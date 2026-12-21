@@ -58,6 +58,9 @@ in a pod's log.
 {{- if not .Values.database.password.secretName -}}
 {{- fail "database.password.secretName is required." -}}
 {{- end -}}
+{{- if and (not .Values.clamav.address) (not .Values.clamav.acknowledgeUnscanned) -}}
+{{- fail "clamav.address is required: every uploaded file is scanned by clamd before it is parsed or stored (ASVS V5.4.3), and this chart runs none — give the host:port of yours. Set clamav.acknowledgeUnscanned to store uploads unscanned, knowingly." -}}
+{{- end -}}
 {{- if not .Values.secrets.encryptionKey.secretName -}}
 {{- fail "secrets.encryptionKey.secretName is required: without the key no secret can be saved, and with another one none can be read." -}}
 {{- end -}}

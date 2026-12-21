@@ -41,3 +41,5 @@ agents:
     excludeCidrs:
       - 10.244.0.0/16
       - 10.96.0.0/12
+clamav:
+  address: clamav.vectispire.svc.cluster.local:3310

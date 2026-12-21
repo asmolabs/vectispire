@@ -22,6 +22,7 @@ The engine is read from the URL. There is no separate dialect setting.
 | Variable | Default | Notes |
 |---|---|---|
 | `VECTISPIRE_PORT` | `3180` | The HTTP port. The API, the interface and the agent protocol share it. |
+| `VECTISPIRE_PUBLISH_ADDRESS` | `127.0.0.1` | Docker Compose only: the host address the port is published on. The port is plain HTTP, so it stays on the loopback and a TLS proxy on the host reaches it there; `0.0.0.0` publishes it on every interface, passwords, sessions and agent keys in clear. |
 | `VECTISPIRE_TRUSTED_PROXIES` | *none* | Addresses or CIDR ranges, comma-separated, whose `X-Forwarded-For` is believed. Empty means nothing is in front: the header is ignored and the peer's address is what the rate limiters and the audit log record. Behind a load balancer or an ingress, name it — otherwise every request arrives from it and the whole estate shares one rate-limit bucket. The address believed is the rightmost one in `X-Forwarded-For` that the list does not name — every line of the header read, in order, for a proxy that appends its hop as a line of its own — and it is only what that proxy saw: a proxy reached through a translated source (SNAT, a Kubernetes node's on `externalTrafficPolicy: Cluster`) passes that address on — see [Kubernetes](../getting-started/installation.md#kubernetes). Name proxies alone: a caller inside a named range is believed about any address. A port written after an address (`203.0.113.7:51234`, `[2001:db8::7]:51234`) is dropped, so one client is one address whatever its source port; a value that is no address at all (`unknown`, an obfuscated name) stands for the proxy that wrote it, not for a client of its own. |
 | `VECTISPIRE_PUBLIC_URL` | *none* | The base URL people reach this instance at. Named in a SARIF export's information URI and in a VEX document's identifier, so a document handed to somebody else says where it came from, and used for the links of e-mail notifications and project exports. Vectispire 2.0 (Rust) requires it when `VECTISPIRE_OIDC_ISSUER` is set — `https://`, plain `http://` only on `localhost` —: single sign-on's redirect URI is built on it and its cookies are `Secure`. |
 | `VECTISPIRE_REQUEST_TIMEOUT` | `60s` | Vectispire 2.0 (Rust) only. The longest a request may take, its body included; past it, `503`. It must exceed the agents' 30-second long poll. A change past it is still carried out — read it again before repeating it. |
@@ -48,7 +49,10 @@ See [Rotation and purge](../administration/maintenance.md).
 with `VECTISPIRE_ENCRYPTION_VAULT_ENDPOINT`, `VECTISPIRE_ENCRYPTION_VAULT_TOKEN` (or `…_TOKEN_FILE`),
 `VECTISPIRE_ENCRYPTION_VAULT_KEY_NAME` (default `vectispire`) and `VECTISPIRE_ENCRYPTION_VAULT_MOUNT_PATH`
 (default `transit`). Asking for Vault without an endpoint or a token stops the application rather than
-falling back to a local key.
+falling back to a local key. The endpoint is `https://` — a private CA in `VECTISPIRE_ENCRYPTION_VAULT_CA` —:
+since 2.0.0-rc.1, plain `http://` stops the start unless Vault is on this machine (`localhost`, `127.0.0.0/8`,
+`[::1]`), as the agent refuses it for its control plane — the token and every secret would cross the network
+in clear.
 
 **The Transit key must be derived**: `vault write -f transit/keys/vectispire derived=true`. Every secret
 is encrypted with the row it belongs to as its context, so a ciphertext moved to another row does not

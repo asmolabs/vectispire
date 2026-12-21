@@ -183,8 +183,12 @@ services:
     # see `docs/en/SWITCH_TO_RUST.md`).
     image: &control-plane-image ghcr.io/asmolabs/vectispire:2.0.0
     container_name: vectispire-control-plane
+    # **Published on this host's loopback unless told otherwise** (RC 1 review, S-10). The port is plain HTTP:
+    # published on every interface, as it was, it carried passwords, session tokens and the agents' keys in
+    # clear to anyone on the network. The TLS proxy in front of an installation reaches it on 127.0.0.1; set
+    # VECTISPIRE_PUBLISH_ADDRESS=0.0.0.0 only for a network where clear text is acceptable.
     ports:
-      - "${VECTISPIRE_PORT:-3180}:3180"
+      - "${VECTISPIRE_PUBLISH_ADDRESS:-127.0.0.1}:${VECTISPIRE_PORT:-3180}:3180"
     # **The OIDC variables arrive through a file, never as an empty value.** An optional `env_file`
     # keeps SSO disabled when absent cleanly. Copy `.env.oidc.example` to switch it on. The client
     # secret is not among them: it is a credential, and arrives as `/run/secrets/vectispire.oidc.client-secret`.
