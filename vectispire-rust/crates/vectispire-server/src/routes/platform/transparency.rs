@@ -332,10 +332,18 @@ pub(crate) fn scanners(lookup: &dyn Fn(&str) -> Option<String>) -> Vec<ScannerIm
     .collect()
 }
 
-/// A database's major version: `8.4.3` is `8`, `17.2 (Debian 17.2-1.pgdg120+1)` is `17`. A version that does not
-/// start with a digit is said whole of nothing: `unknown` rather than a guess.
+/// A database's major version: `8.4.3` is `8`, and PostgreSQL's `PostgreSQL 17.2 on x86_64-pc-linux-gnu, …` is
+/// `17`: its `version()` names the product first, which the PostgreSQL campaign found when only the leading digits
+/// were read. The first word that starts with a digit is the version; a statement with none says `unknown` rather
+/// than a guess.
 fn major(version: &str) -> String {
-    let major: String = version.chars().take_while(char::is_ascii_digit).collect();
+    let major: String = version
+        .split_whitespace()
+        .find(|word| word.starts_with(|c: char| c.is_ascii_digit()))
+        .unwrap_or_default()
+        .chars()
+        .take_while(char::is_ascii_digit)
+        .collect();
     if major.is_empty() {
         "unknown".to_owned()
     } else {
@@ -395,6 +403,10 @@ mod tests {
         }
         assert_eq!(major("8.4.3"), "8");
         assert_eq!(major("17.2 (Debian 17.2-1.pgdg120+1)"), "17");
+        assert_eq!(
+            major("PostgreSQL 17.2 on x86_64-pc-linux-gnu, compiled by gcc 12.2.0, 64-bit"),
+            "17"
+        );
         assert_eq!(major("MariaDB"), "unknown");
         let mirrored = ScannerImage {
             tool: EvidenceTool::Semgrep,
