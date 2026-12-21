@@ -268,37 +268,42 @@ in the cluster as opt-in pods.
     version can reach a remote daemon. Built-in reports and exports are not affected: they are
     rendered by the application itself.
 
-### The MySQL server
+### The database server
 
-Installed and backed up separately. The chart points at it:
+MySQL 8.4 LTS or 9.x, or PostgreSQL 17 or 19, installed and backed up separately. The chart points at it:
 
-- **One host in the URL.** `jdbc:mysql://mysql.example.org:3306/vectispire`. A URL listing several
-  hosts, or `mysql+srv`, is refused at startup: Vectispire must know the database's address to keep
-  webhooks from reaching it.
+- **A JDBC URL, one host.** `jdbc:mysql://mysql.example.org:3306/vectispire` or
+  `jdbc:postgresql://…`. A URL listing several hosts, or `mysql+srv`, is refused at startup: Vectispire
+  must know the database's address to keep webhooks from reaching it. The accounts' passwords come from
+  Secrets, applied to a `jdbc:` URL only; the chart refuses sqlx's own form (`mysql://user:password@…`).
 - **TLS.** Add `sslMode=VERIFY_IDENTITY` to the URL. If the server's certificate is from a private CA,
-  put that CA in a PKCS12 truststore and store it in a Secret named by `database.trustStore`. Then
-  add `trustCertificateKeyStoreUrl=file:/etc/vectispire/mysql/truststore.p12&trustCertificateKeyStoreType=PKCS12`
-  to the URL.
-- **`max_allowed_packet` at least `160M`.** Report exports travel hex-encoded at twice their size.
-- **UTC**: `default_time_zone = '+00:00'`. Some columns default to `CURRENT_TIMESTAMP`, which the
+  store that CA as PEM in a Secret named by `database.caCert`.
+- **Two accounts.** The schema's owner, which may change the schema, and the application's, which reads
+  and writes rows only. Create them with the statements of
+  [Database accounts and their privileges](https://github.com/asmolabs/vectispire/blob/main/docs/en/SWITCH_TO_RUST.md#database-accounts-and-their-privileges).
+  Before each start, an init container brings the schema up to date under the owner, whose password it
+  alone receives; the control plane then serves under the application's account.
+- **`max_allowed_packet` at least `160M`** (MySQL). Report exports travel hex-encoded at twice their size.
+- **UTC**: `default_time_zone = '+00:00'` (MySQL). Some columns default to `CURRENT_TIMESTAMP`, which the
   server evaluates in the session's time zone. Do not set `TZ` on the pod.
-- **Back up before every upgrade.** Migrations run at startup and have no way back. Rolling back
-  means restoring the backup and the previous image digest. The step from the previous release is
-  executed every night on MySQL over a database holding data, which then reads
-  back unchanged; a release is not cut on a night that failed.
+- **Back up before every upgrade.** Migrations have no way back. Rolling back means restoring the backup
+  and the previous image digest. The step from the previous release is executed on every change over a
+  database holding data, which then reads back unchanged.
 
 ### Installing
 
 ```bash
 kubectl create namespace vectispire
 kubectl -n vectispire create secret generic vectispire-database \
-  --from-literal=password='<the database password>'   # gitleaks:allow
+  --from-literal=password='<the application account's password>'   # gitleaks:allow
+kubectl -n vectispire create secret generic vectispire-database-owner \
+  --from-literal=password='<the schema owner's password>'   # gitleaks:allow
 kubectl -n vectispire create secret generic vectispire-keys \
   --from-literal=encryption-key="$(openssl rand -base64 32)" \
   --from-literal=bootstrap-password="$(openssl rand -base64 24)"   # gitleaks:allow
 kubectl -n vectispire create secret tls vectispire-tls --cert=tls.crt --key=tls.key
 
-cp deploy/helm/vectispire/values.example.yaml my-values.yaml   # edit it
+cp deploy/helm/vectispire/values.example.yaml my-values.yaml   # edit it, with the release's image digests
 helm install vectispire deploy/helm/vectispire -n vectispire -f my-values.yaml
 ```
 

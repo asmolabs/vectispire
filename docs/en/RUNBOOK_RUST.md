@@ -86,15 +86,17 @@ The image's health check is the binary asking itself: `HEALTHCHECK --interval=30
 
 ### With Helm
 
-The chart (`deploy/helm/vectispire/`) runs **either line's images**, chosen by `image` and `agents.image`; its default is still Java's `1.0.0-rc.1`
-(`values.yaml`). For Vectispire 2, point them at the 2.0.0 images **by digest** (the chart refuses to render without one). Both lines answer the
-chart's three probes (section 2). The chart's own pieces for Vectispire 2: `database.caCert` (the database's CA as PEM, mounted and named by
-`VECTISPIRE_DB_SSL_ROOT_CERT`), `agents.caBundle` (`VECTISPIRE_TLS_CA_BUNDLE`), and the secret files under the names the Rust binaries read. The mail
-relay's and the OIDC provider's CA go in `extraEnv`. A complete chart install with the Rust images is **not** shown by this repository
-(`vectispire-rust/TODO-develop.md`, "La bascule réelle").
+The chart (`deploy/helm/vectispire/`, version `2.0.0-rc.1`) deploys **Vectispire 2's images only**, by the digests the release notes name: the
+chart leaves `image.digest` and `agents.image.digest` empty until the release has pushed them, and refuses to render without them. Java's 1.0 is
+deployed by the 1.0 chart, from its own tag. Its pieces: `database.caCert` (the database's CA as PEM, named by `VECTISPIRE_DB_SSL_ROOT_CERT`),
+`agents.caBundle` (`VECTISPIRE_TLS_CA_BUNDLE`), the secret files under the names the binaries read; the mail relay's and the OIDC provider's CA
+go in `extraEnv`. `scripts/check-chart.sh` renders and refuses it in CI (`chart` job); an install with two accounts was run on k3d on 2026-12-21.
 
-**Schema first.** The chart renders no hook for `vectispire upgrade-schema`: run it under the schema owner's account as a `pre-install,pre-upgrade`
-hook Job before the control plane starts; the example is in `deploy/helm/vectispire/README.md`. A failed hook stops `helm upgrade` before the pod is replaced.
+**Schema first, under its owner.** Each pod starts with an init container, `upgrade-schema`, under `database.owner` (the schema's owner, whose
+password is mounted there alone); the control plane then serves under `database.user`, the application's account. A failed upgrade keeps the pod
+from starting: read `kubectl logs <pod> -c upgrade-schema`, then restore the backup or fix and start again. `database.acknowledgeSingleAccount`
+removes the init container for an installation whose single account owns the schema. From a 1.0 chart release, `helm upgrade
+--reset-then-reuse-values`: `--reuse-values` carries the previous chart's Java keys, which the schema refuses.
 
 The stop grace is set to cover the Rust stop: `terminationGracePeriodSeconds` (`values.yaml`, "How long Kubernetes waits between SIGTERM and SIGKILL").
 

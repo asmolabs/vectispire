@@ -5,6 +5,9 @@ database:
   poolSize: 0
   password:
     secretName: vectispire-database
+  owner:
+    password:
+      secretName: vectispire-database-owner
 secrets:
   encryptionKey:
     secretName: vectispire-keys

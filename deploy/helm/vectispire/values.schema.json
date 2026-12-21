@@ -125,19 +125,21 @@
       "additionalProperties": false,
       "required": ["url", "user", "password"],
       "properties": {
-        "url": { "type": "string", "pattern": "^jdbc:" },
+        "url": { "type": "string", "pattern": "^jdbc:(mysql|postgresql)://" },
         "user": { "type": "string", "minLength": 1 },
         "poolSize": { "type": "integer", "minimum": 1, "maximum": 1000 },
         "password": { "$ref": "#/definitions/requiredSecretRef" },
-        "trustStore": {
+        "owner": {
+          "$comment": "The schema's owner, under which the init container runs upgrade-schema. Its secretName is required unless acknowledgeSingleAccount, a guard _helpers.tpl holds since it weighs two values.",
           "type": "object",
           "additionalProperties": false,
+          "required": ["user", "password"],
           "properties": {
-            "secretName": { "$ref": "#/definitions/secretName" },
-            "key": { "$ref": "#/definitions/secretKey" },
-            "mountPath": { "$ref": "#/definitions/absolutePath" }
+            "user": { "type": "string", "minLength": 1 },
+            "password": { "$ref": "#/definitions/secretRef" }
           }
         },
+        "acknowledgeSingleAccount": { "type": "boolean" },
         "caCert": { "$ref": "#/definitions/secretRef" }
       }
     },
@@ -277,7 +279,6 @@
         "controlPlaneUrl": { "type": "string" },
         "token": { "$ref": "#/definitions/secretRef" },
         "signingKey": { "$ref": "#/definitions/secretRef" },
-        "trustStore": { "$ref": "#/definitions/secretRef" },
         "caBundle": { "$ref": "#/definitions/secretRef" },
         "knownHosts": { "type": "string" },
         "pluginRegistry": { "type": "string" },

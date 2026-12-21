@@ -2,19 +2,27 @@
 #   helm install vectispire deploy/helm/vectispire -n vectispire -f values.example.yaml
 #
 # The Secrets named below are created beforehand (README.md, "Secrets"); none is written here.
+#
+# The images' digests are the release's, which its notes name: the chart leaves them empty until then.
+#   image:
+#     digest: "sha256:<the control plane's, from the release notes>"
 
 database:
-  # The server's CA in a PKCS12 truststore, from the Secret `vectispire-mysql-trust` — the Java control
-  # plane's (Connector/J). Vectispire 2 (Rust) reads no keystore: it takes the CA as a PEM file in
-  # `VECTISPIRE_DB_SSL_ROOT_CERT` and refuses `trustCertificateKeyStoreUrl` (docs/en/SWITCH_TO_RUST.md).
-  url: jdbc:mysql://mysql.example.org:3306/vectispire?sslMode=VERIFY_IDENTITY&trustCertificateKeyStoreUrl=file:/etc/vectispire/mysql/truststore.p12&trustCertificateKeyStoreType=PKCS12
-  user: vectispire
+  # The server's CA as PEM, from the Secret `vectispire-db-ca`, verified against the server's name.
+  url: jdbc:mysql://mysql.example.org:3306/vectispire?sslMode=VERIFY_IDENTITY
+  user: vectispire_app
   password:
     secretName: vectispire-database
     key: password
-  trustStore:
-    secretName: vectispire-mysql-trust
-    key: truststore.p12
+  # The schema's owner, under which the init container upgrades the schema (README.md, "The database").
+  owner:
+    user: vectispire_owner
+    password:
+      secretName: vectispire-database-owner
+      key: password
+  caCert:
+    secretName: vectispire-db-ca
+    key: ca.pem
 
 secrets:
   encryptionKey:

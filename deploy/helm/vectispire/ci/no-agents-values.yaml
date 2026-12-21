@@ -3,6 +3,9 @@ database:
   url: jdbc:mysql://db.example.org:3306/vectispire?sslMode=VERIFY_IDENTITY
   password:
     secretName: vectispire-database
+  owner:
+    password:
+      secretName: vectispire-database-owner
 secrets:
   encryptionKey:
     secretName: vectispire-keys

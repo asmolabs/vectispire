@@ -1,0 +1,16 @@
+# Refused by the templates: no owner for the schema, and no acknowledgement that the application's account owns
+# it — the control plane would migrate under an account that serves (ASVS V13.2.2).
+database:
+  url: jdbc:mysql://db.example.org:3306/vectispire
+  password:
+    secretName: vectispire-database
+secrets:
+  encryptionKey:
+    secretName: vectispire-keys
+trustedProxies: 10.0.0.0/8
+ingress:
+  className: nginx
+  tls:
+    secretName: vectispire-tls
+networkPolicy:
+  enabled: true

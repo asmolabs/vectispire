@@ -46,8 +46,14 @@ in a pod's log.
 {{- if not .Values.database.url -}}
 {{- fail "database.url is required: the chart deploys no database (decision 0038 §4)." -}}
 {{- end -}}
-{{- if not (hasPrefix "jdbc:" .Values.database.url) -}}
-{{- fail "database.url is a JDBC URL — jdbc:mysql://db.example.org:3306/vectispire." -}}
+{{- if not (regexMatch "^jdbc:(mysql|postgresql)://" .Values.database.url) -}}
+{{- fail "database.url is a JDBC URL — jdbc:mysql://db.example.org:3306/vectispire or jdbc:postgresql://…. The accounts' names and passwords reach the pod as VECTISPIRE_DB_USER and a file, which the control plane applies to a jdbc: URL only: sqlx's own form (mysql://user:password@…) keeps the credentials it carries, and would silently drop the Secrets." -}}
+{{- end -}}
+{{- if and (not .Values.database.acknowledgeSingleAccount) (not .Values.database.owner.password.secretName) -}}
+{{- fail "database.owner.password.secretName is required: the schema's owner applies the migrations in an init container, and the application's account serves with no right on the schema (ASVS V13.2.2). Set database.acknowledgeSingleAccount if one account owns the schema and serves." -}}
+{{- end -}}
+{{- if and (not .Values.database.acknowledgeSingleAccount) (eq .Values.database.owner.user .Values.database.user) -}}
+{{- fail "database.owner.user is database.user: one account would change the schema and serve. Give the application its own account, or set database.acknowledgeSingleAccount." -}}
 {{- end -}}
 {{- if not .Values.database.password.secretName -}}
 {{- fail "database.password.secretName is required." -}}

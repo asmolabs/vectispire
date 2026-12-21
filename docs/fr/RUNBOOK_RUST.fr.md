@@ -84,15 +84,18 @@ l'extérieur, servez-vous de votre client sur le port publié. **Rien dans ce d�
 
 ### Avec Helm
 
-Le chart (`deploy/helm/vectispire/`) fait tourner les images de **l'une ou l'autre version**, au choix de `image` et `agents.image` ; son défaut reste le `1.0.0-rc.1` Java
-(`values.yaml`). Pour Vectispire 2, pointez-les sur les images 2.0.0 **par condensat** (le chart refuse de se rendre sans un). Les deux versions répondent aux trois sondes du
-chart (section 2). Les pièces du chart propres à Vectispire 2 : `database.caCert` (l'AC de la base en PEM, montée et nommée par `VECTISPIRE_DB_SSL_ROOT_CERT`),
-`agents.caBundle` (`VECTISPIRE_TLS_CA_BUNDLE`), et les fichiers de secrets sous les noms que lisent les binaires Rust. L'AC du relais de messagerie et celle du fournisseur
-OIDC vont dans `extraEnv`. Une installation complète du chart avec les images Rust **n'est pas** montrée par ce dépôt (`vectispire-rust/TODO-develop.md`, « La bascule réelle »).
+Le chart (`deploy/helm/vectispire/`, version `2.0.0-rc.1`) déploie **les seules images de Vectispire 2**, par les condensats que nomment les notes de
+version : il laisse `image.digest` et `agents.image.digest` vides jusqu'à ce que la publication ait poussé les images, et refuse de se rendre sans eux.
+La 1.0 Java se déploie avec le chart 1.0, depuis son propre tag. Ses pièces : `database.caCert` (l'AC de la base en PEM, nommée par
+`VECTISPIRE_DB_SSL_ROOT_CERT`), `agents.caBundle` (`VECTISPIRE_TLS_CA_BUNDLE`), les fichiers de secrets sous les noms que lisent les binaires ; l'AC du
+relais de messagerie et celle du fournisseur OIDC vont dans `extraEnv`. `scripts/check-chart.sh` le rend et vérifie ses refus en CI (job `chart`) ;
+une installation à deux comptes a tourné sur k3d le 21/12/2026.
 
-**Le schéma d'abord.** Le chart ne rend aucun crochet pour `vectispire upgrade-schema` : lancez-le sous le compte propriétaire du schéma, en Job de crochet
-`pre-install,pre-upgrade`, avant que le plan de contrôle démarre ; l'exemple est dans `deploy/helm/vectispire/README.md`. Un crochet en échec arrête `helm upgrade` avant le
-remplacement du pod.
+**Le schéma d'abord, sous son propriétaire.** Chaque pod démarre par un conteneur d'initialisation, `upgrade-schema`, sous `database.owner` (le
+propriétaire du schéma, dont le mot de passe n'est monté que là) ; le plan de contrôle sert ensuite sous `database.user`, le compte de l'application. Une
+mise à niveau en échec empêche le pod de démarrer : lisez `kubectl logs <pod> -c upgrade-schema`, puis restaurez la sauvegarde ou corrigez et relancez.
+`database.acknowledgeSingleAccount` retire ce conteneur pour une installation dont le compte unique possède le schéma. Depuis une release du chart 1.0,
+`helm upgrade --reset-then-reuse-values` : `--reuse-values` reporte les clés Java du chart précédent, que le schéma refuse.
 
 Le délai d'arrêt est réglé pour couvrir l'arrêt Rust : `terminationGracePeriodSeconds` (`values.yaml`, « How long Kubernetes waits between SIGTERM and SIGKILL »).
 

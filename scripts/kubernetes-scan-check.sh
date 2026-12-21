@@ -208,11 +208,17 @@ docker exec "$AGENTS_NODE" ctr -n k8s.io images tag "$agent_ref" "${agent_ref%:*
 # every scan pod is excluded from (agents.kubernetes.apiServer.cidrs).
 api_endpoint="$(k get endpoints kubernetes -n default -o jsonpath='{.subsets[0].addresses[0].ip}')"
 
-# ── The database: MySQL at the composition's digest, in the release's namespace.
+# ── The database: MySQL at the composition's digest, in the release's namespace, with the chart's two accounts —
+# the schema's owner, which the init container migrates under, and the application's, rows only (ASVS V13.2.2).
 echo "── the database"
-db_password="$(openssl rand -hex 16)"
 k create namespace vectispire > /dev/null
-k create secret generic vectispire-database -n vectispire --from-literal=password="$db_password" > /dev/null
+k create secret generic vectispire-database -n vectispire --from-literal=password="$(openssl rand -hex 16)" > /dev/null
+k create secret generic vectispire-database-owner -n vectispire --from-literal=password="$(openssl rand -hex 16)" > /dev/null
+# Sourced by the image's entrypoint after it created the owner (MYSQL_USER): `docker_process_sql` runs as root.
+k create configmap mysql-accounts -n vectispire --from-literal=app.sh='docker_process_sql --database=mysql <<SQL
+create user '"'"'vectispire_app'"'"'@'"'"'%'"'"' identified by '"'"'$APP_PASSWORD'"'"';
+grant select, insert, update, delete on vectispire.* to '"'"'vectispire_app'"'"'@'"'"'%'"'"';
+SQL' > /dev/null
 k create secret generic vectispire-keys -n vectispire \
   --from-literal=encryption-key="$(openssl rand -base64 32)" \
   --from-literal=bootstrap-password="Check-$(openssl rand -hex 12)!" > /dev/null
@@ -233,11 +239,14 @@ spec:
         env:
         - {name: MYSQL_RANDOM_ROOT_PASSWORD, value: "yes"}
         - {name: MYSQL_DATABASE, value: vectispire}
-        - {name: MYSQL_USER, value: vectispire}
-        - {name: MYSQL_PASSWORD, valueFrom: {secretKeyRef: {name: vectispire-database, key: password}}}
+        - {name: MYSQL_USER, value: vectispire_owner}
+        - {name: MYSQL_PASSWORD, valueFrom: {secretKeyRef: {name: vectispire-database-owner, key: password}}}
+        - {name: APP_PASSWORD, valueFrom: {secretKeyRef: {name: vectispire-database, key: password}}}
         ports: [{containerPort: 3306}]
+        volumeMounts: [{name: accounts, mountPath: /docker-entrypoint-initdb.d, readOnly: true}]
         readinessProbe: {exec: {command: [sh, -c, "mysqladmin ping -h 127.0.0.1 --silent"]}, periodSeconds: 3}
         resources: {requests: {memory: 512Mi, cpu: 100m}, limits: {memory: 1Gi}}
+      volumes: [{name: accounts, configMap: {name: mysql-accounts}}]
 ---
 apiVersion: v1
 kind: Service
@@ -278,7 +287,11 @@ image:
   digest: "$cp_digest"
 database:
   url: jdbc:mysql://mysql.vectispire.svc.cluster.local:3306/vectispire
+  user: vectispire_app
   password: {secretName: vectispire-database}
+  owner:
+    user: vectispire_owner
+    password: {secretName: vectispire-database-owner}
 secrets:
   encryptionKey: {secretName: vectispire-keys}
   bootstrapPassword: {secretName: vectispire-keys}

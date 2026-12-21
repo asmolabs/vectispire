@@ -178,9 +178,13 @@ and the agent's TLS link. The same `.env` serves:
 docker compose up -d
 ```
 
-**With the Helm chart**, point `image` and `agents.image` at Vectispire 2's images by their digests; the chart renders
-both lines' settings and each reads its own. Replace the PKCS12 `database.trustStore` and `agents.trustStore` with
-PEM files: `database.caCert` and `agents.caBundle`. The probes are the same paths.
+**With the Helm chart**, install the `2.0.0` chart (`deploy/helm/vectispire/`), which deploys Vectispire 2's images
+alone, by the digests the release notes name. Its PEM files replace the 1.0 chart's PKCS12 `database.trustStore` and
+`agents.trustStore`, which it no longer knows: `database.caCert` and `agents.caBundle`. It needs the two database
+accounts below: `database.user` the application's, `database.owner` the schema's, under which an init container runs
+`vectispire upgrade-schema` before each start. Upgrading a 1.0 chart release: `helm upgrade
+--reset-then-reuse-values`, since `--reuse-values` carries the Java keys its schema refuses. The probes are the same
+paths.
 
 **Verifying a release.** Each `v2.*` release publishes both images on `ghcr.io`, signed by their digest, with a
 CycloneDX SBOM and build provenance attested; the Linux binaries and the SBOMs are attached to the release with a
@@ -424,8 +428,8 @@ settings, nothing else: no `ENCRYPTION_KEY` is handed to the job that holds the 
 status: `0` the schema current; `1` the connection or a migration failed (a Java database is refused here,
 naming `vectispire migrate`); `2` refused before connecting — an argument, or a database setting. The name
 is not `migrate-…` on purpose: `migrate` converts a Java database into a new one, once; `upgrade-schema` brings
-Vectispire 2's own database to its version, at every upgrade. In Kubernetes it is a Job, or a
-`pre-upgrade` hook ([the chart's README](../../deploy/helm/vectispire/README.md#the-database)).
+Vectispire 2's own database to its version, at every upgrade. The Helm chart runs it as an init container under
+`database.owner`, once the previous pod has stopped ([the chart's README](../../deploy/helm/vectispire/README.md#the-database)).
 
 Started by mistake with the application's account on a database a version behind, a new version stops at
 the first statement its account may not run, writing nothing: `upgrade-schema` under the owner then applies

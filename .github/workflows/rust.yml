@@ -30,8 +30,9 @@ on:
       - 'scripts/pull-pinned-image.sh'
       # The previous release's image, resolved and verified for the `previous-agent` job.
       - 'scripts/release-image.sh'
-      # The chart's Role, which the `kubernetes` job's suite runs under.
-      - 'deploy/helm/vectispire/templates/agents/scans-role.yaml'
+      # The chart, which `chart` renders and the `kubernetes` job's suite runs under (its Role).
+      - 'deploy/helm/**'
+      - 'scripts/check-chart.sh'
 
 permissions:
   contents: read
@@ -524,6 +525,25 @@ jobs:
         env:
           KEEP: '0'
         run: ./scripts/test-kubernetes.sh
+
+  # **The Helm chart, rendered and refused** (scripts/check-chart.sh): every value set under ci/ lints and renders,
+  # every one under ci/refused/ is refused for its own reason, the schema's owner stays in the init container, and
+  # the images' tags are the chart's appVersion. Helm by its release digest, as any downloaded tool.
+  chart:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: helm 4.3.3, by its digest
+        run: |
+          curl -fsSLo helm.tgz https://get.helm.sh/helm-v4.3.3-linux-amd64.tar.gz
+          echo "6cdf79e68da335e67f615c89c9ff090ff4733dbfef5ee8fd5f93ffbdd7460656  helm.tgz" | sha256sum -c -
+          tar -xzf helm.tgz linux-amd64/helm && sudo install -m 0755 linux-amd64/helm /usr/local/bin/helm
+          rm -rf helm.tgz linux-amd64
+      - name: the chart, rendered and refused
+        run: scripts/check-chart.sh
 
   # **The Docker executor against a real daemon** — the one every default installation runs, and until this job
   # the one no pipeline ran: its suite (vectispire-scanning's `--features docker-tests`) and the control plane's
