@@ -3634,6 +3634,21 @@ section.lines .lines-tools > p {
   font-weight: 600;
 }
 
+/* The answers side by side, wrapping as a whole: squeezed into the panel's width one beside the other, a
+   template's word ("Not applicable") broke into a column of single words. */
+.checklist-zones .line-detail article.line .line-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: var(--space-3) 0 var(--space-2);
+}
+
+.checklist-zones .line-detail article.line .line-acts > button {
+  flex: 0 1 auto;
+  margin: 0;
+  max-width: 100%;
+}
+
 .checklist-more {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr));
