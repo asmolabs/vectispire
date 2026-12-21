@@ -126,7 +126,7 @@ nomment alors.
 
 ## 2. Les sondes
 
-Trois, toutes en `GET`, toutes anonymes (`ANONYMOUS`, `crates/vectispire-server/src/http/auth.rs`), enregistrées dans `crates/vectispire-server/src/routes.rs` et **jamais
+Trois, toutes en `GET`, toutes anonymes (`ANONYMOUS`, `crates/vectispire-server/src/http/auth.rs`), enregistrées dans `crates/vectispire-server/src/routes/platform.rs` (`health_routes`) et **jamais
 délestées** (`pipeline.rs`, `shed` : une instance à sa limite est occupée, pas morte, et une sonde délestée la ferait tuer). La réponse est `{"status":"UP"}` en 200 ou
 `{"status":"DOWN"}` en 503, rien d'autre : **ce qui a échoué est dans le journal, jamais dans la réponse** (`crates/vectispire-server/src/routes/platform/health.rs`).
 
