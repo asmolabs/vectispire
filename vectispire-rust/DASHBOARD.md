@@ -12,7 +12,7 @@ python3 vectispire-rust/scripts/dashboard.py --record   # et ajoute le commit co
 ## En bref _(généré)_
 
 <!-- generated:overview -->
-État au 21/12/2026, `179e84cd5` sur `fix/rc1-audit-db-tls` + 31 fichier(s) non commités.
+État au 21/12/2026, `abda4ba2b` sur `fix/rc1-small` + 1 fichier(s) non commités.
 
 | Indicateur | Valeur | Progression |
 |---|---|---|
@@ -20,8 +20,8 @@ python3 vectispire-rust/scripts/dashboard.py --record   # et ajoute le commit co
 | Contrats externes (agent, CI/CD, entrants) | 70 / 70 | ████████████████████ 100 % |
 | Exigences ASVS niveau 2 implémentées | 177 / 201 applicables | ██████████████████░░ 88 % |
 | Exigences ASVS partielles / à faire | 17 / 0 | |
-| Tests (déclarés) | 3037 | |
-| Lignes de Rust (`src/`) | 309501 | |
+| Tests (déclarés) | 3043 | |
+| Lignes de Rust (`src/`) | 310258 | |
 <!-- /generated:overview -->
 
 ## Décisions en attente
@@ -41,12 +41,14 @@ python3 vectispire-rust/scripts/dashboard.py --record   # et ajoute le commit co
 
 ## Prochaines étapes
 
-_Mis à jour le 20/12/2026. Le détail de ce qui est fait est dans l'historique git et dans les sections générées ;
+_Mis à jour le 21/12/2026. Le détail de ce qui est fait est dans l'historique git et dans les sections générées ;
 cette liste ne garde que ce qui reste._
 
-1. **Livrer la première 2.0.0** : aucun tag `v2.*` n'existe encore. Tant qu'il manque, `previous-agent.sh`,
-   l'exercice de montée de version et la comparaison d'API (`api-compat.sh`) passent en le disant, sans rien
-   comparer : ils ne vérifient vraiment qu'à partir de la première release (`release-rust.yml`).
+1. **Étiqueter `v2.0.0-rc.1`** : l'espace de travail est en `2.0.0-rc.1`, la composition et le chart aussi. La
+   revue de la RC 1 (20/12/2026) est traitée en entier avant le tag : ses constats bloquants et S-1 à S-13 sont
+   fusionnés ; A-3, A-6 à A-16, S-14 et E-6 à E-12 sont en cours ; restent ensuite les captures d'écran, la
+   documentation et les notes de version à reprendre sur l'état final. Tant qu'aucun tag `v2.*` n'existe,
+   `previous-agent.sh`, l'exercice de montée de version et `api-compat.sh` passent en le disant, sans rien comparer.
 2. **La bascule réelle** d'une installation Java 1.0 (V106) : rien de connu ne manque côté code
    (`vectispire migrate`, guide `docs/*/SWITCH_TO_RUST*`) ; elle reste à faire sur une vraie installation.
 3. **Les vérifications jamais faites** : l'agent démarré dans un vrai pod avec le chart complet (le job
@@ -56,18 +58,19 @@ cette liste ne garde que ce qui reste._
    par jeton).
 5. **Le schéma Rust** : les améliorations restantes, une par une, en migrations (identifiants `char(36)`, `NULL`
    pour faux, orthographes d'Hibernate). `V16` a déjà aligné MySQL sur PostgreSQL ; le schéma est à `V19`.
-6. **ASVS niveau 2** : 16 exigences partielles (le tableau généré ci-dessous), dont V12 Secure Communication,
+6. **ASVS niveau 2** : 17 exigences partielles (le tableau généré ci-dessous), dont V12 Secure Communication,
    le chapitre le moins couvert.
 7. **Un test d'intrusion indépendant**, par un cabinet extérieur : la fiche de contrôle et le guide de l'auditeur
    disent qu'il n'a pas encore été réalisé (ZAP, automatisé, tourne chaque nuit).
 8. **Une répétition de `vectispire migrate` sur une copie d'une vraie base Java** de production : durée, volumes,
    contrôle des empreintes, et un retour arrière écrit et essayé.
 
-**Fait depuis la dernière mise à jour de cette section** : `rust-2` est sur GitHub et `rust.yml` tourne sur
-chaque push et chaque PR ; l'arbre Java a quitté la branche ; le profil `with-agent` du compose joint l'agent en
-TLS par `agent-tls` ; la vue simplifiée (lots D1 à F : « Mon travail », « Puis-je livrer ? », le plan de
-correction, les pages du product owner et des rôles sécurité, « Est-ce utilisé ? », les cartes de checklist)
-est fusionnée ; la langue de chaque compte est retenue (`V18`).
+**Fait depuis la dernière mise à jour de cette section** : la revue de la RC 1 — l'entrée d'audit validée avec son
+action (`V19`, A-4), le contrat typé avant d'être figé (A-2), la version rapportée avec son suffixe (A-1), le chart
+Helm 2.0.0, la checklist de projet en trois zones et cinq écrans retouchés (E-1 à E-5) ; en sécurité, le second
+facteur exigé des développeurs, la transparence réservée à ses lecteurs, `no-store` sur `/scim/` et `/actuator/`,
+Vault en HTTP simple refusé hors de la machine, Compose publié sur `127.0.0.1`, l'antivirus exigé par le chart et
+trois réglages devenus secrets (S-1 à S-13). Le site du guide se publie depuis un tag `v2.*`.
 
 ## Points d'attention
 
@@ -271,18 +274,18 @@ Le registre complet: [`ASVS_RUST.fr.md`](../docs/architecture/security/fr/ASVS_R
 | Crate | Tests | Lignes (`src/`) |
 |---|---|---|
 | `agent` | 48 | 2711 |
-| `contracts` | 40 | 17493 |
+| `contracts` | 40 | 17497 |
 | `crypto` | 73 | 5134 |
 | `domain` | 139 | 47 |
 | `domain-assessment` | 223 | 22455 |
-| `domain-delivery` | 168 | 27591 |
+| `domain-delivery` | 169 | 27654 |
 | `domain-findings` | 433 | 34370 |
-| `domain-platform` | 265 | 20915 |
+| `domain-platform` | 265 | 20925 |
 | `kernel` | 19 | 1533 |
 | `scanning` | 165 | 15065 |
-| `server` | 845 | 62366 |
+| `server` | 847 | 62599 |
 | `storage` | 163 | 43055 |
-| `ui` | 435 | 55527 |
+| `ui` | 438 | 55974 |
 | `verify` | 21 | 1239 |
 
 _Déclarés, pas exécutés: les suites base de données tournent par `scripts/test-databases.sh` sur MySQL 9.4, PostgreSQL 17.6 et 19.0._
@@ -371,6 +374,7 @@ Un relevé par commit, ajouté par `--record`; l'écart avec le relevé précéd
 | 2026-12-20 | `632e0cecb+` | 385 (+3) | 70 (+0) | 178 / 16 / 0 | 3031 (+15) | 308522 (+1764) |
 | 2026-12-20 | `1ff116aaa+` | 385 (+0) | 70 (+0) | 178 / 16 / 0 | 3034 (+3) | 308753 (+231) |
 | 2026-12-21 | `179e84cd5+` | 385 (+0) | 70 (+0) | 177 / 17 / 0 | 3037 (+3) | 309501 (+748) |
+| 2026-12-21 | `abda4ba2b` | 385 (+0) | 70 (+0) | 177 / 17 / 0 | 3043 (+6) | 310258 (+757) |
 <!-- /generated:history -->
 
 ## Commits _(généré)_
@@ -378,7 +382,20 @@ Un relevé par commit, ajouté par `--record`; l'écart avec le relevé précéd
 <!-- generated:commits -->
 | Date | Commit | Sujet |
 |---|---|---|
-| 2026-12-21 | `179e84cd5` | fix(database): a root certificate given verifies the server's identity, and an unverified connection is said at every start |
+| 2026-12-21 | `abda4ba2b` | chore(rc1): the composition runs 2.0.0-rc.1, the C4 images are pinned, stale working notes leave (A-15) |
+| 2026-12-21 | `7eefbf5d3` | fix(transparency): PostgreSQL's version names the product first, and its major is the first number |
+| 2026-12-21 | `73c96cd97` | fix(security): developers owe a second factor, and transparency keeps two details to its auditors (S-7, S-8) |
+| 2026-12-21 | `69d75d5a9` | fix(security): five low findings of the RC 1 review (S-9 to S-13) |
+| 2026-12-21 | `c16031843` | fix(ui): the account tools close on Escape from their toggle, and the browser suite measures sign-out |
+| 2026-12-21 | `58fedcb1c` | fix(ui): five screens the RC 1 review found cramped, cut or repeated (E-1 to E-5) |
+| 2026-12-21 | `70ccd6499` | fix(transparency): the screen and the signed dossier say they describe the control plane, not the agents |
+| 2026-12-21 | `51ece6ada` | feat(helm): the chart is 2.0.0 — Vectispire 2's images, the schema upgraded under its owner, rendered in CI |
+| 2026-12-21 | `e9f667009` | fix(ui): the chosen line's answers wrap as buttons, never word by word |
+| 2026-12-21 | `f78916075` | fix(ui): the chosen line's question at the size of the rows |
+| 2026-12-21 | `df81f7c78` | fix(ui): the focus stays on the row a click chose, and a row shows two lines of its question |
+| 2026-12-21 | `b3fee8e45` | feat(ui): the project checklist in three zones — chapters, compact rows, the line in full |
+| 2026-12-21 | `fba51375d` | fix(audit): a governance action and its audit entry commit together |
+| 2026-12-21 | `d94bc1c9a` | fix(database): a root certificate given verifies the server's identity, and an unverified connection is said at every start |
 | 2026-12-20 | `f64ce9dbf` | docs: the tag carries the workspace's suffix; path identifiers, stored vocabularies and the untyped answers, in both languages |
 | 2026-12-20 | `cc0fe5634` | fix(contract): identifiers, the agent's claim and stored vocabularies typed before the first v2 tag freezes them |
 | 2026-12-20 | `0abc35a06` | fix(release): a candidate reports its suffix — the workspace is 2.0.0-rc.1 and the tag is compared whole |
@@ -395,17 +412,4 @@ Un relevé par commit, ajouté par `--record`; l'écart avec le relevé précéd
 | 2026-12-20 | `5a6726a94` | feat: a transparency screen says what the installation runs, how its scanners are isolated and how to check what it signs |
 | 2026-12-20 | `1a55b4b56` | fix(ui): four screens no longer spill: the compliance history's months, the quality rankings' count, the posture's risk points and the settings' contents |
 | 2026-12-18 | `f55ef0523` | feat(ui): a checklist line reads as a question and is answered on its card; a chapter shows its progress |
-| 2026-12-20 | `fb39b126d` | fix(ui): the licence figures read as cards, the save button keeps its size, and the server's English reason is left out |
-| 2026-12-20 | `414635321` | feat(ui): the licences screen puts what is refused first and groups the rest |
-| 2026-12-20 | `c40aea129` | fix(ui): the blast radius table fits its card: the target column no longer takes the whole width |
-| 2026-12-20 | `3c6ecbc6d` | fix(ui): a target held back by its failed scan says so, the menu's entries step in under their group, folded group icons stand out, and the scan words read in French |
-| 2026-12-20 | `42cb2c781` | fix(ui): the menu no longer scrolls sideways, the tab names a simplified screen as its menu does, and the backlog's deadline fits |
-| 2026-12-19 | `e495e75be` | test: the language route is the audit reader's too, and the catalogue counts 58 settings |
-| 2026-12-19 | `fb4bc35d8` | fix(ui): the account's language is kept in the browser too, for the next sign-in page |
-| 2026-12-19 | `94ae2ca3a` | feat: a default interface language for everyone, and each account's last choice kept |
-| 2026-12-19 | `9bca564fa` | fix(ui): the refusal recorded in the audit log reads in French |
-| 2026-12-19 | `a845660da` | feat: "Is this being used?" — adoption counted by role, never named |
-| 2026-12-19 | `5b59210db` | feat(ui): "State of security" and "One decision at a time" for the security roles |
-| 2026-12-19 | `5bc79aed0` | test(e2e): the report test chooses the normal view, where a project's reports are |
-| 2026-12-19 | `a0f41f5fa` | feat(ui): "One question at a time" and "My project in one page" in the simplified view |
 <!-- /generated:commits -->
