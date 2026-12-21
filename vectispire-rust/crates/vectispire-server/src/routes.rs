@@ -202,6 +202,18 @@ pub fn route_paths() -> Vec<&'static str> {
     api().endpoints.iter().map(|(path, _)| *path).collect()
 }
 
+/// What each route's signature says of its caller's visibility, as the router declares it
+/// ([`crate::openapi::Scope`]): (method, path, handler, scope).
+#[must_use]
+pub fn visibility() -> Vec<(
+    axum::http::Method,
+    &'static str,
+    &'static str,
+    crate::openapi::Scope,
+)> {
+    crate::openapi::scopes(&api())
+}
+
 /// The API's contract, as the routes declare it (`crate::openapi`).
 #[must_use]
 pub fn contract() -> serde_json::Value {

@@ -865,3 +865,108 @@ async fn a_rule_past_its_date_lapses_and_can_no_longer_be_approved() {
             .is_empty()
     );
 }
+
+/// The list is narrowed in the statement (A-9), and it lists exactly the rules each reader may read one by
+/// one: a rule over a repository to who sees the repository; a rule over a project to who holds the project,
+/// or sees one target filed in it — a repository or an image — and to nobody else.
+#[tokio::test]
+async fn the_list_shows_each_reader_the_rules_whose_scope_it_sees() {
+    let app = App::new("listed").await;
+    let (_, admin) = app.signed_in("admin", Role::Admin).await;
+    let filed = app.repository("https://git.example.com/filed.git").await;
+    let apart = app.repository("https://git.example.com/apart.git").await;
+    let image = fixtures::container(&app.db, "registry.example.com/app", "1.0")
+        .await
+        .expect("image");
+    let project = fixtures::project(&app.db, "payments", now())
+        .await
+        .expect("project");
+    fixtures::file_in_project(&app.db, true, filed, project)
+        .await
+        .expect("filed");
+    fixtures::file_in_project(&app.db, false, image, project)
+        .await
+        .expect("filed");
+
+    let mut rule_over = Vec::new();
+    for scope in [
+        json!({"repositoryId": filed}),
+        json!({"projectId": project}),
+        json!({"repositoryId": apart}),
+    ] {
+        let mut body = cve_rule(0);
+        let fields = body.as_object_mut().expect("object");
+        fields.remove("repositoryId");
+        fields.extend(scope.as_object().expect("object").clone());
+        let (status, rule) = app.propose(&admin, body).await;
+        assert_eq!(status, StatusCode::OK, "{rule}");
+        rule_over.push(rule["id"].as_i64().expect("id"));
+    }
+    let [on_filed, on_project, on_apart] = rule_over[..] else {
+        panic!("three rules");
+    };
+
+    // Newest first, for each reader: who it is, what it is granted, what it lists.
+    let readers: [(&str, Option<(&str, i64)>, Vec<i64>); 5] = [
+        (
+            "sees-filed",
+            Some(("repository", filed)),
+            vec![on_project, on_filed],
+        ),
+        ("sees-image", Some(("container", image)), vec![on_project]),
+        // A project granted as such shows its rule, and the targets filed in it with theirs.
+        (
+            "holds-project",
+            Some(("project", project)),
+            vec![on_project, on_filed],
+        ),
+        ("sees-apart", Some(("repository", apart)), vec![on_apart]),
+        ("sees-nothing", None, vec![]),
+    ];
+    for (name, grant, expected) in readers {
+        let (id, token) = app.signed_in(name, Role::Developer).await;
+        if let Some((kind, target)) = grant {
+            fixtures::grant(&app.db, Some(id), None, kind, target)
+                .await
+                .expect("grant");
+        }
+        let (status, listed) = app.get(&token, "/api/v1/triage-rules").await;
+        assert_eq!(status, StatusCode::OK, "{name}");
+        let ids: Vec<i64> = listed
+            .as_array()
+            .expect("a list")
+            .iter()
+            .map(|rule| rule["id"].as_i64().expect("id"))
+            .collect();
+        assert_eq!(ids, expected, "{name}");
+        // The list and the single read agree, rule by rule: what is not listed is a 404.
+        for rule in [on_filed, on_project, on_apart] {
+            let (status, _) = app
+                .get(&token, &format!("/api/v1/triage-rules/{rule}"))
+                .await;
+            let listed = if expected.contains(&rule) {
+                StatusCode::OK
+            } else {
+                StatusCode::NOT_FOUND
+            };
+            assert_eq!(status, listed, "{name}, rule {rule}");
+        }
+        // The state is part of the same statement: narrowed by both, never by one.
+        let (_, waiting) = app
+            .get(&token, "/api/v1/triage-rules?state=pending_approval")
+            .await;
+        assert_eq!(
+            waiting.as_array().map(Vec::len),
+            Some(expected.len()),
+            "{name}"
+        );
+        let (_, active) = app.get(&token, "/api/v1/triage-rules?state=active").await;
+        assert_eq!(active, json!([]), "{name}");
+    }
+
+    // A reader of everything lists every rule, in one state or all.
+    let (_, every) = app.get(&admin, "/api/v1/triage-rules").await;
+    assert_eq!(every.as_array().map(Vec::len), Some(3));
+    let (_, refused) = app.get(&admin, "/api/v1/triage-rules?state=refused").await;
+    assert_eq!(refused, json!([]));
+}
