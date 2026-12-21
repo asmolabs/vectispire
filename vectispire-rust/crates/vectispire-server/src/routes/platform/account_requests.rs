@@ -10,7 +10,7 @@
 use crate::auth::{Administrator, Caller};
 use crate::error::{ApiError, ApiResult};
 use crate::extract::Params;
-use crate::routes::accounts::{ListQuery, account_entries, path_id};
+use crate::routes::accounts::{ListQuery, account_records, path_id};
 use crate::segment;
 use crate::state::AppState;
 use axum::Json;
@@ -134,30 +134,31 @@ pub(in crate::routes) async fn approve(
         username: &caller.account.username,
         role: caller.account.role,
     };
-    let approved = store::approve(&state.db, id, approver, four_eyes, state.clock.now()).await??;
-    state
-        .audit(caller.record(
+    let audit = |approved: &store::Approved| {
+        let mut records = vec![caller.record(
             AuditOperation::AccountRequestApproved,
             id.to_string(),
             sentences::approved(id, &approved.requester),
-        ))
-        .await;
-    let provenance = sentences::provenance(&approved.requester, &caller.account.username, id);
-    let account = match approved.written {
-        Written::Created { id, username, role } => {
-            state
-                .audit(caller.record(
-                    AuditOperation::UserUpdated,
-                    id.to_string(),
-                    format!("Account created: {username} ({role}){provenance}"),
-                ))
-                .await;
-            id
+        )];
+        let provenance = sentences::provenance(&approved.requester, &caller.account.username, id);
+        match &approved.written {
+            Written::Created { id, username, role } => records.push(caller.record(
+                AuditOperation::UserUpdated,
+                id.to_string(),
+                format!("Account created: {username} ({role}){provenance}"),
+            )),
+            Written::Changed(changed) => {
+                records.extend(account_records(&caller, changed, &provenance));
+            }
         }
-        Written::Changed(changed) => {
-            account_entries(&state, &caller, &changed, &provenance).await;
-            changed.after.id
-        }
+        records
+    };
+    let approved =
+        store::approve(&state.db, id, approver, four_eyes, state.clock.now(), audit).await??;
+    state.chain(&approved.held).await;
+    let account = match approved.value.written {
+        Written::Created { id, .. } => id,
+        Written::Changed(changed) => changed.after.id,
     };
     let after = accounts::find(&state.db, account)
         .await?
@@ -174,14 +175,20 @@ pub(in crate::routes) async fn reject(
     Path(raw): Path<segment::Id>,
 ) -> ApiResult<StatusCode> {
     let id = path_id(&raw, "account request")?;
-    let requester =
-        store::reject(&state.db, id, &caller.account.username, state.clock.now()).await??;
-    state
-        .audit(caller.record(
-            AuditOperation::AccountRequestRejected,
-            id.to_string(),
-            sentences::rejected(id, &requester, &caller.account.username),
-        ))
-        .await;
+    let rejected = store::reject(
+        &state.db,
+        id,
+        &caller.account.username,
+        state.clock.now(),
+        |requester| {
+            vec![caller.record(
+                AuditOperation::AccountRequestRejected,
+                id.to_string(),
+                sentences::rejected(id, requester, &caller.account.username),
+            )]
+        },
+    )
+    .await??;
+    state.chain(&rejected.held).await;
     Ok(StatusCode::NO_CONTENT)
 }

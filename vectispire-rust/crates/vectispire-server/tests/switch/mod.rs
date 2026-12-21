@@ -260,6 +260,23 @@ pub async fn java_installation(url: &str, name: &str) -> Installation {
     )
         .await
         .expect("lent");
+    // An audited route holds its entry in its own transaction (V19, `t_audit_held`) and moves it into the
+    // chain once it has committed: the table is lent empty, and taken back empty — nothing held is left in it
+    // for the conversion, which never reads it.
+    let held_at = match db.engine() {
+        vectispire_storage::Engine::MySql => "datetime(6)",
+        vectispire_storage::Engine::Postgres => "timestamp with time zone",
+    };
+    fixtures::execute(
+        &db,
+        &format!(
+            "create table t_audit_held (id char(36) not null primary key, held_at {held_at} not null,
+                 operation_type varchar(64) not null, resource_id text, description text not null,
+                 user_id text, ip_address text, user_agent text, security_event varchar(64))"
+        ),
+    )
+    .await
+    .expect("lent");
     let token = app.token("admin").await;
     let issued = app
         .as_admin(
@@ -382,6 +399,16 @@ pub async fn java_installation(url: &str, name: &str) -> Installation {
     )
     .await
     .expect("taken back");
+    assert_eq!(
+        fixtures::scalar(&db, "select count(*) from t_audit_held")
+            .await
+            .expect("counted"),
+        0,
+        "every held entry moved into the chain"
+    );
+    fixtures::execute(&db, "drop table t_audit_held")
+        .await
+        .expect("taken back");
 
     // A standing triage rule (V106), active, whose decision the issue carries and whose history entry names it:
     // the conversion carries the rule, the issue's key onto it and the entry's.

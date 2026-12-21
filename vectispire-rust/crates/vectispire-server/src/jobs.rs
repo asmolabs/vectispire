@@ -1,4 +1,5 @@
 pub mod audit_anchoring;
+pub mod audit_held;
 pub mod compliance_history;
 pub mod credentialed_backlog;
 pub mod dispatch;

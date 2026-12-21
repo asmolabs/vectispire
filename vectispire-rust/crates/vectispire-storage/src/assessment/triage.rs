@@ -137,6 +137,10 @@ pub async fn role_of(db: &Database, id: i64) -> Result<Option<Role>> {
 /// absent or outside `visible` is [`Refusal::NotFound`] before anything is written, and any refusal
 /// rolls the whole decision back. Whether it settles, approves or waits is decided on each issue as read
 /// ([`Decision::queued_on`]): one bulk decision can approve the requests it meets and ask for the rest.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the decision, who may take it, and the entries it commits with: each a different question"
+)]
 pub async fn decide(
     db: &Database,
     ids: &[i64],
@@ -145,14 +149,16 @@ pub async fn decide(
     authority: Authority,
     approver: Approver<'_>,
     four_eyes: FourEyes,
-) -> Result<Vec<Triaged>, TriageFailure> {
+    audit: impl Fn(&[Triaged]) -> Vec<crate::audit::Record>,
+) -> Result<crate::audit::Audited<Vec<Triaged>>, TriageFailure> {
     crate::eviction::rerun_on_eviction_err(
         || async {
             on!(db, |pool, _engine| {
                 let mut transaction = pool.begin().await?;
+                let mut tx = (&mut transaction).into();
                 // Dropped without a commit on a refusal: sqlx rolls it back, history rows included.
                 let triaged = decide_in(
-                    &mut (&mut transaction).into(),
+                    &mut tx,
                     ids,
                     visible,
                     decision,
@@ -161,8 +167,14 @@ pub async fn decide(
                     four_eyes,
                 )
                 .await?;
+                // A dismissal is a security decision: its entry commits with it, or neither does.
+                let held =
+                    crate::audit::hold_all(&mut tx, &audit(&triaged), decision.triaged_at).await?;
                 transaction.commit().await?;
-                Ok(triaged)
+                Ok(crate::audit::Audited {
+                    value: triaged,
+                    held,
+                })
             })
         },
         |e| match e {
@@ -244,9 +256,11 @@ pub async fn import_vex(
     visible: &Visibility,
     approver: Approver<'_>,
     four_eyes: FourEyes,
-) -> Result<VexImported, TriageFailure> {
+    audit: impl Fn(&VexImported) -> Vec<crate::audit::Record>,
+    now: Instant,
+) -> Result<crate::audit::Audited<VexImported>, TriageFailure> {
     crate::eviction::rerun_on_eviction_err(
-        || import_vex_once(db, clearances, visible, approver, four_eyes),
+        || import_vex_once(db, clearances, visible, approver, four_eyes, &audit, now),
         |e| match e {
             TriageFailure::Storage(s) => Some(s),
             _ => None,
@@ -261,7 +275,9 @@ async fn import_vex_once(
     visible: &Visibility,
     approver: Approver<'_>,
     four_eyes: FourEyes,
-) -> Result<VexImported, TriageFailure> {
+    audit: &impl Fn(&VexImported) -> Vec<crate::audit::Record>,
+    now: Instant,
+) -> Result<crate::audit::Audited<VexImported>, TriageFailure> {
     on!(db, |pool, _engine| {
         let mut transaction = pool.begin().await?;
         let mut imported = VexImported::default();
@@ -308,8 +324,13 @@ async fn import_vex_once(
             .await?;
             imported.triaged.extend(triaged);
         }
+        let held =
+            crate::audit::hold_all(&mut (&mut transaction).into(), &audit(&imported), now).await?;
         transaction.commit().await?;
-        Ok(imported)
+        Ok(crate::audit::Audited {
+            value: imported,
+            held,
+        })
     })
 }
 

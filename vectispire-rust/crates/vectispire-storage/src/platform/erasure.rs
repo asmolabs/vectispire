@@ -150,6 +150,16 @@ struct AuditRow {
     description: String,
 }
 
+#[derive(sqlx::FromRow)]
+struct HeldRow {
+    id: String,
+    resource_id: Option<String>,
+    user_id: Option<String>,
+    ip_address: Option<String>,
+    user_agent: Option<String>,
+    description: String,
+}
+
 /// The `like` pattern a name is searched with: lower-cased, inside `%…%`. **A prefilter only** — `_` and
 /// `%` in a name widen it, never narrow it — the token test is `Person::redact`'s, in Rust.
 fn contains(name: &str) -> String {
@@ -214,6 +224,57 @@ pub(crate) async fn erase_in(
             .await?;
         });
         erased.audit_entries += 1;
+    }
+
+    // The entries actions hold until they are chained (V19): rewritten before they are, so the chain never
+    // takes the name in. Not marked `erased_by` — no hash covers them yet — and not counted: the erasure's
+    // entry counts what the chain held.
+    let mut search = String::from(
+        "select id, resource_id, user_id, ip_address, user_agent, description from t_audit_held where 1 = 0",
+    );
+    for _ in &names {
+        search.push_str(
+            " or lower(user_id) like ? or lower(resource_id) like ? or lower(description) like ?",
+        );
+    }
+    let held: Vec<HeldRow> = within!(tx, |connection, engine| {
+        let sql = engine.sql(&search);
+        let mut query = sqlx::query_as::<_, HeldRow>(&sql);
+        for name in &names {
+            for _ in 0..3 {
+                query = query.bind(contains(name));
+            }
+        }
+        query.fetch_all(&mut *connection).await?
+    });
+    for row in held {
+        let had_resource = row.resource_id.is_some();
+        let fields = AuditFields {
+            resource_id: row.resource_id.unwrap_or_default(),
+            user_id: row.user_id,
+            ip_address: row.ip_address,
+            user_agent: row.user_agent,
+            description: row.description,
+        };
+        let Some(after) = erase_entry(&fields, person) else {
+            continue;
+        };
+        let resource_id =
+            (had_resource || !after.resource_id.is_empty()).then_some(after.resource_id);
+        within!(tx, |connection, engine| {
+            sqlx::query(&engine.sql(
+                "update t_audit_held set resource_id = ?, user_id = ?, ip_address = ?, user_agent = ?,
+                        description = ? where id = ?",
+            ))
+            .bind(&resource_id)
+            .bind(&after.user_id)
+            .bind(&after.ip_address)
+            .bind(&after.user_agent)
+            .bind(&after.description)
+            .bind(row.id.trim())
+            .execute(&mut *connection)
+            .await?;
+        });
     }
 
     // The attributions: the username whole, or an API key's attribution of it.

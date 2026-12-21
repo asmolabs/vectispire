@@ -104,6 +104,15 @@ column t_audit_anchor.statement 5 text not null
 column t_audit_anchor.token 9 bytea not null
 column t_audit_anchor.tsa_url 7 character varying(2048) not null
 column t_audit_chain_head.id 1 integer not null
+column t_audit_held.description 5 text not null
+column t_audit_held.held_at 2 timestamp with time zone not null
+column t_audit_held.id 1 character(36) not null
+column t_audit_held.ip_address 7 text null
+column t_audit_held.operation_type 3 character varying(64) not null
+column t_audit_held.resource_id 4 text null
+column t_audit_held.security_event 9 character varying(64) null
+column t_audit_held.user_agent 8 text null
+column t_audit_held.user_id 6 text null
 column t_audit_log.description 2 character varying(255) not null
 column t_audit_log.entry_hash 10 character varying(64) null
 column t_audit_log.erased_by 11 character varying(36) null
@@ -1193,6 +1202,7 @@ primary t_api_endpoint PRIMARY (id)
 primary t_api_key PRIMARY (id)
 primary t_audit_anchor PRIMARY (id)
 primary t_audit_chain_head PRIMARY (id)
+primary t_audit_held PRIMARY (id)
 primary t_audit_log PRIMARY (id)
 primary t_build_sbom PRIMARY (id)
 primary t_build_sbom_component PRIMARY (id)
@@ -1286,6 +1296,7 @@ table t_api_endpoint
 table t_api_key
 table t_audit_anchor
 table t_audit_chain_head
+table t_audit_held
 table t_audit_log
 table t_build_sbom
 table t_build_sbom_component

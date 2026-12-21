@@ -93,7 +93,7 @@ toujours par `pending_approval` et ne deviennent effectifs que lorsqu'un **secon
 `triage_approved_by`, `triage_approved_at` et `triage_approval = 'four_eyes'` (les acceptations
 préexistantes portent `'legacy'`).
 
-## Schéma Rust (V1–V18) et SQL multi-moteur
+## Schéma Rust (V1–V19) et SQL multi-moteur
 
 Vectispire 2.0.0 possède son propre schéma SQL natif écrit à la main sous
 `vectispire-rust/crates/vectispire-storage/schema/`, suivi dans `vectispire_schema_history` par
@@ -122,6 +122,9 @@ données (MySQL 8.4 LTS / 9.x et PostgreSQL 17 / 19)** depuis une seule couche d
 | `V14__gate_policy_and_checklist_contacts.sql` | `mysql/`, `postgresql/` | Unicité d'une politique de gate active par périmètre via `NULL` lorsqu'inactive (`uq_gate_policy_active`, `uq_gate_policy_version`) et `t_checklist_contact` par modèle |
 | `V15__asvs_assessment_and_issue_refs.sql` | `common/` | Colonnes `cwes` et `asvs_refs` sur `t_finding` et `t_issue`, plus `t_project_asvs_config` et `t_project_asvs_entry` pour l'évaluation OWASP ASVS 5.0 déterministe par projet sans IA |
 | `V16__one_schema_on_both_engines.sql` | `mysql/`, `postgresql/` | MySQL seulement : les cinq tables créées par les migrations communes sont converties en `utf8mb4` / `utf8mb4_0900_ai_ci`, seize colonnes `text` deviennent `longtext`, six colonnes `timestamp` deviennent `datetime(6)` sans les valeurs par défaut ni le `on update` que PostgreSQL n'a jamais eus, et la branche d'une lecture de revue est comparée octet pour octet. Rien à changer sur PostgreSQL. |
+| `V17__account_view.sql` | `common/` | `t_user.view_mode` : la vue simplifiée ou complète qu'un compte a choisie en dernier |
+| `V18__account_language.sql` | `common/` | `t_user.interface_language` : la langue d'interface qu'un compte a choisie en dernier, nulle tant qu'il n'a pas choisi |
+| `V19__audit_held.sql` | `common/` | `t_audit_held` : l'entrée d'audit d'un geste de gouvernance écrite dans la transaction même du geste, puis déplacée dans `t_audit_log` juste après le commit (ou dans la minute par la tâche `audit-held`), pour qu'une approbation ne soit jamais validée sans son entrée |
 
 ### Règles multi-moteurs dans `vectispire-storage`
 
@@ -148,7 +151,7 @@ refuse en nommant `vectispire migrate`. Deux sous-commandes dédiées gèrent le
    source (jusqu'à la V106), ouvre une ligne d'import non terminée sur la cible vide, rejoue les
    migrations Java embarquées (`java-flyway/`) si la source est antérieure à V106, copie chaque
    table dans l'ordre des clés étrangères (en gérant les cycles), vérifie les comptages et les
-   empreintes par table, recale les séquences/auto-incréments, applique les migrations Rust V2–V18,
+   empreintes par table, recale les séquences/auto-incréments, applique les migrations Rust V2–V19,
    contrôle la chaîne d'audit et les secrets scellés, puis marque l'import terminé. Supporte la
    conversion croisée (MySQL ↔ PostgreSQL).
 2. **`vectispire upgrade-schema`** : applique les migrations Rust en attente sous un compte

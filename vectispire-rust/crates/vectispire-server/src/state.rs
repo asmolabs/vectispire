@@ -400,6 +400,14 @@ impl AppState {
     pub async fn audit(&self, record: Record) {
         self.audit.record(&self.db, record, self.clock.now()).await;
     }
+
+    /// Chains the entries a governance write held in its transaction, now that it has committed — never
+    /// failing the caller: one not chained here waits for the `audit-held` job (`vectispire_storage::audit::Held`).
+    pub async fn chain(&self, held: &[vectispire_storage::audit::Held]) {
+        self.audit
+            .chain_all_held(&self.db, held, self.clock.now())
+            .await;
+    }
 }
 
 impl Builder {

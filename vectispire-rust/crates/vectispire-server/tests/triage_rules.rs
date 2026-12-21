@@ -849,7 +849,7 @@ async fn a_rule_past_its_date_lapses_and_can_no_longer_be_approved() {
         (status, problem["code"].as_str()),
         (StatusCode::CONFLICT, Some("triage-rule-state"))
     );
-    let lapsed = vectispire_storage::triage_rules::lapse_due(&app.db, now())
+    let lapsed = vectispire_storage::triage_rules::lapse_due(&app.db, now(), |_| Vec::new())
         .await
         .expect("lapse");
     assert_eq!(lapsed.len(), 1);
@@ -859,7 +859,7 @@ async fn a_rule_past_its_date_lapses_and_can_no_longer_be_approved() {
     assert_eq!(read["endedReason"], "Its review date passed.");
     // Run again, it finds nothing more.
     assert!(
-        vectispire_storage::triage_rules::lapse_due(&app.db, now())
+        vectispire_storage::triage_rules::lapse_due(&app.db, now(), |_| Vec::new())
             .await
             .expect("lapse")
             .is_empty()

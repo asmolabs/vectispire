@@ -104,6 +104,15 @@ column t_audit_anchor.statement 5 longtext not null collation=utf8mb4_0900_ai_ci
 column t_audit_anchor.token 9 longblob not null
 column t_audit_anchor.tsa_url 7 varchar(2048) not null collation=utf8mb4_0900_ai_ci
 column t_audit_chain_head.id 1 int not null
+column t_audit_held.description 5 longtext not null collation=utf8mb4_0900_ai_ci
+column t_audit_held.held_at 2 datetime(6) not null
+column t_audit_held.id 1 char(36) not null collation=utf8mb4_0900_ai_ci
+column t_audit_held.ip_address 7 longtext null collation=utf8mb4_0900_ai_ci
+column t_audit_held.operation_type 3 varchar(64) not null collation=utf8mb4_0900_ai_ci
+column t_audit_held.resource_id 4 longtext null collation=utf8mb4_0900_ai_ci
+column t_audit_held.security_event 9 varchar(64) null collation=utf8mb4_0900_ai_ci
+column t_audit_held.user_agent 8 longtext null collation=utf8mb4_0900_ai_ci
+column t_audit_held.user_id 6 longtext null collation=utf8mb4_0900_ai_ci
 column t_audit_log.description 2 varchar(255) not null collation=utf8mb4_0900_ai_ci
 column t_audit_log.entry_hash 10 varchar(64) null collation=utf8mb4_0900_ai_ci
 column t_audit_log.erased_by 11 varchar(36) null collation=utf8mb4_0900_ai_ci
@@ -1207,6 +1216,7 @@ primary t_api_endpoint PRIMARY (id)
 primary t_api_key PRIMARY (id)
 primary t_audit_anchor PRIMARY (id)
 primary t_audit_chain_head PRIMARY (id)
+primary t_audit_held PRIMARY (id)
 primary t_audit_log PRIMARY (id)
 primary t_build_sbom PRIMARY (id)
 primary t_build_sbom_component PRIMARY (id)
@@ -1300,6 +1310,7 @@ table t_api_endpoint collation=utf8mb4_0900_ai_ci
 table t_api_key collation=utf8mb4_0900_ai_ci
 table t_audit_anchor collation=utf8mb4_0900_ai_ci
 table t_audit_chain_head collation=utf8mb4_0900_ai_ci
+table t_audit_held collation=utf8mb4_0900_ai_ci
 table t_audit_log collation=utf8mb4_0900_ai_ci
 table t_build_sbom collation=utf8mb4_0900_ai_ci
 table t_build_sbom_component collation=utf8mb4_0900_ai_ci

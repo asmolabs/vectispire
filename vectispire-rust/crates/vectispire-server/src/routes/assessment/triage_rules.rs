@@ -204,20 +204,21 @@ pub(in crate::routes) async fn propose(
             proposed_by_id: caller.account.id,
             at: now,
         },
+        |saved| {
+            vec![caller.record(
+                AuditOperation::TriageRuleProposed,
+                saved.view.id.to_string(),
+                format!(
+                    "Standing triage rule {} proposed: {} — waiting for a second person",
+                    saved.view.id,
+                    saved.view.describe(),
+                ),
+            )]
+        },
     )
-    .await?
-    .view;
-    let record = caller.record(
-        AuditOperation::TriageRuleProposed,
-        saved.id.to_string(),
-        format!(
-            "Standing triage rule {} proposed: {} — waiting for a second person",
-            saved.id,
-            saved.describe(),
-        ),
-    );
-    state.audit(record).await;
-    Ok(Json(saved))
+    .await?;
+    state.chain(&saved.held).await;
+    Ok(Json(saved.value.view))
 }
 
 /// `POST /api/v1/triage-rules/{id}/approve`: grants a waiting rule as proposed — active from now on. Takes a
@@ -261,20 +262,29 @@ pub(in crate::routes) async fn approve(
         )
         .into());
     }
-    let approved = done(store::activate(&state.db, &rule, &caller.account.username, now).await?)?;
-    state
-        .audit(caller.record(
-            AuditOperation::TriageRuleApproved,
-            approved.view.id.to_string(),
-            format!(
-                "Standing triage rule {} approved as proposed by {}: {}",
-                approved.view.id,
-                approved.view.proposed_by,
-                approved.view.describe()
-            ),
-        ))
-        .await;
-    Ok(Json(approved.view))
+    let approved = done(
+        store::activate(
+            &state.db,
+            &rule,
+            &caller.account.username,
+            now,
+            |approved| {
+                vec![caller.record(
+                    AuditOperation::TriageRuleApproved,
+                    approved.view.id.to_string(),
+                    format!(
+                        "Standing triage rule {} approved as proposed by {}: {}",
+                        approved.view.id,
+                        approved.view.proposed_by,
+                        approved.view.describe()
+                    ),
+                )]
+            },
+        )
+        .await?,
+    )?;
+    state.chain(&approved.held).await;
+    Ok(Json(approved.value.view))
 }
 
 /// `POST /api/v1/triage-rules/{id}/refuse`: turns a waiting rule down — by an approver, or by its proposer
@@ -311,22 +321,23 @@ pub(in crate::routes) async fn refuse(
                 at: now,
                 reason: why.as_deref(),
             },
+            |refused| {
+                vec![caller.record(
+                    AuditOperation::TriageRuleRefused,
+                    refused.view.id.to_string(),
+                    format!(
+                        "Standing triage rule {} refused{}: {}",
+                        refused.view.id,
+                        reason_suffix(why.as_deref()),
+                        refused.view.describe()
+                    ),
+                )]
+            },
         )
         .await?,
     )?;
-    state
-        .audit(caller.record(
-            AuditOperation::TriageRuleRefused,
-            refused.view.id.to_string(),
-            format!(
-                "Standing triage rule {} refused{}: {}",
-                refused.view.id,
-                reason_suffix(why.as_deref()),
-                refused.view.describe()
-            ),
-        ))
-        .await;
-    Ok(Json(refused.view))
+    state.chain(&refused.held).await;
+    Ok(Json(refused.value.view))
 }
 
 /// `POST /api/v1/triage-rules/{id}/retire`: stops an active rule — it settles nothing new, and the issues it
@@ -356,22 +367,23 @@ pub(in crate::routes) async fn retire(
                 at: now,
                 reason: why.as_deref(),
             },
+            |retired| {
+                vec![caller.record(
+                    AuditOperation::TriageRuleRetired,
+                    retired.view.id.to_string(),
+                    format!(
+                        "Standing triage rule {} retired{}; the issues it settled keep their decision until their review date: {}",
+                        retired.view.id,
+                        reason_suffix(why.as_deref()),
+                        retired.view.describe()
+                    ),
+                )]
+            },
         )
         .await?,
     )?;
-    state
-        .audit(caller.record(
-            AuditOperation::TriageRuleRetired,
-            retired.view.id.to_string(),
-            format!(
-                "Standing triage rule {} retired{}; the issues it settled keep their decision until their review date: {}",
-                retired.view.id,
-                reason_suffix(why.as_deref()),
-                retired.view.describe()
-            ),
-        ))
-        .await;
-    Ok(Json(retired.view))
+    state.chain(&retired.held).await;
+    Ok(Json(retired.value.view))
 }
 
 /// `POST /api/v1/triage-rules/{id}/revoke`: withdraws an active or retired rule — it settles nothing new, and
@@ -408,13 +420,8 @@ pub(in crate::routes) async fn revoke(
         at: now,
         reason: why.as_deref(),
     };
-    let (revoked, returned) = match store::revoke(&state.db, &rule, ending, &comment).await? {
-        Gesture::Done(done) => done,
-        Gesture::ChangedMeanwhile => return Err(RuleRefusal::ChangedMeanwhile.into()),
-        Gesture::IssueChangedMeanwhile => return Err(RuleRefusal::IssueChangedMeanwhile.into()),
-    };
-    state
-        .audit(caller.record(
+    let audit = |revoked: &Rule, returned: usize| {
+        vec![caller.record(
             AuditOperation::TriageRuleRevoked,
             revoked.view.id.to_string(),
             format!(
@@ -424,9 +431,15 @@ pub(in crate::routes) async fn revoke(
                 if returned == 1 { "" } else { "s" },
                 revoked.view.describe()
             ),
-        ))
-        .await;
-    Ok(Json(revoked.view))
+        )]
+    };
+    let revoked = match store::revoke(&state.db, &rule, ending, &comment, audit).await? {
+        Gesture::Done(done) => done,
+        Gesture::ChangedMeanwhile => return Err(RuleRefusal::ChangedMeanwhile.into()),
+        Gesture::IssueChangedMeanwhile => return Err(RuleRefusal::IssueChangedMeanwhile.into()),
+    };
+    state.chain(&revoked.held).await;
+    Ok(Json(revoked.value.0.view))
 }
 
 // ------------------------------------------------------------------ scope
@@ -692,7 +705,7 @@ async fn require_independent(
 
 /// A gesture's write, in its own words when somebody else's gesture on the rule committed first: the rule's
 /// revision refuses the second writer rather than letting it win.
-fn done(gesture: Gesture<Rule>) -> Result<Rule, RuleRefusal> {
+fn done<T>(gesture: Gesture<T>) -> Result<T, RuleRefusal> {
     match gesture {
         Gesture::Done(rule) => Ok(rule),
         Gesture::ChangedMeanwhile | Gesture::IssueChangedMeanwhile => {

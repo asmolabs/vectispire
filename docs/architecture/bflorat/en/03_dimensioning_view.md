@@ -76,13 +76,13 @@ verifiable.
 ## 3. Scale Coordination (`t_leader_lease` & `t_rate_window`)
 
 ### 3.1 Leader Leases (`t_leader_lease`) & Conditional Claims
-The control plane runs **21 supervised background jobs** (`maintenance::JOBS`) on every instance.
+The control plane runs **22 supervised background jobs** (`maintenance::JOBS`) on every instance.
 Only **`scan-scheduler`** uses `t_leader_lease` via optimistic compare-and-swap (never `SELECT … FOR
 UPDATE`) plus per-target row locks; all other periodic jobs (`outbox-relay`, `lease-reclaim`,
 `triage-expiry`, `housekeeping`, `ticket-sweep`, `forge-discovery`, `forge-token-watch`,
 `change-reviews`, `compliance-history`, `owasp-weekly`, `threat-feeds`, `posture-digest`,
 `checklist-reminders`, `built-in-worker`, `credentialed-backlog`, `report-worker`,
-`report-run-sweep`, `report-evidence-retention`, `vault-token`, `audit-anchoring`) rely on
+`report-run-sweep`, `report-evidence-retention`, `vault-token`, `audit-anchoring`, `audit-held`) rely on
 conditional SQL updates or unique keys so horizontal replicas coordinate conflict-free.
 
 ```sql

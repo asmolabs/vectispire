@@ -100,13 +100,13 @@ Chaque requête HTTP traverse `pipeline::layered` de l'extérieur vers l'intéri
    processus et est bornée par `Cut` à `2 × délai` (journalisant `REQUEST_CUT` en cas de coupure)
    afin qu'une déconnexion client ne perde jamais une écriture d'audit après commit.
 
-## 21 tâches de fond supervisées (`maintenance::JOBS`) et sondes
+## 22 tâches de fond supervisées (`maintenance::JOBS`) et sondes
 
-Les **21 tâches de fond** (`outbox-relay`, `lease-reclaim`, `triage-expiry`, `housekeeping`,
+Les **22 tâches de fond** (`outbox-relay`, `lease-reclaim`, `triage-expiry`, `housekeeping`,
 `scan-scheduler`, `ticket-sweep`, `forge-discovery`, `forge-token-watch`, `change-reviews`,
 `compliance-history`, `owasp-weekly`, `threat-feeds`, `posture-digest`, `checklist-reminders`,
 `built-in-worker`, `credentialed-backlog`, `report-worker`, `report-run-sweep`,
-`report-evidence-retention`, `vault-token`, `audit-anchoring`) sont lancées ensemble par
+`report-evidence-retention`, `vault-token`, `audit-anchoring`, `audit-held`) sont lancées ensemble par
 `maintenance::spawn` sous `maintenance::supervise` :
 
 - **Supervision et `Pulse`** : chaque tâche bat son pouls `Pulse::beat(next_within)` à chaque passe
@@ -121,7 +121,8 @@ Les **21 tâches de fond** (`outbox-relay`, `lease-reclaim`, `triage-expiry`, `h
   un verrou de ligne par cible ; `outbox-relay`, `forge-discovery`, `change-reviews`, `report-worker`,
   `ticket-sweep`, `threat-feeds` et `built-in-worker` procèdent par réservation conditionnelle en
   base ; `housekeeping`, `compliance-history`, `owasp-weekly` et `audit-anchoring` sont idempotents
-  ou arbitrés par clé unique.
+  ou arbitrés par clé unique ; `audit-held` déplace chaque entrée d'audit en attente en supprimant sa
+  ligne sous le verrou de la chaîne, si bien que deux instances ne la chaînent qu'une fois.
 - **Vivacité vs disponibilité (`routes::health`)** :
   - `/actuator/health/liveness` échoue **uniquement** sur une tâche bloquée — jamais sur une panne
     de base de données ou pendant des redémarrages en boucle.

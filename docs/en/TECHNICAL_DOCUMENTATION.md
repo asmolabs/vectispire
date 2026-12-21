@@ -35,7 +35,7 @@ flowchart TB
     end
 
     subgraph storage["vectispire-storage — exclusive sqlx 0.9 SQL crate"]
-        Per["typed SQL functions · Engine::sql dialect rewriting · V1–V18 migrations"]
+        Per["typed SQL functions · Engine::sql dialect rewriting · V1–V19 migrations"]
     end
 
     subgraph domain["vectispire-domain — 4 ordered area crates"]
