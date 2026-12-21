@@ -899,12 +899,16 @@ async fn any_account_reads_what_the_installation_runs_and_the_anonymous_nothing(
             newest.map(u64::from),
             "{name}"
         );
-        assert!(
-            seen["database"]["version"]
-                .as_str()
-                .is_some_and(|v| !v.is_empty()),
-            "{seen}"
-        );
+        // S-8: the exact version is the audit reader's (and an administrator's); anybody else reads the major.
+        let version = seen["database"]["version"].as_str().unwrap_or_default();
+        if role == Role::AuditReader {
+            assert!(version.contains('.'), "{name}: {seen}");
+        } else {
+            assert!(
+                !version.is_empty() && version.chars().all(|c| c.is_ascii_digit()),
+                "{name}: {seen}"
+            );
+        }
         let tools: Vec<&str> = seen["scanners"]
             .as_array()
             .expect("scanners")
@@ -1055,6 +1059,18 @@ async fn the_installation_s_own_sboms_are_summed_up_served_and_signed_into_the_d
     }
     let answer: Value = serde_json::from_slice(&files[2].1).expect("transparency.json");
     assert_eq!(answer["ownSbom"], seen["ownSbom"]);
+    // S-8: five dossiers per account in ten minutes; the sixth waits, and says how long.
+    for _ in 1..5 {
+        let (status, _, _) = app
+            .download("/api/v1/transparency/dossier.zip", &token)
+            .await;
+        assert_eq!(status, StatusCode::OK);
+    }
+    let (status, headers, _) = app
+        .download("/api/v1/transparency/dossier.zip", &token)
+        .await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+    assert!(headers.contains_key(header::RETRY_AFTER), "{headers:?}");
     std::fs::remove_dir_all(&dir).expect("cleaned");
 
     // A build that carries none says so, and has none to serve.

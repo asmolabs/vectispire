@@ -569,8 +569,8 @@ mod tests {
         for role in Role::ALL.iter().copied() {
             let found = Candidate { role, ..plain() };
             assert_eq!(found.admits(Assurance::SecondFactor), Ok(()), "{role}");
-            // The developer beside the plain account: what it decides waits for an approver.
-            let expected = if !matches!(role, Role::User | Role::Developer) {
+            // Every role but the plain account's, the developer's included since RC 1 (S-7).
+            let expected = if role != Role::User {
                 Err(SignOnRefused::PrivilegedWithoutSecondFactor)
             } else {
                 Ok(())

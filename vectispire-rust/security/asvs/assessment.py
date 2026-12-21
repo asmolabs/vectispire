@@ -485,7 +485,7 @@ RULES = {
         f"{DB} (users_sessions_and_settings)"),
     "V6.3.3": rule("partial",
         "A second factor (TOTP, with backup codes) is open to every account and, once enrolled, owed at every sign-in: the password step opens no session. "
-        "**Every role but a plain account's must have one** (`Role::owes_second_factor`: the administrators, the governor, the CISO, the auditor, the audit reader, the security champion): a session its password opened without a second factor (`t_session.second_factor`) may only enrol one and sign out — "
+        "**Every role but a plain account's must have one** (`Role::owes_second_factor`: the administrators, the governor, the CISO, the auditor, the audit reader, the security champion and the developer): a session its password opened without a second factor (`t_session.second_factor`) may only enrol one and sign out — "
         "every other route answers 403 `second-factor-required`, decided once by the `Caller<R>` extractor (`session::Standing`) —; the enrolment ends that session, "
         "and the next sign-in proves the password and the code; a role change closes the account's sessions; such an account does not remove its own factor but "
         "replaces it (`POST /api/v1/auth/mfa/replace`, any account: from a session that proved the factor, with the password, a code of the new secret and a "
@@ -494,7 +494,7 @@ RULES = {
         "no setting makes it mandatory for a password; behind a provider, `VECTISPIRE_PASSWORD_LOGIN=false` leaves single sign-on as the only door, and "
         "`VECTISPIRE_OIDC_REQUIRE_MFA` refuses a sign-on whose token states no second factor.",
         "Un second facteur (TOTP, avec codes de secours) est ouvert à chaque compte et, une fois enrôlé, exigé à chaque connexion : l'étape du mot de passe n'ouvre "
-        "aucune session. **Tout rôle autre que simple compte doit en avoir un** (`Role::owes_second_factor` : les administrateurs, le gouverneur, le CISO, l'auditeur, le lecteur d'audit, le champion sécurité) : une session que son mot de passe a ouverte sans second facteur (`t_session.second_factor`) ne peut "
+        "aucune session. **Tout rôle autre que simple compte doit en avoir un** (`Role::owes_second_factor` : les administrateurs, le gouverneur, le CISO, l'auditeur, le lecteur d'audit, le champion sécurité et le développeur) : une session que son mot de passe a ouverte sans second facteur (`t_session.second_factor`) ne peut "
         "qu'en enrôler un et se déconnecter — toute autre route répond 403 `second-factor-required`, décidé une fois par l'extracteur `Caller<R>` "
         "(`session::Standing`) — ; l'enrôlement termine cette session, et la connexion suivante prouve le mot de passe et le code ; un changement de rôle ferme les sessions "
         "du compte ; un tel compte ne retire pas son propre facteur mais le remplace (`POST /api/v1/auth/mfa/replace`, tout compte : depuis une session qui a "

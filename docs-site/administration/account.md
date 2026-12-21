@@ -30,8 +30,9 @@ provider has no password it knows, and no use for this factor.
 
 The password alone of an account that holds a role opens nothing (ASVS V6.3.3). **Every role is concerned
 except User**: the administrators, and also the platform governor, the CISO, the auditor, the audit reader
-and the security champion — each holds something a stolen password should not open: the gate policy and
-every target, the record of everyone's actions, approvals that settle. Such an account that has no second
+the security champion and, since 2.0.0-rc.1, the developer — each holds something a stolen password should
+not open: the gate policy and every target, the record of everyone's actions, approvals that settle, triage
+requests, tickets and repositories registered under its name. Such an account that has no second
 factor yet — the first account the installation created, an account just given a role, one whose factor an
 administrator reset — is taken straight from the sign-in to the enrolment: the secret, the password and
 a first code, the recovery codes. Until then that session may do nothing else; the server refuses every

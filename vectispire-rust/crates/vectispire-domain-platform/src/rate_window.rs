@@ -21,6 +21,8 @@ wire_enum! {
     pub enum Limit {
         /// The inbound tracker webhook, per client bucket (`client_bucket`).
         TicketWebhook => "webhook",
+        /// The signed transparency dossier, per account.
+        TransparencyDossier => "transparency",
     }
 }
 
@@ -59,6 +61,14 @@ impl Ceiling {
     pub const WEBHOOK: Self = Self {
         hits: NonZeroU32::MIN.saturating_add(299),
         length_millis: 60_000,
+    };
+
+    /// The signed transparency dossier: 5 per account in 10 minutes (RC 1 review, S-8). Each one is a
+    /// signature by the installation's key and a read of every SBOM; an auditor takes one away, a script
+    /// asking in a loop is held. Not a deployment's to change: nothing waits on a sixth in ten minutes.
+    pub const TRANSPARENCY_DOSSIER: Self = Self {
+        hits: NonZeroU32::MIN.saturating_add(4),
+        length_millis: 600_000,
     };
 
     /// The most deliveries per window a deployment may allow one address.

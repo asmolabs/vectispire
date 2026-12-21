@@ -235,7 +235,7 @@ mod tests {
     }
 
     /// Every role but a plain account's — it was the two administrative roles, and a CISO's, an auditor's or
-    /// a champion's password alone opened as much.
+    /// a champion's password alone opened as much; a developer's since RC 1 (S-7), whose writes carry its name.
     #[test]
     fn a_privileged_session_without_a_second_factor_only_enrols() {
         use Assurance::{Password, SecondFactor};
@@ -247,7 +247,7 @@ mod tests {
                     "{role}"
                 );
             }
-            let (unenrolled, enrolled) = if matches!(role, Role::User | Role::Developer) {
+            let (unenrolled, enrolled) = if role == Role::User {
                 (Standing::Full, Standing::Full)
             } else {
                 (Standing::EnrolmentRequired, Standing::Lapsed)

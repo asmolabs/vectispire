@@ -19,9 +19,18 @@
 //! summed up in the answer. A build without them says so (`ownSbom: null`); a file there that does not read as
 //! CycloneDX is left out of the summary and logged, never replaced by a list composed here.
 //!
+//! **Two details are an administrator's and the audit reader's** (RC 1 review, S-8): the registry a deployment
+//! mirrors a scanner image from, and the database's exact version. To anybody else the mirror is the image's
+//! repository and tag without its registry — still not the pin, still said to be replaced — and the version is its
+//! major one: an internal host name maps the network, an exact version names the published defects to try, and
+//! neither is what a developer or a champion reads this screen for. [`Detail::of`] decides it once, for the screen
+//! and for the dossier alike.
+//!
 //! **The dossier** (`GET /api/v1/transparency/dossier.zip`) is this answer and those files under one signed
 //! manifest, for the auditor who takes the evidence away. Not audited, unlike the audit dossier: it holds nothing an
-//! account did, only what any account reads on this screen.
+//! account did, only what its reader sees on this screen. **Five per account in ten minutes**
+//! ([`Ceiling::TRANSPARENCY_DOSSIER`], counted across instances): each is a signature by the installation's key,
+//! which a loop should not be able to ask for at will.
 
 use crate::auth::{Caller, InstallationReader};
 use crate::error::{ApiError, ApiResult};
@@ -36,23 +45,48 @@ use vectispire_domain::api::{
     ScannerIsolation, Transparency, VulnerabilityDatabase,
 };
 use vectispire_domain::audit_dossier::Part;
+use vectispire_domain::problem::ProblemCode;
+use vectispire_domain::rate_window::{Ceiling, Limit};
+use vectispire_domain::role::Role;
 use vectispire_domain::scan_evidence::EvidenceTool;
 use vectispire_domain::settings::Setting;
 use vectispire_domain::transparency_dossier as dossier;
 use vectispire_kernel::text::java_trim;
 use vectispire_scanning::container::{Limits, SCRATCH_MEGABYTES};
 use vectispire_scanning::images::ScannerImages;
-use vectispire_storage::{Engine, migrate, settings_admin};
+use vectispire_storage::{Engine, migrate, rate_windows, settings_admin};
 
 /// What the catalogue defaults `evidence_retention_days` to, as the purges read it.
 const RETENTION_DEFAULT: i64 = 400;
 
+/// How much of the installation's own surroundings a reader is told.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Detail {
+    /// The mirror's registry and the database's exact version.
+    Whole,
+    /// The image without its registry, the database's major version.
+    Outline,
+}
+
+impl Detail {
+    /// The administrators, who configured both, and the audit reader, whose whole role is this evidence.
+    pub(crate) const fn of(role: Role) -> Self {
+        if role.is_administrative() || matches!(role, Role::AuditReader) {
+            Self::Whole
+        } else {
+            Self::Outline
+        }
+    }
+}
+
 pub(in crate::routes) async fn describe(
     State(state): State<AppState>,
-    _caller: Caller<InstallationReader>,
+    caller: Caller<InstallationReader>,
 ) -> ApiResult<Json<Transparency>> {
     let sboms = own_sboms(&state).await;
-    Ok(Json(facts(&state, &sboms).await?))
+    Ok(Json(
+        facts(&state, &sboms, Detail::of(caller.account.role)).await?,
+    ))
 }
 
 /// `GET /api/v1/transparency/sbom/{part}`: one SBOM of Vectispire's own, as the image carries it. 404 for a part
@@ -77,8 +111,9 @@ pub(in crate::routes) async fn export(
     State(state): State<AppState>,
     caller: Caller<InstallationReader>,
 ) -> ApiResult<Response> {
+    held(&state, caller.account.id).await?;
     let sboms = own_sboms(&state).await;
-    let answer = facts(&state, &sboms).await?;
+    let answer = facts(&state, &sboms, Detail::of(caller.account.role)).await?;
     let mut parts = vec![
         Part::json(
             "transparency.json",
@@ -181,7 +216,36 @@ fn summary(sboms: &[(SbomPart, Vec<u8>)]) -> Option<OwnSbom> {
     (!read.is_empty()).then(|| dossier::own_sbom(&read))
 }
 
-async fn facts(state: &AppState, sboms: &[(SbomPart, Vec<u8>)]) -> ApiResult<Transparency> {
+/// One more dossier for `account`, or 429 with the seconds to wait. **A database failure admits**, as the webhook's
+/// ceiling does: the dossier reads the database too and fails on its own.
+async fn held(state: &AppState, account: i64) -> ApiResult<()> {
+    let ceiling = Ceiling::TRANSPARENCY_DOSSIER;
+    let now = state.clock.now();
+    let window = ceiling.window(Limit::TransparencyDossier, &account.to_string(), now);
+    let admitted = match rate_windows::hit(&state.db, &window).await {
+        Ok(position) => ceiling.admits(&window, position, now),
+        Err(error) => {
+            tracing::warn!(%error, "the transparency dossier's ceiling could not be counted; the dossier is admitted");
+            Ok(())
+        }
+    };
+    admitted.map_err(|seconds| ApiError {
+        retry_after_seconds: Some(seconds),
+        ..ApiError::new(
+            StatusCode::TOO_MANY_REQUESTS,
+            ProblemCode::RateLimited,
+            format!(
+                "Five transparency dossiers in ten minutes already. Try again in {seconds} seconds."
+            ),
+        )
+    })
+}
+
+async fn facts(
+    state: &AppState,
+    sboms: &[(SbomPart, Vec<u8>)],
+    detail: Detail,
+) -> ApiResult<Transparency> {
     let engine = state.db.engine();
     let schema_version = migrate::migrations(engine)?
         .iter()
@@ -189,7 +253,15 @@ async fn facts(state: &AppState, sboms: &[(SbomPart, Vec<u8>)]) -> ApiResult<Tra
         .max()
         .unwrap_or_default();
     // A database that does not say its version is still this one: the screen says "unknown", it does not fail.
-    let version = state.db.server_version().await.ok();
+    let version = state
+        .db
+        .server_version()
+        .await
+        .ok()
+        .map(|version| match detail {
+            Detail::Whole => version,
+            Detail::Outline => major(&version),
+        });
     let snapshot = settings_admin::snapshot(&state.db).await?;
     let evidence_retention_days = vectispire_domain::sla::java_parse_int(java_trim(
         snapshot.value(Setting::EvidenceRetentionDays),
@@ -222,7 +294,10 @@ async fn facts(state: &AppState, sboms: &[(SbomPart, Vec<u8>)]) -> ApiResult<Tra
             oldest: vectispire_domain::agent::OLDEST_SERVED,
             current: vectispire_domain::agent::CURRENT,
         },
-        scanners: scanners(&|name| std::env::var(name).ok()),
+        scanners: scanners(&|name| std::env::var(name).ok())
+            .into_iter()
+            .map(|image| outlined(image, detail))
+            .collect(),
         isolation: isolation(),
         vulnerability_database,
         guarantees: Guarantees {
@@ -257,6 +332,36 @@ pub(crate) fn scanners(lookup: &dyn Fn(&str) -> Option<String>) -> Vec<ScannerIm
     .collect()
 }
 
+/// A database's major version: `8.4.3` is `8`, `17.2 (Debian 17.2-1.pgdg120+1)` is `17`. A version that does not
+/// start with a digit is said whole of nothing: `unknown` rather than a guess.
+fn major(version: &str) -> String {
+    let major: String = version.chars().take_while(char::is_ascii_digit).collect();
+    if major.is_empty() {
+        "unknown".to_owned()
+    } else {
+        major
+    }
+}
+
+/// A mirrored image without the registry it is pulled from: `registry.internal:5000/team/semgrep:1.99` is
+/// `semgrep:1.99`. The pin is Vectispire's own, public, and stays whole; so does the flag that says the image was
+/// replaced.
+fn outlined(image: ScannerImage, detail: Detail) -> ScannerImage {
+    if detail == Detail::Whole || image.pinned {
+        return image;
+    }
+    let last = image
+        .image
+        .rsplit('/')
+        .next()
+        .unwrap_or(&image.image)
+        .to_owned();
+    ScannerImage {
+        image: last,
+        ..image
+    }
+}
+
 /// The closed shape of every scanner container, from the scanning crate's own limits.
 pub(crate) fn isolation() -> ScannerIsolation {
     let limits = Limits::default_for_host();
@@ -275,6 +380,42 @@ pub(crate) fn isolation() -> ScannerIsolation {
 
 #[cfg(test)]
 mod tests {
+    use super::{Detail, major, outlined};
+    use vectispire_domain::api::ScannerImage;
+    use vectispire_domain::role::Role;
+    use vectispire_domain::scan_evidence::EvidenceTool;
+
+    /// S-8: the mirror's registry and the exact version are an administrator's and the audit reader's.
+    #[test]
+    fn a_reader_who_configured_nothing_reads_the_mirror_without_its_registry_and_the_major_version()
+    {
+        for role in Role::ALL.iter().copied() {
+            let whole = role.is_administrative() || role == Role::AuditReader;
+            assert_eq!(Detail::of(role) == Detail::Whole, whole, "{role}");
+        }
+        assert_eq!(major("8.4.3"), "8");
+        assert_eq!(major("17.2 (Debian 17.2-1.pgdg120+1)"), "17");
+        assert_eq!(major("MariaDB"), "unknown");
+        let mirrored = ScannerImage {
+            tool: EvidenceTool::Semgrep,
+            image: "registry.internal:5000/team/semgrep:1.99".to_owned(),
+            pinned: false,
+            downloads: false,
+        };
+        assert_eq!(
+            outlined(mirrored.clone(), Detail::Outline).image,
+            "semgrep:1.99"
+        );
+        assert!(!outlined(mirrored.clone(), Detail::Outline).pinned);
+        assert_eq!(outlined(mirrored.clone(), Detail::Whole), mirrored);
+        let pinned = ScannerImage {
+            image: "docker.io/semgrep/semgrep@sha256:ab".to_owned(),
+            pinned: true,
+            ..mirrored
+        };
+        assert_eq!(outlined(pinned.clone(), Detail::Outline), pinned);
+    }
+
     use super::*;
 
     /// A deployment that mirrors an image says so: the screen names the mirror and stops calling it the pin.
