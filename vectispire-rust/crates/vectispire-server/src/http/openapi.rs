@@ -95,16 +95,32 @@ pub struct Operation {
     responses: BTreeMap<String, Value>,
     security: Option<Value>,
     extensions: Map<String, Value>,
+    scope: Scope,
+}
+
+/// What a handler's signature says of its caller's visibility — no part of the document: `tests/http.rs`
+/// holds every route to it (`routes::visibility`), where it once read the handlers' source.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct Scope {
+    /// The route reads a path parameter or a query: it may name something a visibility narrows.
+    pub names_something: bool,
+    /// Its caller may be one that does not see every target: a role without the global scope, or a key —
+    /// whose restriction narrows whatever role its owner holds.
+    pub restrictable: bool,
+    /// The caller comes as [`crate::auth::Scoped`]: its visibility is resolved before the handler runs.
+    pub resolved: bool,
 }
 
 impl Operation {
     /// The type the path's parameters are read as, inlined.
     pub fn path_parameters(&mut self, schema: Value) {
+        self.scope.names_something = true;
         self.path = Some(schema);
     }
 
     /// The type the query string is read as, inlined: each member a parameter.
     pub fn query(&mut self, schema: Value) {
+        self.scope.names_something = true;
         self.query = Some(schema);
     }
 
@@ -579,9 +595,24 @@ silent!(
 );
 
 impl<R: crate::auth::Requirement, A: crate::auth::Admission> Extracts
+    for crate::auth::Scoped<R, A>
+{
+    fn describe(operation: &mut Operation, schemas: &mut Generators) {
+        <crate::auth::Caller<R, A> as Extracts>::describe(operation, schemas);
+        operation.scope.resolved = true;
+    }
+}
+
+impl<R: crate::auth::Requirement, A: crate::auth::Admission> Extracts
     for crate::auth::Caller<R, A>
 {
     fn describe(operation: &mut Operation, _: &mut Generators) {
+        // A key narrowed to one target keeps its owner's role: an administrator's restricted key once
+        // triggered a scan of every repository through a route "for administrators".
+        operation.scope.restrictable = A::SCOPE.is_some()
+            || vectispire_domain::role::Role::ALL
+                .iter()
+                .any(|role| R::admits(*role) && !role.has_global_security_scope());
         operation.extension("requirement", json!(R::NAME));
         match A::SCOPE {
             None => operation.security(&["session"]),
@@ -759,6 +790,20 @@ impl Operation {
             Some(("application/problem+json", problem)),
         );
     }
+}
+
+/// Each operation `routes` serves with what its signature says of its caller's visibility:
+/// (method, path, handler, scope).
+#[must_use]
+pub fn scopes(routes: &Routes) -> Vec<(Method, &'static str, &'static str, Scope)> {
+    let mut schemas = Generators::default();
+    operations(routes)
+        .map(|(path, entry)| {
+            let mut operation = Operation::default();
+            (entry.describe)(&mut operation, &mut schemas);
+            (entry.method.clone(), path, entry.handler, operation.scope)
+        })
+        .collect()
 }
 
 /// Everything a [`Routes`] serves, in declaration order: (path, entry).

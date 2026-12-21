@@ -13,7 +13,7 @@
 
 use crate::audit::{Audited, Record};
 use crate::{Database, InTransaction, Result, StorageError, on, within};
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use time::OffsetDateTime;
 use vectispire_domain::account_admin::AccountGesture;
 use vectispire_domain::backlog::Filed;
@@ -29,6 +29,7 @@ use vectispire_domain::triage_rules::{
     Application, Candidate, CreatedBy, Match, RuleScope, Terms, TriageRuleState, TriageRuleView,
     audit_delivery, target_of,
 };
+use vectispire_domain::visibility::Visibility;
 use vectispire_kernel::instant::Instant;
 
 /// Ids per statement: far under every engine's bind-parameter ceiling.
@@ -108,8 +109,8 @@ impl From<RuleRow> for Rule {
 
 // ------------------------------------------------------------------ reads
 
-/// Every rule, newest first. Rules are few — one per class of findings somebody judged — and the caller
-/// filters them by the scope it sees.
+/// Every rule, newest first: the audit dossier's, whose reader sees every target. A list for a caller goes
+/// through [`seen`], which narrows it in the statement.
 pub async fn all(db: &Database) -> Result<Vec<Rule>> {
     let rows: Vec<RuleRow> = on!(db, |pool, engine| {
         sqlx::query_as::<_, RuleRow>(&engine.sql(&format!(
@@ -117,6 +118,83 @@ pub async fn all(db: &Database) -> Result<Vec<Rule>> {
         )))
         .fetch_all(pool)
         .await?
+    });
+    Ok(rows.into_iter().map(Rule::from).collect())
+}
+
+/// Who reads the rules: what it sees of the estate, and the projects granted to it as such.
+#[derive(Debug, Clone, Copy)]
+pub struct Reader<'a> {
+    pub visibility: &'a Visibility,
+    pub granted_projects: &'a BTreeSet<i64>,
+}
+
+/// The predicate true of a rule whose scope `reader` sees, or `None` for a reader of everything — the
+/// tree's rule (`SolutionQueryService.visibleProject`): a rule over a repository when the repository is seen;
+/// a rule over a project when the project is granted as such or one target filed in it is seen. A row naming
+/// neither scope is seen by nobody but a reader of everything, as the check constraint should have refused it.
+fn seen_by(reader: Reader<'_>) -> Option<String> {
+    let Visibility::Only(targets) = reader.visibility else {
+        return None;
+    };
+    let granted = crate::narrowing::ids_in("project_id", reader.granted_projects.iter().copied());
+    Some(format!(
+        "({} or (repository_id is null and ({granted}
+            or project_id in (select project_id from t_repository where {})
+            or project_id in (select project_id from t_container where {}))))",
+        crate::narrowing::repositories_in("repository_id", targets),
+        crate::narrowing::repositories_in("id", targets),
+        crate::narrowing::containers_in("id", targets),
+    ))
+}
+
+/// The rules whose scope `reader` sees, in `state` or in every one, newest first — **narrowed in the
+/// statement** (A-9). The list once read every rule and asked, rule by rule, whether the caller saw its scope:
+/// a read of the whole table and a query per project for a reader who sees one repository.
+pub async fn seen(
+    db: &Database,
+    state: Option<TriageRuleState>,
+    reader: Reader<'_>,
+) -> Result<Vec<Rule>> {
+    let mut conditions = Vec::with_capacity(2);
+    if state.is_some() {
+        conditions.push("state = ?".to_owned());
+    }
+    conditions.extend(seen_by(reader));
+    let narrowed = if conditions.is_empty() {
+        String::new()
+    } else {
+        format!(" where {}", conditions.join(" and "))
+    };
+    let rows: Vec<RuleRow> = on!(db, |pool, engine| {
+        let text = format!("select {COLUMNS} from t_triage_rule{narrowed} order by id desc");
+        let sql = engine.sql(&text);
+        let mut query = sqlx::query_as::<_, RuleRow>(&sql);
+        if let Some(state) = state {
+            query = query.bind(state.wire_name());
+        }
+        query.fetch_all(pool).await?
+    });
+    Ok(rows.into_iter().map(Rule::from).collect())
+}
+
+/// The rules in one of `states`, newest first: what the exceptions register and the approval queue read,
+/// each asking afterwards whether its reader sees the rule's scope **whole**.
+pub async fn in_states(db: &Database, states: &[TriageRuleState]) -> Result<Vec<Rule>> {
+    if states.is_empty() {
+        return Ok(Vec::new());
+    }
+    let marks = crate::marks(states.len());
+    let rows: Vec<RuleRow> = on!(db, |pool, engine| {
+        let text = format!(
+            "select {COLUMNS} from t_triage_rule where state in ({marks}) order by id desc"
+        );
+        let sql = engine.sql(&text);
+        let mut query = sqlx::query_as::<_, RuleRow>(&sql);
+        for state in states {
+            query = query.bind(state.wire_name());
+        }
+        query.fetch_all(pool).await?
     });
     Ok(rows.into_iter().map(Rule::from).collect())
 }

@@ -22,7 +22,10 @@ pub mod services;
 pub mod siem;
 pub mod state;
 
-pub(crate) use services::{accounts_service, imports_service, mfa_service, scim_service};
+pub(crate) use services::{
+    accounts_service, exceptions_service, imports_service, mfa_service, project_scope,
+    scim_service, triage_rules_service,
+};
 pub use services::{
     breached_passwords, checklist_document, controls, encryption_census, project_export,
     single_sign_on, throttle, triage,
