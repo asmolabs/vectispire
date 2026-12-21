@@ -28,7 +28,7 @@ scripts/test-databases.sh mysql                      # mysql | mysql84 | postgre
 **GitHub is the forge.** The repository is `asmolabs/vectispire`; the pipeline that runs is
 [`.github/workflows/`](.github/workflows/) — `rust.yml`, `zap-rust.yml`, `precision.yml`, `release-rust.yml`, and
 `docs.yml`, which builds the user guide on `rust-2` and pull requests and publishes it to
-GitHub Pages from `main`. [`.github/dependabot.yml`](.github/dependabot.yml) proposes weekly,
+GitHub Pages from a `v2.*` tag only (the `github-pages` environment must allow those tags). [`.github/dependabot.yml`](.github/dependabot.yml) proposes weekly,
 grouped updates as pull requests against `rust-2` — `github-actions`, `cargo` (`/vectispire-rust`), `npm` (`/vectispire-rust/e2e`), `pip` (`/ci/docs`, never MkDocs 2), `docker`, and `docker-compose`.
 
 Do not read the retirement of `.gitlab-ci.yml` as GitLab leaving the product. [`ci/gitlab/vectispire-gate.gitlab-ci.yml`](ci/gitlab/vectispire-gate.gitlab-ci.yml)

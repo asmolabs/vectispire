@@ -1,9 +1,9 @@
 # The documentation site, published at https://asmolabs.github.io/vectispire/
 #
 # **Separate from `verify` on purpose.** The verification pipeline runs on every push and every
-# merge request; publishing from it would mean either publishing from a branch, or adding a branch
-# condition to a job that does not need one. A workflow that fires only on `main`, and only when
-# the site's source has changed, says what it does in its `on:`.
+# merge request; publishing from it would mean either publishing from a branch, or adding a ref
+# condition to a job that does not need one. A workflow that publishes only from a `v2.*` tag says
+# what it does in its `on:`.
 #
 # Every `uses:` is pinned to a commit SHA, with the version in a trailing comment, as in `rust.yml`.
 # A tag is mutable: `actions/checkout@v4` means whatever its owner decides today, and this
@@ -29,14 +29,19 @@
 
 name: docs
 
-# **Built on `develop` and on pull requests, published from `main` only.** The site used to be
-# built for the first time at publication: a page broken on `develop` — or a Dependabot bump of a
-# plugin — reached `main` green, and `--strict` then refused it there, with the previous site
-# still served and nobody reading the log. The build now runs where the change is proposed; the
-# `deploy` job, and the steps that talk to Pages, stay behind a `main` condition.
+# **Built on `rust-2` and on pull requests, published from a `v2.*` tag only** (decided 21/12/2026).
+# The site describes a release, so it is the release's: `main` still carries 1.x and would put the
+# Java line's guide back over 2.0's at its next push, and `rust-2` between two tags describes what
+# nobody can install yet. A candidate's tag (`v2.0.0-rc.1`) publishes too — that is what people
+# test. The site used to be built for the first time at publication, and `--strict` then refused a
+# page broken weeks earlier with the previous site still served and nobody reading the log: the
+# build runs where the change is proposed; the `deploy` job, and the steps that talk to Pages,
+# stay behind the tag condition. The `github-pages` environment must allow `v2.*` tags to deploy.
 on:
   push:
-    branches: [main, rust-2]
+    branches: [rust-2]
+    # A tag's push is not filtered by `paths`: every `v2.*` tag publishes, whatever it changed.
+    tags: ['v2.*']
     paths:
       - 'docs-site/**'
       - 'mkdocs.yml'
@@ -69,7 +74,7 @@ permissions:
 # publish nothing get a group of their own per ref, so a pull request never queues behind — or
 # ahead of — a publication.
 concurrency:
-  group: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && 'pages' || format('docs-{0}', github.ref) }}
+  group: ${{ startsWith(github.ref, 'refs/tags/v2.') && 'pages' || format('docs-{0}', github.ref) }}
   cancel-in-progress: false
 
 jobs:
@@ -97,16 +102,16 @@ jobs:
       # `--strict` turns warnings into failure: a dead link or a page missing from the navigation
       # stops the publication instead of going live with nobody reading the log.
       - run: mkdocs build --strict
-      - if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+      - if: startsWith(github.ref, 'refs/tags/v2.')
         uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
-      - if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+      - if: startsWith(github.ref, 'refs/tags/v2.')
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: site
 
   deploy:
     needs: build
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    if: startsWith(github.ref, 'refs/tags/v2.')
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     # Write to Pages, and an OIDC token because `deploy-pages` authenticates with one, with no
