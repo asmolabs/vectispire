@@ -7,8 +7,8 @@
 //! not have to re-run a scan, and a setting written straight into the database must not become an unchecked
 //! destination.
 
+use crate::text;
 use crate::{Database, InTransaction, Result, flag, on, within};
-use sqlx::QueryBuilder;
 use std::collections::{BTreeSet, HashMap};
 use vectispire_domain::notification_channel::ChannelKind;
 use vectispire_domain::notifications::{
@@ -33,7 +33,7 @@ pub async fn listeners_in<'t, 'c: 't>(
     let settings = settings_in(&mut tx).await?;
     let switched_on = switches_in(&mut tx).await?;
     let any_team_channel: i64 = within!(&mut tx, |connection, engine| {
-        sqlx::query_scalar(&engine.sql(&format!(
+        sqlx::query_scalar(&engine.sql(&text!(
             "select {} from t_team_webhook",
             engine.as_bigint("count(*)")
         )))
@@ -75,7 +75,7 @@ pub async fn settings(db: &Database) -> Result<NotificationSettings> {
 /// integration that arrived after the registry reads disabled until a governor enables it.
 pub async fn switched_on(db: &Database, kind: ChannelKind) -> Result<bool> {
     on!(db, |pool, engine| {
-        let enabled: Option<i64> = sqlx::query_scalar(&engine.sql(&format!(
+        let enabled: Option<i64> = sqlx::query_scalar(&engine.sql(&text!(
             "select {} from t_integration where integration_key = ?",
             engine.flag("enabled")
         )))
@@ -100,7 +100,7 @@ pub async fn team_webhook(db: &Database, team_id: i64) -> Result<Option<String>>
 
 async fn settings_in(tx: &mut InTransaction<'_, '_>) -> Result<NotificationSettings> {
     let keys = setting::ALL.map(|setting| setting.key);
-    let text = format!(
+    let text = text!(
         "select `key`, value from t_setting where `key` in ({})",
         crate::marks(keys.len())
     );
@@ -122,10 +122,8 @@ async fn settings_in(tx: &mut InTransaction<'_, '_>) -> Result<NotificationSetti
 
 async fn switches_in(tx: &mut InTransaction<'_, '_>) -> Result<BTreeSet<ChannelKind>> {
     let rows: Vec<(String, i64)> = within!(tx, |connection, engine| {
-        sqlx::query_as(&engine.sql(&format!(
-            "select integration_key, {} from t_integration where integration_key like 'notification.%'",
-            engine.flag("enabled")
-        )))
+        sqlx::query_as(&engine.sql(&text!(
+            "select integration_key, {} from t_integration where integration_key like 'notification.%'", engine.flag("enabled"))))
         .fetch_all(&mut *connection)
         .await?
     });
@@ -149,10 +147,12 @@ async fn teams_to_tell_in(tx: &mut InTransaction<'_, '_>, target: ScanTarget) ->
     };
     let mut owners: Vec<i64> = granted_in(tx, target.kind().wire_name(), target.id()).await?;
     let project: Option<Option<i64>> = within!(&mut *tx, |connection, engine| {
-        sqlx::query_scalar(&engine.sql(&format!("select project_id from {table} where id = ?")))
-            .bind(target.id())
-            .fetch_optional(&mut *connection)
-            .await?
+        sqlx::query_scalar(
+            &engine.sql(&text!("select project_id from {table} where id = ?", table)),
+        )
+        .bind(target.id())
+        .fetch_optional(&mut *connection)
+        .await?
     });
     if let Some(project) = project.flatten() {
         owners.extend(granted_in(tx, KIND_PROJECT, project).await?);
@@ -163,17 +163,17 @@ async fn teams_to_tell_in(tx: &mut InTransaction<'_, '_>, target: ScanTarget) ->
     if owners.is_empty() {
         return Ok(Vec::new());
     }
-    Ok(within!(&mut *tx, |connection, _engine| {
-        let mut query = QueryBuilder::new("select team_id from t_team_webhook where team_id in (");
-        let mut list = query.separated(", ");
+    Ok(within!(&mut *tx, |connection, engine| {
+        let text = text!(
+            "select team_id from t_team_webhook where team_id in ({}) order by team_id",
+            crate::marks(owners.len())
+        );
+        let sql = engine.sql(&text);
+        let mut query = sqlx::query_scalar(&sql);
         for owner in &owners {
-            list.push_bind(*owner);
+            query = query.bind(*owner);
         }
-        query.push(") order by team_id");
-        query
-            .build_query_scalar()
-            .fetch_all(&mut *connection)
-            .await?
+        query.fetch_all(&mut *connection).await?
     }))
 }
 

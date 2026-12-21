@@ -2,6 +2,7 @@
 //! `ApiEndpointRepository` and `ApiContractRepository` as `ApiInventoryService` asks them. What a scan writes
 //! there is `inventory::apis_in`'s.
 
+use crate::text;
 use crate::{Database, Result, on};
 use vectispire_domain::api_inventory::{ContractView, StoredEndpoint};
 use vectispire_kernel::ids::RepositoryId;
@@ -55,12 +56,10 @@ pub async fn repository_exists(db: &Database, repository: RepositoryId) -> Resul
 /// `findByRepositoryIdOrderByPathAsc` reads them in, the id making ties stable.
 pub async fn endpoints(db: &Database, repository: RepositoryId) -> Result<Vec<StoredEndpoint>> {
     let rows: Vec<EndpointRow> = on!(db, |pool, engine| {
-        sqlx::query_as(&engine.sql(&format!(
+        sqlx::query_as(&engine.sql(&text!(
             "select id, scan_id, repository_id, http_method, path, {} as auth_required, auth_type, visibility,
                     file_path, line_number, framework, operation_id, summary, tags, created_at
-               from t_api_endpoint where repository_id = ? order by path, id",
-            engine.flag("auth_required")
-        )))
+               from t_api_endpoint where repository_id = ? order by path, id", engine.flag("auth_required"))))
         .bind(repository.0)
         .fetch_all(pool)
         .await?
@@ -120,7 +119,7 @@ pub async fn clear(db: &Database, repository: RepositoryId) -> Result<()> {
     on!(db, |pool, engine| {
         let mut tx = pool.begin().await?;
         for table in ["t_api_endpoint", "t_api_contract"] {
-            sqlx::query(&engine.sql(&format!("delete from {table} where repository_id = ?")))
+            sqlx::query(&engine.sql(&text!("delete from {table} where repository_id = ?", table)))
                 .bind(repository.0)
                 .execute(&mut *tx)
                 .await?;

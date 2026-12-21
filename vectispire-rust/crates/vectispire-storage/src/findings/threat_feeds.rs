@@ -10,6 +10,8 @@
 //! so two synchronisations never re-evaluate the backlog at once, and each re-evaluation page takes it
 //! before it reads its issues: a CVE newly listed is announced once per issue, whoever walks second.
 
+use crate::SqlText;
+use crate::text;
 use crate::{Database, InTransaction, Result, on, within};
 use std::collections::{HashMap, HashSet};
 use vectispire_domain::siem::{CefEvent, SecurityEventType};
@@ -95,8 +97,9 @@ impl SyncRow {
 
 async fn row(db: &Database) -> Result<Option<SyncRow>> {
     on!(db, |pool, engine| {
-        Ok(sqlx::query_as::<_, SyncRow>(&engine.sql(&format!(
-            "select {SYNC_COLUMNS} from t_threat_intel_sync where id = 1"
+        Ok(sqlx::query_as::<_, SyncRow>(&engine.sql(&text!(
+            "select {SYNC_COLUMNS} from t_threat_intel_sync where id = 1",
+            SYNC_COLUMNS
         )))
         .fetch_optional(pool)
         .await?)
@@ -148,8 +151,9 @@ async fn hold_in(tx: &mut InTransaction<'_, '_>, attempted: Instant) -> Result<S
         });
     }
     let held: SyncRow = within!(tx, |conn, engine| {
-        sqlx::query_as::<_, SyncRow>(&engine.sql(&format!(
-            "select {SYNC_COLUMNS} from t_threat_intel_sync where id = 1"
+        sqlx::query_as::<_, SyncRow>(&engine.sql(&text!(
+            "select {SYNC_COLUMNS} from t_threat_intel_sync where id = 1",
+            SYNC_COLUMNS
         )))
         .fetch_one(&mut *conn)
         .await?
@@ -239,7 +243,7 @@ pub async fn kev_apply(
         }
         let stored: Vec<(String, i64, Option<time::OffsetDateTime>)> =
             within!(&mut tx, |conn, engine| {
-                sqlx::query_as(&engine.sql(&format!(
+                sqlx::query_as(&engine.sql(&text!(
                     "select cve_id, {} as kev, date_added from t_threat_intel_feed",
                     engine.flag("is_kev")
                 )))
@@ -350,18 +354,17 @@ pub async fn kev_reevaluate_page(db: &Database, after: i64, now: Instant) -> Res
             .execute(&mut *conn)
             .await?;
         });
-        let page: Vec<Candidate> = within!(&mut (&mut transaction).into(), |conn, engine| {
-            sqlx::query_as(&engine.sql(&format!(
+        let page: Vec<Candidate> =
+            within!(&mut (&mut transaction).into(), |conn, engine| {
+                sqlx::query_as(&engine.sql(&text!(
                 "select id, identifier, {} as kev, repo_id, container_id, package_name from t_issue
                   where id > ? and identifier is not null and state not in ('closed', 'resolved')
-                  order by id limit ?",
-                engine.flag("is_kev")
-            )))
-            .bind(after)
-            .bind(BACKLOG_PAGE)
-            .fetch_all(&mut *conn)
-            .await?
-        });
+                  order by id limit ?", engine.flag("is_kev"))))
+                .bind(after)
+                .bind(BACKLOG_PAGE)
+                .fetch_all(&mut *conn)
+                .await?
+            });
         let Some(last) = page.last().map(|c| c.id) else {
             transaction.commit().await?;
             return Ok(Page {
@@ -379,12 +382,12 @@ pub async fn kev_reevaluate_page(db: &Database, after: i64, now: Instant) -> Res
             .collect();
         let mut listed: HashSet<String> = HashSet::new();
         for batch in wanted.chunks(LOOKUP_BATCH) {
-            let text = format!(
-                "select cve_id from t_threat_intel_feed where {{kev}} = 1 and lower(cve_id) in ({})",
-                crate::marks(batch.len())
-            );
             let found: Vec<String> = within!(&mut (&mut transaction).into(), |conn, engine| {
-                let sql = text.replace("{kev}", &engine.flag("is_kev"));
+                let sql = text!(
+                    "select cve_id from t_threat_intel_feed where {kev} = 1 and lower(cve_id) in ({})",
+                    crate::marks(batch.len()),
+                    kev = engine.flag("is_kev")
+                );
                 let sql = engine.sql(&sql);
                 let mut query = sqlx::query_scalar::<_, String>(&sql);
                 for id in batch {
@@ -487,7 +490,7 @@ async fn claim_epss(
     lease_until: Instant,
     due: Option<Freshness>,
 ) -> Result<Option<InUse>> {
-    let text = format!(
+    let text = text!(
         "update t_threat_intel_sync set epss_attempt_at = ?, epss_lease_until = ?, epss_claim = ?
           where id = 1{} and (epss_lease_until is null or epss_lease_until < ?)",
         if due.is_some() {
@@ -531,7 +534,7 @@ async fn claim_epss(
 
 /// Every stored generation but `keep`'s, each deleted a batch at a time.
 pub async fn epss_discard_all_but(db: &Database, keep: &[i64]) -> Result<()> {
-    let text = format!(
+    let text = text!(
         "select distinct generation from t_epss_score where generation not in ({})",
         crate::marks(keep.len().max(1))
     );
@@ -594,9 +597,9 @@ pub async fn epss_insert(db: &Database, generation: i64, scores: &[EpssScore]) -
     if scores.is_empty() {
         return Ok(());
     }
-    let text = format!(
+    let text = text!(
         "insert into t_epss_score (generation, cve_id, score, percentile) values {}",
-        vec!["(?, ?, ?, ?)"; scores.len()].join(", ")
+        SqlText::joined(std::iter::repeat_n("(?, ?, ?, ?)", scores.len()), ", ")
     );
     on!(db, |pool, engine| {
         let sql = engine.sql(&text);
@@ -616,7 +619,7 @@ pub async fn epss_insert(db: &Database, generation: i64, scores: &[EpssScore]) -
 /// How many scores `generation` holds.
 pub async fn epss_count(db: &Database, generation: i64) -> Result<i64> {
     on!(db, |pool, engine| {
-        Ok(sqlx::query_scalar(&engine.sql(&format!(
+        Ok(sqlx::query_scalar(&engine.sql(&text!(
             "select {} from t_epss_score where generation = ?",
             engine.as_bigint("count(*)")
         )))
@@ -709,7 +712,7 @@ pub async fn scores_of(
         .collect();
     let mut found = HashMap::new();
     for batch in wanted.chunks(LOOKUP_BATCH) {
-        let text = format!(
+        let text = text!(
             "select cve_id, score, percentile from t_epss_score where generation = ? and cve_id in ({})",
             crate::marks(batch.len())
         );
@@ -789,9 +792,12 @@ async fn rescore_page(db: &Database, changed: &[(i64, f64)]) -> Result<()> {
             crate::Engine::MySql => "?",
             crate::Engine::Postgres => "cast(? as double precision)",
         };
-        let text = format!(
+        let text = text!(
             "update t_issue set epss_score = case id {} end where id in ({})",
-            vec![format!("when ? then {score}"); changed.len()].join(" "),
+            SqlText::joined(
+                std::iter::repeat_n(text!("when ? then {score}", score), changed.len()),
+                " "
+            ),
             crate::marks(changed.len())
         );
         let sql = engine.sql(&text);
@@ -824,12 +830,12 @@ pub async fn lookup(
         .collect();
     let mut listed = HashMap::new();
     for batch in wanted.chunks(LOOKUP_BATCH) {
-        let text = format!(
-            "select cve_id, {{kev}} as kev, date_added from t_threat_intel_feed where lower(cve_id) in ({})",
-            crate::marks(batch.len())
-        );
         let rows: Vec<(String, i64, Option<time::OffsetDateTime>)> = on!(db, |pool, engine| {
-            let sql = text.replace("{kev}", &engine.flag("is_kev"));
+            let sql = text!(
+                "select cve_id, {kev} as kev, date_added from t_threat_intel_feed where lower(cve_id) in ({})",
+                crate::marks(batch.len()),
+                kev = engine.flag("is_kev")
+            );
             let sql = engine.sql(&sql);
             let mut query = sqlx::query_as::<_, (String, i64, Option<time::OffsetDateTime>)>(&sql);
             for id in batch {
@@ -882,20 +888,21 @@ pub async fn ranked_rows(
         return Ok(Vec::new());
     }
     let narrowed = visible.as_filter().map_or_else(
-        || "1 = 1".to_owned(),
+        || SqlText::from("1 = 1"),
         |targets| crate::narrowing::targets_in("repo_id", "container_id", targets),
     );
-    let text = format!(
-        "select id, type as kind, identifier, description, package_name, severity, cvss_score, epss_score,
-                {{kev}} as kev, repo_id, container_id
+    let rows: Vec<Ranked> = on!(db, |pool, engine| {
+        let sql = text!(
+            "select id, type as kind, identifier, description, package_name, severity, cvss_score, epss_score,
+                {kev} as kev, repo_id, container_id
            from t_issue
           where state not in ('closed', 'resolved')
             and (triage_status is null or triage_status not in ('not_affected', 'will_not_fix', 'fixed'))
             and {narrowed}
-          order by id"
-    );
-    let rows: Vec<Ranked> = on!(db, |pool, engine| {
-        let sql = text.replace("{kev}", &engine.flag("is_kev"));
+          order by id",
+            kev = engine.flag("is_kev"),
+            narrowed
+        );
         sqlx::query_as::<_, Ranked>(&engine.sql(&sql))
             .fetch_all(pool)
             .await?

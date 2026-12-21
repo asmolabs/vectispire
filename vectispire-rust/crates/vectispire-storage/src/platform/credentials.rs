@@ -10,6 +10,7 @@
 //! lock on the parent row on both engines), so it either commits before the count — and the deletion is
 //! refused — or finds no key and fails.
 
+use crate::text;
 use crate::{Database, Result, StorageError, on};
 use uuid::Uuid;
 use vectispire_domain::credentials::{CredentialKind, NewGitToken, NewSshKey};
@@ -77,7 +78,7 @@ struct TokenRow {
 /// Every key, newest first and by id among those of one instant — so that a page is the list cut.
 pub async fn ssh_keys(db: &Database) -> Result<Vec<StoredSshKey>> {
     let rows: Vec<KeyRow> = on!(db, |pool, engine| {
-        sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        sqlx::query_as(&engine.sql(&text!(
             "select k.id, k.name, k.public_key, k.private_key, k.created_at,
                     {} as used_by
                from t_ssh_key k
@@ -104,7 +105,7 @@ pub async fn ssh_keys(db: &Database) -> Result<Vec<StoredSshKey>> {
 /// Every token, in the keys' order.
 pub async fn git_tokens(db: &Database) -> Result<Vec<StoredGitToken>> {
     let rows: Vec<TokenRow> = on!(db, |pool, engine| {
-        sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        sqlx::query_as(&engine.sql(&text!(
             "select t.id, t.name, t.host, t.username, t.token, t.created_at,
                     {} as used_by
                from t_git_token t
@@ -198,18 +199,20 @@ pub async fn delete(db: &Database, kind: CredentialKind, id: Uuid) -> Result<Rem
     let (table, column) = place(kind);
     on!(db, |pool, engine| {
         let mut tx = pool.begin().await?;
-        let name: Option<String> = sqlx::query_scalar(
-            &engine.sql(&format!("select name from {table} where id = ? for update")),
-        )
+        let name: Option<String> = sqlx::query_scalar(&engine.sql(&text!(
+            "select name from {table} where id = ? for update",
+            table
+        )))
         .bind(id.to_string())
         .fetch_optional(&mut *tx)
         .await?;
         let Some(name) = name else {
             return Ok(Removal::Absent);
         };
-        let used: i64 = sqlx::query_scalar(&engine.sql(&format!(
+        let used: i64 = sqlx::query_scalar(&engine.sql(&text!(
             "select {} from t_repository where {column} = ?",
-            engine.as_bigint("count(id)")
+            engine.as_bigint("count(id)"),
+            column
         )))
         .bind(id.to_string())
         .fetch_one(&mut *tx)
@@ -217,7 +220,7 @@ pub async fn delete(db: &Database, kind: CredentialKind, id: Uuid) -> Result<Rem
         if used > 0 {
             return Ok(Removal::InUse(used));
         }
-        sqlx::query(&engine.sql(&format!("delete from {table} where id = ?")))
+        sqlx::query(&engine.sql(&text!("delete from {table} where id = ?", table)))
             .bind(id.to_string())
             .execute(&mut *tx)
             .await?;

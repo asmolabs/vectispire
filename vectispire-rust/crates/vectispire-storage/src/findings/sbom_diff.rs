@@ -2,6 +2,7 @@
 //! and a target's two newest scans (Java's `ScanCatalog.scan`, `recentIds`, `findings` and
 //! `ComponentRepository.findByScanId`, as `SbomDiffService` asks them).
 
+use crate::text;
 use crate::{Database, Result, on};
 use vectispire_domain::sbom_diff::{ComponentRow, FindingRow, ScanSide};
 use vectispire_domain::target::ScanTarget;
@@ -55,11 +56,9 @@ pub async fn side(db: &Database, scan_id: i64) -> Result<Option<ScanSide>> {
     });
     let Some(scan) = scan else { return Ok(None) };
     let components: Vec<Component> = on!(db, |pool, engine| {
-        sqlx::query_as(&engine.sql(&format!(
+        sqlx::query_as(&engine.sql(&text!(
             "select name, version, purl, type as kind, {} as direct, scanned_version, declared_license
-               from t_component where scan_id = ? order by id",
-            engine.flag("is_direct")
-        )))
+               from t_component where scan_id = ? order by id", engine.flag("is_direct"))))
         .bind(scan_id)
         .fetch_all(pool)
         .await?
@@ -116,9 +115,9 @@ pub async fn newest_two(db: &Database, target: ScanTarget) -> Result<Vec<i64>> {
         ""
     };
     on!(db, |pool, engine| {
-        Ok(sqlx::query_scalar(&engine.sql(&format!(
+        Ok(sqlx::query_scalar(&engine.sql(&text!(
             "select id from t_scan where {column} = ?{extra} order by created_at desc, id desc limit 2"
-        )))
+        , column, extra)))
         .bind(id)
         .fetch_all(pool)
         .await?)

@@ -19,8 +19,10 @@
 //! **Where conversions go**: [`convert`], per table, between the read and the write. None yet: no
 //! deliberate change has made a Rust row differ from a Java one.
 
+use crate::Stored as _;
 use crate::script::current_schema;
-use crate::{Database, Engine, Result, StorageError, on};
+use crate::text::unchecked;
+use crate::{Database, Engine, Result, SqlText, StorageError, on, text};
 use sqlx::Row as _;
 use std::collections::{BTreeMap, BTreeSet};
 use time::OffsetDateTime;
@@ -29,6 +31,17 @@ use vectispire_kernel::instant::Instant;
 /// The history tables, which belong to the migrators and are never copied: the source's is Flyway's,
 /// the target's Rust's own.
 const HISTORIES: [&str; 2] = [crate::java_schema::HISTORY, crate::migrate::HISTORY];
+
+/// Where a catalogue's name goes in one of the engine's spellings ([`around`]).
+const SLOT: &str = "\u{1}";
+
+/// An engine's spelling — [`Engine::as_bigint`], [`Engine::flag`] — around a name read from the catalogue.
+/// Such a name is not a [`crate::Fragment`], and must not become one: it is text the program did not write.
+/// It reaches a statement here only, through [`unchecked`], and comes from the database's own catalogue —
+/// never from a caller.
+fn around(spelling: &SqlText, name: &str) -> String {
+    spelling.as_str().replace(SLOT, name)
+}
 
 /// How a column's values are read and written on either engine.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -81,8 +94,8 @@ impl Kind {
     fn select(self, engine: Engine, column: &str) -> String {
         let quoted = format!("`{column}`");
         match self {
-            Self::Int => engine.as_bigint(&quoted),
-            Self::Bool => engine.flag(&quoted),
+            Self::Int => around(&engine.as_bigint(SLOT), &quoted),
+            Self::Bool => around(&engine.flag(SLOT), &quoted),
             Self::NaiveTime => format!("({quoted} at time zone 'UTC')"),
             _ => quoted,
         }
@@ -544,14 +557,11 @@ pub async fn drop_foreign_keys(db: &Database, keys: &[ForeignKey]) -> Result<Vec
 /// Adds the deferred foreign keys back — and with them, a check of every copied row.
 pub async fn restore_foreign_keys(db: &Database, definitions: &[Definition]) -> Result<()> {
     for Definition { key, definition } in definitions {
-        let add = db
-            .engine()
-            .sql(&format!(
-                "alter table `{}` add constraint `{}` {definition}",
-                key.table, key.name
-            ))
-            .into_owned();
-        on!(db, |pool, _engine| sqlx::raw_sql(&add)
+        let add = format!(
+            "alter table `{}` add constraint `{}` {definition}",
+            key.table, key.name
+        );
+        on!(db, |pool, engine| sqlx::raw_sql(unchecked(engine, &add))
             .execute(pool)
             .await
             .map(drop))
@@ -569,11 +579,8 @@ pub async fn restore_foreign_keys(db: &Database, definitions: &[Definition]) -> 
 /// head, the integrations' switches) make way for the source's, which say what the installation chose.
 pub async fn clear(db: &Database, plan: &Plan) -> Result<()> {
     for table in plan.order.iter().rev() {
-        let delete = db
-            .engine()
-            .sql(&format!("delete from `{}`", table.name))
-            .into_owned();
-        on!(db, |pool, _engine| sqlx::raw_sql(&delete)
+        let delete = format!("delete from `{}`", table.name);
+        on!(db, |pool, engine| sqlx::raw_sql(unchecked(engine, &delete))
             .execute(pool)
             .await
             .map(drop))?;
@@ -759,9 +766,8 @@ async fn read_page(
         "select {select} from `{}`{filter} order by {key} limit {limit}",
         table.name
     );
-    let sql = engine.sql(&text);
-    on!(db, |pool, _engine| {
-        let mut query = sqlx::query(&sql);
+    on!(db, |pool, engine| {
+        let mut query = sqlx::query(unchecked(engine, &text));
         for value in after.unwrap_or_default() {
             query = match value.clone() {
                 Value::Int(v) => query.bind(v),
@@ -801,7 +807,7 @@ async fn read_page(
                     .collect::<std::result::Result<Row, sqlx::Error>>()
             })
             .collect::<std::result::Result<Vec<Row>, sqlx::Error>>()
-            .map_err(StorageError::from)
+            .stored()
     })
 }
 
@@ -839,9 +845,8 @@ async fn insert(db: &Database, table: &Table, rows: &[Row]) -> Result<()> {
         "insert into `{}` ({columns}){overriding} values {values}",
         table.name
     );
-    let sql = engine.sql(&text);
-    on!(db, |pool, _engine| {
-        let mut query = sqlx::query(&sql);
+    on!(db, |pool, engine| {
+        let mut query = sqlx::query(unchecked(engine, &text));
         for value in rows.iter().flatten() {
             query = match value.clone() {
                 Value::Int(v) => query.bind(v),
@@ -960,10 +965,11 @@ pub async fn count(db: &Database, table: &Table) -> Result<u64> {
         db.engine().as_bigint("count(*)"),
         table.name
     );
-    let sql = db.engine().sql(&text);
-    let rows: i64 = on!(db, |pool, _engine| sqlx::query_scalar(&sql)
-        .fetch_one(pool)
-        .await)?;
+    let rows: i64 = on!(db, |pool, engine| sqlx::query_scalar(unchecked(
+        engine, &text
+    ))
+    .fetch_one(pool)
+    .await)?;
     u64::try_from(rows).map_err(|_| StorageError::Corrupt(format!("{} counts {rows}", table.name)))
 }
 
@@ -973,18 +979,20 @@ pub async fn count(db: &Database, table: &Table) -> Result<u64> {
 pub async fn reset_identities(db: &Database, catalogue: &Catalogue) -> Result<()> {
     for table in &catalogue.tables {
         for column in table.columns.iter().filter(|c| c.identity) {
-            let highest_sql = db
-                .engine()
-                .sql(&format!(
-                    "select {} from `{}`",
-                    db.engine()
-                        .as_bigint(&format!("coalesce(max(`{}`), 0)", column.name)),
-                    table.name
-                ))
-                .into_owned();
-            let highest: i64 = on!(db, |pool, _engine| sqlx::query_scalar(&highest_sql)
-                .fetch_one(pool)
-                .await)?;
+            let highest_sql = format!(
+                "select {} from `{}`",
+                around(
+                    &db.engine().as_bigint(SLOT),
+                    &format!("coalesce(max(`{}`), 0)", column.name)
+                ),
+                table.name
+            );
+            let highest: i64 = on!(db, |pool, engine| sqlx::query_scalar(unchecked(
+                engine,
+                &highest_sql
+            ))
+            .fetch_one(pool)
+            .await)?;
             match db.engine() {
                 Engine::MySql => {
                     let sql = format!(
@@ -1068,7 +1076,7 @@ pub async fn carry_checklist_contacts(db: &Database) -> Result<Vec<UnattachedCon
         .execute(pool)
         .await
         .map(drop))?;
-    let unattached = format!(
+    let unattached = text!(
         "select {} as project_id, profile from t_checklist_contact where template_id is null order by project_id, profile",
         db.engine().as_bigint("project_id")
     );
@@ -1108,26 +1116,28 @@ pub struct GatePolicyReview {
 /// first, both become a line on the log and a refusal that writes nothing.
 pub async fn review_gate_policies(source: &Database) -> Result<GatePolicyReview> {
     let engine = source.engine();
-    let columns = format!(
+    let columns = text!(
         "{} as id, p.target_kind, {} as target_id, {} as version",
         engine.as_bigint("p.id"),
         engine.as_bigint("p.target_id"),
         engine.as_bigint("p.version")
     );
-    let superseded = format!(
+    let superseded = text!(
         "select {columns} from t_gate_policy p
           where p.is_active = true
             and exists (select 1 from t_gate_policy l
                          where l.target_kind = p.target_kind and l.target_id = p.target_id
                            and l.is_active = true and l.id > p.id)
-          order by p.id"
+          order by p.id",
+        columns
     );
-    let same_version = format!(
+    let same_version = text!(
         "select {columns} from t_gate_policy p
           where exists (select 1 from t_gate_policy o
                          where o.target_kind = p.target_kind and o.target_id = p.target_id
                            and o.version = p.version and o.id <> p.id)
-          order by p.target_kind, p.target_id, p.version, p.id"
+          order by p.target_kind, p.target_id, p.version, p.id",
+        columns
     );
     Ok(GatePolicyReview {
         superseded: on!(source, |pool, engine| sqlx::query_as(
@@ -1209,10 +1219,11 @@ pub async fn review_case(source: &Database, catalogue: &Catalogue) -> Result<Cas
                 column = column.name,
                 table = table.name
             );
-            let found: Vec<RecordedName> =
-                on!(source, |pool, engine| sqlx::query_as(&engine.sql(&text))
-                    .fetch_all(pool)
-                    .await)?;
+            let found: Vec<RecordedName> = on!(source, |pool, engine| sqlx::query_as(unchecked(
+                engine, &text
+            ))
+            .fetch_all(pool)
+            .await)?;
             recorded.extend(found.into_iter().map(|name| RecordedName {
                 place: format!("{}.{}", table.name, column.name),
                 ..name

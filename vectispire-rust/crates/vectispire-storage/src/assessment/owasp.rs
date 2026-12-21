@@ -7,7 +7,9 @@
 //! **What is written is data** both control planes read until the switch: the states by their Java names,
 //! the week by its Monday at 00:00 UTC, a review's status in lower case.
 
+use crate::SqlText;
 use crate::narrowing::{kind_and_id_in, targets_in};
+use crate::text;
 use crate::{Database, Engine, Result, on};
 use sqlx::Row as _;
 use vectispire_domain::issue::{FindingType, TriageStatus};
@@ -87,13 +89,11 @@ pub async fn newest_finished(db: &Database) -> Result<Vec<NewestFinished>> {
     let mut found = Vec::new();
     for column in ["repo_id", "container_id"] {
         let rows: Vec<NewestRow> = on!(db, |pool, engine| {
-            let text = format!(
+            let text = text!(
                 "select s.repo_id, s.container_id, s.status, s.examined_types, s.detected_languages, s.sast_languages
                    from t_scan s
                   where s.{column} is not null
-                    and s.id = (select max(l.id) from t_scan l where l.{column} = s.{column} and l.status in ({}))",
-                marks(finished.len())
-            );
+                    and s.id = (select max(l.id) from t_scan l where l.{column} = s.{column} and l.status in ({}))", marks(finished.len()), column);
             let sql = engine.sql(&text);
             let mut query = sqlx::query_as::<_, NewestRow>(&sql);
             for status in &finished {
@@ -153,24 +153,18 @@ pub async fn open_counts(db: &Database, visible: &Visibility) -> Result<Vec<Open
         .map(|t| t.wire_name())
         .collect();
     let settled = settled_statuses();
-    let narrowed = visible.as_filter().map_or_else(String::new, |targets| {
-        format!("and {}", targets_in("i.repo_id", "i.container_id", targets))
+    let narrowed = visible.as_filter().map_or_else(SqlText::new, |targets| {
+        text!("and {}", targets_in("i.repo_id", "i.container_id", targets))
     });
     let rows: Vec<OpenCountRow> = on!(db, |pool, engine| {
-        let text = format!(
+        let text = text!(
             "select i.repo_id, i.container_id, i.type as kind, i.owasp_category as category,
                     {} as settled, {} as count
                from t_issue i
               where i.state = 'open'
                 and (i.type in ({}) or i.type = 'sast' or (i.type in ('plugin', 'imported') and i.owasp_category is not null)) {narrowed}
-              group by i.repo_id, i.container_id, i.type, i.owasp_category, i.triage_status",
-            engine.as_bigint(&format!(
-                "case when i.triage_status in ({}) then 1 else 0 end",
-                marks(settled.len())
-            )),
-            engine.as_bigint("count(i.id)"),
-            marks(placed.len()),
-        );
+              group by i.repo_id, i.container_id, i.type, i.owasp_category, i.triage_status", engine.as_bigint(text!(
+                "case when i.triage_status in ({}) then 1 else 0 end", marks(settled.len()))), engine.as_bigint("count(i.id)"), marks(placed.len()), narrowed);
         let sql = engine.sql(&text);
         let mut query = sqlx::query_as::<_, OpenCountRow>(&sql);
         for status in &settled {
@@ -252,11 +246,9 @@ pub async fn replace_week(
             .execute(&mut *transaction)
             .await?;
         for chunk in lines.chunks(ROWS_PER_INSERT) {
-            let text = format!(
+            let text = text!(
                 "insert into t_owasp_weekly_coverage (week_start, target_kind, target_id, category, state, open_count,
-                                                      settled_count, captured_at) values {}",
-                vec!["(?, ?, ?, ?, ?, ?, ?, ?)"; chunk.len()].join(", ")
-            );
+                                                      settled_count, captured_at) values {}", SqlText::joined(std::iter::repeat_n("(?, ?, ?, ?, ?, ?, ?, ?)", chunk.len()), ", "));
             let sql = engine.sql(&text);
             let mut query = sqlx::query(&sql);
             for line in chunk {
@@ -311,21 +303,18 @@ pub async fn recorded(
     if visible.is_empty() {
         return Ok(Vec::new());
     }
-    let narrowed = visible.as_filter().map_or_else(String::new, |targets| {
-        format!(
+    let narrowed = visible.as_filter().map_or_else(SqlText::new, |targets| {
+        text!(
             "and {}",
             kind_and_id_in("c.target_kind", "c.target_id", targets)
         )
     });
     let rows: Vec<StateCountRow> = on!(db, |pool, engine| {
-        let text = format!(
+        let text = text!(
             "select c.week_start, c.category, c.state, {} as open, {} as settled, max(c.captured_at) as captured_at
                from t_owasp_weekly_coverage c
               where c.week_start >= ? and c.week_start <= ? {narrowed}
-              group by c.week_start, c.category, c.state",
-            engine.as_bigint("sum(c.open_count)"),
-            engine.as_bigint("sum(c.settled_count)"),
-        );
+              group by c.week_start, c.category, c.state", engine.as_bigint("sum(c.open_count)"), engine.as_bigint("sum(c.settled_count)"), narrowed);
         sqlx::query_as::<_, StateCountRow>(&engine.sql(&text))
             .bind(from.offset_date_time())
             .bind(to.offset_date_time())
@@ -361,11 +350,11 @@ pub struct FlowRow {
 const WEEKS_PER_STATEMENT: usize = 13;
 
 /// A reopening the triage history recorded, with the resolution it ended (V68), satisfying `condition`.
-fn reopening(condition: &str) -> String {
-    format!(
+fn reopening(condition: &'static str) -> SqlText {
+    text!(
         "exists (select e.id from t_issue_triage_event e where e.issue_id = i.id and e.origin = 'reopen'
                  and e.previous_resolved_at is not null and {condition})"
-    )
+    , condition)
 }
 
 /// Per week, per type and declared category: the issues open at its end, opened, resolved and reopened in
@@ -387,42 +376,48 @@ pub async fn flows(db: &Database, visible: &Visibility, weeks: &[Instant]) -> Re
 
 async fn flows_of(db: &Database, visible: &Visibility, weeks: &[Instant]) -> Result<Vec<FlowRow>> {
     let week = Duration::days(7);
-    let narrowed = visible.as_filter().map_or_else(String::new, |targets| {
-        format!("and {}", targets_in("i.repo_id", "i.container_id", targets))
+    let narrowed = visible.as_filter().map_or_else(SqlText::new, |targets| {
+        text!("and {}", targets_in("i.repo_id", "i.container_id", targets))
     });
-    let one_when = |engine: Engine, condition: &str| {
-        engine.as_bigint(&format!("sum(case when {condition} then 1 else 0 end)"))
+    let one_when = |engine: Engine, condition: &SqlText| {
+        engine.as_bigint(text!(
+            "sum(case when {condition} then 1 else 0 end)",
+            condition
+        ))
     };
-    let open_at = format!(
+    let open_at = text!(
         "i.first_seen_at < ? and (i.resolved_at is null or i.resolved_at >= ?) and not {}",
         reopening("e.previous_resolved_at < ? and e.occurred_at >= ?")
     );
-    let opened = "i.first_seen_at >= ? and i.first_seen_at < ?";
-    let resolved = format!(
+    let opened = SqlText::from("i.first_seen_at >= ? and i.first_seen_at < ?");
+    let resolved = text!(
         "(i.resolved_at is not null and i.resolved_at >= ? and i.resolved_at < ?) or {}",
         reopening("e.previous_resolved_at >= ? and e.previous_resolved_at < ?")
     );
-    let reopened = "exists (select e.id from t_issue_triage_event e where e.issue_id = i.id and e.origin = 'reopen'
-                     and e.occurred_at is not null and e.occurred_at >= ? and e.occurred_at < ?)";
+    let reopened = SqlText::from(
+        "exists (select e.id from t_issue_triage_event e where e.issue_id = i.id and e.origin = 'reopen'
+                     and e.occurred_at is not null and e.occurred_at >= ? and e.occurred_at < ?)",
+    );
     let first = weeks[0].offset_date_time();
     let last_end = (weeks[weeks.len() - 1] + week).offset_date_time();
     let rows: Vec<(String, Option<String>, Vec<i64>)> = on!(db, |pool, engine| {
-        let columns: Vec<String> = weeks
-            .iter()
-            .flat_map(|_| {
+        let columns = SqlText::joined(
+            weeks.iter().flat_map(|_| {
                 [
                     one_when(engine, &open_at),
-                    one_when(engine, opened),
+                    one_when(engine, &opened),
                     one_when(engine, &resolved),
-                    one_when(engine, reopened),
+                    one_when(engine, &reopened),
                 ]
-            })
-            .collect();
-        let text = format!(
+            }),
+            ", ",
+        );
+        let text = text!(
             "select i.type, i.owasp_category, {} from t_issue i
               where i.first_seen_at < ? and (i.resolved_at is null or i.resolved_at >= ?) {narrowed}
               group by i.type, i.owasp_category",
-            columns.join(", ")
+            &columns,
+            narrowed
         );
         let sql = engine.sql(&text);
         let mut query = sqlx::query(&sql);
@@ -537,9 +532,10 @@ pub async fn latest_review(
     repository: RepositoryId,
 ) -> Result<Option<StoredReview>> {
     let row: Option<ReviewRow> = on!(db, |pool, engine| {
-        let text = format!(
+        let text = text!(
             "select {REVIEW_COLUMNS} from t_ai_review_result where repo_id = ?
-              order by created_at desc, id desc limit 1"
+              order by created_at desc, id desc limit 1",
+            REVIEW_COLUMNS
         );
         sqlx::query_as::<_, ReviewRow>(&engine.sql(&text))
             .bind(repository.0)
@@ -552,7 +548,10 @@ pub async fn latest_review(
 /// One review, as a second transaction reads it back.
 pub async fn review(db: &Database, id: i64) -> Result<Option<StoredReview>> {
     let row: Option<ReviewRow> = on!(db, |pool, engine| {
-        let text = format!("select {REVIEW_COLUMNS} from t_ai_review_result where id = ?");
+        let text = text!(
+            "select {REVIEW_COLUMNS} from t_ai_review_result where id = ?",
+            REVIEW_COLUMNS
+        );
         sqlx::query_as::<_, ReviewRow>(&engine.sql(&text))
             .bind(id)
             .fetch_optional(pool)
@@ -600,12 +599,12 @@ pub async fn request_review(db: &Database, review: &Requested<'_>) -> Result<i64
                 .map_err(|_| crate::StorageError::Corrupt("a review id past i64".to_owned()))
         }
         crate::Pool::Postgres(pool) => {
-            let text = format!("{} returning id", Engine::Postgres.sql(INSERT));
-            Ok(
-                bound!(sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(text)))
-                    .fetch_one(pool)
-                    .await?,
-            )
+            let text = text!("{} returning id", Engine::Postgres.sql(INSERT));
+            Ok(bound!(sqlx::query_scalar::<_, i64>(
+                &crate::Engine::Postgres.sql(&text)
+            ))
+            .fetch_one(pool)
+            .await?)
         }
     }
 }
@@ -665,7 +664,7 @@ pub async fn settle_abandoned(db: &Database, now: Instant, reason: &str) -> Resu
 /// Whether some review of any repository is under way and still awaited.
 pub async fn any_running(db: &Database, now: Instant) -> Result<bool> {
     let found: Option<i64> = on!(db, |pool, engine| {
-        let text = format!(
+        let text = text!(
             "select {} from t_ai_review_result where status = ? and deadline_at > ? limit 1",
             engine.as_bigint("id")
         );
@@ -727,12 +726,13 @@ pub async fn open_identified(
     if visible.is_empty() {
         return Ok(Vec::new());
     }
-    let narrowed = visible.as_filter().map_or_else(String::new, |targets| {
-        format!("and {}", targets_in("i.repo_id", "i.container_id", targets))
+    let narrowed = visible.as_filter().map_or_else(SqlText::new, |targets| {
+        text!("and {}", targets_in("i.repo_id", "i.container_id", targets))
     });
     on!(db, |pool, engine| {
-        let text = format!(
-            "select i.id, i.identifier from t_issue i where i.state = 'open' and i.repo_id = ? {narrowed} order by i.id"
+        let text = text!(
+            "select i.id, i.identifier from t_issue i where i.state = 'open' and i.repo_id = ? {narrowed} order by i.id",
+            narrowed
         );
         Ok(sqlx::query_as(&engine.sql(&text))
             .bind(repository.0)
@@ -760,7 +760,7 @@ pub async fn repository(
 /// the figure a report's PDF prints beside its provenance. The repository was already checked visible.
 pub async fn open_issue_count(db: &Database, repository: RepositoryId) -> Result<i64> {
     on!(db, |pool, engine| {
-        let text = format!(
+        let text = text!(
             "select {} from t_issue where repo_id = ? and state = 'open'",
             engine.as_bigint("count(*)")
         );

@@ -14,6 +14,8 @@
 //! **`created_at` and `updated_at` are `timestamp` without a zone on PostgreSQL** (V10, the one table
 //! left so): read `at time zone 'UTC'`, written as UTC by the session's zone.
 
+use crate::SqlText;
+use crate::text;
 use crate::{Database, Engine, InTransaction, Result, flag, on, outbox, within};
 use vectispire_domain::siem::{CefEvent, CheckedConfig, QueuedEvent, SINGLETON_ID, StoredConfig};
 use vectispire_kernel::instant::Instant;
@@ -57,21 +59,22 @@ enum Lock {
     Update,
 }
 
-fn select(engine: Engine, lock: Lock) -> String {
-    let at = |column: &str| match engine {
-        Engine::MySql => column.to_owned(),
-        Engine::Postgres => format!("({column} at time zone 'UTC') as {column}"),
+fn select(engine: Engine, lock: Lock) -> SqlText {
+    let at = |column: &'static str| match engine {
+        Engine::MySql => SqlText::from(column),
+        Engine::Postgres => text!("({column} at time zone 'UTC') as {column}", column),
     };
     let suffix = match lock {
         Lock::None => "",
         Lock::Share => " for share",
         Lock::Update => " for update",
     };
-    format!(
+    text!(
         "select {} as enabled, protocol, endpoint, auth_header, tls_ca_pem, min_severity, {}, {} from t_siem_config where id = ?{suffix}",
         engine.flag("enabled"),
         at("created_at"),
         at("updated_at"),
+        suffix
     )
 }
 
@@ -141,7 +144,7 @@ pub async fn queue(db: &Database, event: &CefEvent, now: Instant) -> Result<Opti
 /// Whether the integration is on. **A key without a row is off** (decision 0040 §5).
 pub async fn integration_enabled(db: &Database, key: &str) -> Result<bool> {
     on!(db, |pool, engine| {
-        let enabled: Option<i64> = sqlx::query_scalar(&engine.sql(&format!(
+        let enabled: Option<i64> = sqlx::query_scalar(&engine.sql(&text!(
             "select {} from t_integration where integration_key = ?",
             engine.flag("enabled")
         )))
@@ -197,7 +200,7 @@ async fn save_in(
     if checked.enabled {
         let key = checked.protocol.integration_key();
         let enabled: Option<i64> = within!(tx, |connection, engine| {
-            sqlx::query_scalar(&engine.sql(&format!(
+            sqlx::query_scalar(&engine.sql(&text!(
                 "select {} from t_integration where integration_key = ? for share",
                 engine.flag("enabled")
             )))
@@ -311,10 +314,11 @@ mod tests {
     async fn siem_rows(db: &Database) -> i64 {
         fixtures::scalar(
             db,
-            &format!(
+            text!(
                 "select {} from t_outbox_message where message_type = 'siem_event'",
                 db.engine().as_bigint("count(*)")
-            ),
+            )
+            .as_str(),
         )
         .await
         .expect("count")

@@ -2,6 +2,7 @@
 //! `t_project_asvs_entry`) and deterministic project fact loading across both MySQL and PostgreSQL.
 
 use crate::eviction::rerun_on_eviction;
+use crate::text;
 use crate::{Database, Engine, Result, flag, marks, on};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use time::OffsetDateTime;
@@ -311,7 +312,7 @@ pub async fn load_project_facts(db: &Database, record: &ProjectRecord) -> Result
     // 1. Repository display names.
     for batch in record.repositories.chunks(BATCH) {
         let rows: Vec<RepoInfoRow> = on!(db, |pool, engine| {
-            let sql = format!(
+            let sql = text!(
                 "select id, name, url from t_repository where id in ({}) order by id",
                 marks(batch.len())
             );
@@ -338,14 +339,11 @@ pub async fn load_project_facts(db: &Database, record: &ProjectRecord) -> Result
     let mut scan_to_repo: HashMap<i64, i64> = HashMap::new();
     for batch in record.repositories.chunks(BATCH) {
         let scans: Vec<LatestScanRow> = on!(db, |pool, engine| {
-            let sql = format!(
+            let sql = text!(
                 "select s.repo_id, s.id, {sbom} as has_sbom, s.detected_languages
                    from t_scan s
                   where s.repo_id in ({m})
-                    and s.id = (select max(l.id) from t_scan l where l.repo_id = s.repo_id and l.status = ?)",
-                sbom = engine.flag("s.has_sbom"),
-                m = marks(batch.len())
-            );
+                    and s.id = (select max(l.id) from t_scan l where l.repo_id = s.repo_id and l.status = ?)", sbom = engine.flag("s.has_sbom"), m = marks(batch.len()));
             let text = engine.sql(&sql);
             let mut query = sqlx::query_as(&text);
             for id in batch {
@@ -371,7 +369,7 @@ pub async fn load_project_facts(db: &Database, record: &ProjectRecord) -> Result
     let scan_ids: Vec<i64> = scan_to_repo.keys().copied().collect();
     for batch in scan_ids.chunks(BATCH) {
         let rows: Vec<ComponentPurlRow> = on!(db, |pool, engine| {
-            let sql = format!(
+            let sql = text!(
                 "select scan_id, purl from t_component where scan_id in ({}) and purl is not null",
                 marks(batch.len())
             );
@@ -395,15 +393,13 @@ pub async fn load_project_facts(db: &Database, record: &ProjectRecord) -> Result
     let mut open_issues = Vec::new();
     for batch in record.repositories.chunks(BATCH) {
         let rows: Vec<OpenIssueRow> = on!(db, |pool, engine| {
-            let sql = format!(
+            let sql =
+                text!(
                 "select id, repo_id, type, severity, {kev} as is_kev, identifier, file_path, line,
                         source, tool_name, cwes, asvs_refs, state, triage_status
                    from t_issue
                   where repo_id in ({m}) and state = 'open'
-                  order by id",
-                kev = engine.flag("is_kev"),
-                m = marks(batch.len())
-            );
+                  order by id", kev = engine.flag("is_kev"), m = marks(batch.len()));
             let text = engine.sql(&sql);
             let mut query = sqlx::query_as(&text);
             for id in batch {
@@ -449,15 +445,13 @@ pub async fn load_project_facts(db: &Database, record: &ProjectRecord) -> Result
     let mut test_suites = Vec::new();
     for batch in record.repositories.chunks(BATCH) {
         let rows: Vec<SuiteRow> = on!(db, |pool, engine| {
-            let sql = format!(
+            let sql = text!(
                 "select i.repo_id, s.name, s.tests_count, s.failures_count, s.errors_count, s.skipped_count
                    from t_test_suite_result s
                    join t_test_report_import i on i.id = s.import_id
                   where i.repo_id in ({m})
                     and i.id = (select max(l.id) from t_test_report_import l where l.repo_id = i.repo_id)
-                  order by s.id",
-                m = marks(batch.len())
-            );
+                  order by s.id", m = marks(batch.len()));
             let text = engine.sql(&sql);
             let mut query = sqlx::query_as(&text);
             for id in batch {
@@ -480,7 +474,7 @@ pub async fn load_project_facts(db: &Database, record: &ProjectRecord) -> Result
     // 5. Unauthenticated endpoints discovered by static API discovery.
     for batch in record.repositories.chunks(BATCH) {
         let rows: Vec<UnauthEndpointRow> = on!(db, |pool, engine| {
-            let sql = format!(
+            let sql = text!(
                 "select repository_id, http_method, path, file_path, line_number
                    from t_api_endpoint
                   where repository_id in ({m}) and {auth} = 0

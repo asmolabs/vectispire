@@ -2,7 +2,9 @@
 //! claim checked and held, the target's issues folded, the findings filed against them, the scan row
 //! completed. Half of it would leave a scan completed whose issues say otherwise, or the reverse.
 
+use crate::SqlText;
 use crate::backlog::{self, Fold, FoldError, WRITE_ATTEMPTS};
+use crate::text;
 use crate::{
     Database, StorageError, inventory, notifications, on, outbox, reactions, scan_evidence,
 };
@@ -166,9 +168,10 @@ async fn write(
             .collect();
         let created_at = now.offset_date_time();
         for batch in pairs.chunks(FINDINGS_PER_INSERT) {
-            let text = format!(
+            let text = text!(
                 "insert into t_finding ({FINDING_COLUMNS}) values {}",
-                finding_tuples(batch.len())
+                finding_tuples(batch.len()),
+                FINDING_COLUMNS
             );
             let sql = engine.sql(&text);
             let mut query = sqlx::query(&sql);
@@ -315,7 +318,7 @@ const FINDING_COLUMNS: &str = "scan_id, type, source, identifier, severity, pack
      fix_state, fix_versions, link, is_kev, description, tool, tool_name, tool_version, issue_id, \
      created_at, suppressed_in_source";
 
-fn finding_tuples(rows: usize) -> String {
-    let tuple = format!("({})", crate::marks(FINDING_WIDTH));
-    vec![tuple; rows].join(", ")
+fn finding_tuples(rows: usize) -> SqlText {
+    let tuple = text!("({})", crate::marks(FINDING_WIDTH));
+    SqlText::joined(std::iter::repeat_n(&tuple, rows), ", ")
 }

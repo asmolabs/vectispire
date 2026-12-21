@@ -4,7 +4,9 @@
 //! switches. **Each read is narrowed to the caller's visibility in the statement**, or filtered to the
 //! visible targets, which the overview lists, before anything is computed from it.
 
+use crate::SqlText;
 use crate::narrowing::{containers_in, repositories_in, targets_in};
+use crate::text;
 use crate::{Database, Engine, Result, StorageError, gate, on, settings};
 use std::collections::{BTreeSet, HashMap};
 use vectispire_domain::audit::compute_entry_hash;
@@ -95,14 +97,14 @@ fn resolution_days_sql(engine: Engine) -> &'static str {
 /// The predicates narrowing `t_repository`-keyed and `t_container`-keyed statements to `visible`:
 /// `None` when that target kind has zero visible targets (so the query is skipped outright).
 fn split_predicates(
-    repo_col: &str,
-    container_col: &str,
+    repo_col: &'static str,
+    container_col: &'static str,
     visible: &Visibility,
-) -> (Option<String>, Option<String>) {
+) -> (Option<SqlText>, Option<SqlText>) {
     match visible {
         Visibility::Everything => (
-            Some(format!("{repo_col} is not null")),
-            Some(format!("{container_col} is not null")),
+            Some(text!("{repo_col} is not null", repo_col)),
+            Some(text!("{container_col} is not null", container_col)),
         ),
         Visibility::Only(targets) => {
             let repos = repositories_in(repo_col, targets);
@@ -134,9 +136,9 @@ pub async fn estate(
     sla: &RemediationSla,
     now: Instant,
 ) -> Result<EstateRows> {
-    let narrowed = |repository: &str, container: &str| {
-        visible.as_filter().map_or_else(String::new, |targets| {
-            format!(" and {}", targets_in(repository, container, targets))
+    let narrowed = |repository: &'static str, container: &'static str| {
+        visible.as_filter().map_or_else(SqlText::new, |targets| {
+            text!(" and {}", targets_in(repository, container, targets))
         })
     };
     let issues_narrowed = narrowed("i.repo_id", "i.container_id");
@@ -149,7 +151,7 @@ pub async fn estate(
         let (repo_comp_pred, container_comp_pred) =
             split_predicates("repo_id", "container_id", visible);
         on!(db, |pool, engine| {
-            let open_sql = format!(
+            let open_sql = text!(
                 "select i.repo_id, i.container_id, i.severity, i.type, {kev} as kev, {n} as n
                    from t_issue i
                   where i.state = 'open' and i.triage_status not in ({settled}){issues_narrowed}
@@ -157,6 +159,7 @@ pub async fn estate(
                 kev = engine.flag("i.is_kev"),
                 n = engine.as_bigint("count(i.id)"),
                 settled = marks(settled.len()),
+                issues_narrowed
             );
             let open_text = engine.sql(&open_sql);
             let mut query = sqlx::query_as::<_, OpenRow>(&open_text);
@@ -169,16 +172,18 @@ pub async fn estate(
             let overdue: Vec<(Option<i64>, Option<i64>, i64)> = if thresholds.is_empty() {
                 Vec::new()
             } else {
-                let late =
-                    vec!["(i.severity = ? and i.first_seen_at < ?)"; thresholds.len()].join(" or ");
-                let sql = format!(
+                let late = SqlText::joined(
+                    std::iter::repeat_n(
+                        "(i.severity = ? and i.first_seen_at < ?)",
+                        thresholds.len(),
+                    ),
+                    " or ",
+                );
+                let sql = text!(
                     "select i.repo_id, i.container_id, {n}
                        from t_issue i
                       where i.state = 'open' and i.triage_status not in ({settled}) and ({late}){issues_narrowed}
-                      group by i.repo_id, i.container_id",
-                    n = engine.as_bigint("count(i.id)"),
-                    settled = marks(settled.len()),
-                );
+                      group by i.repo_id, i.container_id", n = engine.as_bigint("count(i.id)"), settled = marks(settled.len()), late, issues_narrowed);
                 let text = engine.sql(&sql);
                 let mut query = sqlx::query_as(&text);
                 for status in &settled {
@@ -192,7 +197,7 @@ pub async fn estate(
                 query.fetch_all(pool).await?
             };
 
-            let resolved_sql = format!(
+            let resolved_sql = text!(
                 "select r.repo_id, r.container_id, r.severity, r.days, {n} as n
                    from (
                        select i.repo_id, i.container_id, i.severity, {days} as days
@@ -204,6 +209,7 @@ pub async fn estate(
                   group by r.repo_id, r.container_id, r.severity, r.days",
                 days = resolution_days_sql(engine),
                 n = engine.as_bigint("count(*)"),
+                issues_narrowed
             );
             let resolved = sqlx::query_as::<_, ResolvedGroupRow>(&engine.sql(&resolved_sql))
                 .fetch_all(pool)
@@ -213,7 +219,10 @@ pub async fn estate(
             // PostgreSQL — each narrowed to the visible targets of its kind.
             let with_components: Vec<i64> = match &repo_comp_pred {
                 Some(pred) => {
-                    let sql = format!("select distinct repo_id from t_component where {pred}");
+                    let sql = text!(
+                        "select distinct repo_id from t_component where {pred}",
+                        pred
+                    );
                     sqlx::query_scalar(&engine.sql(&sql))
                         .fetch_all(pool)
                         .await?
@@ -222,7 +231,10 @@ pub async fn estate(
             };
             let images_with_components: Vec<i64> = match &container_comp_pred {
                 Some(pred) => {
-                    let sql = format!("select distinct container_id from t_component where {pred}");
+                    let sql = text!(
+                        "select distinct container_id from t_component where {pred}",
+                        pred
+                    );
                     sqlx::query_scalar(&engine.sql(&sql))
                         .fetch_all(pool)
                         .await?
@@ -320,7 +332,7 @@ pub async fn overview(db: &Database, visible: &Visibility) -> Result<OverviewInp
         .map(|s| s.wire_name())
         .collect();
     let (repo_target_pred, container_target_pred) = match visible {
-        Visibility::Everything => (Some("1 = 1".to_owned()), Some("1 = 1".to_owned())),
+        Visibility::Everything => (Some(SqlText::from("1 = 1")), Some(SqlText::from("1 = 1"))),
         Visibility::Only(targets) => {
             let repos = repositories_in("id", targets);
             let containers = containers_in("id", targets);
@@ -336,7 +348,7 @@ pub async fn overview(db: &Database, visible: &Visibility) -> Result<OverviewInp
         on!(db, |pool, engine| {
             let repositories: Vec<i64> = match &repo_target_pred {
                 Some(pred) => {
-                    let sql = format!("select id from t_repository where {pred} order by id");
+                    let sql = text!("select id from t_repository where {pred} order by id", pred);
                     sqlx::query_scalar(&engine.sql(&sql))
                         .fetch_all(pool)
                         .await?
@@ -345,7 +357,7 @@ pub async fn overview(db: &Database, visible: &Visibility) -> Result<OverviewInp
             };
             let containers: Vec<i64> = match &container_target_pred {
                 Some(pred) => {
-                    let sql = format!("select id from t_container where {pred} order by id");
+                    let sql = text!("select id from t_container where {pred} order by id", pred);
                     sqlx::query_scalar(&engine.sql(&sql))
                         .fetch_all(pool)
                         .await?
@@ -360,12 +372,14 @@ pub async fn overview(db: &Database, visible: &Visibility) -> Result<OverviewInp
                 ("repo_id", &repo_scan_pred),
             ] {
                 if let Some(pred) = pred {
-                    let sql = format!(
+                    let sql = text!(
                         "select s.id, s.repo_id, s.container_id, s.status, s.created_at
                        from t_scan s
                       where s.id in (
                           select max(l.id) from t_scan l where {pred} group by l.{column}
-                      )"
+                      )",
+                        pred,
+                        column
                     );
                     latest.extend(
                         sqlx::query_as::<_, LatestRow>(&engine.sql(&sql))
@@ -381,14 +395,17 @@ pub async fn overview(db: &Database, visible: &Visibility) -> Result<OverviewInp
                 ("repo_id", &repo_scan_pred),
             ] {
                 if let Some(pred) = pred {
-                    let sql = format!(
+                    let sql = text!(
                         "select s.id, s.repo_id, s.container_id, s.status, s.created_at
                        from t_scan s
                       where s.id in (
                           select max(l.id) from t_scan l
                            where {pred} and l.status in ({finished_marks})
                            group by l.{column}
-                      )"
+                      )",
+                        pred,
+                        finished_marks,
+                        column
                     );
                     let text = engine.sql(&sql);
                     let mut query = sqlx::query_as::<_, LatestRow>(&text);
@@ -407,14 +424,16 @@ pub async fn overview(db: &Database, visible: &Visibility) -> Result<OverviewInp
                 ("repo_id", &repo_scan_pred),
             ] {
                 if let Some(pred) = pred {
-                    let sql = format!(
+                    let sql = text!(
                         "select s.id, s.repo_id, s.container_id, s.status, s.created_at
                        from t_scan s
                       where s.id in (
                           select max(l.id) from t_scan l
                            where {pred} and l.status = ?
                            group by l.{column}
-                      )"
+                      )",
+                        pred,
+                        column
                     );
                     last_success.extend(
                         sqlx::query_as::<_, LatestRow>(&engine.sql(&sql))
@@ -505,16 +524,18 @@ async fn freshness_days(db: &Database) -> Result<i32> {
 async fn password_accounts(db: &Database) -> Result<PasswordAccounts> {
     let (accounts, without): (i64, i64) = on!(db, |pool, engine| {
         let active = engine.flag("is_active");
-        let accounts: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        let accounts: i64 = sqlx::query_scalar(&engine.sql(&text!(
             "select {} from t_user where {active} = 1 and password is not null",
-            engine.as_bigint("count(*)")
+            engine.as_bigint("count(*)"),
+            active
         )))
         .fetch_one(pool)
         .await?;
-        let without: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        let without: i64 = sqlx::query_scalar(&engine.sql(&text!(
             "select {} from t_user where {active} = 1 and password is not null and {} = 0",
             engine.as_bigint("count(*)"),
-            engine.flag("mfa_enabled")
+            engine.flag("mfa_enabled"),
+            active
         )))
         .fetch_one(pool)
         .await?;
@@ -536,7 +557,7 @@ struct RecentEntry {
 /// store — the modification case. An entry from before the chaining (no hash) is skipped.
 pub async fn recent_entries_match_their_hashes(db: &Database) -> Result<bool> {
     let rows: Vec<RecentEntry> = on!(db, |pool, engine| {
-        sqlx::query_as::<_, RecentEntry>(&engine.sql(&format!(
+        sqlx::query_as::<_, RecentEntry>(&engine.sql(&text!(
             "select {} from t_audit_log order by `timestamp` desc, id desc limit ?",
             crate::audit::COLUMNS
         )))
@@ -623,9 +644,9 @@ impl TryFrom<DeclarationRow> for Declaration {
 /// Every declaration, of every framework — the OWASP Top 10's included.
 pub async fn declarations(db: &Database) -> Result<Vec<Declaration>> {
     let rows: Vec<DeclarationRow> = on!(db, |pool, engine| {
-        sqlx::query_as::<_, DeclarationRow>(&engine.sql(&format!(
+        sqlx::query_as::<_, DeclarationRow>(&engine.sql(&text!(
             "select {DECLARATION_COLUMNS} from t_control_declaration order by framework, control_id"
-        )))
+        , DECLARATION_COLUMNS)))
         .fetch_all(pool)
         .await?
     });
@@ -635,9 +656,10 @@ pub async fn declarations(db: &Database) -> Result<Vec<Declaration>> {
 /// The lines whose review date has passed, oldest first, across every framework.
 pub async fn reviews_overdue(db: &Database, now: Instant) -> Result<Vec<Declaration>> {
     let rows: Vec<DeclarationRow> = on!(db, |pool, engine| {
-        sqlx::query_as::<_, DeclarationRow>(&engine.sql(&format!(
+        sqlx::query_as::<_, DeclarationRow>(&engine.sql(&text!(
             "select {DECLARATION_COLUMNS} from t_control_declaration
-              where review_due_at is not null and review_due_at < ? order by review_due_at asc"
+              where review_due_at is not null and review_due_at < ? order by review_due_at asc",
+            DECLARATION_COLUMNS
         )))
         .bind(now.offset_date_time())
         .fetch_all(pool)
@@ -666,9 +688,9 @@ pub async fn declare(
         }
     }
     let row: DeclarationRow = on!(db, |pool, engine| {
-        sqlx::query_as::<_, DeclarationRow>(&engine.sql(&format!(
+        sqlx::query_as::<_, DeclarationRow>(&engine.sql(&text!(
             "select {DECLARATION_COLUMNS} from t_control_declaration where framework = ? and control_id = ?"
-        )))
+        , DECLARATION_COLUMNS)))
         .bind(framework)
         .bind(control_id)
         .fetch_one(pool)
@@ -763,19 +785,20 @@ pub async fn scope(db: &Database, visible: &Visibility) -> Result<ScopeRows> {
         (Vec::new(), Vec::new(), Vec::new())
     } else {
         let (repo_target_pred, container_target_pred) = match visible {
-            Visibility::Everything => (String::new(), String::new()),
+            Visibility::Everything => (SqlText::new(), SqlText::new()),
             Visibility::Only(targets) => (
-                format!(" and {}", repositories_in("id", targets)),
-                format!(" and {}", containers_in("id", targets)),
+                text!(" and {}", repositories_in("id", targets)),
+                text!(" and {}", containers_in("id", targets)),
             ),
         };
         let (repo_scan_pred, container_scan_pred) =
             split_predicates("l.repo_id", "l.container_id", visible);
         on!(db, |pool, engine| {
             let repositories: Vec<i64> = if repo_scan_pred.is_some() {
-                sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+                sqlx::query_scalar(&engine.sql(&text!(
                     "select id from t_repository where {} = 1{repo_target_pred} order by id",
-                    engine.flag("in_certified_scope")
+                    engine.flag("in_certified_scope"),
+                    repo_target_pred
                 )))
                 .fetch_all(pool)
                 .await?
@@ -783,9 +806,10 @@ pub async fn scope(db: &Database, visible: &Visibility) -> Result<ScopeRows> {
                 Vec::new()
             };
             let containers: Vec<i64> = if container_scan_pred.is_some() {
-                sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+                sqlx::query_scalar(&engine.sql(&text!(
                     "select id from t_container where {} = 1{container_target_pred} order by id",
-                    engine.flag("in_certified_scope")
+                    engine.flag("in_certified_scope"),
+                    container_target_pred
                 )))
                 .fetch_all(pool)
                 .await?
@@ -798,12 +822,14 @@ pub async fn scope(db: &Database, visible: &Visibility) -> Result<ScopeRows> {
                 ("repo_id", &repo_scan_pred),
             ] {
                 if let Some(pred) = pred {
-                    let sql = format!(
+                    let sql = text!(
                         "select s.repo_id, s.container_id, s.created_at
                            from t_scan s
                           where s.id in (
                               select max(l.id) from t_scan l where {pred} group by l.{column}
-                          )"
+                          )",
+                        pred,
+                        column
                     );
                     latest.extend(
                         sqlx::query_as::<_, (Option<i64>, Option<i64>, time::OffsetDateTime)>(
@@ -869,9 +895,10 @@ pub async fn set_in_scope(
         ScanTarget::Container(_) => "t_container",
     };
     on!(db, |pool, engine| {
-        let changed = sqlx::query(&engine.sql(&format!(
+        let changed = sqlx::query(&engine.sql(&text!(
             "update {table} set in_certified_scope = ? where id = ? and {} <> ?",
-            engine.flag("in_certified_scope")
+            engine.flag("in_certified_scope"),
+            table
         )))
         .bind(in_scope)
         .bind(target.id())
@@ -881,9 +908,10 @@ pub async fn set_in_scope(
         if changed.rows_affected() > 0 {
             return Ok(ScopeChange::Changed);
         }
-        let exists: i64 = sqlx::query_scalar(&engine.sql(&format!(
+        let exists: i64 = sqlx::query_scalar(&engine.sql(&text!(
             "select {} from {table} where id = ?",
-            engine.as_bigint("count(*)")
+            engine.as_bigint("count(*)"),
+            table
         )))
         .bind(target.id())
         .fetch_one(pool)

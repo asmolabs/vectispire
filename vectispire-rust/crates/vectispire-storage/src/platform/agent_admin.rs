@@ -2,6 +2,7 @@
 //! `t_api_key`, the scans it runs in `t_scan`).
 
 use crate::eviction::rerun_on_eviction;
+use crate::text;
 use crate::{Database, Engine, Result, StorageError, flag, on};
 use vectispire_domain::agent::Executors;
 use vectispire_domain::agent_admin::{Declaration, KEY_NAME_PREFIX, Settings};
@@ -93,29 +94,26 @@ impl TryFrom<Row> for Listed {
     }
 }
 
-fn select(engine: Engine, condition: &str) -> crate::Sql<'static> {
-    let sql = format!(
+fn select(engine: Engine, condition: impl crate::Fragment) -> crate::Sql<'static> {
+    let sql = text!(
         "select a.id, a.name, a.description, a.kind, {} as enabled, a.credentials_mode, a.labels, a.max_concurrent,
                 a.sealing_public_key, a.signing_public_key, a.hostname, a.platform, a.version, a.contract_version,
                 a.last_seen_at, a.executors, a.executors_reported_at, a.api_key_id,
                 (select count(*) from t_scan s where s.status = '{}' and s.claimed_by = a.id) as running
-           from t_agent a {condition}",
-        engine.flag("a.enabled"),
-        ScanStatus::Scanning.wire_name()
-    );
+           from t_agent a {condition}", engine.flag("a.enabled"), ScanStatus::Scanning.wire_name(), condition);
     engine.sql(&sql).into_owned()
 }
 
 /// The fleet by name, a window of it.
 pub async fn list(db: &Database, window: ListWindow) -> Result<Vec<Listed>> {
     let rows: Vec<Row> = on!(db, |pool, engine| {
-        let sql = format!(
+        let sql = text!(
             "{} order by a.name asc, a.id asc limit {} offset {}",
             select(engine, ""),
             window.limit(),
             window.offset()
         );
-        sqlx::query_as::<_, Row>(sqlx::AssertSqlSafe(sql))
+        sqlx::query_as::<_, Row>(&engine.sql(&sql))
             .fetch_all(pool)
             .await?
     });
@@ -126,7 +124,7 @@ pub async fn list(db: &Database, window: ListWindow) -> Result<Vec<Listed>> {
 /// `agent_admin::unpinned_architectures`. A disabled agent scans nothing and is left out.
 pub async fn enabled_platforms(db: &Database) -> Result<Vec<String>> {
     on!(db, |pool, engine| {
-        Ok(sqlx::query_scalar(&engine.sql(&format!(
+        Ok(sqlx::query_scalar(&engine.sql(&text!(
             "select platform from t_agent where {} = 1 and platform is not null order by platform",
             engine.flag("enabled")
         )))

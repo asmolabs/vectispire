@@ -7,6 +7,7 @@
 //! and writes nothing (decision 0040, lot I6). The same discipline as the SIEM's transport
 //! (`siem::save`).
 
+use crate::text;
 use crate::{Database, Engine, InTransaction, Result, flag, on, within};
 use std::collections::BTreeMap;
 use vectispire_domain::notification_channel::ChannelKind;
@@ -27,7 +28,7 @@ pub async fn snapshot(db: &Database) -> Result<Snapshot> {
     .await?;
     let publishers = active_with(db, |role| role.can_write_governance()).await?;
     let enabled_integrations: Vec<String> = on!(db, |pool, engine| {
-        sqlx::query_scalar(&engine.sql(&format!(
+        sqlx::query_scalar(&engine.sql(&text!(
             "select integration_key from t_integration where {} = 1",
             engine.flag("enabled")
         )))
@@ -70,9 +71,10 @@ async fn active_with(db: &Database, admits: impl Fn(Role) -> bool) -> Result<u64
     }
     let marks = crate::marks(roles.len());
     let count: i64 = on!(db, |pool, engine| {
-        let text = format!(
+        let text = text!(
             "select count(*) from t_user where {} = 1 and role in ({marks})",
-            engine.flag("is_active")
+            engine.flag("is_active"),
+            marks
         );
         let sql = engine.sql(&text);
         let mut query = sqlx::query_scalar(&sql);
@@ -111,7 +113,7 @@ async fn save_in(
 ) -> Result<Result<(), ChannelOff>> {
     for &channel in channels {
         let enabled: Option<i64> = within!(tx, |connection, engine| {
-            sqlx::query_scalar(&engine.sql(&format!(
+            sqlx::query_scalar(&engine.sql(&text!(
                 "select {} from t_integration where integration_key = ? for share",
                 engine.flag("enabled")
             )))

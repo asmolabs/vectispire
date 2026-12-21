@@ -10,6 +10,7 @@
 //! this one left. The authentication tables hold what a few minutes or days of sign-ins wrote, and go in
 //! one statement each, as in Java.
 
+use crate::text;
 use crate::{Database, Result, on};
 use vectispire_domain::login_throttle::{SECOND_FACTOR_LONG_PREFIX, SECOND_FACTOR_LONG_WINDOW};
 use vectispire_domain::retention::{Candidate, RetentionPolicy};
@@ -66,13 +67,11 @@ pub async fn drop_payloads(db: &Database, policy: &RetentionPolicy, now: Instant
         return Ok(0);
     }
     on!(db, |pool, engine| {
-        let candidates: Vec<PayloadRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        let candidates: Vec<PayloadRow> = sqlx::query_as(&engine.sql(&text!(
             "select id, repo_id, container_id, created_at from t_scan
               where {} = 1 or cves is not null
                  or exists (select 1 from t_scan_evidence e where e.scan_id = t_scan.id and e.raw_absent_reason is null)
-              order by created_at desc, id desc",
-            engine.flag("has_sbom")
-        )))
+              order by created_at desc, id desc", engine.flag("has_sbom"))))
         .fetch_all(pool)
         .await?;
         let candidates: Vec<Candidate> = candidates.into_iter().map(Candidate::from).collect();
@@ -92,7 +91,7 @@ pub async fn drop_payloads(db: &Database, policy: &RetentionPolicy, now: Instant
         // One transaction, as Java's: a turn that fails half-way leaves the payloads for the next.
         let mut tx = pool.begin().await?;
         for batch in ids.chunks(PAYLOAD_BATCH) {
-            let text = format!(
+            let text = text!(
                 "update t_scan_evidence set raw = null, raw_absent_reason = ?
                   where scan_id in ({}) and raw_absent_reason is null",
                 marks(batch.len())
@@ -103,7 +102,7 @@ pub async fn drop_payloads(db: &Database, policy: &RetentionPolicy, now: Instant
                 query = query.bind(*id);
             }
             query.execute(&mut *tx).await?;
-            let text = format!(
+            let text = text!(
                 "update t_scan set sbom = null, cves = null where id in ({})",
                 marks(batch.len())
             );
@@ -138,16 +137,16 @@ pub async fn purge_verdicts_before(db: &Database, cutoff: Instant) -> Result<u64
 
 async fn purge_verdict_batch(db: &Database, cutoff: Instant) -> Result<Batch> {
     on!(db, |pool, engine| {
-        let ids: Vec<String> = sqlx::query_scalar(&engine.sql(&format!(
+        let ids: Vec<String> = sqlx::query_scalar(&engine.sql(&text!(
             "select id from t_gate_verdict where decided_at < ? order by decided_at, id limit {PURGE_BATCH}"
-        )))
+        , PURGE_BATCH)))
         .bind(cutoff.offset_date_time())
         .fetch_all(pool)
         .await?;
         if ids.is_empty() {
             return Ok(Batch::EMPTY);
         }
-        let text = format!(
+        let text = text!(
             "delete from t_gate_verdict where id in ({})",
             marks(ids.len())
         );
@@ -196,8 +195,9 @@ pub async fn purge_build_sboms_before(db: &Database, cutoff: Instant) -> Result<
 /// One batch, children before parents in one transaction: a component never outlives its import.
 async fn purge_build_sbom_batch(db: &Database, cutoff: Instant) -> Result<Batch> {
     on!(db, |pool, engine| {
-        let ids: Vec<i64> = sqlx::query_scalar(&engine.sql(&format!(
-            "select id from t_build_sbom where imported_at < ? order by id limit {PURGE_BATCH}"
+        let ids: Vec<i64> = sqlx::query_scalar(&engine.sql(&text!(
+            "select id from t_build_sbom where imported_at < ? order by id limit {PURGE_BATCH}",
+            PURGE_BATCH
         )))
         .bind(cutoff.offset_date_time())
         .fetch_all(pool)
@@ -211,7 +211,7 @@ async fn purge_build_sbom_batch(db: &Database, cutoff: Instant) -> Result<Batch>
             "t_build_sbom_component where import_id",
             "t_build_sbom where id",
         ] {
-            let text = format!("delete from {table} in ({})", marks(ids.len()));
+            let text = text!("delete from {table} in ({})", marks(ids.len()), table);
             let sql = engine.sql(&text);
             let mut query = sqlx::query(&sql);
             for id in &ids {
@@ -333,12 +333,14 @@ pub async fn purge_authentication(
         });
     }
     on!(db, |pool, engine| {
-        Ok(
-            sqlx::query(&engine.sql(&format!("delete from {name} where {column} < ?")))
-                .bind(table.cutoff(now, known_client_retention).offset_date_time())
-                .execute(pool)
-                .await?
-                .rows_affected(),
-        )
+        Ok(sqlx::query(&engine.sql(&text!(
+            "delete from {name} where {column} < ?",
+            name,
+            column
+        )))
+        .bind(table.cutoff(now, known_client_retention).offset_date_time())
+        .execute(pool)
+        .await?
+        .rows_affected())
     })
 }

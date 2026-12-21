@@ -7,6 +7,8 @@
 //! **Sealed text is stored as handed over.** The excerpts and the exchanges are source code: sealed by the
 //! key custody before they reach this module, opened after they leave it.
 
+use crate::SqlText;
+use crate::text;
 use crate::{Database, Result, flag, on};
 use std::collections::BTreeMap;
 use vectispire_domain::checklists::suggestions::{
@@ -24,7 +26,7 @@ fn at(value: time::OffsetDateTime) -> Instant {
 /// Whether the project asks its scans for excerpts.
 pub async fn excerpts_requested(db: &Database, project: i64) -> Result<bool> {
     let value: Option<i64> = on!(db, |pool, engine| {
-        sqlx::query_scalar(&engine.sql(&format!(
+        sqlx::query_scalar(&engine.sql(&text!(
             "select {} from t_project where id = ?",
             engine.flag("asvs_excerpts")
         )))
@@ -117,11 +119,9 @@ pub async fn latest_excerpts(db: &Database, repositories: &[i64]) -> Result<Vec<
     let mut found = Vec::new();
     for repository in repositories {
         let row: Option<ExcerptRecord> = on!(db, |pool, engine| {
-            sqlx::query_as(&engine.sql(&format!(
+            sqlx::query_as(&engine.sql(&text!(
                 "select scan_id, repository_id, chapters, size_bytes, {} as truncated, sha256, sealed, created_at
-                   from t_scan_asvs_excerpts where repository_id = ? order by scan_id desc limit 1",
-                engine.flag("truncated")
-            )))
+                   from t_scan_asvs_excerpts where repository_id = ? order by scan_id desc limit 1", engine.flag("truncated"))))
             .bind(repository)
             .fetch_optional(pool)
             .await?
@@ -314,8 +314,9 @@ const REQUEST_SELECT: &str = "select id, checklist_id, project_id, chapters, sou
 /// A revision's requests, newest first.
 pub async fn requests(db: &Database, checklist_id: i64) -> Result<Vec<RequestRow>> {
     let rows: Vec<RequestRecord> = on!(db, |pool, engine| {
-        sqlx::query_as(&engine.sql(&format!(
-            "{REQUEST_SELECT} where checklist_id = ? order by id desc"
+        sqlx::query_as(&engine.sql(&text!(
+            "{REQUEST_SELECT} where checklist_id = ? order by id desc",
+            REQUEST_SELECT
         )))
         .bind(checklist_id)
         .fetch_all(pool)
@@ -326,7 +327,7 @@ pub async fn requests(db: &Database, checklist_id: i64) -> Result<Vec<RequestRow
 
 pub async fn request(db: &Database, id: i64) -> Result<Option<RequestRow>> {
     let row: Option<RequestRecord> = on!(db, |pool, engine| {
-        sqlx::query_as(&engine.sql(&format!("{REQUEST_SELECT} where id = ?")))
+        sqlx::query_as(&engine.sql(&text!("{REQUEST_SELECT} where id = ?", REQUEST_SELECT)))
             .bind(id)
             .fetch_optional(pool)
             .await?
@@ -337,7 +338,7 @@ pub async fn request(db: &Database, id: i64) -> Result<Option<RequestRow>> {
 /// A request still running on any revision of the project.
 pub async fn running_on_project(db: &Database, project: i64) -> Result<bool> {
     let count: i64 = on!(db, |pool, engine| {
-        sqlx::query_scalar(&engine.sql(&format!(
+        sqlx::query_scalar(&engine.sql(&text!(
             "select {} from t_checklist_suggestion_request where project_id = ? and status = ?",
             engine.as_bigint("count(*)")
         )))
@@ -452,21 +453,18 @@ impl From<SuggestionRecord> for SuggestionRow {
     }
 }
 
-fn suggestion_select(engine: crate::Engine) -> String {
-    format!(
+fn suggestion_select(engine: crate::Engine) -> SqlText {
+    text!(
         "select id, request_id, checklist_id, item_id, chapter, proposed_value, rationale, citations,
                 {offered} as citations_offered, {kept} as citations_kept, support, created_at, dismissed_by,
                 dismissed_at
-           from t_checklist_suggestion",
-        offered = engine.as_bigint("citations_offered"),
-        kept = engine.as_bigint("citations_kept"),
-    )
+           from t_checklist_suggestion", offered = engine.as_bigint("citations_offered"), kept = engine.as_bigint("citations_kept"))
 }
 
 /// A revision's suggestions, oldest first.
 pub async fn suggestions(db: &Database, checklist_id: i64) -> Result<Vec<SuggestionRow>> {
     let rows: Vec<SuggestionRecord> = on!(db, |pool, engine| {
-        sqlx::query_as(&engine.sql(&format!(
+        sqlx::query_as(&engine.sql(&text!(
             "{} where checklist_id = ? order by id",
             suggestion_select(engine)
         )))
@@ -483,9 +481,10 @@ pub async fn suggestions_by_id(db: &Database, ids: &[i64]) -> Result<Vec<Suggest
     for batch in ids.chunks(1_000) {
         let list = crate::marks(batch.len());
         let rows: Vec<SuggestionRecord> = on!(db, |pool, engine| {
-            let text = format!(
+            let text = text!(
                 "{} where id in ({list}) order by id",
-                suggestion_select(engine)
+                suggestion_select(engine),
+                list
             );
             let sql = engine.sql(&text);
             let mut query = sqlx::query_as::<_, SuggestionRecord>(&sql);

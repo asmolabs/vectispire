@@ -3,8 +3,8 @@
 //! Global-scope roles and the `everyone` mode see everything. Otherwise the union of the targets
 //! granted to the account, to its teams, and those filed in the projects granted to either.
 
+use crate::text;
 use crate::{Database, Result, on, settings};
-use sqlx::QueryBuilder;
 use std::collections::{BTreeMap, BTreeSet};
 use vectispire_domain::grants::GrantKind;
 use vectispire_domain::role::Role;
@@ -82,24 +82,20 @@ pub async fn allowances(
     let ids: Vec<i64> = partitioned.iter().map(|(id, _)| *id).collect();
     let mut grants: BTreeMap<i64, Vec<Grant>> = BTreeMap::new();
     for batch in ids.chunks(BATCH) {
-        let rows: Vec<OwnedGrant> = on!(db, |pool, _engine| {
-            let mut query = QueryBuilder::new(
-                "select user_id, target_kind, target_id from t_user_target where user_id in (",
+        let rows: Vec<OwnedGrant> = on!(db, |pool, engine| {
+            let text = text!(
+                "select user_id, target_kind, target_id from t_user_target where user_id in ({marks})
+                 union all select tm.user_id, tt.target_kind, tt.target_id from t_team_target tt
+                   join t_team_member tm on tm.team_id = tt.team_id where tm.user_id in ({marks})",
+                marks = crate::marks(batch.len())
             );
-            let mut list = query.separated(", ");
-            for id in batch {
-                list.push_bind(*id);
+            let sql = engine.sql(&text);
+            let mut query = sqlx::query_as::<_, OwnedGrant>(&sql);
+            // The batch twice: once for each list.
+            for id in batch.iter().chain(batch) {
+                query = query.bind(*id);
             }
-            query.push(
-                ") union all select tm.user_id, tt.target_kind, tt.target_id from t_team_target tt
-                   join t_team_member tm on tm.team_id = tt.team_id where tm.user_id in (",
-            );
-            let mut list = query.separated(", ");
-            for id in batch {
-                list.push_bind(*id);
-            }
-            query.push(")");
-            query.build_query_as::<OwnedGrant>().fetch_all(pool).await?
+            query.fetch_all(pool).await?
         });
         for row in rows {
             grants.entry(row.user_id).or_default().push(Grant {
@@ -143,16 +139,18 @@ async fn filed_in(
     let ids: Vec<i64> = projects.iter().copied().collect();
     for batch in ids.chunks(BATCH) {
         for (table, repository) in [("t_repository", true), ("t_container", false)] {
-            let found: Vec<(i64, i64)> = on!(db, |pool, _engine| {
-                let mut query = QueryBuilder::new(format!(
-                    "select project_id, id from {table} where project_id in ("
-                ));
-                let mut list = query.separated(", ");
+            let found: Vec<(i64, i64)> = on!(db, |pool, engine| {
+                let text = text!(
+                    "select project_id, id from {table} where project_id in ({})",
+                    crate::marks(batch.len()),
+                    table
+                );
+                let sql = engine.sql(&text);
+                let mut query = sqlx::query_as(&sql);
                 for id in batch {
-                    list.push_bind(*id);
+                    query = query.bind(*id);
                 }
-                query.push(")");
-                query.build_query_as().fetch_all(pool).await?
+                query.fetch_all(pool).await?
             });
             for (project, id) in found {
                 filed.entry(project).or_default().push(if repository {
@@ -219,15 +217,18 @@ pub async fn allowance(db: &Database, user_id: i64, role: Role) -> Result<Allowa
         let ids: Vec<i64> = projects.iter().copied().collect();
         for batch in ids.chunks(BATCH) {
             for (table, repository) in [("t_repository", true), ("t_container", false)] {
-                let found: Vec<i64> = on!(db, |pool, _engine| {
-                    let mut query =
-                        QueryBuilder::new(format!("select id from {table} where project_id in ("));
-                    let mut list = query.separated(", ");
+                let found: Vec<i64> = on!(db, |pool, engine| {
+                    let text = text!(
+                        "select id from {table} where project_id in ({})",
+                        crate::marks(batch.len()),
+                        table
+                    );
+                    let sql = engine.sql(&text);
+                    let mut query = sqlx::query_scalar(&sql);
                     for id in batch {
-                        list.push_bind(*id);
+                        query = query.bind(*id);
                     }
-                    query.push(")");
-                    query.build_query_scalar().fetch_all(pool).await?
+                    query.fetch_all(pool).await?
                 });
                 targets.extend(found.into_iter().map(|id| {
                     if repository {

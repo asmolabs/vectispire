@@ -1,6 +1,7 @@
 //! Agents (`t_agent`) and the integration keys they authenticate with (`t_api_key`).
 
 use crate::eviction::rerun_on_eviction;
+use crate::text;
 use crate::{Database, Result, StorageError, flag, on};
 use vectispire_domain::agent::{self, Executors};
 use vectispire_kernel::ids::AgentId;
@@ -139,11 +140,9 @@ async fn mark_key_used_once(db: &Database, key_id: &str, at: Instant) -> Result<
 
 pub async fn agent_for_key(db: &Database, key_id: &str) -> Result<Option<Agent>> {
     let row: Option<AgentRow> = on!(db, |pool, engine| {
-        let sql = format!(
+        let sql = text!(
             "select id, name, {} as enabled, max_concurrent, credentials_mode, signing_public_key, last_seen_at, labels, executors, sealing_public_key, contract_version
-               from t_agent where api_key_id = ?",
-            engine.flag("enabled")
-        );
+               from t_agent where api_key_id = ?", engine.flag("enabled"));
         sqlx::query_as::<_, AgentRow>(&engine.sql(&sql))
             .bind(key_id)
             .fetch_optional(pool)

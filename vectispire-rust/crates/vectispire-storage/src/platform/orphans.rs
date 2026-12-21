@@ -13,7 +13,9 @@
 //! written in but `i64` identifiers this transaction read and compile-time table names. The orphans of
 //! every deleted target come at once, so the lists are batched — far under every engine's limits.
 
+use crate::SqlText;
 use crate::eviction::rerun_on_eviction;
+use crate::text;
 use crate::{Database, Result, on};
 
 /// Identifiers to one statement — Java's `PurgedScans.PURGE_BATCH` and `PurgedIssues.PURGE_BATCH`.
@@ -71,21 +73,22 @@ pub async fn sweep(db: &Database) -> Result<Swept> {
 }
 
 /// `delete from {table} where {column} in (…)`, the identifiers written in.
-fn statements(table: &str, column: &str, ids: &[i64]) -> Vec<String> {
+fn statements(table: &'static str, column: &'static str, ids: &[i64]) -> Vec<SqlText> {
     ids.chunks(PURGE_BATCH)
         .map(|batch| {
-            let list = batch
-                .iter()
-                .map(i64::to_string)
-                .collect::<Vec<_>>()
-                .join(", ");
-            format!("delete from {table} where {column} in ({list})")
+            let list = SqlText::joined(batch, ", ");
+            text!(
+                "delete from {table} where {column} in ({list})",
+                table,
+                column,
+                list
+            )
         })
         .collect()
 }
 
 async fn sweep_once(db: &Database) -> Result<Swept> {
-    on!(db, |pool, _engine| {
+    on!(db, |pool, engine| {
         let mut tx = pool.begin().await?;
         let issues: Vec<i64> = sqlx::query_scalar(ORPHANED_ISSUES)
             .fetch_all(&mut *tx)
@@ -112,7 +115,7 @@ async fn sweep_once(db: &Database) -> Result<Swept> {
         .chain(BY_SCAN.iter().map(|step| (*step, &scans)));
         for ((table, column), ids) in steps {
             for sql in statements(table, column, ids) {
-                sqlx::Executor::execute(&mut *tx, sqlx::raw_sql(sqlx::AssertSqlSafe(sql))).await?;
+                sqlx::Executor::execute(&mut *tx, sqlx::raw_sql(&engine.sql(&sql))).await?;
             }
         }
         tx.commit().await?;
@@ -133,8 +136,12 @@ mod tests {
         let ids: Vec<i64> = (1..=2_001).collect();
         let sql = statements("t_scan", "id", &ids);
         assert_eq!(sql.len(), 3);
-        assert!(sql[0].starts_with("delete from t_scan where id in (1, 2, "));
-        assert!(sql[0].ends_with(", 1000)"));
+        assert!(
+            sql[0]
+                .as_str()
+                .starts_with("delete from t_scan where id in (1, 2, ")
+        );
+        assert!(sql[0].as_str().ends_with(", 1000)"));
         assert_eq!(sql[2], "delete from t_scan where id in (2001)");
         assert!(statements("t_scan", "id", &[]).is_empty());
     }

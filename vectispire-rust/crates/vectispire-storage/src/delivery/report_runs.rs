@@ -7,6 +7,7 @@
 //! and no row lock is held. **Every write after the take names its owner**, the run's state and the executor
 //! that took it, so an executor whose lease lapsed — its run failed as lost meanwhile — writes nothing.
 
+use crate::text;
 use crate::{Database, Engine, InTransaction, Result, StorageError, on};
 use std::collections::BTreeMap;
 use vectispire_domain::paging::ListWindow;
@@ -97,9 +98,10 @@ pub async fn runs(
         (i64::from(w.limit()), i64::from(w.offset()))
     });
     let rows: Vec<Row> = on!(db, |pool, engine| {
-        sqlx::query_as(&engine.sql(&format!(
+        sqlx::query_as(&engine.sql(&text!(
             "select {COLUMNS} from t_report_run where project_id = ?
-              order by requested_at desc, id desc limit ? offset ?"
+              order by requested_at desc, id desc limit ? offset ?",
+            COLUMNS
         )))
         .bind(project_id)
         .bind(limit)
@@ -113,8 +115,9 @@ pub async fn runs(
 /// One run of the project; `None` for a run that is another project's.
 pub async fn run(db: &Database, project_id: i64, run_id: i64) -> Result<Option<RunRow>> {
     let row: Option<Row> = on!(db, |pool, engine| {
-        sqlx::query_as(&engine.sql(&format!(
-            "select {COLUMNS} from t_report_run where id = ? and project_id = ?"
+        sqlx::query_as(&engine.sql(&text!(
+            "select {COLUMNS} from t_report_run where id = ? and project_id = ?",
+            COLUMNS
         )))
         .bind(run_id)
         .bind(project_id)
@@ -127,10 +130,10 @@ pub async fn run(db: &Database, project_id: i64, run_id: i64) -> Result<Option<R
 /// The produced runs whose output or package is `digest`, newest first, at most [`PRODUCTIONS`].
 pub async fn produced_with_digest(db: &Database, digest: &str) -> Result<Vec<RunRow>> {
     let rows: Vec<Row> = on!(db, |pool, engine| {
-        sqlx::query_as(&engine.sql(&format!(
+        sqlx::query_as(&engine.sql(&text!(
             "select {COLUMNS} from t_report_run where state = 'produced' and (output_sha256 = ? or package_sha256 = ?)
               order by finished_at desc, id desc limit ?"
-        )))
+        , COLUMNS)))
         .bind(digest)
         .bind(digest)
         .bind(PRODUCTIONS)
@@ -182,10 +185,10 @@ pub async fn withdrawals(
         Option<String>,
     );
     let rows: Vec<Found> = on!(db, |pool, engine| {
-        let text = format!(
+        let text = text!(
             "select digest, withdrawn_at, withdrawn_by, withdrawal_justification from t_report_plugin_manifest
               where status = 'withdrawn' and digest in ({marks})"
-        );
+        , marks);
         let sql = engine.sql(&text);
         let mut query = sqlx::query_as(&sql);
         for digest in &distinct {
@@ -226,8 +229,9 @@ pub async fn claimed(db: &Database, run_id: i64) -> Result<Option<Claimed>> {
         requester_locale: Option<String>,
     }
     let found: Option<Found> = on!(db, |pool, engine| {
-        sqlx::query_as(&engine.sql(&format!(
-            "select {COLUMNS}, requested_by_id, requester_locale from t_report_run where id = ?"
+        sqlx::query_as(&engine.sql(&text!(
+            "select {COLUMNS}, requested_by_id, requester_locale from t_report_run where id = ?",
+            COLUMNS
         )))
         .bind(run_id)
         .fetch_optional(pool)
@@ -297,11 +301,9 @@ async fn request_once(db: &Database, run: &NewRun<'_>) -> Result<Requested> {
     let key = active_key(run.plugin_id, run.project_id);
     let id: Option<i64> = on!(db, |pool, engine| {
         let mut tx = pool.begin().await?;
-        let plugin: Option<(i64, Option<String>)> = sqlx::query_as(&engine.sql(&format!(
+        let plugin: Option<(i64, Option<String>)> = sqlx::query_as(&engine.sql(&text!(
             "select {}, approved_digest from t_report_plugin p where p.id = ?
-                and exists (select 1 from t_report_plugin_activation a where a.plugin_id = p.id and a.project_id = ?)",
-            engine.flag("p.enabled")
-        )))
+                and exists (select 1 from t_report_plugin_activation a where a.plugin_id = p.id and a.project_id = ?)", engine.flag("p.enabled"))))
         .bind(run.plugin_id)
         .bind(run.project_id)
         .fetch_optional(&mut *tx)
@@ -460,7 +462,7 @@ pub async fn fail_lapsed(db: &Database, run_id: i64, detail: &str, as_of: Instan
 /// Whether any executor is at work, or was lately: runs running, or started after `since`.
 pub async fn executors_seen_since(db: &Database, since: Instant) -> Result<i64> {
     on!(db, |pool, engine| {
-        Ok(sqlx::query_scalar(&engine.sql(&format!(
+        Ok(sqlx::query_scalar(&engine.sql(&text!(
             "select {} from t_report_run where state = ? or started_at > ?",
             engine.as_bigint("count(*)")
         )))
@@ -519,13 +521,11 @@ pub async fn approved_manifest(
     project: i64,
 ) -> Result<Option<(String, String)>> {
     on!(db, |pool, engine| {
-        Ok(sqlx::query_as(&engine.sql(&format!(
+        Ok(sqlx::query_as(&engine.sql(&text!(
             "select m.digest, m.manifest from t_report_plugin p
                join t_report_plugin_manifest m on m.digest = p.approved_digest and m.plugin_id = p.id
               where p.id = ? and {} = 1 and m.status = 'approved'
-                and exists (select 1 from t_report_plugin_activation a where a.plugin_id = p.id and a.project_id = ?)",
-            engine.flag("p.enabled")
-        )))
+                and exists (select 1 from t_report_plugin_activation a where a.plugin_id = p.id and a.project_id = ?)", engine.flag("p.enabled"))))
         .bind(plugin)
         .bind(project)
         .fetch_optional(pool)
@@ -644,9 +644,9 @@ pub async fn finish(
                 ("t_report_export", kept.export, kept.export_sha256),
                 ("t_report_document", kept.package, kept.package_sha256),
             ] {
-                sqlx::query(&engine.sql(&format!(
+                sqlx::query(&engine.sql(&text!(
                     "insert into {table} (run_id, content, sha256, size_bytes, created_at) values (?, ?, ?, ?, ?)"
-                )))
+                , table)))
                 .bind(run_id)
                 .bind(content)
                 .bind(sha256)
@@ -679,7 +679,7 @@ pub async fn export(db: &Database, run_id: i64) -> Result<Option<Vec<u8>>> {
 pub async fn largest_statement_bytes(db: &Database) -> Result<Option<i64>> {
     on!(db, |pool, engine| match engine {
         Engine::MySql => Ok(Some(
-            sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+            sqlx::query_scalar(&engine.sql(&text!(
                 "select {}",
                 engine.as_bigint("@@max_allowed_packet")
             )))
@@ -706,7 +706,7 @@ pub async fn purge_before(db: &Database, which: Evidence, cutoff: Instant) -> Re
         Evidence::Documents => "t_report_document",
     };
     Ok(on!(db, |pool, engine| {
-        sqlx::query(&engine.sql(&format!("delete from {table} where created_at < ?")))
+        sqlx::query(&engine.sql(&text!("delete from {table} where created_at < ?", table)))
             .bind(cutoff.offset_date_time())
             .execute(pool)
             .await?

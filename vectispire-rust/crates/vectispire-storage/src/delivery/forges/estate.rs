@@ -1,5 +1,6 @@
 //! Forge imports into the estate: provenance links, branch reads, estate lookup, and transactional creation.
 
+use crate::text;
 use crate::{Database, InTransaction, Result, StorageError, on, within};
 use std::collections::{BTreeSet, HashMap};
 use uuid::Uuid;
@@ -36,7 +37,7 @@ pub async fn target_branches(db: &Database, ids: &[i64]) -> Result<HashMap<i64, 
         .collect();
     let mut branches = HashMap::new();
     for batch in ids.chunks(500) {
-        let text = format!(
+        let text = text!(
             "select id, branch from t_repository where id in ({})",
             crate::marks(batch.len())
         );
@@ -151,7 +152,7 @@ async fn import_once(
 
 async fn named_in(
     tx: &mut InTransaction<'_, '_>,
-    sql: &str,
+    sql: &'static str,
     binds: (&str, Option<i64>),
 ) -> Result<Option<(i64, String)>> {
     let row: Option<(i64, String)> = within!(tx, |conn, engine| {
@@ -336,10 +337,8 @@ pub async fn plan_estate(
     });
     let grants = |table: &'static str| async move {
         let rows: Vec<(i64, i64)> = on!(db, |pool, engine| {
-            sqlx::query_as(sqlx::AssertSqlSafe(format!(
-                "select target_id, {} from {table} where target_kind = 'project' group by target_id",
-                engine.as_bigint("count(*)")
-            )))
+            sqlx::query_as(&engine.sql(&text!(
+                "select target_id, {} from {table} where target_kind = 'project' group by target_id", engine.as_bigint("count(*)"), table)))
             .fetch_all(pool)
             .await?
         });

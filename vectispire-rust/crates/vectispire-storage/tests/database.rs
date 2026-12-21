@@ -2543,9 +2543,18 @@ async fn an_exhausted_pool_is_busy() {
     assert!(
         matches!(
             refused,
-            vectispire_storage::StorageError::Busy(vectispire_storage::Busy::PoolExhausted)
+            vectispire_storage::StorageError::Busy(vectispire_storage::Busy::PoolExhausted, _)
         ),
         "{refused:?}"
+    );
+    // The log says which statement waited: `Database::ping`'s, in the crate's root.
+    assert_eq!(
+        refused.operation().map(|operation| operation.file()),
+        Some("lib.rs")
+    );
+    assert!(
+        refused.to_string().starts_with("database busy, at lib.rs:"),
+        "{refused}"
     );
     drop(held);
     one.ping().await.expect("free again");
@@ -2594,9 +2603,14 @@ async fn the_statement_timeout_is_set_on_connect_and_cuts_a_runaway_query() {
     assert!(
         matches!(
             cut,
-            vectispire_storage::StorageError::Busy(vectispire_storage::Busy::StatementTimedOut)
+            vectispire_storage::StorageError::Busy(vectispire_storage::Busy::StatementTimedOut, _)
         ),
         "{cut:?}"
+    );
+    assert_eq!(
+        cut.operation().map(|operation| operation.file()),
+        Some("fixtures.rs"),
+        "the statement that was cut is the one named"
     );
     assert!(started.elapsed() < std::time::Duration::from_secs(10));
 }

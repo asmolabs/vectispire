@@ -2,6 +2,7 @@
 //! label and the repositories carrying a credential (Java's `AgentAdministrationService.activity`,
 //! `unroutable` and `CredentialedBacklog` over `t_agent`, `t_scan` and `t_repository`).
 
+use crate::text;
 use crate::{Database, Result, on};
 use vectispire_domain::agent_activity::{ActiveScan, LastDay, WaitingScans};
 use vectispire_domain::scan::ScanStatus;
@@ -25,11 +26,9 @@ pub struct AgentRow {
 /// Every agent, by name — the id trimmed: a `char(36)` comes back blank-padded on PostgreSQL.
 pub async fn agents(db: &Database) -> Result<Vec<AgentRow>> {
     let rows: Vec<AgentRow> = on!(db, |pool, engine| {
-        sqlx::query_as(&engine.sql(&format!(
+        sqlx::query_as(&engine.sql(&text!(
             "select id, name, {} as enabled, labels, executors, last_seen_at, credentials_mode, sealing_public_key
-               from t_agent order by name, id",
-            engine.flag("enabled")
-        )))
+               from t_agent order by name, id", engine.flag("enabled"))))
         .fetch_all(pool)
         .await?
     });
@@ -90,7 +89,7 @@ pub async fn active_scans(db: &Database, names: &TargetNames) -> Result<Vec<Acti
 /// The scans completed since `since`, and their mean duration.
 pub async fn last_day(db: &Database, since: Instant) -> Result<LastDay> {
     let (completed, average): (i64, Option<f64>) = on!(db, |pool, engine| {
-        sqlx::query_as(&engine.sql(&format!(
+        sqlx::query_as(&engine.sql(&text!(
             "select {}, {} from t_scan where status = 'completed' and created_at >= ?",
             engine.as_bigint("count(*)"),
             match engine {
@@ -111,12 +110,10 @@ pub async fn last_day(db: &Database, since: Instant) -> Result<LastDay> {
 /// The pending scans requiring a label, counted by label.
 pub async fn pending_by_label(db: &Database) -> Result<Vec<(String, i64)>> {
     on!(db, |pool, engine| {
-        Ok(sqlx::query_as(&engine.sql(&format!(
+        Ok(sqlx::query_as(&engine.sql(&text!(
             "select required_agent_label, {} from t_scan
               where status = 'pending' and required_agent_label is not null and required_agent_label <> ''
-              group by required_agent_label order by required_agent_label",
-            engine.as_bigint("count(*)")
-        )))
+              group by required_agent_label order by required_agent_label", engine.as_bigint("count(*)"))))
         .fetch_all(pool)
         .await?)
     })
@@ -126,15 +123,12 @@ pub async fn pending_by_label(db: &Database) -> Result<Vec<(String, i64)>> {
 /// credential.
 pub async fn waiting_repositories(db: &Database) -> Result<Vec<WaitingScans>> {
     let rows: Vec<(Option<String>, i64, i64, i64)> = on!(db, |pool, engine| {
-        sqlx::query_as(&engine.sql(&format!(
+        sqlx::query_as(&engine.sql(&text!(
             "select s.required_agent_label, s.repo_id, {},
                     {} as carries
                from t_scan s join t_repository r on r.id = s.repo_id
               where s.status = 'pending'
-              group by s.required_agent_label, s.repo_id, r.ssh_key_id, r.https_token_id",
-            engine.as_bigint("count(*)"),
-            engine.as_bigint("case when r.ssh_key_id is not null or r.https_token_id is not null then 1 else 0 end")
-        )))
+              group by s.required_agent_label, s.repo_id, r.ssh_key_id, r.https_token_id", engine.as_bigint("count(*)"), engine.as_bigint("case when r.ssh_key_id is not null or r.https_token_id is not null then 1 else 0 end"))))
         .fetch_all(pool)
         .await?
     });

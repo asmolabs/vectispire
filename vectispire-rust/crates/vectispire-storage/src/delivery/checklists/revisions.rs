@@ -1,6 +1,8 @@
 //! Project checklist revisions: listing, paging, opening, and template lookups.
 
 use super::{BATCH, Person, at, at_opt};
+use crate::SqlText;
+use crate::text;
 use crate::{Database, Engine, Result, StorageError, flag, on, within};
 use std::collections::BTreeMap;
 use vectispire_domain::checklists::answers::ChecklistStatus;
@@ -67,23 +69,19 @@ impl From<ChecklistRecord> for ChecklistRow {
     }
 }
 
-fn checklist_select(engine: Engine) -> String {
-    format!(
+fn checklist_select(engine: Engine) -> SqlText {
+    text!(
         "select id, project_id, template_version_id, {revision} as revision, status, {edition} as edition, author_id,
                 author, opened_at, opened_by, supersedes_id, submitted_at, submitted_by, submitted_by_id, returned_at,
                 returned_by, return_reason, signed_off_at, signed_off_by, signed_off_by_id,
                 {four_eyes} as sign_off_four_eyes, superseded_at, superseded_by
-           from t_checklist",
-        revision = engine.as_bigint("revision"),
-        edition = engine.as_bigint("edition"),
-        four_eyes = engine.flag("sign_off_four_eyes"),
-    )
+           from t_checklist", revision = engine.as_bigint("revision"), edition = engine.as_bigint("edition"), four_eyes = engine.flag("sign_off_four_eyes"))
 }
 
 /// A project's revisions, newest first.
 pub async fn checklists(db: &Database, project_id: i64) -> Result<Vec<ChecklistRow>> {
     let rows: Vec<ChecklistRecord> = on!(db, |pool, engine| {
-        sqlx::query_as(&engine.sql(&format!(
+        sqlx::query_as(&engine.sql(&text!(
             "{} where project_id = ? order by revision desc",
             checklist_select(engine)
         )))
@@ -110,7 +108,7 @@ pub async fn latest_of_template(
     template_id: i64,
 ) -> Result<Option<ChecklistRow>> {
     let row: Option<ChecklistRecord> = on!(db, |pool, engine| {
-        sqlx::query_as(&engine.sql(&format!(
+        sqlx::query_as(&engine.sql(&text!(
             "{} where project_id = ? and template_id = ? order by revision desc limit 1",
             checklist_select(engine)
         )))
@@ -125,10 +123,8 @@ pub async fn latest_of_template(
 /// The templates a project has revisions on, by id, oldest first by their first revision.
 pub async fn templates_of_project(db: &Database, project_id: i64) -> Result<Vec<i64>> {
     let rows: Vec<(i64, i64)> = on!(db, |pool, engine| {
-        sqlx::query_as(&engine.sql(&format!(
-            "select template_id, {} as first from t_checklist where project_id = ? group by template_id order by first",
-            engine.as_bigint("min(revision)")
-        )))
+        sqlx::query_as(&engine.sql(&text!(
+            "select template_id, {} as first from t_checklist where project_id = ? group by template_id order by first", engine.as_bigint("min(revision)"))))
         .bind(project_id)
         .fetch_all(pool)
         .await?
@@ -167,7 +163,7 @@ pub async fn checklists_page(
         return checklists(db, project_id).await;
     };
     let rows: Vec<ChecklistRecord> = on!(db, |pool, engine| {
-        sqlx::query_as(&engine.sql(&format!(
+        sqlx::query_as(&engine.sql(&text!(
             "{} where project_id = ? order by revision desc limit ? offset ?",
             checklist_select(engine)
         )))
@@ -187,9 +183,10 @@ pub async fn revision_numbers(db: &Database, ids: &[i64]) -> Result<BTreeMap<i64
     for batch in ids.chunks(BATCH) {
         let list = crate::marks(batch.len());
         let rows: Vec<(i64, i64)> = on!(db, |pool, engine| {
-            let text = format!(
+            let text = text!(
                 "select id, {} from t_checklist where id in ({list})",
-                engine.as_bigint("revision")
+                engine.as_bigint("revision"),
+                list
             );
             let sql = engine.sql(&text);
             let mut query = sqlx::query_as::<_, (i64, i64)>(&sql);
@@ -209,7 +206,7 @@ pub async fn revision(
     revision: i64,
 ) -> Result<Option<ChecklistRow>> {
     let row: Option<ChecklistRecord> = on!(db, |pool, engine| {
-        sqlx::query_as(&engine.sql(&format!(
+        sqlx::query_as(&engine.sql(&text!(
             "{} where project_id = ? and revision = ?",
             checklist_select(engine)
         )))
@@ -223,7 +220,7 @@ pub async fn revision(
 
 pub async fn checklist(db: &Database, id: i64) -> Result<Option<ChecklistRow>> {
     let row: Option<ChecklistRecord> = on!(db, |pool, engine| {
-        sqlx::query_as(&engine.sql(&format!("{} where id = ?", checklist_select(engine))))
+        sqlx::query_as(&engine.sql(&text!("{} where id = ?", checklist_select(engine))))
             .bind(id)
             .fetch_optional(pool)
             .await?
@@ -403,7 +400,7 @@ pub async fn project_of_repository(db: &Database, repository: i64) -> Result<Opt
 /// Every draft revision, by project — `findByStatusOrderByProjectIdAsc(DRAFT)`: what the weekly reminders read.
 pub async fn drafts(db: &Database) -> Result<Vec<ChecklistRow>> {
     let rows: Vec<ChecklistRecord> = on!(db, |pool, engine| {
-        sqlx::query_as(&engine.sql(&format!(
+        sqlx::query_as(&engine.sql(&text!(
             "{} where status = ? order by project_id, id",
             checklist_select(engine)
         )))

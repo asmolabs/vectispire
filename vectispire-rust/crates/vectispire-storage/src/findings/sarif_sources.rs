@@ -1,6 +1,7 @@
 //! The declared sources as the platform governor administers them (`t_sarif_source`) — Java's
 //! `SarifSourceService`'s writes. The imports read the same rows through [`crate::imports::source_for_key`].
 
+use crate::text;
 use crate::{Database, Engine, InTransaction, Result, StorageError, flag, on};
 use vectispire_domain::imports::source::{DeclaredSource, SourceKind, SourceScope};
 use vectispire_domain::sarif_sources::{Declaration, SarifSourceView};
@@ -49,13 +50,11 @@ impl TryFrom<Row> for SarifSourceView {
     }
 }
 
-fn select(engine: Engine, tail: &str) -> crate::Sql<'static> {
-    let sql = format!(
+fn select(engine: Engine, tail: &'static str) -> crate::Sql<'static> {
+    let sql = text!(
         "select s.id, s.slug, s.name, s.api_key_id, k.name as api_key_name, s.project_id, s.repository_id,
                 s.tools, s.kinds, {} as enabled, s.created_at, s.created_by
-           from t_sarif_source s left join t_api_key k on k.id = s.api_key_id {tail}",
-        engine.flag("s.enabled"),
-    );
+           from t_sarif_source s left join t_api_key k on k.id = s.api_key_id {tail}", engine.flag("s.enabled"), tail);
     engine.sql(&sql).into_owned()
 }
 
@@ -123,10 +122,11 @@ pub async fn declare(
     }
     on!(db, |pool, engine| {
         let mut transaction = pool.begin().await?;
-        let count = |column: &str| {
-            format!(
+        let count = |column: &'static str| {
+            text!(
                 "select {} from t_sarif_source where {column} = ?",
-                engine.as_bigint("count(*)")
+                engine.as_bigint("count(*)"),
+                column
             )
         };
         let slugs: i64 = sqlx::query_scalar(&engine.sql(&count("slug")))
@@ -156,7 +156,7 @@ pub async fn declare(
 pub async fn set_enabled(db: &Database, id: i64, enabled: bool) -> Result<Option<bool>> {
     on!(db, |pool, engine| {
         let mut transaction = pool.begin().await?;
-        let text = format!(
+        let text = text!(
             "select {} from t_sarif_source where id = ? for update",
             engine.flag("enabled")
         );

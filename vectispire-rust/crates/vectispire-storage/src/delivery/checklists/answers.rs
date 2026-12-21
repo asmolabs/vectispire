@@ -1,6 +1,8 @@
 //! Checklist answers, proofs, files, measurements, transitions, and signed documents.
 
 use super::{Person, at, at_opt};
+use crate::SqlText;
+use crate::text;
 use crate::{Database, Engine, InTransaction, Result, flag, on, within};
 use vectispire_domain::checklists::answers::{
     AnswerAuthor, ChecklistStatus, MeasurementPurpose, ProofKind,
@@ -59,15 +61,11 @@ impl From<AnswerRecord> for AnswerRow {
 /// Every answer row of a revision, oldest first.
 pub async fn answers(db: &Database, checklist_id: i64) -> Result<Vec<AnswerRow>> {
     let rows: Vec<AnswerRecord> = on!(db, |pool, engine| {
-        sqlx::query_as(&engine.sql(&format!(
+        sqlx::query_as(&engine.sql(&text!(
             "select id, checklist_id, item_id, answer_value, answer_comment, answered_by, answered_by_id,
                     answered_by_kind, answered_at, measurement_id, suggestion_id, carried_from_id, carried_by, carried_by_id, carried_at,
                     {confirm} as needs_confirmation, {withdrawn} as withdrawn, {edition} as edition
-               from t_checklist_answer where checklist_id = ? order by id",
-            confirm = engine.flag("needs_confirmation"),
-            withdrawn = engine.flag("withdrawn"),
-            edition = engine.as_bigint("edition"),
-        )))
+               from t_checklist_answer where checklist_id = ? order by id", confirm = engine.flag("needs_confirmation"), withdrawn = engine.flag("withdrawn"), edition = engine.as_bigint("edition"))))
         .bind(checklist_id)
         .fetch_all(pool)
         .await?
@@ -130,21 +128,18 @@ impl From<EvidenceRecord> for EvidenceRow {
     }
 }
 
-fn evidence_select(engine: Engine) -> String {
-    format!(
+fn evidence_select(engine: Engine) -> SqlText {
+    text!(
         "select id, checklist_id, item_id, kind, link, file_id, file_name, media_type, file_size, file_sha256,
                 performed_on, valid_until, added_by, added_by_id, added_at, carried_from_id, carried_by_id,
                 {edition} as edition, withdrawn_by, withdrawn_by_id, withdrawn_at, {withdrawn} as withdrawn_edition
-           from t_checklist_evidence",
-        edition = engine.as_bigint("edition"),
-        withdrawn = engine.as_bigint("withdrawn_edition"),
-    )
+           from t_checklist_evidence", edition = engine.as_bigint("edition"), withdrawn = engine.as_bigint("withdrawn_edition"))
 }
 
 /// Every proof of a revision, oldest first, withdrawn ones included.
 pub async fn evidence(db: &Database, checklist_id: i64) -> Result<Vec<EvidenceRow>> {
     let rows: Vec<EvidenceRecord> = on!(db, |pool, engine| {
-        sqlx::query_as(&engine.sql(&format!(
+        sqlx::query_as(&engine.sql(&text!(
             "{} where checklist_id = ? order by id",
             evidence_select(engine)
         )))

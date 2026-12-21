@@ -6,6 +6,7 @@
 //! underneath, nor on a migration nobody has re-read.
 
 use crate::accounts::grants_of;
+use crate::text;
 use crate::{Database, Engine, InTransaction, Result, on};
 use std::collections::BTreeSet;
 use vectispire_domain::grants::Grant;
@@ -38,14 +39,15 @@ impl From<Row> for TeamSummary {
     }
 }
 
-fn select(engine: Engine, tail: &str) -> crate::Sql<'static> {
-    let sql = format!(
+fn select(engine: Engine, tail: impl crate::Fragment) -> crate::Sql<'static> {
+    let sql = text!(
         "select t.id, t.name, t.description, t.created_at,
                 {} as member_count, {} as target_count, {} as notified
            from t_team t {tail}",
         engine.as_bigint("(select count(*) from t_team_member m where m.team_id = t.id)"),
         engine.as_bigint("(select count(*) from t_team_target g where g.team_id = t.id)"),
         engine.as_bigint("(select count(*) from t_team_webhook w where w.team_id = t.id)"),
+        tail
     );
     engine.sql(&sql).into_owned()
 }
@@ -77,7 +79,7 @@ pub async fn find(db: &Database, id: i64) -> Result<Option<TeamSummary>> {
 /// violation is a 500 with a driver's message in it.
 pub async fn name_taken(db: &Database, name: &TeamName, except: Option<i64>) -> Result<bool> {
     on!(db, |pool, engine| {
-        let text = format!(
+        let text = text!(
             "select {} from t_team where lower(name) = lower(?) and id <> ?",
             engine.as_bigint("count(*)")
         );
@@ -160,7 +162,7 @@ pub async fn delete(db: &Database, id: i64) -> Result<()> {
         on!(db, |pool, engine| {
             let mut transaction = pool.begin().await?;
             for table in ["t_team_member", "t_team_target", "t_team_webhook"] {
-                sqlx::query(&engine.sql(&format!("delete from {table} where team_id = ?")))
+                sqlx::query(&engine.sql(&text!("delete from {table} where team_id = ?", table)))
                     .bind(id)
                     .execute(&mut *transaction)
                     .await?;
@@ -206,14 +208,17 @@ pub async fn existing_accounts(db: &Database, ids: &[i64]) -> Result<BTreeSet<i6
     let mut found = BTreeSet::new();
     // `chunks` yields no empty batch: no `in ()`, which some engines read as every row.
     for batch in ids.chunks(1_000) {
-        let rows: Vec<i64> = on!(db, |pool, _engine| {
-            let mut query = sqlx::QueryBuilder::new("select id from t_user where id in (");
-            let mut list = query.separated(", ");
+        let rows: Vec<i64> = on!(db, |pool, engine| {
+            let text = text!(
+                "select id from t_user where id in ({})",
+                crate::marks(batch.len())
+            );
+            let sql = engine.sql(&text);
+            let mut query = sqlx::query_scalar(&sql);
             for id in batch {
-                list.push_bind(*id);
+                query = query.bind(*id);
             }
-            query.push(")");
-            query.build_query_scalar().fetch_all(pool).await?
+            query.fetch_all(pool).await?
         });
         found.extend(rows);
     }
@@ -312,10 +317,8 @@ pub async fn set_webhook(db: &Database, id: i64, url: &str) -> Result<ChannelWri
             if team.is_none() {
                 return Ok(ChannelWrite::NoTeam);
             }
-            let enabled: Option<i64> = sqlx::query_scalar(&engine.sql(&format!(
-                "select {} from t_integration where integration_key = ? for share",
-                engine.flag("enabled")
-            )))
+            let enabled: Option<i64> = sqlx::query_scalar(&engine.sql(&text!(
+                "select {} from t_integration where integration_key = ? for share", engine.flag("enabled"))))
             .bind(ChannelKind::Webhook.integration_key())
             .fetch_optional(&mut *transaction)
             .await?;

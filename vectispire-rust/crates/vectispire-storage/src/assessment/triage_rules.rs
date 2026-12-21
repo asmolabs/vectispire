@@ -12,6 +12,7 @@
 //! issues they describe, or none does.
 
 use crate::audit::{Audited, Record};
+use crate::{SqlText, text};
 use crate::{Database, InTransaction, Result, StorageError, on, within};
 use std::collections::{BTreeSet, HashMap};
 use time::OffsetDateTime;
@@ -113,8 +114,9 @@ impl From<RuleRow> for Rule {
 /// through [`seen`], which narrows it in the statement.
 pub async fn all(db: &Database) -> Result<Vec<Rule>> {
     let rows: Vec<RuleRow> = on!(db, |pool, engine| {
-        sqlx::query_as::<_, RuleRow>(&engine.sql(&format!(
-            "select {COLUMNS} from t_triage_rule order by id desc"
+        sqlx::query_as::<_, RuleRow>(&engine.sql(&text!(
+            "select {COLUMNS} from t_triage_rule order by id desc",
+            COLUMNS
         )))
         .fetch_all(pool)
         .await?
@@ -133,18 +135,22 @@ pub struct Reader<'a> {
 /// tree's rule (`SolutionQueryService.visibleProject`): a rule over a repository when the repository is seen;
 /// a rule over a project when the project is granted as such or one target filed in it is seen. A row naming
 /// neither scope is seen by nobody but a reader of everything, as the check constraint should have refused it.
-fn seen_by(reader: Reader<'_>) -> Option<String> {
+fn seen_by(reader: Reader<'_>) -> Option<SqlText> {
     let Visibility::Only(targets) = reader.visibility else {
         return None;
     };
-    let granted = crate::narrowing::ids_in("project_id", reader.granted_projects.iter().copied());
-    Some(format!(
+    let granted = crate::narrowing::ids_in(
+        "project_id",
+        &SqlText::joined(reader.granted_projects.iter().copied(), ", "),
+    );
+    Some(text!(
         "({} or (repository_id is null and ({granted}
             or project_id in (select project_id from t_repository where {})
             or project_id in (select project_id from t_container where {}))))",
         crate::narrowing::repositories_in("repository_id", targets),
+        granted,
         crate::narrowing::repositories_in("id", targets),
-        crate::narrowing::containers_in("id", targets),
+        crate::narrowing::containers_in("id", targets)
     ))
 }
 
@@ -158,16 +164,20 @@ pub async fn seen(
 ) -> Result<Vec<Rule>> {
     let mut conditions = Vec::with_capacity(2);
     if state.is_some() {
-        conditions.push("state = ?".to_owned());
+        conditions.push(SqlText::from("state = ?"));
     }
     conditions.extend(seen_by(reader));
     let narrowed = if conditions.is_empty() {
-        String::new()
+        SqlText::new()
     } else {
-        format!(" where {}", conditions.join(" and "))
+        text!(" where {}", SqlText::joined(conditions, " and "))
     };
     let rows: Vec<RuleRow> = on!(db, |pool, engine| {
-        let text = format!("select {COLUMNS} from t_triage_rule{narrowed} order by id desc");
+        let text = text!(
+            "select {COLUMNS} from t_triage_rule{narrowed} order by id desc",
+            COLUMNS,
+            narrowed
+        );
         let sql = engine.sql(&text);
         let mut query = sqlx::query_as::<_, RuleRow>(&sql);
         if let Some(state) = state {
@@ -186,8 +196,10 @@ pub async fn in_states(db: &Database, states: &[TriageRuleState]) -> Result<Vec<
     }
     let marks = crate::marks(states.len());
     let rows: Vec<RuleRow> = on!(db, |pool, engine| {
-        let text = format!(
-            "select {COLUMNS} from t_triage_rule where state in ({marks}) order by id desc"
+        let text = text!(
+            "select {COLUMNS} from t_triage_rule where state in ({marks}) order by id desc",
+            COLUMNS,
+            marks
         );
         let sql = engine.sql(&text);
         let mut query = sqlx::query_as::<_, RuleRow>(&sql);
@@ -202,9 +214,10 @@ pub async fn in_states(db: &Database, states: &[TriageRuleState]) -> Result<Vec<
 /// One rule, or `None`.
 pub async fn find(db: &Database, id: i64) -> Result<Option<Rule>> {
     let row: Option<RuleRow> = on!(db, |pool, engine| {
-        sqlx::query_as::<_, RuleRow>(
-            &engine.sql(&format!("select {COLUMNS} from t_triage_rule where id = ?")),
-        )
+        sqlx::query_as::<_, RuleRow>(&engine.sql(&text!(
+            "select {COLUMNS} from t_triage_rule where id = ?",
+            COLUMNS
+        )))
         .bind(id)
         .fetch_optional(pool)
         .await?
@@ -215,9 +228,10 @@ pub async fn find(db: &Database, id: i64) -> Result<Option<Rule>> {
 /// [`find`], in the caller's transaction: the rule as the gesture being written leaves it.
 async fn find_in(tx: &mut InTransaction<'_, '_>, id: i64) -> Result<Option<Rule>> {
     let row: Option<RuleRow> = within!(tx, |connection, engine| {
-        sqlx::query_as::<_, RuleRow>(
-            &engine.sql(&format!("select {COLUMNS} from t_triage_rule where id = ?")),
-        )
+        sqlx::query_as::<_, RuleRow>(&engine.sql(&text!(
+            "select {COLUMNS} from t_triage_rule where id = ?",
+            COLUMNS
+        )))
         .bind(id)
         .fetch_optional(&mut *connection)
         .await?
@@ -246,7 +260,11 @@ pub async fn by_ids(db: &Database, ids: &[i64]) -> Result<HashMap<i64, Rule>> {
     for batch in ids.chunks(BATCH) {
         let marks = crate::marks(batch.len());
         let rows: Vec<RuleRow> = on!(db, |pool, engine| {
-            let text = format!("select {COLUMNS} from t_triage_rule where id in ({marks})");
+            let text = text!(
+                "select {COLUMNS} from t_triage_rule where id in ({marks})",
+                COLUMNS,
+                marks
+            );
             let sql = engine.sql(&text);
             let mut query = sqlx::query_as::<_, RuleRow>(&sql);
             for id in batch {
@@ -265,9 +283,10 @@ pub async fn issue_counts(db: &Database, ids: &[i64]) -> Result<HashMap<i64, i64
     for batch in ids.chunks(BATCH) {
         let marks = crate::marks(batch.len());
         let rows: Vec<(i64, i64)> = on!(db, |pool, engine| {
-            let text = format!(
+            let text = text!(
                 "select triage_rule_id, {} from t_issue where triage_rule_id in ({marks}) group by triage_rule_id",
-                engine.as_bigint("count(id)")
+                engine.as_bigint("count(id)"),
+                marks
             );
             let sql = engine.sql(&text);
             let mut query = sqlx::query_as::<_, (i64, i64)>(&sql);
@@ -284,7 +303,7 @@ pub async fn issue_counts(db: &Database, ids: &[i64]) -> Result<HashMap<i64, i64
 /// The project a target is filed in now, if any.
 pub async fn project_of(db: &Database, target: ScanTarget) -> Result<Option<i64>> {
     let project: Option<Option<i64>> = on!(db, |pool, engine| {
-        sqlx::query_scalar(&engine.sql(&format!(
+        sqlx::query_scalar(&engine.sql(&text!(
             "select project_id from {} where id = ?",
             table_of(target)
         )))
@@ -405,10 +424,12 @@ async fn insert_once(
         }
         crate::Pool::Postgres(pool) => {
             let mut transaction = pool.begin().await?;
-            let text = format!("{} returning id", crate::Engine::Postgres.sql(sql));
-            let id = bound!(sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(text)))
-                .fetch_one(&mut *transaction)
-                .await?;
+            let text = text!("{} returning id", crate::Engine::Postgres.sql(sql));
+            let id = bound!(sqlx::query_scalar::<_, i64>(
+                &crate::Engine::Postgres.sql(&text)
+            ))
+            .fetch_one(&mut *transaction)
+            .await?;
             let written = audited(&mut (&mut transaction).into(), id, audit, at)
                 .await?
                 .ok_or_else(|| vanished(id))?;
@@ -688,9 +709,9 @@ pub async fn lapse_due(
     audit: impl Fn(&Rule) -> Vec<Record>,
 ) -> Result<Vec<Audited<Rule>>> {
     let due: Vec<RuleRow> = on!(db, |pool, engine| {
-        sqlx::query_as::<_, RuleRow>(&engine.sql(&format!(
+        sqlx::query_as::<_, RuleRow>(&engine.sql(&text!(
             "select {COLUMNS} from t_triage_rule where state in (?, ?) and expires_at <= ? order by id"
-        )))
+        , COLUMNS)))
         .bind(TriageRuleState::Active.wire_name())
         .bind(TriageRuleState::PendingApproval.wire_name())
         .bind(now.offset_date_time())
@@ -877,14 +898,16 @@ async fn active_for(
 ) -> Result<Vec<Standing>> {
     let table = table_of(target);
     let rows: Vec<RuleRow> = within!(tx, |conn, engine| {
-        let mut sql = format!(
+        let mut sql = text!(
             "select {COLUMNS} from t_triage_rule
-              where state = ? and (project_id = (select project_id from {table} where id = ?)"
+              where state = ? and (project_id = (select project_id from {table} where id = ?)",
+            COLUMNS,
+            table
         );
         if matches!(target, ScanTarget::Repository(_)) {
-            sql.push_str(" or repository_id = ?");
+            sql.push(" or repository_id = ?");
         }
-        sql.push_str(") order by id");
+        sql.push(") order by id");
         let text = engine.sql(&sql);
         let mut query = sqlx::query_as::<_, RuleRow>(&text)
             .bind(TriageRuleState::Active.wire_name())

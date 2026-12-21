@@ -1205,6 +1205,27 @@ How one source serves two engines (`vectispire-storage/src/lib.rs`):
 
 - **A query is written once**, with `?` and backticks; `Engine::sql` spells it `$1…` and `"…"` for
   PostgreSQL. String literals are left alone.
+- **Statement text is a type, and no runtime value enters it** (`storage::text`, 21/12/2026, A-10). 176
+  statements were assembled with `format!`: every fragment was a literal, and nothing but review said so.
+  `Engine::sql` now takes a `Statement` — a `&'static str`, or a `SqlText` — and a `SqlText` is made of
+  `Fragment`s only: `&'static str`, integers, other `SqlText`s. The traits are sealed, so a `String` or a
+  borrowed `&str` does not compile (three `compile_fail` doctests keep it so). `text!` is `format!` for
+  fragments, its format checked at compile time to name only what it was handed — no inline capture of a
+  variable in scope. A list of values is `marks(n)` and as many binds; sqlx's `QueryBuilder`, whose `push`
+  takes any `Display`, is gone. The ways around the type — `AssertSqlSafe`, `text::unchecked`, a leaked
+  string — are allowed by name in `migration/` and `fixtures.rs` (scripts embedded in the binary, catalogue
+  names, a test's own SQL) and refused everywhere else by `no_statement_text_leaves_the_type`, which reads
+  the crate's sources.
+- **The PostgreSQL spelling is made once.** It was recomputed at every call. A `&'static str` is spelled
+  the first time it runs and kept for the process (a table keyed by the literal's address: a literal is
+  one address for ever, and the table is bounded by the source); only a composed `SqlText` — a filter, a
+  list of marks — is spelled per call. MySQL text is handed to the driver as it is, without a copy.
+- **A storage error names where it was raised** (A-11). `From<sqlx::Error> for StorageError` is
+  `#[track_caller]`: the `?` after a statement records its file under `src/` and its line as the error's
+  `Operation` (`platform/agent_admin.rs:118`), kept on `Database` and `Busy` alike and written in the
+  log line beside the request's reference. It never reaches a client — a storage failure is still answered
+  with a reference alone — and it holds neither SQL nor a value. Where no `?` converts (a `match` arm),
+  `.stored()` does, for the same reason: a conversion passed as a function has no caller to name.
 - **`on!(db, |pool, engine| …)`** runs the same body on whichever pool the database holds; the body
   is type-checked once per engine, so a value one driver cannot bind fails the build (PostgreSQL has
   no unsigned integers: limits and offsets are `i64`).
@@ -1245,7 +1266,7 @@ is carried by a mechanism, never by a convention, and the column on the right na
 | A07 · V6.2.4/V6.1.2/V6.2.11 | No common password, none built on the installation's or the account's name | `NewPassword::parse`, the only way to a password, needs the account's `PasswordContext`: 12 characters, then 46,296 common passwords embedded from SecLists and read offline (NFKC, case folded), then the username, the installation's name and `vectispire` with only digits or symbols added — at every place a password is set, the bootstrap account included; each rule its own `code` (`tests/password_policy.rs`) |
 | A04 · V11.5 | Keys never printed | `EncryptionKey` has a redacting `Debug`, is `ZeroizeOnDrop`, compared in constant time |
 | A05 Injection · V1/V2 | No string-built SQL | `sqlx` bound parameters only; storage exposes typed functions, no `&str` query argument crosses the crate |
-| A05 · V1/V2 | A statement text not written in the source is visible where it is made | sqlx 0.9 refuses a query string that is not a `&'static str` (`SqlSafeStr`); `Engine::sql` returns `storage::Sql`, the one type besides a literal that it accepts — compile-time text spelled for the engine — and any other `String` handed to sqlx is wrapped in `AssertSqlSafe` at the call (a Flyway script, a schema copy's DDL, a `format!` of column lists), where a review reads it |
+| A05 · V1/V2 | A statement text not written in the source is visible where it is made | sqlx 0.9 refuses a query string that is not a `&'static str` (`SqlSafeStr`); `Engine::sql` returns `storage::Sql`, the one type besides a literal that it accepts, from a `&'static str` or a `SqlText` — which only `&'static str`, integers and other `SqlText`s compose (sealed `Fragment`, `text!`): a runtime `String` in statement text does not compile. `AssertSqlSafe` and `text::unchecked` remain for the Flyway scripts, a schema copy's DDL and the test fixtures, in the files `no_statement_text_leaves_the_type` names, and nowhere else |
 | A05 · V5 | Bounded input | request body limit layer (1 MiB default), `ListWindow` (limit ≤ 500), length checks on every text field before it reaches the database |
 | A05 · V5.4.3 | Every uploaded file scanned for malware, failing closed | `antivirus::screen` on every upload route before a byte is parsed or stored: ClamAV's clamd (`VECTISPIRE_CLAMAV_ADDRESS`), checked at start; malware 422 audited and sent to the SIEM, no verdict 503, nothing stored either way (`tests/clamav.rs`) |
 | A06 Insecure design | Absent is not empty | `Option<Vec<_>>` for analyzer results (decision 0007); a failed step is never an empty list |

@@ -9,6 +9,7 @@
 //! whole decision ([`Refusal::ChangedMeanwhile`]), its history rows with it. Raising the revision is
 //! also what makes a scan's fold read the issue again rather than put a triage back.
 
+use crate::text;
 use crate::{Database, InTransaction, Result, StorageError, on, settings, within};
 use vectispire_domain::exports::disposition::VexJustification;
 use vectispire_domain::issue::TriageStatus;
@@ -34,8 +35,10 @@ pub enum TriageFailure {
 }
 
 impl From<sqlx::Error> for TriageFailure {
+    // `#[track_caller]` so that the operation recorded is the statement\'s place, not this line.
+    #[track_caller]
     fn from(error: sqlx::Error) -> Self {
-        Self::Storage(error.into())
+        Self::Storage(crate::StorageError::from(error))
     }
 }
 
@@ -402,9 +405,10 @@ async fn decide_in(
         return Ok(Vec::new());
     }
     let rows: Vec<HeldRow> = within!(tx, |conn, engine| {
-        let sql = format!(
+        let sql = text!(
             "select {HELD_COLUMNS} from t_issue where id in ({})",
-            crate::marks(ids.len())
+            crate::marks(ids.len()),
+            HELD_COLUMNS
         );
         let text = engine.sql(&sql);
         let mut query = sqlx::query_as::<_, HeldRow>(&text);
@@ -726,10 +730,10 @@ pub async fn expire_stale(db: &Database, now: Instant) -> Result<Vec<i64>> {
 async fn expire_in(tx: &mut InTransaction<'_, '_>, now: Instant) -> Result<Vec<i64>> {
     // Selected on the date alone; the rule that decides what counts as expired is the domain's.
     let rows: Vec<HeldRow> = within!(tx, |conn, engine| {
-        sqlx::query_as::<_, HeldRow>(&engine.sql(&format!(
+        sqlx::query_as::<_, HeldRow>(&engine.sql(&text!(
             "select {HELD_COLUMNS} from t_issue where triage_expires_at is not null and triage_expires_at <= ?
               order by id"
-        )))
+        , HELD_COLUMNS)))
         .bind(now.offset_date_time())
         .fetch_all(&mut *conn)
         .await?

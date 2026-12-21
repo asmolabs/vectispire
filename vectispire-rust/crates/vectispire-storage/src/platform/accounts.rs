@@ -11,8 +11,10 @@
 //! counts the others: two administrators demoting each other at once are ordered, and the second sees
 //! the first one's demotion. Java counts without the lock, and the race it leaves can empty the list.
 
+use crate::SqlText;
 use crate::audit::{Audited, Held, Record};
 use crate::eviction::rerun_on_eviction;
+use crate::text;
 use crate::{Database, Engine, InTransaction, Result, StorageError, flag, on, within};
 use vectispire_domain::account::Username;
 use vectispire_domain::account_admin::{
@@ -71,44 +73,41 @@ impl TryFrom<Row> for AdministeredAccount {
     }
 }
 
-fn select(engine: Engine, tail: &str) -> crate::Sql<'static> {
-    let sql = format!(
+fn select(engine: Engine, tail: impl crate::Fragment) -> crate::Sql<'static> {
+    let sql = text!(
         "select id, username, email, display_name, role, {} as is_active, {} as must_change_password,
                 {} as mfa_enabled, {} as scim_managed,
                 {} as federated, {} as has_password,
                 scim_lowered_from, created_at
-           from t_user {tail}",
-        engine.flag("is_active"),
-        engine.flag("must_change_password"),
-        engine.flag("mfa_enabled"),
-        engine.flag("scim_managed"),
-        engine.as_bigint("case when keycloak_id is null then 0 else 1 end"),
-        engine.as_bigint("case when password is null then 0 else 1 end"),
-    );
+           from t_user {tail}", engine.flag("is_active"), engine.flag("must_change_password"), engine.flag("mfa_enabled"), engine.flag("scim_managed"), engine.as_bigint("case when keycloak_id is null then 0 else 1 end"), engine.as_bigint("case when password is null then 0 else 1 end"), tail);
     engine.sql(&sql).into_owned()
 }
 
 /// `'SUPERUSER', 'ADMIN'`: the administrative roles, from the role's own flag — a second list of them
 /// would disagree the day a role is added to one. Constants, never input.
-fn administrative_roles() -> String {
-    Role::ALL
-        .iter()
-        .filter(|role| role.is_administrative())
-        .map(|role| format!("'{}'", role.wire_name()))
-        .collect::<Vec<_>>()
-        .join(", ")
+fn administrative_roles() -> SqlText {
+    SqlText::joined(
+        Role::ALL
+            .iter()
+            .filter(|role| role.is_administrative())
+            .map(|role| text!("'{}'", role.wire_name())),
+        ", ",
+    )
 }
 
 /// The roles the lock covers: the administrative ones, whose last active holder is kept, and those that
 /// approve what a narrower champion scope withholds from a champion (an administrator, a CISO), whose last
 /// active holder is kept while that scope holds. Constants, never input.
-fn guarded_roles() -> String {
-    Role::ALL
-        .iter()
-        .filter(|role| role.is_administrative() || account_admin::approves_above_champions(**role))
-        .map(|role| format!("'{}'", role.wire_name()))
-        .collect::<Vec<_>>()
-        .join(", ")
+fn guarded_roles() -> SqlText {
+    SqlText::joined(
+        Role::ALL
+            .iter()
+            .filter(|role| {
+                role.is_administrative() || account_admin::approves_above_champions(**role)
+            })
+            .map(|role| text!("'{}'", role.wire_name())),
+        ", ",
+    )
 }
 
 /// Locks the guarded rows — in id order, so two of these never deadlock — and counts who would remain once
@@ -116,7 +115,7 @@ fn guarded_roles() -> String {
 /// each other at once are ordered by the lock, and the second sees the first one's demotion.
 pub(crate) async fn lock_remaining(tx: &mut InTransaction<'_, '_>, id: i64) -> Result<Remaining> {
     let guarded: Vec<(i64, i64, String)> = within!(tx, |connection, engine| {
-        sqlx::query_as(&engine.sql(&format!(
+        sqlx::query_as(&engine.sql(&text!(
             "select id, {}, role from t_user where role in ({}) order by id for update",
             engine.flag("is_active"),
             guarded_roles()
@@ -159,7 +158,7 @@ pub async fn list(db: &Database, now: Instant) -> Result<Vec<(AdministeredAccoun
             .await?
     });
     let sessions: Vec<(i64, i64)> = on!(db, |pool, engine| {
-        let text = format!(
+        let text = text!(
             "select user_id, {} from t_session where token_hash not like ? and expires_at > ? group by user_id",
             engine.as_bigint("count(*)")
         );
@@ -192,7 +191,7 @@ pub async fn find(db: &Database, id: i64) -> Result<Option<AdministeredAccount>>
 /// until it is traded for a session.
 pub async fn active_sessions(db: &Database, id: i64, now: Instant) -> Result<i64> {
     on!(db, |pool, engine| {
-        let text = format!(
+        let text = text!(
             "select {} from t_session where user_id = ? and token_hash not like ? and expires_at > ?",
             engine.as_bigint("count(*)")
         );
@@ -208,7 +207,7 @@ pub async fn active_sessions(db: &Database, id: i64, now: Instant) -> Result<i64
 /// Whether an account holds this name — as the column compares it, as sign-in does.
 pub async fn username_taken(db: &Database, username: &Username) -> Result<bool> {
     on!(db, |pool, engine| {
-        let text = format!(
+        let text = text!(
             "select {} from t_user where username = ?",
             engine.as_bigint("1")
         );
@@ -225,7 +224,7 @@ pub async fn username_taken(db: &Database, username: &Username) -> Result<bool> 
 /// address is a sentence rather than the unique key's 500.
 pub async fn email_taken(db: &Database, email: &Email, except: Option<i64>) -> Result<bool> {
     on!(db, |pool, engine| {
-        let text = format!(
+        let text = text!(
             "select {} from t_user where lower(email) = lower(?) and id <> ?",
             engine.as_bigint("1")
         );
@@ -242,7 +241,7 @@ pub async fn email_taken(db: &Database, email: &Email, except: Option<i64>) -> R
 /// ones only let an administrator deactivate the others, act "alone", and reactivate them.
 pub async fn other_administrators(db: &Database, excluding: i64) -> Result<i64> {
     on!(db, |pool, engine| {
-        let text = format!(
+        let text = text!(
             "select {} from t_user where role in ({}) and id <> ?",
             engine.as_bigint("count(*)"),
             administrative_roles()
@@ -258,7 +257,7 @@ pub async fn other_administrators(db: &Database, excluding: i64) -> Result<i64> 
 /// another's factor from the users screen, the way back `vectispire reset-second-factor` defers to.
 pub async fn administrators_able_to_reset(db: &Database, excluding: i64) -> Result<i64> {
     on!(db, |pool, engine| {
-        let text = format!(
+        let text = text!(
             "select {} from t_user where role in ({}) and id <> ? and is_active = true and mfa_enabled = true",
             engine.as_bigint("count(*)"),
             administrative_roles()
@@ -279,14 +278,14 @@ pub async fn administrator_lowered_since(
     since: Instant,
 ) -> Result<bool> {
     on!(db, |pool, engine| {
-        let text = format!(
+        let text = text!(
             "select {} from t_account_administration
               where gesture = ? and held_role in ({}) and occurred_at >= ? and account_id <> ?
              union all
              select {} from t_administrator_removal where occurred_at >= ?",
             engine.as_bigint("1"),
             administrative_roles(),
-            engine.as_bigint("1"),
+            engine.as_bigint("1")
         );
         let found: Vec<i64> = sqlx::query_scalar(&engine.sql(&text))
             .bind(AccountGesture::RoleChanged.wire_name())
@@ -303,7 +302,7 @@ pub async fn administrator_lowered_since(
 /// the Java control plane under four-eyes).
 pub async fn pending_request(db: &Database, account: i64) -> Result<bool> {
     on!(db, |pool, engine| {
-        let text = format!(
+        let text = text!(
             "select {} from t_account_request where status = 'pending' and account_id = ?",
             engine.as_bigint("1")
         );
@@ -709,10 +708,14 @@ async fn delete_once<E>(
             ("t_sign_in_client", "account_id"),
             ("t_checklist_contact", "account_id"),
         ] {
-            sqlx::query(&engine.sql(&format!("delete from {table} where {column} = ?")))
-                .bind(id)
-                .execute(&mut *transaction)
-                .await?;
+            sqlx::query(&engine.sql(&text!(
+                "delete from {table} where {column} = ?",
+                table,
+                column
+            )))
+            .bind(id)
+            .execute(&mut *transaction)
+            .await?;
         }
         sqlx::query(&engine.sql("delete from t_user where id = ?"))
             .bind(id)

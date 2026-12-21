@@ -8,7 +8,9 @@
 //! newer licence-finding scan) has its SBOM, components and findings loaded. Superseded historical
 //! scans keep their payloads on disk instead of coming into memory on every dashboard or inventory read.
 
+use crate::SqlText;
 use crate::narrowing::targets_in;
+use crate::text;
 use crate::{Database, Engine, Result, on};
 use std::collections::{BTreeSet, HashMap};
 use vectispire_domain::license_inventory::TargetNames;
@@ -71,11 +73,11 @@ struct FindingRow {
 }
 
 /// The scans' predicate: a bound id, or the reader's targets as literals.
-fn condition(scans: &Scans) -> (String, Option<i64>) {
+fn condition(scans: &Scans) -> (SqlText, Option<i64>) {
     match scans {
-        Scans::Repository(id) => ("repo_id = ?".to_owned(), Some(*id)),
-        Scans::Container(id) => ("container_id = ?".to_owned(), Some(*id)),
-        Scans::Visible(Visibility::Everything) => ("1 = 1".to_owned(), None),
+        Scans::Repository(id) => (SqlText::from("repo_id = ?"), Some(*id)),
+        Scans::Container(id) => (SqlText::from("container_id = ?"), Some(*id)),
+        Scans::Visible(Visibility::Everything) => (SqlText::from("1 = 1"), None),
         Scans::Visible(Visibility::Only(targets)) => {
             (targets_in("repo_id", "container_id", targets), None)
         }
@@ -107,7 +109,7 @@ pub async fn rows(db: &Database, scans: Scans) -> Result<LicenceRows> {
         |pool, engine| {
             let max_id = engine.as_bigint("max(o.id)");
             let has_sbom = engine.flag("s.has_sbom");
-            let inventory_text = format!(
+            let inventory_text = text!(
                 "select o.repo_id, o.owner_container_id, {max_id} as max_id
                    from (
                        select s.id,
@@ -118,7 +120,7 @@ pub async fn rows(db: &Database, scans: Scans) -> Result<LicenceRows> {
                           and ({has_sbom} = 1 or exists (select 1 from t_component c where c.scan_id = s.id))
                    ) o
                   group by o.repo_id, o.owner_container_id"
-            );
+            , max_id, predicate, has_sbom);
             let inventory_sql = engine.sql(&inventory_text);
             let mut inventory_query = sqlx::query_as::<_, OwnerHead>(&inventory_sql);
             if let Some(id) = bound {
@@ -126,7 +128,7 @@ pub async fn rows(db: &Database, scans: Scans) -> Result<LicenceRows> {
             }
             let inventory_heads = inventory_query.fetch_all(pool).await?;
 
-            let finding_text = format!(
+            let finding_text = text!(
                 "select o.repo_id, o.owner_container_id, {max_id} as max_id
                    from (
                        select s.id,
@@ -141,7 +143,7 @@ pub async fn rows(db: &Database, scans: Scans) -> Result<LicenceRows> {
                           )
                    ) o
                   group by o.repo_id, o.owner_container_id"
-            );
+            , max_id, predicate);
             let finding_sql = engine.sql(&finding_text);
             let mut finding_query = sqlx::query_as::<_, OwnerHead>(&finding_sql);
             if let Some(id) = bound {
@@ -186,9 +188,11 @@ pub async fn rows(db: &Database, scans: Scans) -> Result<LicenceRows> {
         // `chunks` yields no empty batch: no `in ()` reaches an engine.
         let marks = crate::marks(batch.len());
         let read: Vec<ScanRow> = on!(db, |pool, engine| {
-            let text = format!(
+            let text = text!(
                 "select id, repo_id, container_id, {sbom_column} from t_scan
-                  where id in ({marks}) order by id"
+                  where id in ({marks}) order by id",
+                sbom_column,
+                marks
             );
             let sql = engine.sql(&text);
             let mut query = sqlx::query_as::<_, ScanRow>(&sql);
@@ -204,10 +208,10 @@ pub async fn rows(db: &Database, scans: Scans) -> Result<LicenceRows> {
             container_id: scan.container_id,
         }));
         let components: Vec<ComponentNameRow> = on!(db, |pool, engine| {
-            let text = format!(
+            let text = text!(
                 "select scan_id, name, version, purl, origin, scanned_version, declared_license from t_component
                   where scan_id in ({marks}) order by scan_id, id"
-            );
+            , marks);
             let sql = engine.sql(&text);
             let mut query = sqlx::query_as::<_, ComponentNameRow>(&sql);
             for id in batch {
@@ -226,11 +230,11 @@ pub async fn rows(db: &Database, scans: Scans) -> Result<LicenceRows> {
                 declared_license: c.declared_license,
             }));
         let findings: Vec<FindingRow> = on!(db, |pool, engine| {
-            let text = format!(
+            let text = text!(
                 "select id, scan_id, identifier, package_name, package_version, purl from t_finding
                   where scan_id in ({marks}) and (lower(type) = 'license' or lower(source) like '%license%')
                   order by scan_id, id"
-            );
+            , marks);
             let sql = engine.sql(&text);
             let mut query = sqlx::query_as::<_, FindingRow>(&sql);
             for id in batch {

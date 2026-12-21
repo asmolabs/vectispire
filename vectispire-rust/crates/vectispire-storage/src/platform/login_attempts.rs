@@ -6,7 +6,9 @@
 //! **Each statement commits on its own**, as Java's `separately` template has it: a failure still
 //! uncommitted when a concurrent attempt counts is a failure that attempt does not see — the race itself.
 
+use crate::Stored as _;
 use crate::eviction::rerun_on_eviction;
+use crate::text;
 use crate::{Database, Result, on};
 use uuid::Uuid;
 use vectispire_kernel::instant::Instant;
@@ -61,7 +63,7 @@ pub async fn occurrences(
             .fetch_all(pool)
             .await
         })
-        .map_err(Into::into)
+        .stored()
     })
     .await?;
     // `char(36)` comes back blank-padded on PostgreSQL only past its width; trimmed all the same.
@@ -81,7 +83,10 @@ pub async fn release(db: &Database, ids: &[String]) -> Result<()> {
     rerun_on_eviction(|| async {
         let placeholders = crate::marks(ids.len());
         on!(db, |pool, engine| {
-            let sql = format!("delete from t_login_attempt where id in ({placeholders})");
+            let sql = text!(
+                "delete from t_login_attempt where id in ({placeholders})",
+                placeholders
+            );
             let statement = engine.sql(&sql);
             let mut query = sqlx::query(&statement);
             for id in ids {
@@ -114,7 +119,7 @@ pub async fn clear(db: &Database, key: &str) -> Result<u64> {
 pub async fn is_known_client(db: &Database, client_key: &str, after: Instant) -> Result<bool> {
     let found: Option<i64> = rerun_on_eviction(|| async {
         on!(db, |pool, engine| {
-            sqlx::query_scalar(&engine.sql(&format!(
+            sqlx::query_scalar(&engine.sql(&text!(
                 "select {} from t_sign_in_client where client_key = ? and last_signed_in_at > ?",
                 engine.as_bigint("1")
             )))
@@ -123,7 +128,7 @@ pub async fn is_known_client(db: &Database, client_key: &str, after: Instant) ->
             .fetch_optional(pool)
             .await
         })
-        .map_err(Into::into)
+        .stored()
     })
     .await?;
     Ok(found.is_some())
@@ -162,7 +167,7 @@ pub async fn remember_client(
             .await
             {
                 Err(sqlx::Error::Database(error)) if error.is_unique_violation() => Ok(()),
-                other => other.map(|_| ()).map_err(Into::into),
+                other => other.map(|_| ()).stored(),
             }
         })
     })

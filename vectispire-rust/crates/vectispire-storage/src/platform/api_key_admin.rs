@@ -6,6 +6,7 @@
 
 use crate::audit::{Held, Record};
 use crate::eviction::rerun_on_eviction;
+use crate::text;
 use crate::{Database, Engine, Result, StorageError, flag, on};
 use vectispire_domain::api_key::{ApiKeyScope, Scopes};
 use vectispire_domain::paging::ListWindow;
@@ -105,14 +106,12 @@ impl TryFrom<Row> for AdministeredKey {
     }
 }
 
-fn select(engine: crate::Engine, tail: &str) -> crate::Sql<'static> {
-    let sql = format!(
+fn select(engine: crate::Engine, tail: impl crate::Fragment) -> crate::Sql<'static> {
+    let sql = text!(
         "select k.id, k.name, k.prefix, k.scopes, k.target_kind, k.target_id, k.created_at, k.last_used_at,
                 k.expires_at, u.id as owner_id, u.username as owner_name, u.role as owner_role,
                 {} as owner_active
-           from t_api_key k left join t_user u on u.id = k.owner_user_id {tail}",
-        engine.flag("u.is_active"),
-    );
+           from t_api_key k left join t_user u on u.id = k.owner_user_id {tail}", engine.flag("u.is_active"), tail);
     engine.sql(&sql).into_owned()
 }
 
@@ -160,7 +159,7 @@ pub async fn integration_keys(
     window: Option<ListWindow>,
 ) -> Result<Vec<AdministeredKey>> {
     let rows: Vec<Row> = on!(db, |pool, engine| {
-        let tail = format!(
+        let tail = text!(
             "where not {} order by k.created_at desc, k.id desc{}",
             agents_key(engine),
             if window.is_some() {

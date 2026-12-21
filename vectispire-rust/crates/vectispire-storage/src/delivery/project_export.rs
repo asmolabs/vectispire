@@ -6,6 +6,8 @@
 //! export is built over the targets filed in it — never narrowed to part of them. Each `in (…)` is guarded:
 //! an empty list writes no statement.
 
+use crate::SqlText;
+use crate::text;
 use crate::{Database, Result, flag, on};
 use std::collections::BTreeMap;
 use vectispire_domain::issue::IssueState;
@@ -13,14 +15,9 @@ use vectispire_domain::target::ScanTarget;
 use vectispire_kernel::instant::Instant;
 use vectispire_kernel::lenient::Lenient;
 
-fn ids(targets: &[ScanTarget]) -> (String, String) {
+fn ids(targets: &[ScanTarget]) -> (SqlText, SqlText) {
     let list = |pick: &dyn Fn(&ScanTarget) -> Option<i64>| {
-        targets
-            .iter()
-            .filter_map(pick)
-            .map(|id| id.to_string())
-            .collect::<Vec<_>>()
-            .join(", ")
+        SqlText::joined(targets.iter().filter_map(pick), ", ")
     };
     (
         list(&|t| match t {
@@ -35,18 +32,19 @@ fn ids(targets: &[ScanTarget]) -> (String, String) {
 }
 
 /// The issues of these targets: a repository's by its column, an image's where no repository is named.
-fn of_targets(targets: &[ScanTarget]) -> Option<String> {
+fn of_targets(targets: &[ScanTarget]) -> Option<SqlText> {
     let (repositories, containers) = ids(targets);
     let mut parts = Vec::new();
     if !repositories.is_empty() {
-        parts.push(format!("i.repo_id in ({repositories})"));
+        parts.push(text!("i.repo_id in ({repositories})", repositories));
     }
     if !containers.is_empty() {
-        parts.push(format!(
-            "(i.repo_id is null and i.container_id in ({containers}))"
+        parts.push(text!(
+            "(i.repo_id is null and i.container_id in ({containers}))",
+            containers
         ));
     }
-    (!parts.is_empty()).then(|| format!("({})", parts.join(" or ")))
+    (!parts.is_empty()).then(|| text!("({})", SqlText::joined(&parts, " or ")))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
@@ -75,18 +73,18 @@ pub async fn targets(
     let mut found = (Vec::new(), Vec::new());
     if !repositories.is_empty() {
         found.0 = on!(db, |pool, engine| {
-            sqlx::query_as(&engine.sql(&format!(
+            sqlx::query_as(&engine.sql(&text!(
                 "select id, name, url, branch, sub_path from t_repository where id in ({repositories}) order by id"
-            )))
+            , repositories)))
             .fetch_all(pool)
             .await?
         });
     }
     if !containers.is_empty() {
         found.1 = on!(db, |pool, engine| {
-            sqlx::query_as(&engine.sql(&format!(
+            sqlx::query_as(&engine.sql(&text!(
                 "select id, registry, image_name, tag from t_container where id in ({containers}) order by id"
-            )))
+            , containers)))
             .fetch_all(pool)
             .await?
         });
@@ -100,9 +98,10 @@ pub async fn open_count(db: &Database, targets: &[ScanTarget]) -> Result<i64> {
         return Ok(0);
     };
     on!(db, |pool, engine| {
-        let sql = format!(
+        let sql = text!(
             "select {} from t_issue i where i.state = 'open' and {clause}",
-            engine.as_bigint("count(*)")
+            engine.as_bigint("count(*)"),
+            clause
         );
         Ok(sqlx::query_scalar(&engine.sql(&sql))
             .fetch_one(pool)
@@ -165,14 +164,12 @@ pub async fn open_issues(db: &Database, targets: &[ScanTarget]) -> Result<Vec<Is
         return Ok(Vec::new());
     };
     on!(db, |pool, engine| {
-        let sql = format!(
+        let sql = text!(
             "select i.id, i.repo_id, i.container_id, i.type, i.severity, i.identifier, i.description, i.tool, i.source,
                     i.package_name, i.package_version, i.purl, i.file_path, i.line, i.first_seen_at, i.last_seen_at,
                     i.state, {} as is_kev, i.epss_score, i.cvss_score, i.fix_versions, i.triage_status,
                     i.triage_justification, i.triage_comment, i.triaged_by, i.triaged_at, i.triage_expires_at
-               from t_issue i where i.state = 'open' and {clause} order by i.id",
-            engine.flag("i.is_kev")
-        );
+               from t_issue i where i.state = 'open' and {clause} order by i.id", engine.flag("i.is_kev"), clause);
         Ok(sqlx::query_as(&engine.sql(&sql)).fetch_all(pool).await?)
     })
 }
@@ -193,11 +190,9 @@ pub async fn counts(db: &Database, targets: &[ScanTarget]) -> Result<Vec<CountRo
         return Ok(Vec::new());
     };
     on!(db, |pool, engine| {
-        let sql = format!(
+        let sql = text!(
             "select i.type, i.severity, i.state, i.triage_status, {} as count from t_issue i where {clause}
-              group by i.type, i.severity, i.state, i.triage_status",
-            engine.as_bigint("count(*)")
-        );
+              group by i.type, i.severity, i.state, i.triage_status", engine.as_bigint("count(*)"), clause);
         Ok(sqlx::query_as(&engine.sql(&sql)).fetch_all(pool).await?)
     })
 }
@@ -227,13 +222,10 @@ pub async fn last_verdict(db: &Database, target: ScanTarget) -> Result<Option<Ve
         ScanTarget::Container(c) => ("container_id", c.0),
     };
     on!(db, |pool, engine| {
-        let sql = format!(
+        let sql = text!(
             "select {} as passed, decided_at, fail_on_severity, policy_source, policy_version,
                     {} as relaxations_ignored, evaluated, violations, critical_count, high_count, medium_count, low_count
-               from t_gate_verdict where {column} = ? order by decided_at desc, id desc limit 1",
-            engine.flag("passed"),
-            engine.flag("relaxations_ignored")
-        );
+               from t_gate_verdict where {column} = ? order by decided_at desc, id desc limit 1", engine.flag("passed"), engine.flag("relaxations_ignored"), column);
         Ok(sqlx::query_as(&engine.sql(&sql))
             .bind(id)
             .fetch_optional(pool)
@@ -263,8 +255,9 @@ pub async fn by_usernames(
     for chunk in usernames.chunks(500) {
         let marks = crate::marks(chunk.len());
         let rows: Vec<NamedRow> = on!(db, |pool, engine| {
-            let text = format!(
-                "select id, username, display_name, email from t_user where username in ({marks})"
+            let text = text!(
+                "select id, username, display_name, email from t_user where username in ({marks})",
+                marks
             );
             let sql = engine.sql(&text);
             let mut query = sqlx::query_as(&sql);

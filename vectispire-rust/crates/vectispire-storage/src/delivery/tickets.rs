@@ -2,7 +2,9 @@
 //! carrying a reference (`IssueRepository.findByTicketRefOrIid`) and a tracker's switch (`t_integration`).
 //! The triage it queues is [`crate::triage::request`]'s.
 
-use crate::{Database, Result, StorageError, flag, on};
+use crate::Stored as _;
+use crate::text;
+use crate::{Database, Result, flag, on};
 use vectispire_domain::ticket_provider::TicketProvider;
 use vectispire_domain::tickets::TicketedIssue;
 use vectispire_kernel::instant::Instant;
@@ -46,13 +48,13 @@ pub async fn remember_delivery(
         .execute(pool)
         .await
         .map(|_| ())
-        .map_err(StorageError::from)
+        .stored()
     });
     match inserted {
         Ok(()) => Ok(Remembered::New),
         Err(refused) => {
             let seen: Option<i64> = on!(db, |pool, engine| {
-                sqlx::query_scalar(&engine.sql(&format!(
+                sqlx::query_scalar(&engine.sql(&text!(
                     "select {} from t_webhook_delivery where body_hash = ?",
                     engine.as_bigint("1")
                 )))
@@ -100,7 +102,7 @@ pub async fn issues_with_ticket(db: &Database, reference: &str) -> Result<Vec<Ti
 /// Whether the integration a key names is on. **No row is off** (decision 0040 §5).
 pub async fn integration_enabled(db: &Database, key: &str) -> Result<bool> {
     on!(db, |pool, engine| {
-        let enabled: Option<i64> = sqlx::query_scalar(&engine.sql(&format!(
+        let enabled: Option<i64> = sqlx::query_scalar(&engine.sql(&text!(
             "select {} from t_integration where integration_key = ?",
             engine.flag("enabled")
         )))

@@ -6,7 +6,9 @@
 //! a cascade a migration may have lost — or nothing goes. A scan requested meanwhile waits on the lock and
 //! then finds no target.
 
+use crate::SqlText;
 use crate::eviction::rerun_on_eviction;
+use crate::text;
 use crate::{Database, Engine, Pool, Result, StorageError, flag, on};
 use uuid::Uuid;
 use vectispire_domain::target::ScanTarget;
@@ -79,12 +81,10 @@ struct RepositoryRow {
 /// A repository's settings as stored, for a change to start from.
 pub async fn repository(db: &Database, id: i64) -> Result<Option<RepositorySettings>> {
     let row: Option<RepositoryRow> = on!(db, |pool, engine| {
-        let sql = format!(
+        let sql = text!(
             "select url, branch, name, sub_path, {} as scan_manual_only, scan_interval_minutes, scan_cron,
                     required_agent_label, ssh_key_id, https_token_id, tier
-               from t_repository where id = ?",
-            engine.flag("scan_manual_only")
-        );
+               from t_repository where id = ?", engine.flag("scan_manual_only"));
         sqlx::query_as::<_, RepositoryRow>(&engine.sql(&sql))
             .bind(id)
             .fetch_optional(pool)
@@ -191,9 +191,9 @@ pub async fn insert_repository(
                     .map_err(|_| StorageError::Corrupt("a repository id past i64".to_owned()))
             }
             Pool::Postgres(pool) => {
-                let text = format!("{} returning id", Engine::Postgres.sql(INSERT));
+                let text = text!("{} returning id", Engine::Postgres.sql(INSERT));
                 Ok(repository_values!(
-                    sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(text)),
+                    sqlx::query_scalar::<_, i64>(&crate::Engine::Postgres.sql(&text)),
                     settings,
                     stamp
                 )
@@ -248,12 +248,10 @@ struct ContainerRow {
 /// An image's settings as stored.
 pub async fn container(db: &Database, id: i64) -> Result<Option<ImageSettings>> {
     let row: Option<ContainerRow> = on!(db, |pool, engine| {
-        let sql = format!(
+        let sql = text!(
             "select registry, image_name, tag, {} as scan_manual_only, scan_interval_minutes, scan_cron,
                     required_agent_label, tier
-               from t_container where id = ?",
-            engine.flag("scan_manual_only")
-        );
+               from t_container where id = ?", engine.flag("scan_manual_only"));
         sqlx::query_as::<_, ContainerRow>(&engine.sql(&sql))
             .bind(id)
             .fetch_optional(pool)
@@ -302,9 +300,9 @@ pub async fn insert_container(db: &Database, settings: &ImageSettings) -> Result
                     .map_err(|_| StorageError::Corrupt("an image id past i64".to_owned()))
             }
             Pool::Postgres(pool) => {
-                let text = format!("{} returning id", Engine::Postgres.sql(INSERT));
+                let text = text!("{} returning id", Engine::Postgres.sql(INSERT));
                 Ok(container_values!(
-                    sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(text)),
+                    sqlx::query_scalar::<_, i64>(&crate::Engine::Postgres.sql(&text)),
                     settings
                 )
                 .fetch_one(pool)
@@ -415,19 +413,29 @@ fn purge(target: ScanTarget) -> Vec<(&'static str, Scope)> {
 
 /// A purge statement, its values written in: the target's id, an `i64`, and its kind, one of two
 /// constants — nothing a caller typed. Sent as text rather than prepared (see [`delete`]).
-fn statement(table: &str, scope: &Scope, target: ScanTarget) -> String {
+fn statement(table: &'static str, scope: &Scope, target: ScanTarget) -> SqlText {
     let (column, id, kind) = match target {
         ScanTarget::Repository(id) => ("repo_id", id.0, "repository"),
         ScanTarget::Container(id) => ("container_id", id.0, "container"),
     };
     match scope {
-        Scope::Own(own) => format!("delete from {table} where {own} = {id}"),
+        Scope::Own(own) => text!("delete from {table} where {own} = {id}", table, own, id),
         // An import's parent names its repository as `repo_id`, like a scan or an issue.
-        Scope::Through(child, parent) => format!(
-            "delete from {table} where {child} in (select p.id from {parent} p where p.{column} = {id})"
+        Scope::Through(child, parent) => text!(
+            "delete from {table} where {child} in (select p.id from {parent} p where p.{column} = {id})",
+            table,
+            child,
+            parent,
+            column,
+            id
         ),
         Scope::KindAndId => {
-            format!("delete from {table} where target_kind = '{kind}' and target_id = {id}")
+            text!(
+                "delete from {table} where target_kind = '{kind}' and target_id = {id}",
+                table,
+                kind,
+                id
+            )
         }
     }
 }
@@ -476,8 +484,9 @@ async fn delete_once(db: &Database, target: ScanTarget) -> Result<Option<Deleted
         // they would grant a target nobody chose should an id be handed out again.
         let mut grants = 0;
         for table in ["t_user_target", "t_team_target"] {
-            grants += sqlx::query(&engine.sql(&format!(
-                "delete from {table} where target_kind = ? and target_id = ?"
+            grants += sqlx::query(&engine.sql(&text!(
+                "delete from {table} where target_kind = ? and target_id = ?",
+                table
             )))
             .persistent(false)
             .bind(kind)
@@ -517,9 +526,13 @@ async fn delete_once(db: &Database, target: ScanTarget) -> Result<Option<Deleted
         let steps = purge(target)
             .into_iter()
             .map(|(table, scope)| statement(table, &scope, target))
-            .chain([format!("delete from {target_table} where id = {id}")]);
+            .chain([text!(
+                "delete from {target_table} where id = {id}",
+                target_table,
+                id
+            )]);
         for sql in steps {
-            sqlx::Executor::execute(&mut *tx, sqlx::raw_sql(sqlx::AssertSqlSafe(sql))).await?;
+            sqlx::Executor::execute(&mut *tx, sqlx::raw_sql(&engine.sql(&sql))).await?;
         }
         tx.commit().await?;
         Ok(Some(Deleted {

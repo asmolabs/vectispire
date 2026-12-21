@@ -2,7 +2,9 @@
 //! and `packageImpacts`, **narrowed to the caller's targets in the statement**: the filter that scopes the
 //! read is the filter that authorises it.
 
+use crate::SqlText;
 use crate::narrowing::targets_in;
+use crate::text;
 use crate::{Database, Result, on};
 use vectispire_domain::blast_radius::{GraphQuery, GraphRow, MAX_FINDINGS, PackageImpact};
 use vectispire_domain::target_names::TargetNames;
@@ -36,9 +38,9 @@ struct Impact {
     max_cvss: Option<f64>,
 }
 
-fn narrowed(visible: &Visibility) -> String {
+fn narrowed(visible: &Visibility) -> SqlText {
     visible.as_filter().map_or_else(
-        || "1 = 1".to_owned(),
+        || SqlText::from("1 = 1"),
         |targets| targets_in("s.repo_id", "s.container_id", targets),
     )
 }
@@ -60,22 +62,19 @@ pub async fn rows(
         GraphQuery::Cve(_) => "and lower(f.identifier) = ?",
         GraphQuery::Package(_) => "and (lower(f.package_name) like ? or lower(f.purl) like ?)",
     };
-    let text = format!(
+    let narrowed = narrowed(visible);
+    let rows: Vec<Row> = on!(db, |pool, engine| {
+        let sql = text!(
         "select f.scan_id, s.repo_id, s.container_id, s.branch, c.tag, f.package_name, f.package_version, f.purl,
-                f.identifier, f.file_path, {{direct}} as direct, f.cvss_score
+                f.identifier, f.file_path, {direct} as direct, f.cvss_score
            from t_finding f
            join t_scan s on s.id = f.scan_id
            left join t_container c on c.id = s.container_id
           where f.package_name is not null and trim(f.package_name) <> ''
             and (f.type is null or lower(f.type) <> 'secret')
-            {matching} and {}
+            {matching} and {narrowed}
           order by f.scan_id, f.id
-          limit {}",
-        narrowed(visible),
-        MAX_FINDINGS + 1
-    );
-    let rows: Vec<Row> = on!(db, |pool, engine| {
-        let sql = text.replace("{direct}", &engine.flag("f.is_direct_dependency"));
+          limit {}", MAX_FINDINGS + 1, direct = engine.flag("f.is_direct_dependency"), matching, narrowed);
         let sql = engine.sql(&sql);
         let mut statement = sqlx::query_as::<_, Row>(&sql);
         match query {
@@ -119,38 +118,35 @@ pub async fn impacts(db: &Database, visible: &Visibility) -> Result<Vec<PackageI
     if visible.is_empty() {
         return Ok(Vec::new());
     }
-    let text = format!(
-        "select f.package_name,
+    let narrowed = narrowed(visible);
+    let rows: Vec<Impact> = on!(db, |pool, engine| {
+        let direct_flag = engine.flag("f.is_direct_dependency");
+        let sql = text!(
+            "select f.package_name,
                 min(f.purl) as any_purl,
-                {{repositories}} as repositories,
-                {{containers}} as containers,
-                {{direct}} as direct,
-                {{total}} as total,
-                {{cves}} as cves,
+                {repositories} as repositories,
+                {containers} as containers,
+                {direct} as direct,
+                {total} as total,
+                {cves} as cves,
                 max(f.cvss_score) as max_cvss
            from t_finding f
            join t_scan s on s.id = f.scan_id
-          where f.package_name is not null and trim(f.package_name) <> '' and {}
+          where f.package_name is not null and trim(f.package_name) <> '' and {narrowed}
           group by f.package_name",
-        narrowed(visible)
-    );
-    let rows: Vec<Impact> = on!(db, |pool, engine| {
-        let direct_flag = engine.flag("f.is_direct_dependency");
-        let sql = text
-            .replace("{repositories}", &engine.as_bigint("count(distinct s.repo_id)"))
-            .replace(
-                "{containers}",
-                &engine.as_bigint("count(distinct case when s.repo_id is null then s.container_id end)"),
-            )
-            .replace(
-                "{direct}",
-                &engine.as_bigint(&format!("coalesce(sum(case when {direct_flag} = 1 then 1 else 0 end), 0)")),
-            )
-            .replace("{total}", &engine.as_bigint("count(f.id)"))
-            .replace(
-                "{cves}",
-                &engine.as_bigint("count(distinct case when lower(f.identifier) like 'cve-%' then f.identifier end)"),
-            );
+            repositories = engine.as_bigint("count(distinct s.repo_id)"),
+            containers = engine
+                .as_bigint("count(distinct case when s.repo_id is null then s.container_id end)"),
+            direct = engine.as_bigint(text!(
+                "coalesce(sum(case when {direct_flag} = 1 then 1 else 0 end), 0)",
+                direct_flag
+            )),
+            total = engine.as_bigint("count(f.id)"),
+            cves = engine.as_bigint(
+                "count(distinct case when lower(f.identifier) like 'cve-%' then f.identifier end)"
+            ),
+            narrowed
+        );
         sqlx::query_as::<_, Impact>(&engine.sql(&sql))
             .fetch_all(pool)
             .await?

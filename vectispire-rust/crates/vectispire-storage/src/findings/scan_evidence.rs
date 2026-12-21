@@ -8,6 +8,7 @@
 //! results** ([`record_in`]): a result whose findings committed without its evidence would be one an auditor
 //! cannot trace.
 
+use crate::text;
 use crate::{Database, InTransaction, Result, flag, on, within};
 use vectispire_domain::scan_evidence::{Admission, EvidenceTool, ScanEvidence, admit};
 use vectispire_domain::scan_evidence_bundle::StoredRecord;
@@ -103,14 +104,13 @@ pub async fn read(db: &Database, scan_id: i64, with_outputs: bool) -> Result<Opt
         // records are not the files beside it.
         let mut transaction = pool.begin().await?;
         let sbom = if with_outputs { "sbom" } else { "null" };
-        let examined: Option<ExaminedRow> = sqlx::query_as(&engine.sql(&format!(
+        let examined: Option<ExaminedRow> =
+            sqlx::query_as(&engine.sql(&text!(
             "select scanned_commit, scanned_image_digest, {} as evidence_reported, {sbom} as sbom
-               from t_scan where id = ?",
-            engine.flag("evidence_reported")
-        )))
-        .bind(scan_id)
-        .fetch_optional(&mut *transaction)
-        .await?;
+               from t_scan where id = ?", engine.flag("evidence_reported"), sbom)))
+            .bind(scan_id)
+            .fetch_optional(&mut *transaction)
+            .await?;
         let Some(examined) = examined else {
             return Ok(None);
         };
@@ -120,11 +120,11 @@ pub async fn read(db: &Database, scan_id: i64, with_outputs: bool) -> Result<Opt
             (false, crate::Engine::Postgres) => "cast(null as bytea)",
             (false, crate::Engine::MySql) => "null",
         };
-        let rows: Vec<RecordRow> = sqlx::query_as(&engine.sql(&format!(
+        let rows: Vec<RecordRow> = sqlx::query_as(&engine.sql(&text!(
             "select id, tool, image_ref, image_digest, tool_version, started_at, ended_at, exit_code, details,
                     {raw} as raw, raw_sha256, raw_bytes, raw_absent_reason
                from t_scan_evidence where scan_id = ? order by id"
-        )))
+        , raw)))
         .bind(scan_id)
         .fetch_all(&mut *transaction)
         .await?;
@@ -195,14 +195,13 @@ pub async fn read_tool(
         } else {
             "null"
         };
-        let examined: Option<ExaminedRow> = sqlx::query_as(&engine.sql(&format!(
+        let examined: Option<ExaminedRow> =
+            sqlx::query_as(&engine.sql(&text!(
             "select scanned_commit, scanned_image_digest, {} as evidence_reported, {sbom} as sbom
-               from t_scan where id = ?",
-            engine.flag("evidence_reported")
-        )))
-        .bind(scan_id)
-        .fetch_optional(&mut *transaction)
-        .await?;
+               from t_scan where id = ?", engine.flag("evidence_reported"), sbom)))
+            .bind(scan_id)
+            .fetch_optional(&mut *transaction)
+            .await?;
         let Some(examined) = examined else {
             return Ok(None);
         };

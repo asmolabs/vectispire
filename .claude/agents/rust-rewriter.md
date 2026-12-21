@@ -175,6 +175,16 @@ corrected rather than reproduced. **Record each deliberate difference** in `ARCH
   `#[derive(sqlx::FromRow)]` structs (`#[sqlx(try_from = "time::OffsetDateTime")]` for an `Instant`),
   a boolean as `engine.flag(col)`, an integer expression as `engine.as_bigint(expr)`. Write a difference
   out per engine only where the SQL really differs, with the reason beside it.
+- **Statement text is `&'static str` or `SqlText`, never a `String`** (`storage::text`). Compose with
+  `text!("… {} … {name}", fragment, name)` — fragments are `&'static str`, integers and other `SqlText`s —
+  a helper that returns SQL returns `SqlText`, a column parameter is `&'static str`, a list of values is
+  `marks(n)` and as many `.bind`s. No `format!` into a statement, no `QueryBuilder`, no `AssertSqlSafe`
+  outside `migration/` and `fixtures.rs`: `no_statement_text_leaves_the_type` reads the sources and names
+  the file. Every value is bound.
+- **A storage error carries the place it was raised** (`StorageError::operation`), recorded by the `?` that
+  converts the driver's error. Never `map_err(StorageError::from)` or `map_err(Into::into)` on a driver's
+  error — a function passed by path has no caller, and the log would name `lib.rs`; where there is no `?`,
+  `.stored()`.
 - **Two engines proven each against its own oracle are not proven equal.** The baseline was held to
   Flyway's database engine by engine and nothing compared MySQL with PostgreSQL after it, so a migration
   written twice (`mysql/V13`, `postgresql/V13`) could diverge with every suite green. `crates/vectispire-storage/catalogue/`

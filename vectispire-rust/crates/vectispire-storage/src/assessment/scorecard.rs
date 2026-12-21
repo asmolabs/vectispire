@@ -3,6 +3,7 @@
 //! groups it, `ScanCatalog.hasScanWithStatus`, and the rows `LicenseGovernanceService.inventoryOf` reads
 //! for one repository with the policy in force (`t_license_policy`).
 
+use crate::text;
 use crate::{Database, Result, on};
 use vectispire_domain::issue::TriageStatus;
 use vectispire_domain::license_policy::LicensePolicy;
@@ -72,7 +73,7 @@ pub async fn grading_rows(db: &Database, repository: i64) -> Result<Vec<GradingR
         .map(|status| status.wire_name())
         .collect();
     let rows: Vec<CountRow> = on!(db, |pool, engine| {
-        let text = format!(
+        let text = text!(
             "select severity, {} as kev, state, {} as count from t_issue
               where repo_id = ? and not (triage_status in ({}))
               group by repo_id, container_id, severity, is_kev, state",
@@ -101,7 +102,7 @@ pub async fn grading_rows(db: &Database, repository: i64) -> Result<Vec<GradingR
 /// Whether the repository holds a completed scan — the condition for a grade at all.
 pub async fn has_completed_scan(db: &Database, repository: i64) -> Result<bool> {
     on!(db, |pool, engine| {
-        let found: Option<i64> = sqlx::query_scalar(&engine.sql(&format!(
+        let found: Option<i64> = sqlx::query_scalar(&engine.sql(&text!(
             "select {} from t_scan where repo_id = ? and upper(status) = upper(?) limit 1",
             engine.as_bigint("1")
         )))

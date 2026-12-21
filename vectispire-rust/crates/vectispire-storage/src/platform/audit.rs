@@ -5,8 +5,9 @@
 //! and dates the entry after that head, so the chain order is the timestamp order whatever the
 //! clocks of the instances say. Same statements on both engines.
 
+use crate::SqlText;
+use crate::text;
 use crate::{Database, InTransaction, Result, StorageError, is_lock_failure, on, within};
-use sqlx::QueryBuilder;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::time::Duration as Pause;
@@ -534,8 +535,9 @@ impl AuditWriter {
             // without the other's entries, and whichever entry was appended last would have been wrong.
             let sealed;
             let record = if record.operation == vectispire_domain::audit::ERASURE_OPERATION {
-                let erased: Vec<StoredEntry> = sqlx::query_as(&engine.sql(&format!(
-                    "select {COLUMNS} from t_audit_log where erased_by is not null"
+                let erased: Vec<StoredEntry> = sqlx::query_as(&engine.sql(&text!(
+                    "select {COLUMNS} from t_audit_log where erased_by is not null",
+                    COLUMNS
                 )))
                 .fetch_all(&mut *transaction)
                 .await?;
@@ -751,17 +753,18 @@ pub struct Filter {
     pub oldest_first: bool,
 }
 
-fn conditions<DB: sqlx::Database>(query: &mut QueryBuilder<DB>, filter: &Filter)
-where
-    for<'a> &'a String: sqlx::Encode<'a, DB> + sqlx::Type<DB>,
-    String: for<'a> sqlx::Encode<'a, DB> + sqlx::Type<DB>,
-{
-    query.push(" where 1 = 1");
+/// The filter as a `where`, and the values its `?` stand for, in order — the page and its count read through
+/// the same one.
+fn conditions(filter: &Filter) -> (SqlText, Vec<String>) {
+    let mut clause = SqlText::from(" where 1 = 1");
+    let mut values = Vec::new();
     if let Some(operation) = &filter.operation_type {
-        query.push(" and operation_type = ").push_bind(operation);
+        clause.push(" and operation_type = ?");
+        values.push(operation.clone());
     }
     if let Some(user) = &filter.user_id {
-        query.push(" and user_id = ").push_bind(user);
+        clause.push(" and user_id = ?");
+        values.push(user.clone());
     }
     if let Some(search) = &filter.search {
         let escaped = search
@@ -770,13 +773,12 @@ where
             .replace('%', "!%")
             .replace('_', "!_");
         let pattern = format!("%{escaped}%");
-        query
-            .push(" and (lower(description) like ")
-            .push_bind(pattern.clone())
-            .push(" escape '!' or lower(resource_id) like ")
-            .push_bind(pattern)
-            .push(" escape '!')");
+        clause.push(
+            " and (lower(description) like ? escape '!' or lower(resource_id) like ? escape '!')",
+        );
+        values.extend([pattern.clone(), pattern]);
     }
+    (clause, values)
 }
 
 /// One page, newest first unless the filter asks the oldest first, and the total.
@@ -817,23 +819,37 @@ pub async fn page(
     filter: &Filter,
     window: ListWindow,
 ) -> Result<(Vec<StoredEntry>, u64)> {
+    let (conditions, values) = conditions(filter);
+    let order = if filter.oldest_first {
+        " order by `timestamp` asc, id asc"
+    } else {
+        " order by `timestamp` desc, id desc"
+    };
     let (items, total) = on!(db, |pool, engine| {
-        let mut count = QueryBuilder::new("select count(*) from t_audit_log");
-        conditions(&mut count, filter);
-        let total: i64 = count.build_query_scalar().fetch_one(pool).await?;
+        let count = text!("select count(*) from t_audit_log{conditions}", conditions);
+        let count = engine.sql(&count);
+        let mut counted = sqlx::query_scalar::<_, i64>(&count);
+        for value in &values {
+            counted = counted.bind(value);
+        }
+        let total = counted.fetch_one(pool).await?;
 
-        let mut rows =
-            QueryBuilder::new(format!("select {} from t_audit_log", engine.sql(COLUMNS)));
-        conditions(&mut rows, filter);
-        rows.push(engine.sql(if filter.oldest_first {
-            " order by `timestamp` asc, id asc limit "
-        } else {
-            " order by `timestamp` desc, id desc limit "
-        }))
-        .push_bind(i64::from(window.limit()))
-        .push(" offset ")
-        .push_bind(i64::from(window.offset()));
-        let items: Vec<StoredEntry> = rows.build_query_as().fetch_all(pool).await?;
+        let rows = text!(
+            "select {COLUMNS} from t_audit_log{conditions}{order} limit ? offset ?",
+            COLUMNS,
+            conditions,
+            order
+        );
+        let rows = engine.sql(&rows);
+        let mut read = sqlx::query_as::<_, StoredEntry>(&rows);
+        for value in &values {
+            read = read.bind(value);
+        }
+        let items = read
+            .bind(i64::from(window.limit()))
+            .bind(i64::from(window.offset()))
+            .fetch_all(pool)
+            .await?;
         (items, total)
     });
     Ok((items, u64::try_from(total).unwrap_or(0)))
@@ -849,9 +865,12 @@ pub async fn java_chain_order(db: &Database) -> Result<Vec<StoredEntry>> {
     chain_order(db, JAVA_COLUMNS).await
 }
 
-async fn chain_order(db: &Database, columns: &str) -> Result<Vec<StoredEntry>> {
+async fn chain_order(db: &Database, columns: &'static str) -> Result<Vec<StoredEntry>> {
     on!(db, |pool, engine| {
-        let sql = format!("select {columns} from t_audit_log order by `timestamp` asc, id asc");
+        let sql = text!(
+            "select {columns} from t_audit_log order by `timestamp` asc, id asc",
+            columns
+        );
         Ok(sqlx::query_as::<_, StoredEntry>(&engine.sql(&sql))
             .fetch_all(pool)
             .await?)
@@ -892,7 +911,7 @@ pub async fn signed_in_since(
 /// report's ledger, "has one gone out since Monday".
 pub async fn count_since(db: &Database, operation: AuditOperation, since: Instant) -> Result<i64> {
     on!(db, |pool, engine| {
-        let sql = format!(
+        let sql = text!(
             "select {} from t_audit_log where operation_type = ? and `timestamp` >= ?",
             engine.as_bigint("count(*)")
         );
@@ -919,8 +938,9 @@ pub async fn resources_named(
         // A week's recipients are a few hundred at most; chunked all the same, under every engine's bound.
         for chunk in resources.chunks(500) {
             let placeholders = crate::marks(chunk.len());
-            let sql = format!(
-                "select distinct resource_id from t_audit_log where operation_type = ? and resource_id in ({placeholders})"
+            let sql = text!(
+                "select distinct resource_id from t_audit_log where operation_type = ? and resource_id in ({placeholders})",
+                placeholders
             );
             let sql = engine.sql(&sql);
             let mut query =

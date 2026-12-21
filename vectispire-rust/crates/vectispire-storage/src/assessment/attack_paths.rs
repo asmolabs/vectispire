@@ -5,9 +5,10 @@
 //! The ids are written as integer literals, a thousand per statement, as `narrowing` writes a visibility:
 //! nothing but an `i64` is written that way.
 
+use crate::SqlText;
+use crate::text;
 use crate::{Database, Result, on};
 use std::collections::HashMap;
-use std::fmt::Write as _;
 use vectispire_domain::api_inventory::{ContractView, StoredEndpoint};
 use vectispire_domain::attack_paths::OpenIssue;
 use vectispire_domain::issue::TriageStatus;
@@ -26,15 +27,8 @@ pub struct Repository {
     pub url: String,
 }
 
-fn literal_list(ids: &[i64]) -> String {
-    let mut out = String::new();
-    for (index, id) in ids.iter().enumerate() {
-        if index > 0 {
-            out.push_str(", ");
-        }
-        let _ = write!(out, "{id}");
-    }
-    out
+fn literal_list(ids: &[i64]) -> SqlText {
+    SqlText::joined(ids, ", ")
 }
 
 /// The repositories the caller may see, by id — all of them.
@@ -50,7 +44,7 @@ pub async fn repositories_page(
     window: Option<ListWindow>,
 ) -> Result<Vec<Repository>> {
     let filter = match visible.as_filter() {
-        None => "1 = 1".to_owned(),
+        None => SqlText::from("1 = 1"),
         Some(targets) => {
             let ids: Vec<i64> = targets
                 .iter()
@@ -62,7 +56,7 @@ pub async fn repositories_page(
             if ids.is_empty() {
                 return Ok(Vec::new());
             }
-            format!("id in ({})", literal_list(&ids))
+            text!("id in ({})", literal_list(&ids))
         }
     };
     let paging = if window.is_some() {
@@ -71,8 +65,11 @@ pub async fn repositories_page(
         ""
     };
     on!(db, |pool, engine| {
-        let text =
-            format!("select id, name, url from t_repository where {filter} order by id{paging}");
+        let text = text!(
+            "select id, name, url from t_repository where {filter} order by id{paging}",
+            filter,
+            paging
+        );
         let sql = engine.sql(&text);
         let mut query = sqlx::query_as::<_, Repository>(&sql);
         if let Some(window) = window {
@@ -129,12 +126,10 @@ pub async fn inventories(
     for batch in ids.chunks(BATCH) {
         let list = literal_list(batch);
         let rows: Vec<EndpointRow> = on!(db, |pool, engine| {
-            sqlx::query_as(&engine.sql(&format!(
+            sqlx::query_as(&engine.sql(&text!(
                 "select id, scan_id, repository_id, http_method, path, {} as auth_required, auth_type, visibility,
                         file_path, line_number, framework, operation_id, summary, tags, created_at
-                   from t_api_endpoint where repository_id in ({list}) order by repository_id, path, id",
-                engine.flag("auth_required")
-            )))
+                   from t_api_endpoint where repository_id in ({list}) order by repository_id, path, id", engine.flag("auth_required"), list)))
             .fetch_all(pool)
             .await?
         });
@@ -164,10 +159,10 @@ pub async fn inventories(
                 });
         }
         let found: Vec<ContractRow> = on!(db, |pool, engine| {
-            sqlx::query_as(&engine.sql(&format!(
+            sqlx::query_as(&engine.sql(&text!(
                 "select id, repository_id, scan_id, contract_path, format, title, version, endpoints_count, created_at
                    from t_api_contract where repository_id in ({list}) order by created_at desc, id desc"
-            )))
+            , list)))
             .fetch_all(pool)
             .await?
         });
@@ -222,25 +217,24 @@ struct IssueRow {
 
 /// The repositories' open issues no settled triage dismissed — untriaged ones included.
 pub async fn open_issues(db: &Database, ids: &[i64]) -> Result<HashMap<i64, Vec<OpenIssue>>> {
-    let settled: Vec<String> = TriageStatus::ALL
-        .iter()
-        .filter(|s| s.is_settled())
-        .map(|s| format!("'{}'", s.wire_name()))
-        .collect();
+    let settled = SqlText::joined(
+        TriageStatus::ALL
+            .iter()
+            .filter(|s| s.is_settled())
+            .map(|s| text!("'{}'", s.wire_name())),
+        ", ",
+    );
     let mut issues: HashMap<i64, Vec<OpenIssue>> = HashMap::new();
     for batch in ids.chunks(BATCH) {
         let list = literal_list(batch);
         let rows: Vec<IssueRow> = on!(db, |pool, engine| {
-            sqlx::query_as(&engine.sql(&format!(
+            sqlx::query_as(&engine.sql(&text!(
                 "select id, repo_id, type as kind, severity, identifier, description, package_name, package_version,
                         file_path, cvss_score, epss_score, {} as kev
                    from t_issue
                   where repo_id in ({list}) and state = 'open'
                     and (triage_status is null or triage_status not in ({}))
-                  order by id",
-                engine.flag("is_kev"),
-                settled.join(", ")
-            )))
+                  order by id", engine.flag("is_kev"), &settled, list)))
             .fetch_all(pool)
             .await?
         });
@@ -271,7 +265,7 @@ pub async fn clear_all(db: &Database) -> Result<()> {
     on!(db, |pool, engine| {
         let mut tx = pool.begin().await?;
         for table in ["t_api_endpoint", "t_api_contract"] {
-            sqlx::query(&engine.sql(&format!("delete from {table}")))
+            sqlx::query(&engine.sql(&text!("delete from {table}", table)))
                 .execute(&mut *tx)
                 .await?;
         }
