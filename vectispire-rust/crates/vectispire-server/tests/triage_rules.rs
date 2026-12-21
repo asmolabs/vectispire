@@ -906,8 +906,9 @@ async fn the_list_shows_each_reader_the_rules_whose_scope_it_sees() {
         panic!("three rules");
     };
 
-    // Newest first, for each reader: who it is, what it is granted, what it lists.
-    let readers: [(&str, Option<(&str, i64)>, Vec<i64>); 5] = [
+    // Newest first, for each reader: who it is, what it is granted (a kind and an id), what it lists.
+    type Reader<'a> = (&'a str, Option<(&'a str, i64)>, Vec<i64>);
+    let readers: [Reader<'_>; 5] = [
         (
             "sees-filed",
             Some(("repository", filed)),
