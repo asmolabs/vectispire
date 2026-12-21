@@ -3623,6 +3623,17 @@ section.lines .lines-tools > p {
   border-top: 0;
 }
 
+/* The question at the size of the rows it was chosen from: the card's large title was made for a column of full
+   cards, and in a side panel it pushed the answer and the proofs below the fold. */
+.checklist-zones .line-detail article.line .line-head p.line-question {
+  font-size: var(--text-md);
+  line-height: var(--leading);
+}
+
+.checklist-zones .line-detail article.line .line-head p.line-question strong {
+  font-weight: 600;
+}
+
 .checklist-more {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr));
