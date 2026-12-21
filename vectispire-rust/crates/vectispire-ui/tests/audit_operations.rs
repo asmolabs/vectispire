@@ -86,3 +86,75 @@ fn the_refusal_reads_in_french_and_data_is_left_as_recorded() {
     let built = "Account alice created with role CISO";
     assert_eq!(audit_operations::description(Lang::Fr, built), built);
 }
+
+/// The review of 2.0.0-rc.1 found the French log full of English (E-6): the sign-ins, the most frequent
+/// entries, read "Signed in with MFA / TOTP: lead". Built here with the domain's own sentences, so a
+/// sentence the server rewords fails this test rather than quietly going back to English on the screen.
+#[test]
+fn the_servers_sentences_read_in_french_with_their_data_as_recorded() {
+    use vectispire_domain::{account_requests, mfa::sentences};
+    let cases = [
+        (
+            sentences::signed_in("lead"),
+            "Connexion avec MFA / TOTP : lead",
+        ),
+        (
+            sentences::enabled("lead"),
+            "MFA / TOTP activé pour le compte : lead",
+        ),
+        (
+            sentences::enabled_signing_in_again("lead"),
+            "MFA / TOTP activé pour le compte : lead ; la session d'où il a été activé est fermée, pour se reconnecter avec lui",
+        ),
+        (
+            sentences::disabled("lead"),
+            "MFA / TOTP désactivé pour le compte : lead",
+        ),
+        (
+            sentences::backup_code_used("lead"),
+            "Code de secours d'urgence utilisé par : lead",
+        ),
+        (
+            sentences::enrolment_throttled(30),
+            "Activation du MFA refusée par la limitation (30 s à attendre)",
+        ),
+        (
+            sentences::PASSWORD_ACCEPTED.to_owned(),
+            "Mot de passe accepté, second facteur requis",
+        ),
+        (
+            sentences::WRONG_CODE.to_owned(),
+            "Code de vérification MFA invalide",
+        ),
+        ("Login succeeded".to_owned(), "Connexion réussie"),
+        ("Login failed".to_owned(), "Échec de connexion"),
+        (
+            "alice ended this session (signed out)".to_owned(),
+            "alice a fermé cette session (déconnexion)",
+        ),
+        (
+            "Password changed by alice; 2 API keys revoked".to_owned(),
+            "Mot de passe modifié par alice; 2 clés d'API révoquées",
+        ),
+        (
+            format!(
+                "Account created: bob (DEVELOPER){}",
+                account_requests::sentences::provenance("alice", "carol", 7)
+            ),
+            "Compte créé : bob (DEVELOPER), demandé par alice et approuvé par carol (demande de compte n° 7)",
+        ),
+    ];
+    for (recorded, french) in &cases {
+        assert_eq!(
+            audit_operations::description(Lang::Fr, recorded),
+            *french,
+            "{recorded}"
+        );
+        assert_eq!(audit_operations::description(Lang::En, recorded), *recorded);
+    }
+    // The beginning of a known sentence with nothing after it is not that sentence.
+    assert_eq!(
+        audit_operations::description(Lang::Fr, "Signed in with MFA / TOTP: "),
+        "Signed in with MFA / TOTP: "
+    );
+}
