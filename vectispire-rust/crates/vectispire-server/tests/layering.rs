@@ -53,22 +53,7 @@ const NOT_YET_MOVED: &[&str] = &[
     "findings/scans.rs",
     "findings/solutions.rs",
     "findings/target_admin.rs",
-    "platform/account_requests.rs",
     "platform/agent.rs",
-    "platform/agent_activity.rs",
-    "platform/agent_plugins.rs",
-    "platform/agents_admin.rs",
-    "platform/api_keys.rs",
-    "platform/audit.rs",
-    "platform/auth.rs",
-    "platform/health.rs",
-    "platform/my_work.rs",
-    "platform/plugins.rs",
-    "platform/rule_sets.rs",
-    "platform/sessions.rs",
-    "platform/settings.rs",
-    "platform/teams.rs",
-    "platform/transparency.rs",
 ];
 
 fn route_files(dir: &Path, out: &mut Vec<PathBuf>) {
