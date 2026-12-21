@@ -93,7 +93,8 @@ struct Desk {
     filter: Signal<LineFilter>,
     /// The line the detail shows, as chosen; `lines::shown_line` falls back when the filter hides it.
     line: Signal<Option<i64>>,
-    /// Whether the last choice came from the keyboard (J, K): only then does the focus follow it.
+    /// Whether the last choice was made in the lines (a row, a chapter, J, K): only then does the focus follow it —
+    /// never at the page's first drawing, nor from the header's button.
     keyed: Signal<bool>,
 }
 

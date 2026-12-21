@@ -3461,7 +3461,7 @@ section.lines .lines-tools > p {
 
 .checklist-zones {
   display: grid;
-  grid-template-columns: 14rem minmax(0, 1fr) minmax(20rem, 26rem);
+  grid-template-columns: 13rem minmax(0, 1fr) minmax(18rem, 24rem);
   gap: var(--space-3);
   align-items: start;
 }
@@ -3568,10 +3568,13 @@ section.lines .lines-tools > p {
   font-weight: 600;
 }
 
+/* Two lines of the question: one cut short after a few words read as the same question on every row. */
 .checklist-zones .row-question {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .checklist-zones .row-mark {

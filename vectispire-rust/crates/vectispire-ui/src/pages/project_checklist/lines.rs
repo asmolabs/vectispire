@@ -1139,10 +1139,12 @@ pub(super) fn ChecklistLines(checklist: ChecklistView, is_latest: bool) -> Eleme
             .find(|line| line.item_id == item)
             .cloned()
     });
-    // A copy of each signal: the closure stays `Fn`, as every row and chapter holds one.
+    // A copy of each signal: the closure stays `Fn`, as every row and chapter holds one. A row chosen here is
+    // drawn anew (its key carries the choice), which drops the focus the click gave it: the focus is handed
+    // to the new row, so J and K go on from it.
     let choose = move |item: i64| {
         let (mut keyed, mut chosen, mut open) = (keyed, chosen, open);
-        keyed.set(false);
+        keyed.set(true);
         chosen.set(Some(item));
         open.set(None);
     };
