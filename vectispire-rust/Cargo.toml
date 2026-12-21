@@ -67,6 +67,10 @@ base64 = "0.22"
 bytes = "1"
 crc32fast = "1"
 dioxus = { version = "0.7.10", default-features = false, features = ["macro", "html", "signals", "hooks", "router"] }
+# The interface's tests, at Dioxus' own version: a whole screen rendered through the router (`dioxus-history`'s
+# memory history) and to a string (`dioxus-ssr`). Held beside `dioxus` so the three move together.
+dioxus-history = "0.7.10"
+dioxus-ssr = "0.7.10"
 ed25519-dalek = { version = "3", features = ["rand_core"] }
 hex = "0.4"
 # The document signing key (`vectispire_crypto::cosign`): ECDSA P-256 over SHA-256, cosign's and Java's
@@ -105,6 +109,9 @@ quick-xml = { version = "0.42", default-features = false }
 pdf-writer = "0.15"
 skrifa = { version = "0.50", default-features = false, features = ["std"] }
 subsetter = { version = "0.2", default-features = false }
+# The enrolment secret drawn as a QR code in the browser (`vectispire-ui`): no dependency of its own, no network,
+# an SVG path.
+qrcodegen = "1"
 rand_core = "0.10"
 # The OS random source (`vectispire_crypto::token`): `fill` where a failure is answered, `SysRng` behind
 # rand_core's infallible interface where it never was. Already in the graph through p256's crypto-bigint.
@@ -150,6 +157,10 @@ tower-http = { version = "0.6", features = ["fs", "trace", "set-header", "limit"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["fmt", "json", "env-filter"] }
 unicode-normalization = "0.1"
+# The browser's own interfaces, for the interface's wasm32 build only (`vectispire-ui`, under
+# `cfg(target_arch = "wasm32")`): the version here, each crate naming the web-sys features it calls.
+wasm-bindgen-futures = "0.4"
+web-sys = "0.3"
 # No generator here: only the crates that mint an id (`v4`: storage, the server, the agent) ask for one, so the
 # domain and the interface — built for wasm32-unknown-unknown, which has no randomness source uuid may assume —
 # carry no RNG. A `v4` here would make the browser build choose a JavaScript entropy backend for code it never runs.
