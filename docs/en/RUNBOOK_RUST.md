@@ -384,7 +384,8 @@ docker compose exec control-plane vectispire probe; echo $?   # 0 up, 1 down
 - Unreachable: restore the database, then **nothing else** — the pool reconnects, the probe returns `UP`. If a start was
   looping, the next attempt goes through.
 - TLS: with nothing set, a database that is not on loopback or a one-label (container) name **requires TLS**; set `VECTISPIRE_DB_SSL_MODE=disabled`
-  deliberately if yours has none, or give its CA in `VECTISPIRE_DB_SSL_ROOT_CERT` ([`SWITCH_TO_RUST.md`](SWITCH_TO_RUST.md)).
+  deliberately if yours has none, or give its CA in `VECTISPIRE_DB_SSL_ROOT_CERT`, which then checks the certificate and its host name (`verify-identity`) ([`SWITCH_TO_RUST.md`](SWITCH_TO_RUST.md)).
+  Without a CA or a `verify-*` mode, the start logs `the database's certificate is not checked` at warning level, unless the database is on this machine.
 - A migration refused for **privileges**: the application's account has no right on the schema by design; run `vectispire upgrade-schema`
   under the owner's account, which applies what is missing, then start (`SWITCH_TO_RUST.md`, "Upgrading"). Exit status `1` is a failed
   connection or migration, `2` a refused setting.

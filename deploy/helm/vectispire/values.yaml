@@ -66,8 +66,10 @@ database:
     key: truststore.p12
     mountPath: /etc/vectispire/mysql
   # The MySQL server's CA as a PEM file, for Vectispire 2: mounted at /etc/vectispire/mysql-ca and named by
-  # `VECTISPIRE_DB_SSL_ROOT_CERT`, in place of the public roots for that connection alone. Set
-  # `VECTISPIRE_DB_SSL_MODE` in `extraEnv` to say how strictly it is verified. The Java control plane ignores it.
+  # `VECTISPIRE_DB_SSL_ROOT_CERT`, in place of the public roots for that connection alone. Given alone, the
+  # certificate must be signed by it and name the database's host (`verify-identity`); set
+  # `VECTISPIRE_DB_SSL_MODE=verify-ca` in `extraEnv` if it does not name the service's host. The Java control
+  # plane ignores it.
   caCert:
     secretName: ""
     key: ca.pem
