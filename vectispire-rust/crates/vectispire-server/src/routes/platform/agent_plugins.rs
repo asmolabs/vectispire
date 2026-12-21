@@ -4,24 +4,16 @@
 //! The task carries a plugin's reference; the agent fetches exactly that manifest — the current one
 //! or an older one a queued task still names — and checks it hashes to the digest before running it.
 //! A reference no plugin ever had, or a row edited in the database, is a 404: the agent then reports
-//! the plugin absent, and never runs something else in its place.
+//! the plugin absent, and never runs something else in its place. The read is
+//! [`crate::plugins_service::manifest`]'s.
 
 use crate::agent_auth::AgentCaller;
-use crate::error::{ApiError, ApiResult};
+use crate::error::ApiResult;
+use crate::plugins_service as service;
 use crate::state::AppState;
 use axum::Json;
 use axum::extract::{Path, State};
-use vectispire_domain::plugins::PluginManifestExt;
-use vectispire_domain::plugins::{PluginManifest, UnreadableManifest};
-use vectispire_storage::plugins;
-
-/// A stored row that is not a manifest at all was written by no Vectispire: Java answers it with
-/// a 500 (`IllegalStateException`), and so does this — the cause in the log, not in the answer.
-impl From<UnreadableManifest> for ApiError {
-    fn from(error: UnreadableManifest) -> Self {
-        Self::internal(&error)
-    }
-}
+use vectispire_domain::plugins::PluginManifest;
 
 /// The manifest `{id}` and `{digest}` name together, as Jackson writes it.
 pub(in crate::routes) async fn manifest(
@@ -29,12 +21,5 @@ pub(in crate::routes) async fn manifest(
     _caller: AgentCaller,
     Path((id, digest)): Path<(String, String)>,
 ) -> ApiResult<Json<PluginManifest>> {
-    let stored = plugins::manifest(&state.db, &id, &digest).await?;
-    let manifest = match stored {
-        Some(stored) => PluginManifest::named_by(&stored, &digest)?,
-        None => None,
-    };
-    manifest
-        .map(Json)
-        .ok_or_else(|| ApiError::not_found(format!("No plugin {id} with manifest {digest}.")))
+    Ok(Json(service::manifest(&state, &id, &digest).await?))
 }

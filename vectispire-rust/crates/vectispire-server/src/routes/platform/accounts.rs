@@ -6,7 +6,6 @@
 //! outcome to an HTTP status and JSON body.
 
 use crate::accounts_service::{self as service, AccountOutcome};
-pub(in crate::routes) use crate::accounts_service::{account_records, require_grantable};
 use crate::auth::{Administrator, Caller};
 use crate::error::{ApiError, ApiResult};
 use crate::extract::{Body, Params};
