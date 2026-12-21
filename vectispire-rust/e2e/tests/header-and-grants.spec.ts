@@ -22,7 +22,8 @@ test.describe('the shell and the grants', () => {
                 'header.topbar .accent-toggle',
                 'header.topbar .preferences > button',
                 'header.topbar .user',
-                'header.topbar > button:last-of-type',
+                // The sign-out, in the account's tools since E-3: the bar's last button is now their phone toggle.
+                'header.topbar .sign-out',
             ];
             return selectors.map((sel) => {
                 const el = document.querySelector(sel);
@@ -36,6 +37,25 @@ test.describe('the shell and the grants', () => {
             expect(Math.abs(box.height - base.height), `${box.sel} height ${box.height} vs ${base.height}`).toBeLessThanOrEqual(1.5);
             expect(Math.abs(box.mid - base.mid), `${box.sel} mid ${box.mid} vs ${base.mid}`).toBeLessThanOrEqual(1.5);
         }
+    });
+
+    /**
+     * RC 1 review, E-3: at 375 px the bar ran 29 px past the screen and every page slid sideways. On a phone the
+     * account's tools fold behind its name; the page is never wider than the screen, and sign-out is one tap away.
+     */
+    test('on a phone the bar fits and the account tools open behind the name', async ({ page }) => {
+        await page.setViewportSize({ width: 375, height: 812 });
+        await signIn(page);
+        const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+        expect(overflow).toBeLessThanOrEqual(0);
+        const signOut = page.locator('header.topbar .sign-out');
+        await expect(signOut).toBeHidden();
+        const toggle = page.locator('header.topbar button.account-toggle');
+        await toggle.click();
+        await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+        await expect(signOut).toBeVisible();
+        await page.keyboard.press('Escape');
+        await expect(signOut).toBeHidden();
     });
 
     /**

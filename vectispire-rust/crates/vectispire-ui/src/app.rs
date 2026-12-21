@@ -681,6 +681,10 @@ fn Shell() -> Element {
                     open.set(false);
                     page::focus_menu_toggle();
                 }
+                // The account's tools close the same way, wherever the focus is: after a tap it stays on their toggle.
+                if account_open() && event.key() == Key::Escape {
+                    account_open.set(false);
+                }
             },
             header { class: "topbar",
                 button { r#type: "button", class: "menu-toggle secondary",
@@ -715,12 +719,6 @@ fn Shell() -> Element {
                     span { aria_hidden: "true", " \u{25BE}" }
                 }
                 div { id: "account-tools", class: if account_open() { "account-tools open" } else { "account-tools" },
-                    onkeydown: move |event| {
-                        if account_open() && event.key() == Key::Escape {
-                            event.stop_propagation();
-                            account_open.set(false);
-                        }
-                    },
                     Preferences {}
                     // The visible name first, the link's purpose after it (WCAG 2.5.3, label in name).
                     Link { to: Route::MyAccount {}, class: "user",
