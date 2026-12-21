@@ -9277,6 +9277,17 @@ section.transparency h2 {
   font-size: var(--text-lg);
 }
 
+/* What the page vouches for, read before its claims: set apart from the facts, as a notice rather than a hint. */
+section.transparency p.transparency-scope {
+  margin: 0 0 var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-left: 3px solid var(--accent);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: var(--text-sm);
+  line-height: var(--leading);
+}
+
 section.transparency dl.facts {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));

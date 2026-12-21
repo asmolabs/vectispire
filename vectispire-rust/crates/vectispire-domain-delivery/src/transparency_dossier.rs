@@ -24,6 +24,18 @@ pub const VERIFY: &str = "VERIFY.txt";
 pub const SCHEMA: &str = "vectispire-transparency-dossier";
 pub const SCHEMA_VERSION: &str = "1.0";
 
+/// **What the dossier vouches for, and what it does not** (RC 1 review, S-3). Everything in it is read by the
+/// control plane that signs it: its own build, its database, the scanner images and the container shape its own
+/// executor applies. An agent scans on a host of its own, with its own settings, image overrides and version —
+/// anything within the protocol range — and a report plugin is not a scanner and runs under its own rules; none of
+/// that is read here. Said in the signed manifest itself, so an auditor holding the archive alone reads the limit
+/// with the claims, and does not take "no network" for a property of every agent.
+pub const SCOPE: &str = "This dossier describes the control plane that signed it: its build, its database, and the \
+scanner images and container isolation its own executor applies. It does not describe the agents, which scan on \
+their own hosts with their own settings, image overrides and versions within the agent protocol range stated, nor \
+report plugins, which are not scanners and run under their own rules: none of their properties is read or vouched \
+for here. Each scan's evidence bundle records what its executor actually ran.";
+
 /// One component of an SBOM, as the screen lists it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Component {
@@ -173,6 +185,10 @@ pub fn manifest(facts: &Facts<'_>, parts: &[Part]) -> serde_json::Result<Vec<u8>
             "commit": facts.commit,
         },
         "signing_key_id": facts.signing_key_id,
+        "scope": {
+            "describes": "control-plane",
+            "statement": SCOPE,
+        },
         "files": files,
     }))
 }
@@ -225,15 +241,62 @@ pub fn verify(parts: &[Part]) -> String {
 The digests above are copied from dossier.json for convenience; only those in the signed manifest
 are vouched for. The SBOMs are those the image was built with (cargo cyclonedx, from Cargo.lock),
 served as they are.
+
+What it vouches for (\"scope\" in the signed manifest):
 ",
     );
+    text.push_str(&wrap(SCOPE, 100));
+    text.push('\n');
     text
+}
+
+/// `text` in lines of at most `width` characters, broken between words, each line ending in a newline.
+fn wrap(text: &str, width: usize) -> String {
+    let mut lines: Vec<String> = Vec::new();
+    for word in text.split_whitespace() {
+        match lines.last_mut() {
+            Some(line) if line.len() + 1 + word.len() <= width => {
+                line.push(' ');
+                line.push_str(word);
+            }
+            _ => lines.push(word.to_owned()),
+        }
+    }
+    lines.iter().map(|line| format!("{line}\n")).collect()
 }
 
 #[cfg(test)]
 mod tests {
     #![allow(clippy::expect_used)]
     use super::*;
+
+    /// The manifest and the instructions both say the dossier is the control plane's, in the signed part first.
+    #[test]
+    fn the_scope_is_signed_with_the_claims_and_repeated_for_the_reader() {
+        let facts = Facts {
+            generated_at: Instant::utc(2026, 12, 21, 12, 0, 0).expect("instant"),
+            generated_by: "reader",
+            product_version: "2.0.0-rc.1",
+            commit: None,
+            signing_key_id: "k",
+        };
+        let manifest: serde_json::Value =
+            serde_json::from_slice(&manifest(&facts, &[]).expect("manifest")).expect("json");
+        assert_eq!(manifest["scope"]["describes"], "control-plane");
+        assert_eq!(manifest["scope"]["statement"], SCOPE);
+        let text = verify(&[]);
+        assert!(
+            text.lines().all(|line| line.chars().count() <= 100),
+            "{text}"
+        );
+        assert!(
+            text.split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ")
+                .contains(SCOPE),
+            "{text}"
+        );
+    }
 
     #[test]
     fn a_licence_is_the_expression_else_the_named_ones_never_guessed() {

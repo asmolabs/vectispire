@@ -10,6 +10,8 @@ words! {
         LoadFailed => "Could not load what this installation runs.", "Impossible de charger ce que cette installation exécute.";
 
         InstallationTitle => "This installation", "Cette installation";
+        ScopeNote => "This page and the dossier it signs describe this control plane: its build, its database, and the scanner images and isolation its own executor applies. They do not describe the agents, which scan on their own hosts with their own settings and versions, nor report plugins: each scan's evidence bundle records what its executor actually ran.",
+            "Cette page et le dossier qu'elle signe décrivent ce plan de contrôle : son build, sa base, et les images de scanners et l'isolement qu'applique son propre exécuteur. Ils ne décrivent pas les agents, qui scannent sur leurs propres hôtes avec leurs propres réglages et versions, ni les plugins de rapport : le paquet de preuves de chaque analyse consigne ce que son exécuteur a réellement lancé.";
         Version => "Version", "Version";
         Commit => "Commit", "Commit";
         Schema => "Schema", "Schéma";
@@ -62,8 +64,8 @@ words! {
         DatabaseNone => "No scan has reported which database it read yet.", "Aucune analyse n'a encore indiqué quelle base elle a lue.";
         DatabaseStale => "older than a week", "plus d'une semaine";
         IsolationTitle => "How every scanner runs", "Comment chaque scanner est lancé";
-        IsolationNote => "These containers read hostile input by definition. Stated from the code that creates them; no environment value is shown.",
-            "Ces conteneurs lisent par définition des données hostiles. Repris du code qui les crée ; aucune valeur d'environnement n'est affichée.";
+        IsolationNote => "These containers read hostile input by definition. Stated from this version's code that creates them, which an agent of the same version runs too; an agent of an older version applies its own. No environment value is shown.",
+            "Ces conteneurs lisent par définition des données hostiles. Repris du code de cette version qui les crée, que lance aussi un agent de la même version ; un agent d'une version antérieure applique le sien. Aucune valeur d'environnement n'est affichée.";
         NoNetwork => "No network", "Aucun réseau";
         ReadOnlyRoot => "Read-only file system", "Système de fichiers en lecture seule";
         CapabilitiesDropped => "Capabilities dropped: {{caps}}", "Capacités retirées : {{caps}}";

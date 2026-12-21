@@ -1017,6 +1017,17 @@ async fn the_installation_s_own_sboms_are_summed_up_served_and_signed_into_the_d
     let document: Value = serde_json::from_slice(manifest).expect("manifest");
     assert_eq!(document["schema"], "vectispire-transparency-dossier");
     assert_eq!(document["generated_by"], "reader");
+    // What it vouches for is signed with the claims: the control plane, never the agents (S-3).
+    assert_eq!(document["scope"]["describes"], "control-plane");
+    assert!(
+        document["scope"]["statement"]
+            .as_str()
+            .is_some_and(|said| said.contains("does not describe the agents")),
+        "{}",
+        document["scope"]
+    );
+    let verify = String::from_utf8_lossy(&files.last().expect("VERIFY.txt").1).into_owned();
+    assert!(verify.contains("does not describe the agents"), "{verify}");
     for (listed, (name, bytes)) in document["files"]
         .as_array()
         .expect("files")
