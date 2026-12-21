@@ -3262,6 +3262,43 @@ details.explain > p {
   margin: var(--space-1) 0 0;
 }
 
+/* A section folded under its heading (`pages::Fold`): the heading keeps its size, a chevron before it says it
+   opens, turned when it is open. */
+details.fold {
+  margin: var(--space-4) 0;
+}
+
+details.fold > summary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  cursor: pointer;
+  list-style: none;
+}
+
+details.fold > summary::-webkit-details-marker {
+  display: none;
+}
+
+details.fold > summary::before {
+  content: "\25B8";
+  color: var(--text-muted);
+  transition: transform var(--transition);
+}
+
+details.fold[open] > summary::before {
+  transform: rotate(90deg);
+}
+
+details.fold > summary > h2,
+details.fold > summary > h3 {
+  margin: 0;
+}
+
+details.fold[open] > summary {
+  margin-bottom: var(--space-3);
+}
+
 /* The rest of an explanation (`pages::Explained`), under its first sentence: drawn as the paragraph it folds. */
 details.explain.more {
   margin: calc(-1 * var(--space-2)) 0 var(--space-3);

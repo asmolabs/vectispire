@@ -71,7 +71,7 @@ by `tests/dialog.rs`.
 | Finding | Criterion | Fix |
 |---|---|---|
 | `<html>` had no `lang` | 3.1.1 (A) | set from the reader's language, and changed with it |
-| Every screen was titled "Vectispire" | 2.4.2 (A) | "*screen* — Vectispire", the menu's own word for the screen; an item's screen adds its id ("Issue 42") |
+| Every screen was titled "Vectispire" | 2.4.2 (A) | "*screen* — Vectispire", the menu's own word for the screen; an item's screen adds its id ("Issue 42"); a screen that reads what it shows says the name its heading shows once read ("Checkout — Vectispire" for a project, "Security checklist — Checkout — Vectispire" for its checklist; `page::use_subject`) |
 | A screen change was silent, the focus left on the menu link | 2.4.3 (A), 4.1.3 (AA) | the focus goes to the new content; a polite live region names the screen |
 | The account link and the language button were named by words that are not written on them | 2.5.3 (A) | the visible text first, the purpose after it ("admin — My account", "FR — Language") |
 | The solutions' "File into project" and "Move to…" buttons, likewise | 2.5.3 (A) | their names start with the visible words |

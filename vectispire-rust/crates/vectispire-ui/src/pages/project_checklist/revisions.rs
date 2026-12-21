@@ -112,8 +112,10 @@ pub fn RevisionsTable(
     on_document: EventHandler<i64>,
 ) -> Element {
     let l = lang;
+    // Folded once there is more than the one shown: every revision of a long-lived checklist, under its lines,
+    // made the page thousands of pixels tall (RC 1 review, E-10).
     rsx! {
-        h3 { {Words::PRevisionsTitle.get(l)} }
+        crate::pages::Fold { title: Words::PRevisionsTitle.get(l).to_owned(), open: revisions.len() <= 1,
         table {
             thead { tr {
                 th { {Words::PColRevision.get(l)} }
@@ -145,6 +147,7 @@ pub fn RevisionsTable(
                     }
                 }
             }
+        }
         }
     }
 }

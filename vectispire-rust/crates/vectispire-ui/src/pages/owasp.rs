@@ -358,11 +358,14 @@ pub fn OwaspCoverage() -> Element {
             }
             if let Some(message) = notice() { p { role: "status", "{message}" } }
             {Loaded::of(l, grid).show(|found| rsx! { OwaspGridTable { lang: l, grid: found.clone(), scope: scope() } })}
-            h2 { {Words::WeeklyTitle.get(l)} }
-            // Its own window, week and charts: keyed by the scope so that a new scope starts from the default.
-            super::WeeklyPanel { key: "{scope():?}", lang: l, scope: scope() }
+            // The week by week view and the declaration folded under their headings: with them open, the page ran
+            // to 4,000 px at 1280 px and the grid, what the page is for, was a tenth of it (RC 1 review, E-10).
+            super::Fold { title: Words::WeeklyTitle.get(l).to_owned(), heading: 2,
+                // Its own window, week and charts: keyed by the scope so that a new scope starts from the default.
+                super::WeeklyPanel { key: "{scope():?}", lang: l, scope: scope() }
+            }
             if leads {
-                h2 { {Words::DeclareTitle.get(l)} }
+                super::Fold { title: Words::DeclareTitle.get(l).to_owned(), heading: 2,
                 p { class: "hint", {Words::DeclareHint.get(l)} }
                 form { onsubmit: move |e| e.prevent_default(),
                     // Each choice named: a select with no label is read as "combo box" and nothing else.
@@ -394,6 +397,7 @@ pub fn OwaspCoverage() -> Element {
                     label { {Words::Justification.get(l)} " " input { value: "{justification}", oninput: move |e| justification.set(e.value()) } }
                     label { {Words::Owner.get(l)} " " input { value: "{owner}", oninput: move |e| owner.set(e.value()) } }
                     button { r#type: "button", onclick: declare, {Words::Declare.get(l)} }
+                }
                 }
             }
         }

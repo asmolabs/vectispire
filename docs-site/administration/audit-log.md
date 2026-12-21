@@ -66,6 +66,14 @@ every security event, and stays the alarm when the chain breaks. But what it hol
 auditor as a proof: its content is the SIEM operator's, not readable by a verifier, and its date is the
 collector's. A time-stamp token is a small, self-contained signature anybody can check offline.
 
+## Reading an entry
+
+The log shows 25 entries a page until another size is chosen, its pager above and under them. Each entry's
+operation is in the reader's language, and so is its description: the server records it in English, as the
+hash chain signs it, and the screen translates the server's own words around the data — a name, a path, a
+count stays exactly as recorded. A sentence the interface does not know is shown as recorded. The search
+below reads the recorded text, so it is searched in English.
+
 ## Filtering
 
 Three filters narrow the list, and only the list:

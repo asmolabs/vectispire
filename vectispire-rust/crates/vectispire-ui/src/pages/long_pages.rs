@@ -1,8 +1,13 @@
-//! A long explanation kept out of the data's way: its first sentence said, the rest behind "Learn more".
+//! A long page kept readable, without a script: an explanation says its first sentence and folds the rest, a
+//! section folds under its heading.
 //!
 //! The scan's detail, the checklists and the SIEM export put paragraphs of three or four sentences at the same
 //! level as what they explain, and the screen read as prose with figures in it (RC 1 review, E-11). The first
 //! sentence says what the thing is; the rest — the edge cases, the why — is one click away, for whoever asks.
+//!
+//! The checklist templates, the OWASP coverage and the audit log ran 3,700 to 5,000 px at 1280 px (E-10): a
+//! section the reader does not need at every visit is a `details` under its own heading — opened by keyboard,
+//! read by a screen reader, no JavaScript and nothing for the content security policy to allow.
 
 use crate::i18n::{Lang, Text};
 use dioxus::prelude::*;
@@ -41,6 +46,26 @@ pub fn Explained(lang: Lang, text: String, #[props(default)] class: String) -> E
                 summary { {Text::ScansLearnMore.get(lang)} }
                 p { "{rest}" }
             }
+        }
+    }
+}
+
+/// A section folded under its heading: `open` says how it starts; the reader opens and closes it from there.
+/// `heading` is the level of the heading the summary holds (2 or 3), so the page's outline stays whole.
+#[component]
+pub fn Fold(
+    title: String,
+    #[props(default)] open: bool,
+    #[props(default = 3)] heading: u8,
+    #[props(default)] class: String,
+    children: Element,
+) -> Element {
+    rsx! {
+        details { class: "fold {class}", open,
+            summary {
+                if heading == 2 { h2 { "{title}" } } else { h3 { "{title}" } }
+            }
+            {children}
         }
     }
 }
