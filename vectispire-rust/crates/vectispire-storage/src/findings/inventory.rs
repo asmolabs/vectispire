@@ -6,6 +6,8 @@
 //! source. Large lists are written a batch of rows per statement — what Java's `saveAll` writes one row
 //! at a time (an identity key defeats Hibernate's batching), with the same rows in the same order.
 
+use crate::SqlText;
+use crate::text;
 use crate::{InTransaction, Result, StorageError, within};
 use vectispire_domain::dependency_graph::DependencyGraph;
 use vectispire_domain::inventory::apis::{ApiSurface, ContractRow, EndpointRow, Half, Kept};
@@ -104,13 +106,13 @@ pub async fn complete_newest_in<'t, 'c: 't>(
     }
     let mut tx = transaction.into();
     let newest: Option<Newest> = within!(&mut tx, |conn, engine| {
-        let text = format!(
+        let text = text!(
             "select s.id, {} as sbom_stored,
                     (select {} from t_component c where c.scan_id = s.id) as components
                from t_scan s where s.repo_id = ? and s.status = 'completed'
               order by s.id desc limit 1",
             engine.as_bigint("case when s.sbom is null then 0 else 1 end"),
-            engine.as_bigint("count(*)"),
+            engine.as_bigint("count(*)")
         );
         sqlx::query_as::<_, Newest>(&engine.sql(&text))
             .bind(repository.0)
@@ -292,9 +294,10 @@ async fn insert_components(
     rows: &[Row],
 ) -> Result<()> {
     for batch in rows.chunks(ROWS_PER_INSERT) {
-        let text = format!(
+        let text = text!(
             "insert into t_component ({COMPONENT_COLUMNS}) values {}",
-            tuples(COMPONENT_WIDTH, batch.len())
+            tuples(COMPONENT_WIDTH, batch.len()),
+            COMPONENT_COLUMNS
         );
         within!(&mut *tx, |conn, engine| {
             let sql = engine.sql(&text);
@@ -339,12 +342,10 @@ async fn lock_rows(tx: &mut InTransaction<'_, '_>, scan_id: i64) -> Result<Vec<S
         declared_license: Option<String>,
     }
     let rows: Vec<StoredRow> = within!(tx, |conn, engine| {
-        let text = format!(
+        let text = text!(
             "select id, name, version, purl, type as kind, {} as is_direct, origin, build_sbom_id, scanned_version,
                     scanned_purl, declared_license
-               from t_component where scan_id = ? order by id for update",
-            engine.flag("is_direct")
-        );
+               from t_component where scan_id = ? order by id for update", engine.flag("is_direct"));
         sqlx::query_as::<_, StoredRow>(&engine.sql(&text))
             .bind(scan_id)
             .fetch_all(&mut *conn)
@@ -376,7 +377,7 @@ async fn remove_rows(tx: &mut InTransaction<'_, '_>, ids: &[i64]) -> Result<()> 
         return Ok(());
     }
     for batch in ids.chunks(IDS_PER_STATEMENT) {
-        let text = format!(
+        let text = text!(
             "delete from t_component where id in ({})",
             crate::marks(batch.len())
         );
@@ -428,8 +429,9 @@ async fn clear(
     within!(tx, |conn, engine| {
         match repository {
             Some(repository) => {
-                sqlx::query(&engine.sql(&format!(
-                    "delete from {table} where repository_id = ? or scan_id = ?"
+                sqlx::query(&engine.sql(&text!(
+                    "delete from {table} where repository_id = ? or scan_id = ?",
+                    table
                 )))
                 .bind(repository)
                 .bind(scan_id)
@@ -437,7 +439,7 @@ async fn clear(
                 .await?
             }
             None => {
-                sqlx::query(&engine.sql(&format!("delete from {table} where scan_id = ?")))
+                sqlx::query(&engine.sql(&text!("delete from {table} where scan_id = ?", table)))
                     .bind(scan_id)
                     .execute(&mut *conn)
                     .await?
@@ -459,9 +461,10 @@ async fn insert_endpoints(
     now: Instant,
 ) -> Result<()> {
     for batch in rows.chunks(ROWS_PER_INSERT) {
-        let text = format!(
+        let text = text!(
             "insert into t_api_endpoint ({ENDPOINT_COLUMNS}) values {}",
-            tuples(ENDPOINT_WIDTH, batch.len())
+            tuples(ENDPOINT_WIDTH, batch.len()),
+            ENDPOINT_COLUMNS
         );
         within!(&mut *tx, |conn, engine| {
             let sql = engine.sql(&text);
@@ -501,9 +504,10 @@ async fn insert_contracts(
     now: Instant,
 ) -> Result<()> {
     for batch in rows.chunks(ROWS_PER_INSERT) {
-        let text = format!(
+        let text = text!(
             "insert into t_api_contract ({CONTRACT_COLUMNS}) values {}",
-            tuples(CONTRACT_WIDTH, batch.len())
+            tuples(CONTRACT_WIDTH, batch.len()),
+            CONTRACT_COLUMNS
         );
         within!(&mut *tx, |conn, engine| {
             let sql = engine.sql(&text);
@@ -527,7 +531,7 @@ async fn insert_contracts(
 
 /// `(?, …), (?, …)`: `rows` tuples of `width` placeholders — never called with zero rows, since
 /// `chunks` yields no empty batch.
-fn tuples(width: usize, rows: usize) -> String {
-    let tuple = format!("({})", crate::marks(width));
-    vec![tuple; rows].join(", ")
+fn tuples(width: usize, rows: usize) -> SqlText {
+    let tuple = text!("({})", crate::marks(width));
+    SqlText::joined(std::iter::repeat_n(&tuple, rows), ", ")
 }

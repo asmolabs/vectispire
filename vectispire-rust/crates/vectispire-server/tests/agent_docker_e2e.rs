@@ -354,7 +354,7 @@ async fn the_agent_scans_a_real_repository_and_the_server_folds_what_the_scanner
                 plane
                     .db
                     .engine()
-                    .as_bigint(&plane.db.engine().flag("evidence_reported")),
+                    .as_bigint(plane.db.engine().flag("evidence_reported")),
                 plane.scan
             ))
             .await,

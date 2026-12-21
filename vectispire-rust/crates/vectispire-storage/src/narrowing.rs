@@ -4,11 +4,39 @@
 //! **The identifiers are written into the statement as integer literals**, as Java's
 //! `IssueSpecifications.literalIn` writes them: a visibility is sized by the estate, and both drivers
 //! refuse a statement past 65,535 bound parameters. Nothing but an `i64` is ever written this way —
-//! its decimal form cannot carry anything else — and every value a caller sends is still bound.
+//! its decimal form cannot carry anything else, which is why an integer is a [`crate::Fragment`] and a
+//! column's name must be a `&'static str` — and every value a caller sends is still bound.
 
+use crate::{SqlText, text};
 use std::collections::BTreeSet;
-use std::fmt::Write as _;
 use vectispire_domain::target::ScanTarget;
+
+const fn repository(target: &ScanTarget) -> Option<i64> {
+    match target {
+        ScanTarget::Repository(id) => Some(id.0),
+        ScanTarget::Container(_) => None,
+    }
+}
+
+const fn container(target: &ScanTarget) -> Option<i64> {
+    match target {
+        ScanTarget::Container(id) => Some(id.0),
+        ScanTarget::Repository(_) => None,
+    }
+}
+
+fn list(targets: &BTreeSet<ScanTarget>, of: fn(&ScanTarget) -> Option<i64>) -> SqlText {
+    SqlText::joined(targets.iter().filter_map(of), ", ")
+}
+
+/// The alternatives, any of them: nothing matches nothing (`1 = 0`), never everything.
+fn any_of(either: Vec<SqlText>) -> SqlText {
+    if either.is_empty() {
+        SqlText::from("1 = 0")
+    } else {
+        text!("({})", SqlText::joined(either, " or "))
+    }
+}
 
 /// A predicate true of a row whose target is one of `targets`: matched by its repository column, or —
 /// naming none — by its image column, as every per-target table reads its pair of columns. An empty
@@ -16,83 +44,50 @@ use vectispire_domain::target::ScanTarget;
 /// whole estate on others.
 #[must_use]
 pub(crate) fn targets_in(
-    repository_column: &str,
-    container_column: &str,
+    repository_column: &'static str,
+    container_column: &'static str,
     targets: &BTreeSet<ScanTarget>,
-) -> String {
-    let list = |ids: &mut dyn Iterator<Item = i64>| {
-        let mut out = String::new();
-        for (index, id) in ids.enumerate() {
-            if index > 0 {
-                out.push_str(", ");
-            }
-            let _ = write!(out, "{id}");
-        }
-        out
-    };
-    let repositories = list(&mut targets.iter().filter_map(|t| match t {
-        ScanTarget::Repository(id) => Some(id.0),
-        ScanTarget::Container(_) => None,
-    }));
-    let containers = list(&mut targets.iter().filter_map(|t| match t {
-        ScanTarget::Container(id) => Some(id.0),
-        ScanTarget::Repository(_) => None,
-    }));
+) -> SqlText {
+    let repositories = list(targets, repository);
+    let containers = list(targets, container);
     let mut either = Vec::with_capacity(2);
     if !repositories.is_empty() {
-        either.push(format!("{repository_column} in ({repositories})"));
-    }
-    if !containers.is_empty() {
-        either.push(format!(
-            "({repository_column} is null and {container_column} in ({containers}))"
+        either.push(text!(
+            "{repository_column} in ({repositories})",
+            repository_column,
+            repositories
         ));
     }
-    if either.is_empty() {
-        "1 = 0".to_owned()
-    } else {
-        format!("({})", either.join(" or "))
+    if !containers.is_empty() {
+        either.push(text!(
+            "({repository_column} is null and {container_column} in ({containers}))",
+            repository_column,
+            container_column,
+            containers
+        ));
     }
+    any_of(either)
 }
 
 /// The predicate for a table of repositories itself (`t_repository`): its id among the repositories of
 /// `targets`. An image grants no repository; an empty set matches nothing.
 #[must_use]
-pub(crate) fn repositories_in(id_column: &str, targets: &BTreeSet<ScanTarget>) -> String {
-    ids_in(
-        id_column,
-        targets.iter().filter_map(|t| match t {
-            ScanTarget::Repository(id) => Some(id.0),
-            ScanTarget::Container(_) => None,
-        }),
-    )
+pub(crate) fn repositories_in(id_column: &'static str, targets: &BTreeSet<ScanTarget>) -> SqlText {
+    ids_in(id_column, &list(targets, repository))
 }
 
 /// The same for a table of images itself (`t_container`): a repository grants no image.
 #[must_use]
-pub(crate) fn containers_in(id_column: &str, targets: &BTreeSet<ScanTarget>) -> String {
-    ids_in(
-        id_column,
-        targets.iter().filter_map(|t| match t {
-            ScanTarget::Container(id) => Some(id.0),
-            ScanTarget::Repository(_) => None,
-        }),
-    )
+pub(crate) fn containers_in(id_column: &'static str, targets: &BTreeSet<ScanTarget>) -> SqlText {
+    ids_in(id_column, &list(targets, container))
 }
 
-/// `id_column` among `ids`, written as literals; an empty list matches nothing.
-#[must_use]
-pub(crate) fn ids_in(id_column: &str, ids: impl Iterator<Item = i64>) -> String {
-    let mut list = String::new();
-    for (index, id) in ids.enumerate() {
-        if index > 0 {
-            list.push_str(", ");
-        }
-        let _ = write!(list, "{id}");
-    }
+/// `id_column` among the ids in `list`; an empty list matches nothing.
+pub(crate) fn ids_in(id_column: &'static str, list: &SqlText) -> SqlText {
     if list.is_empty() {
-        "1 = 0".to_owned()
+        SqlText::from("1 = 0")
     } else {
-        format!("{id_column} in ({list})")
+        text!("{id_column} in ({list})", id_column, list)
     }
 }
 
@@ -101,44 +96,30 @@ pub(crate) fn ids_in(id_column: &str, ids: impl Iterator<Item = i64>) -> String 
 /// nothing.
 #[must_use]
 pub(crate) fn kind_and_id_in(
-    kind_column: &str,
-    id_column: &str,
+    kind_column: &'static str,
+    id_column: &'static str,
     targets: &BTreeSet<ScanTarget>,
-) -> String {
-    let ids = |of: fn(&ScanTarget) -> Option<i64>| {
-        let mut out = String::new();
-        for (index, id) in targets.iter().filter_map(of).enumerate() {
-            if index > 0 {
-                out.push_str(", ");
-            }
-            let _ = write!(out, "{id}");
-        }
-        out
-    };
-    let repositories = ids(|t| match t {
-        ScanTarget::Repository(id) => Some(id.0),
-        ScanTarget::Container(_) => None,
-    });
-    let containers = ids(|t| match t {
-        ScanTarget::Container(id) => Some(id.0),
-        ScanTarget::Repository(_) => None,
-    });
+) -> SqlText {
+    let repositories = list(targets, repository);
+    let containers = list(targets, container);
     let mut either = Vec::with_capacity(2);
     if !repositories.is_empty() {
-        either.push(format!(
-            "({kind_column} = 'repository' and {id_column} in ({repositories}))"
+        either.push(text!(
+            "({kind_column} = 'repository' and {id_column} in ({repositories}))",
+            kind_column,
+            id_column,
+            repositories
         ));
     }
     if !containers.is_empty() {
-        either.push(format!(
-            "({kind_column} = 'container' and {id_column} in ({containers}))"
+        either.push(text!(
+            "({kind_column} = 'container' and {id_column} in ({containers}))",
+            kind_column,
+            id_column,
+            containers
         ));
     }
-    if either.is_empty() {
-        "1 = 0".to_owned()
-    } else {
-        format!("({})", either.join(" or "))
-    }
+    any_of(either)
 }
 
 #[cfg(test)]

@@ -1,6 +1,7 @@
 //! `t_audit_anchor` (V11): the audit chain's heads a time-stamping authority stamped, oldest first — written by
 //! the anchoring job once the token is verified, read by the anchors route and the evidence bundle.
 
+use crate::text;
 use crate::{Database, Result, on};
 use vectispire_kernel::instant::Instant;
 
@@ -92,7 +93,10 @@ pub async fn record(db: &Database, anchor: &NewAnchor<'_>) -> Result<()> {
 /// Every anchor, oldest first.
 pub async fn all(db: &Database) -> Result<Vec<StoredAnchor>> {
     on!(db, |pool, engine| {
-        let sql = format!("select {COLUMNS} from t_audit_anchor order by id asc");
+        let sql = text!(
+            "select {COLUMNS} from t_audit_anchor order by id asc",
+            COLUMNS
+        );
         Ok(sqlx::query_as::<_, StoredAnchor>(&engine.sql(&sql))
             .fetch_all(pool)
             .await?)

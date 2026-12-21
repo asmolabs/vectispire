@@ -5,7 +5,9 @@
 //! read once for the whole page, a thousand ids per statement (the PostgreSQL driver refuses a statement past
 //! 65,535 bound parameters; the ids are bound here, a thousand at a time).
 
+use crate::SqlText;
 use crate::narrowing::repositories_in;
+use crate::text;
 use crate::{Database, Result, on};
 use vectispire_domain::paging::ListWindow;
 use vectispire_domain::triage::TriageOrigin;
@@ -68,7 +70,7 @@ pub async fn visible_page(
     window: Option<ListWindow>,
 ) -> Result<Vec<i64>> {
     let filter = visible.as_filter().map_or_else(
-        || "1 = 1".to_owned(),
+        || SqlText::from("1 = 1"),
         |targets| repositories_in("r.id", targets),
     );
     let paging = if window.is_some() {
@@ -77,11 +79,11 @@ pub async fn visible_page(
         ""
     };
     Ok(on!(db, |pool, engine| {
-        let text = format!(
+        let text = text!(
             "select id from (select r.id, (select max(s.created_at) from t_scan s where s.repo_id = r.id) as last_at
                                from t_repository r where {filter}) visible
               order by case when last_at is null then 1 else 0 end, last_at desc, id{paging}"
-        );
+        , filter, paging);
         let sql = engine.sql(&text);
         let mut query = sqlx::query_scalar::<_, i64>(&sql);
         if let Some(window) = window {
@@ -117,9 +119,11 @@ pub async fn repositories(db: &Database, ids: &[i64]) -> Result<Vec<RepositoryFa
         std::collections::HashMap::with_capacity(ids.len());
     for batch in ids.chunks(BATCH) {
         let list = placeholders(batch.len());
-        let repository_text =
-            format!("select id, name, url, branch from t_repository where id in ({list})");
-        let scan_text = format!(
+        let repository_text = text!(
+            "select id, name, url, branch from t_repository where id in ({list})",
+            list
+        );
+        let scan_text = text!(
             "select repo_id, id, status, branch, version, project_type, created_at, duration_ms, findings_count,
                     new_issues_count, resolved_issues_count, error
                from (select s.repo_id, s.id, s.status, s.branch, s.version, s.project_type, s.created_at, s.duration_ms,
@@ -128,7 +132,7 @@ pub async fn repositories(db: &Database, ids: &[i64]) -> Result<Vec<RepositoryFa
                        from t_scan s where s.repo_id in ({list})) ranked
               where newest <= ?
               order by repo_id, created_at desc, id desc"
-        );
+        , list);
         let (rows, scans, open, decisions): PageRows = on!(db, |pool, engine| {
             let sql = engine.sql(&repository_text);
             let mut query = sqlx::query_as::<_, RepositoryRow>(&sql);
@@ -142,9 +146,10 @@ pub async fn repositories(db: &Database, ids: &[i64]) -> Result<Vec<RepositoryFa
                 query = query.bind(*id);
             }
             let scans = query.bind(i64::from(MAX_SCANS)).fetch_all(pool).await?;
-            let open_text = format!(
+            let open_text = text!(
                 "select repo_id, {} from t_issue where state = 'open' and repo_id in ({list}) group by repo_id",
-                engine.as_bigint("count(id)")
+                engine.as_bigint("count(id)"),
+                list
             );
             let sql = engine.sql(&open_text);
             let mut query = sqlx::query_as::<_, (i64, i64)>(&sql);
@@ -152,11 +157,9 @@ pub async fn repositories(db: &Database, ids: &[i64]) -> Result<Vec<RepositoryFa
                 query = query.bind(*id);
             }
             let open = query.fetch_all(pool).await?;
-            let decisions_text = format!(
+            let decisions_text = text!(
                 "select i.repo_id, {} from t_issue_triage_event e join t_issue i on i.id = e.issue_id
-                  where i.repo_id in ({list}) and e.origin <> ? group by i.repo_id",
-                engine.as_bigint("count(e.id)")
-            );
+                  where i.repo_id in ({list}) and e.origin <> ? group by i.repo_id", engine.as_bigint("count(e.id)"), list);
             let sql = engine.sql(&decisions_text);
             let mut query = sqlx::query_as::<_, (i64, i64)>(&sql);
             for id in batch {
@@ -208,14 +211,14 @@ pub async fn repository(db: &Database, id: i64) -> Result<Option<RepositoryFacts
     let Some(row) = found else { return Ok(None) };
     let scans = scans(db, id, MAX_SCANS).await?;
     let (open, decisions): (i64, i64) = on!(db, |pool, engine| {
-        let open: i64 = sqlx::query_scalar(&engine.sql(&format!(
+        let open: i64 = sqlx::query_scalar(&engine.sql(&text!(
             "select {} from t_issue where repo_id = ? and state = 'open'",
             engine.as_bigint("count(id)")
         )))
         .bind(id)
         .fetch_one(pool)
         .await?;
-        let decisions: i64 = sqlx::query_scalar(&engine.sql(&format!(
+        let decisions: i64 = sqlx::query_scalar(&engine.sql(&text!(
             "select {} from t_issue_triage_event e join t_issue i on i.id = e.issue_id
               where i.repo_id = ? and e.origin <> ?",
             engine.as_bigint("count(e.id)")
@@ -295,7 +298,7 @@ pub async fn observations(
 ) -> Result<(Vec<(i64, i64)>, Vec<IssueFacts>, Vec<EventFacts>)> {
     let mut observed = Vec::new();
     for batch in scan_ids.chunks(BATCH) {
-        let text = format!(
+        let text = text!(
             "select scan_id, issue_id from t_finding where scan_id in ({}) and issue_id is not null order by scan_id, id",
             placeholders(batch.len())
         );
@@ -316,16 +319,16 @@ pub async fn observations(
     let mut events = Vec::new();
     for batch in issue_ids.chunks(BATCH) {
         let list = placeholders(batch.len());
-        let issue_text = format!(
+        let issue_text = text!(
             "select id, type as kind, identifier, severity, package_name, package_version, file_path, state,
                     triage_status, first_seen_at, resolved_at
                from t_issue where id in ({list})"
-        );
-        let event_text = format!(
+        , list);
+        let event_text = text!(
             "select issue_id, from_status, to_status, justification, comment, actor, origin, occurred_at, expires_at,
                     scan_id, previous_resolved_at, requested_status, rule_id
                from t_issue_triage_event where issue_id in ({list}) order by occurred_at asc, id asc"
-        );
+        , list);
         let (rows, decided): (Vec<IssueRow>, Vec<EventRow>) = on!(db, |pool, engine| {
             let sql = engine.sql(&issue_text);
             let mut query = sqlx::query_as::<_, IssueRow>(&sql);

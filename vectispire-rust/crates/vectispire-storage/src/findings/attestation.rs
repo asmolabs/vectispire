@@ -1,6 +1,8 @@
 //! What the in-toto statement of a scan reads beside the scan itself — Java's `ScanCatalog.countFindings…`,
 //! `nextWithStatusAfter` and `GateRegisterService.lastForRepository/lastForContainer`.
 
+use crate::SqlText;
+use crate::text;
 use crate::{Database, Result, flag, on};
 use vectispire_domain::in_toto::{FindingsSummary, RecordedVerdict};
 use vectispire_domain::target::ScanTarget;
@@ -19,22 +21,15 @@ pub async fn finding_counts(db: &Database, scan_id: i64) -> Result<FindingsSumma
         total: i64,
     }
     let row: Row = on!(db, |pool, engine| {
-        let count = |condition: &str| {
-            engine.as_bigint(&format!(
-                "coalesce(sum(case when {condition} then 1 else 0 end), 0)"
+        let count = |condition: SqlText| {
+            engine.as_bigint(text!(
+                "coalesce(sum(case when {condition} then 1 else 0 end), 0)",
+                condition
             ))
         };
-        let sql = format!(
+        let sql = text!(
             "select {} as critical, {} as high, {} as medium, {} as low, {} as kev, {} as secrets, {} as total
-               from t_finding where scan_id = ?",
-            count("severity = 'critical'"),
-            count("severity = 'high'"),
-            count("severity = 'medium'"),
-            count("severity = 'low'"),
-            count(&format!("{} = 1", engine.flag("is_kev"))),
-            count("type = 'secret'"),
-            engine.as_bigint("count(*)"),
-        );
+               from t_finding where scan_id = ?", count("severity = 'critical'".into()), count("severity = 'high'".into()), count("severity = 'medium'".into()), count("severity = 'low'".into()), count(text!("{} = 1", engine.flag("is_kev"))), count("type = 'secret'".into()), engine.as_bigint("count(*)"));
         sqlx::query_as(&engine.sql(&sql))
             .bind(scan_id)
             .fetch_one(pool)
@@ -66,10 +61,10 @@ pub async fn next_completed_after(
 ) -> Result<Option<Instant>> {
     let (column, id) = target_column(target);
     let next: Option<time::OffsetDateTime> = on!(db, |pool, engine| {
-        let sql = format!(
+        let sql = text!(
             "select created_at from t_scan where {column} = ? and status = 'completed' and created_at > ?
               order by created_at asc, id asc limit 1"
-        );
+        , column);
         sqlx::query_scalar(&engine.sql(&sql))
             .bind(id)
             .bind(after.offset_date_time())
@@ -104,12 +99,11 @@ pub async fn last_verdict(
         } else {
             ""
         };
-        let sql = format!(
+        let sql =
+            text!(
             "select {} as passed, evaluated, violations, policy_source, policy_version, decided_at
                from t_gate_verdict where {column} = ? and decided_at >= ?{bound}
-              order by decided_at desc, id desc limit 1",
-            engine.flag("passed")
-        );
+              order by decided_at desc, id desc limit 1", engine.flag("passed"), column, bound);
         let sql = engine.sql(&sql);
         let mut query = sqlx::query_as(&sql).bind(id).bind(from.offset_date_time());
         if let Some(until) = until {

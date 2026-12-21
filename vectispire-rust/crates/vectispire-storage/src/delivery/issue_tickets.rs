@@ -7,6 +7,8 @@
 //! included — the reference written only where none is, the closing mark only while the issue still carries
 //! the reference that was closed. The row count names the winner.
 
+use crate::SqlText;
+use crate::text;
 use crate::{Database, Pool, Result, StorageError, flag, on};
 use vectispire_domain::dependency_graph::Directness;
 use vectispire_domain::exports::exportable::FixState;
@@ -74,9 +76,9 @@ const LINK_COLUMNS: &str =
 /// The issue's links, newest first and by id among those of one instant.
 pub async fn links(db: &Database, issue_id: i64) -> Result<Vec<IssueTicketView>> {
     let rows: Vec<LinkRow> = on!(db, |pool, engine| {
-        sqlx::query_as(&engine.sql(&format!(
+        sqlx::query_as(&engine.sql(&text!(
             "select {LINK_COLUMNS} from t_issue_ticket where issue_id = ? order by created_at desc, id desc"
-        )))
+        , LINK_COLUMNS)))
         .bind(issue_id)
         .fetch_all(pool)
         .await?
@@ -108,8 +110,8 @@ pub async fn insert_link(
                 .map_err(|_| StorageError::Corrupt("a ticket link id past i64".to_owned()))?
         }
         Pool::Postgres(pool) => {
-            let text = format!("{} returning id", crate::Engine::Postgres.sql(INSERT));
-            sqlx::query_scalar(sqlx::AssertSqlSafe(text))
+            let text = text!("{} returning id", crate::Engine::Postgres.sql(INSERT));
+            sqlx::query_scalar(&crate::Engine::Postgres.sql(&text))
                 .bind(issue_id)
                 .bind(link.provider.wire_name())
                 .bind(&link.key)
@@ -121,8 +123,9 @@ pub async fn insert_link(
         }
     };
     let row: LinkRow = on!(db, |pool, engine| {
-        sqlx::query_as(&engine.sql(&format!(
-            "select {LINK_COLUMNS} from t_issue_ticket where id = ?"
+        sqlx::query_as(&engine.sql(&text!(
+            "select {LINK_COLUMNS} from t_issue_ticket where id = ?",
+            LINK_COLUMNS
         )))
         .bind(id)
         .fetch_one(pool)
@@ -246,12 +249,12 @@ pub async fn actionable_without_ticket(db: &Database, limit: i64) -> Result<Vec<
         .collect();
     // Never empty — the statuses are a constant table — but guarded as every `in` list is.
     let exclusion = if settled.is_empty() {
-        String::new()
+        SqlText::new()
     } else {
-        format!("and triage_status not in ({})", crate::marks(settled.len()))
+        text!("and triage_status not in ({})", crate::marks(settled.len()))
     };
     let rows: Vec<CandidateRow> = on!(db, |pool, engine| {
-        let text = format!(
+        let text = text!(
             "select id, repo_id, container_id, fingerprint, type, identifier, severity, package_name, package_version,
                     fix_versions, fix_state, {} as is_direct_dependency, file_path, line, {} as is_kev, epss_score,
                     link, description, triage_status
@@ -259,10 +262,7 @@ pub async fn actionable_without_ticket(db: &Database, limit: i64) -> Result<Vec<
               where state = 'open' and ticket_ref is null {exclusion}
               order by case severity when 'critical' then 0 when 'high' then 1 when 'medium' then 2
                                      when 'low' then 3 when 'negligible' then 4 else 5 end, id
-              limit ?",
-            engine.flag("is_direct_dependency"),
-            engine.flag("is_kev"),
-        );
+              limit ?", engine.flag("is_direct_dependency"), engine.flag("is_kev"), exclusion);
         let sql = engine.sql(&text);
         let mut query = sqlx::query_as(&sql);
         for status in &settled {

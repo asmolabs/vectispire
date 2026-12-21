@@ -11,8 +11,10 @@
 //! modules that name it (plugin activations, SARIF sources, checklists, report plugins: Java's
 //! `ProjectDeleted` listeners) are deleted in the same transaction, as Java's listeners join its.
 
+use crate::SqlText;
 use crate::eviction::rerun_on_eviction;
 use crate::narrowing::targets_in;
+use crate::text;
 use crate::{Database, Result, StorageError, on, targets};
 use std::collections::{BTreeSet, HashMap};
 use vectispire_domain::issue::Severity;
@@ -130,18 +132,14 @@ pub async fn estate(db: &Database) -> Result<Estate> {
         Vec<ProjectColumns>,
         Vec<RepositoryColumns>,
         Vec<ContainerColumns>,
-    ) = on!(db, |pool, _engine| {
+    ) = on!(db, |pool, engine| {
         (
-            sqlx::query_as(sqlx::AssertSqlSafe(format!(
-                "{SOLUTION_COLUMNS} order by id"
-            )))
-            .fetch_all(pool)
-            .await?,
-            sqlx::query_as(sqlx::AssertSqlSafe(format!(
-                "{PROJECT_COLUMNS} order by id"
-            )))
-            .fetch_all(pool)
-            .await?,
+            sqlx::query_as(&engine.sql(&text!("{SOLUTION_COLUMNS} order by id", SOLUTION_COLUMNS)))
+                .fetch_all(pool)
+                .await?,
+            sqlx::query_as(&engine.sql(&text!("{PROJECT_COLUMNS} order by id", PROJECT_COLUMNS)))
+                .fetch_all(pool)
+                .await?,
             sqlx::query_as("select id, name, url, project_id from t_repository order by id")
                 .fetch_all(pool)
                 .await?,
@@ -190,7 +188,7 @@ impl ProjectMembers {
 pub async fn project(db: &Database, id: i64) -> Result<Option<ProjectMembers>> {
     on!(db, |pool, engine| {
         let row: Option<ProjectColumns> =
-            sqlx::query_as(&engine.sql(&format!("{PROJECT_COLUMNS} where id = ?")))
+            sqlx::query_as(&engine.sql(&text!("{PROJECT_COLUMNS} where id = ?", PROJECT_COLUMNS)))
                 .bind(id)
                 .fetch_optional(pool)
                 .await?;
@@ -250,15 +248,15 @@ pub async fn open_by_target(
         .map(|status| status.wire_name())
         .collect();
     let rows: Vec<SeverityCount> = on!(db, |pool, engine| {
-        let text = format!(
+        let text = text!(
             "select repo_id, container_id, severity, {} from t_issue
               where resolved_at is null and not (triage_status in ({})){}
               group by repo_id, container_id, severity",
             engine.as_bigint("count(id)"),
             crate::marks(settled.len()),
             narrowing
-                .as_deref()
-                .map_or_else(String::new, |n| format!(" and {n}")),
+                .as_ref()
+                .map_or_else(SqlText::new, |n| text!(" and {n}", n))
         );
         let sql = engine.sql(&text);
         let mut query = sqlx::query_as(&sql);
@@ -290,11 +288,21 @@ pub async fn languages(
 // ---- writes -------------------------------------------------------------------------------------
 
 /// A unique key violated meanwhile: the race the check could not see, answered as the check answers.
-fn taken_meanwhile<T, E: Into<StorageError>>(
+// `#[track_caller]`, and no closure around the conversion (a closure has no caller): the operation a failure
+// records is the statement of the function that called this, not this helper.
+#[track_caller]
+fn taken_meanwhile<T, E>(
     outcome: std::result::Result<T, E>,
     refusal: impl FnOnce() -> TreeRefusal,
-) -> Result<std::result::Result<T, TreeRefusal>> {
-    match outcome.map_err(Into::into) {
+) -> Result<std::result::Result<T, TreeRefusal>>
+where
+    StorageError: From<E>,
+{
+    let outcome = match outcome {
+        Ok(value) => Ok(value),
+        Err(error) => Err(StorageError::from(error)),
+    };
+    match outcome {
         Ok(value) => Ok(Ok(value)),
         Err(StorageError::Database(ref error))
             if error
@@ -338,11 +346,12 @@ pub async fn create_solution(
                 Ok(id) => id,
                 Err(refusal) => return Ok(Err(refusal)),
             };
-        let row: SolutionColumns =
-            sqlx::query_as(&engine.sql(&format!("{SOLUTION_COLUMNS} where id = ?")))
-                .bind(id)
-                .fetch_one(&mut *tx)
-                .await?;
+        let row: SolutionColumns = sqlx::query_as(
+            &engine.sql(&text!("{SOLUTION_COLUMNS} where id = ?", SOLUTION_COLUMNS)),
+        )
+        .bind(id)
+        .fetch_one(&mut *tx)
+        .await?;
         tx.commit().await?;
         Ok(Ok(row.into()))
     })
@@ -356,11 +365,13 @@ pub async fn update_solution(
 ) -> Result<std::result::Result<SolutionUpdate, TreeRefusal>> {
     on!(db, |pool, engine| {
         let mut tx = pool.begin().await?;
-        let held: Option<SolutionColumns> =
-            sqlx::query_as(&engine.sql(&format!("{SOLUTION_COLUMNS} where id = ? for update")))
-                .bind(id)
-                .fetch_optional(&mut *tx)
-                .await?;
+        let held: Option<SolutionColumns> = sqlx::query_as(&engine.sql(&text!(
+            "{SOLUTION_COLUMNS} where id = ? for update",
+            SOLUTION_COLUMNS
+        )))
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await?;
         let Some(held) = held else {
             return Ok(Err(TreeRefusal::SolutionNotFound));
         };
@@ -397,11 +408,12 @@ pub async fn update_solution(
         {
             return Ok(Err(refusal));
         }
-        let row: SolutionColumns =
-            sqlx::query_as(&engine.sql(&format!("{SOLUTION_COLUMNS} where id = ?")))
-                .bind(id)
-                .fetch_one(&mut *tx)
-                .await?;
+        let row: SolutionColumns = sqlx::query_as(
+            &engine.sql(&text!("{SOLUTION_COLUMNS} where id = ?", SOLUTION_COLUMNS)),
+        )
+        .bind(id)
+        .fetch_one(&mut *tx)
+        .await?;
         tx.commit().await?;
         Ok(Ok(SolutionUpdate {
             view: row.into(),
@@ -426,7 +438,7 @@ pub async fn delete_solution(
         let Some(name) = name else {
             return Ok(Err(TreeRefusal::SolutionNotFound));
         };
-        let count: i64 = sqlx::query_scalar(&engine.sql(&format!(
+        let count: i64 = sqlx::query_scalar(&engine.sql(&text!(
             "select {} from t_project where solution_id = ?",
             engine.as_bigint("count(*)")
         )))
@@ -490,7 +502,7 @@ pub async fn create_project(
             Err(refusal) => return Ok(Err(refusal)),
         };
         let row: ProjectColumns =
-            sqlx::query_as(&engine.sql(&format!("{PROJECT_COLUMNS} where id = ?")))
+            sqlx::query_as(&engine.sql(&text!("{PROJECT_COLUMNS} where id = ?", PROJECT_COLUMNS)))
                 .bind(id)
                 .fetch_one(&mut *tx)
                 .await?;
@@ -513,11 +525,13 @@ pub async fn update_project(
 ) -> Result<std::result::Result<ProjectUpdate, TreeRefusal>> {
     on!(db, |pool, engine| {
         let mut tx = pool.begin().await?;
-        let held: Option<ProjectColumns> =
-            sqlx::query_as(&engine.sql(&format!("{PROJECT_COLUMNS} where id = ? for update")))
-                .bind(id)
-                .fetch_optional(&mut *tx)
-                .await?;
+        let held: Option<ProjectColumns> = sqlx::query_as(&engine.sql(&text!(
+            "{PROJECT_COLUMNS} where id = ? for update",
+            PROJECT_COLUMNS
+        )))
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await?;
         let Some(held) = held else {
             return Ok(Err(TreeRefusal::ProjectNotFound));
         };
@@ -588,7 +602,7 @@ pub async fn update_project(
             }
         };
         let row: ProjectColumns =
-            sqlx::query_as(&engine.sql(&format!("{PROJECT_COLUMNS} where id = ?")))
+            sqlx::query_as(&engine.sql(&text!("{PROJECT_COLUMNS} where id = ?", PROJECT_COLUMNS)))
                 .bind(id)
                 .fetch_one(&mut *tx)
                 .await?;
@@ -664,8 +678,9 @@ async fn delete_project_once(
         };
         let mut detached = [0_u64; 2];
         for (count, table) in detached.iter_mut().zip(["t_repository", "t_container"]) {
-            *count = sqlx::query(&engine.sql(&format!(
-                "update {table} set project_id = null where project_id = ?"
+            *count = sqlx::query(&engine.sql(&text!(
+                "update {table} set project_id = null where project_id = ?",
+                table
             )))
             .bind(id)
             .execute(&mut *tx)
@@ -674,8 +689,9 @@ async fn delete_project_once(
         }
         let mut grants = 0;
         for table in ["t_user_target", "t_team_target"] {
-            grants += sqlx::query(&engine.sql(&format!(
-                "delete from {table} where target_kind = ? and target_id = ?"
+            grants += sqlx::query(&engine.sql(&text!(
+                "delete from {table} where target_kind = ? and target_id = ?",
+                table
             )))
             .bind(KIND_PROJECT)
             .bind(id)
@@ -693,7 +709,7 @@ async fn delete_project_once(
         .execute(&mut *tx)
         .await?;
         for statement in PURGE {
-            sqlx::query(&engine.sql(statement))
+            sqlx::query(&engine.sql(*statement))
                 .bind(id)
                 .execute(&mut *tx)
                 .await?;

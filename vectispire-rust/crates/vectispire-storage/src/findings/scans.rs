@@ -1,7 +1,9 @@
 //! Scans as the CI/CD API reads and requests them: the history, one scan and its findings, its SBOM,
 //! and a scan queued on request — Java's `ScanQueryService` and `ScanTriggerService`.
 
+use crate::SqlText;
 use crate::narrowing::targets_in;
+use crate::text;
 use crate::{Database, Engine, InTransaction, Result, StorageError, flag, on};
 use vectispire_domain::paging::ListWindow;
 use vectispire_domain::scan::ScanStatus;
@@ -73,10 +75,10 @@ impl From<ScanRow> for ScanRecord {
 
 /// `sbom is not null`, as an integer on either engine — the column `has_sbom` mirrors it, but the
 /// document's own presence is what Java's detail reads.
-fn has_sbom(engine: Engine) -> String {
+const fn has_sbom(engine: Engine) -> &'static str {
     match engine {
-        Engine::MySql => "(s.sbom is not null)".to_owned(),
-        Engine::Postgres => "(s.sbom is not null)::int::int8".to_owned(),
+        Engine::MySql => "(s.sbom is not null)",
+        Engine::Postgres => "(s.sbom is not null)::int::int8",
     }
 }
 
@@ -158,14 +160,16 @@ impl ScanOrder {
     /// **The creation date takes no such guard**: it is never empty, and an expression leading the `order by`
     /// keeps `idx_scan_created` out of it — the default order, which the dashboard and the latest SBOM read
     /// too, then sorted every visible scan to return twenty.
-    fn clause(self) -> String {
+    fn clause(self) -> SqlText {
         let column = self.by.column();
         let direction = if self.descending { "desc" } else { "asc" };
         if self.by == ScanSort::Created {
-            return format!("{column} {direction}, s.id {direction}");
+            return text!("{column} {direction}, s.id {direction}", column, direction);
         }
-        format!(
-            "case when {column} is null then 1 else 0 end asc, {column} {direction}, s.id {direction}"
+        text!(
+            "case when {column} is null then 1 else 0 end asc, {column} {direction}, s.id {direction}",
+            column,
+            direction
         )
     }
 }
@@ -187,6 +191,7 @@ mod order_tests {
         assert!(
             by_duration
                 .clause()
+                .as_str()
                 .starts_with("case when s.duration_ms is null"),
             "{}",
             by_duration.clause()
@@ -221,16 +226,18 @@ pub async fn history(
     let mut values = Vec::new();
     // Branched here rather than written `(? is null or …)`: PostgreSQL refuses an untyped null test.
     if let Some(id) = repository {
-        conditions.push("s.repo_id = ?".to_owned());
+        conditions.push(SqlText::from("s.repo_id = ?"));
         values.push(Bound::Id(id));
     }
     if let Some(id) = container {
-        conditions.push("s.container_id = ?".to_owned());
+        conditions.push(SqlText::from("s.container_id = ?"));
         values.push(Bound::Id(id));
     }
     if !narrowing.statuses.is_empty() {
-        let marks = vec!["?"; narrowing.statuses.len()].join(", ");
-        conditions.push(format!("s.status in ({marks})"));
+        conditions.push(text!(
+            "s.status in ({})",
+            crate::marks(narrowing.statuses.len())
+        ));
         values.extend(
             narrowing
                 .statuses
@@ -239,34 +246,36 @@ pub async fn history(
         );
     }
     if let Some(branch) = &narrowing.branch {
-        conditions.push("s.branch = ?".to_owned());
+        conditions.push(SqlText::from("s.branch = ?"));
         values.push(Bound::Text(branch.clone()));
     }
     if let Some(from) = narrowing.from {
-        conditions.push("s.created_at >= ?".to_owned());
+        conditions.push(SqlText::from("s.created_at >= ?"));
         values.push(Bound::Time(from.offset_date_time()));
     }
     if let Some(before) = narrowing.before {
-        conditions.push("s.created_at < ?".to_owned());
+        conditions.push(SqlText::from("s.created_at < ?"));
         values.push(Bound::Time(before.offset_date_time()));
     }
     if narrowing.with_new_issues {
-        conditions.push("s.new_issues_count > 0".to_owned());
+        conditions.push(SqlText::from("s.new_issues_count > 0"));
     }
     if let Some(targets) = visible.as_filter() {
         conditions.push(targets_in("s.repo_id", "s.container_id", targets));
     }
     let filter = if conditions.is_empty() {
-        String::new()
+        SqlText::new()
     } else {
-        format!("where {}", conditions.join(" and "))
+        text!("where {}", SqlText::joined(conditions, " and "))
     };
     let rows: Vec<ScanRow> = on!(db, |pool, engine| {
-        let sql = format!(
+        let sql = text!(
             "select {SCAN_COLUMNS}, {} as has_sbom from t_scan s {filter}
               order by {} limit ? offset ?",
             has_sbom(engine),
-            order.clause()
+            order.clause(),
+            SCAN_COLUMNS,
+            filter
         );
         let text = engine.sql(&sql);
         let mut query = sqlx::query_as::<_, ScanRow>(&text);
@@ -289,9 +298,10 @@ pub async fn history(
 /// One scan, whoever may see it — the route asks the visibility of its target.
 pub async fn find(db: &Database, id: ScanId) -> Result<Option<ScanRecord>> {
     let row: Option<ScanRow> = on!(db, |pool, engine| {
-        let sql = format!(
+        let sql = text!(
             "select {SCAN_COLUMNS}, {} as has_sbom from t_scan s where s.id = ?",
-            has_sbom(engine)
+            has_sbom(engine),
+            SCAN_COLUMNS
         );
         sqlx::query_as::<_, ScanRow>(&engine.sql(&sql))
             .bind(id.0)
@@ -349,7 +359,7 @@ pub async fn findings(db: &Database, scan_id: ScanId) -> Result<(Vec<FindingView
         .await?
     });
     let total: i64 = on!(db, |pool, engine| {
-        sqlx::query_scalar(&engine.sql(&format!(
+        sqlx::query_scalar(&engine.sql(&text!(
             "select {} from t_finding where scan_id = ?",
             engine.as_bigint("count(id)")
         )))
@@ -416,12 +426,12 @@ pub async fn trigger(db: &Database, target: ScanTarget, now: Instant) -> Result<
         let (lock, pending, insert) = match target {
             ScanTarget::Repository(_) => (
                 "select url, branch, sub_path, required_agent_label from t_repository where id = ? for update",
-                "select count(id) from t_scan where status = ? and repo_id = ?",
+                "repo_id",
                 INSERT_REPOSITORY_SCAN,
             ),
             ScanTarget::Container(_) => (
                 "select image_name, tag, registry, required_agent_label from t_container where id = ? for update",
-                "select count(id) from t_scan where status = ? and container_id = ?",
+                "container_id",
                 INSERT_CONTAINER_SCAN,
             ),
         };
@@ -433,9 +443,11 @@ pub async fn trigger(db: &Database, target: ScanTarget, now: Instant) -> Result<
         let Some((first, second, third, label)) = row else {
             return Ok(Trigger::NoSuchTarget);
         };
-        let waiting: i64 = sqlx::query_scalar(
-            &engine.sql(&pending.replace("count(id)", &engine.as_bigint("count(id)"))),
-        )
+        let waiting: i64 = sqlx::query_scalar(&engine.sql(&text!(
+            "select {} from t_scan where status = ? and {pending} = ?",
+            engine.as_bigint("count(id)"),
+            pending
+        )))
         .bind(ScanStatus::Pending.wire_name())
         .bind(target.id())
         .fetch_one(&mut *tx)
@@ -521,9 +533,9 @@ pub(crate) async fn insert_scan(
                 .map_err(|_| StorageError::Corrupt("a scan id past i64".to_owned()))
         }
         InTransaction::Postgres(transaction) => {
-            let text = format!("{} returning id", Engine::Postgres.sql(insert));
+            let text = text!("{} returning id", Engine::Postgres.sql(insert));
             Ok(
-                bound!(sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(text)))
+                bound!(sqlx::query_scalar::<_, i64>(&Engine::Postgres.sql(&text)))
                     .fetch_one(&mut **transaction)
                     .await?,
             )

@@ -20,6 +20,8 @@
 //! justifications), documents already produced and signed (checklist statements, report packages), and
 //! every copy outside the database (the audit mirror, the SIEM, backups).
 
+use crate::SqlText;
+use crate::text;
 use crate::{InTransaction, Result, within};
 use vectispire_domain::erasure::{AuditFields, Person, erase_entry};
 
@@ -97,9 +99,14 @@ pub const FREE_TEXT: [(&str, &str, &str); 2] = [
 macro_rules! free_text {
     ($tx:expr, $person:expr, $names:expr, $target:expr, $key:ty, $normalize_key:expr) => {{
         let (table, key, column) = $target;
-        let mut search = format!("select {key}, {column} from {table} where 1 = 0");
+        let mut search = text!(
+            "select {key}, {column} from {table} where 1 = 0",
+            key,
+            column,
+            table
+        );
         for _ in $names {
-            search.push_str(&format!(" or lower({column}) like ?"));
+            search.push(text!(" or lower({column}) like ?", column));
         }
         let cells: Vec<($key, String)> = within!($tx, |connection, engine| {
             let sql = engine.sql(&search);
@@ -117,9 +124,12 @@ macro_rules! free_text {
             }
             let id = ($normalize_key)(id);
             within!($tx, |connection, engine| {
-                sqlx::query(
-                    &engine.sql(&format!("update {table} set {column} = ? where {key} = ?")),
-                )
+                sqlx::query(&engine.sql(&text!(
+                    "update {table} set {column} = ? where {key} = ?",
+                    table,
+                    column,
+                    key
+                )))
                 .bind(&redacted)
                 .bind(&id)
                 .execute(&mut *connection)
@@ -178,11 +188,11 @@ pub(crate) async fn erase_in(
 
     // The audit log. Already-erased entries are read too: an administrator erased earlier may have acted
     // on this person, and the entry then answers to the newer erasure.
-    let mut search = String::from(
+    let mut search = SqlText::from(
         "select id, resource_id, user_id, ip_address, user_agent, description from t_audit_log where 1 = 0",
     );
     for _ in &names {
-        search.push_str(
+        search.push(
             " or lower(user_id) like ? or lower(resource_id) like ? or lower(description) like ?",
         );
     }
@@ -229,11 +239,11 @@ pub(crate) async fn erase_in(
     // The entries actions hold until they are chained (V19): rewritten before they are, so the chain never
     // takes the name in. Not marked `erased_by` — no hash covers them yet — and not counted: the erasure's
     // entry counts what the chain held.
-    let mut search = String::from(
+    let mut search = SqlText::from(
         "select id, resource_id, user_id, ip_address, user_agent, description from t_audit_held where 1 = 0",
     );
     for _ in &names {
-        search.push_str(
+        search.push(
             " or lower(user_id) like ? or lower(resource_id) like ? or lower(description) like ?",
         );
     }
@@ -283,9 +293,9 @@ pub(crate) async fn erase_in(
     let prefix_length = key_prefix.chars().count();
     for (table, column) in ATTRIBUTIONS {
         let rewritten = within!(tx, |connection, engine| {
-            sqlx::query(&engine.sql(&format!(
+            sqlx::query(&engine.sql(&text!(
                 "update {table} set {column} = ? where {column} = ? or substr({column}, 1, {prefix_length}) = ?"
-            )))
+            , table, column, prefix_length)))
             .bind(&pseudonym)
             .bind(&person.username)
             .bind(&key_prefix)

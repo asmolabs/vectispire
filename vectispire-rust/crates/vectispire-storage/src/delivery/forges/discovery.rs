@@ -1,6 +1,8 @@
 //! Forge discovery runs (`t_forge_discovery`) and their repository snapshot (`t_forge_repository`).
 
 use super::{corrupt, uuid_of};
+use crate::SqlText;
+use crate::text;
 use crate::{Database, Engine, InTransaction, Result, StorageError, flag, on, within};
 use std::collections::HashMap;
 use uuid::Uuid;
@@ -100,8 +102,9 @@ pub async fn discovery(
     id: i64,
 ) -> Result<Option<StoredDiscovery>> {
     let row: Option<DiscoveryRow> = on!(db, |pool, engine| {
-        sqlx::query_as(&engine.sql(&format!(
-            "{DISCOVERY_COLUMNS} where id = ? and connection_id = ?"
+        sqlx::query_as(&engine.sql(&text!(
+            "{DISCOVERY_COLUMNS} where id = ? and connection_id = ?",
+            DISCOVERY_COLUMNS
         )))
         .bind(id)
         .bind(connection.to_string())
@@ -114,10 +117,13 @@ pub async fn discovery(
 /// A run by its id alone — what the worker reads after the claim.
 pub async fn discovery_by_id(db: &Database, id: i64) -> Result<Option<StoredDiscovery>> {
     let row: Option<DiscoveryRow> = on!(db, |pool, engine| {
-        sqlx::query_as(&engine.sql(&format!("{DISCOVERY_COLUMNS} where id = ?")))
-            .bind(id)
-            .fetch_optional(pool)
-            .await?
+        sqlx::query_as(&engine.sql(&text!(
+            "{DISCOVERY_COLUMNS} where id = ?",
+            DISCOVERY_COLUMNS
+        )))
+        .bind(id)
+        .fetch_optional(pool)
+        .await?
     });
     row.map(StoredDiscovery::try_from).transpose()
 }
@@ -130,9 +136,9 @@ pub async fn discoveries(
     offset: u32,
 ) -> Result<Vec<ForgeDiscoveryView>> {
     let rows: Vec<DiscoveryRow> = on!(db, |pool, engine| {
-        sqlx::query_as(&engine.sql(&format!(
+        sqlx::query_as(&engine.sql(&text!(
             "{DISCOVERY_COLUMNS} where connection_id = ? order by requested_at desc, id desc limit ? offset ?"
-        )))
+        , DISCOVERY_COLUMNS)))
         .bind(connection.to_string())
         .bind(i64::from(limit))
         .bind(i64::from(offset))
@@ -146,12 +152,12 @@ pub async fn discoveries(
 
 /// The latest run of each connection — for the connections' list, read once.
 pub async fn latest_discoveries(db: &Database) -> Result<HashMap<Uuid, ForgeDiscoveryView>> {
-    let rows: Vec<DiscoveryRow> = on!(db, |pool, _engine| {
-        sqlx::query_as(sqlx::AssertSqlSafe(format!(
+    let rows: Vec<DiscoveryRow> = on!(db, |pool, engine| {
+        sqlx::query_as(&engine.sql(&text!(
             "{DISCOVERY_COLUMNS} d0 where not exists (
                  select 1 from t_forge_discovery d1 where d1.connection_id = d0.connection_id
                     and (d1.requested_at > d0.requested_at or (d1.requested_at = d0.requested_at and d1.id > d0.id)))"
-        )))
+        , DISCOVERY_COLUMNS)))
         .fetch_all(pool)
         .await?
     });
@@ -234,17 +240,18 @@ pub async fn request(
 pub async fn waiting(db: &Database, suspended: &[ForgeKind], limit: i64) -> Result<Vec<i64>> {
     let kinds: Vec<&str> = suspended.iter().map(|k| k.wire_name()).collect();
     let exclusion = if kinds.is_empty() {
-        String::new()
+        SqlText::new()
     } else {
-        format!(
+        text!(
             "and not exists (select c.id from t_forge_connection c where c.id = d.connection_id and c.kind in ({}))",
             crate::marks(kinds.len())
         )
     };
     let ids: Vec<i64> = on!(db, |pool, engine| {
-        let text = format!(
+        let text = text!(
             "select d.id from t_forge_discovery d where d.state = 'pending' {exclusion}
-              order by d.requested_at, d.id limit ?"
+              order by d.requested_at, d.id limit ?",
+            exclusion
         );
         let sql = engine.sql(&text);
         let mut query = sqlx::query_scalar(&sql);
@@ -395,12 +402,9 @@ pub async fn waiting_on(db: &Database, suspended: &[ForgeKind]) -> Result<i64> {
     }
     let kinds: Vec<&str> = suspended.iter().map(|k| k.wire_name()).collect();
     on!(db, |pool, engine| {
-        let text = format!(
+        let text = text!(
             "select {} from t_forge_discovery d where d.state = 'pending'
-               and exists (select c.id from t_forge_connection c where c.id = d.connection_id and c.kind in ({}))",
-            engine.as_bigint("count(*)"),
-            crate::marks(kinds.len())
-        );
+               and exists (select c.id from t_forge_connection c where c.id = d.connection_id and c.kind in ({}))", engine.as_bigint("count(*)"), crate::marks(kinds.len()));
         let sql = engine.sql(&text);
         let mut query = sqlx::query_scalar(&sql);
         for kind in &kinds {
@@ -482,17 +486,13 @@ impl TryFrom<RepositoryRow> for ForgeRepositoryView {
     }
 }
 
-fn repository_columns(engine: Engine) -> String {
-    format!(
+fn repository_columns(engine: Engine) -> SqlText {
+    text!(
         "select id, connection_id, forge_id, full_path, namespace_path, {} as personal, name, default_branch,
                 {} as archived, {} as fork, visibility, last_activity_at, language, size_bytes, http_url, ssh_url, web_url,
                 first_seen_by, first_seen_at, last_seen_by, last_seen_at, changed_by, change_summary, gone_by, gone_at,
                 tracked_branches, branches_asked, branches_read_activity_at
-           from t_forge_repository",
-        engine.flag("personal"),
-        engine.flag("archived"),
-        engine.flag("fork")
-    )
+           from t_forge_repository", engine.flag("personal"), engine.flag("archived"), engine.flag("fork"))
 }
 
 /// A page of a run's repositories by full path, and how many there are — `change` the column it is read by.
@@ -506,9 +506,10 @@ pub async fn repositories_page(
 ) -> Result<(Vec<ForgeRepositoryView>, i64)> {
     let column = column.name();
     let (rows, total): (Vec<RepositoryRow>, i64) = on!(db, |pool, engine| {
-        let rows = sqlx::query_as(&engine.sql(&format!(
+        let rows = sqlx::query_as(&engine.sql(&text!(
             "{} where connection_id = ? and {column} = ? order by full_path, id limit ? offset ?",
-            repository_columns(engine)
+            repository_columns(engine),
+            column
         )))
         .bind(connection.to_string())
         .bind(discovery)
@@ -516,9 +517,10 @@ pub async fn repositories_page(
         .bind(i64::from(offset))
         .fetch_all(pool)
         .await?;
-        let total = sqlx::query_scalar(&engine.sql(&format!(
+        let total = sqlx::query_scalar(&engine.sql(&text!(
             "select {} from t_forge_repository where connection_id = ? and {column} = ?",
-            engine.as_bigint("count(*)")
+            engine.as_bigint("count(*)"),
+            column
         )))
         .bind(connection.to_string())
         .bind(discovery)
@@ -561,10 +563,8 @@ pub async fn listed_by(
     discovery: i64,
 ) -> Result<Vec<ForgeRepositoryView>> {
     let rows: Vec<RepositoryRow> = on!(db, |pool, engine| {
-        sqlx::query_as(&engine.sql(&format!(
-            "{} where connection_id = ? and first_seen_by <= ? and last_seen_by >= ? and gone_by is null",
-            repository_columns(engine)
-        )))
+        sqlx::query_as(&engine.sql(&text!(
+            "{} where connection_id = ? and first_seen_by <= ? and last_seen_by >= ? and gone_by is null", repository_columns(engine))))
         .bind(connection.to_string())
         .bind(discovery)
         .bind(discovery)
@@ -586,7 +586,7 @@ async fn known_in(
         return Ok(HashMap::new());
     }
     let rows: Vec<RepositoryRow> = within!(tx, |conn, engine| {
-        let text = format!(
+        let text = text!(
             "{} where connection_id = ? and forge_id in ({})",
             repository_columns(engine),
             crate::marks(forge_ids.len())
@@ -916,11 +916,12 @@ async fn finish_in(
         None
     };
     let (new_count, changed_count): (i64, i64) = within!(tx, |conn, engine| {
-        let count = |column: &str| {
+        let count = |column: &'static str| {
             engine
-                .sql(&format!(
+                .sql(&text!(
                     "select {} from t_forge_repository where connection_id = ? and {column} = ?",
-                    engine.as_bigint("count(*)")
+                    engine.as_bigint("count(*)"),
+                    column
                 ))
                 .into_owned()
         };
@@ -981,11 +982,9 @@ async fn mark_gone_in(
         let mut gone = 0_u64;
         for batch in read.chunks(BATCH) {
             gone += within!(tx, |conn, engine| {
-                let text = format!(
+                let text = text!(
                     "update t_forge_repository set gone_by = ?, gone_at = ?
-                      where connection_id = ? and last_seen_by <> ? and gone_by is null and lower(namespace_path) in ({})",
-                    crate::marks(batch.len())
-                );
+                      where connection_id = ? and last_seen_by <> ? and gone_by is null and lower(namespace_path) in ({})", crate::marks(batch.len()));
                 let sql = engine.sql(&text);
                 let mut query = sqlx::query(&sql)
                     .bind(discovery)
@@ -1016,7 +1015,7 @@ async fn mark_gone_in(
     let mut taken_back = 0_u64;
     for batch in ending.unreadable.chunks(BATCH) {
         taken_back += within!(tx, |conn, engine| {
-            let text = format!(
+            let text = text!(
                 "update t_forge_repository set gone_by = null, gone_at = null
                   where connection_id = ? and gone_by = ? and lower(namespace_path) in ({})",
                 crate::marks(batch.len())

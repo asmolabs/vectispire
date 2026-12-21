@@ -1,6 +1,7 @@
 //! Accounts (`t_user`).
 
 use crate::eviction::rerun_on_eviction;
+use crate::text;
 use crate::{Database, Engine, Result, StorageError, flag, on};
 use vectispire_domain::account::Username;
 use vectispire_domain::role::Role;
@@ -131,14 +132,15 @@ impl TryFrom<AccountRow> for Account {
     }
 }
 
-fn select(engine: Engine, condition: &str) -> crate::Sql<'static> {
-    let sql = format!(
+fn select(engine: Engine, condition: impl crate::Fragment) -> crate::Sql<'static> {
+    let sql = text!(
         "select id, username, email, display_name, role, {} as is_active, {} as must_change_password, \
          {} as mfa_enabled, password, {} as federated, view_mode, interface_language from t_user where {condition}",
         engine.flag("is_active"),
         engine.flag("must_change_password"),
         engine.flag("mfa_enabled"),
         engine.as_bigint("case when keycloak_id is null then 0 else 1 end"),
+        condition
     );
     engine.sql(&sql).into_owned()
 }
@@ -226,7 +228,7 @@ pub async fn active(db: &Database) -> Result<Vec<Account>> {
 pub async fn find_by_ids(db: &Database, ids: &[UserId]) -> Result<Vec<Account>> {
     let mut found = Vec::with_capacity(ids.len());
     for batch in ids.chunks(1_000) {
-        let condition = format!("id in ({})", crate::marks(batch.len()));
+        let condition = text!("id in ({})", crate::marks(batch.len()));
         let rows: Vec<AccountRow> = rerun_on_eviction(|| async {
             on!(db, |pool, engine| {
                 let sql = select(engine, &condition);

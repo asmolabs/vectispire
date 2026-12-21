@@ -2,6 +2,7 @@
 //! set, the plugins of its project. Read at the claim, never by the executor — an agent has no database,
 //! and two executors scanning one target must be handed the same rules and plugins.
 
+use crate::text;
 use crate::{Database, Result, StorageError, on};
 use std::collections::BTreeSet;
 use vectispire_domain::rules::StoredFile;
@@ -49,7 +50,7 @@ pub async fn carrying_credentials(
     if repositories.is_empty() {
         return Ok(BTreeSet::new());
     }
-    let text = format!(
+    let text = text!(
         "select id from t_repository where id in ({}) and (ssh_key_id is not null or https_token_id is not null)",
         crate::marks(repositories.len())
     );
@@ -148,7 +149,7 @@ pub async fn active_rules(db: &Database) -> Result<Option<ActiveRules>> {
         files: String,
     }
     let row: Option<Row> = on!(db, |pool, engine| {
-        let sql = format!(
+        let sql = text!(
             "select id, content_hash, files from t_semgrep_rule_set where {} = 1",
             engine.flag("is_active")
         );
@@ -182,7 +183,7 @@ pub async fn plugins_for_project(db: &Database, project: i64) -> Result<Vec<Plug
         waived: i64,
     }
     let rows: Vec<Row> = on!(db, |pool, engine| {
-        let sql = format!(
+        let sql = text!(
             "select p.id, p.manifest_digest, {} as waived
                from t_plugin p join t_plugin_activation a on a.plugin_id = p.id
               where a.project_id = ? and {} = 1

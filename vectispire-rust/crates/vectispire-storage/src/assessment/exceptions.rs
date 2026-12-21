@@ -4,7 +4,9 @@
 //! **A restricted reader's page is read within its targets, in the statement**, and the figures are counted
 //! there too: nothing the reader cannot see is read, so nothing of it can leak through a page boundary.
 
+use crate::SqlText;
 use crate::narrowing::targets_in;
+use crate::text;
 use crate::{Database, Result, on};
 use std::collections::HashMap;
 use vectispire_domain::exceptions::{
@@ -18,18 +20,14 @@ use vectispire_domain::triage::{Refusal, TriageOrigin};
 use vectispire_domain::visibility::Visibility;
 use vectispire_kernel::instant::Instant;
 
-fn statuses() -> String {
-    DECISIONS
-        .iter()
-        .map(|s| format!("'{}'", s.wire_name()))
-        .collect::<Vec<_>>()
-        .join(", ")
+fn statuses() -> SqlText {
+    SqlText::joined(DECISIONS.iter().map(|s| text!("'{}'", s.wire_name())), ", ")
 }
 
 /// The reader's register: an issue naming no target is listed to a reader of the whole estate only.
-fn narrowed(visible: &Visibility) -> String {
+fn narrowed(visible: &Visibility) -> SqlText {
     visible.as_filter().map_or_else(
-        || "1 = 1".to_owned(),
+        || SqlText::from("1 = 1"),
         |targets| targets_in("i.repo_id", "i.container_id", targets),
     )
 }
@@ -67,7 +65,7 @@ pub async fn page(
     read(
         db,
         visible,
-        &format!("i.triage_status in ({})", statuses()),
+        &text!("i.triage_status in ({})", statuses()),
         window,
         names,
     )
@@ -85,7 +83,7 @@ pub async fn pending(
     read(
         db,
         visible,
-        &format!(
+        &text!(
             "i.triage_status = '{}'",
             TriageStatus::PendingApproval.wire_name()
         ),
@@ -98,14 +96,14 @@ pub async fn pending(
 async fn read(
     db: &Database,
     visible: &Visibility,
-    condition: &str,
+    condition: &SqlText,
     window: ListWindow,
     names: &TargetNames,
 ) -> Result<Vec<(ExceptedIssue, Vec<HistoryEntry>)>> {
     if visible.is_empty() {
         return Ok(Vec::new());
     }
-    let text = format!(
+    let text = text!(
         "select i.id, i.identifier, i.severity, i.repo_id, i.container_id, i.triage_status, i.triage_requested_status,
                 i.triage_justification, i.triage_comment, i.triaged_by, i.triaged_at, i.triage_expires_at,
                 i.triage_rule_id, i.triage_requested_by, i.triage_requested_at, i.triage_approved_by,
@@ -113,9 +111,7 @@ async fn read(
            from t_issue i
           where {condition} and {}
           order by case when i.triaged_at is null then 1 else 0 end, i.triaged_at desc, i.id desc
-          limit ? offset ?",
-        narrowed(visible)
-    );
+          limit ? offset ?", narrowed(visible), condition);
     let rows: Vec<Row> = on!(db, |pool, engine| {
         sqlx::query_as(&engine.sql(&text))
             .bind(i64::from(window.limit()))
@@ -135,9 +131,10 @@ async fn read(
         occurred_at: time::OffsetDateTime,
     }
     let marks = crate::marks(rows.len());
-    let event_sql = format!(
+    let event_sql = text!(
         "select issue_id, to_status, origin, actor, occurred_at from t_issue_triage_event
-          where issue_id in ({marks}) order by occurred_at asc, id asc"
+          where issue_id in ({marks}) order by occurred_at asc, id asc",
+        marks
     );
     let events: Vec<EventRow> = on!(db, |pool, engine| {
         let sql = engine.sql(&event_sql);
@@ -199,27 +196,27 @@ pub async fn counts(db: &Database, visible: &Visibility, now: Instant) -> Result
     if visible.is_empty() {
         return Ok(RegisterCounts::default());
     }
-    let text = format!(
-        "select {{granted}}, {{awaiting}}, {{lapsed}}, {{never}}
-           from t_issue i
-          where i.triage_status in ({}) and {}",
-        statuses(),
-        narrowed(visible)
-    );
+    let (statuses, narrowed) = (statuses(), narrowed(visible));
     let (granted, awaiting, lapsed, never): (i64, i64, i64, i64) = on!(db, |pool, engine| {
-        let sum = |condition: &str| {
-            engine.as_bigint(&format!(
-                "coalesce(sum(case when {condition} then 1 else 0 end), 0)"
+        let sum = |condition: &'static str| {
+            engine.as_bigint(text!(
+                "coalesce(sum(case when {condition} then 1 else 0 end), 0)",
+                condition
             ))
         };
-        let sql = text
-            .replace("{granted}", &sum("i.triage_status in ('not_affected', 'will_not_fix')"))
-            .replace("{awaiting}", &sum("i.triage_status = 'pending_approval'"))
-            .replace("{lapsed}", &sum("i.triage_expires_at is not null and i.triage_expires_at < ?"))
-            .replace(
-                "{never}",
-                &sum("not exists (select 1 from t_issue_triage_event e where e.issue_id = i.id and e.origin = 'review')"),
-            );
+        let sql = text!(
+            "select {granted}, {awaiting}, {lapsed}, {never}
+           from t_issue i
+          where i.triage_status in ({statuses}) and {narrowed}",
+            granted = sum("i.triage_status in ('not_affected', 'will_not_fix')"),
+            awaiting = sum("i.triage_status = 'pending_approval'"),
+            lapsed = sum("i.triage_expires_at is not null and i.triage_expires_at < ?"),
+            never = sum(
+                "not exists (select 1 from t_issue_triage_event e where e.issue_id = i.id and e.origin = 'review')"
+            ),
+            statuses,
+            narrowed
+        );
         sqlx::query_as(&engine.sql(&sql))
             .bind(now.offset_date_time())
             .fetch_one(pool)
@@ -258,8 +255,10 @@ pub enum ReviewFailure {
 }
 
 impl From<sqlx::Error> for ReviewFailure {
+    // `#[track_caller]` so that the operation recorded is the statement\'s place, not this line.
+    #[track_caller]
     fn from(error: sqlx::Error) -> Self {
-        Self::Storage(error.into())
+        Self::Storage(crate::StorageError::from(error))
     }
 }
 
@@ -341,10 +340,10 @@ async fn review_once(
             || clears_request
             || held.triage_status.as_deref() != Some(to.wire_name())
         {
-            let updated = sqlx::query(&engine.sql(&format!(
+            let updated = sqlx::query(&engine.sql(&text!(
                 "update t_issue set triage_status = ?, triage_expires_at = ?{request_clause}{rule_clause}, revision = revision + 1
                   where id = ? and revision = ?"
-            )))
+            , request_clause, rule_clause)))
             .bind(to.wire_name())
             .bind(expires_at.map(Instant::offset_date_time))
             .bind(issue_id)

@@ -15,6 +15,7 @@
 use crate::accounts::{Changed, Creation, create_in, lock_account, write_change};
 use crate::audit::{Audited, Record};
 use crate::eviction::rerun_on_eviction;
+use crate::text;
 use crate::{Database, InTransaction, Result, StorageError, flag, on, within};
 use vectispire_domain::account::Username;
 use vectispire_domain::account_admin::{
@@ -95,9 +96,9 @@ impl TryFrom<&Row> for AccountRequestView {
 /// The requests waiting, oldest first — the order they were filed in, and the id after it.
 pub async fn pending(db: &Database) -> Result<Vec<AccountRequestView>> {
     let rows: Vec<Row> = on!(db, |pool, engine| {
-        sqlx::query_as::<_, Row>(&engine.sql(&format!(
+        sqlx::query_as::<_, Row>(&engine.sql(&text!(
             "select {COLUMNS} from t_account_request where status = ? order by requested_at asc, id asc"
-        )))
+        , COLUMNS)))
         .bind(RequestStatus::Pending.wire_name())
         .fetch_all(pool)
         .await?
@@ -171,8 +172,9 @@ async fn insert_in(
     }
     let id = crate::insert_returning_id!(in tx, INSERT, |q| bound!(q))?;
     let row: Row = within!(tx, |connection, engine| {
-        sqlx::query_as::<_, Row>(&engine.sql(&format!(
-            "select {COLUMNS} from t_account_request where id = ?"
+        sqlx::query_as::<_, Row>(&engine.sql(&text!(
+            "select {COLUMNS} from t_account_request where id = ?",
+            COLUMNS
         )))
         .bind(id)
         .fetch_one(&mut *connection)
@@ -192,7 +194,7 @@ pub async fn file_creation(
 ) -> Result<Result<Audited<AccountRequestView>, FilingRefusal>> {
     on!(db, |pool, engine| {
         let mut transaction = pool.begin().await?;
-        let waiting: Option<i64> = sqlx::query_scalar(&engine.sql(&format!(
+        let waiting: Option<i64> = sqlx::query_scalar(&engine.sql(&text!(
             "select {} from t_account_request where status = ? and kind = ? and username = ?",
             engine.as_bigint("1")
         )))
@@ -362,7 +364,7 @@ async fn file_change_in(
 /// Whether a change to this account already waits.
 async fn waiting_for(tx: &mut InTransaction<'_, '_>, account: i64) -> Result<bool> {
     let found: Option<i64> = within!(tx, |connection, engine| {
-        sqlx::query_scalar(&engine.sql(&format!(
+        sqlx::query_scalar(&engine.sql(&text!(
             "select {} from t_account_request where status = ? and account_id = ?",
             engine.as_bigint("1")
         )))
@@ -481,8 +483,9 @@ async fn lock_pending(
     id: i64,
 ) -> Result<Result<Row, DecisionRefusal>> {
     let row: Option<Row> = within!(tx, |connection, engine| {
-        sqlx::query_as::<_, Row>(&engine.sql(&format!(
-            "select {COLUMNS} from t_account_request where id = ? for update"
+        sqlx::query_as::<_, Row>(&engine.sql(&text!(
+            "select {COLUMNS} from t_account_request where id = ? for update",
+            COLUMNS
         )))
         .bind(id)
         .fetch_optional(&mut *connection)
@@ -543,7 +546,7 @@ async fn approve_in(
     // The requester's standing is read now, not when it filed: one deactivated or demoted since — on
     // suspicion, as often as not — has nobody left standing behind the request.
     let standing: Option<(String, i64)> = within!(tx, |connection, engine| {
-        sqlx::query_as(&engine.sql(&format!(
+        sqlx::query_as(&engine.sql(&text!(
             "select role, {} from t_user where id = ?",
             engine.flag("is_active")
         )))
@@ -703,9 +706,10 @@ async fn taken(
     except: Option<i64>,
 ) -> Result<bool> {
     let found: Option<i64> = within!(tx, |connection, engine| {
-        sqlx::query_scalar(&engine.sql(&format!(
+        sqlx::query_scalar(&engine.sql(&text!(
             "select {} from t_user where {condition} and id <> ?",
-            engine.as_bigint("1")
+            engine.as_bigint("1"),
+            condition
         )))
         .bind(value)
         .bind(except.unwrap_or(-1))

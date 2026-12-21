@@ -1,6 +1,8 @@
 //! The scan queue's writes an agent's reports make (`t_scan`) — claimed scans are `scanning`, owned
 //! by `claimed_by` (the worker's id), with a lease that lapses unless renewed.
 
+use crate::SqlText;
+use crate::text;
 use crate::{Database, Result, StorageError, on};
 use vectispire_domain::scan::ScanStatus;
 use vectispire_domain::task::ImageReference;
@@ -129,9 +131,9 @@ pub async fn candidates(
     // The labels are bound, one placeholder each; none at all is the unlabelled query, never an
     // empty `in ()`.
     let labelled = if labels.is_empty() {
-        "required_agent_label is null".to_owned()
+        SqlText::from("required_agent_label is null")
     } else {
-        format!(
+        text!(
             "(required_agent_label is null or required_agent_label in ({}))",
             crate::marks(labels.len())
         )
@@ -141,10 +143,13 @@ pub async fn candidates(
     } else {
         ""
     };
-    let text = format!(
+    let text = text!(
         "select id, repo_id, created_at from t_scan
           where status = ? and {labelled} and (not_before is null or not_before <= ?) {resume}
-          order by created_at asc, id asc limit {PAGE}"
+          order by created_at asc, id asc limit {PAGE}",
+        labelled,
+        resume,
+        PAGE
     );
     let rows: Vec<Row> = on!(db, |pool, engine| {
         let sql = engine.sql(&text);

@@ -5,6 +5,7 @@
 //! A feed never synchronised gives nothing — never a zero: a missing score must not read as "not
 //! likely exploited", and a missing catalogue must not read as "exploited by nobody".
 
+use crate::text;
 use crate::{Database, Result, on};
 use std::collections::{BTreeMap, BTreeSet};
 use vectispire_kernel::text::java_trim;
@@ -101,7 +102,7 @@ async fn epss_scores(
     if ids.is_empty() {
         return Ok(Vec::new());
     }
-    let text = format!(
+    let text = text!(
         "select cve_id, score from t_epss_score where generation = ? and cve_id in ({})",
         crate::marks(ids.len())
     );
@@ -121,9 +122,10 @@ async fn exploited_among(db: &Database, lower_case_ids: &[String]) -> Result<Vec
     }
     let placeholders = crate::marks(lower_case_ids.len());
     on!(db, |pool, engine| {
-        let text = format!(
+        let text = text!(
             "select cve_id from t_threat_intel_feed where {} = 1 and lower(cve_id) in ({placeholders})",
-            engine.flag("is_kev")
+            engine.flag("is_kev"),
+            placeholders
         );
         let sql = engine.sql(&text);
         let mut query = sqlx::query_scalar::<_, String>(&sql);

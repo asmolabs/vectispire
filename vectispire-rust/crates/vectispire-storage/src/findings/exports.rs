@@ -6,7 +6,9 @@
 //! aggregate export once handed a restricted reader every identifier, package and version it had not
 //! been given. **Rows come back by id**, the order Java's unsorted reads return on MySQL.
 
+use crate::SqlText;
 use crate::narrowing::targets_in;
+use crate::text;
 use crate::{Database, Result, flag, on};
 use std::collections::{BTreeSet, HashMap};
 use vectispire_domain::exports::cyclonedx::{ListedComponent, NewestScan};
@@ -23,11 +25,12 @@ const ISSUE_COLUMNS: &str = "i.id, i.repo_id, i.container_id, i.fingerprint, i.t
      i.link, i.description, i.state, i.triage_status, i.triage_justification, i.triage_comment, i.triaged_by,
      i.triaged_at, i.triage_expires_at, i.first_seen_at, i.last_seen_at, i.times_seen, i.triage_rule_id";
 
-fn select_issues(engine: crate::Engine) -> String {
-    format!(
+fn select_issues(engine: crate::Engine) -> SqlText {
+    text!(
         "select {ISSUE_COLUMNS}, {} as is_kev, {} as is_direct_dependency from t_issue i",
         engine.flag("i.is_kev"),
-        engine.flag("i.is_direct_dependency")
+        engine.flag("i.is_direct_dependency"),
+        ISSUE_COLUMNS
     )
 }
 
@@ -122,9 +125,11 @@ pub async fn target_issues(
         } else {
             ""
         };
-        let sql = format!(
+        let sql = text!(
             "{} where {column} = ?{state_clause} order by i.id limit ?",
-            select_issues(engine)
+            select_issues(engine),
+            column,
+            state_clause
         );
         let sql = engine.sql(&sql);
         let mut query = sqlx::query_as::<_, IssueRow>(&sql).bind(target.id());
@@ -142,16 +147,17 @@ pub async fn cve_issues(db: &Database, visible: &Visibility) -> Result<Vec<Issue
     let narrowing = visible
         .as_filter()
         .map(|targets| {
-            format!(
+            text!(
                 " and {}",
                 targets_in("i.repo_id", "i.container_id", targets)
             )
         })
         .unwrap_or_default();
     let rows: Vec<IssueRow> = on!(db, |pool, engine| {
-        let sql = format!(
+        let sql = text!(
             "{} where upper(i.identifier) like 'CVE-%'{narrowing} order by i.id",
-            select_issues(engine)
+            select_issues(engine),
+            narrowing
         );
         sqlx::query_as::<_, IssueRow>(&engine.sql(&sql))
             .fetch_all(pool)
@@ -180,10 +186,10 @@ pub async fn issue_of_scan_target(
         return Ok(None);
     }
     let row: Option<IssueRow> = on!(db, |pool, engine| {
-        let sql = format!(
+        let sql = text!(
             "{} where i.identifier = ? and ({}) order by i.id limit 1",
             select_issues(engine),
-            either.join(" or ")
+            SqlText::joined(&either, " or ")
         );
         let sql = engine.sql(&sql);
         let mut query = sqlx::query_as::<_, IssueRow>(&sql).bind(identifier);
@@ -279,8 +285,8 @@ pub async fn project(db: &Database, id: i64) -> Result<Option<(String, BTreeSet<
 
 /// `id, …` of the integers, written into the statement: they are `i64`s, whose decimal form carries
 /// nothing else, and a scope is sized by the data.
-fn literal_list(ids: impl Iterator<Item = i64>) -> String {
-    ids.map(|id| id.to_string()).collect::<Vec<_>>().join(", ")
+fn literal_list(ids: impl Iterator<Item = i64>) -> SqlText {
+    SqlText::joined(ids, ", ")
 }
 
 #[derive(sqlx::FromRow)]
@@ -314,12 +320,10 @@ pub async fn newest_completed(
             continue;
         }
         let rows: Vec<NewestRow> = on!(db, |pool, engine| {
-            let sql = format!(
+            let sql = text!(
                 "select s.repo_id, s.container_id, s.id, {} as has_sbom, s.created_at from t_scan s
                   where s.{column} in ({ids})
-                    and s.id = (select max(l.id) from t_scan l where l.{column} = s.{column} and l.status = 'completed')",
-                engine.flag("s.has_sbom")
-            );
+                    and s.id = (select max(l.id) from t_scan l where l.{column} = s.{column} and l.status = 'completed')", engine.flag("s.has_sbom"), column, ids);
             sqlx::query_as::<_, NewestRow>(&engine.sql(&sql))
                 .fetch_all(pool)
                 .await?
@@ -357,8 +361,9 @@ pub async fn components_of(db: &Database, scans: &[i64]) -> Result<Vec<ListedCom
     }
     let ids = literal_list(scans.iter().copied());
     let rows: Vec<ComponentRow> = on!(db, |pool, engine| {
-        let sql = format!(
-            "select scan_id, name, version, purl, `type` as kind, origin from t_component where scan_id in ({ids}) order by id"
+        let sql = text!(
+            "select scan_id, name, version, purl, `type` as kind, origin from t_component where scan_id in ({ids}) order by id",
+            ids
         );
         sqlx::query_as::<_, ComponentRow>(&engine.sql(&sql))
             .fetch_all(pool)

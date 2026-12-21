@@ -114,8 +114,9 @@ impl From<vectispire_storage::StorageError> for ApiError {
     fn from(error: vectispire_storage::StorageError) -> Self {
         use vectispire_storage::{Busy, StorageError};
         match error {
-            StorageError::Busy(busy) => {
-                tracing::warn!(%busy, "the database could not serve a request in time");
+            StorageError::Busy(busy, operation) => {
+                // The statement that waited goes to the log, never to the client: it names a file of ours.
+                tracing::warn!(%busy, %operation, "the database could not serve a request in time");
                 let unavailable = |detail: &str| {
                     Self::new(
                         StatusCode::SERVICE_UNAVAILABLE,
@@ -267,11 +268,11 @@ bad_request_from!(vectispire_domain::integrations::NoState);
 #[cfg(test)]
 mod tests {
     use super::*;
-    use vectispire_storage::{Busy, StorageError};
+    use vectispire_storage::{Busy, Operation, StorageError};
 
     #[test]
     fn an_exhausted_pool_is_a_503_asking_to_come_back() {
-        let error = ApiError::from(StorageError::Busy(Busy::PoolExhausted));
+        let error = ApiError::from(StorageError::Busy(Busy::PoolExhausted, Operation::here()));
         assert_eq!(error.status, StatusCode::SERVICE_UNAVAILABLE);
         assert_eq!(error.code, "unavailable");
         assert_eq!(error.retry_after_seconds, Some(5));
@@ -285,7 +286,10 @@ mod tests {
             Some(&HeaderValue::from_static("application/problem+json"))
         );
 
-        let timed_out = ApiError::from(StorageError::Busy(Busy::StatementTimedOut));
+        let timed_out = ApiError::from(StorageError::Busy(
+            Busy::StatementTimedOut,
+            Operation::here(),
+        ));
         assert_eq!(timed_out.status, StatusCode::SERVICE_UNAVAILABLE);
         assert_eq!(timed_out.retry_after_seconds, None);
         let other = ApiError::from(StorageError::Corrupt("a row".to_owned()));

@@ -2,6 +2,7 @@
 //! named to its owner by `public_id`, never by that key ([`SessionId`]).
 
 use crate::eviction::rerun_on_eviction;
+use crate::text;
 use crate::{Database, Result, StorageError, flag, on};
 use vectispire_domain::session::{Assurance, LiveSession};
 use vectispire_kernel::ids::{SessionId, UserId};
@@ -97,11 +98,9 @@ pub(crate) const HANDOFF: &str = "handoff:%";
 pub async fn find(db: &Database, token_hash: &str) -> Result<Option<Session>> {
     let row = rerun_on_eviction(|| async {
         on!(db, |pool, engine| {
-            Ok(sqlx::query_as::<_, SessionRow>(&engine.sql(&format!(
+            Ok(sqlx::query_as::<_, SessionRow>(&engine.sql(&text!(
                 "select token_hash, public_id, user_id, created_at, last_seen_at, expires_at, {} as second_factor
-                   from t_session where token_hash = ? and token_hash not like ?",
-                engine.flag("second_factor")
-            )))
+                   from t_session where token_hash = ? and token_hash not like ?", engine.flag("second_factor"))))
             .bind(token_hash)
             .bind(HANDOFF)
             .fetch_optional(pool)
@@ -266,11 +265,9 @@ struct HandoffRow {
 pub async fn handoff(db: &Database, hash: &str) -> Result<Option<Handoff>> {
     let row = rerun_on_eviction(|| async {
         on!(db, |pool, engine| {
-            Ok(sqlx::query_as::<_, HandoffRow>(&engine.sql(&format!(
+            Ok(sqlx::query_as::<_, HandoffRow>(&engine.sql(&text!(
                 "select user_id, created_at, user_agent, ip_address, {} as second_factor from t_session
-                  where token_hash = ? and token_hash like ?",
-                engine.flag("second_factor")
-            )))
+                  where token_hash = ? and token_hash like ?", engine.flag("second_factor"))))
             .bind(hash)
             .bind(HANDOFF)
             .fetch_optional(pool)

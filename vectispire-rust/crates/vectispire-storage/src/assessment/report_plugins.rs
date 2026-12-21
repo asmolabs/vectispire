@@ -6,6 +6,8 @@
 //! answered "changed meanwhile". `revision` still moves with every write, so a Java control plane's
 //! optimistic check on the same row sees the change.
 
+use crate::SqlText;
+use crate::text;
 use crate::{Database, InTransaction, Result, StorageError, flag, on, within};
 use vectispire_domain::account_admin::AccountGesture;
 use vectispire_domain::report_plugins::{
@@ -58,8 +60,8 @@ impl From<Row> for PluginRow {
     }
 }
 
-fn plugin_columns(engine: crate::Engine) -> String {
-    format!(
+fn plugin_columns(engine: crate::Engine) -> SqlText {
+    text!(
         "id, name, approved_digest, pending_digest, {} as enabled, created_at, created_by, updated_at, updated_by",
         engine.flag("enabled")
     )
@@ -84,8 +86,8 @@ struct ManifestRow {
     withdrawal_justification: Option<String>,
 }
 
-fn manifest_columns(engine: crate::Engine) -> String {
-    format!(
+fn manifest_columns(engine: crate::Engine) -> SqlText {
+    text!(
         "digest, plugin_id, manifest, status, registered_at, registered_by, registered_by_id, approved_at, approved_by, \
          {} as approval_four_eyes, withdrawn_at, withdrawn_by, withdrawal_justification",
         engine.flag("approval_four_eyes")
@@ -132,7 +134,7 @@ impl ManifestRow {
 /// Every plugin, by id.
 pub async fn list(db: &Database) -> Result<Vec<PluginRow>> {
     let rows: Vec<Row> = on!(db, |pool, engine| {
-        sqlx::query_as(&engine.sql(&format!(
+        sqlx::query_as(&engine.sql(&text!(
             "select {} from t_report_plugin order by id",
             plugin_columns(engine)
         )))
@@ -144,7 +146,7 @@ pub async fn list(db: &Database) -> Result<Vec<PluginRow>> {
 
 pub async fn find(db: &Database, id: &str) -> Result<Option<PluginRow>> {
     let row: Option<Row> = on!(db, |pool, engine| {
-        sqlx::query_as(&engine.sql(&format!(
+        sqlx::query_as(&engine.sql(&text!(
             "select {} from t_report_plugin where id = ?",
             plugin_columns(engine)
         )))
@@ -165,9 +167,10 @@ pub async fn history(
     }
     let marks = crate::marks(plugins.len());
     let rows: Vec<ManifestRow> = on!(db, |pool, engine| {
-        let text = format!(
+        let text = text!(
             "select {} from t_report_plugin_manifest where plugin_id in ({marks}) order by registered_at desc, digest asc",
-            manifest_columns(engine)
+            manifest_columns(engine),
+            marks
         );
         let sql = engine.sql(&text);
         let mut query = sqlx::query_as(&sql);
@@ -197,7 +200,7 @@ pub struct Person<'a> {
 
 async fn lock_in(tx: &mut InTransaction<'_, '_>, id: &str) -> Result<Option<PluginRow>> {
     let row: Option<Row> = within!(tx, |connection, engine| {
-        sqlx::query_as(&engine.sql(&format!(
+        sqlx::query_as(&engine.sql(&text!(
             "select {} from t_report_plugin where id = ? for update",
             plugin_columns(engine)
         )))
@@ -214,7 +217,7 @@ async fn manifest_in(
     plugin: Option<&str>,
 ) -> Result<Option<ManifestRow>> {
     within!(tx, |connection, engine| {
-        let text = format!(
+        let text = text!(
             "select {} from t_report_plugin_manifest where digest = ?{}",
             manifest_columns(engine),
             if plugin.is_some() {
@@ -737,7 +740,7 @@ async fn withdraw_in(
     actor.clone_into(&mut plugin.updated_by);
     save_in(tx, &plugin).await?;
     let documents: i64 = within!(tx, |connection, engine| {
-        sqlx::query_scalar(&engine.sql(&format!(
+        sqlx::query_scalar(&engine.sql(&text!(
             "select {} from t_report_run where manifest_digest = ? and state = 'produced'",
             engine.as_bigint("count(*)")
         )))
@@ -807,8 +810,9 @@ pub async fn activations_for(
     project: i64,
 ) -> Result<Vec<ReportPluginActivationView>> {
     let rows: Vec<ActivationRow> = on!(db, |pool, engine| {
-        sqlx::query_as(&engine.sql(&format!(
-            "{ACTIVATION_COLUMNS} where a.project_id = ? order by a.plugin_id"
+        sqlx::query_as(&engine.sql(&text!(
+            "{ACTIVATION_COLUMNS} where a.project_id = ? order by a.plugin_id",
+            ACTIVATION_COLUMNS
         )))
         .bind(project)
         .fetch_all(pool)
@@ -868,7 +872,10 @@ async fn find_activation_in(
     plugin: &str,
     project: i64,
 ) -> Result<Option<ReportPluginActivationView>> {
-    let sql = format!("{ACTIVATION_COLUMNS} where a.plugin_id = ? and a.project_id = ?");
+    let sql = text!(
+        "{ACTIVATION_COLUMNS} where a.plugin_id = ? and a.project_id = ?",
+        ACTIVATION_COLUMNS
+    );
     let found: Option<ActivationRow> = within!(tx, |connection, engine| {
         sqlx::query_as(&engine.sql(&sql))
             .bind(plugin)

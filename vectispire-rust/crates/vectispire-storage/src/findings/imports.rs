@@ -9,7 +9,9 @@
 //! the inventory. A SARIF import folds again from what is committed when a person's triage committed
 //! meanwhile ([`backlog::WRITE_ATTEMPTS`] times), rather than failing the pipeline that sent it.
 
+use crate::SqlText;
 use crate::backlog::{self, Fold, FoldError, WRITE_ATTEMPTS};
+use crate::text;
 use crate::{Database, InTransaction, Result, StorageError, inventory, on, reactions, within};
 use vectispire_domain::backlog::ImportObservation;
 use vectispire_domain::imports::build_sbom::BuildSbom;
@@ -40,7 +42,7 @@ pub async fn source_for_key(db: &Database, key_id: &str) -> Result<Option<Declar
         enabled: i64,
     }
     let row: Option<Row> = on!(db, |pool, engine| {
-        let text = format!(
+        let text = text!(
             "select id, slug, project_id, repository_id, tools, kinds, {} as enabled
                from t_sarif_source where api_key_id = ?",
             engine.flag("enabled")
@@ -347,11 +349,9 @@ async fn insert_packages<'t, 'c: 't>(
 ) -> Result<()> {
     let mut tx = transaction.into();
     for batch in report.packages.packages().chunks(ROWS_PER_INSERT) {
-        let text = format!(
+        let text = text!(
             "insert into t_coverage_package (import_id, path, lines_covered, lines_total, branches_covered,
-                                             branches_total) values {}",
-            tuples(6, batch.len())
-        );
+                                             branches_total) values {}", tuples(6, batch.len()));
         within!(&mut tx, |conn, engine| {
             let sql = engine.sql(&text);
             let mut query = sqlx::query(&sql);
@@ -541,11 +541,9 @@ async fn insert_suites<'t, 'c: 't>(
 ) -> Result<()> {
     let mut tx = transaction.into();
     for batch in report.suites.chunks(ROWS_PER_INSERT) {
-        let text = format!(
+        let text = text!(
             "insert into t_test_suite_result (import_id, name, tests_count, failures_count, errors_count,
-                                              skipped_count) values {}",
-            tuples(6, batch.len())
-        );
+                                              skipped_count) values {}", tuples(6, batch.len()));
         within!(&mut tx, |conn, engine| {
             let sql = engine.sql(&text);
             let mut query = sqlx::query(&sql);
@@ -703,7 +701,7 @@ async fn completed_by<'t, 'c: 't>(
 ) -> Result<Option<i64>> {
     let mut tx = transaction.into();
     Ok(within!(&mut tx, |conn, engine| {
-        sqlx::query_scalar::<_, Option<i64>>(&engine.sql(&format!(
+        sqlx::query_scalar::<_, Option<i64>>(&engine.sql(&text!(
             "select {} from t_component where scan_id = ? and build_sbom_id is not null",
             engine.as_bigint("max(build_sbom_id)")
         )))
@@ -749,7 +747,7 @@ async fn insert_build_components<'t, 'c: 't>(
 ) -> Result<()> {
     let mut tx = transaction.into();
     for batch in sbom.components.chunks(ROWS_PER_INSERT) {
-        let text = format!(
+        let text = text!(
             "insert into t_build_sbom_component (import_id, name, version, purl, type, license) values {}",
             tuples(6, batch.len())
         );
@@ -814,9 +812,10 @@ pub async fn build_sbom_history(
     } else {
         let marks = crate::marks(rows.len());
         on!(db, |pool, engine| {
-            let text = format!(
+            let text = text!(
                 "select build_sbom_id, {} from t_component where build_sbom_id in ({marks}) group by build_sbom_id",
-                engine.as_bigint("max(scan_id)")
+                engine.as_bigint("max(scan_id)"),
+                marks
             );
             let sql = engine.sql(&text);
             let mut query = sqlx::query_as::<_, (i64, i64)>(&sql);
@@ -851,7 +850,7 @@ pub async fn build_sbom_history(
 }
 
 /// `(?, …), (?, …)` — never called with zero rows: `chunks` yields no empty batch.
-fn tuples(width: usize, rows: usize) -> String {
-    let tuple = format!("({})", crate::marks(width));
-    vec![tuple; rows].join(", ")
+fn tuples(width: usize, rows: usize) -> SqlText {
+    let tuple = text!("({})", crate::marks(width));
+    SqlText::joined(std::iter::repeat_n(&tuple, rows), ", ")
 }

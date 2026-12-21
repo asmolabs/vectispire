@@ -17,6 +17,7 @@
 //! finds the row changed and queues nothing. Raising the revision is Java's `@Version` write, which makes a
 //! scan folding the same issue read it again rather than put it back.
 
+use crate::text;
 use crate::{Database, Result, on, siem};
 use vectispire_domain::issue::{Severity, TriageStatus};
 use vectispire_domain::siem::{LateIssue, sla_breach};
@@ -106,7 +107,7 @@ async fn signal_page(
         .collect();
     on!(db, |pool, engine| {
         let mut tx = pool.begin().await?;
-        let text = format!(
+        let text = text!(
             "select id, identifier, package_name, first_seen_at, repo_id, container_id, revision from t_issue
               where state = 'open' and severity = ?
                 and first_seen_at < ? and first_seen_at >= ?
@@ -114,9 +115,7 @@ async fn signal_page(
                 and triage_status not in ({})
                 and id > ?
               order by id
-              limit {BATCH}",
-            crate::marks(settled.len())
-        );
+              limit {BATCH}", crate::marks(settled.len()), BATCH);
         let sql = engine.sql(&text);
         let mut query = sqlx::query_as::<_, LateRow>(&sql)
             .bind(severity.wire_name())

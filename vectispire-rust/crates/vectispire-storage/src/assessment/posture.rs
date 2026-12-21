@@ -7,7 +7,9 @@
 //! scans' targets, a distinct pair per target, which the caller's visibility filters before anything is
 //! computed from them. An empty visibility reads nothing (`1 = 0`), never everything.
 
+use crate::SqlText;
 use crate::narrowing::targets_in;
+use crate::text;
 use crate::{Database, Result, flag, on};
 use std::collections::{BTreeMap, BTreeSet};
 use vectispire_domain::issue::{Severity, TriageStatus};
@@ -26,9 +28,9 @@ use vectispire_kernel::instant::Instant;
 use vectispire_kernel::lenient::Lenient;
 
 /// `and <the visibility>` over the issues' two columns, or nothing for an unrestricted reader.
-fn narrowed(visible: &Visibility) -> String {
-    visible.as_filter().map_or_else(String::new, |targets| {
-        format!(
+fn narrowed(visible: &Visibility) -> SqlText {
+    visible.as_filter().map_or_else(SqlText::new, |targets| {
+        text!(
             " and {}",
             targets_in("i.repo_id", "i.container_id", targets)
         )
@@ -45,8 +47,8 @@ fn settled() -> Vec<&'static str> {
         .collect()
 }
 
-fn unsettled_clause() -> String {
-    format!(
+fn unsettled_clause() -> SqlText {
+    text!(
         " and not (i.triage_status in ({}))",
         crate::marks(settled().len())
     )
@@ -82,15 +84,10 @@ pub async fn grading_rows(db: &Database, visible: &Visibility) -> Result<Vec<Tar
     }
     let settled = settled();
     let rows: Vec<GradingRead> = on!(db, |pool, engine| {
-        let text = format!(
+        let text = text!(
             "select i.repo_id, i.container_id, i.severity, {kev} as kev, i.state, {n} as n from t_issue i
               where 1 = 1{unsettled}{narrowed}
-              group by i.repo_id, i.container_id, i.severity, i.is_kev, i.state",
-            kev = engine.flag("i.is_kev"),
-            n = engine.as_bigint("count(i.id)"),
-            unsettled = unsettled_clause(),
-            narrowed = narrowed(visible),
-        );
+              group by i.repo_id, i.container_id, i.severity, i.is_kev, i.state", kev = engine.flag("i.is_kev"), n = engine.as_bigint("count(i.id)"), unsettled = unsettled_clause(), narrowed = narrowed(visible));
         let sql = engine.sql(&text);
         let mut query = sqlx::query_as::<_, GradingRead>(&sql);
         for status in &settled {
@@ -142,9 +139,10 @@ pub async fn has_completed_scan(db: &Database, target: ScanTarget) -> Result<boo
         ScanTarget::Container(_) => "container_id",
     };
     on!(db, |pool, engine| {
-        let found: Option<i64> = sqlx::query_scalar(&engine.sql(&format!(
+        let found: Option<i64> = sqlx::query_scalar(&engine.sql(&text!(
             "select {} from t_scan where {column} = ? and upper(status) = upper(?) limit 1",
-            engine.as_bigint("1")
+            engine.as_bigint("1"),
+            column
         )))
         .bind(target.id())
         .bind("completed")
@@ -168,12 +166,16 @@ pub async fn overdue(
     }
     let settled = settled();
     on!(db, |pool, engine| {
-        let late = vec!["(i.severity = ? and i.first_seen_at < ?)"; thresholds.len()].join(" or ");
-        let text = format!(
+        let late = SqlText::joined(
+            std::iter::repeat_n("(i.severity = ? and i.first_seen_at < ?)", thresholds.len()),
+            " or ",
+        );
+        let text = text!(
             "select {n} from t_issue i where i.state = 'open'{unsettled} and ({late}){narrowed}",
             n = engine.as_bigint("count(i.id)"),
             unsettled = unsettled_clause(),
             narrowed = narrowed(visible),
+            late
         );
         let sql = engine.sql(&text);
         let mut query = sqlx::query_scalar::<_, i64>(&sql);
@@ -219,12 +221,12 @@ pub async fn backlog_by_severity(
     }
     let settled = settled();
     let rows: Vec<(Option<String>, i64)> = on!(db, |pool, engine| {
-        let text = format!(
+        let text = text!(
             "select i.severity, {n} from t_issue i where i.state = 'open'{unsettled}{narrowed}
               group by i.severity",
             n = engine.as_bigint("count(i.id)"),
             unsettled = unsettled_clause(),
-            narrowed = narrowed(visible),
+            narrowed = narrowed(visible)
         );
         let sql = engine.sql(&text);
         let mut query = sqlx::query_as(&sql);
@@ -254,10 +256,10 @@ pub async fn open_of_type(db: &Database, visible: &Visibility, kind: &str) -> Re
         return Ok(0);
     }
     on!(db, |pool, engine| {
-        let text = format!(
+        let text = text!(
             "select {n} from t_issue i where i.state = 'open' and i.type = ?{narrowed}",
             n = engine.as_bigint("count(i.id)"),
-            narrowed = narrowed(visible),
+            narrowed = narrowed(visible)
         );
         Ok(sqlx::query_scalar(&engine.sql(&text))
             .bind(kind)
@@ -291,7 +293,7 @@ pub async fn lifespans_since(
     let rows: Vec<LifeRow> = on!(db, |pool, engine| {
         match since {
             Some(start) => {
-                let text = format!(
+                let text = text!(
                     "select i.first_seen_at, i.resolved_at from t_issue i
                       where (i.resolved_at is null or i.resolved_at >= ?){}",
                     narrowed(visible)
@@ -302,7 +304,7 @@ pub async fn lifespans_since(
                     .await?
             }
             None => {
-                let text = format!(
+                let text = text!(
                     "select i.first_seen_at, i.resolved_at from t_issue i where 1 = 1{}",
                     narrowed(visible)
                 );
@@ -337,7 +339,7 @@ pub async fn observations(
         return Ok(Vec::new());
     }
     let rows: Vec<ObservationRow> = on!(db, |pool, engine| {
-        let text = format!(
+        let text = text!(
             "select i.severity, i.first_seen_at, i.resolved_at from t_issue i
               where (i.resolved_at is null or i.resolved_at >= ? or i.first_seen_at >= ?){}",
             narrowed(visible)
@@ -365,14 +367,14 @@ pub async fn resolutions(db: &Database, visible: &Visibility) -> Result<Vec<Targ
         return Ok(Vec::new());
     }
     let rows: Vec<ResolutionRow> = on!(db, |pool, engine| {
-        let text = format!(
+        let text = text!(
             "select i.repo_id, i.container_id, {n}, {measured}, {sum} from t_issue i
               where i.resolved_at is not null{narrowed}
               group by i.repo_id, i.container_id",
             n = engine.as_bigint("count(i.id)"),
             measured = engine.as_bigint("count(i.resolution_seconds)"),
             sum = engine.as_bigint("coalesce(sum(i.resolution_seconds), 0)"),
-            narrowed = narrowed(visible),
+            narrowed = narrowed(visible)
         );
         sqlx::query_as(&engine.sql(&text)).fetch_all(pool).await?
     });
@@ -395,13 +397,13 @@ pub async fn resolutions(db: &Database, visible: &Visibility) -> Result<Vec<Targ
 /// The open quality backlog's shape over the repositories the caller sees — an image's quality findings
 /// are not part of it, as in Java. Every ranking ordered by its count, then its label, so two reads agree.
 pub async fn quality(db: &Database, visible: &Visibility) -> Result<QualityOverview> {
-    let repositories: Option<String> = match visible {
+    let repositories: Option<SqlText> = match visible {
         Visibility::Everything => None,
         Visibility::Only(targets) => {
-            let ids: Vec<String> = targets
+            let ids: Vec<i64> = targets
                 .iter()
                 .filter_map(|t| match t {
-                    ScanTarget::Repository(id) => Some(id.0.to_string()),
+                    ScanTarget::Repository(id) => Some(id.0),
                     ScanTarget::Container(_) => None,
                 })
                 .collect();
@@ -409,54 +411,66 @@ pub async fn quality(db: &Database, visible: &Visibility) -> Result<QualityOverv
                 // `in ()` is not portable, and the answer is known.
                 return Ok(QualityOverview::default());
             }
-            Some(format!(" and i.repo_id in ({})", ids.join(", ")))
+            Some(text!(" and i.repo_id in ({})", SqlText::joined(ids, ", ")))
         }
     };
     let within = repositories.unwrap_or_default();
-    let base = format!("from t_issue i where i.state = 'open' and i.type = 'quality'{within}");
+    let base = text!(
+        "from t_issue i where i.state = 'open' and i.type = 'quality'{within}",
+        within
+    );
     let (open_count, rule_count, file_count, repository_count, rules, files, targets) =
         on!(db, |pool, engine| {
             let n = engine.as_bigint("count(i.id)");
-            let scalar = |select: String| async move {
-                sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(select))
+            let scalar = |select: SqlText| async move {
+                sqlx::query_scalar::<_, i64>(&engine.sql(&select))
                     .fetch_one(pool)
                     .await
             };
-            let open = scalar(format!("select {n} {base}")).await?;
-            let rules = scalar(format!(
+            let open = scalar(text!("select {n} {base}", n, base)).await?;
+            let rules = scalar(text!(
                 "select {} {base} and i.identifier is not null",
-                engine.as_bigint("count(distinct i.identifier)")
+                engine.as_bigint("count(distinct i.identifier)"),
+                base
             ))
             .await?;
-            let files = scalar(format!(
+            let files = scalar(text!(
                 "select {} {base} and i.file_path is not null",
-                engine.as_bigint("count(distinct i.file_path)")
+                engine.as_bigint("count(distinct i.file_path)"),
+                base
             ))
             .await?;
-            let repositories = scalar(format!(
+            let repositories = scalar(text!(
                 "select {} {base} and i.repo_id is not null",
-                engine.as_bigint("count(distinct i.repo_id)")
+                engine.as_bigint("count(distinct i.repo_id)"),
+                base
             ))
             .await?;
             let ranked = |column: &'static str, extra: &'static str| {
-                let text = format!(
+                let text = text!(
                     "select {column}, {n} as total {base}{extra} group by {column}
-                  order by total desc, {column} limit {TOP}"
+                  order by total desc, {column} limit {TOP}",
+                    column,
+                    n,
+                    base,
+                    extra,
+                    TOP
                 );
                 async move {
-                    sqlx::query_as::<_, (Option<String>, i64)>(sqlx::AssertSqlSafe(text))
+                    sqlx::query_as::<_, (Option<String>, i64)>(&engine.sql(&text))
                         .fetch_all(pool)
                         .await
                 }
             };
             let by_rule = ranked("i.identifier", "").await?;
             let by_file = ranked("i.file_path", "").await?;
-            let by_target: Vec<(i64, i64)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+            let by_target: Vec<(i64, i64)> =
+                sqlx::query_as(&engine.sql(&text!(
                 "select i.repo_id, {n} as total {base} and i.repo_id is not null group by i.repo_id
               order by total desc, i.repo_id limit {TOP}"
-            )))
-            .fetch_all(pool)
-            .await?;
+            , n, base, TOP)))
+                .fetch_all(pool)
+                .await?;
             (
                 open,
                 rules,
@@ -500,8 +514,8 @@ pub async fn quality(db: &Database, visible: &Visibility) -> Result<QualityOverv
 
 /// The open, unsettled issues of the remediation views — one statement's `where`, its binds the settled
 /// statuses.
-fn open_unsettled(visible: &Visibility) -> String {
-    format!(
+fn open_unsettled(visible: &Visibility) -> SqlText {
+    text!(
         "where i.state = 'open'{}{}",
         unsettled_clause(),
         narrowed(visible)
@@ -522,10 +536,10 @@ pub async fn severity_type_counts(
     }
     let settled = settled();
     let rows: Vec<(Option<String>, Option<String>, i64)> = on!(db, |pool, engine| {
-        let text = format!(
+        let text = text!(
             "select i.severity, i.type, {n} from t_issue i {filter} group by i.severity, i.type",
             n = engine.as_bigint("count(i.id)"),
-            filter = open_unsettled(visible),
+            filter = open_unsettled(visible)
         );
         let sql = engine.sql(&text);
         let mut query = sqlx::query_as(&sql);
@@ -552,15 +566,10 @@ pub async fn package_weights(db: &Database, visible: &Visibility) -> Result<Vec<
     }
     let settled = settled();
     let rows: Vec<(String, Option<String>, i64, i64, i64)> = on!(db, |pool, engine| {
-        let text = format!(
+        let text = text!(
             "select i.package_name, min(i.package_version), {ids}, {critical}, {high} from t_issue i
-              {filter} and {NAMED_VULNERABILITY} group by i.package_name",
-            ids = engine.as_bigint("count(distinct coalesce(i.identifier, 'UNKNOWN-CVE'))"),
-            critical = engine
-                .as_bigint("sum(case when i.severity = 'critical' then 1 else 0 end)"),
-            high = engine.as_bigint("sum(case when i.severity = 'high' then 1 else 0 end)"),
-            filter = open_unsettled(visible),
-        );
+              {filter} and {NAMED_VULNERABILITY} group by i.package_name", ids = engine.as_bigint("count(distinct coalesce(i.identifier, 'UNKNOWN-CVE'))"), critical = engine
+                .as_bigint("sum(case when i.severity = 'critical' then 1 else 0 end)"), high = engine.as_bigint("sum(case when i.severity = 'high' then 1 else 0 end)"), filter = open_unsettled(visible), NAMED_VULNERABILITY);
         let sql = engine.sql(&text);
         let mut query = sqlx::query_as(&sql);
         for status in &settled {
@@ -594,13 +603,14 @@ pub async fn package_details(
     }
     let settled = settled();
     let rows: Vec<DetailRow> = on!(db, |pool, engine| {
-        let text = format!(
+        let text = text!(
             "select distinct i.package_name, coalesce(i.identifier, 'UNKNOWN-CVE'), i.repo_id,
                         i.container_id, i.fix_versions from t_issue i
                   {filter} and {NAMED_VULNERABILITY} and i.package_name in ({marks})
                   order by 1, 2, 3, 4",
             filter = open_unsettled(visible),
             marks = crate::marks(packages.len()),
+            NAMED_VULNERABILITY
         );
         let sql = engine.sql(&text);
         let mut query = sqlx::query_as(&sql);
@@ -633,11 +643,11 @@ pub async fn open_families(db: &Database, visible: &Visibility) -> Result<Vec<Op
     let settled = settled();
     let named = "i.package_name is not null and trim(i.package_name) <> ''";
     let rows: Vec<(Option<String>, i64, i64)> = on!(db, |pool, engine| {
-        let text = format!(
+        let text = text!(
             "select i.type, {with}, {without} from t_issue i {filter} group by i.type",
-            with = engine.as_bigint(&format!("sum(case when {named} then 1 else 0 end)")),
-            without = engine.as_bigint(&format!("sum(case when {named} then 0 else 1 end)")),
-            filter = open_unsettled(visible),
+            with = engine.as_bigint(text!("sum(case when {named} then 1 else 0 end)", named)),
+            without = engine.as_bigint(text!("sum(case when {named} then 0 else 1 end)", named)),
+            filter = open_unsettled(visible)
         );
         let sql = engine.sql(&text);
         let mut query = sqlx::query_as(&sql);
@@ -667,7 +677,7 @@ pub async fn resolved_durations(
         return Ok(Vec::new());
     }
     let rows: Vec<(Option<String>, i64)> = on!(db, |pool, engine| {
-        let text = format!(
+        let text = text!(
             "select i.severity, {} from t_issue i
               where i.resolution_seconds is not null and i.resolved_at >= ?{}",
             engine.as_bigint("i.resolution_seconds"),
@@ -700,7 +710,7 @@ pub async fn open_backlog(
         return Ok(Vec::new());
     }
     let rows: Vec<(Option<String>, i64, Option<time::OffsetDateTime>)> = on!(db, |pool, engine| {
-        let text = format!(
+        let text = text!(
             "select i.severity, {}, min(i.first_seen_at) from t_issue i
               where i.resolved_at is null{} group by i.severity",
             engine.as_bigint("count(i.id)"),
@@ -748,7 +758,7 @@ async fn overdue_of(
 ) -> Result<i64> {
     let settled = settled();
     on!(db, |pool, engine| {
-        let text = format!(
+        let text = text!(
             "select {} from t_issue i where i.state = 'open'{} and i.severity = ? and i.first_seen_at < ?{}",
             engine.as_bigint("count(i.id)"),
             unsettled_clause(),
@@ -793,7 +803,7 @@ pub async fn triaged(db: &Database, visible: &Visibility) -> Result<Vec<i64>> {
         return Ok(Vec::new());
     }
     on!(db, |pool, engine| {
-        let text = format!(
+        let text = text!(
             "select i.id from t_issue i
               where i.triage_status is not null and i.triage_status <> 'untriaged'{} order by i.id",
             narrowed(visible)

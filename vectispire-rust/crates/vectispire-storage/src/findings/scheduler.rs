@@ -10,6 +10,7 @@
 //! whose scan is dragging would be reconsidered on every tick.
 
 use crate::scans::{INSERT_CONTAINER_SCAN, INSERT_REPOSITORY_SCAN, NewScan, insert_scan};
+use crate::text;
 use crate::{Database, Result, flag, on};
 use vectispire_domain::scan::ScanStatus;
 use vectispire_domain::schedule::{Schedulable, Scheduled};
@@ -164,12 +165,14 @@ impl Row {
     }
 }
 
-fn select(engine: crate::Engine, table: &str, tail: &str) -> crate::Sql<'static> {
+fn select(engine: crate::Engine, table: &'static str, tail: &'static str) -> crate::Sql<'static> {
     engine
-        .sql(&format!(
+        .sql(&text!(
             "select id, {} as manual_only, scan_cron, scan_interval_minutes, last_scheduled_scan_at
                from {table} {tail}",
-            engine.flag("scan_manual_only")
+            engine.flag("scan_manual_only"),
+            table,
+            tail
         ))
         .into_owned()
 }
@@ -245,11 +248,9 @@ pub async fn take_up(
     };
     on!(db, |pool, engine| {
         let mut tx = pool.begin().await?;
-        let row: Option<LockedRow> = sqlx::query_as(&engine.sql(&format!(
+        let row: Option<LockedRow> = sqlx::query_as(&engine.sql(&text!(
             "select id, {} as manual_only, scan_cron, scan_interval_minutes, last_scheduled_scan_at, {extra}
-               from {table} where id = ? for update",
-            engine.flag("scan_manual_only")
-        )))
+               from {table} where id = ? for update", engine.flag("scan_manual_only"), extra, table)))
         .bind(target.id())
         .fetch_optional(&mut *tx)
         .await?;
@@ -267,16 +268,18 @@ pub async fn take_up(
         if !schedule.scheduled().is_due(default_interval, at) {
             return Ok(Round::NotDue);
         }
-        sqlx::query(&engine.sql(&format!(
-            "update {table} set last_scheduled_scan_at = ? where id = ?"
+        sqlx::query(&engine.sql(&text!(
+            "update {table} set last_scheduled_scan_at = ? where id = ?",
+            table
         )))
         .bind(at.offset_date_time())
         .bind(target.id())
         .execute(&mut *tx)
         .await?;
-        let under_way: i64 = sqlx::query_scalar(&engine.sql(&format!(
+        let under_way: i64 = sqlx::query_scalar(&engine.sql(&text!(
             "select {} from t_scan where status in (?, ?) and {scan_column} = ?",
-            engine.as_bigint("count(id)")
+            engine.as_bigint("count(id)"),
+            scan_column
         )))
         .bind(ScanStatus::Pending.wire_name())
         .bind(ScanStatus::Scanning.wire_name())

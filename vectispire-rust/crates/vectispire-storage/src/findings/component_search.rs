@@ -2,7 +2,9 @@
 //! `InventoryQueryService` asks them, **narrowed to the caller's targets in the statement**: Java read the
 //! estate and filtered after the cap, so a restricted reader's answer came back short of what they could see.
 
+use crate::SqlText;
 use crate::narrowing::targets_in;
+use crate::text;
 use crate::{Database, Result, on};
 use vectispire_domain::component_search::{ComponentQuery, ComponentRow, MAX_ROWS, SearchTerm};
 use vectispire_domain::visibility::Visibility;
@@ -25,9 +27,9 @@ struct Row {
     project_version: Option<String>,
 }
 
-fn narrowed(visible: &Visibility) -> String {
+fn narrowed(visible: &Visibility) -> SqlText {
     visible.as_filter().map_or_else(
-        || "1 = 1".to_owned(),
+        || SqlText::from("1 = 1"),
         |targets| targets_in("c.repo_id", "c.container_id", targets),
     )
 }
@@ -48,19 +50,16 @@ pub async fn search(
     } else {
         ""
     };
-    let text = format!(
-        "select c.name, c.version, c.purl, c.type as kind, {{flag}} as direct, c.repo_id, c.container_id,
+    let narrowed = narrowed(visible);
+    let rows: Vec<Row> = on!(db, |pool, engine| {
+        let sql = text!(
+        "select c.name, c.version, c.purl, c.type as kind, {flag} as direct, c.repo_id, c.container_id,
                 c.scan_id, c.scan_created_at, c.origin, c.scanned_version, s.branch, s.version as project_version
            from t_component c
            join t_scan s on s.id = c.scan_id
-          where (lower(c.name) like ? or lower(c.purl) like ?) {version_clause} and {}
+          where (lower(c.name) like ? or lower(c.purl) like ?) {version_clause} and {narrowed}
           order by c.scan_created_at desc, c.name asc, c.id asc
-          limit {}",
-        narrowed(visible),
-        MAX_ROWS + 1
-    );
-    let rows: Vec<Row> = on!(db, |pool, engine| {
-        let sql = text.replace("{flag}", &engine.flag("c.is_direct"));
+          limit {}", MAX_ROWS + 1, flag = engine.flag("c.is_direct"), version_clause, narrowed);
         let sql = engine.sql(&sql);
         let mut statement = sqlx::query_as::<_, Row>(&sql).bind(&pattern).bind(&pattern);
         if let Some(version) = &query.version {
@@ -100,12 +99,13 @@ pub async fn versions(
         return Ok(Vec::new());
     }
     let pattern = name.contains_pattern();
-    let text = format!(
+    let text = text!(
         "select distinct c.version from t_component c
           where (lower(c.name) like ? or lower(c.purl) like ?) and c.version is not null and {}
           order by c.version desc
           limit {MAX_ROWS}",
-        narrowed(visible)
+        narrowed(visible),
+        MAX_ROWS
     );
     on!(db, |pool, engine| {
         Ok(sqlx::query_scalar(&engine.sql(&text))
@@ -160,12 +160,10 @@ pub async fn vulnerable_packages(
     if visible.is_empty() {
         return Ok(std::collections::HashSet::new());
     }
-    let text = format!(
+    let text = text!(
         "select distinct c.repo_id, c.container_id, c.package_name, c.package_version from t_issue c
           where c.state = 'open' and c.type = 'vulnerability'
-            and c.package_name is not null and {}",
-        narrowed(visible)
-    );
+            and c.package_name is not null and {}", narrowed(visible));
     let rows: Vec<PackageRow> = on!(db, |pool, engine| {
         sqlx::query_as(&engine.sql(&text)).fetch_all(pool).await?
     });

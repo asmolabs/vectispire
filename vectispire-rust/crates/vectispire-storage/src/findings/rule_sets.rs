@@ -8,6 +8,7 @@
 //! The impact a change is refused on is read again **in that transaction**, after the chosen row is
 //! locked, so the loss accepted is the loss carried out.
 
+use crate::text;
 use crate::{Database, InTransaction, Result, on, within};
 use std::collections::BTreeMap;
 use vectispire_domain::rule_set::{AcceptedSet, ActiveSet, RuleSetSummary};
@@ -66,9 +67,10 @@ const STORED: &str = "id, name, content_hash, files, activation_note";
 /// Every set, newest first, without its rules.
 pub async fn list(db: &Database) -> Result<Vec<RuleSetSummary>> {
     let rows: Vec<SummaryRow> = on!(db, |pool, engine| {
-        let text = format!(
+        let text = text!(
             "select {SUMMARY}, {} as active from t_semgrep_rule_set order by uploaded_at desc, id desc",
-            engine.flag("is_active")
+            engine.flag("is_active"),
+            SUMMARY
         );
         sqlx::query_as(&engine.sql(&text)).fetch_all(pool).await?
     });
@@ -105,18 +107,20 @@ pub async fn store(
                 .map_err(|_| crate::StorageError::Corrupt("a rule set id past i64".to_owned()))
         }
         crate::Pool::Postgres(pool) => {
-            let sql = format!("{} returning id", crate::Engine::Postgres.sql(INSERT));
-            Ok(sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(sql))
-                .bind(&set.name)
-                .bind(files_json)
-                .bind(&set.content_hash)
-                .bind(set.rule_count)
-                .bind(set.file_count)
-                .bind(set.size_bytes)
-                .bind(uploaded_by)
-                .bind(at)
-                .fetch_one(pool)
-                .await?)
+            let sql = text!("{} returning id", crate::Engine::Postgres.sql(INSERT));
+            Ok(
+                sqlx::query_scalar::<_, i64>(&crate::Engine::Postgres.sql(&sql))
+                    .bind(&set.name)
+                    .bind(files_json)
+                    .bind(&set.content_hash)
+                    .bind(set.rule_count)
+                    .bind(set.file_count)
+                    .bind(set.size_bytes)
+                    .bind(uploaded_by)
+                    .bind(at)
+                    .fetch_one(pool)
+                    .await?,
+            )
         }
     }
 }
@@ -124,8 +128,9 @@ pub async fn store(
 /// One set with its rules; `None` when there is no such set.
 pub async fn find(db: &Database, id: i64) -> Result<Option<StoredSet>> {
     on!(db, |pool, engine| {
-        Ok(sqlx::query_as(&engine.sql(&format!(
-            "select {STORED} from t_semgrep_rule_set where id = ?"
+        Ok(sqlx::query_as(&engine.sql(&text!(
+            "select {STORED} from t_semgrep_rule_set where id = ?",
+            STORED
         )))
         .bind(id)
         .fetch_optional(pool)
@@ -136,9 +141,10 @@ pub async fn find(db: &Database, id: i64) -> Result<Option<StoredSet>> {
 /// The active set with its rules; `None` when only the bundled rules apply.
 pub async fn active(db: &Database) -> Result<Option<StoredSet>> {
     on!(db, |pool, engine| {
-        Ok(sqlx::query_as(&engine.sql(&format!(
+        Ok(sqlx::query_as(&engine.sql(&text!(
             "select {STORED} from t_semgrep_rule_set where {} = 1",
-            engine.flag("is_active")
+            engine.flag("is_active"),
+            STORED
         )))
         .fetch_optional(pool)
         .await?)
@@ -158,11 +164,9 @@ pub async fn open_sast_by_rule(db: &Database) -> Result<BTreeMap<String, i64>> {
 
 async fn open_sast_in(tx: &mut InTransaction<'_, '_>) -> Result<BTreeMap<String, i64>> {
     let rows: Vec<(String, i64)> = within!(tx, |connection, engine| {
-        sqlx::query_as(&engine.sql(&format!(
+        sqlx::query_as(&engine.sql(&text!(
             "select identifier, {} from t_issue where state = 'open' and type = 'sast' and identifier is not null
-              group by identifier",
-            engine.as_bigint("count(id)")
-        )))
+              group by identifier", engine.as_bigint("count(id)"))))
         .fetch_all(&mut *connection)
         .await?
     });
@@ -269,8 +273,9 @@ async fn activate_in<T, E>(
     decide: impl FnOnce(&StoredSet, &Standing) -> Result<T, E>,
 ) -> Result<Option<Result<(StoredSet, T), E>>> {
     let target: Option<StoredSet> = within!(tx, |connection, engine| {
-        sqlx::query_as(&engine.sql(&format!(
-            "select {STORED} from t_semgrep_rule_set where id = ? for update"
+        sqlx::query_as(&engine.sql(&text!(
+            "select {STORED} from t_semgrep_rule_set where id = ? for update",
+            STORED
         )))
         .bind(id)
         .fetch_optional(&mut *connection)
@@ -329,9 +334,10 @@ pub async fn deactivate<T, E>(
 /// The active set, locked, and the open issues.
 async fn standing_in(tx: &mut InTransaction<'_, '_>) -> Result<Standing> {
     let active: Option<StoredSet> = within!(tx, |connection, engine| {
-        sqlx::query_as(&engine.sql(&format!(
+        sqlx::query_as(&engine.sql(&text!(
             "select {STORED} from t_semgrep_rule_set where {} = 1 for update",
-            engine.flag("is_active")
+            engine.flag("is_active"),
+            STORED
         )))
         .fetch_optional(&mut *connection)
         .await?

@@ -18,6 +18,7 @@
 //! back whole and leaves no row.
 
 use crate::script::{self, elapsed, installed_by, table_exists};
+use crate::text;
 use crate::{Database, Engine, Result, StorageError, on};
 use std::collections::{BTreeMap, HashMap};
 use std::ops::RangeInclusive;
@@ -303,9 +304,11 @@ async fn installed_on(db: &Database, version: &str) -> Result<Option<Moment>> {
             Engine::MySql => "installed_on",
             Engine::Postgres => "(installed_on at time zone 'UTC')",
         };
-        let sql = format!(
+        let sql = text!(
             "select {column} from {HISTORY} where version = ? and {} = 1",
-            engine.flag("success")
+            engine.flag("success"),
+            column,
+            HISTORY
         );
         sqlx::query_scalar(&engine.sql(&sql))
             .bind(version)

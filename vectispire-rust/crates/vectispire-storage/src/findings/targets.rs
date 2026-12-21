@@ -6,8 +6,9 @@
 //! would start a restricted reader's second page among targets they may not see. What a row carries
 //! beyond its own columns — its project's name, its languages — is read for the page's rows only.
 
+use crate::SqlText;
+use crate::text;
 use crate::{Database, Result, flag, narrowing, on, settings};
-use sqlx::QueryBuilder;
 use std::collections::{BTreeSet, HashMap};
 use vectispire_domain::api::{LastScan, RepositorySummary};
 use vectispire_domain::paging::ListWindow;
@@ -80,20 +81,20 @@ enum Rows<'a> {
 
 impl Rows<'_> {
     /// `where … order by id [limit ? offset ?]`, the predicate built by `narrow` from the visible set.
-    fn clause(self, narrow: fn(&str, &BTreeSet<ScanTarget>) -> String) -> String {
+    fn clause(self, narrow: fn(&'static str, &BTreeSet<ScanTarget>) -> SqlText) -> SqlText {
         match self {
-            Self::One(_) => "where id = ?".to_owned(),
+            Self::One(_) => SqlText::from("where id = ?"),
             Self::Visible(visible, window) => {
                 let filter = visible
                     .as_filter()
-                    .map(|targets| format!("where {}", narrow("id", targets)))
+                    .map(|targets| text!("where {}", narrow("id", targets)))
                     .unwrap_or_default();
                 let window = if window.is_some() {
                     " limit ? offset ?"
                 } else {
                     ""
                 };
-                format!("{filter} order by id{window}")
+                text!("{filter} order by id{window}", filter, window)
             }
         }
     }
@@ -162,13 +163,10 @@ pub async fn container_summary(
 
 async fn repositories(db: &Database, which: Rows<'_>) -> Result<Vec<RepositorySummary>> {
     let page: Vec<RepositoryRow> = on!(db, |pool, engine| {
-        let sql = format!(
+        let sql = text!(
             "select id, name, url, branch, sub_path, tier, project_id, scan_interval_minutes, scan_cron,
                     {} as scan_manual_only, required_agent_label, ssh_key_id, https_token_id, last_scheduled_scan_at
-               from t_repository {}",
-            engine.flag("scan_manual_only"),
-            which.clause(narrowing::repositories_in)
-        );
+               from t_repository {}", engine.flag("scan_manual_only"), which.clause(narrowing::repositories_in));
         let text = engine.sql(&sql);
         let mut query = sqlx::query_as::<_, RepositoryRow>(&text);
         for value in which.binds() {
@@ -226,13 +224,10 @@ async fn repositories(db: &Database, which: Rows<'_>) -> Result<Vec<RepositorySu
 
 async fn containers(db: &Database, which: Rows<'_>) -> Result<Vec<ContainerSummary>> {
     let page: Vec<ContainerRow> = on!(db, |pool, engine| {
-        let sql = format!(
+        let sql = text!(
             "select id, registry, image_name, tag, tier, project_id, scan_interval_minutes, scan_cron,
                     {} as scan_manual_only, required_agent_label, last_scheduled_scan_at
-               from t_container {}",
-            engine.flag("scan_manual_only"),
-            which.clause(narrowing::containers_in)
-        );
+               from t_container {}", engine.flag("scan_manual_only"), which.clause(narrowing::containers_in));
         let text = engine.sql(&sql);
         let mut query = sqlx::query_as::<_, ContainerRow>(&text);
         for value in which.binds() {
@@ -303,16 +298,18 @@ pub async fn open_per_target(
     // `chunks` yields no empty batch: no `in ()`, which is the whole estate on some engines.
     for batch in targets.chunks(BATCH) {
         let rows: Vec<(i64, i64)> = on!(db, |pool, engine| {
-            let mut query = QueryBuilder::new(format!(
-                "select {column}, {} from t_issue where state = 'open' and {column} in (",
-                engine.as_bigint("count(id)")
-            ));
-            let mut list = query.separated(", ");
+            let text = text!(
+                "select {column}, {} from t_issue where state = 'open' and {column} in ({}) group by {column}",
+                engine.as_bigint("count(id)"),
+                crate::marks(batch.len()),
+                column
+            );
+            let sql = engine.sql(&text);
+            let mut query = sqlx::query_as(&sql);
             for id in batch {
-                list.push_bind(*id);
+                query = query.bind(*id);
             }
-            query.push(format!(") group by {column}"));
-            query.build_query_as().fetch_all(pool).await?
+            query.fetch_all(pool).await?
         });
         open.extend(rows);
     }
@@ -329,18 +326,20 @@ pub async fn latest_scan_per_target(
     let column = column.name();
     let mut latest = HashMap::new();
     for batch in targets.chunks(BATCH) {
-        let rows: Vec<LatestScanRow> = on!(db, |pool, _engine| {
-            let mut query = QueryBuilder::new(format!(
+        let rows: Vec<LatestScanRow> = on!(db, |pool, engine| {
+            let text = text!(
                 "select s.{column} as target_id, s.id, s.status, s.created_at, s.error from t_scan s
                   where s.id = (select max(l.id) from t_scan l where l.{column} = s.{column})
-                    and s.{column} in ("
-            ));
-            let mut list = query.separated(", ");
+                    and s.{column} in ({})",
+                crate::marks(batch.len()),
+                column
+            );
+            let sql = engine.sql(&text);
+            let mut query = sqlx::query_as(&sql);
             for id in batch {
-                list.push_bind(*id);
+                query = query.bind(*id);
             }
-            query.push(")");
-            query.build_query_as().fetch_all(pool).await?
+            query.fetch_all(pool).await?
         });
         latest.extend(rows.into_iter().map(|row| {
             (
@@ -383,16 +382,17 @@ async fn project_names(
     let mut names = HashMap::new();
     // `chunks` yields no empty batch: no `in ()`.
     for batch in ids.chunks(BATCH) {
-        let rows: Vec<(i64, String, Option<String>)> = on!(db, |pool, _engine| {
-            let mut query = QueryBuilder::new(
-                "select p.id, p.name, s.name from t_project p left join t_solution s on s.id = p.solution_id where p.id in (",
+        let rows: Vec<(i64, String, Option<String>)> = on!(db, |pool, engine| {
+            let text = text!(
+                "select p.id, p.name, s.name from t_project p left join t_solution s on s.id = p.solution_id where p.id in ({})",
+                crate::marks(batch.len())
             );
-            let mut list = query.separated(", ");
+            let sql = engine.sql(&text);
+            let mut query = sqlx::query_as(&sql);
             for id in batch {
-                list.push_bind(*id);
+                query = query.bind(*id);
             }
-            query.push(")");
-            query.build_query_as().fetch_all(pool).await?
+            query.fetch_all(pool).await?
         });
         names.extend(rows.into_iter().map(|(id, project, solution)| {
             let name = match solution {
@@ -433,18 +433,19 @@ pub(crate) async fn newest_languages(
 ) -> Result<HashMap<i64, BTreeSet<Language>>> {
     let mut detected = HashMap::new();
     for batch in repositories.chunks(BATCH) {
-        let rows: Vec<(i64, Option<String>)> = on!(db, |pool, _engine| {
-            let mut query = QueryBuilder::new(
+        let rows: Vec<(i64, Option<String>)> = on!(db, |pool, engine| {
+            let text = text!(
                 "select s.repo_id, s.detected_languages from t_scan s
                   where s.id = (select max(l.id) from t_scan l where l.repo_id = s.repo_id and l.status = 'completed')
-                    and s.repo_id in (",
+                    and s.repo_id in ({})",
+                crate::marks(batch.len())
             );
-            let mut list = query.separated(", ");
+            let sql = engine.sql(&text);
+            let mut query = sqlx::query_as(&sql);
             for id in batch {
-                list.push_bind(*id);
+                query = query.bind(*id);
             }
-            query.push(")");
-            query.build_query_as().fetch_all(pool).await?
+            query.fetch_all(pool).await?
         });
         for (repository, column) in rows {
             if let Some(column) = column {
@@ -514,7 +515,7 @@ pub async fn names_of(db: &Database, targets: &BTreeSet<ScanTarget>) -> Result<T
         .iter()
         .any(|t| matches!(t, ScanTarget::Repository(_)))
     {
-        let sql = format!(
+        let sql = text!(
             "select id, name, url from t_repository where {}",
             narrowing::repositories_in("id", targets)
         );
@@ -530,7 +531,7 @@ pub async fn names_of(db: &Database, targets: &BTreeSet<ScanTarget>) -> Result<T
         .iter()
         .any(|t| matches!(t, ScanTarget::Container(_)))
     {
-        let sql = format!(
+        let sql = text!(
             "select id, image_name, tag from t_container where {}",
             narrowing::containers_in("id", targets)
         );

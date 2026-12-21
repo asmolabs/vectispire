@@ -3,6 +3,8 @@
 //! a suite needs to tamper with a row, count one, or file a repository before the targets module
 //! creates them, and doing it here keeps `sqlx` out of the other crates' tests.
 
+use crate::text;
+use crate::text::unchecked;
 use crate::{Database, Engine, Pool, Result, StorageError, on};
 use std::sync::OnceLock;
 use vectispire_kernel::instant::Instant;
@@ -320,7 +322,7 @@ async fn patient_connect(url: &str, max_connections: u32) -> Result<Database> {
     let mut attempt = 0;
     loop {
         match Database::connect(url, max_connections).await {
-            Err(crate::StorageError::Busy(crate::Busy::PoolExhausted)) if attempt < 3 => {
+            Err(crate::StorageError::Busy(crate::Busy::PoolExhausted, _)) if attempt < 3 => {
                 attempt += 1;
                 tokio::time::sleep(std::time::Duration::from_secs(1)).await;
             }
@@ -338,7 +340,7 @@ pub fn sibling(url: &str, database: &str) -> String {
 
 /// A statement written with `?` and backticks, spelled for the engine, no parameters.
 pub async fn execute(db: &Database, sql: &str) -> Result<u64> {
-    on!(db, |pool, engine| Ok(sqlx::raw_sql(&engine.sql(sql))
+    on!(db, |pool, engine| Ok(sqlx::raw_sql(unchecked(engine, sql))
         .execute(pool)
         .await?
         .rows_affected()))
@@ -363,8 +365,7 @@ pub async fn second_factor_proved(db: &Database, username: &str) -> Result<u64> 
 /// literal as an escape).
 pub async fn execute_bound(db: &Database, sql: &str, values: &[&str]) -> Result<u64> {
     on!(db, |pool, engine| {
-        let text = engine.sql(sql);
-        let mut query = sqlx::query(&text);
+        let mut query = sqlx::query(unchecked(engine, sql));
         for value in values {
             query = query.bind(*value);
         }
@@ -374,23 +375,29 @@ pub async fn execute_bound(db: &Database, sql: &str, values: &[&str]) -> Result<
 
 /// A single integer — a count, a flag.
 pub async fn scalar(db: &Database, sql: &str) -> Result<i64> {
-    on!(db, |pool, engine| Ok(sqlx::query_scalar(&engine.sql(sql))
-        .fetch_one(pool)
-        .await?))
+    on!(db, |pool, engine| Ok(sqlx::query_scalar(unchecked(
+        engine, sql
+    ))
+    .fetch_one(pool)
+    .await?))
 }
 
 /// The first two text columns of every row.
 pub async fn pairs(db: &Database, sql: &str) -> Result<Vec<(String, String)>> {
-    on!(db, |pool, engine| Ok(sqlx::query_as(&engine.sql(sql))
-        .fetch_all(pool)
-        .await?))
+    on!(db, |pool, engine| Ok(sqlx::query_as(unchecked(
+        engine, sql
+    ))
+    .fetch_all(pool)
+    .await?))
 }
 
 /// One text column of every row.
 pub async fn texts(db: &Database, sql: &str) -> Result<Vec<String>> {
-    on!(db, |pool, engine| Ok(sqlx::query_scalar(&engine.sql(sql))
-        .fetch_all(pool)
-        .await?))
+    on!(db, |pool, engine| Ok(sqlx::query_scalar(unchecked(
+        engine, sql
+    ))
+    .fetch_all(pool)
+    .await?))
 }
 
 /// An insert's generated id: `returning id` on PostgreSQL, `last_insert_id` on MySQL.
@@ -780,7 +787,7 @@ pub async fn held_statement(db: &Database, sql: &str) -> Result<HeldTriage> {
         }
         Pool::Postgres(pool) => {
             let mut transaction = pool.begin().await?;
-            sqlx::raw_sql(&Engine::Postgres.sql(sql))
+            sqlx::raw_sql(unchecked(Engine::Postgres, sql))
                 .execute(&mut *transaction)
                 .await?;
             HeldTriage::Postgres(transaction)
@@ -857,11 +864,14 @@ pub async fn file_in_project(
         "t_container"
     };
     on!(db, |pool, engine| {
-        sqlx::query(&engine.sql(&format!("update {table} set project_id = ? where id = ?")))
-            .bind(project)
-            .bind(target)
-            .execute(pool)
-            .await?;
+        sqlx::query(&engine.sql(&text!(
+            "update {table} set project_id = ? where id = ?",
+            table
+        )))
+        .bind(project)
+        .bind(target)
+        .execute(pool)
+        .await?;
         Ok(())
     })
 }
@@ -952,12 +962,10 @@ pub struct ComponentRow {
 /// A scan's inventory rows, in the order they were written.
 pub async fn components(db: &Database, scan_id: i64) -> Result<Vec<ComponentRow>> {
     on!(db, |pool, engine| {
-        let text = format!(
+        let text = text!(
             "select id, scan_id, repo_id, container_id, scan_created_at, name, version, purl, purl_type, type as kind,
                     {} as is_direct, origin, build_sbom_id, scanned_version, scanned_purl, declared_license
-               from t_component where scan_id = ? order by id",
-            engine.flag("is_direct")
-        );
+               from t_component where scan_id = ? order by id", engine.flag("is_direct"));
         Ok(sqlx::query_as::<_, ComponentRow>(&engine.sql(&text))
             .bind(scan_id)
             .fetch_all(pool)
@@ -1193,11 +1201,14 @@ pub async fn set_instant(
     at: Option<Instant>,
 ) -> Result<()> {
     on!(db, |pool, engine| {
-        sqlx::query(&engine.sql(&format!("update {table} set {column} = ? where id = ?")))
-            .bind(at.map(Instant::offset_date_time))
-            .bind(id)
-            .execute(pool)
-            .await?;
+        sqlx::query(unchecked(
+            engine,
+            &format!("update {table} set {column} = ? where id = ?"),
+        ))
+        .bind(at.map(Instant::offset_date_time))
+        .bind(id)
+        .execute(pool)
+        .await?;
         Ok(())
     })
 }

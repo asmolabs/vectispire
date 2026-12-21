@@ -1,6 +1,8 @@
 //! The plugin registry's manifests — Java's `PluginManifestRepository`. Every manifest a plugin ever
 //! had is kept by its digest and never rewritten: a task queued before an update names the older one.
 
+use crate::SqlText;
+use crate::text;
 use crate::{Database, Result, on};
 
 /// The stored manifest (its JSON, as the registration wrote it) under `digest` **and** `plugin` —
@@ -79,8 +81,8 @@ impl From<Row> for PluginRow {
     }
 }
 
-fn columns(engine: crate::Engine) -> String {
-    format!(
+fn columns(engine: crate::Engine) -> SqlText {
+    text!(
         "id, name, manifest_digest, {} as enabled, created_at, created_by, updated_at, updated_by, \
          unsigned_waiver, unsigned_waived_by, unsigned_waived_at",
         engine.flag("enabled")
@@ -90,7 +92,7 @@ fn columns(engine: crate::Engine) -> String {
 /// Every plugin, by id.
 pub async fn list(db: &Database) -> Result<Vec<PluginRow>> {
     let rows: Vec<Row> = on!(db, |pool, engine| {
-        sqlx::query_as(&engine.sql(&format!(
+        sqlx::query_as(&engine.sql(&text!(
             "select {} from t_plugin order by id",
             columns(engine)
         )))
@@ -102,7 +104,7 @@ pub async fn list(db: &Database) -> Result<Vec<PluginRow>> {
 
 pub async fn find(db: &Database, id: &str) -> Result<Option<PluginRow>> {
     let row: Option<Row> = on!(db, |pool, engine| {
-        sqlx::query_as(&engine.sql(&format!(
+        sqlx::query_as(&engine.sql(&text!(
             "select {} from t_plugin where id = ?",
             columns(engine)
         )))
@@ -120,8 +122,10 @@ pub async fn manifests(db: &Database, digests: &[&str]) -> Result<Vec<(String, S
     }
     let marks = crate::marks(digests.len());
     on!(db, |pool, engine| {
-        let text =
-            format!("select digest, manifest from t_plugin_manifest where digest in ({marks})");
+        let text = text!(
+            "select digest, manifest from t_plugin_manifest where digest in ({marks})",
+            marks
+        );
         let sql = engine.sql(&text);
         let mut query = sqlx::query_as(&sql);
         for digest in digests {
@@ -175,7 +179,7 @@ async fn store_manifest_in(
 
 async fn find_in(tx: &mut InTransaction<'_, '_>, id: &str) -> Result<Option<PluginRow>> {
     let row: Option<Row> = within!(tx, |connection, engine| {
-        sqlx::query_as(&engine.sql(&format!(
+        sqlx::query_as(&engine.sql(&text!(
             "select {} from t_plugin where id = ? for update",
             columns(engine)
         )))
@@ -441,8 +445,9 @@ const ACTIVATION_COLUMNS: &str =
 /// The plugins switched on for a project, by plugin id.
 pub async fn activations_for(db: &Database, project: i64) -> Result<Vec<PluginActivationView>> {
     let rows: Vec<ActivationRow> = on!(db, |pool, engine| {
-        sqlx::query_as(&engine.sql(&format!(
-            "{ACTIVATION_COLUMNS} where a.project_id = ? order by a.plugin_id"
+        sqlx::query_as(&engine.sql(&text!(
+            "{ACTIVATION_COLUMNS} where a.project_id = ? order by a.plugin_id",
+            ACTIVATION_COLUMNS
         )))
         .bind(project)
         .fetch_all(pool)
@@ -457,8 +462,9 @@ async fn activation(
     project: i64,
 ) -> Result<Option<PluginActivationView>> {
     let row: Option<ActivationRow> = on!(db, |pool, engine| {
-        sqlx::query_as(&engine.sql(&format!(
-            "{ACTIVATION_COLUMNS} where a.plugin_id = ? and a.project_id = ?"
+        sqlx::query_as(&engine.sql(&text!(
+            "{ACTIVATION_COLUMNS} where a.plugin_id = ? and a.project_id = ?",
+            ACTIVATION_COLUMNS
         )))
         .bind(plugin)
         .bind(project)

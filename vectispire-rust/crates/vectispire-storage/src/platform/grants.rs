@@ -1,6 +1,7 @@
 //! What a grant names — Java's `GrantableTargets` as `targets` answers it to `access`: whether a target
 //! exists, and what it is called now.
 
+use crate::text;
 use crate::{Database, Result, on, targets};
 use vectispire_domain::grants::{Grant, GrantKind, TargetGrant};
 use vectispire_domain::target_names::DELETED;
@@ -13,9 +14,10 @@ pub async fn exists(db: &Database, grant: Grant) -> Result<bool> {
         GrantKind::Project => "t_project",
     };
     on!(db, |pool, engine| {
-        let text = format!(
+        let text = text!(
             "select {} from {table} where id = ?",
-            engine.as_bigint("count(*)")
+            engine.as_bigint("count(*)"),
+            table
         );
         let count: i64 = sqlx::query_scalar(&engine.sql(&text))
             .bind(grant.id)

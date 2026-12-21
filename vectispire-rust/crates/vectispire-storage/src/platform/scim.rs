@@ -13,6 +13,7 @@
 
 use crate::accounts::Locked;
 use crate::eviction::rerun_on_eviction;
+use crate::text;
 use crate::{Database, Engine, InTransaction, Result, StorageError, flag, on, within};
 use sqlx::FromRow;
 use vectispire_domain::account::Username;
@@ -73,14 +74,11 @@ impl TryFrom<AccountRow> for ProvisionedAccount {
     }
 }
 
-fn select_accounts(engine: Engine, tail: &str) -> crate::Sql<'static> {
-    let sql = format!(
+fn select_accounts(engine: Engine, tail: impl crate::Fragment) -> crate::Sql<'static> {
+    let sql = text!(
         "select id, username, email, display_name, role, {} as is_active, keycloak_id, {} as mfa_enabled,
                 scim_lowered_from, created_at, updated_at
-           from t_user {tail}",
-        engine.flag("is_active"),
-        engine.flag("mfa_enabled"),
-    );
+           from t_user {tail}", engine.flag("is_active"), engine.flag("mfa_enabled"), tail);
     engine.sql(&sql).into_owned()
 }
 
@@ -368,9 +366,10 @@ pub async fn with_members(
         return Ok(Vec::new());
     }
     let memberships: Vec<MembershipRow> = on!(db, |pool, engine| {
-        sqlx::query_as::<_, MembershipRow>(
-            &engine.sql(&format!("{MEMBERSHIPS} order by m.team_id, m.user_id")),
-        )
+        sqlx::query_as::<_, MembershipRow>(&engine.sql(&text!(
+            "{MEMBERSHIPS} order by m.team_id, m.user_id",
+            MEMBERSHIPS
+        )))
         .fetch_all(pool)
         .await?
     });
@@ -401,12 +400,14 @@ pub async fn group(db: &Database, id: i64) -> Result<Option<ProvisionedGroup>> {
         let Some(team) = team else {
             return Ok(None);
         };
-        let memberships: Vec<MembershipRow> = sqlx::query_as::<_, MembershipRow>(&engine.sql(
-            &format!("{MEMBERSHIPS} where m.team_id = ? order by m.user_id"),
-        ))
-        .bind(id)
-        .fetch_all(&mut *connection)
-        .await?;
+        let memberships: Vec<MembershipRow> =
+            sqlx::query_as::<_, MembershipRow>(&engine.sql(&text!(
+                "{MEMBERSHIPS} where m.team_id = ? order by m.user_id",
+                MEMBERSHIPS
+            )))
+            .bind(id)
+            .fetch_all(&mut *connection)
+            .await?;
         Ok(Some(group_of(team, &memberships)))
     })
 }
@@ -576,7 +577,7 @@ async fn delete_group_once(db: &Database, id: i64) -> Result<Option<String>> {
         // Explicitly, not by the cascade: a capability (the team's webhook) must not outlive its team on an
         // engine that does not run one.
         for table in ["t_team_member", "t_team_target", "t_team_webhook"] {
-            sqlx::query(&engine.sql(&format!("delete from {table} where team_id = ?")))
+            sqlx::query(&engine.sql(&text!("delete from {table} where team_id = ?", table)))
                 .bind(id)
                 .execute(&mut *transaction)
                 .await?;
@@ -742,8 +743,9 @@ async fn written(tx: &mut InTransaction<'_, '_>, id: i64) -> Result<GroupWrite> 
         return Ok(GroupWrite::Absent);
     };
     let memberships: Vec<MembershipRow> = within!(tx, |conn, engine| {
-        sqlx::query_as::<_, MembershipRow>(&engine.sql(&format!(
-            "{MEMBERSHIPS} where m.team_id = ? order by m.user_id"
+        sqlx::query_as::<_, MembershipRow>(&engine.sql(&text!(
+            "{MEMBERSHIPS} where m.team_id = ? order by m.user_id",
+            MEMBERSHIPS
         )))
         .bind(id)
         .fetch_all(&mut *conn)

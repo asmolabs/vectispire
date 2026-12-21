@@ -9,6 +9,8 @@
 //!
 //! The visibility is in the statement, as every target list's is (`narrowing`).
 
+use crate::SqlText;
+use crate::text;
 use crate::{Database, Result, forges as forge_store, narrowing, on};
 use std::collections::{BTreeSet, HashMap};
 use uuid::Uuid;
@@ -35,31 +37,32 @@ const SCANNERS: [Scanner; 5] = [
 ];
 
 /// The predicate true of a finished scan whose row shows `scanner`'s result.
-fn succeeded(scanner: Scanner) -> String {
+fn succeeded(scanner: Scanner) -> SqlText {
     let print = footprint(scanner);
-    let mut either: Vec<String> = print
+    let mut either: Vec<SqlText> = print
         .examined
         .iter()
         .map(|kind| {
-            format!(
+            text!(
                 "concat(',', coalesce(s.examined_types, ''), ',') like '%,{},%'",
                 kind.wire_name()
             )
         })
         .collect();
     if print.sbom {
-        either.push("s.sbom is not null".to_owned());
+        either.push(SqlText::from("s.sbom is not null"));
     }
-    format!("({})", either.join(" or "))
+    text!("({})", SqlText::joined(either, " or "))
 }
 
 /// The predicate true of a finished scan in which `scanner` did not produce and failed: its step among the
 /// failures (`step: reason`, joined by ` | `), or the whole scan failed — which observed nothing.
-fn failed(scanner: Scanner) -> String {
+fn failed(scanner: Scanner) -> SqlText {
     let step = footprint(scanner).step;
-    format!(
+    text!(
         "(not {} and (s.status = 'failed' or coalesce(s.error, '') like '{step}:%' or coalesce(s.error, '') like '%| {step}:%'))",
-        succeeded(scanner)
+        succeeded(scanner),
+        step
     )
 }
 
@@ -108,36 +111,38 @@ impl SightingRow {
 }
 
 /// The statement folding one kind's finished scans per target.
-fn sightings_sql(kind: TargetKind, visible: &Visibility) -> String {
+fn sightings_sql(kind: TargetKind, visible: &Visibility) -> SqlText {
     let column = match kind {
         TargetKind::Repository => "repo_id",
         TargetKind::Container => "container_id",
     };
-    let mut select = format!("select s.{column} as target_id, max(s.created_at) as last_scan");
+    let mut select = text!(
+        "select s.{column} as target_id, max(s.created_at) as last_scan",
+        column
+    );
     for scanner in SCANNERS {
         let name = scanner.wire_name();
-        select.push_str(&format!(
-            ",\n max(case when {} then s.created_at end) as ok_{name},\n max(case when {} then s.created_at end) as failed_{name}",
-            succeeded(scanner),
-            failed(scanner)
-        ));
+        select.push(text!(
+            ",\n max(case when {} then s.created_at end) as ok_{name},\n max(case when {} then s.created_at end) as failed_{name}", succeeded(scanner), failed(scanner), name));
     }
     let narrow = visible.as_filter().map(|targets| {
-        let qualified = format!("s.{column}");
         let predicate = match kind {
-            TargetKind::Repository => narrowing::repositories_in(&qualified, targets),
-            TargetKind::Container => narrowing::containers_in(&qualified, targets),
+            TargetKind::Repository => narrowing::repositories_in("s.repo_id", targets),
+            TargetKind::Container => narrowing::containers_in("s.container_id", targets),
         };
-        format!(" and {predicate}")
+        text!(" and {predicate}", predicate)
     });
     // A container's scan names no repository; a repository's names no image.
     let other = match kind {
         TargetKind::Repository => "",
         TargetKind::Container => " and s.repo_id is null",
     };
-    format!(
+    text!(
         "{select}\n from t_scan s where s.status in ('completed', 'failed') and s.{column} is not null{other}{}\n group by s.{column}",
-        narrow.unwrap_or_default()
+        narrow.unwrap_or_default(),
+        select,
+        column,
+        other
     )
 }
 
@@ -168,7 +173,7 @@ pub async fn targets(db: &Database, visible: &Visibility) -> Result<Vec<NamedTar
     if visible.is_empty() {
         return Ok(Vec::new());
     }
-    let narrow = |predicate: String| format!(" where {predicate}");
+    let narrow = |predicate: SqlText| text!(" where {predicate}", predicate);
     let repository_filter = visible
         .as_filter()
         .map(|t| narrow(narrowing::repositories_in("id", t)))
@@ -177,15 +182,18 @@ pub async fn targets(db: &Database, visible: &Visibility) -> Result<Vec<NamedTar
         .as_filter()
         .map(|t| narrow(narrowing::containers_in("id", t)))
         .unwrap_or_default();
-    let repository_sql =
-        format!("select id, name, url from t_repository{repository_filter} order by id");
+    let repository_sql = text!(
+        "select id, name, url from t_repository{repository_filter} order by id",
+        repository_filter
+    );
     let repositories: Vec<(i64, Option<String>, String)> = on!(db, |pool, engine| {
         sqlx::query_as(&engine.sql(&repository_sql))
             .fetch_all(pool)
             .await?
     });
-    let container_sql = format!(
-        "select id, registry, image_name, tag from t_container{container_filter} order by id"
+    let container_sql = text!(
+        "select id, registry, image_name, tag from t_container{container_filter} order by id",
+        container_filter
     );
     let containers: Vec<(i64, Option<String>, String, String)> = on!(db, |pool, engine| {
         sqlx::query_as(&engine.sql(&container_sql))

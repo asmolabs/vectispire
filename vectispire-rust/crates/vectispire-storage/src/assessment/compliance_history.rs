@@ -5,6 +5,7 @@
 //! **What is written is data**: Java's control plane reads the same rows, and the migration carries them.
 //! The period, the framework's and the status's names are Java's spellings.
 
+use crate::text;
 use crate::{Database, Result, StorageError, flag, on};
 use std::collections::BTreeSet;
 use vectispire_domain::compliance::Framework;
@@ -41,13 +42,10 @@ struct SnapshotRow {
 /// `valueOf` throws on it.
 pub async fn snapshots(db: &Database) -> Result<Vec<ComplianceSnapshot>> {
     let rows: Vec<SnapshotRow> = on!(db, |pool, engine| {
-        sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        sqlx::query_as(&engine.sql(&text!(
             "select period, framework, score, status, targets, observed_targets, fresh_targets, freshness_days,
                     {} as eol, {} as reaches, controls_total, controls_declared, soa_findings, captured_at
-               from t_compliance_snapshot order by period asc, framework asc",
-            engine.flag("eol_enabled"),
-            engine.flag("code_analysis_reaches"),
-        )))
+               from t_compliance_snapshot order by period asc, framework asc", engine.flag("eol_enabled"), engine.flag("code_analysis_reaches"))))
         .fetch_all(pool)
         .await?
     });
@@ -216,12 +214,10 @@ pub async fn repository_evidence(db: &Database) -> Result<Vec<RepositoryEvidence
         .map(|s| s.wire_name())
         .collect();
     let rows: Vec<EvidenceRow> = on!(db, |pool, engine| {
-        let text = format!(
+        let text = text!(
             "select s.status, s.examined_types, s.detected_languages, s.sast_languages from t_scan s
               where s.repo_id is not null
-                and s.id = (select max(l.id) from t_scan l where l.repo_id = s.repo_id and l.status in ({}))",
-            crate::marks(finished.len())
-        );
+                and s.id = (select max(l.id) from t_scan l where l.repo_id = s.repo_id and l.status in ({}))", crate::marks(finished.len()));
         let sql = engine.sql(&text);
         let mut query = sqlx::query_as::<_, EvidenceRow>(&sql);
         for status in &finished {

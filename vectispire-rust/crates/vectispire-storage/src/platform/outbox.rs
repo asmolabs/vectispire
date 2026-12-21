@@ -1,6 +1,7 @@
 //! `t_outbox_message`: messages written in the transaction of the state they describe, and relayed
 //! later — Java's `OutboxService` and its repository. The rows are a data contract with Java's relay.
 
+use crate::text;
 use crate::{Database, InTransaction, Result, on, within};
 use vectispire_domain::outbox::{Outgoing, Status};
 use vectispire_kernel::instant::Instant;
@@ -64,12 +65,10 @@ pub async fn due(db: &Database, types: &[&str], at: Instant, limit: i64) -> Resu
         team_id: Option<i64>,
         attempts: i32,
     }
-    let text = format!(
+    let text = text!(
         "select id, message_type, payload, team_id, attempts from t_outbox_message
           where status = ? and (next_attempt_at is null or next_attempt_at <= ?) and message_type in ({})
-          order by created_at asc, id asc limit {limit}",
-        crate::marks(types.len())
-    );
+          order by created_at asc, id asc limit {limit}", crate::marks(types.len()), limit);
     let rows: Vec<Row> = on!(db, |pool, engine| {
         let sql = engine.sql(&text);
         let mut query = sqlx::query_as::<_, Row>(&sql)

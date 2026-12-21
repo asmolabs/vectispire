@@ -6,6 +6,7 @@
 //! The rule reads the table through `checklist_facts`; the target's deletion and the connection's take their rows
 //! (`target_admin`, `forges::delete_connection`).
 
+use crate::text;
 use crate::{Database, Result, StorageError, on};
 use std::collections::{BTreeMap, HashMap};
 use uuid::Uuid;
@@ -43,7 +44,7 @@ pub async fn project_repositories(
         if batch.is_empty() {
             continue;
         }
-        let text = format!(
+        let text = text!(
             "select project_id, id from t_repository where project_id in ({}) order by id",
             marks(batch.len())
         );
@@ -87,7 +88,7 @@ pub async fn delete_for(db: &Database, repositories: &[i64]) -> Result<u64> {
         if batch.is_empty() {
             continue;
         }
-        let text = format!(
+        let text = text!(
             "delete from t_forge_review_reading where repository_id in ({})",
             marks(batch.len())
         );
@@ -127,7 +128,7 @@ pub async fn import_links(db: &Database, repositories: &[i64]) -> Result<HashMap
         if batch.is_empty() {
             continue;
         }
-        let text = format!(
+        let text = text!(
             "select repository_id, connection_id, forge_id from t_forge_import_link where repository_id in ({})",
             marks(batch.len())
         );
@@ -194,7 +195,7 @@ pub async fn repository_urls(db: &Database, repositories: &[i64]) -> Result<BTre
         if batch.is_empty() {
             continue;
         }
-        let text = format!(
+        let text = text!(
             "select id, url from t_repository where id in ({})",
             marks(batch.len())
         );
@@ -389,12 +390,10 @@ pub async fn all(db: &Database) -> Result<Vec<Stored>> {
         claimed_until: Option<time::OffsetDateTime>,
     }
     let rows: Vec<Row> = on!(db, |pool, engine| {
-        sqlx::query_as::<_, Row>(&engine.sql(&format!(
+        sqlx::query_as::<_, Row>(&engine.sql(&text!(
             "select id, repository_id, wanted_branch, state, connection_id, forge_id, {} as window_days, read_at,
                     reason, evidence, evidence_sha256, claimed_until
-               from t_forge_review_reading order by id",
-            engine.as_bigint("window_days")
-        )))
+               from t_forge_review_reading order by id", engine.as_bigint("window_days"))))
         .fetch_all(pool)
         .await?
     });

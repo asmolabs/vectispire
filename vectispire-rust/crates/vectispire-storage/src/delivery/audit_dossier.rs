@@ -2,6 +2,7 @@
 //! period, the scanners its scans ran, and each target's last scans. The whole estate, as the audit trail is
 //! read — the dossier's readers are the trail's.
 
+use crate::text;
 use crate::{Database, Result, on};
 use vectispire_domain::audit_dossier::{
     Decision, FindingTool, Period, ScanMark, ScannerRuns, ScannerVersions, TargetCoverage,
@@ -109,37 +110,33 @@ pub async fn scanner_versions(db: &Database, period: &Period) -> Result<ScannerV
         time::OffsetDateTime,
     );
     let runs: Vec<RunRow> = on!(db, |pool, engine| {
-        sqlx::query_as(&engine.sql(&format!(
+        sqlx::query_as(&engine.sql(&text!(
             "select e.tool, e.tool_version, e.image_digest, {}, min(e.started_at), max(e.started_at)
                from t_scan_evidence e
               where e.started_at >= ? and e.started_at < ?
               group by e.tool, e.tool_version, e.image_digest
-              order by e.tool, e.tool_version, e.image_digest",
-            engine.as_bigint("count(*)")
-        )))
+              order by e.tool, e.tool_version, e.image_digest", engine.as_bigint("count(*)"))))
         .bind(start)
         .bind(until)
         .fetch_all(pool)
         .await?
     });
     let tools: Vec<(Option<String>, Option<String>, i64)> = on!(db, |pool, engine| {
-        sqlx::query_as(&engine.sql(&format!(
+        sqlx::query_as(&engine.sql(&text!(
             "select t.tool, t.tool_version, {}
                from (select coalesce(nullif(trim(i.tool_name), ''), nullif(trim(i.tool), ''), nullif(trim(i.source), ''))
                             as tool, i.tool_version
                        from t_issue i
                       where i.last_seen_at >= ? and i.first_seen_at < ?) t
               group by t.tool, t.tool_version
-              order by t.tool, t.tool_version",
-            engine.as_bigint("count(*)")
-        )))
+              order by t.tool, t.tool_version", engine.as_bigint("count(*)"))))
         .bind(start)
         .bind(until)
         .fetch_all(pool)
         .await?
     });
     let without: i64 = on!(db, |pool, engine| {
-        sqlx::query_scalar(&engine.sql(&format!(
+        sqlx::query_scalar(&engine.sql(&text!(
             "select {} from t_scan s
               where s.created_at >= ? and s.created_at < ? and s.status = ?
                 and not exists (select 1 from t_scan_evidence e where e.scan_id = s.id)",
@@ -205,7 +202,7 @@ pub async fn coverage(
         .await?
     });
     let counts: Vec<(Option<i64>, Option<i64>, i64, i64)> = on!(db, |pool, engine| {
-        sqlx::query_as(&engine.sql(&format!(
+        sqlx::query_as(&engine.sql(&text!(
             "select s.repo_id, s.container_id, {}, {} from t_scan s
               where s.created_at >= ? and s.created_at < ?
               group by s.repo_id, s.container_id",

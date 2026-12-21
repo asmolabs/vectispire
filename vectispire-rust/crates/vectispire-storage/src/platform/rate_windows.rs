@@ -8,6 +8,7 @@
 //! primary key arbitrated, a second update on a lost insert and a read, each committing on its own: the
 //! read could see hits made after its own and refuse a request that was within the ceiling.
 
+use crate::text;
 use crate::{Database, Engine, Result, StorageError, is_lock_failure, on};
 use vectispire_domain::rate_window::Window;
 
@@ -50,7 +51,7 @@ async fn hit_once(db: &Database, window: &Window) -> Result<u32> {
             .bind(window.closes().offset_date_time())
             .execute(&mut *transaction)
             .await?;
-        let hits: i64 = sqlx::query_scalar(&engine.sql(&format!(
+        let hits: i64 = sqlx::query_scalar(&engine.sql(&text!(
             "select {} from t_rate_window where window_key = ?",
             engine.as_bigint("hits")
         )))

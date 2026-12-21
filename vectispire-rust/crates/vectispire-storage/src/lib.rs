@@ -2,7 +2,8 @@
 //!
 //! Every query of the control plane is a typed function here; nothing else in the workspace
 //! depends on `sqlx`, so a handler writing SQL does not compile — the rule Java held with
-//! ArchUnit. Every value is a bound parameter: there is no function taking a query string
+//! ArchUnit. Every value is a bound parameter, and the type of a statement's text holds it ([`text`]): a
+//! `&'static str` or fragments of them, never a `String` — there is no function taking a query string
 //! (`fixtures`, compiled for the test suites only, is the one exception, and says so).
 //!
 //! **Two engines, one source.** MySQL and PostgreSQL run the same functions: a query is written
@@ -22,27 +23,31 @@ pub mod fixtures;
 pub mod migration;
 pub(crate) mod narrowing;
 pub mod platform;
+pub mod text;
 
 #[cfg(feature = "db-tests")]
 pub use migration::schema_dump;
 pub(crate) use migration::script;
 pub use migration::{java_import, java_schema, migrate};
+pub(crate) use text::text;
+pub use text::{Fragment, Sql, SqlText, Statement};
 pub use {assessment::*, delivery::*, findings::*, platform::*};
 
 use sqlx::mysql::{MySqlConnectOptions, MySqlPool, MySqlPoolOptions};
 use sqlx::postgres::{PgConnectOptions, PgPool, PgPoolOptions};
-use std::borrow::Cow;
 use std::str::FromStr as _;
 use std::time::Duration;
 
 #[derive(Debug, thiserror::Error)]
 pub enum StorageError {
-    #[error("database: {0}")]
-    Database(sqlx::Error),
+    /// The driver's own failure, and the statement it came from ([`Failure::operation`]).
+    #[error("database, {0}")]
+    Database(Failure),
     /// The database is there and answered nothing in time — no connection free, or a statement cut by its
-    /// timeout. Not a defect of the request: the server answers 503 and asks to come back.
-    #[error("database busy: {0}")]
-    Busy(Busy),
+    /// timeout. Not a defect of the request: the server answers 503 and asks to come back. The operation says
+    /// which statement waited: the one to look at before the pool is resized or the timeout raised.
+    #[error("database busy, at {1}: {0}")]
+    Busy(Busy, Operation),
     #[error("migration: {0}")]
     Migration(String),
     /// A row the schema says cannot be there — an unknown role, a malformed id. Reported, never
@@ -51,6 +56,87 @@ pub enum StorageError {
     Corrupt(String),
     #[error("unsupported database URL: {0}")]
     UnsupportedUrl(String),
+}
+
+impl StorageError {
+    /// The statement that failed, when the failure is the database's.
+    #[must_use]
+    pub const fn operation(&self) -> Option<Operation> {
+        match self {
+            Self::Database(failure) => Some(failure.operation),
+            Self::Busy(_, operation) => Some(*operation),
+            Self::Migration(_) | Self::Corrupt(_) | Self::UnsupportedUrl(_) => None,
+        }
+    }
+}
+
+/// Which statement failed: the place in this crate where its error left the driver.
+///
+/// Nobody names it — a name written at each of some nine hundred statements is one a copied statement keeps
+/// from its original, and the log then points at the wrong query with full confidence. The compiler knows where
+/// the error was converted (`#[track_caller]` on the conversions from `sqlx::Error`), so the operation is that
+/// place, exact for the release that logged it, and a statement cannot be written without one.
+///
+/// A source path and a line, both compiled in: no SQL, no bound value, nothing of the request. It goes to the
+/// log with the failure; the client is answered a reference only (`ApiError::internal`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Operation(&'static std::panic::Location<'static>);
+
+impl Operation {
+    /// Where the caller stands — the conversions' own caller, since they are `#[track_caller]` too.
+    #[must_use]
+    #[track_caller]
+    pub fn here() -> Self {
+        Self(std::panic::Location::caller())
+    }
+
+    /// The module's file below the crate's `src/` — `platform/agent_admin.rs` — whatever directory the build
+    /// ran in, so two builds of one release name an operation alike.
+    #[must_use]
+    pub fn file(&self) -> &'static str {
+        let file = self.0.file();
+        file.rsplit_once("/src/").map_or(file, |(_, below)| below)
+    }
+
+    #[must_use]
+    pub const fn line(&self) -> u32 {
+        self.0.line()
+    }
+}
+
+impl std::fmt::Display for Operation {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "{}:{}", self.file(), self.line())
+    }
+}
+
+/// A failure of the driver with the statement it came from. Reads as the `sqlx::Error` it wraps, so a caller
+/// asking whether it was a lock wait or a unique violation asks as before.
+#[derive(Debug)]
+pub struct Failure {
+    operation: Operation,
+    source: sqlx::Error,
+}
+
+impl Failure {
+    #[must_use]
+    pub const fn operation(&self) -> Operation {
+        self.operation
+    }
+}
+
+impl std::fmt::Display for Failure {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "at {}: {}", self.operation, self.source)
+    }
+}
+
+impl std::ops::Deref for Failure {
+    type Target = sqlx::Error;
+
+    fn deref(&self) -> &sqlx::Error {
+        &self.source
+    }
 }
 
 /// Why the database could not serve a request in time.
@@ -67,14 +153,35 @@ pub enum Busy {
     StatementTimedOut,
 }
 
+/// A driver's result as this crate's, where no `?` converts it — a `match` arm, a value returned as it is.
+pub(crate) trait Stored<T> {
+    /// The error converted where this is called, which is the operation it names.
+    fn stored(self) -> Result<T, StorageError>;
+}
+
+impl<T> Stored<T> for Result<T, sqlx::Error> {
+    #[track_caller]
+    fn stored(self) -> Result<T, StorageError> {
+        match self {
+            Ok(value) => Ok(value),
+            Err(error) => Err(StorageError::from(error)),
+        }
+    }
+}
+
 impl From<sqlx::Error> for StorageError {
+    /// `#[track_caller]`: the `?` that converts the driver's error is the statement's place, and what
+    /// [`Operation`] records. A conversion handed over as a function (to `map_err`, by its path) has no
+    /// caller to name and would record this file instead — where there is no `?`, [`Stored::stored`].
+    #[track_caller]
     fn from(error: sqlx::Error) -> Self {
         // PostgreSQL's `query_canceled` (what `statement_timeout` raises); MySQL's ER_QUERY_TIMEOUT (3024,
         // `max_execution_time`).
         const POSTGRES_CANCELED: &str = "57014";
         const MYSQL_QUERY_TIMEOUT: u16 = 3024;
+        let operation = Operation::here();
         if matches!(error, sqlx::Error::PoolTimedOut) {
-            return Self::Busy(Busy::PoolExhausted);
+            return Self::Busy(Busy::PoolExhausted, operation);
         }
         let timed_out = error.as_database_error().is_some_and(|database| {
             database
@@ -89,9 +196,12 @@ impl From<sqlx::Error> for StorageError {
                 )
         });
         if timed_out {
-            return Self::Busy(Busy::StatementTimedOut);
+            return Self::Busy(Busy::StatementTimedOut, operation);
         }
-        Self::Database(error)
+        Self::Database(Failure {
+            operation,
+            source: error,
+        })
     }
 }
 
@@ -153,46 +263,25 @@ impl Engine {
         }
     }
 
-    /// A query written for MySQL — `?` placeholders, backtick-quoted identifiers — spelled for
+    /// A statement written for MySQL — `?` placeholders, backtick-quoted identifiers — spelled for
     /// this engine: `$1, $2…` and double quotes on PostgreSQL. String literals are left alone.
+    ///
+    /// Takes a `&'static str` or a `&`[`SqlText`] and nothing else ([`text`]): a `String` is not a statement.
+    /// A `&'static str` is spelled once for the life of the process.
     ///
     /// Expects SQL without `--` or `/*` comments: comments outside literals are not scanned.
     #[must_use]
-    pub fn sql(self, text: &str) -> Sql<'_> {
-        debug_assert!(
-            !has_sql_comment(text),
-            "Engine::sql expects comment-free SQL (found `--` or `/*`)"
-        );
-        if self == Self::MySql || !text.contains(['?', '`']) {
-            return Sql(Cow::Borrowed(text));
-        }
-        let mut out = String::with_capacity(text.len() + 8);
-        let (mut parameter, mut in_literal) = (0, false);
-        for c in text.chars() {
-            match c {
-                '\'' => {
-                    in_literal = !in_literal;
-                    out.push(c);
-                }
-                '?' if !in_literal => {
-                    parameter += 1;
-                    out.push('$');
-                    out.push_str(&parameter.to_string());
-                }
-                '`' if !in_literal => out.push('"'),
-                other => out.push(other),
-            }
-        }
-        Sql(Cow::Owned(out))
+    pub fn sql<'a>(self, text: impl Statement<'a>) -> Sql<'a> {
+        text.spelled(self)
     }
 
     /// An integer expression as a 64-bit integer on either engine: the drivers decode strictly, and
     /// `max(int)` or `coalesce(int, 0)` come back as different widths on each.
     #[must_use]
-    pub fn as_bigint(self, expression: &str) -> String {
+    pub fn as_bigint(self, expression: impl Fragment) -> SqlText {
         match self {
-            Self::MySql => format!("cast({expression} as signed)"),
-            Self::Postgres => format!("cast({expression} as bigint)"),
+            Self::MySql => text!("cast({expression} as signed)", expression),
+            Self::Postgres => text!("cast({expression} as bigint)", expression),
         }
     }
 
@@ -200,58 +289,11 @@ impl Engine {
     /// `tinyint(1)` decode differently depending on the protocol, PostgreSQL's `boolean` does not
     /// compare to an integer at all. Decoded as `i64` and converted by [`flag`].
     #[must_use]
-    pub fn flag(self, column: &str) -> String {
+    pub fn flag(self, column: impl Fragment) -> SqlText {
         match self {
-            Self::MySql => format!("({column} <> 0)"),
-            Self::Postgres => format!("({column})::int::int8"),
+            Self::MySql => text!("({column} <> 0)", column),
+            Self::Postgres => text!("({column})::int::int8", column),
         }
-    }
-}
-
-/// A statement as [`Engine::sql`] spelled it for one engine — the only text, besides a `&'static str`
-/// literal, that sqlx is handed here.
-///
-/// sqlx 0.9 refuses a query string that is not a literal unless it is wrapped in `AssertSqlSafe`, a
-/// reminder to audit it for injection. This crate's rule is that a statement is built from compile-time
-/// text and the engine's spellings ([`Engine::as_bigint`], [`Engine::flag`]), every value bound; going
-/// through [`Engine::sql`] is that audit, made once, here, rather than an `AssertSqlSafe` at each of some
-/// eight hundred calls, where it would stop being read. A `String` built some other way still does not
-/// compile as a query.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Sql<'a>(Cow<'a, str>);
-
-impl Sql<'_> {
-    /// The statement, owning its text.
-    #[must_use]
-    pub fn into_owned(self) -> Sql<'static> {
-        Sql(Cow::Owned(self.0.into_owned()))
-    }
-
-    #[must_use]
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-}
-
-impl std::ops::Deref for Sql<'_> {
-    type Target = str;
-
-    fn deref(&self) -> &str {
-        &self.0
-    }
-}
-
-impl std::fmt::Display for Sql<'_> {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str(&self.0)
-    }
-}
-
-/// By reference only, as every call site already wrote it (`sqlx::query(&engine.sql(…))`): an owned form beside it
-/// would have clippy ask each of them to drop the `&`. sqlx copies the text either way.
-impl sqlx::SqlSafeStr for &Sql<'_> {
-    fn into_sql_str(self) -> sqlx::SqlStr {
-        sqlx::AssertSqlSafe(self.0.as_ref()).into_sql_str()
     }
 }
 
@@ -320,41 +362,9 @@ macro_rules! within {
 
 pub(crate) use within;
 
-/// Whether `text` contains a `--` or `/*` SQL comment outside `'…'` string literals.
-// `debug_assert!` in `Engine::sql` still resolves names in release builds, so the helper stays compiled.
-#[cfg_attr(not(debug_assertions), allow(dead_code))]
-fn has_sql_comment(text: &str) -> bool {
-    let bytes = text.as_bytes();
-    let mut in_literal = false;
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'\'' {
-            in_literal = !in_literal;
-        } else if !in_literal
-            && i + 1 < bytes.len()
-            && ((bytes[i] == b'-' && bytes[i + 1] == b'-')
-                || (bytes[i] == b'/' && bytes[i + 1] == b'*'))
-        {
-            return true;
-        }
-        i += 1;
-    }
-    false
-}
-
 /// Comma-separated `?` placeholders (`count` of them) for `in (…)` and multi-row `values (…)` clauses.
-pub(crate) fn marks(count: usize) -> String {
-    if count == 0 {
-        return String::new();
-    }
-    let mut out = String::with_capacity(count * 3 - 2);
-    for i in 0..count {
-        if i > 0 {
-            out.push_str(", ");
-        }
-        out.push('?');
-    }
-    out
+pub(crate) fn marks(count: usize) -> SqlText {
+    SqlText::joined(std::iter::repeat_n("?", count), ", ")
 }
 
 /// Inserts one row and returns its generated `id`: `done.last_insert_id()` from MySQL's OK packet
@@ -370,7 +380,7 @@ macro_rules! insert_returning_id {
                 $binds
                     .execute(&mut ***transaction)
                     .await
-                    .map_err($crate::StorageError::from)
+                    .map_err(|error| $crate::StorageError::from(error))
                     .and_then(|done| {
                         i64::try_from(done.last_insert_id()).map_err(|_| {
                             $crate::StorageError::Corrupt("inserted id past i64".to_owned())
@@ -378,12 +388,12 @@ macro_rules! insert_returning_id {
                     })
             }
             $crate::InTransaction::Postgres(transaction) => {
-                let text = format!("{} returning id", $crate::Engine::Postgres.sql($sql));
-                let $q = sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(text));
+                let text = $crate::text!("{} returning id", $crate::Engine::Postgres.sql($sql));
+                let $q = sqlx::query_scalar::<_, i64>(&$crate::Engine::Postgres.sql(&text));
                 $binds
                     .fetch_one(&mut ***transaction)
                     .await
-                    .map_err($crate::StorageError::from)
+                    .map_err(|error| $crate::StorageError::from(error))
             }
         }
     }};
@@ -394,7 +404,7 @@ macro_rules! insert_returning_id {
                 $binds
                     .execute(pool)
                     .await
-                    .map_err($crate::StorageError::from)
+                    .map_err(|error| $crate::StorageError::from(error))
                     .and_then(|done| {
                         i64::try_from(done.last_insert_id()).map_err(|_| {
                             $crate::StorageError::Corrupt("inserted id past i64".to_owned())
@@ -402,12 +412,12 @@ macro_rules! insert_returning_id {
                     })
             }
             $crate::Pool::Postgres(pool) => {
-                let text = format!("{} returning id", $crate::Engine::Postgres.sql($sql));
-                let $q = sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(text));
+                let text = $crate::text!("{} returning id", $crate::Engine::Postgres.sql($sql));
+                let $q = sqlx::query_scalar::<_, i64>(&$crate::Engine::Postgres.sql(&text));
                 $binds
                     .fetch_one(pool)
                     .await
-                    .map_err($crate::StorageError::from)
+                    .map_err(|error| $crate::StorageError::from(error))
             }
         }
     }};
@@ -577,30 +587,129 @@ pub(crate) fn is_lock_failure(error: &sqlx::Error) -> bool {
 mod tests {
     use super::*;
 
+    /// The operation is the `?` that took the error from the driver — in the function that ran the statement,
+    /// through the errors that wrap a `StorageError` too — and a busy database names its statement as well.
     #[test]
-    fn mysql_text_is_spelled_for_postgres() {
-        let text = "select `key`, value from t where a = ? and b = '?`' and c = ?";
-        assert_eq!(Engine::MySql.sql(text).as_str(), text);
+    fn a_failure_names_the_statement_it_came_from() {
+        fn statement() -> (u32, Result<()>) {
+            let failed: std::result::Result<(), sqlx::Error> = Err(sqlx::Error::RowNotFound);
+            #[rustfmt::skip]
+            let answer = (line!(), (|| { failed?; Ok(()) })());
+            answer
+        }
+        fn folding() -> (u32, std::result::Result<(), backlog::FoldError>) {
+            let failed: std::result::Result<(), sqlx::Error> = Err(sqlx::Error::PoolTimedOut);
+            #[rustfmt::skip]
+            let answer = (line!(), (|| { failed?; Ok(()) })());
+            answer
+        }
+        let (line, failed) = statement();
+        let error = failed.expect_err("a failure");
+        let operation = error.operation().expect("a database failure has one");
+        assert_eq!((operation.file(), operation.line()), ("lib.rs", line));
         assert_eq!(
-            Engine::Postgres.sql(text).as_str(),
-            "select \"key\", value from t where a = $1 and b = '?`' and c = $2"
+            error.to_string(),
+            format!("database, at lib.rs:{line}: {}", sqlx::Error::RowNotFound)
         );
+
+        let (line, folded) = folding();
+        match folded.expect_err("a failure") {
+            backlog::FoldError::Storage(StorageError::Busy(Busy::PoolExhausted, operation)) => {
+                assert_eq!((operation.file(), operation.line()), ("lib.rs", line));
+            }
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(StorageError::Corrupt("a row".to_owned()).operation(), None);
+    }
+
+    /// The doors out of [`text`], and who may use them. The type refuses a `String` as statement text; these
+    /// are the ways around the type, each allowed where its reason holds and nowhere else — a new use fails
+    /// here, with the file's name, instead of passing review as one more of many.
+    #[test]
+    fn no_statement_text_leaves_the_type() {
+        fn sources(directory: &std::path::Path, found: &mut Vec<std::path::PathBuf>) {
+            for entry in std::fs::read_dir(directory).expect("the crate's sources") {
+                let path = entry.expect("an entry").path();
+                if path.is_dir() {
+                    sources(&path, found);
+                } else if path.extension().is_some_and(|extension| extension == "rs") {
+                    found.push(path);
+                }
+            }
+        }
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut files = Vec::new();
+        sources(&root, &mut files);
+        assert!(
+            files.len() > 100,
+            "the walk found the crate: {}",
+            files.len()
+        );
+
+        // Written in halves, or this file would name what it forbids.
+        let assertion = ["Assert", "SqlSafe"].concat();
+        let builder = ["Query", "Builder"].concat();
+        let door = ["unchecked", "("].concat();
+        let composed = ["::comp", "osed("].concat();
+        let leaked = [".le", "ak("].concat();
+        let by_function = ["map_err(StorageError", "::from)"].concat();
+        let by_into = ["map_err(Into", "::into)"].concat();
+
+        let mut refused = Vec::new();
+        for file in &files {
+            let name = file
+                .strip_prefix(&root)
+                .expect("under src")
+                .to_string_lossy()
+                .replace('\\', "/");
+            let source = std::fs::read_to_string(file).expect("a source file");
+            let is_text = name == "text.rs";
+            // The migrations run scripts embedded in the binary and name tables read from a catalogue; the
+            // fixtures run what a test wrote and are compiled into no binary.
+            let runs_foreign_text = name.starts_with("migration/") || name == "fixtures.rs";
+            let mut refuse = |needle: &str, why: &str| {
+                if source.contains(needle) {
+                    refused.push(format!("{name}: `{needle}` — {why}"));
+                }
+            };
+            if !is_text && !runs_foreign_text {
+                refuse(
+                    &assertion,
+                    "a statement is a `&'static str` or a `SqlText`, through `Engine::sql`",
+                );
+                refuse(
+                    &door,
+                    "text from outside the type: migrations and fixtures only",
+                );
+            }
+            if !is_text {
+                // sqlx's builder takes any `Display` as statement text: `text!` and `marks` say the same
+                // with fragments.
+                refuse(&builder, "its `push` takes any text; use `text!` and bind");
+                refuse(&composed, "`text!` alone builds a `SqlText` from a format");
+                // A leaked `String` is a `&'static str` the compiler did not write.
+                refuse(&leaked, "leaking makes a `'static` text of a runtime value");
+            }
+            // A conversion handed over as a function records this crate's root as the operation.
+            refuse(&by_function, "use `.stored()`: the operation is its caller");
+            refuse(&by_into, "use `.stored()`: the operation is its caller");
+        }
+        assert!(refused.is_empty(), "{}", refused.join("\n"));
+    }
+
+    #[test]
+    fn a_result_converted_without_a_question_mark_names_its_own_line() {
+        let failed: Result<(), sqlx::Error> = Err(sqlx::Error::RowNotFound);
+        let line = line!() + 1;
+        let error = failed.stored().expect_err("an error");
+        let operation = error.operation().expect("an operation");
+        assert_eq!((operation.file(), operation.line()), ("lib.rs", line));
     }
 
     #[test]
     fn marks_joins_question_marks() {
-        assert_eq!(marks(0), "");
-        assert_eq!(marks(1), "?");
-        assert_eq!(marks(3), "?, ?, ?");
-    }
-
-    #[test]
-    fn detects_sql_comments_outside_string_literals_only() {
-        assert!(!has_sql_comment(
-            "update t set ca_pem = '-----BEGIN CERTIFICATE-----' where id = ?"
-        ));
-        assert!(!has_sql_comment("select '/*' from t where a = ?"));
-        assert!(has_sql_comment("select 1 -- comment\nfrom t"));
-        assert!(has_sql_comment("select /* comment */ 1"));
+        assert_eq!(marks(0).as_str(), "");
+        assert_eq!(marks(1).as_str(), "?");
+        assert_eq!(marks(3).as_str(), "?, ?, ?");
     }
 }

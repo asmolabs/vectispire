@@ -5,6 +5,7 @@
 //! same dialect — `MigrationDialect`'s placeholders, MySQL's `DELIMITER`, PostgreSQL's dollar quotes —
 //! so one reader serves both.
 
+use crate::text;
 use crate::{Database, Engine, Result, StorageError, on};
 use std::collections::HashMap;
 
@@ -162,7 +163,7 @@ pub(crate) const fn current_schema(engine: Engine) -> &'static str {
 
 pub(crate) async fn table_exists(db: &Database, table: &str) -> Result<bool> {
     on!(db, |pool, engine| {
-        let sql = format!(
+        let sql = text!(
             "select count(*) from information_schema.tables where table_schema = {} and table_name = ?",
             current_schema(engine)
         );

@@ -9,6 +9,7 @@
 //! counted by the database (`count_attempt`), never read, incremented and written back.
 
 use crate::eviction::rerun_on_eviction;
+use crate::text;
 use crate::{Database, Result, StorageError, flag, on};
 use vectispire_domain::mfa::CHALLENGES_PER_ACCOUNT;
 use vectispire_kernel::ids::UserId;
@@ -40,7 +41,7 @@ struct FactorRow {
 
 pub async fn factor(db: &Database, account: UserId) -> Result<Option<StoredFactor>> {
     let row: Option<FactorRow> = on!(db, |pool, engine| {
-        sqlx::query_as::<_, FactorRow>(&engine.sql(&format!(
+        sqlx::query_as::<_, FactorRow>(&engine.sql(&text!(
             "select {} as enabled, totp_secret, mfa_backup_codes from t_user where id = ?",
             engine.flag("mfa_enabled")
         )))
@@ -132,10 +133,10 @@ async fn replace_once(
         ProvedBy::TimeStep(_) => " and (totp_last_step is null or totp_last_step < ?)",
         ProvedBy::BackupCodes(_) => " and mfa_backup_codes = ?",
     };
-    let statement = format!(
+    let statement = text!(
         "update t_user set totp_secret = ?, mfa_backup_codes = ?, totp_last_step = ?, updated_at = ?
           where id = ? and mfa_enabled = true{secret_held}{proof_unspent}"
-    );
+    , secret_held, proof_unspent);
     on!(db, |pool, engine| {
         let mut transaction = pool.begin().await?;
         let mut update = sqlx::query(&engine.sql(&statement))
@@ -412,7 +413,7 @@ async fn remember_challenge_once(
                 .execute(&mut *tx)
                 .await?;
         }
-        let live: i64 = sqlx::query_scalar(&engine.sql(&format!(
+        let live: i64 = sqlx::query_scalar(&engine.sql(&text!(
             "select {} from t_mfa_challenge where expires_at > ?",
             engine.as_bigint("count(*)")
         )))
@@ -443,10 +444,8 @@ async fn remember_challenge_once(
 
 pub async fn challenge(db: &Database, token_hash: &str) -> Result<Option<Challenge>> {
     on!(db, |pool, engine| {
-        Ok(sqlx::query_as::<_, Challenge>(&engine.sql(&format!(
-            "select user_id, expires_at, {} as attempts, user_agent, ip_address from t_mfa_challenge where token_hash = ?",
-            engine.as_bigint("attempts")
-        )))
+        Ok(sqlx::query_as::<_, Challenge>(&engine.sql(&text!(
+            "select user_id, expires_at, {} as attempts, user_agent, ip_address from t_mfa_challenge where token_hash = ?", engine.as_bigint("attempts"))))
         .bind(token_hash)
         .fetch_optional(pool)
         .await?)
@@ -481,7 +480,7 @@ async fn count_attempt_once(db: &Database, token_hash: &str) -> Result<Option<i6
         .bind(token_hash)
         .execute(&mut *tx)
         .await?;
-        let count: Option<i64> = sqlx::query_scalar(&engine.sql(&format!(
+        let count: Option<i64> = sqlx::query_scalar(&engine.sql(&text!(
             "select {} from t_mfa_challenge where token_hash = ?",
             engine.as_bigint("attempts")
         )))

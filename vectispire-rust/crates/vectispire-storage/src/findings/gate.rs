@@ -1,8 +1,10 @@
 //! The gate's tables: stored policies (`t_gate_policy`, versioned, one active per scope) and the
 //! verdict register (`t_gate_verdict`) — and the reads a verdict is made of.
 
+use crate::SqlText;
 use crate::eviction::rerun_on_eviction;
 use crate::narrowing::targets_in;
+use crate::text;
 use crate::{Database, Engine, Result, StorageError, flag, is_lock_failure, on};
 use std::collections::HashMap;
 use vectispire_domain::api::PolicyKind;
@@ -82,17 +84,10 @@ impl PolicyRow {
 /// scope key never matches it.
 pub async fn active_policies(db: &Database) -> Result<Vec<PolicyVersion>> {
     let rows: Vec<PolicyRow> = on!(db, |pool, engine| {
-        let sql = format!(
+        let sql = text!(
             "select target_kind, target_id, version, fail_on_severity, {}, {}, {}, {}, {}, {}, note, created_by, created_at
-               from t_gate_policy where is_active is true order by id",
-            alias(engine, "fail_on_kev"),
-            alias(engine, "fixable_only"),
-            alias(engine, "include_triaged"),
-            alias(engine, "include_ai_review"),
-            alias(engine, "fail_on_uncovered_languages"),
-            alias(engine, "include_plugins"),
-        );
-        sqlx::query_as::<_, PolicyRow>(sqlx::AssertSqlSafe(sql))
+               from t_gate_policy where is_active is true order by id", alias(engine, "fail_on_kev"), alias(engine, "fixable_only"), alias(engine, "include_triaged"), alias(engine, "include_ai_review"), alias(engine, "fail_on_uncovered_languages"), alias(engine, "include_plugins"));
+        sqlx::query_as::<_, PolicyRow>(&engine.sql(&sql))
             .fetch_all(pool)
             .await?
     });
@@ -102,8 +97,8 @@ pub async fn active_policies(db: &Database) -> Result<Vec<PolicyVersion>> {
         .collect())
 }
 
-fn alias(engine: Engine, column: &str) -> String {
-    format!("{} as {column}", engine.flag(column))
+fn alias(engine: Engine, column: &'static str) -> SqlText {
+    text!("{} as {column}", engine.flag(column), column)
 }
 
 /// A new active version for the scope: the previous one superseded, the version one past the
@@ -165,7 +160,7 @@ async fn store_once(
         .bind(id)
         .execute(&mut *transaction)
         .await?;
-        let highest: i64 = sqlx::query_scalar(&engine.sql(&format!(
+        let highest: i64 = sqlx::query_scalar(&engine.sql(&text!(
             "select {} from t_gate_policy where target_kind = ? and target_id = ?",
             engine.as_bigint("coalesce(max(version), 0)")
         )))
@@ -197,16 +192,9 @@ async fn store_once(
         .bind(now.offset_date_time())
         .execute(&mut *transaction)
         .await?;
-        let sql = format!(
+        let sql = text!(
             "select target_kind, target_id, version, fail_on_severity, {}, {}, {}, {}, {}, {}, note, created_by, created_at
-               from t_gate_policy where target_kind = ? and target_id = ? and version = ?",
-            alias(engine, "fail_on_kev"),
-            alias(engine, "fixable_only"),
-            alias(engine, "include_triaged"),
-            alias(engine, "include_ai_review"),
-            alias(engine, "fail_on_uncovered_languages"),
-            alias(engine, "include_plugins"),
-        );
+               from t_gate_policy where target_kind = ? and target_id = ? and version = ?", alias(engine, "fail_on_kev"), alias(engine, "fixable_only"), alias(engine, "include_triaged"), alias(engine, "include_ai_review"), alias(engine, "fail_on_uncovered_languages"), alias(engine, "include_plugins"));
         let row: PolicyRow = sqlx::query_as::<_, PolicyRow>(&engine.sql(&sql))
             .bind(kind)
             .bind(id)
@@ -265,11 +253,9 @@ pub async fn open_issues(db: &Database, target: ScanTarget) -> Result<Vec<GateIs
         ScanTarget::Container(_) => "repo_id is null and container_id = ?",
     };
     let rows: Vec<IssueRow> = on!(db, |pool, engine| {
-        let sql = format!(
+        let sql = text!(
             "select id, state, type, severity, identifier, package_name, fix_versions, {} as is_kev, triage_status
-               from t_issue where state = 'open' and {condition} order by id",
-            engine.flag("is_kev")
-        );
+               from t_issue where state = 'open' and {condition} order by id", engine.flag("is_kev"), condition);
         sqlx::query_as::<_, IssueRow>(&engine.sql(&sql))
             .bind(target.id())
             .fetch_all(pool)
@@ -315,16 +301,14 @@ pub async fn open_issues_by_target(
     db: &Database,
     visible: &Visibility,
 ) -> Result<HashMap<ScanTarget, Vec<GateIssue>>> {
-    let narrowed = visible.as_filter().map_or_else(String::new, |targets| {
-        format!(" and {}", targets_in("repo_id", "container_id", targets))
+    let narrowed = visible.as_filter().map_or_else(SqlText::new, |targets| {
+        text!(" and {}", targets_in("repo_id", "container_id", targets))
     });
     let rows: Vec<AttributedIssueRow> = on!(db, |pool, engine| {
-        let sql = format!(
+        let sql = text!(
             "select repo_id, container_id, id, state, type, severity, identifier, package_name, fix_versions, {} as is_kev,
                     triage_status
-               from t_issue where state = 'open'{narrowed} order by id",
-            engine.flag("is_kev")
-        );
+               from t_issue where state = 'open'{narrowed} order by id", engine.flag("is_kev"), narrowed);
         sqlx::query_as::<_, AttributedIssueRow>(&engine.sql(&sql))
             .fetch_all(pool)
             .await?
@@ -356,8 +340,9 @@ pub async fn latest_finished_scan(db: &Database, target: ScanTarget) -> Result<O
         ScanTarget::Container(_) => "container_id",
     };
     let status: Option<String> = on!(db, |pool, engine| {
-        let sql = format!(
-            "select status from t_scan where {column} = ? and status in ('completed', 'failed') order by id desc limit 1"
+        let sql = text!(
+            "select status from t_scan where {column} = ? and status in ('completed', 'failed') order by id desc limit 1",
+            column
         );
         sqlx::query_scalar(&engine.sql(&sql))
             .bind(target.id())
@@ -374,7 +359,7 @@ pub async fn target_exists(db: &Database, target: ScanTarget) -> Result<bool> {
         ScanTarget::Container(_) => "t_container",
     };
     let count: i64 = on!(db, |pool, engine| {
-        sqlx::query_scalar(&engine.sql(&format!("select count(*) from {table} where id = ?")))
+        sqlx::query_scalar(&engine.sql(&text!("select count(*) from {table} where id = ?", table)))
             .bind(target.id())
             .fetch_one(pool)
             .await?

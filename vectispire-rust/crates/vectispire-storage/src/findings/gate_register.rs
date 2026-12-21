@@ -6,7 +6,9 @@
 //! the row's repository when it names one and its image otherwise: every row read is one the reader may
 //! see, and so is the row the next cursor names.
 
+use crate::SqlText;
 use crate::narrowing::targets_in;
+use crate::text;
 use crate::{Database, Result, flag, on};
 use vectispire_domain::gate_register::{RegisterCursor, VerdictRow};
 use vectispire_domain::visibility::Visibility;
@@ -44,24 +46,23 @@ pub async fn verdicts(
     }
     // A second statement shape rather than `(? is null or …)`: PostgreSQL cannot type an untyped null.
     if cursor.is_some() {
-        conditions.push("(v.decided_at < ? or (v.decided_at = ? and v.id < ?))".to_owned());
+        conditions.push(SqlText::from(
+            "(v.decided_at < ? or (v.decided_at = ? and v.id < ?))",
+        ));
     }
     let clause = if conditions.is_empty() {
-        String::new()
+        SqlText::new()
     } else {
-        format!("where {}", conditions.join(" and "))
+        text!("where {}", SqlText::joined(&conditions, " and "))
     };
     let rows: Vec<Row> = on!(db, |pool, engine| {
-        let sql = format!(
+        let sql = text!(
             "select v.id, v.repo_id, v.container_id, {} as passed, v.evaluated, v.violations, v.critical_count,
                     v.high_count, v.medium_count, v.low_count, v.fail_on_severity, v.policy_source, v.policy_version,
                     {} as relaxations_ignored, v.decided_at, v.decided_by
                from t_gate_verdict v {clause}
               order by v.decided_at desc, v.id desc
-              limit ?",
-            engine.flag("v.passed"),
-            engine.flag("v.relaxations_ignored")
-        );
+              limit ?", engine.flag("v.passed"), engine.flag("v.relaxations_ignored"), clause);
         let sql = engine.sql(&sql);
         let mut query = sqlx::query_as::<_, Row>(&sql);
         if let Some(cursor) = cursor {

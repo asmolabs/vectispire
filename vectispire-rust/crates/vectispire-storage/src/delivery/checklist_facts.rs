@@ -9,6 +9,7 @@
 
 #![allow(clippy::type_complexity)]
 
+use crate::text;
 use crate::{Database, Result, flag, on};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use vectispire_domain::checklists::measurement::{
@@ -69,14 +70,11 @@ async fn newest_examining(
     let pattern = format!("%,{},%", kind.wire_name());
     for batch in batches(repositories) {
         let rows: Vec<Examining> = on!(db, |pool, engine| {
-            let sql = format!(
+            let sql = text!(
                 "select s.repo_id, s.id, s.created_at, {sbom} as has_sbom from t_scan s
                   where s.repo_id in ({m})
                     and s.id = (select max(l.id) from t_scan l where l.repo_id = s.repo_id and l.status = ?
-                                and concat(',', l.examined_types, ',') like ?)",
-                sbom = engine.flag("s.has_sbom"),
-                m = marks(batch.len())
-            );
+                                and concat(',', l.examined_types, ',') like ?)", sbom = engine.flag("s.has_sbom"), m = marks(batch.len()));
             let text = engine.sql(&sql);
             let mut query = sqlx::query_as(&text);
             for id in batch {
@@ -98,13 +96,9 @@ async fn completed_within(
     let mut counted = HashMap::new();
     for batch in batches(repositories) {
         let rows: Vec<(i64, i64, i64)> = on!(db, |pool, engine| {
-            let sql = format!(
+            let sql = text!(
                 "select repo_id, {n}, {u} from t_scan where repo_id in ({m}) and status = ? and created_at >= ?
-                  group by repo_id",
-                n = engine.as_bigint("count(id)"),
-                u = engine.as_bigint("coalesce(sum(case when examined_types is null then 1 else 0 end), 0)"),
-                m = marks(batch.len())
-            );
+                  group by repo_id", n = engine.as_bigint("count(id)"), u = engine.as_bigint("coalesce(sum(case when examined_types is null then 1 else 0 end), 0)"), m = marks(batch.len()));
             let text = engine.sql(&sql);
             let mut query = sqlx::query_as(&text);
             for id in batch {
@@ -140,13 +134,10 @@ async fn naming_plugin(
         let rows: Vec<(i64, i64, time::OffsetDateTime, Option<String>)> = on!(
             db,
             |pool, engine| {
-                let sql = format!(
+                let sql = text!(
                 "select repo_id, id, created_at, plugin_steps from t_scan
                   where repo_id in ({m}) and status = ? and created_at {op} ? and plugin_steps like ? escape '!'
-                  order by repo_id asc, id desc",
-                m = marks(batch.len()),
-                op = if within { ">=" } else { "<" }
-            );
+                  order by repo_id asc, id desc", m = marks(batch.len()), op = if within { ">=" } else { "<" });
                 let text = engine.sql(&sql);
                 let mut query = sqlx::query_as(&text);
                 for id in batch {
@@ -169,7 +160,7 @@ async fn languages_of(db: &Database, scans: &[i64]) -> Result<BTreeMap<i64, Scan
     let mut out = BTreeMap::new();
     for batch in batches(scans) {
         let rows: Vec<(i64, Option<String>, Option<String>)> = on!(db, |pool, engine| {
-            let sql = format!(
+            let sql = text!(
                 "select id, detected_languages, sast_languages from t_scan where id in ({})",
                 marks(batch.len())
             );
@@ -200,7 +191,7 @@ async fn languages_of(db: &Database, scans: &[i64]) -> Result<BTreeMap<i64, Scan
 async fn unsettled(
     db: &Database,
     repositories: &[i64],
-    column: &str,
+    column: &'static str,
     value: &str,
 ) -> Result<BTreeMap<i64, Vec<IssueCount>>> {
     let settled: Vec<&str> = TriageStatus::ALL
@@ -211,13 +202,14 @@ async fn unsettled(
     let mut counts: BTreeMap<i64, Vec<IssueCount>> = BTreeMap::new();
     for batch in batches(repositories) {
         let rows: Vec<(i64, String, String, i64)> = on!(db, |pool, engine| {
-            let sql = format!(
+            let sql = text!(
                 "select repo_id, severity, state, {n} from t_issue
                   where repo_id in ({m}) and {column} = ? and triage_status not in ({s})
                   group by repo_id, severity, state",
                 n = engine.as_bigint("count(id)"),
                 m = marks(batch.len()),
-                s = marks(settled.len())
+                s = marks(settled.len()),
+                column
             );
             let text = engine.sql(&sql);
             let mut query = sqlx::query_as(&text);
@@ -261,12 +253,10 @@ async fn sarif(
         let rows: Vec<(i64, i64, time::OffsetDateTime, Option<String>)> = on!(
             db,
             |pool, engine| {
-                let sql = format!(
+                let sql = text!(
                 "select i.repo_id, i.id, i.imported_at, i.document_sha256 from t_sarif_import i
                   where i.repo_id in ({m}) and i.id = (select max(o.id) from t_sarif_import o where o.repo_id = i.repo_id
-                    and concat(',', o.tool_keys, ',') like ? escape '!')",
-                m = marks(batch.len())
-            );
+                    and concat(',', o.tool_keys, ',') like ? escape '!')", m = marks(batch.len()));
                 let text = engine.sql(&sql);
                 let mut query = sqlx::query_as(&text);
                 for id in batch {
@@ -287,11 +277,9 @@ async fn sarif(
             );
         }
         let rows: Vec<i64> = on!(db, |pool, engine| {
-            let sql = format!(
+            let sql = text!(
                 "select distinct repo_id from t_sarif_import where repo_id in ({m}) and source_slug = ?
-                  and imported_at >= ? and tool_keys is null",
-                m = marks(batch.len())
-            );
+                  and imported_at >= ? and tool_keys is null", m = marks(batch.len()));
             let text = engine.sql(&sql);
             let mut query = sqlx::query_scalar(&text);
             for id in batch {
@@ -340,17 +328,11 @@ async fn coverage(
     let mut reports = BTreeMap::new();
     for batch in batches(repositories) {
         let rows: Vec<CoverageRow> = on!(db, |pool, engine| {
-            let sql = format!(
+            let sql = text!(
                 "select c.id, c.repo_id, c.imported_at, c.document_sha256, {lc} as lines_covered, {lt} as lines_total,
                         {bc} as branches_covered, {bt} as branches_total, c.packages_state
                    from t_coverage_import c
-                  where c.repo_id in ({m}) and c.id = (select max(o.id) from t_coverage_import o where o.repo_id = c.repo_id)",
-                lc = engine.as_bigint("c.lines_covered"),
-                lt = engine.as_bigint("c.lines_total"),
-                bc = engine.as_bigint("c.branches_covered"),
-                bt = engine.as_bigint("c.branches_total"),
-                m = marks(batch.len())
-            );
+                  where c.repo_id in ({m}) and c.id = (select max(o.id) from t_coverage_import o where o.repo_id = c.repo_id)", lc = engine.as_bigint("c.lines_covered"), lt = engine.as_bigint("c.lines_total"), bc = engine.as_bigint("c.branches_covered"), bt = engine.as_bigint("c.branches_total"), m = marks(batch.len()));
             let text = engine.sql(&sql);
             let mut query = sqlx::query_as(&text);
             for id in batch {
@@ -400,12 +382,12 @@ async fn coverage(
 
 async fn coverage_packages(db: &Database, import: i64) -> Result<Vec<PackageCounts>> {
     let rows: Vec<(String, i64, i64, Option<i64>, Option<i64>)> = on!(db, |pool, engine| {
-        let sql = format!(
+        let sql = text!(
             "select path, {lc}, {lt}, {bc}, {bt} from t_coverage_package where import_id = ? order by path",
             lc = engine.as_bigint("lines_covered"),
             lt = engine.as_bigint("lines_total"),
             bc = engine.as_bigint("branches_covered"),
-            bt = engine.as_bigint("branches_total"),
+            bt = engine.as_bigint("branches_total")
         );
         sqlx::query_as(&engine.sql(&sql))
             .bind(import)
@@ -432,11 +414,9 @@ async fn test_reports(db: &Database, repositories: &[i64]) -> Result<BTreeMap<i6
         let rows: Vec<(i64, i64, time::OffsetDateTime, Option<String>)> = on!(
             db,
             |pool, engine| {
-                let sql = format!(
+                let sql = text!(
                 "select t.id, t.repo_id, t.imported_at, t.document_sha256 from t_test_report_import t
-                  where t.repo_id in ({m}) and t.id = (select max(o.id) from t_test_report_import o where o.repo_id = t.repo_id)",
-                m = marks(batch.len())
-            );
+                  where t.repo_id in ({m}) and t.id = (select max(o.id) from t_test_report_import o where o.repo_id = t.repo_id)", m = marks(batch.len()));
                 let text = engine.sql(&sql);
                 let mut query = sqlx::query_as(&text);
                 for id in batch {
@@ -447,12 +427,12 @@ async fn test_reports(db: &Database, repositories: &[i64]) -> Result<BTreeMap<i6
         );
         for (id, repository, imported_at, digest) in rows {
             let suites: Vec<(String, i64, i64, i64, i64)> = on!(db, |pool, engine| {
-                let sql = format!(
+                let sql = text!(
                     "select name, {t}, {f}, {e}, {s} from t_test_suite_result where import_id = ? order by id",
                     t = engine.as_bigint("tests_count"),
                     f = engine.as_bigint("failures_count"),
                     e = engine.as_bigint("errors_count"),
-                    s = engine.as_bigint("skipped_count"),
+                    s = engine.as_bigint("skipped_count")
                 );
                 sqlx::query_as(&engine.sql(&sql))
                     .bind(id)
@@ -491,7 +471,7 @@ async fn components_of(db: &Database, scans: &[i64]) -> Result<HashMap<i64, Vec<
         let rows: Vec<(i64, Option<String>, Option<String>, Option<String>)> = on!(
             db,
             |pool, engine| {
-                let sql = format!(
+                let sql = text!(
                     "select scan_id, name, version, purl from t_component where scan_id in ({}) order by id",
                     marks(batch.len())
                 );
@@ -530,7 +510,7 @@ async fn scheduled(
     let mut out = BTreeMap::new();
     for batch in batches(repositories) {
         let rows: Vec<(i64, i64, Option<String>, Option<i32>)> = on!(db, |pool, engine| {
-            let sql = format!(
+            let sql = text!(
                 "select id, {}, scan_cron, scan_interval_minutes from t_repository where id in ({})",
                 engine.flag("scan_manual_only"),
                 marks(batch.len())
@@ -590,11 +570,9 @@ async fn reviews(
             Option<String>,
             Option<String>,
         )> = on!(db, |pool, engine| {
-            let sql = format!(
+            let sql = text!(
                     "select id, repository_id, state, connection_id, read_at, reason, evidence, evidence_sha256
-                       from t_forge_review_reading where wanted_branch = ? and repository_id in ({})",
-                    marks(batch.len())
-                );
+                       from t_forge_review_reading where wanted_branch = ? and repository_id in ({})", marks(batch.len()));
             let text = engine.sql(&sql);
             let mut query = sqlx::query_as(&text).bind(branch.unwrap_or(""));
             for id in batch {

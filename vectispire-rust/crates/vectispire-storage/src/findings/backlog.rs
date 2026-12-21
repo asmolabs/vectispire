@@ -22,6 +22,8 @@
 //! the SIEM's), so the caller can queue them in the same transaction once those modules exist.
 
 pub use crate::InTransaction;
+use crate::SqlText;
+use crate::text;
 use crate::{Database, Engine, StorageError, flag, on, within};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use time::OffsetDateTime;
@@ -76,8 +78,10 @@ impl FoldError {
 }
 
 impl From<sqlx::Error> for FoldError {
+    // `#[track_caller]` so that the operation recorded is the statement\'s place, not this line.
+    #[track_caller]
     fn from(error: sqlx::Error) -> Self {
-        Self::Storage(StorageError::from(error))
+        Self::Storage(crate::StorageError::from(error))
     }
 }
 
@@ -368,7 +372,7 @@ async fn fold_import_once(
 /// A target's issues, open and resolved, by id.
 pub async fn of_target(db: &Database, target: ScanTarget) -> Result<Vec<Filed>, StorageError> {
     let rows: Vec<IssueRow> = on!(db, |pool, engine| {
-        let sql = format!(
+        let sql = text!(
             "select {} from t_issue where {} = ? order by id",
             columns(engine),
             target_column(target)
@@ -401,16 +405,13 @@ pub async fn triage_history(
 }
 
 /// The fold's columns of `t_issue`, booleans read as integers.
-fn columns(engine: Engine) -> String {
-    format!(
+fn columns(engine: Engine) -> SqlText {
+    text!(
         "id, revision, repo_id, container_id, fingerprint, type, identifier, purl, package_name, package_version,
          file_path, line, {} as is_direct_dependency, severity, owasp_category, cwes, asvs_refs, source, epss_score, cvss_score,
          cvss_vector, fix_state, fix_versions, link, {} as is_kev, tool, tool_name, tool_version, description,
          suppressed_in_source, state, first_seen_at, last_seen_at, resolved_at, resolution_seconds, first_seen_scan_id,
-         last_seen_scan_id, times_seen, triage_status, triage_justification, triaged_by, triaged_at, triage_rule_id",
-        engine.flag("is_direct_dependency"),
-        engine.flag("is_kev"),
-    )
+         last_seen_scan_id, times_seen, triage_status, triage_justification, triaged_by, triaged_at, triage_rule_id", engine.flag("is_direct_dependency"), engine.flag("is_kev"))
 }
 
 /// The column naming the target — a constant, never a value.
@@ -562,7 +563,7 @@ async fn read_by_fingerprints(
     }
     for batch in fingerprints.chunks(FINGERPRINT_BATCH) {
         let rows: Vec<IssueRow> = within!(tx, |conn, engine| {
-            let sql = format!(
+            let sql = text!(
                 "select {} from t_issue where fingerprint in ({})",
                 columns(engine),
                 placeholders(batch.len())
@@ -661,9 +662,9 @@ async fn insert(
                 .map_err(|_| StorageError::Corrupt("an issue id past i64".to_owned()).into())
         }
         InTransaction::Postgres(transaction) => {
-            let sql = format!("{} returning id", Engine::Postgres.sql(INSERT));
+            let sql = text!("{} returning id", Engine::Postgres.sql(INSERT));
             bind_new!(
-                sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(sql)),
+                sqlx::query_scalar::<_, i64>(&crate::Engine::Postgres.sql(&sql)),
                 issue,
                 issue.target,
                 import_source
@@ -827,15 +828,16 @@ async fn open_of(
     types: &[&str],
     tools: Option<&[&str]>,
 ) -> Result<Vec<OpenRow>, FoldError> {
-    let tool_filter = tools.map_or_else(String::new, |tools| {
-        format!(" and tool in ({})", placeholders(tools.len()))
+    let tool_filter = tools.map_or_else(SqlText::new, |tools| {
+        text!(" and tool in ({})", placeholders(tools.len()))
     });
-    let sql = format!(
+    let sql = text!(
         "select id, revision, fingerprint, first_seen_at from t_issue
           where state = 'open' and {} = ? and type in ({}){tool_filter}
           order by id",
         target_column(target),
         placeholders(types.len()),
+        tool_filter
     );
     Ok(within!(tx, |conn, engine| {
         let text = engine.sql(&sql);
@@ -923,7 +925,7 @@ mod tests {
         assert!(
             matches!(
                 error,
-                FoldError::Storage(StorageError::Busy(Busy::PoolExhausted))
+                FoldError::Storage(StorageError::Busy(Busy::PoolExhausted, _))
             ),
             "expected Busy(PoolExhausted), got {error:?}"
         );

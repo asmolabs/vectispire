@@ -11,6 +11,7 @@
 
 use crate::eviction::rerun_on_eviction;
 use crate::sessions::Origin;
+use crate::text;
 use crate::users::Account;
 use crate::{Database, Engine, Result, StorageError, flag, on};
 use sqlx::FromRow;
@@ -112,15 +113,11 @@ impl Row {
     }
 }
 
-fn locked(engine: Engine, condition: &str) -> crate::Sql<'static> {
-    let sql = format!(
+fn locked(engine: Engine, condition: impl crate::Fragment) -> crate::Sql<'static> {
+    let sql = text!(
         "select id, username, email, display_name, role, {} as is_active, {} as must_change_password,
                 {} as mfa_enabled, password, keycloak_id, scim_lowered_from, view_mode, interface_language
-           from t_user where {condition} for update",
-        engine.flag("is_active"),
-        engine.flag("must_change_password"),
-        engine.flag("mfa_enabled"),
-    );
+           from t_user where {condition} for update", engine.flag("is_active"), engine.flag("must_change_password"), engine.flag("mfa_enabled"), condition);
     engine.sql(&sql).into_owned()
 }
 

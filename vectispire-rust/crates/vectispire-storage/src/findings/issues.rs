@@ -5,7 +5,9 @@
 //! **The visibility is a parameter, never a filter the request carries**, and it is in the statement:
 //! the page is cut from what the caller sees, and `total` counts only that.
 
+use crate::SqlText;
 use crate::narrowing::targets_in;
+use crate::text;
 use crate::{Database, Result, flag, on, settings};
 use std::collections::{BTreeMap, HashMap};
 use vectispire_domain::backlog_query::{
@@ -38,21 +40,21 @@ enum Value {
 /// The conditions of a backlog query and the values they bind, built once for the page and its count.
 #[derive(Debug, Default)]
 struct Filters {
-    conditions: Vec<String>,
+    conditions: Vec<SqlText>,
     values: Vec<Value>,
 }
 
 impl Filters {
-    fn and(&mut self, condition: impl Into<String>, values: impl IntoIterator<Item = Value>) {
+    fn and(&mut self, condition: impl Into<SqlText>, values: impl IntoIterator<Item = Value>) {
         self.conditions.push(condition.into());
         self.values.extend(values);
     }
 
-    fn clause(&self) -> String {
+    fn clause(&self) -> SqlText {
         if self.conditions.is_empty() {
-            String::new()
+            SqlText::new()
         } else {
-            format!("where {}", self.conditions.join(" and "))
+            text!("where {}", SqlText::joined(&self.conditions, " and "))
         }
     }
 }
@@ -93,7 +95,7 @@ fn filters(
     query: &BacklogQuery,
     visible: &Visibility,
     overdue_before: &BTreeMap<Severity, Instant>,
-    flag_of: &dyn Fn(&str) -> String,
+    flag_of: &dyn Fn(&'static str) -> SqlText,
 ) -> Filters {
     let mut f = Filters::default();
     if let Some(state) = query.state {
@@ -135,10 +137,10 @@ fn filters(
         );
     }
     if query.only_direct {
-        f.and(format!("{} = 1", flag_of("i.is_direct_dependency")), []);
+        f.and(text!("{} = 1", flag_of("i.is_direct_dependency")), []);
     }
     if query.only_kev {
-        f.and(format!("{} = 1", flag_of("i.is_kev")), []);
+        f.and(text!("{} = 1", flag_of("i.is_kev")), []);
     }
     if query.exclude_settled {
         let settled: Vec<Value> = TriageStatus::ALL
@@ -147,18 +149,20 @@ fn filters(
             .map(|s| Value::Text(s.wire_name().to_owned()))
             .collect();
         let marks = crate::marks(settled.len());
-        f.and(format!("i.triage_status not in ({marks})"), settled);
+        f.and(text!("i.triage_status not in ({marks})", marks), settled);
     }
     // No window at all asks nothing here — an empty `or` has two readings, "none late" and "all late".
     if !overdue_before.is_empty() {
-        let late: Vec<&str> = overdue_before
-            .keys()
-            .map(|_| "(i.severity = ? and i.first_seen_at < ?)")
-            .collect();
+        let late = SqlText::joined(
+            overdue_before
+                .keys()
+                .map(|_| "(i.severity = ? and i.first_seen_at < ?)"),
+            " or ",
+        );
         let values = overdue_before
             .iter()
             .flat_map(|(severity, at)| [Value::Text(severity.wire_name().to_owned()), time(*at)]);
-        f.and(format!("({})", late.join(" or ")), values);
+        f.and(text!("({late})", late), values);
     }
     if let Some(targets) = visible.as_filter() {
         f.and(targets_in("i.repo_id", "i.container_id", targets), []);
@@ -187,7 +191,7 @@ fn filters(
     }
     if let Some(tool) = &query.tool {
         f.and(
-            format!("lower({TOOL}) = ?"),
+            text!("lower({TOOL}) = ?", TOOL),
             [Value::Text(tool.to_lowercase())],
         );
     }
@@ -203,14 +207,14 @@ fn owasp(f: &mut Filters, placement: OwaspPlacement) {
     let mut either = Vec::new();
     let mut values = Vec::new();
     if !types.is_empty() {
-        either.push(format!("i.type in ({})", crate::marks(types.len())));
+        either.push(text!("i.type in ({})", crate::marks(types.len())));
         values.extend(types.iter().map(|t| Value::Text(t.wire_name().to_owned())));
     }
     let declared: Vec<&str> = match placement {
         OwaspPlacement::In(category) => vec![category],
         OwaspPlacement::Anywhere => OWASP_CATEGORIES.to_vec(),
     };
-    either.push(format!(
+    either.push(text!(
         "(i.type in ({}) and i.owasp_category in ({}))",
         crate::marks(OwaspPlacement::DECLARING_TYPES.len()),
         crate::marks(declared.len())
@@ -221,23 +225,23 @@ fn owasp(f: &mut Filters, placement: OwaspPlacement) {
             .map(|kind| Value::Text(kind.wire_name().to_owned())),
     );
     values.extend(declared.iter().map(|c| Value::Text((*c).to_owned())));
-    f.and(format!("({})", either.join(" or ")), values);
+    f.and(text!("({})", SqlText::joined(&either, " or ")), values);
 }
 
 /// The dates of an issue's life, as the weekly view counts them — a reopening the triage history
 /// recorded ends one resolution and starts the issue's next life.
 fn lifetime(f: &mut Filters, lifetime: &Lifetime) {
-    let reopening = |condition: &str| {
-        format!(
+    let reopening = |condition: SqlText| {
+        text!(
             "exists (select e.id from t_issue_triage_event e where e.issue_id = i.id and e.origin = '{REOPENING}'
                      and e.previous_resolved_at is not null and {condition})"
-        )
+        , REOPENING, condition)
     };
     if let Some(at) = lifetime.open_at {
         f.and(
-            format!(
+            text!(
                 "i.first_seen_at < ? and (i.resolved_at is null or i.resolved_at >= ?) and not {}",
-                reopening("e.previous_resolved_at < ? and e.occurred_at >= ?")
+                reopening("e.previous_resolved_at < ? and e.occurred_at >= ?".into())
             ),
             [time(at), time(at), time(at), time(at)],
         );
@@ -248,18 +252,18 @@ fn lifetime(f: &mut Filters, lifetime: &Lifetime) {
     if let Some(before) = lifetime.first_seen_before {
         f.and("i.first_seen_at < ?", [time(before)]);
     }
-    let within = |column: &str, from: Option<Instant>, before: Option<Instant>| {
-        let mut bounds = vec![format!("{column} is not null")];
+    let within = |column: &'static str, from: Option<Instant>, before: Option<Instant>| {
+        let mut bounds = vec![text!("{column} is not null", column)];
         let mut values = Vec::new();
         if let Some(from) = from {
-            bounds.push(format!("{column} >= ?"));
+            bounds.push(text!("{column} >= ?", column));
             values.push(time(from));
         }
         if let Some(before) = before {
-            bounds.push(format!("{column} < ?"));
+            bounds.push(text!("{column} < ?", column));
             values.push(time(before));
         }
-        (format!("({})", bounds.join(" and ")), values)
+        (text!("({})", SqlText::joined(&bounds, " and ")), values)
     };
     if lifetime.resolved_from.is_some() || lifetime.resolved_before.is_some() {
         let (resolved, mut values) = within(
@@ -273,7 +277,10 @@ fn lifetime(f: &mut Filters, lifetime: &Lifetime) {
             lifetime.resolved_before,
         );
         values.extend(more);
-        f.and(format!("({resolved} or {})", reopening(&ended)), values);
+        f.and(
+            text!("({resolved} or {})", reopening(ended), resolved),
+            values,
+        );
     }
     if lifetime.reopened_from.is_some() || lifetime.reopened_before.is_some() {
         let (reopened, values) = within(
@@ -283,9 +290,9 @@ fn lifetime(f: &mut Filters, lifetime: &Lifetime) {
         );
         // Any reopening: one before V68 recorded no previous resolution and is still a reopening here.
         f.and(
-            format!(
+            text!(
                 "exists (select e.id from t_issue_triage_event e where e.issue_id = i.id and e.origin = '{REOPENING}' and {reopened})"
-            ),
+            , REOPENING, reopened),
             values,
         );
     }
@@ -327,11 +334,12 @@ const ISSUE_COLUMNS: &str = "i.id, i.repo_id, i.container_id, i.fingerprint, i.t
     i.ticket_ref, i.ticket_attached_by, i.ticket_url, i.suppressed_in_source, i.triage_rule_id,
     i.triage_requested_by, i.triage_requested_at, i.triage_approved_by, i.triage_approved_at, i.triage_approval";
 
-fn select_issue(flag_of: &dyn Fn(&str) -> String) -> String {
-    format!(
+fn select_issue(flag_of: &dyn Fn(&'static str) -> SqlText) -> SqlText {
+    text!(
         "select {ISSUE_COLUMNS}, {} as is_kev, {} as is_direct_dependency from t_issue i",
         flag_of("i.is_kev"),
-        flag_of("i.is_direct_dependency")
+        flag_of("i.is_direct_dependency"),
+        ISSUE_COLUMNS
     )
 }
 
@@ -454,14 +462,20 @@ impl From<IssueRow> for IssueView {
 /// The `order by` a page is read in — only ever one of these texts, never the request's: the column comes from a
 /// closed enumeration. An empty value goes last whichever the direction, as MySQL would put it first and
 /// PostgreSQL last; the id settles ties so that a page boundary never moves between two reads.
-fn order_by(order: BacklogOrder) -> String {
+fn order_by(order: BacklogOrder) -> SqlText {
     let column = match order.by {
         BacklogSort::Severity => {
             // The index's order (`idx_issue_state_rank_seen`); reversed, the least severe first.
             return if order.descending {
-                format!("{SEVERITY_RANK} desc, i.last_seen_at desc, i.id desc")
+                text!(
+                    "{SEVERITY_RANK} desc, i.last_seen_at desc, i.id desc",
+                    SEVERITY_RANK
+                )
             } else {
-                format!("{SEVERITY_RANK} asc, i.last_seen_at desc, i.id desc")
+                text!(
+                    "{SEVERITY_RANK} asc, i.last_seen_at desc, i.id desc",
+                    SEVERITY_RANK
+                )
             };
         }
         BacklogSort::Identifier => "i.identifier",
@@ -474,8 +488,10 @@ fn order_by(order: BacklogOrder) -> String {
         BacklogSort::TimesSeen => "i.times_seen",
     };
     let direction = if order.descending { "desc" } else { "asc" };
-    format!(
-        "case when {column} is null then 1 else 0 end asc, {column} {direction}, i.id {direction}"
+    text!(
+        "case when {column} is null then 1 else 0 end asc, {column} {direction}, i.id {direction}",
+        column,
+        direction
     )
 }
 
@@ -495,13 +511,14 @@ pub async fn page(
         BTreeMap::new()
     };
     let (rows, total): (Vec<IssueRow>, i64) = on!(db, |pool, engine| {
-        let flag_of = |column: &str| engine.flag(column);
+        let flag_of = |column: &'static str| engine.flag(column);
         let f = filters(query, visible, &overdue_before, &flag_of);
         let clause = f.clause();
-        let page_sql = format!(
+        let page_sql = text!(
             "{} {clause} order by {} limit ? offset ?",
             select_issue(&flag_of),
-            order_by(query.order)
+            order_by(query.order),
+            clause
         );
         let page_text = engine.sql(&page_sql);
         let rows = bind_values!(sqlx::query_as::<_, IssueRow>(&page_text), &f.values)
@@ -509,9 +526,10 @@ pub async fn page(
             .bind(i64::from(query.window.first_row()))
             .fetch_all(pool)
             .await?;
-        let count_sql = format!(
+        let count_sql = text!(
             "select {} from t_issue i {clause}",
-            engine.as_bigint("count(i.id)")
+            engine.as_bigint("count(i.id)"),
+            clause
         );
         let count_text = engine.sql(&count_sql);
         let total: i64 = bind_values!(sqlx::query_scalar(&count_text), &f.values)
@@ -525,8 +543,8 @@ pub async fn page(
 /// One issue, whoever may see it — the route asks the visibility of its target.
 pub async fn find(db: &Database, id: IssueId) -> Result<Option<IssueView>> {
     let row: Option<IssueRow> = on!(db, |pool, engine| {
-        let flag_of = |column: &str| engine.flag(column);
-        let sql = format!("{} where i.id = ?", select_issue(&flag_of));
+        let flag_of = |column: &'static str| engine.flag(column);
+        let sql = text!("{} where i.id = ?", select_issue(&flag_of));
         sqlx::query_as::<_, IssueRow>(&engine.sql(&sql))
             .bind(id.0)
             .fetch_optional(pool)
@@ -540,8 +558,8 @@ pub async fn find(db: &Database, id: IssueId) -> Result<Option<IssueView>> {
 /// caller sorts them by risk.
 pub async fn open_of_repository(db: &Database, repository: RepositoryId) -> Result<Vec<IssueView>> {
     let rows: Vec<IssueRow> = on!(db, |pool, engine| {
-        let flag_of = |column: &str| engine.flag(column);
-        let sql = format!(
+        let flag_of = |column: &'static str| engine.flag(column);
+        let sql = text!(
             "{} where i.repo_id = ? and i.state = 'open' order by i.type asc, i.identifier asc, i.id asc",
             select_issue(&flag_of)
         );
@@ -558,9 +576,9 @@ pub async fn open_of_repository(db: &Database, repository: RepositoryId) -> Resu
 pub async fn count(db: &Database, query: &BacklogQuery, visible: &Visibility) -> Result<i64> {
     let none = BTreeMap::new();
     on!(db, |pool, engine| {
-        let flag_of = |column: &str| engine.flag(column);
+        let flag_of = |column: &'static str| engine.flag(column);
         let f = filters(query, visible, &none, &flag_of);
-        let sql = format!(
+        let sql = text!(
             "select {} from t_issue i {}",
             engine.as_bigint("count(i.id)"),
             f.clause()
@@ -579,8 +597,8 @@ pub async fn find_all(db: &Database, ids: &[IssueId]) -> Result<Vec<IssueView>> 
         return Ok(Vec::new());
     }
     let rows: Vec<IssueRow> = on!(db, |pool, engine| {
-        let flag_of = |column: &str| engine.flag(column);
-        let sql = format!(
+        let flag_of = |column: &'static str| engine.flag(column);
+        let sql = text!(
             "{} where i.id in ({})",
             select_issue(&flag_of),
             crate::marks(ids.len())
@@ -661,15 +679,17 @@ pub async fn tools(db: &Database, visible: &Visibility) -> Result<Vec<String>> {
     let narrowing = visible
         .as_filter()
         .map(|targets| {
-            format!(
+            text!(
                 "where {}",
                 targets_in("i.repo_id", "i.container_id", targets)
             )
         })
         .unwrap_or_default();
-    let names: Vec<Option<String>> = on!(db, |pool, _engine| {
-        sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-            "select distinct {TOOL} from t_issue i {narrowing}"
+    let names: Vec<Option<String>> = on!(db, |pool, engine| {
+        sqlx::query_scalar(&engine.sql(&text!(
+            "select distinct {TOOL} from t_issue i {narrowing}",
+            TOOL,
+            narrowing
         )))
         .fetch_all(pool)
         .await?
@@ -694,12 +714,10 @@ pub async fn under_review_after(
         ScanTarget::Container(_) => "i.container_id",
     };
     let rows: Vec<IssueRow> = on!(db, |pool, engine| {
-        let flag_of = |column: &str| engine.flag(column);
-        let sql = format!(
+        let flag_of = |column: &'static str| engine.flag(column);
+        let sql = text!(
             "{} where {column} = ? and i.type = ? and i.state = ? and i.triage_status = ? and i.id > ?
-              order by i.id asc limit ?",
-            select_issue(&flag_of)
-        );
+              order by i.id asc limit ?", select_issue(&flag_of), column);
         sqlx::query_as::<_, IssueRow>(&engine.sql(&sql))
             .bind(target.id())
             .bind(kind)
@@ -725,15 +743,18 @@ pub async fn of_target(
         ScanTarget::Container(_) => "i.container_id",
     };
     let rows: Vec<IssueRow> = on!(db, |pool, engine| {
-        let flag_of = |column: &str| engine.flag(column);
+        let flag_of = |column: &'static str| engine.flag(column);
         let state_clause = if state.is_some() {
             " and i.state = ?"
         } else {
             ""
         };
-        let sql = format!(
+        let sql = text!(
             "{} where {column} = ?{state_clause} order by {SEVERITY_RANK} asc, i.id asc limit ?",
-            select_issue(&flag_of)
+            select_issue(&flag_of),
+            column,
+            state_clause,
+            SEVERITY_RANK
         );
         let sql = engine.sql(&sql);
         let mut query = sqlx::query_as::<_, IssueRow>(&sql).bind(target.id());
@@ -754,11 +775,11 @@ pub async fn decisions_of(
     let mut by_issue: HashMap<i64, Vec<TriageDecision>> = HashMap::new();
     for batch in issues.chunks(DECISIONS_BATCH) {
         let marks = crate::marks(batch.len());
-        let text = format!(
+        let text = text!(
             "select issue_id, from_status, to_status, justification, comment, actor, origin, occurred_at,
                     expires_at, scan_id, previous_resolved_at, requested_status, rule_id
                from t_issue_triage_event where issue_id in ({marks}) order by occurred_at asc, id asc"
-        );
+        , marks);
         let rows: Vec<(i64, DecisionRow)> = on!(db, |pool, engine| {
             let sql = engine.sql(&text);
             let mut query = sqlx::query_as::<_, IssueDecisionRow>(&sql);

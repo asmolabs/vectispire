@@ -8,6 +8,7 @@
 //! share` in its own transaction (`siem::save`, `settings_admin::save`): it waits for the switch and then reads
 //! "off", or commits first and is then seen here.
 
+use crate::text;
 use crate::{Database, InTransaction, Result, flag, on, within};
 use std::collections::BTreeMap;
 use vectispire_domain::integrations::{
@@ -39,10 +40,8 @@ impl From<Row> for IntegrationRow {
 /// Every row, by key.
 pub async fn rows(db: &Database) -> Result<Vec<IntegrationRow>> {
     let rows: Vec<Row> = on!(db, |pool, engine| {
-        sqlx::query_as(sqlx::AssertSqlSafe(format!(
-            "select integration_key, {} as enabled, updated_at, updated_by from t_integration order by integration_key",
-            engine.flag("enabled")
-        )))
+        sqlx::query_as(&engine.sql(&text!(
+            "select integration_key, {} as enabled, updated_at, updated_by from t_integration order by integration_key", engine.flag("enabled"))))
         .fetch_all(pool)
         .await?
     });
@@ -52,7 +51,7 @@ pub async fn rows(db: &Database) -> Result<Vec<IntegrationRow>> {
 /// Whether the installation may talk to it: a key without a row is off.
 pub async fn is_enabled(db: &Database, integration: Integration) -> Result<bool> {
     let enabled: Option<i64> = on!(db, |pool, engine| {
-        sqlx::query_scalar(&engine.sql(&format!(
+        sqlx::query_scalar(&engine.sql(&text!(
             "select {} from t_integration where integration_key = ?",
             engine.flag("enabled")
         )))
@@ -104,7 +103,7 @@ async fn switch_in(
     now: Instant,
 ) -> Result<Result<Switched, IntegrationInUse>> {
     let locked: Option<i64> = within!(tx, |connection, engine| {
-        sqlx::query_scalar(&engine.sql(&format!(
+        sqlx::query_scalar(&engine.sql(&text!(
             "select {} from t_integration where integration_key = ? for update",
             engine.flag("enabled")
         )))
@@ -164,10 +163,8 @@ async fn switch_in(
         }
     };
     let row: Row = within!(tx, |connection, engine| {
-        sqlx::query_as(&engine.sql(&format!(
-            "select integration_key, {} as enabled, updated_at, updated_by from t_integration where integration_key = ?",
-            engine.flag("enabled")
-        )))
+        sqlx::query_as(&engine.sql(&text!(
+            "select integration_key, {} as enabled, updated_at, updated_by from t_integration where integration_key = ?", engine.flag("enabled"))))
         .bind(integration.key())
         .fetch_one(&mut *connection)
         .await?
@@ -198,7 +195,7 @@ async fn settings_in(tx: &mut InTransaction<'_, '_>) -> Result<Snapshot> {
 /// protocol is no transport of this registry's.
 async fn siem_transport_in(tx: &mut InTransaction<'_, '_>) -> Result<Option<SiemProtocol>> {
     let row: Option<(i64, Option<String>)> = within!(tx, |connection, engine| {
-        sqlx::query_as(&engine.sql(&format!(
+        sqlx::query_as(&engine.sql(&text!(
             "select {} as enabled, protocol from t_siem_config where id = ? for share",
             engine.flag("enabled")
         )))
@@ -214,7 +211,7 @@ async fn siem_transport_in(tx: &mut InTransaction<'_, '_>) -> Result<Option<Siem
 /// `TeamChannels.countWithChannel`: the teams' own webhooks.
 async fn teams_with_webhook_in(tx: &mut InTransaction<'_, '_>) -> Result<i64> {
     let count: i64 = within!(tx, |connection, engine| {
-        sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        sqlx::query_scalar(&engine.sql(&text!(
             "select {} from t_team_webhook",
             engine.as_bigint("count(*)")
         )))

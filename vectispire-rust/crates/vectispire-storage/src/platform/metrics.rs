@@ -2,6 +2,7 @@
 //! installation — never a row, a name or anything an account owns. Two statements a scrape, each a count over a
 //! table whose size is the fleet's or the queue's.
 
+use crate::text;
 use crate::{Database, Result, on};
 use vectispire_domain::scan::ScanStatus;
 use vectispire_kernel::instant::Instant;
@@ -53,10 +54,11 @@ pub async fn agent_counts(db: &Database, online_since: Instant) -> Result<AgentC
     let (known, enabled, online): (i64, i64, i64) = on!(db, |pool, engine| {
         // `count(case …)` rather than `sum(…)`: a count is a bigint on both engines, MySQL's sum a decimal.
         let enabled = engine.flag("enabled");
-        let sql = format!(
+        let sql = text!(
             "select count(*), count(case when {enabled} = 1 then 1 end),
                     count(case when {enabled} = 1 and last_seen_at > ? then 1 end)
-               from t_agent"
+               from t_agent",
+            enabled
         );
         sqlx::query_as(&engine.sql(&sql))
             .bind(online_since.offset_date_time())

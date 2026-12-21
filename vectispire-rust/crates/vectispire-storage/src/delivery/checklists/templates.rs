@@ -1,6 +1,8 @@
 //! Checklist templates, versions, items, draft editing, publishing, retiring, and approver independence.
 
 use super::{BATCH, at, at_opt};
+use crate::SqlText;
+use crate::text;
 use crate::{Database, Engine, InTransaction, Result, StorageError, flag, on, within};
 use std::collections::BTreeMap;
 use vectispire_domain::checklists::answers::TemplateVersionStatus;
@@ -37,7 +39,7 @@ const TEMPLATE: &str = "select id, slug, name, created_at, created_by from t_che
 /// Every template, by slug.
 pub async fn templates(db: &Database) -> Result<Vec<TemplateRow>> {
     let rows: Vec<TemplateRecord> = on!(db, |pool, engine| {
-        sqlx::query_as(&engine.sql(&format!("{TEMPLATE} order by slug")))
+        sqlx::query_as(&engine.sql(&text!("{TEMPLATE} order by slug", TEMPLATE)))
             .fetch_all(pool)
             .await?
     });
@@ -46,7 +48,7 @@ pub async fn templates(db: &Database) -> Result<Vec<TemplateRow>> {
 
 pub async fn template(db: &Database, slug: &str) -> Result<Option<TemplateRow>> {
     let row: Option<TemplateRecord> = on!(db, |pool, engine| {
-        sqlx::query_as(&engine.sql(&format!("{TEMPLATE} where slug = ?")))
+        sqlx::query_as(&engine.sql(&text!("{TEMPLATE} where slug = ?", TEMPLATE)))
             .bind(slug)
             .fetch_optional(pool)
             .await?
@@ -56,7 +58,7 @@ pub async fn template(db: &Database, slug: &str) -> Result<Option<TemplateRow>> 
 
 pub async fn template_by_id(db: &Database, id: i64) -> Result<Option<TemplateRow>> {
     let row: Option<TemplateRecord> = on!(db, |pool, engine| {
-        sqlx::query_as(&engine.sql(&format!("{TEMPLATE} where id = ?")))
+        sqlx::query_as(&engine.sql(&text!("{TEMPLATE} where id = ?", TEMPLATE)))
             .bind(id)
             .fetch_optional(pool)
             .await?
@@ -117,25 +119,20 @@ impl From<VersionRecord> for VersionRow {
     }
 }
 
-fn version_select(engine: Engine) -> String {
-    format!(
+fn version_select(engine: Engine) -> SqlText {
+    text!(
         "select v.id, v.template_id, {ordinal} as ordinal, v.label, v.status, {revision} as revision, v.source_sha256,
                 v.source_size, v.layout, {na} as offers_not_applicable, v.item_pairs, v.previous_version_id,
                 v.derived_from_version_id, v.draft_authors, v.imported_at, v.imported_by, v.published_at, v.published_by,
                 v.retired_at, v.retired_by,
                 {count} as item_count
-           from t_checklist_template_version v",
-        ordinal = engine.as_bigint("v.ordinal"),
-        revision = engine.as_bigint("v.revision"),
-        na = engine.flag("v.offers_not_applicable"),
-        count = engine.as_bigint("(select count(*) from t_checklist_item i where i.version_id = v.id)"),
-    )
+           from t_checklist_template_version v", ordinal = engine.as_bigint("v.ordinal"), revision = engine.as_bigint("v.revision"), na = engine.flag("v.offers_not_applicable"), count = engine.as_bigint("(select count(*) from t_checklist_item i where i.version_id = v.id)"))
 }
 
 /// A template's versions, by number — what a summary names another version by.
 pub async fn versions(db: &Database, template_id: i64) -> Result<Vec<VersionRow>> {
     let rows: Vec<VersionRecord> = on!(db, |pool, engine| {
-        sqlx::query_as(&engine.sql(&format!(
+        sqlx::query_as(&engine.sql(&text!(
             "{} where v.template_id = ? order by v.ordinal",
             version_select(engine)
         )))
@@ -148,7 +145,7 @@ pub async fn versions(db: &Database, template_id: i64) -> Result<Vec<VersionRow>
 
 pub async fn version(db: &Database, template_id: i64, ordinal: i64) -> Result<Option<VersionRow>> {
     let row: Option<VersionRecord> = on!(db, |pool, engine| {
-        sqlx::query_as(&engine.sql(&format!(
+        sqlx::query_as(&engine.sql(&text!(
             "{} where v.template_id = ? and v.ordinal = ?",
             version_select(engine)
         )))
@@ -164,7 +161,7 @@ pub async fn version(db: &Database, template_id: i64, ordinal: i64) -> Result<Op
 /// in one statement rather than one per template.
 pub async fn published_versions(db: &Database) -> Result<Vec<VersionRow>> {
     let rows: Vec<VersionRecord> = on!(db, |pool, engine| {
-        sqlx::query_as(&engine.sql(&format!(
+        sqlx::query_as(&engine.sql(&text!(
             "{} where v.status = ? order by v.template_id, v.ordinal",
             version_select(engine)
         )))
@@ -185,7 +182,7 @@ pub async fn versions_with_templates(
     for batch in ids.chunks(BATCH) {
         let list = crate::marks(batch.len());
         let rows: Vec<VersionRecord> = on!(db, |pool, engine| {
-            let text = format!("{} where v.id in ({list})", version_select(engine));
+            let text = text!("{} where v.id in ({list})", version_select(engine), list);
             let sql = engine.sql(&text);
             let mut query = sqlx::query_as::<_, VersionRecord>(&sql);
             for id in batch {
@@ -202,7 +199,7 @@ pub async fn versions_with_templates(
     for batch in template_ids.chunks(BATCH) {
         let list = crate::marks(batch.len());
         let rows: Vec<TemplateRecord> = on!(db, |pool, engine| {
-            let text = format!("{TEMPLATE} where id in ({list})");
+            let text = text!("{TEMPLATE} where id in ({list})", TEMPLATE, list);
             let sql = engine.sql(&text);
             let mut query = sqlx::query_as::<_, TemplateRecord>(&sql);
             for id in batch {
@@ -228,7 +225,7 @@ pub async fn versions_with_templates(
 
 pub async fn version_by_id(db: &Database, id: i64) -> Result<Option<VersionRow>> {
     let row: Option<VersionRecord> = on!(db, |pool, engine| {
-        sqlx::query_as(&engine.sql(&format!("{} where v.id = ?", version_select(engine))))
+        sqlx::query_as(&engine.sql(&text!("{} where v.id = ?", version_select(engine))))
             .bind(id)
             .fetch_optional(pool)
             .await?
@@ -287,21 +284,17 @@ impl From<ItemRecord> for ItemRow {
     }
 }
 
-fn item_select(engine: Engine) -> String {
-    format!(
+fn item_select(engine: Engine) -> SqlText {
+    text!(
         "select id, version_id, item_key, {position} as item_position, domain, objective, control, contact, kpi,
                 content_digest, {row} as sheet_row, evidence_kind, {validity} as evidence_validity_months, bound_rule
-           from t_checklist_item",
-        position = engine.as_bigint("item_position"),
-        row = engine.as_bigint("sheet_row"),
-        validity = engine.as_bigint("evidence_validity_months"),
-    )
+           from t_checklist_item", position = engine.as_bigint("item_position"), row = engine.as_bigint("sheet_row"), validity = engine.as_bigint("evidence_validity_months"))
 }
 
 /// A version's items, in the sheet's order.
 pub async fn items(db: &Database, version_id: i64) -> Result<Vec<ItemRow>> {
     let rows: Vec<ItemRecord> = on!(db, |pool, engine| {
-        sqlx::query_as(&engine.sql(&format!(
+        sqlx::query_as(&engine.sql(&text!(
             "{} where version_id = ? order by item_position, id",
             item_select(engine)
         )))
@@ -314,7 +307,7 @@ pub async fn items(db: &Database, version_id: i64) -> Result<Vec<ItemRow>> {
 
 pub async fn item(db: &Database, id: i64) -> Result<Option<ItemRow>> {
     let row: Option<ItemRecord> = on!(db, |pool, engine| {
-        sqlx::query_as(&engine.sql(&format!("{} where id = ?", item_select(engine))))
+        sqlx::query_as(&engine.sql(&text!("{} where id = ?", item_select(engine))))
             .bind(id)
             .fetch_optional(pool)
             .await?
@@ -368,7 +361,7 @@ async fn lock_template(tx: &mut InTransaction<'_, '_>, slug: &str) -> Result<Opt
 
 async fn has_draft(tx: &mut InTransaction<'_, '_>, template_id: i64) -> Result<bool> {
     let count: i64 = within!(tx, |conn, engine| {
-        sqlx::query_scalar(&engine.sql(&format!(
+        sqlx::query_scalar(&engine.sql(&text!(
             "select {} from t_checklist_template_version where template_id = ? and status = ?",
             engine.as_bigint("count(*)")
         )))
@@ -386,7 +379,7 @@ async fn next_and_previous(
     template_id: i64,
 ) -> Result<(i64, Option<i64>)> {
     let last: i64 = within!(tx, |conn, engine| {
-        sqlx::query_scalar(&engine.sql(&format!(
+        sqlx::query_scalar(&engine.sql(&text!(
             "select {} from t_checklist_template_version where template_id = ?",
             engine.as_bigint("coalesce(max(ordinal), 0)")
         )))
