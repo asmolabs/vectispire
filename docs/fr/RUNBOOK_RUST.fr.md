@@ -375,7 +375,8 @@ docker compose exec control-plane vectispire probe; echo $?   # 0 debout, 1 à l
 
 - Injoignable : rétablissez la base, puis **rien d'autre** — le pool se reconnecte, la sonde repasse `UP`. Si un démarrage bouclait, la tentative suivante passe.
 - TLS : sans rien de posé, une base qui n'est ni sur la boucle locale ni à un nom d'un seul label (conteneur) **exige TLS** ; posez `VECTISPIRE_DB_SSL_MODE=disabled`
-  délibérément si la vôtre n'en offre pas, ou donnez sa CA dans `VECTISPIRE_DB_SSL_ROOT_CERT` ([`SWITCH_TO_RUST.fr.md`](SWITCH_TO_RUST.fr.md)).
+  délibérément si la vôtre n'en offre pas, ou donnez sa CA dans `VECTISPIRE_DB_SSL_ROOT_CERT`, qui vérifie alors le certificat et le nom de l'hôte (`verify-identity`) ([`SWITCH_TO_RUST.fr.md`](SWITCH_TO_RUST.fr.md)).
+  Sans CA ni mode `verify-*`, le démarrage journalise `the database's certificate is not checked` en avertissement, sauf si la base est sur la même machine.
 - Une migration refusée pour **privilèges** : le compte de l'application n'a aucun droit sur le schéma, par conception ; lancez `vectispire upgrade-schema` sous le compte
   propriétaire, qui applique ce qui manque, puis démarrez (`SWITCH_TO_RUST.fr.md`, « Upgrading »). Le statut de sortie `1` est une connexion ou une migration échouée,
   `2` un réglage refusé.

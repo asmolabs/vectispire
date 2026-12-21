@@ -15,7 +15,10 @@
 //! - **with nothing said, a database that is not on this machine or on a container network requires TLS**
 //!   ([`default_for`]): a host name with a dot or an address that is not loopback is reached over a network
 //!   this process does not own. A loopback address or a one-label name (a compose service, a pod's sidecar)
-//!   keeps sqlx's "TLS when offered".
+//!   keeps sqlx's "TLS when offered";
+//! - **a root certificate given with no mode verifies the server's name against it** (`verify-identity`), and
+//!   every start whose connection leaves the certificate unchecked says so at warning level, unless the
+//!   database is on this machine.
 
 use crate::config::ConfigError;
 use std::net::IpAddr;
@@ -55,6 +58,12 @@ impl Tls {
     #[must_use]
     pub const fn required(self) -> bool {
         matches!(self, Self::Required | Self::VerifyCa | Self::VerifyIdentity)
+    }
+
+    /// Whether the server's certificate is checked against an authority.
+    #[must_use]
+    pub const fn verifies(self) -> bool {
+        matches!(self, Self::VerifyCa | Self::VerifyIdentity)
     }
 
     const fn spelled(self, engine: Engine) -> &'static str {
@@ -216,10 +225,7 @@ impl DatabaseUrl<'_> {
                     ),
                 });
             }
-            (url, setting) => match url.or(setting) {
-                Some(mode) => mode,
-                None => default_for(engine, address)?,
-            },
+            (url, setting) => url.or(setting),
         };
         let configured_root = self
             .tls
@@ -236,6 +242,27 @@ impl DatabaseUrl<'_> {
             }
             (url, setting) => url.or(setting),
         };
+        // **An authority given and no mode said verifies the server's name against it.** The default used to
+        // ignore the authority — `REQUIRED`, or "when offered" for a one-label name such as a Kubernetes
+        // service — so an operator who had handed over the database's CA still connected to any certificate
+        // at all, and believed the opposite.
+        let mode = match (mode, root) {
+            (Some(mode), _) => mode,
+            (None, Some(_)) => Tls::VerifyIdentity,
+            (None, None) => default_for(engine, address)?,
+        };
+        if !mode.verifies() && !on_this_machine(engine, address) {
+            // Not refused: a compose database with a self-signed certificate is the common first install, and
+            // PostgreSQL's image offers no TLS at all. Said at every start, so that it is a choice and not an
+            // oversight — the password and every row cross that connection.
+            tracing::warn!(
+                setting = self.setting,
+                mode = mode.spelled(engine),
+                "the database's certificate is not checked: anyone between this process and the database can \
+                 read and change what crosses the connection. Give its authority in VECTISPIRE_DB_SSL_ROOT_CERT \
+                 (verify-identity then follows), or set VECTISPIRE_DB_SSL_MODE=verify-identity"
+            );
+        }
         if stated.forbids_key_retrieval && !mode.required() {
             return Err(invalid(
                 "allowPublicKeyRetrieval=false cannot be honoured without TLS: on a connection without it, \
@@ -418,6 +445,26 @@ fn default_for(engine: Engine, address: &str) -> Result<Tls, ConfigError> {
             ReservedHost::Every => false,
         });
     Ok(if local { Tls::Preferred } else { Tls::Required })
+}
+
+/// Every host is this machine: nothing between the two to read or change the connection. An address that
+/// cannot be read is not.
+fn on_this_machine(engine: Engine, address: &str) -> bool {
+    let vendor = match engine {
+        Engine::MySql => "mysql",
+        Engine::Postgres => "postgresql",
+    };
+    outbound::of_datasource(&format!("jdbc:{vendor}://{address}")).is_ok_and(|endpoints| {
+        !endpoints.is_empty()
+            && endpoints.iter().all(|endpoint| match &endpoint.host {
+                ReservedHost::Named(host) => {
+                    let host = host.trim_start_matches('[').trim_end_matches(']');
+                    host.eq_ignore_ascii_case("localhost")
+                        || host.parse::<IpAddr>().is_ok_and(|a| a.is_loopback())
+                }
+                ReservedHost::Every => false,
+            })
+    })
 }
 
 /// This machine, or a name with one label — a compose service or a sidecar, on a network the deployment owns.
@@ -604,6 +651,48 @@ mod tests {
                 .expect("read")
                 .ends_with("sslmode=prefer")
         );
+    }
+
+    /// An authority handed over is used: with no mode said it verifies the server's name, on either engine and
+    /// for a one-label name too — the defect was a Kubernetes service `mysql` reached "when offered" with the
+    /// CA in hand. A mode said keeps its word.
+    #[test]
+    fn a_root_certificate_given_verifies_the_server() {
+        let root = |mode| TlsSettings {
+            mode,
+            root_certificate: Some("/ca.pem"),
+        };
+        for (url, expected) in [
+            (
+                "jdbc:mysql://mysql:3306/v",
+                "mysql://v:p%40ss@mysql:3306/v?ssl-mode=VERIFY_IDENTITY&ssl-ca=%2Fca.pem",
+            ),
+            (
+                "jdbc:mysql://db.example.org/v",
+                "mysql://v:p%40ss@db.example.org/v?ssl-mode=VERIFY_IDENTITY&ssl-ca=%2Fca.pem",
+            ),
+            (
+                "jdbc:postgresql://pg/v",
+                "postgres://v:p%40ss@pg/v?sslmode=verify-full&sslrootcert=%2Fca.pem",
+            ),
+        ] {
+            assert_eq!(sqlx(url, root(None)).as_deref(), Ok(expected), "{url}");
+        }
+        assert_eq!(
+            sqlx("jdbc:mysql://mysql/v", root(Some("required"))).as_deref(),
+            Ok("mysql://v:p%40ss@mysql/v?ssl-mode=REQUIRED&ssl-ca=%2Fca.pem"),
+            "an operator's explicit mode"
+        );
+        assert!(on_this_machine(Engine::MySql, "127.0.0.1:3306/v"));
+        assert!(on_this_machine(Engine::Postgres, "localhost/v"));
+        assert!(
+            !on_this_machine(Engine::MySql, "mysql:3306/v"),
+            "a container network is a network"
+        );
+        assert!(!on_this_machine(
+            Engine::MySql,
+            "127.0.0.1,db.example.org/v"
+        ));
     }
 
     /// `VECTISPIRE_DB_SSL_MODE` and `…_ROOT_CERT` beside the URL: applied, and refused where they contradict it.

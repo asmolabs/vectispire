@@ -852,15 +852,22 @@ RULES = {
         f"{SRV}/tests/single_sign_on.rs (a_realm_behind_a_private_ca_is_reached_through_its_pinned_ca_alone), {SRV}/tests/mail_send.rs (the_public_roots_do_not_vouch_for_a_private_relay_and_no_password_is_sent), "
         f"{SRV}/src/database_url.rs (tests::the_jdbc_tls_options_are_translated, tests::a_remote_database_requires_tls_unless_told_otherwise), "
         f"{CON}/src/repository_url.rs (tests::refuses_everything_else, tests::git_over_loopback_is_accepted)"),
-    "V12.3.2": rule("done", "rustls validates every server certificate; nothing turns validation off.", "rustls valide chaque certificat serveur ; rien ne désactive la validation.", f"{AGT}/src/protocol.rs"),
+    "V12.3.2": rule("partial",
+        "rustls validates every HTTPS server certificate and nothing turns that off. The database's is validated once its authority is given "
+        "(`VECTISPIRE_DB_SSL_ROOT_CERT` alone implies `verify-identity`) or `VECTISPIRE_DB_SSL_MODE` asks for it; otherwise the connection is encrypted "
+        "without checking the certificate, and every start says so at warning level unless the database is on this machine.",
+        "rustls valide chaque certificat serveur HTTPS et rien ne désactive cette validation. Celui de la base est validé dès que son autorité est donnée "
+        "(`VECTISPIRE_DB_SSL_ROOT_CERT` seul implique `verify-identity`) ou que `VECTISPIRE_DB_SSL_MODE` le demande ; sinon la connexion est chiffrée "
+        "sans vérifier le certificat, et chaque démarrage le signale en avertissement, sauf si la base est sur la même machine.",
+        f"{AGT}/src/protocol.rs, {SRV}/src/database_url.rs (a_root_certificate_given_verifies_the_server)"),
     "V12.3.3": rule("partial",
         "See V12.3.1: the agent's link and the identity provider are HTTPS validated by rustls (a private CA through `VECTISPIRE_TLS_CA_BUNDLE`, "
-        "`VECTISPIRE_OIDC_CA`) — the agent's in plain HTTP only on this machine's loopback, any other `http://` stopping its start; the database is reached over TLS by default when it is not local, verified against its authority with "
-        "`VECTISPIRE_DB_SSL_MODE=verify-identity` — only encrypted, without that, and in clear for a loopback or container database that offers no TLS; the "
+        "`VECTISPIRE_OIDC_CA`) — the agent's in plain HTTP only on this machine's loopback, any other `http://` stopping its start; the database is reached over TLS by default when it is not local, verified against its authority once "
+        "`VECTISPIRE_DB_SSL_ROOT_CERT` names it (or `VECTISPIRE_DB_SSL_MODE=verify-identity`) — only encrypted, without that and said at every start, and in clear for a loopback or container database that offers no TLS; the "
         "outbound destinations an administrator configured may still be `http`.",
         "Voir V12.3.1 : le lien de l'agent et le fournisseur d'identité sont en HTTPS validé par rustls (une AC privée par `VECTISPIRE_TLS_CA_BUNDLE`, "
-        "`VECTISPIRE_OIDC_CA`) — celui de l'agent en HTTP clair seulement sur la boucle locale de la machine, tout autre `http://` arrêtant son démarrage ; la base est jointe en TLS par défaut quand elle n'est pas locale, vérifiée contre son autorité avec "
-        "`VECTISPIRE_DB_SSL_MODE=verify-identity` — seulement chiffrée sans cela, et en clair pour une base locale ou en conteneur qui n'offre pas TLS ; "
+        "`VECTISPIRE_OIDC_CA`) — celui de l'agent en HTTP clair seulement sur la boucle locale de la machine, tout autre `http://` arrêtant son démarrage ; la base est jointe en TLS par défaut quand elle n'est pas locale, vérifiée contre son autorité dès que "
+        "`VECTISPIRE_DB_SSL_ROOT_CERT` la nomme (ou `VECTISPIRE_DB_SSL_MODE=verify-identity`) — seulement chiffrée sans cela, ce que chaque démarrage signale, et en clair pour une base locale ou en conteneur qui n'offre pas TLS ; "
         "les destinations sortantes qu'un administrateur a configurées peuvent encore être en `http`.",
         f"{AGT}/tests/tls_link.rs (the_control_plane_is_reached_through_its_pinned_ca_alone), "
         f"{SRV}/tests/single_sign_on.rs (a_realm_behind_a_private_ca_is_reached_through_its_pinned_ca_alone)"),
