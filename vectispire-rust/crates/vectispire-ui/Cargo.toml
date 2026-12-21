@@ -24,13 +24,17 @@ required-features = ["web"]
 # A proof's file or a checklist's document fallback on host SSR rendering (`download.rs`).
 base64.workspace = true
 dioxus = { workspace = true, features = ["router"] }
+# The enrolment secret drawn as a QR code (`qr.rs`).
+qrcodegen.workspace = true
+# Declared here, not from the workspace: the workspace's reqwest asks for `rustls-tls`, which the server and the
+# agent need and the browser does not — in the browser reqwest is `fetch`, the TLS the browser's own. Features
+# asked at the workspace are every crate's, so this line asks for `json` alone. Same 0.12 as the workspace's:
+# `deny.toml` refuses two versions.
 reqwest = { version = "0.12", default-features = false, features = ["json"] }
 serde.workspace = true
 serde_json.workspace = true
 time.workspace = true
 uuid.workspace = true
-# The enrolment secret drawn as a QR code, in the browser: no dependency of its own, no network, an SVG path.
-qrcodegen = "1"
 vectispire-contracts.workspace = true
 vectispire-kernel.workspace = true
 
@@ -39,8 +43,8 @@ vectispire-kernel.workspace = true
 # the browser build never links it.
 vectispire-domain.workspace = true
 # A whole screen rendered through the router at an address (`tests/screens`): the history the router reads, in memory.
-dioxus-history = "0.7.10"
-dioxus-ssr = "0.7.10"
+dioxus-history.workspace = true
+dioxus-ssr.workspace = true
 # Drives the client against a one-answer server in `api::tests` — the session's end, on a real `401`.
 tokio = { workspace = true, features = ["rt", "time"] }
 
@@ -53,8 +57,8 @@ tokio = { workspace = true, features = ["rt", "time"] }
 # `Blob`, `BlobPropertyBag` and `Url`: downloaded files handed to the browser as Object URLs and revoked on drop (`download.rs`).
 # `VisibilityState`: a project's report runs read again every five seconds while one is under way, paused while
 # the tab is hidden (`timer.rs`, the wait itself a `setTimeout` promise through `wasm-bindgen-futures`' `js_sys`).
-web-sys = { version = "0.3", features = ["Window", "Event", "EventTarget", "Location", "Document", "Element", "HtmlElement", "Node", "NodeList", "DomRectList", "MutationObserver", "MutationObserverInit", "Storage", "KeyboardEvent", "Navigator", "Clipboard", "VisibilityState", "Blob", "BlobPropertyBag", "Url"] }
-wasm-bindgen-futures = "0.4"
+web-sys = { workspace = true, features = ["Window", "Event", "EventTarget", "Location", "Document", "Element", "HtmlElement", "Node", "NodeList", "DomRectList", "MutationObserver", "MutationObserverInit", "Storage", "KeyboardEvent", "Navigator", "Clipboard", "VisibilityState", "Blob", "BlobPropertyBag", "Url"] }
+wasm-bindgen-futures.workspace = true
 
 [lints]
 workspace = true
