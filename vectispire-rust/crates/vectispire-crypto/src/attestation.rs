@@ -32,13 +32,16 @@ impl Report {
 }
 
 fn message(report: Report, scan_id: i64, body: &[u8]) -> [u8; 32] {
-    let body_hash = sha256(&[body]);
+    message_of_digest(report, scan_id, &sha256(&[body]))
+}
+
+fn message_of_digest(report: Report, scan_id: i64, body_sha256: &[u8; 32]) -> [u8; 32] {
     sha256(&[
         report.context(),
         b"\0",
         scan_id.to_string().as_bytes(),
         b"\0",
-        &body_hash,
+        body_sha256,
     ])
 }
 
@@ -66,6 +69,20 @@ pub fn verify(
     body: &[u8],
     signature: Option<&str>,
 ) -> bool {
+    verify_digest(report, public_key, scan_id, &sha256(&[body]), signature)
+}
+
+/// [`verify`] for a body that was not kept: `body_sha256` is its SHA-256, taken as it arrived. The signed
+/// message only ever held the body's digest, so a result of hundreds of megabytes is verified without
+/// being held in memory — the digest must be of the very bytes received, never of a re-serialization.
+#[must_use]
+pub fn verify_digest(
+    report: Report,
+    public_key: &str,
+    scan_id: i64,
+    body_sha256: &[u8; 32],
+    signature: Option<&str>,
+) -> bool {
     let (Some(key), Some(signature)) = (decode::<32>(Some(public_key)), decode::<64>(signature))
     else {
         return false;
@@ -74,7 +91,7 @@ pub fn verify(
         return false;
     };
     key.verify(
-        &message(report, scan_id, body),
+        &message_of_digest(report, scan_id, body_sha256),
         &Signature::from_bytes(&signature),
     )
     .is_ok()
@@ -146,6 +163,35 @@ mod tests {
             body,
             Some(JVM_FAILURE)
         ));
+    }
+
+    #[test]
+    fn a_digest_verifies_as_the_body_it_is_of() {
+        let public = public_key(SEED).expect("public key");
+        let body = br#"{"attempt":1}"#;
+        let digest = sha256(&[body.as_slice()]);
+        assert!(verify_digest(
+            Report::Result,
+            &public,
+            42,
+            &digest,
+            Some(JVM_RESULT)
+        ));
+        assert!(!verify_digest(
+            Report::Result,
+            &public,
+            42,
+            &sha256(&[b"another body".as_slice()]),
+            Some(JVM_RESULT)
+        ));
+        assert!(!verify_digest(
+            Report::Failure,
+            &public,
+            42,
+            &digest,
+            Some(JVM_RESULT)
+        ));
+        assert!(!verify_digest(Report::Result, &public, 42, &digest, None));
     }
 
     #[test]
