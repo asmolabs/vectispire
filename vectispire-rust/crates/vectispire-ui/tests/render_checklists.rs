@@ -26,13 +26,13 @@ use vectispire_kernel::lenient::Lenient;
 use vectispire_ui::api::Refused;
 use vectispire_ui::i18n::Lang;
 use vectispire_ui::pages::{
-    AnswerDraft, ChapterSummary, ContactsPanel, EvidenceEdit, HistoryView, ItemsTable, LayoutDraft,
-    LayoutProblem, LineCard, LineFilter, LineFilterBar, MeasurementsLine, PairingTable, ProofForm,
-    Resting, RevisionHeader, RevisionsTable, RuleReading, SheetGrid, SignOffBlock, TemplateTable,
-    VersionChoice, by_domain, changed_since_submission, chapter_progress, checklist_refusal,
-    evidence_changes, filter_lines, first_unfinished, my_profiles, performed_day, profile_options,
-    read_rule, rule_changes, save_href, sign_off_block, skeleton, still_to_fill, template_refusal,
-    version_option,
+    AnswerDraft, ChapterSummary, ChecklistProgress, ContactsPanel, EvidenceEdit, HistoryView,
+    ItemsTable, LayoutDraft, LayoutProblem, LineCard, LineFilter, LineFilterBar, LineRow,
+    MeasurementsLine, PairingTable, ProofForm, Resting, RevisionHeader, RevisionsTable,
+    RuleReading, SheetGrid, Shortcut, SignOffBlock, TemplateTable, VersionChoice, by_domain,
+    changed_since_submission, chapter_progress, checklist_refusal, evidence_changes, filter_lines,
+    my_profiles, next_to_fill, performed_day, profile_options, read_rule, rule_changes, save_href,
+    shown_line, sign_off_block, skeleton, step, still_to_fill, template_refusal, version_option,
 };
 
 fn at() -> Instant {
@@ -1116,7 +1116,7 @@ fn kept(filter: &LineFilter) -> Vec<i64> {
 fn the_filter_keeps_the_lines_of_the_profiles_chosen_and_those_still_to_fill_in() {
     let profiles = |keys: &[&str]| LineFilter {
         profiles: keys.iter().map(|k| (*k).to_owned()).collect(),
-        to_fill: false,
+        ..LineFilter::default()
     };
     assert_eq!(kept(&LineFilter::default()), vec![1, 2, 3, 4, 5]);
     assert!(!LineFilter::default().active());
@@ -1126,8 +1126,8 @@ fn the_filter_keeps_the_lines_of_the_profiles_chosen_and_those_still_to_fill_in(
     assert_eq!(kept(&profiles(&["BA", "ARCH"])), vec![2, 3, 5]);
     // Still to fill in: unanswered or awaiting its confirmation — a line kept back for a proof has its answer.
     let to_fill = LineFilter {
-        profiles: Vec::new(),
         to_fill: true,
+        ..LineFilter::default()
     };
     assert!(to_fill.active());
     assert_eq!(kept(&to_fill), vec![1, 3, 4]);
@@ -1139,6 +1139,47 @@ fn the_filter_keeps_the_lines_of_the_profiles_chosen_and_those_still_to_fill_in(
         vec![3]
     );
     assert!(still_to_fill(&asked_lines()[2]) && !still_to_fill(&asked_lines()[4]));
+    // The shortcuts: a proof owed (missing or expired), and the reader's own profiles.
+    assert_eq!(kept(&Shortcut::AwaitingProof.filter(&[])), vec![5]);
+    assert_eq!(kept(&Shortcut::Contradicted.filter(&[])), Vec::<i64>::new());
+    assert_eq!(
+        kept(&Shortcut::Mine.filter(&["ARCH".to_owned()])),
+        vec![3, 5]
+    );
+    assert_eq!(Shortcut::All.filter(&[]), LineFilter::default());
+    assert!(Shortcut::AwaitingProof.filter(&[]).active());
+}
+
+#[test]
+fn the_line_shown_follows_the_choice_while_the_filter_keeps_it_and_j_k_stop_at_either_end() {
+    let lines = asked_lines();
+    // Nothing chosen: the first still to fill in, then the first of all.
+    assert_eq!(shown_line(&lines, None), Some(1));
+    assert_eq!(shown_line(&lines, Some(4)), Some(4));
+    let proofs = filter_lines(&lines, &Shortcut::AwaitingProof.filter(&[]));
+    // Chosen, then hidden by the filter: the detail moves to a line the rows list.
+    assert_eq!(shown_line(&proofs, Some(1)), Some(5));
+    assert_eq!(shown_line(&[], Some(1)), None);
+    let answered: Vec<LineView> = lines
+        .iter()
+        .filter(|l| !still_to_fill(l))
+        .cloned()
+        .collect();
+    assert_eq!(shown_line(&answered, None), Some(2));
+
+    assert_eq!(step(&lines, Some(2), true), Some(3));
+    assert_eq!(step(&lines, Some(2), false), Some(1));
+    assert_eq!(step(&lines, Some(5), true), None);
+    assert_eq!(step(&lines, Some(1), false), None);
+    assert_eq!(step(&lines, Some(9), true), None);
+
+    // The next to fill: after the line shown, round to the top, never the line shown itself.
+    assert_eq!(next_to_fill(&lines, None), Some(1));
+    assert_eq!(next_to_fill(&lines, Some(1)), Some(3));
+    assert_eq!(next_to_fill(&lines, Some(4)), Some(1));
+    assert_eq!(next_to_fill(&answered, None), None);
+    let only = vec![lines[0].clone()];
+    assert_eq!(next_to_fill(&only, Some(1)), None);
 }
 
 #[test]
@@ -1189,10 +1230,22 @@ fn the_filter_bar_says_how_many_lines_it_shows_and_offers_mine_only_when_linked(
         idle.contains("Asked of") && idle.contains("Arch") && idle.contains("BA"),
         "{idle}"
     );
-    assert!(
-        idle.contains("My lines") && idle.contains("Still to fill in only"),
-        "{idle}"
-    );
+    // One chip a shortcut, each with the count it would show.
+    assert!(idle.contains("My lines"), "{idle}");
+    for (chip, count) in [
+        ("To fill", 3),
+        ("My lines", 2),
+        ("Awaiting proof", 1),
+        ("Measurement contradicted", 0),
+        ("All", 5),
+    ] {
+        assert!(
+            idle.contains(&format!("{chip} <span class=\"chip-count\">{count}</span>")),
+            "{chip}: {idle}"
+        );
+    }
+    // Every line shown: "All" is the chip pressed, and only it.
+    assert_eq!(idle.matches(r#"aria-pressed="true""#).count(), 1, "{idle}");
     assert!(
         !idle.contains("lines shown") && !idle.contains("Show every line"),
         "{idle}"
@@ -1203,7 +1256,7 @@ fn the_filter_bar_says_how_many_lines_it_shows_and_offers_mine_only_when_linked(
 
     let narrowed = LineFilter {
         profiles: vec!["ARCH".into()],
-        to_fill: false,
+        ..LineFilter::default()
     };
     let shown = render_filter(Lang::En, narrowed, Some(asked_contacts()));
     assert!(shown.contains("2 of 5 lines shown"), "{shown}");
@@ -1213,6 +1266,7 @@ fn the_filter_bar_says_how_many_lines_it_shows_and_offers_mine_only_when_linked(
     let nothing = LineFilter {
         profiles: vec!["BA".into()],
         to_fill: true,
+        ..LineFilter::default()
     };
     let none = render_filter(Lang::Fr, nothing, Some(asked_contacts()));
     assert!(none.contains("0 lignes sur 5 affichées"), "{none}");
@@ -1323,11 +1377,6 @@ fn a_chapter_counts_the_lines_that_have_their_answer_and_the_first_with_work_lef
     assert_eq!(chapter_progress(&chapters[1].1), (0, 1));
     // Carried and awaiting its confirmation: an answer, not yet the line's.
     assert_eq!(chapter_progress(&chapters[2].1), (1, 2));
-    assert_eq!(first_unfinished(&chapters), 1);
-
-    let finished = by_domain(&[answered(), answered()]);
-    assert_eq!(first_unfinished(&finished), 0);
-    assert_eq!(first_unfinished(&[]), 0);
 
     let bar = render(Lang::En, "chapter", false);
     assert!(bar.contains("Access"), "{bar}");
@@ -1338,4 +1387,86 @@ fn a_chapter_counts_the_lines_that_have_their_answer_and_the_first_with_work_lef
         "{bar}"
     );
     assert!(render(Lang::Fr, "chapter", false).contains("1 lignes sur 3 ont leur réponse"));
+}
+
+// ------------------------------------------------------------------------------ rows and the header's progress
+
+#[component]
+fn RowHost(lang: Lang, line: LineView, chosen: bool) -> Element {
+    rsx! { LineRow { lang, line, words: words(), chosen, on_choose: move |_| {} } }
+}
+
+fn render_row(lang: Lang, line: LineView, chosen: bool) -> String {
+    let mut dom = VirtualDom::new_with_props(RowHost, RowHostProps { lang, line, chosen });
+    dom.rebuild_in_place();
+    dioxus_ssr::render(&dom)
+}
+
+#[test]
+fn a_row_says_at_a_glance_what_its_line_still_asks_or_how_it_was_answered() {
+    let todo = render_row(Lang::En, unanswered(), true);
+    assert!(todo.contains("No secret in configuration"), "{todo}");
+    assert!(
+        todo.contains("row-tag todo") && todo.contains("To fill"),
+        "{todo}"
+    );
+    assert!(
+        todo.contains(r#"aria-current="true""#) && todo.contains("line-row chosen"),
+        "{todo}"
+    );
+    assert!(render_row(Lang::Fr, unanswered(), false).contains("À remplir"));
+
+    // Answered "no" and nothing owed: the answer is the tag, in the template's word, marked as a "no".
+    let no = render_row(Lang::En, line(Vec::new(), Vec::new()), false);
+    assert!(
+        no.contains("row-tag bad") && no.contains("the template&#39;s word: Non"),
+        "{no}"
+    );
+    assert!(no.contains(r#"aria-current="false""#), "{no}");
+
+    let proof = render_row(
+        Lang::En,
+        line(vec![LineProblem::EvidenceRequired], Vec::new()),
+        false,
+    );
+    assert!(proof.contains("row-tag warn"), "{proof}");
+
+    let contradicted = render_row(
+        Lang::En,
+        line(vec![LineProblem::MeasurementContradicted], Vec::new()),
+        false,
+    );
+    assert!(contradicted.contains("row-tag bad"), "{contradicted}");
+}
+
+#[component]
+fn ProgressHost(lang: Lang, lines: Vec<LineView>) -> Element {
+    let view = ChecklistView {
+        lines,
+        ..checklist(false, &[])
+    };
+    rsx! { ChecklistProgress { lang, checklist: view, current: None, on_next: move |_| {} } }
+}
+
+fn render_progress(lang: Lang, lines: Vec<LineView>) -> String {
+    let mut dom = VirtualDom::new_with_props(ProgressHost, ProgressHostProps { lang, lines });
+    dom.rebuild_in_place();
+    dioxus_ssr::render(&dom)
+}
+
+#[test]
+fn the_header_counts_the_lines_that_have_their_answer_and_leads_to_the_next_to_fill() {
+    let open = render_progress(Lang::En, asked_lines());
+    // Lines 2 and 5 have their answer (a proof owed is not an answer missing); 1, 3 and 4 do not.
+    assert!(open.contains("2 / 5 answered"), "{open}");
+    assert!(
+        open.contains(r#"max="5""#) && open.contains(r#"value="2""#),
+        "{open}"
+    );
+    assert!(open.contains("Next to fill"), "{open}");
+    assert!(render_progress(Lang::Fr, asked_lines()).contains("2 / 5 répondues"));
+
+    let done = render_progress(Lang::En, vec![line(Vec::new(), Vec::new())]);
+    assert!(done.contains("Every line has its answer"), "{done}");
+    assert!(!done.contains("Next to fill"), "{done}");
 }

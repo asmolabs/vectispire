@@ -77,33 +77,122 @@ pub fn chapter_progress(objectives: &[(String, Vec<LineView>)]) -> (usize, usize
     })
 }
 
-/// The chapter shown unfolded: the first with a line still to fill in — where the work is —, the first of all
-/// once none has, so a finished checklist does not open as a column of closed bars.
-#[must_use]
-pub fn first_unfinished(chapters: &[(String, Objectives)]) -> usize {
-    chapters
-        .iter()
-        .position(|(_, objectives)| {
-            let (done, total) = chapter_progress(objectives);
-            done < total
-        })
-        .unwrap_or(0)
-}
-
-/// What the lines are narrowed to: profiles (none for every line), and only those still to fill in. A view
-/// only — the header, the submission and the sign-off still weigh every line.
+/// What the lines are narrowed to: profiles (none for every line), only those still to fill in, only those
+/// kept back for a proof, only those the measurement contradicts. A view only — the header, the submission
+/// and the sign-off still weigh every line.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct LineFilter {
     pub profiles: Vec<String>,
     pub to_fill: bool,
+    pub proof: bool,
+    pub contradicted: bool,
 }
 
 impl LineFilter {
     /// Whether it hides anything at all — what makes the bar say how many lines it shows.
     #[must_use]
     pub const fn active(&self) -> bool {
-        !self.profiles.is_empty() || self.to_fill
+        !self.profiles.is_empty() || self.to_fill || self.proof || self.contradicted
     }
+}
+
+/// The shortcuts above the lines, each one filter: the work left, the reader's own lines, the proofs owed,
+/// the answers a measurement contradicts, everything. Counted on every line, so a chip says what it would show.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Shortcut {
+    ToFill,
+    Mine,
+    AwaitingProof,
+    Contradicted,
+    All,
+}
+
+impl Shortcut {
+    /// The filter the chip stands for; `mine` the profiles linked to the reader.
+    #[must_use]
+    pub fn filter(self, mine: &[String]) -> LineFilter {
+        let none = LineFilter::default();
+        match self {
+            Self::ToFill => LineFilter {
+                to_fill: true,
+                ..none
+            },
+            Self::Mine => LineFilter {
+                profiles: mine.to_vec(),
+                ..none
+            },
+            Self::AwaitingProof => LineFilter {
+                proof: true,
+                ..none
+            },
+            Self::Contradicted => LineFilter {
+                contradicted: true,
+                ..none
+            },
+            Self::All => none,
+        }
+    }
+
+    const fn words(self) -> Words {
+        match self {
+            Self::ToFill => Words::PChipToFill,
+            Self::Mine => Words::PFilterMine,
+            Self::AwaitingProof => Words::PChipProof,
+            Self::Contradicted => Words::PChipContradicted,
+            Self::All => Words::PChipAll,
+        }
+    }
+}
+
+/// Kept back for a proof: one missing, or one that has expired.
+fn owes_proof(line: &LineView) -> bool {
+    line.problems.iter().any(|p| {
+        matches!(
+            p,
+            LineProblem::EvidenceRequired | LineProblem::EvidenceExpired
+        )
+    })
+}
+
+/// The line shown in the detail: the one chosen while the filter keeps it, else the first still to fill in,
+/// else the first kept — so the detail is never empty while a row is listed, nor showing a hidden line.
+#[must_use]
+pub fn shown_line(kept: &[LineView], chosen: Option<i64>) -> Option<i64> {
+    chosen
+        .filter(|item| kept.iter().any(|line| line.item_id == *item))
+        .or_else(|| {
+            kept.iter()
+                .find(|line| still_to_fill(line))
+                .map(|l| l.item_id)
+        })
+        .or_else(|| kept.first().map(|line| line.item_id))
+}
+
+/// The line before or after `current` among those kept, across chapters, stopping at either end (J and K).
+#[must_use]
+pub fn step(kept: &[LineView], current: Option<i64>, forward: bool) -> Option<i64> {
+    let at = kept.iter().position(|line| Some(line.item_id) == current)?;
+    let next = if forward {
+        at.checked_add(1)
+    } else {
+        at.checked_sub(1)
+    }?;
+    kept.get(next).map(|line| line.item_id)
+}
+
+/// The next line still to fill in after `current`, in the sheet's order, from the top again past the last;
+/// `None` once every line has its answer.
+#[must_use]
+pub fn next_to_fill(lines: &[LineView], current: Option<i64>) -> Option<i64> {
+    let at = current
+        .and_then(|item| lines.iter().position(|line| line.item_id == item))
+        .map_or(0, |at| at + 1);
+    lines
+        .iter()
+        .skip(at)
+        .chain(lines.iter().take(at))
+        .find(|line| still_to_fill(line) && Some(line.item_id) != current)
+        .map(|line| line.item_id)
 }
 
 /// Still to fill in, as the contacts count it and the weekly reminder lists it: no answer yet, or a carried one
@@ -129,6 +218,11 @@ pub fn filter_lines(lines: &[LineView], filter: &LineFilter) -> Vec<LineView> {
             (filter.profiles.is_empty()
                 || line.profiles.iter().any(|p| filter.profiles.contains(p)))
                 && (!filter.to_fill || still_to_fill(line))
+                && (!filter.proof || owes_proof(line))
+                && (!filter.contradicted
+                    || line
+                        .problems
+                        .contains(&LineProblem::MeasurementContradicted))
         })
         .cloned()
         .collect()
@@ -555,9 +649,10 @@ pub fn ChapterSummary(lang: Lang, name: String, done: usize, total: usize) -> El
     }
 }
 
-/// Above the lines: "Asked of" narrows them to profiles, "My lines" to the reader's, "Still to fill in only" to
-/// the unanswered and the awaiting; the bar says how many it shows of how many, so a filtered page cannot pass
-/// for a finished one — a pure component.
+/// Above the lines: one chip a shortcut, each with the count it would show — the work left, the reader's own
+/// lines (only when a profile is linked to them), the proofs owed, the answers contradicted, everything —;
+/// "Asked of a profile" narrows to chosen profiles; the bar says how many it shows of how many, so a filtered
+/// page cannot pass for a finished one — a pure component.
 #[component]
 pub fn LineFilterBar(
     lang: Lang,
@@ -574,55 +669,142 @@ pub fn LineFilterBar(
     let mine = my_profiles(&lines, contacts.as_ref());
     let shown = filter_lines(&lines, &filter).len();
     let total = lines.len();
+    let mut shortcuts = vec![Shortcut::ToFill];
+    if !mine.is_empty() {
+        shortcuts.push(Shortcut::Mine);
+    }
+    shortcuts.extend([
+        Shortcut::AwaitingProof,
+        Shortcut::Contradicted,
+        Shortcut::All,
+    ]);
     rsx! {
         div { class: "line-filter",
-            if !options.is_empty() {
-                fieldset { class: "filter-profiles",
-                    legend { {Words::PFilterProfiles.get(l)} }
-                    for (key, label) in options {
-                        label { key: "{key}",
-                            input { r#type: "checkbox", checked: filter.profiles.contains(&key),
-                                onchange: {
-                                    let (key, filter) = (key.clone(), filter.clone());
-                                    move |e: FormEvent| {
-                                        let mut next = filter.clone();
-                                        next.profiles.retain(|p| *p != key);
-                                        if e.checked() { next.profiles.push(key.clone()); }
-                                        on_change.call(next);
-                                    }
-                                } }
-                            " {label}"
+            div { class: "line-chips", role: "group", aria_label: Words::PChipsLabel.get(l),
+                for shortcut in shortcuts {
+                    {
+                        let wanted = shortcut.filter(&mine);
+                        let count = filter_lines(&lines, &wanted).len();
+                        let pressed = wanted == filter;
+                        rsx! {
+                            button { key: "{shortcut:?}", r#type: "button", class: "chip",
+                                aria_pressed: if pressed { "true" } else { "false" },
+                                onclick: move |_| on_change.call(wanted.clone()),
+                                {shortcut.words().get(l)} " " span { class: "chip-count", "{count}" } }
                         }
                     }
-                    if filter.profiles.is_empty() { p { class: "muted", {Words::PFilterProfilesAll.get(l)} } }
                 }
             }
-            if !mine.is_empty() {
-                button { r#type: "button", class: "filter-mine",
-                    onclick: {
-                        let filter = filter.clone();
-                        move |_| on_change.call(LineFilter { profiles: mine.clone(), ..filter.clone() })
-                    },
-                    {Words::PFilterMine.get(l)} }
-            }
-            label { class: "filter-to-fill",
-                input { r#type: "checkbox", checked: filter.to_fill,
-                    onchange: {
-                        let filter = filter.clone();
-                        move |e: FormEvent| on_change.call(LineFilter { to_fill: e.checked(), ..filter.clone() })
-                    } }
-                " " {Words::PFilterToFill.get(l)}
+            if !options.is_empty() {
+                details { class: "filter-profiles", open: !filter.profiles.is_empty() && filter.profiles != mine,
+                    summary { {Words::PFilterProfilesMore.get(l)} }
+                    fieldset {
+                        legend { {Words::PFilterProfiles.get(l)} }
+                        for (key, label) in options {
+                            label { key: "{key}",
+                                input { r#type: "checkbox", checked: filter.profiles.contains(&key),
+                                    onchange: {
+                                        let (key, filter) = (key.clone(), filter.clone());
+                                        move |e: FormEvent| {
+                                            let mut next = filter.clone();
+                                            next.profiles.retain(|p| *p != key);
+                                            if e.checked() { next.profiles.push(key.clone()); }
+                                            on_change.call(next);
+                                        }
+                                    } }
+                                " {label}"
+                            }
+                        }
+                        if filter.profiles.is_empty() { p { class: "muted", {Words::PFilterProfilesAll.get(l)} } }
+                    }
+                }
             }
             if filter.active() {
                 span { class: "muted filter-count", role: "status",
                     {fill(Words::PFilterCount.get(l), &[("shown", &shown.to_string()), ("total", &total.to_string())])} }
                 " "
-                button { r#type: "button", class: "filter-clear", onclick: move |_| on_change.call(LineFilter::default()),
+                button { r#type: "button", class: "link-button filter-clear", onclick: move |_| on_change.call(LineFilter::default()),
                     {Words::PFilterClear.get(l)} }
             }
         }
         if filter.active() && shown == 0 {
             p { class: "muted filter-none", {Words::PFilterNone.get(l)} }
+        }
+    }
+}
+
+/// How a row reads at a glance: its mark's class and glyph, and the word of its tag — the work it still asks
+/// for when it asks for any, else its answer.
+#[must_use]
+pub fn row_state(
+    lang: Lang,
+    line: &LineView,
+    words: &AnswerWordsView,
+) -> (&'static str, &'static str, String) {
+    let l = lang;
+    let has = |p: LineProblem| line.problems.contains(&p);
+    if has(LineProblem::Unanswered) {
+        return ("todo", "\u{25CB}", Words::PChipToFill.get(l).to_owned());
+    }
+    if has(LineProblem::AwaitingConfirmation) {
+        return ("warn", "\u{25D0}", Words::FAwaiting.get(l).to_owned());
+    }
+    if has(LineProblem::MeasurementContradicted) {
+        return (
+            "bad",
+            "\u{25B2}",
+            problem_words(LineProblem::MeasurementContradicted)
+                .get(l)
+                .to_owned(),
+        );
+    }
+    if let Some(problem) = line.problems.first() {
+        return (
+            "warn",
+            "\u{25B2}",
+            problem_words(*problem).get(l).to_owned(),
+        );
+    }
+    let Some(given) = &line.answer else {
+        return ("todo", "\u{25CB}", Words::PChipToFill.get(l).to_owned());
+    };
+    let said = answer_words(l, &given.value, words);
+    match given.value.known() {
+        Some(ChecklistAnswer::Yes) => ("ok", "\u{25CF}", said),
+        Some(ChecklistAnswer::No) => ("bad", "\u{25CF}", said),
+        _ => ("na", "\u{2013}", said),
+    }
+}
+
+/// One line as a row of the centre column: its mark, its question, its tag. Chosen, it is the one the detail
+/// shows; `focus` moves the keyboard to it when J or K chose it — a pure component.
+#[component]
+pub fn LineRow(
+    lang: Lang,
+    line: LineView,
+    words: AnswerWordsView,
+    chosen: bool,
+    #[props(default)] saved: bool,
+    #[props(default)] focus: bool,
+    on_choose: EventHandler<i64>,
+) -> Element {
+    let l = lang;
+    let (state, glyph, tag) = row_state(l, &line, &words);
+    let item = line.item_id;
+    rsx! {
+        button { r#type: "button", class: if chosen { "line-row chosen" } else { "line-row" },
+            "data-line": "{line.position}", aria_current: if chosen { "true" } else { "false" },
+            onmounted: move |mounted: Event<MountedData>| async move {
+                if focus {
+                    // Best effort: a renderer without focus (the tests' SSR) leaves it where it was.
+                    let _ = mounted.set_focus(true).await;
+                }
+            },
+            onclick: move |_| on_choose.call(item),
+            span { class: "row-mark {state}", aria_hidden: "true", "{glyph}" }
+            span { class: "row-question", "{line.control}" }
+            span { class: "tag row-tag {state}", "{tag}" }
+            if saved { span { class: "tag saved", role: "status", {Words::PSavedTag.get(l)} } }
         }
     }
 }
@@ -925,85 +1107,181 @@ pub(super) fn ChecklistLines(checklist: ChecklistView, is_latest: bool) -> Eleme
         }
     };
 
-    // Grouped as the template groups them: by domain, then by objective, in the lines' order — those the
-    // filter keeps; the header above still counts every line.
+    // Three zones: the chapters, the rows of the one shown, the line chosen in full. The filter narrows the
+    // rows and hides the chapters it empties; the header above still counts every line.
     let mut filter = desk.filter;
-    let groups = by_domain(&filter_lines(&checklist.lines, &filter()));
-    let unfolded = first_unfinished(&groups);
+    let (mut chosen, mut keyed) = (desk.line, desk.keyed);
+    let kept = filter_lines(&checklist.lines, &filter());
+    let current = shown_line(&kept, chosen());
+    let chapters = by_domain(&checklist.lines);
+    let holds = |objectives: &Objectives, item: Option<i64>| {
+        objectives
+            .iter()
+            .any(|(_, lines)| lines.iter().any(|line| Some(line.item_id) == item))
+    };
+    let at = chapters
+        .iter()
+        .position(|(_, objectives)| holds(objectives, current));
+    let kept_of = |objectives: &Objectives| -> Vec<LineView> {
+        objectives
+            .iter()
+            .flat_map(|(_, lines)| lines.iter())
+            .filter(|line| kept.iter().any(|k| k.item_id == line.item_id))
+            .cloned()
+            .collect()
+    };
     let written = (desk.written)();
     let words = checklist.answer_words.clone();
+    let detail = current.and_then(|item| {
+        checklist
+            .lines
+            .iter()
+            .find(|line| line.item_id == item)
+            .cloned()
+    });
+    // A copy of each signal: the closure stays `Fn`, as every row and chapter holds one.
+    let choose = move |item: i64| {
+        let (mut keyed, mut chosen, mut open) = (keyed, chosen, open);
+        keyed.set(false);
+        chosen.set(Some(item));
+        open.set(None);
+    };
+    let on_keys = {
+        let kept = kept.clone();
+        move |event: KeyboardEvent| {
+            let forward = match event.key() {
+                Key::ArrowDown => true,
+                Key::ArrowUp => false,
+                Key::Character(c) if c.eq_ignore_ascii_case("j") => true,
+                Key::Character(c) if c.eq_ignore_ascii_case("k") => false,
+                _ => return,
+            };
+            if let Some(next) = step(&kept, current, forward) {
+                event.prevent_default();
+                keyed.set(true);
+                chosen.set(Some(next));
+                open.set(None);
+            }
+        }
+    };
     rsx! {
-        section { class: "card lines",
-            h3 { {Words::PLinesTitle.get(l)} }
-            {Loaded::asked(l, desk.measurements)
-                .pending(rsx! { p { class: "muted", {Words::PMeasurementsLoading.get(l)} } })
-                .show(|measured| rsx! { MeasurementsLine { lang: l, measured: measured.clone() } })}
-            if editable && live && unanswered_measured {
-                button { r#type: "button", disabled: busy, onclick: answer_measured_all, {Words::PAsMeasuredBtn.get(l)} }
-                p { class: "muted", {Words::PAsMeasuredHint.get(l)} }
+        section { class: "lines",
+            div { class: "lines-tools",
+                {Loaded::asked(l, desk.measurements)
+                    .pending(rsx! { p { class: "muted", {Words::PMeasurementsLoading.get(l)} } })
+                    .show(|measured| rsx! { MeasurementsLine { lang: l, measured: measured.clone() } })}
+                if editable && live && unanswered_measured {
+                    button { r#type: "button", class: "secondary", disabled: busy, onclick: answer_measured_all, {Words::PAsMeasuredBtn.get(l)} }
+                    p { class: "muted", {Words::PAsMeasuredHint.get(l)} }
+                }
             }
             if let Some(done) = as_measured() {
                 AsMeasuredSummary { lang: l, done, on_dismiss: move |()| as_measured.set(None) }
             }
             LineFilterBar { lang: l, lines: checklist.lines.clone(), contacts: desk.contacts.loaded(), filter: filter(),
-                on_change: move |next| filter.set(next) }
-            for (index, (domain, objectives)) in groups.into_iter().enumerate() {
-                details { key: "{domain}", class: "chapter",
-                    // The chapter where the work is open, every one where the filter narrows: seventy lines
-                    // unfolded at once were a page to scroll before reaching the second chapter.
-                    open: index == unfolded || filter().active(),
-                    summary {
+                on_change: move |next| { filter.set(next); open.set(None); } }
+            div { class: "checklist-zones",
+                nav { class: "card chapters", aria_label: Words::PChaptersLabel.get(l),
+                    for (index, (domain, objectives)) in chapters.iter().cloned().enumerate() {
                         {
+                            let shown = kept_of(&objectives);
                             let (done, total) = chapter_progress(&objectives);
-                            rsx! { ChapterSummary { lang: l, name: domain.clone(), done, total } }
+                            let first = shown_line(&shown, None);
+                            rsx! {
+                                if !shown.is_empty() {
+                                    button { key: "{index}-{domain}", r#type: "button",
+                                        class: if at == Some(index) { "chapter chosen" } else { "chapter" },
+                                        aria_current: if at == Some(index) { "true" } else { "false" },
+                                        onclick: move |_| if let Some(first) = first { choose(first) },
+                                        ChapterSummary { lang: l, name: domain.clone(), done, total } }
+                                }
+                            }
                         }
                     }
-                    for (objective, lines) in objectives {
-                        h5 { {if objective.is_empty() { Words::PNoObjective.get(l).to_owned() } else { objective.clone() }} }
-                        for line in lines {
-                            {
-                                let item = line.item_id;
-                                let line_refusal = explained.as_ref().filter(|e| e.item == Some(item)).map(|e| (e.text.clone(), e.reload));
-                                let form = match open() {
-                                    Some(Open::Answer(draft)) if draft.item == item => rsx! {
-                                        AnswerForm { lang: l, draft, words: words.clone(), offers_not_applicable: checklist.offers_not_applicable,
-                                            automatic: line.answer.as_ref().is_some_and(|a| a.answered_by_kind.is(AnswerAuthor::System)),
-                                            busy, on_save: answer.clone(), on_cancel: move |()| open.set(None) }
-                                    },
-                                    Some(Open::Proof(at)) if at == item => {
-                                        let save_proof = save_proof.clone();
-                                        rsx! {
-                                            ProofForm { lang: l, item, file_asked: EvidenceKind::from_wire(&line.evidence_kind) == Some(EvidenceKind::File), busy,
-                                                on_save: move |proof| save_proof(item, proof), on_cancel: move |()| open.set(None) }
-                                        }
-                                    }
-                                    Some(Open::History(at)) if at == item => {
-                                        Loaded::asked(l, history).show(|found| rsx! { HistoryView { lang: l, history: found.clone(), words: words.clone() } })
-                                    }
-                                    _ => rsx! {},
-                                };
-                                let line_act = line_act.clone();
-                                let on_measured = on_measured.clone();
-                                let suggestion = suggested.get(&item).cloned();
-                                let on_suggestion = on_suggestion.clone();
-                                rsx! {
-                                    div { key: "{item}",
-                                        LineCard { lang: l, line: line.clone(), words: words.clone(), measured: measured_lines.get(&item).cloned(), live, editable, busy,
-                                            refused: refused_lines.get(&item).cloned().unwrap_or_default(), conflict: conflicts.get(&item).cloned(),
-                                            offers_not_applicable: checklist.offers_not_applicable, saved: written == Some(item),
-                                            on_act: move |act| line_act(item, act), on_measured: move |chosen| on_measured(item, chosen),
-                                            if let Some((text, reload)) = line_refusal {
-                                                div { class: "error", role: "alert", p { "{text}" }
-                                                    if reload { button { r#type: "button", onclick: move |_| desk.reread(), {Words::PReloadBtn.get(l)} } } }
+                }
+                div { class: "card rows", onkeydown: on_keys,
+                    if let Some(index) = at {
+                        {
+                            let (domain, objectives) = chapters[index].clone();
+                            let name = if domain.is_empty() { Words::PNoDomain.get(l).to_owned() } else { domain };
+                            rsx! {
+                                div { role: "list", aria_label: fill(Words::PRowsLabel.get(l), &[("chapter", &name)]),
+                                    for (objective, lines) in objectives {
+                                        {
+                                            let rows: Vec<LineView> = lines.into_iter().filter(|line| kept.iter().any(|k| k.item_id == line.item_id)).collect();
+                                            rsx! {
+                                                if !rows.is_empty() {
+                                                    h5 { key: "{objective}", {if objective.is_empty() { Words::PNoObjective.get(l).to_owned() } else { objective.clone() }} }
+                                                    for line in rows {
+                                                        {
+                                                            let item = line.item_id;
+                                                            let is_chosen = current == Some(item);
+                                                            rsx! {
+                                                                div { key: "{item}-{is_chosen}", role: "listitem",
+                                                                    LineRow { lang: l, line, words: words.clone(), chosen: is_chosen, saved: written == Some(item),
+                                                                        focus: is_chosen && keyed(), on_choose: choose }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
                                             }
-                                            if let Some(suggestion) = suggestion {
-                                                SuggestionCard { lang: l, suggestion: suggestion.clone(), editable, busy,
-                                                    on_act: move |act| on_suggestion(suggestion.clone(), act) }
-                                            }
-                                            {form}
                                         }
                                     }
                                 }
+                            }
+                        }
+                    }
+                }
+                if let Some(line) = detail {
+                    {
+                        let item = line.item_id;
+                        let (domain, objectives) = at.map(|index| chapters[index].clone()).unwrap_or_default();
+                        let in_chapter: Vec<i64> = objectives.iter().flat_map(|(_, lines)| lines.iter().map(|line| line.item_id)).collect();
+                        let n = in_chapter.iter().position(|i| *i == item).map_or(0, |p| p + 1);
+                        let name = if domain.is_empty() { Words::PNoDomain.get(l).to_owned() } else { domain };
+                        let line_refusal = explained.as_ref().filter(|e| e.item == Some(item)).map(|e| (e.text.clone(), e.reload));
+                        let form = match open() {
+                            Some(Open::Answer(draft)) if draft.item == item => rsx! {
+                                AnswerForm { key: "{item}", lang: l, draft, words: words.clone(), offers_not_applicable: checklist.offers_not_applicable,
+                                    automatic: line.answer.as_ref().is_some_and(|a| a.answered_by_kind.is(AnswerAuthor::System)),
+                                    busy, on_save: answer.clone(), on_cancel: move |()| open.set(None) }
+                            },
+                            Some(Open::Proof(at)) if at == item => {
+                                let save_proof = save_proof.clone();
+                                rsx! {
+                                    ProofForm { key: "{item}", lang: l, item, file_asked: EvidenceKind::from_wire(&line.evidence_kind) == Some(EvidenceKind::File), busy,
+                                        on_save: move |proof| save_proof(item, proof), on_cancel: move |()| open.set(None) }
+                                }
+                            }
+                            Some(Open::History(at)) if at == item => {
+                                Loaded::asked(l, history).show(|found| rsx! { HistoryView { lang: l, history: found.clone(), words: words.clone() } })
+                            }
+                            _ => rsx! {},
+                        };
+                        let line_act = line_act.clone();
+                        let on_measured = on_measured.clone();
+                        let suggestion = suggested.get(&item).cloned();
+                        let on_suggestion = on_suggestion.clone();
+                        rsx! {
+                            div { class: "card line-detail", key: "{item}",
+                                p { class: "line-where muted",
+                                    {fill(Words::PLineOf.get(l), &[("chapter", &name), ("n", &n.to_string()), ("total", &in_chapter.len().to_string())])} }
+                                LineCard { lang: l, line: line.clone(), words: words.clone(), measured: measured_lines.get(&item).cloned(), live, editable, busy,
+                                    refused: refused_lines.get(&item).cloned().unwrap_or_default(), conflict: conflicts.get(&item).cloned(),
+                                    offers_not_applicable: checklist.offers_not_applicable, saved: written == Some(item),
+                                    on_act: move |act| line_act(item, act), on_measured: move |chosen| on_measured(item, chosen),
+                                    if let Some((text, reload)) = line_refusal {
+                                        div { class: "error", role: "alert", p { "{text}" }
+                                            if reload { button { r#type: "button", onclick: move |_| desk.reread(), {Words::PReloadBtn.get(l)} } } }
+                                    }
+                                    if let Some(suggestion) = suggestion {
+                                        SuggestionCard { lang: l, suggestion: suggestion.clone(), editable, busy,
+                                            on_act: move |act| on_suggestion(suggestion.clone(), act) }
+                                    }
+                                    {form}
+                                }
+                                p { class: "line-keys muted", {Words::PKeysHint.get(l)} }
                             }
                         }
                     }

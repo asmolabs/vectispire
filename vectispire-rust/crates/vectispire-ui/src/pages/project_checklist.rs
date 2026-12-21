@@ -24,8 +24,9 @@ pub use crate::download::{DownloadHref, save_href};
 pub use contacts::{ContactsPanel, my_profiles, profile_options};
 pub use lines::{
     AnswerDraft, AnswerForm, AsMeasuredSummary, ChapterSummary, HistoryView, LineAct, LineCard,
-    LineFilter, LineFilterBar, MeasurementBox, MeasurementsLine, Resting, by_domain,
-    changed_since_submission, chapter_progress, filter_lines, first_unfinished, still_to_fill,
+    LineFilter, LineFilterBar, LineRow, MeasurementBox, MeasurementsLine, Resting, Shortcut,
+    by_domain, changed_since_submission, chapter_progress, filter_lines, next_to_fill, row_state,
+    shown_line, step, still_to_fill,
 };
 pub use proofs::{Proof, ProofForm, ProofItem, performed_day};
 pub use revisions::{
@@ -90,6 +91,10 @@ struct Desk {
     suggestions: Asked<SuggestionsView, Box<Refused>>,
     /// Which lines are shown — a view: the header and the acts still weigh every line.
     filter: Signal<LineFilter>,
+    /// The line the detail shows, as chosen; `lines::shown_line` falls back when the filter hides it.
+    line: Signal<Option<i64>>,
+    /// Whether the last choice came from the keyboard (J, K): only then does the focus follow it.
+    keyed: Signal<bool>,
 }
 
 impl Desk {
@@ -255,6 +260,8 @@ pub fn ProjectChecklist(id: i64) -> Element {
     let written = use_signal(|| None::<i64>);
     let open = use_signal(|| None::<Open>);
     let filter = use_signal(LineFilter::default);
+    let line = use_signal(|| None::<i64>);
+    let keyed = use_signal(|| false);
     let mut saved = use_signal(|| None::<(String, DownloadHref)>);
     let context = use_api(move |api, token| async move { api.checklist_context(&token, id).await });
     // The revision chosen, or the latest: the same rule `Desk::revision` holds, before the desk exists.
@@ -295,6 +302,8 @@ pub fn ProjectChecklist(id: i64) -> Element {
         contacts,
         suggestions,
         filter,
+        line,
+        keyed,
     });
 
     let current = view.loaded();
@@ -492,31 +501,27 @@ fn ChecklistRevision(checklist: ChecklistView) -> Element {
                 }
             }
         }
-        ChecklistFigures { lang: l, checklist: checklist.clone() }
-        div { class: "checklist-grid",
-            div { class: "checklist-main",
-                if writes && is_latest {
-                    ChecklistActs { checklist: checklist.clone() }
+        ChecklistProgress { lang: l, checklist: checklist.clone(), current: (desk.line)(),
+            on_next: {
+                let lines = checklist.lines.clone();
+                move |item: i64| {
+                let (mut line, mut filter, mut keyed) = (desk.line, desk.filter, desk.keyed);
+                // The next line to fill may be one the filter hides: the filter gives way, not the button.
+                if !filter_lines(&lines, &filter()).iter().any(|shown| shown.item_id == item) {
+                    filter.set(LineFilter::default());
                 }
-                ChecklistLines { checklist: checklist.clone(), is_latest }
-                if progress_shown() {
-                    {Loaded::asked(l, progress).show(|found| rsx! { ProgressPanel { lang: l, progress: found.clone() } })}
+                keyed.set(false);
+                line.set(Some(item));
+                open.set(None);
                 }
-                // Every revision as a table: six columns, which the side column cannot hold.
-                {Loaded::of(l, desk.revisions).show(|revisions| rsx! {
-                    section { class: "card revisions-card",
-                        RevisionsTable { lang: l, revisions: revisions.clone(), shown: revision,
-                            on_show: move |n| { chosen.set(Some(n)); open.set(None); },
-                            on_document: {
-                                let api = api.clone();
-                                move |n: i64| desk.download(&api, None, n, format!("checklist-{id}-revision-{n}.zip"))
-                            } }
+            },
+            // The rarer acts, out of the way of the lines: submit or sign off, move, the documents.
+            details { class: "more-actions",
+                summary { aria_label: Words::PMoreActions.get(l), title: Words::PMoreActions.get(l), "\u{22EF}" }
+                div { class: "more-actions-panel",
+                    if writes && is_latest {
+                        ChecklistActs { checklist: checklist.clone() }
                     }
-                })}
-            }
-            aside { class: "checklist-side",
-                section { class: "card revision-card",
-                    RevisionHeader { lang: l, view: checklist.clone(), latest: is_latest, writes }
                     div { class: "actions stacked-actions",
                         button { r#type: "button", onclick: {
                                 let api = api.clone();
@@ -530,58 +535,70 @@ fn ChecklistRevision(checklist: ChecklistView) -> Element {
                             onclick: move |_| progress_shown.toggle(), {Words::GShowBtn.get(l)} }
                     }
                 }
-                ChecklistContacts { writes: writes && is_latest }
-                {Loaded::asked(l, desk.suggestions).pending(rsx! {}).show(|view| rsx! {
-                    SuggestionsPanel { lang: l, view: view.clone(), asks: writes && is_latest && draft, busy: (desk.busy)(),
-                        on_ask: ask.clone(), on_excerpts: excerpts.clone(), on_exchange: exchange.clone() }
-                })}
-                if writes {
-                    AnotherTemplate { open_templates: templates.iter().map(|t| t.template_slug.clone()).collect::<Vec<_>>() }
-                }
             }
         }
+        ChecklistLines { checklist: checklist.clone(), is_latest }
+        div { class: "checklist-more",
+            section { class: "card revision-card",
+                RevisionHeader { lang: l, view: checklist.clone(), latest: is_latest, writes }
+            }
+            ChecklistContacts { writes: writes && is_latest }
+            {Loaded::asked(l, desk.suggestions).pending(rsx! {}).show(|view| rsx! {
+                SuggestionsPanel { lang: l, view: view.clone(), asks: writes && is_latest && draft, busy: (desk.busy)(),
+                    on_ask: ask.clone(), on_excerpts: excerpts.clone(), on_exchange: exchange.clone() }
+            })}
+            if writes {
+                AnotherTemplate { open_templates: templates.iter().map(|t| t.template_slug.clone()).collect::<Vec<_>>() }
+            }
+        }
+        if progress_shown() {
+            {Loaded::asked(l, progress).show(|found| rsx! { ProgressPanel { lang: l, progress: found.clone() } })}
+        }
+        // Every revision as a table: six columns, under the rest.
+        {Loaded::of(l, desk.revisions).show(|revisions| rsx! {
+            section { class: "card revisions-card",
+                RevisionsTable { lang: l, revisions: revisions.clone(), shown: revision,
+                    on_show: move |n| { chosen.set(Some(n)); open.set(None); },
+                    on_document: {
+                        let api = api.clone();
+                        move |n: i64| desk.download(&api, None, n, format!("checklist-{id}-revision-{n}.zip"))
+                    } }
+            }
+        })}
     }
 }
 
-/// The revision's progress as figures: its lines, how many are answered, how many wait for a confirmation,
-/// how many carry a proof — a pure component.
+/// The revision's progress in one bar — its lines that have their answer, of all —, the way to the next line
+/// still to fill in, and the menu of rarer acts as its `children` — a pure component.
 #[component]
-pub fn ChecklistFigures(lang: Lang, checklist: ChecklistView) -> Element {
+pub fn ChecklistProgress(
+    lang: Lang,
+    checklist: ChecklistView,
+    current: Option<i64>,
+    on_next: EventHandler<i64>,
+    children: Element,
+) -> Element {
     let l = lang;
     let lines = &checklist.lines;
     let total = lines.len();
-    let answered = lines.iter().filter(|line| line.answer.is_some()).count();
-    let awaiting = lines
-        .iter()
-        .filter(|line| {
-            line.problems.contains(
-                &vectispire_contracts::checklists::answers::LineProblem::AwaitingConfirmation,
-            )
-        })
-        .count();
-    let proven = lines
-        .iter()
-        .filter(|line| !line.evidence.is_empty())
-        .count();
-    let share = (answered * 100).checked_div(total).unwrap_or(0);
+    let done = lines.iter().filter(|line| !still_to_fill(line)).count();
+    let next = next_to_fill(lines, current);
+    let said = fill(
+        Words::PProgressAnswered.get(l),
+        &[("done", &done.to_string()), ("total", &total.to_string())],
+    );
     rsx! {
-        div { class: "kpis",
-            div { class: "card kpi",
-                p { class: "kpi-label", {Words::FLines.get(l)} }
-                p { class: "kpi-value", "{total}" } }
-            div { class: "card kpi",
-                p { class: "kpi-label", {Words::FAnswered.get(l)} }
-                p { class: "kpi-value", "{answered}" span { class: "kpi-of", " / {total}" } }
-                svg { class: "bar", view_box: "0 0 100 6", preserve_aspect_ratio: "none", "aria-hidden": "true",
-                    rect { class: "track", x: "0", y: "0", width: "100", height: "6", rx: "3" }
-                    if share > 0 { rect { class: "grow", x: "0", y: "0", width: "{share}", height: "6", rx: "3" } } } }
-            div { class: "card kpi",
-                p { class: "kpi-label", {Words::FAwaiting.get(l)} }
-                p { class: if awaiting > 0 { "kpi-value warning-ink" } else { "kpi-value" }, "{awaiting}" }
-                p { class: "kpi-note", {Words::FAwaitingNote.get(l)} } }
-            div { class: "card kpi",
-                p { class: "kpi-label", {Words::FProven.get(l)} }
-                p { class: "kpi-value", "{proven}" span { class: "kpi-of", " / {total}" } } }
+        div { class: "checklist-progress",
+            progress { class: "checklist-bar", max: "{total}", value: "{done}", aria_label: "{said}" }
+            span { class: "muted checklist-count", "{said}" }
+            match next {
+                Some(item) => rsx! {
+                    button { r#type: "button", class: "primary next-to-fill", onclick: move |_| on_next.call(item),
+                        {Words::PNextToFillBtn.get(l)} }
+                },
+                None => rsx! { span { class: "tag ready", {Words::PNothingToFill.get(l)} } },
+            }
+            {children}
         }
     }
 }

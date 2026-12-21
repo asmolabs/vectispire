@@ -3290,8 +3290,9 @@ table.components td.carriers .tag {
   }
 }
 
-/* A project's checklist: its progress as figures, its lines by chapter on the left, folded but the first, the
-   revision, its documents, contacts and suggestions on the right. */
+/* A project's checklist in three zones: the chapters with their progress, the rows of the one shown, the line
+   chosen in full — so a chapter of eight lines reads on one screen instead of eight cards. One bar above says how
+   far the revision is; the rarer acts wait in a menu; the revision, contacts and suggestions follow below. */
 .tag.checklist-draft {
   background: var(--warning-soft);
   color: var(--warning-ink);
@@ -3314,27 +3315,324 @@ table.components td.carriers .tag {
   font-size: var(--text-sm);
 }
 
-.checklist-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 22rem;
-  gap: var(--space-4);
-  align-items: start;
+.checklist-progress {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  margin: 0 0 var(--space-3);
 }
 
-.checklist-main,
-.checklist-side {
+.checklist-progress .checklist-bar {
+  flex: 1 1 12rem;
+  height: 8px;
+  accent-color: var(--accent);
+}
+
+.checklist-progress .checklist-count {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.checklist-progress .tag.ready {
+  background: var(--success-soft);
+  color: var(--success-ink);
+}
+
+.more-actions {
+  position: relative;
+}
+
+.more-actions > summary {
+  list-style: none;
+  cursor: pointer;
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.more-actions > summary::-webkit-details-marker {
+  display: none;
+}
+
+.more-actions[open] > summary {
+  background: var(--surface-hover);
+}
+
+.more-actions-panel {
+  position: absolute;
+  right: 0;
+  top: calc(100% + var(--space-1));
+  z-index: 20;
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
-  min-width: 0;
+  gap: var(--space-3);
+  width: min(26rem, 90vw);
+  max-height: 70vh;
+  overflow-y: auto;
+  padding: var(--space-3);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-lg);
 }
 
-.checklist-main > *,
-.checklist-side > * {
+.more-actions-panel > section.acts {
+  margin: 0;
+  box-shadow: none;
+}
+
+section.lines {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+section.lines .lines-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+section.lines .lines-tools > p {
   margin: 0;
 }
 
-.checklist-side > section:not(.card) {
+.line-filter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+.line-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.line-chips button.chip {
+  margin: 0;
+  padding: 2px var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  color: var(--text);
+  font-size: var(--text-sm);
+  font-weight: 400;
+}
+
+.line-chips button.chip[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.line-chips .chip-count {
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.line-chips button.chip[aria-pressed="true"] .chip-count {
+  color: inherit;
+}
+
+.line-filter details.filter-profiles > summary {
+  cursor: pointer;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.line-filter details.filter-profiles[open] {
+  flex-basis: 100%;
+}
+
+.line-filter details.filter-profiles fieldset {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  margin: var(--space-2) 0 0;
+}
+
+.checklist-zones {
+  display: grid;
+  grid-template-columns: 14rem minmax(0, 1fr) minmax(20rem, 26rem);
+  gap: var(--space-3);
+  align-items: start;
+}
+
+.checklist-zones > .card {
+  margin: 0;
+  min-width: 0;
+}
+
+.checklist-zones nav.chapters {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--space-1);
+}
+
+.checklist-zones button.chapter {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px var(--space-2);
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text);
+  font-weight: 400;
+  text-align: left;
+}
+
+.checklist-zones button.chapter:hover {
+  background: var(--surface-hover);
+}
+
+.checklist-zones button.chapter.chosen {
+  background: var(--accent-soft);
+}
+
+.checklist-zones button.chapter.chosen .chapter-name {
+  font-weight: 600;
+}
+
+.checklist-zones button.chapter .chapter-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.checklist-zones button.chapter .chapter-count {
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.checklist-zones button.chapter .chapter-progress {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  width: 100%;
+  height: 4px;
+  accent-color: var(--success-ink);
+}
+
+.checklist-zones .rows {
+  padding: 0;
+  overflow: hidden;
+}
+
+.checklist-zones .rows h5 {
+  margin: 0;
+  padding: var(--space-2) var(--space-3) var(--space-1);
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  background: var(--surface-2);
+}
+
+.checklist-zones button.line-row {
+  display: grid;
+  grid-template-columns: 1.25rem minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border: 0;
+  border-top: 1px solid var(--border);
+  border-radius: 0;
+  background: transparent;
+  color: var(--text);
+  font-weight: 400;
+  text-align: left;
+}
+
+.checklist-zones button.line-row:hover {
+  background: var(--surface-hover);
+}
+
+.checklist-zones button.line-row.chosen {
+  background: var(--accent-soft);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.checklist-zones button.line-row.chosen .row-question {
+  font-weight: 600;
+}
+
+.checklist-zones .row-question {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.checklist-zones .row-mark {
+  text-align: center;
+}
+
+.checklist-zones .row-mark.ok { color: var(--success-ink); }
+.checklist-zones .row-mark.bad { color: var(--danger-ink); }
+.checklist-zones .row-mark.warn { color: var(--warning-line); }
+.checklist-zones .row-mark.todo,
+.checklist-zones .row-mark.na { color: var(--text-muted); }
+
+.checklist-zones .row-tag {
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
+
+.checklist-zones .row-tag.ok { background: var(--success-soft); color: var(--success-ink); }
+.checklist-zones .row-tag.bad { background: var(--danger-soft); color: var(--danger-ink); }
+.checklist-zones .row-tag.warn { background: var(--warning-soft); color: var(--warning-ink); }
+.checklist-zones .row-tag.todo,
+.checklist-zones .row-tag.na { background: var(--surface-2); color: var(--text-muted); }
+
+.checklist-zones .line-detail {
+  position: sticky;
+  top: calc(var(--topbar-height) + var(--space-3));
+  max-height: calc(100vh - var(--topbar-height) - var(--space-6));
+  overflow-y: auto;
+  padding: var(--space-4);
+}
+
+.checklist-zones .line-detail .line-where,
+.checklist-zones .line-detail .line-keys {
+  margin: 0;
+  font-size: var(--text-xs);
+}
+
+.checklist-zones .line-detail .line-keys {
+  margin-top: var(--space-3);
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--border);
+}
+
+.checklist-zones .line-detail article.line {
+  padding: var(--space-2) 0 0;
+  border-top: 0;
+}
+
+.checklist-more {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr));
+  gap: var(--space-4);
+  align-items: start;
+  margin-top: var(--space-4);
+}
+
+.checklist-more > * {
+  margin: 0;
+}
+
+.checklist-more > section:not(.card) {
   padding: var(--space-4);
   background: var(--surface);
   border: 1px solid var(--border);
@@ -3342,13 +3640,13 @@ table.components td.carriers .tag {
   box-shadow: var(--shadow);
 }
 
-.checklist-side h2,
-.checklist-side h3 {
+.checklist-more h2,
+.checklist-more h3 {
   font-size: var(--text-base);
   margin: 0 0 var(--space-2);
 }
 
-.checklist-side dl.facts {
+.checklist-more dl.facts {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   gap: var(--space-1) var(--space-3);
@@ -3356,21 +3654,21 @@ table.components td.carriers .tag {
   font-size: var(--text-sm);
 }
 
-.checklist-side dl.facts dt {
+.checklist-more dl.facts dt {
   color: var(--text-muted);
 }
 
-.checklist-side dl.facts dd {
+.checklist-more dl.facts dd {
   margin: 0;
   overflow-wrap: anywhere;
 }
 
-.checklist-side table {
-  font-size: var(--text-sm);
+.checklist-more select {
+  max-width: 100%;
 }
 
-.checklist-side select {
-  max-width: 100%;
+.project-checklist .revisions-card {
+  margin-top: var(--space-4);
 }
 
 .stacked-actions {
@@ -3386,49 +3684,31 @@ table.components td.carriers .tag {
 }
 
 @media (max-width: 1200px) {
-  .checklist-grid {
-    grid-template-columns: minmax(0, 1fr);
+  .checklist-zones {
+    grid-template-columns: 12rem minmax(0, 1fr);
+  }
+
+  /* The detail goes under the rows, full width, once three columns no longer fit. */
+  .checklist-zones .line-detail {
+    grid-column: 1 / -1;
+    position: static;
+    max-height: none;
   }
 }
 
-section.lines details.chapter {
-  margin: 0 0 var(--space-3);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  overflow: hidden;
-}
+@media (max-width: 760px) {
+  .checklist-zones {
+    grid-template-columns: minmax(0, 1fr);
+  }
 
-section.lines details.chapter > summary {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-  padding: var(--space-2) var(--space-3);
-  background: var(--surface-2);
-  font-weight: 600;
-  cursor: pointer;
-}
+  .checklist-zones nav.chapters {
+    flex-direction: row;
+    overflow-x: auto;
+  }
 
-section.lines details.chapter > summary .chapter-count {
-  color: var(--text-muted);
-  font-weight: 400;
-  font-variant-numeric: tabular-nums;
-}
-
-section.lines details.chapter > summary .chapter-name {
-  flex: 1 1 auto;
-}
-
-section.lines details.chapter > summary .chapter-progress {
-  flex: 0 1 12rem;
-  height: 6px;
-  accent-color: var(--success-ink);
-}
-
-section.lines details.chapter > h5 {
-  margin: var(--space-3) var(--space-3) var(--space-1);
-  color: var(--text-muted);
-  font-size: var(--text-sm);
+  .checklist-zones button.chapter {
+    min-width: 10rem;
+  }
 }
 
 section.lines article.line {

@@ -605,23 +605,15 @@ words! {
         PMoveNone => "No other published version to move to.", "Aucune autre version publiée vers laquelle passer.";
         /// `project_checklist.moved_notice`
         PMovedNotice => "Revision {{revision}} opened on version {{ordinal}}.", "Révision {{revision}} ouverte sur la version {{ordinal}}.";
-        /// `project_checklist.lines_title`
-        FLines => "Lines", "Lignes";
-        FAnswered => "Answered", "Répondues";
         FAwaiting => "To confirm", "À confirmer";
-        FAwaitingNote => "an answer carried over, its line changed", "réponse reportée, ligne changée";
-        FProven => "With a proof", "Avec une preuve";
         PSubmitBlockedMany => "Not ready to submit: {{count}} lines still need attention.", "Pas prête à être soumise : {{count}} lignes demandent encore de l'attention.";
         PShowThoseOnly => "Show them only", "Les afficher seules";
-        PLinesTitle => "Lines", "Lignes";
         /// `project_checklist.filter_profiles`
         PFilterProfiles => "Asked of", "Demandé à";
         /// `project_checklist.filter_profiles_all`
         PFilterProfilesAll => "Every profile while none is ticked.", "Tous les profils tant qu'aucun n'est coché.";
         /// `project_checklist.filter_mine`
         PFilterMine => "My lines", "Mes lignes";
-        /// `project_checklist.filter_to_fill`
-        PFilterToFill => "Still to fill in only", "À remplir seulement";
         /// `project_checklist.filter_count`
         PFilterCount => "{{shown}} of {{total}} lines shown", "{{shown}} lignes sur {{total}} affichées";
         /// `project_checklist.filter_clear`
@@ -630,6 +622,34 @@ words! {
         PFilterNone => "No line matches this filter.", "Aucune ligne ne correspond à ce filtre.";
         /// `project_checklist.no_domain`
         PNoDomain => "No domain", "Sans domaine";
+        /// (new) The shortcut to the lines still to fill in, and a row's word for one.
+        PChipToFill => "To fill", "À remplir";
+        /// (new) The shortcut to the lines kept back for a proof.
+        PChipProof => "Awaiting proof", "En attente de preuve";
+        /// (new) The shortcut to the lines whose answer the measurement contradicts.
+        PChipContradicted => "Measurement contradicted", "Mesure contredite";
+        /// (new) The shortcut to every line.
+        PChipAll => "All", "Toutes";
+        /// (new) The shortcuts' group, for a screen reader.
+        PChipsLabel => "Show the lines", "Afficher les lignes";
+        /// (new) The chapters' list, for a screen reader.
+        PChaptersLabel => "Chapters", "Chapitres";
+        /// (new) The rows of the chapter shown, for a screen reader.
+        PRowsLabel => "Lines of {{chapter}}", "Lignes de {{chapter}}";
+        /// (new) Where the line shown sits in its chapter.
+        PLineOf => "{{chapter}} · line {{n}} of {{total}}", "{{chapter}} · ligne {{n}} sur {{total}}";
+        /// (new) The keys that move between lines.
+        PKeysHint => "J / K to move between lines", "J / K pour passer d'une ligne à l'autre";
+        /// (new) The header's button to the next line still to fill in.
+        PNextToFillBtn => "Next to fill →", "Suivante à remplir →";
+        /// (new) Said instead of that button once every line has its answer.
+        PNothingToFill => "Every line has its answer", "Toutes les lignes ont leur réponse";
+        /// (new) The header's progress.
+        PProgressAnswered => "{{done}} / {{total}} answered", "{{done}} / {{total}} répondues";
+        /// (new) The menu of the rarer acts: submit, move, documents.
+        PMoreActions => "Other actions", "Autres actions";
+        /// (new) A chosen profile narrows the lines further.
+        PFilterProfilesMore => "Asked of a profile", "Demandé à un profil";
         /// `project_checklist.no_objective`
         PNoObjective => "No objective", "Sans objectif";
         /// `project_checklist.line_position`
