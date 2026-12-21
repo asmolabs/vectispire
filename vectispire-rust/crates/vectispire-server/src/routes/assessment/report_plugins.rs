@@ -9,7 +9,7 @@
 //! provenance name. The refusals carry their cause as the problem's code (`report-plugin-four-eyes`…);
 //! each change signals `REPORT_PLUGIN_CHANGED` to the SIEM by its operation.
 
-use crate::auth::{Caller, GovernanceReader, PlatformGovernor, SecurityLead};
+use crate::auth::{Caller, GovernanceReader, PlatformGovernor, Scoped, SecurityLead};
 use crate::error::{ApiError, ApiResult};
 use crate::extract::{Body, OptionalBody, Params};
 use crate::routes::accounts::ListQuery;
@@ -335,51 +335,16 @@ pub(in crate::routes) async fn set_enabled(
 
 // ------------------------------------------------------------------ `/api/v1/projects/{id}/report-plugins`
 
-/// The project's name for a caller who sees every target filed in it — a report renders the whole
-/// project, images included (`RowVisibility.requireEveryTargetOfProject`) — or the 404 of an absent one.
-pub(in crate::routes) async fn require_whole_project(
-    state: &AppState,
-    allowance: &vectispire_storage::visibility::Allowance,
-    project: i64,
-) -> ApiResult<String> {
-    use vectispire_domain::solution_tree::Reader;
-    use vectispire_domain::target::ScanTarget;
-    use vectispire_kernel::ids::{ContainerId, RepositoryId};
-    let not_found = || ApiError::not_found("Project not found.");
-    let name = vectispire_storage::sarif_sources::project_name(&state.db, project)
-        .await?
-        .ok_or_else(not_found)?;
-    let (repositories, containers) = store::project_targets(&state.db, project).await?;
-    let reader = Reader {
-        visibility: &allowance.visibility,
-        granted_projects: &allowance.granted_projects,
-        // Session-only routes: no credential narrows the account's grants.
-        narrowed_by_credential: false,
-    };
-    let every_filed = repositories
-        .iter()
-        .map(|id| ScanTarget::Repository(RepositoryId(*id)))
-        .chain(
-            containers
-                .iter()
-                .map(|id| ScanTarget::Container(ContainerId(*id))),
-        )
-        .all(|target| allowance.visibility.permits(target));
-    if !reader.sees_whole_project(project, &repositories) || !every_filed {
-        return Err(not_found());
-    }
-    Ok(name)
-}
+pub(in crate::routes) use crate::project_scope::require_whole_project;
 
 /// `GET /api/v1/projects/{id}/report-plugins`.
 pub(in crate::routes) async fn project_plugins(
     State(state): State<AppState>,
-    caller: Caller<crate::auth::AnyAccount>,
+    Scoped { allowance, .. }: Scoped<crate::auth::AnyAccount>,
     Path(raw): Path<segment::Id>,
     Params(query): Params<ListQuery>,
 ) -> ApiResult<Json<Vec<report_plugins::ReportPluginActivationView>>> {
     let project = crate::routes::accounts::path_id(&raw, "project")?;
-    let allowance = caller.allowance(&state).await?;
     require_whole_project(&state, &allowance, project).await?;
     let window = ListWindow::requested(query.limit, query.offset)?;
     let every = store::activations_for(&state.db, project).await?;

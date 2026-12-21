@@ -815,5 +815,7 @@ impl TriageRuleStateExt for TriageRuleState {
     }
 }
 
+pub mod gestures;
+
 #[cfg(test)]
 mod tests;

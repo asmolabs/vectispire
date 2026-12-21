@@ -364,6 +364,38 @@ impl<R: Requirement, A: Admission> Caller<R, A> {
     }
 }
 
+/// A caller and **what it may see**, resolved as the request is admitted — the extractor of every route that
+/// names something a visibility narrows (a path's id, a query's) and admits a caller who may not see every
+/// target (A-6).
+///
+/// The proof that such a route resolves the visibility used to be a reading of its source: a handler passed
+/// as soon as its caller's name appeared in its body, an audit entry included, and an identifier taken from
+/// the query was not looked at. Here it is the signature: `routes::visibility` reads each route's extractors
+/// from the router, and `tests/http.rs` refuses a route that names something to a restrictable caller without
+/// taking it as `Scoped`. Destructured (`Scoped { caller, allowance }`), an allowance the handler never
+/// hands on is an unused variable, which the build refuses.
+///
+/// Resolving reads the grants and refuses nothing: a target outside the allowance is the handler's 404, in
+/// its own words.
+#[derive(Debug)]
+pub struct Scoped<R: Requirement, A: Admission = SessionOnly> {
+    pub caller: Caller<R, A>,
+    pub allowance: visibility::Allowance,
+}
+
+impl<R: Requirement, A: Admission> FromRequestParts<AppState> for Scoped<R, A> {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &AppState,
+    ) -> Result<Self, Self::Rejection> {
+        let caller = Caller::<R, A>::from_request_parts(parts, state).await?;
+        let allowance = caller.allowance(state).await?;
+        Ok(Self { caller, allowance })
+    }
+}
+
 /// An account's grants intersected with what its credential narrows them to: a key narrowed to a target
 /// reveals no project through its account's grants.
 pub async fn allowance_of(

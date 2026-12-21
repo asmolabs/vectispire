@@ -79,7 +79,9 @@ pub(crate) fn containers_in(id_column: &str, targets: &BTreeSet<ScanTarget>) -> 
     )
 }
 
-fn ids_in(id_column: &str, ids: impl Iterator<Item = i64>) -> String {
+/// `id_column` among `ids`, written as literals; an empty list matches nothing.
+#[must_use]
+pub(crate) fn ids_in(id_column: &str, ids: impl Iterator<Item = i64>) -> String {
     let mut list = String::new();
     for (index, id) in ids.enumerate() {
         if index > 0 {

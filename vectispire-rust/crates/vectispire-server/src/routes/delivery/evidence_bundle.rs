@@ -262,7 +262,7 @@ async fn build(state: &AppState, allowance: &Allowance, generated_by: &str) -> A
             .map(|(issue, history)| ExceptionEntry::of(issue, &history, now))
             .collect(),
         counts: exceptions::counts(&state.db, visible, now).await?,
-        rules: crate::routes::exceptions::rule_exceptions(state, allowance).await?,
+        rules: crate::exceptions_service::rule_exceptions(state, allowance).await?,
     };
     bundle.add(
         "10_exception_register.json",
