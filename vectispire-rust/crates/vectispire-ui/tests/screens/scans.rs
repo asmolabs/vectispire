@@ -66,11 +66,11 @@ fn the_history_lists_each_run_with_its_outcome() {
     );
     let main = text(screen.main());
     for expected in [
-        "Scan Target When State Duration Issues New issues Resolved issues",
+        "Scan Target When State Duration Issues New Resolved",
         // The branch under the target, how long it ran, and what was new signed.
         "#812 payments-api main 2026-12-01 09:30 Completed 12 min 34 s 23 +2 5",
-        // A failed run says why; an image has no branch.
-        "#813 web:1.4 2026-12-01 09:30 Failed image pull refused 4 s 0 0 0",
+        // A failed run says why, and counted nothing: dashes, not zeros that read as clean. An image has no branch.
+        "#813 web:1.4 2026-12-01 09:30 Failed image pull refused 4 s — — —",
         // A queued run held back after a failed attempt says when it may start.
         "#814 payments-api main 2026-12-01 09:30 Queued Its last attempt could not run: the next may start at 2026-12-01 11:05.",
     ] {
@@ -114,9 +114,10 @@ fn a_scan_says_what_it_observed_and_what_it_offers() {
         "lint: Not applicable — looked for go, none present",
         // Twenty-three reported, two carried: said, not hidden.
         "23 occurrences in total; the first 2 are shown.",
-        "Critical Vulnerability CVE-2021-44228 reported by grype log4j-core 2.14.1 fixed in 2.17.1 pom.xml",
+        // The identifier, then its type, component, fix and tool on one line under it, then where (E-4).
+        "Critical CVE-2021-44228 Vulnerability · log4j-core 2.14.1 · fixed in 2.17.1 · reported by grype pom.xml",
         // No component, so no fix to speak of.
-        "High Exposed secret aws-access-token reported by gitleaks — deploy/env.yml:12",
+        "High aws-access-token Exposed secret · reported by gitleaks deploy/env.yml:12",
     ] {
         assert!(main.contains(expected), "{expected}: {main}");
     }

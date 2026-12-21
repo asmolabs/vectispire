@@ -547,6 +547,9 @@ fn Shell() -> Element {
     let api = use_context::<Api>();
     // The phone's menu: closed until its button opens it, closed again by the choice of a screen.
     let mut open = use_signal(|| false);
+    // The account's tools on a phone: theme, accent, language, account and sign-out folded behind the name. At
+    // 375 px the bar ran 29 px past the screen, cut "Sign out" and made every page slide sideways (E-3).
+    let mut account_open = use_signal(|| false);
     // The menu's search, and the groups the reader folded — kept for the session's life, not stored: a folded
     // group is a moment's tidiness, not a preference worth keeping in the browser.
     let mut query = use_signal(String::new);
@@ -703,12 +706,29 @@ fn Shell() -> Element {
                     ViewSwitch { view, lang: l, token: Bearer::Session(signed_in.token.clone()),
                         saving: saving_view, unsaved: view_unsaved }
                 }
-                Preferences {}
-                // The visible name first, the link's purpose after it (WCAG 2.5.3, label in name).
-                Link { to: Route::MyAccount {}, class: "user",
-                    aria_label: format!("{} — {}", signed_in.user.username, AccessWords::MenuAccount.get(l)),
-                    "{signed_in.user.username}" }
-                button { r#type: "button", class: "secondary", onclick: sign_out, {Text::TopbarSignOut.get(l)} }
+                // Shown on a phone only: on a wider screen the tools stand in the bar as they are.
+                button { r#type: "button", class: "account-toggle secondary",
+                    aria_expanded: if account_open() { "true" } else { "false" },
+                    aria_controls: "account-tools",
+                    onclick: move |_| account_open.set(!account_open()),
+                    span { class: "account-name", "{signed_in.user.username}" }
+                    span { aria_hidden: "true", " \u{25BE}" }
+                }
+                div { id: "account-tools", class: if account_open() { "account-tools open" } else { "account-tools" },
+                    onkeydown: move |event| {
+                        if account_open() && event.key() == Key::Escape {
+                            event.stop_propagation();
+                            account_open.set(false);
+                        }
+                    },
+                    Preferences {}
+                    // The visible name first, the link's purpose after it (WCAG 2.5.3, label in name).
+                    Link { to: Route::MyAccount {}, class: "user",
+                        aria_label: format!("{} — {}", signed_in.user.username, AccessWords::MenuAccount.get(l)),
+                        onclick: move |_| account_open.set(false),
+                        "{signed_in.user.username}" }
+                    button { r#type: "button", class: "secondary sign-out", onclick: sign_out, {Text::TopbarSignOut.get(l)} }
+                }
             }
             nav { id: "menu", class: if open() { "menu open" } else { "menu" }, aria_label: ShellWords::Menu.get(l),
                 // "Search or go to…": a filter on the menu's own entries, Enter opening the first one left.

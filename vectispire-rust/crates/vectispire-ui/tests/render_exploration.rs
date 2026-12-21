@@ -132,6 +132,20 @@ fn Host(props: HostProps) -> Element {
                 requested_status: None,
                 rule_id: None,
             };
+            let failure = |id: i64, error: &str| ScanHistory {
+                id,
+                status: "failed".into(),
+                branch: Some("main".into()),
+                version: None,
+                project_type: None,
+                created_at: at(&format!("2026-04-{id:02}T08:00:00Z")),
+                duration_ms: None,
+                findings_count: 0,
+                new_issues_count: 0,
+                resolved_issues_count: 0,
+                error: Some(error.into()),
+                issues: Vec::new(),
+            };
             let dossier = Dossier {
                 repository: RepositoryHistory {
                     id: 1,
@@ -145,20 +159,26 @@ fn Host(props: HostProps) -> Element {
                     open_issues: 2,
                     decisions: 1,
                 },
-                scans: vec![ScanHistory {
-                    id: 7,
-                    status: "completed".into(),
-                    branch: None,
-                    version: None,
-                    project_type: None,
-                    created_at: at("2026-04-01T08:00:00Z"),
-                    duration_ms: None,
-                    findings_count: 2,
-                    new_issues_count: 2,
-                    resolved_issues_count: 0,
-                    error: None,
-                    issues: vec![issue(1, vec![expiry]), issue(2, Vec::new())],
-                }],
+                // Three failures alike, newest first, then one of its own, then the scan that found something.
+                scans: [11, 10, 9]
+                    .into_iter()
+                    .map(|id| failure(id, "clone refused"))
+                    .chain([failure(8, "image pull refused")])
+                    .chain([ScanHistory {
+                        id: 7,
+                        status: "completed".into(),
+                        branch: None,
+                        version: None,
+                        project_type: None,
+                        created_at: at("2026-04-01T08:00:00Z"),
+                        duration_ms: None,
+                        findings_count: 2,
+                        new_issues_count: 2,
+                        resolved_issues_count: 0,
+                        error: None,
+                        issues: vec![issue(1, vec![expiry]), issue(2, Vec::new())],
+                    }])
+                    .collect(),
                 generated_at: at("2026-06-01T12:00:00Z"),
             };
             rsx! { DossierView { lang: l, dossier } }
@@ -345,8 +365,26 @@ fn a_dossier_names_nobody_for_an_expiry_and_says_what_was_never_decided() {
     ] {
         assert!(en.contains(expected), "{expected} missing from {en}");
     }
-    // The newest scan opens; never a sentence under every issue.
+    // The newest scan that observed something opens; never a sentence under every issue.
     assert!(en.contains("<details class=\"scan-trail\" open"), "{en}");
+    // Three failures alike are one line, each scan still listed under it; a different reason stands apart (E-5).
+    assert!(
+        en.contains("3 failures from 2026-04-09 08:00 to 2026-04-11 08:00"),
+        "{en}"
+    );
+    assert_eq!(
+        en.matches("class=\"scan-trail failures\"").count(),
+        1,
+        "{en}"
+    );
+    assert_eq!(
+        en.matches("<details class=\"scan-trail\"").count(),
+        2,
+        "{en}"
+    );
+    for id in ["#9", "#10", "#11"] {
+        assert!(en.contains(id), "{id} missing from {en}");
+    }
     assert!(!en.contains("Detected and never decided upon."), "{en}");
     let fr = render(Lang::Fr, "dossier");
     assert!(fr.contains("personne · expiration"), "{fr}");

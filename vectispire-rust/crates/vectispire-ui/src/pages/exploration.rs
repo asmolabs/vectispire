@@ -23,7 +23,9 @@ use vectispire_contracts::component_search::{
 };
 use vectispire_contracts::role::Role;
 use vectispire_contracts::sbom_diff::SbomDiff;
-use vectispire_contracts::triage_history::{Dossier, ObservedIssue, RepositoryHistory};
+use vectispire_contracts::triage_history::{
+    Dossier, ObservedIssue, RepositoryHistory, ScanHistory,
+};
 
 /// Rows per page of a paged list.
 const PAGE: u32 = 50;
@@ -1302,37 +1304,35 @@ pub fn DossierView(lang: Lang, dossier: Dossier, #[props(default)] documents: bo
                 }
             }
         } else {
-            for (index, scan) in dossier.scans.iter().enumerate() {
-                details { key: "{scan.id}", class: "scan-trail", open: index == opened,
-                    summary {
-                        span { class: "tag scan-{scan.status}", {super::words::scan_status(l, &scan.status)} }
-                        span { class: "when", {super::words::minute(scan.created_at)}
-                            if let Some(branch) = &scan.branch { span { class: "muted", " \u{b7} {branch}" } } }
-                        span { class: "counts muted",
-                            match scan.error.as_deref().filter(|e| !e.trim().is_empty()) {
-                                Some(error) => rsx! { q { class: "error-text", {super::words::scan_error(l, error)} } },
-                                None => rsx! { {fill(Words::ScanCounts.get(l), &[
-                                    ("found", &scan.findings_count.to_string()),
-                                    ("new", &scan.new_issues_count.to_string()),
-                                    ("resolved", &scan.resolved_issues_count.to_string()),
-                                ])} },
-                            } }
-                        span { class: "visually-hidden", {fill(Words::DossierScan.get(l), &[
-                            ("id", &scan.id.to_string()), ("status", &scan.status), ("at", &scan.created_at.display_seconds()),
-                        ])} }
-                    }
-                    if documents && scan.status.is(vectispire_contracts::scan::ScanStatus::Completed) {
-                        div { class: "scan-documents",
-                            super::Downloads { lang: l, offers: vec![
-                                super::Offer::new(EvidenceWords::HistoryOpenVex.get(l), ScanExport::OpenVex.document(scan.id))
-                                    .named(fill(EvidenceWords::HistoryOpenVexAria.get(l), &[("id", &scan.id.to_string())])),
-                            ] } }
-                    }
-                    if scan.issues.is_empty() { p { class: "muted empty-scan", {Words::DossierNoIssue.get(l)} } } else {
-                        div { class: "trail",
-                            {trail_head(l)}
-                            for issue in scan.issues.iter() {
-                                Fragment { key: "{issue.id}", {trail_issue(l, issue, None)} }
+            for run in runs(&dossier.scans) {
+                if run.len() == 1 {
+                    Fragment { key: "{dossier.scans[run.start].id}",
+                        {scan_trail(l, &dossier.scans[run.start], run.start == opened, documents)} }
+                } else {
+                    {
+                        let newest = &dossier.scans[run.start];
+                        let oldest = &dossier.scans[run.end - 1];
+                        let reason = newest.error.as_deref().filter(|e| !e.trim().is_empty())
+                            .map(|e| super::words::scan_error(l, e));
+                        rsx! {
+                            details { key: "{newest.id}", class: "scan-trail failures",
+                                summary {
+                                    span { class: "tag scan-{newest.status}", {super::words::scan_status(l, &newest.status)} }
+                                    span { class: "when", {fill(Words::DossierFailures.get(l), &[
+                                            ("n", &run.len().to_string()),
+                                            ("from", &super::words::minute(oldest.created_at)),
+                                            ("to", &super::words::minute(newest.created_at)),
+                                        ])}
+                                        if let Some(branch) = &newest.branch { span { class: "muted", " \u{b7} {branch}" } } }
+                                    span { class: "counts muted",
+                                        if let Some(reason) = reason { q { class: "error-text", "{reason}" } } }
+                                }
+                                ul { class: "failed-runs",
+                                    for scan in dossier.scans[run.clone()].iter() {
+                                        li { key: "{scan.id}",
+                                            span { class: "muted", "#{scan.id}" } " " {super::words::minute(scan.created_at)} }
+                                    }
+                                }
                             }
                         }
                     }
@@ -1340,6 +1340,72 @@ pub fn DossierView(lang: Lang, dossier: Dossier, #[props(default)] documents: bo
             }
         }
     }
+}
+
+/// One scan of a repository's history: its state, when, its counts or why it failed, its documents and the
+/// issues it observed.
+fn scan_trail(l: Lang, scan: &ScanHistory, open: bool, documents: bool) -> Element {
+    rsx! {
+        details { key: "{scan.id}", class: "scan-trail", open,
+            summary {
+                span { class: "tag scan-{scan.status}", {super::words::scan_status(l, &scan.status)} }
+                span { class: "when", {super::words::minute(scan.created_at)}
+                    if let Some(branch) = &scan.branch { span { class: "muted", " \u{b7} {branch}" } } }
+                span { class: "counts muted",
+                    match scan.error.as_deref().filter(|e| !e.trim().is_empty()) {
+                        Some(error) => rsx! { q { class: "error-text", {super::words::scan_error(l, error)} } },
+                        None => rsx! { {fill(Words::ScanCounts.get(l), &[
+                            ("found", &scan.findings_count.to_string()),
+                            ("new", &scan.new_issues_count.to_string()),
+                            ("resolved", &scan.resolved_issues_count.to_string()),
+                        ])} },
+                    } }
+                span { class: "visually-hidden", {fill(Words::DossierScan.get(l), &[
+                    ("id", &scan.id.to_string()), ("status", &scan.status), ("at", &scan.created_at.display_seconds()),
+                ])} }
+            }
+            if documents && scan.status.is(vectispire_contracts::scan::ScanStatus::Completed) {
+                div { class: "scan-documents",
+                    super::Downloads { lang: l, offers: vec![
+                        super::Offer::new(EvidenceWords::HistoryOpenVex.get(l), ScanExport::OpenVex.document(scan.id))
+                            .named(fill(EvidenceWords::HistoryOpenVexAria.get(l), &[("id", &scan.id.to_string())])),
+                    ] } }
+            }
+            if scan.issues.is_empty() { p { class: "muted empty-scan", {Words::DossierNoIssue.get(l)} } } else {
+                div { class: "trail",
+                    {trail_head(l)}
+                    for issue in scan.issues.iter() {
+                        Fragment { key: "{issue.id}", {trail_issue(l, issue, None)} }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The history in runs, newest first: consecutive failures of one branch for one reason are one run, the others
+/// one scan each. Five identical failures stacked five lines that said the same thing and pushed the last scan
+/// that found something below the fold (RC 1 review, E-5).
+fn runs(scans: &[ScanHistory]) -> Vec<std::ops::Range<usize>> {
+    let failed = |scan: &ScanHistory| {
+        scan.status
+            .is(vectispire_contracts::scan::ScanStatus::Failed)
+    };
+    let mut runs: Vec<std::ops::Range<usize>> = Vec::new();
+    for (index, scan) in scans.iter().enumerate() {
+        match runs.last_mut() {
+            Some(run)
+                if failed(&scans[run.start])
+                    && failed(scan)
+                    && scans[run.start].branch == scan.branch
+                    && scans[run.start].error == scan.error =>
+            {
+                run.end = index + 1;
+            }
+            _ => runs.push(index..index + 1),
+        }
+    }
+    runs
 }
 
 #[component]

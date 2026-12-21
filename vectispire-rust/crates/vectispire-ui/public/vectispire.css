@@ -878,8 +878,18 @@ main textarea {
   gap: var(--space-2);
 }
 
+/* The account's tools: in the bar as they are, the toggle hidden; on a phone, folded behind the name (E-3). */
+.account-toggle {
+  display: none;
+}
+
+.account-tools {
+  display: contents;
+}
+
 .preferences > button,
-.topbar > button {
+.topbar > button,
+.topbar .sign-out {
   height: 2.25rem;
   min-height: 2.25rem;
   white-space: nowrap;
@@ -1176,6 +1186,53 @@ main textarea {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+}
+
+@media (max-width: 560px) {
+  .topbar > .account-toggle {
+    display: inline-flex;
+    align-items: center;
+    max-width: 8rem;
+  }
+
+  .account-toggle .account-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .account-tools {
+    display: none;
+  }
+
+  .account-tools.open {
+    position: absolute;
+    top: calc(100% + 4px);
+    right: var(--space-2);
+    z-index: 30;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--space-2);
+    min-width: 15rem;
+    padding: var(--space-3);
+    background: var(--surface);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow-lg, 0 8px 24px rgba(0, 0, 0, 0.25));
+  }
+
+  .account-tools.open .preferences {
+    flex-wrap: wrap;
+  }
+
+  .account-tools.open .user {
+    max-width: none;
+  }
+
+  .account-tools.open .accent-name {
+    display: inline;
   }
 }
 
@@ -1998,6 +2055,17 @@ details.scan-trail .scan-documents {
   display: flex;
   justify-content: flex-end;
   padding: var(--space-2) var(--space-4) 0;
+}
+
+/* A run of identical failures, one line folded; open, the scans it holds, one a line. */
+details.scan-trail.failures > summary {
+  grid-template-columns: 7rem auto minmax(0, 1fr);
+}
+
+details.scan-trail ul.failed-runs {
+  margin: 0;
+  padding: var(--space-3) var(--space-4) var(--space-3) var(--space-6, 2rem);
+  font-size: var(--text-sm);
 }
 
 details.scan-trail .empty-scan {
@@ -3051,27 +3119,30 @@ table.compliance-matrix td.overall {
 
 /* The scans: the history one line a run, its state with why it failed under it; one scan's head with its
    state beside its number, its counts as figures, what it found beside what it examined. */
+/* The target is the column without a width: the others are fixed and the table never narrower than their sum
+   and the target's twelve rem. It was 58 rem for columns that summed to 58.5, so at 1024 px the target had none
+   and at 1280 px "ledger-service" read "ledger-ser…" beside four columns of zeros (RC 1 review, E-2). */
 table.scans {
   table-layout: fixed;
   width: 100%;
-  min-width: 58rem;
+  min-width: 58.5rem;
 }
 
 table.scans .id {
-  width: 5.5rem;
+  width: 5rem;
 }
 
 table.scans .when {
-  width: 10rem;
+  width: 9.5rem;
   white-space: nowrap;
 }
 
 table.scans .state {
-  width: 15rem;
+  width: 14rem;
 }
 
 table.scans .num {
-  width: 7rem;
+  width: 4.5rem;
   text-align: right;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -3088,12 +3159,20 @@ table.scans td {
 }
 
 table.scans td.what > strong,
-table.scans td.what > small,
-table.scans td.state > small {
+table.scans td.what > small {
   display: block;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* Why it failed, on up to two lines, whole in its title: one line cut it before the reason. */
+table.scans td.state > small {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
 }
 
 table.scans td.state > small {
@@ -3113,15 +3192,20 @@ table.scans td.state > small {
 table.findings {
   table-layout: fixed;
   width: 100%;
-  min-width: 44rem;
+  min-width: 34rem;
 }
 
 table.findings .severity {
   width: 7rem;
 }
 
-table.findings .kind {
-  width: 10rem;
+table.findings .location {
+  width: 40%;
+}
+
+table.findings td.what > small {
+  margin-top: var(--space-1);
+  line-height: var(--leading);
 }
 
 table.findings td {
@@ -3138,6 +3222,16 @@ table.findings td.what > small {
 table.findings td.location code {
   overflow-wrap: anywhere;
   font-size: var(--text-xs);
+}
+
+details.explain > summary {
+  cursor: pointer;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+details.explain > p {
+  margin: var(--space-1) 0 0;
 }
 
 p.examined {
@@ -4101,12 +4195,29 @@ table.exceptions td {
   vertical-align: top;
 }
 
+/* Each cell two lines: the issue, then its target and who decided; the decision's tags, then why. The second
+   line wraps as a sentence, never a word to a line. */
 table.exceptions td.what > a,
-table.exceptions td.what > small {
+table.exceptions td.what > small,
+table.exceptions td.decision > .tags,
+table.exceptions td.decision > small {
   display: block;
 }
 
-table.exceptions td.when {
+table.exceptions td.what,
+table.exceptions td.decision {
+  min-width: 14rem;
+}
+
+table.exceptions td.what > small,
+table.exceptions td.decision > small {
+  margin-top: var(--space-1);
+  line-height: var(--leading);
+}
+
+table.exceptions td.when,
+table.exceptions th.when {
+  width: 1%;
   white-space: nowrap;
 }
 
@@ -4116,12 +4227,16 @@ table.exceptions tr.lapsed {
 
 table.exceptions td.actions,
 table.exceptions th.actions {
+  width: 1%;
   white-space: nowrap;
   text-align: right;
 }
 
-table.exceptions td.actions button {
+table.exceptions td.actions > button,
+table.exceptions td.actions > details.row-menu {
+  display: inline-block;
   margin: 0 0 0 var(--space-1);
+  vertical-align: middle;
 }
 
 .exceptions-rules h2 {
