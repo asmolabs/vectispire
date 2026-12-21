@@ -3,7 +3,7 @@
 * **Projet :** Vectispire — Control Plane ASPM & Sécurité Logicielle
 * **Date d'analyse :** 25 août 2026 (troisième passe)
 * **Évaluateur :** Claude (Anthropic) — audit automatisé du code, de la sécurité et de la documentation
-* **Périmètre :** Les quatre axes de [`PROMPT_AUDIT.md`](../../../PROMPT_AUDIT.md), chacun vérifié contre l'arbre et non contre les rapports précédents.
+* **Périmètre :** Les quatre axes de [`PROMPT_AUDIT.md`](../attic/PROMPT_AUDIT.md), chacun vérifié contre l'arbre et non contre les rapports précédents.
 * **Rapports antérieurs :** [Audit Approfondi](2026-08-25_audit_approfondi_code_securite_doc.fr.md) (7,9) → [Post-Remédiation](2026-08-25_audit_post_remediation.fr.md) (8,9)
 
 > **Pourquoi une troisième passe, et ce qu'elle apporte.** Les deux rapports précédents portaient sur le câblage de la sécurité et sur la remédiation qui a suivi. Plusieurs axes nommés par le prompt n'avaient jamais été vérifiés en profondeur : la *reproductibilité* du modèle C4, la complétude STRIDE, l'implémentation réelle d'ADR-0007, la promesse de déduplication multi-scanners, SCIM/OIDC et les formats de la chaîne d'approvisionnement. Cette passe les a attaqués, et **les deux constats les plus lourds de ce rapport viennent de ce terrain jusque-là inexploré** — dont un chemin de perte silencieuse de données sur le type de constat le plus sensible que le produit manipule.

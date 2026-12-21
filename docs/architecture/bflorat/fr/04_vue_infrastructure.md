@@ -86,7 +86,7 @@ PostgreSQL 17 / 19)** via `sqlx` 0.9 (macro `on!` et adaptation de dialecte `Eng
    derrière `docker-socket-proxy` (autorisant `PING`, `VERSION`, `INFO`, `CONTAINERS`, `IMAGES`,
    `POST` ; refusant `EXEC`) sur un réseau interne.
 2. **Déploiement Compose ([`docker-compose.yml`](../../../../docker-compose.yml))** :
-   Déploie les images Rust (`ghcr.io/asmolabs/vectispire:2.0.0` et `vectispire-agent:2.0.0`),
+   Déploie les images Rust (`ghcr.io/asmolabs/vectispire:2.0.0-rc.1` et `vectispire-agent:2.0.0-rc.1`),
    utilise `vectispire probe` en `HEALTHCHECK`, place `TMPDIR`/`HOME` sous le répertoire de
    travail UID `1000` et fait transiter les agents par un proxy Caddy (`agent-tls` sur
    `https://agent-tls:8443`, `/api/v1/agent/*` uniquement, 404 ailleurs) avec

@@ -3,7 +3,7 @@
 * **Projet :** Vectispire — ASPM & Plan de Contrôle de Sécurité Logicielle
 * **Date :** 26 août 2026, 18:05
 * **Commit audité :** `a791f53f` (`develop`)
-* **Périmètre :** les cinq axes de [`PROMPT_AUDIT.md`](../../../PROMPT_AUDIT.md)
+* **Périmètre :** les cinq axes de [`PROMPT_AUDIT.md`](../attic/PROMPT_AUDIT.md)
 
 > **Douzième passage, le troisième de la journée.** Les deux précédents ont sondé l'autorisation,
 > la crypto, le coût des lectures et le contrat d'empreinte. Celui-ci vise le seul axe que douze

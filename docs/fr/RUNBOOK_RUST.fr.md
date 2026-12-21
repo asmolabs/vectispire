@@ -62,7 +62,7 @@ Chaque secret peut être donné comme variable, comme `<NOM>_FILE` désignant un
 
 ### Avec Docker Compose
 
-Vectispire 2 tourne directement via [`docker-compose.yml`](../../docker-compose.yml) (images `ghcr.io/asmolabs/vectispire:2.0.0` et `ghcr.io/asmolabs/vectispire-agent:2.0.0`), avec les secrets en fichiers, les mandataires de socket, `db`, `clamav` et le lien TLS Caddy de l'agent (`agent-tls`) :
+Vectispire 2 tourne directement via [`docker-compose.yml`](../../docker-compose.yml) (images `ghcr.io/asmolabs/vectispire:2.0.0-rc.1` et `ghcr.io/asmolabs/vectispire-agent:2.0.0-rc.1`), avec les secrets en fichiers, les mandataires de socket, `db`, `clamav` et le lien TLS Caddy de l'agent (`agent-tls`) :
 
 ```bash
 docker compose up -d

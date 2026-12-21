@@ -119,4 +119,4 @@ Chaque analyse exécutée doit produire :
 2. **Une analyse détaillée par section** avec renvois clairs vers les fichiers de code et d'architecture.
 3. **Une section de recommandations concrètes et priorisées**, chacune disant comment elle a été
    vérifiée — commande lancée et sortie obtenue, ou explicitement « affirmé, non exécuté ».
-4. **La mise à jour de l'index bilingue** dans [`docs/analysis/README.md`](docs/analysis/README.md).
+4. **La mise à jour de l'index bilingue** dans [`docs/analysis/README.md`](../README.md).

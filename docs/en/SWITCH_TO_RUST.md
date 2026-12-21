@@ -170,8 +170,8 @@ line (`2.0`, `2`), each moved only to the highest release of its line. **`latest
 installation following it does not switch without deciding to. Once converted, replace `latest` with `2`, or better
 with the release's digest.
 
-**With the shipped composition**, `docker-compose.yml` runs the Rust 2 images (`ghcr.io/asmolabs/vectispire:2.0.0`,
-`ghcr.io/asmolabs/vectispire-agent:2.0.0`) with the secrets as files, the socket proxies, the work directories
+**With the shipped composition**, `docker-compose.yml` runs the Rust 2 images (`ghcr.io/asmolabs/vectispire:2.0.0-rc.1`,
+`ghcr.io/asmolabs/vectispire-agent:2.0.0-rc.1`) with the secrets as files, the socket proxies, the work directories
 and the agent's TLS link. The same `.env` serves:
 
 ```bash
