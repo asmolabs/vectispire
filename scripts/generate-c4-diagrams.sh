@@ -2,6 +2,11 @@
 set -euo pipefail
 
 # Script to generate PNG diagrams from Structurizr C4 DSL (workspace.dsl)
+
+# **Pinned by digest**: `latest` from Docker Hub is whatever was pushed last, so two runs of this script could
+# draw the same model differently, or run code nobody reviewed (RC 1 review). Move them deliberately.
+STRUCTURIZR_IMAGE="structurizr/structurizr@sha256:8aebde645a7cc8d3b9e1e774cd6d75a84ce45d74ae70eb783876182fe7db31a2"
+PLANTUML_IMAGE="plantuml/plantuml@sha256:2cf2f097652701319e29b9e6a809e68d4ddb06fbeeb696705c097da8fa6d0507"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 C4_DIR="${ROOT_DIR}/docs/architecture/c4"
@@ -15,7 +20,7 @@ if command -v structurizr-cli &> /dev/null; then
     structurizr-cli export -w "${C4_DIR}/workspace.dsl" -f plantuml/c4plantuml -o "${OUTPUT_DIR}"
 elif command -v docker &> /dev/null; then
     echo "Using Docker structurizr/structurizr..."
-    docker run --rm -v "${ROOT_DIR}:/work" -w /work structurizr/structurizr export -w docs/architecture/c4/workspace.dsl -f plantuml/c4plantuml
+    docker run --rm -v "${ROOT_DIR}:/work" -w /work "${STRUCTURIZR_IMAGE}" export -w docs/architecture/c4/workspace.dsl -f plantuml/c4plantuml
     mv "${C4_DIR}"/*.puml "${OUTPUT_DIR}/" 2>/dev/null || true
 else
     echo "Error: Neither structurizr-cli nor docker is available." >&2
@@ -43,7 +48,7 @@ echo "==> Rendering PNG diagrams from PlantUML files..."
 if command -v plantuml &> /dev/null; then
     plantuml -tpng "${OUTPUT_DIR}"/*.puml
 elif command -v docker &> /dev/null; then
-    docker run --rm -v "${OUTPUT_DIR}:/work" plantuml/plantuml -tpng /work/structurizr-SystemContext.puml /work/structurizr-Containers.puml /work/structurizr-Components.puml
+    docker run --rm -v "${OUTPUT_DIR}:/work" "${PLANTUML_IMAGE}" -tpng /work/structurizr-SystemContext.puml /work/structurizr-Containers.puml /work/structurizr-Components.puml
     mv "${C4_DIR}"/*.png "${OUTPUT_DIR}/" 2>/dev/null || true
 fi
 

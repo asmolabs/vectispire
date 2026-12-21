@@ -68,5 +68,5 @@ Welcome to the **Vectispire Analysis Reports** directory. Please select your pre
 
 ### 🔁 Relancer un audit / Re-run an audit
 
-Le prompt méthodologique bilingue est conservé à la racine du dépôt : [`PROMPT_AUDIT.md`](../../PROMPT_AUDIT.md).
-The bilingual methodology prompt lives at the repository root: [`PROMPT_AUDIT.md`](../../PROMPT_AUDIT.md).
+Le prompt méthodologique bilingue, périmé (il décrit le pipeline GitLab et Java), est archivé : [`PROMPT_AUDIT.md`](attic/PROMPT_AUDIT.md).
+The bilingual methodology prompt, out of date (it describes the GitLab and Java pipeline), is archived: [`PROMPT_AUDIT.md`](attic/PROMPT_AUDIT.md).

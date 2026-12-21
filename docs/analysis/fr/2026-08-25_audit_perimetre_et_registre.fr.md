@@ -3,7 +3,7 @@
 * **Projet :** Vectispire — Control Plane ASPM & Sécurité Logicielle
 * **Date d'analyse :** 25 août 2026 (cinquième passe)
 * **Évaluateur :** Claude (Anthropic) — audit automatisé du code, de la sécurité et de la documentation
-* **Périmètre :** Les quatre axes de [`PROMPT_AUDIT.md`](../../../PROMPT_AUDIT.md)
+* **Périmètre :** Les quatre axes de [`PROMPT_AUDIT.md`](../attic/PROMPT_AUDIT.md)
 * **Précédents :** [Approfondi](2026-08-25_audit_approfondi_code_securite_doc.fr.md) 7,9 → [Post-Remédiation](2026-08-25_audit_post_remediation.fr.md) 8,9 → [Quatre Axes](2026-08-25_audit_approfondi_4_axes.fr.md) 8,7 → [Vérification](2026-08-25_audit_verification.fr.md) 9,1
 
 > **Ce que cette passe a de différent.** Les quatre commits depuis le dernier rapport ont surtout
@@ -56,7 +56,7 @@ Les coquilles, par la fréquence à laquelle le code s'appuie dessus :
 **Correctif :** écrire la 0007 d'abord. C'est la décision dont la violation a produit le défaut le
 plus coûteux de ce projet, et celle vers laquelle un lecteur se tournera le plus volontiers.
 
-**Une instance plus petite du même phénomène :** [`PROMPT_AUDIT.md`](../../../PROMPT_AUDIT.md)
+**Une instance plus petite du même phénomène :** [`PROMPT_AUDIT.md`](../attic/PROMPT_AUDIT.md)
 demande toujours « ADR 0001 à 0013 ». Il y en a quinze. La spécification de l'audit a dérivé du
 système qu'elle audite.
 

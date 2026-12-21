@@ -3,7 +3,7 @@
 * **Projet :** Vectispire — ASPM & Plan de Contrôle de Sécurité Logicielle
 * **Date :** 26 août 2026, 14:30
 * **Commit audité :** `8e122447` (`develop`)
-* **Périmètre :** les cinq axes de [`PROMPT_AUDIT.md`](../../../PROMPT_AUDIT.md)
+* **Périmètre :** les cinq axes de [`PROMPT_AUDIT.md`](../attic/PROMPT_AUDIT.md)
 
 > **Cet audit a été mené sans lire les précédents.** C'était la demande. Les notes
 > ci-dessous ne sont donc **pas comparables** à celles des huit rapports antérieurs : une

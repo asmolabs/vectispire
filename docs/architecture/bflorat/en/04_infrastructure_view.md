@@ -85,7 +85,7 @@ through `sqlx` 0.9 (`on!` macro and `Engine::sql` dialect adaptation, no ORM).
    isolated behind `docker-socket-proxy` (allowing `PING`, `VERSION`, `INFO`, `CONTAINERS`, `IMAGES`,
    `POST`; denying `EXEC`) on an internal network.
 2. **Compose Deployment ([`docker-compose.yml`](../../../../docker-compose.yml))**:
-   Runs the Rust images (`ghcr.io/asmolabs/vectispire:2.0.0` and `vectispire-agent:2.0.0`),
+   Runs the Rust images (`ghcr.io/asmolabs/vectispire:2.0.0-rc.1` and `vectispire-agent:2.0.0-rc.1`),
    uses `vectispire probe` as `HEALTHCHECK`, sets `TMPDIR`/`HOME` under the UID `1000` work
    directory, and routes remote agents through Caddy (`agent-tls` on `https://agent-tls:8443`,
    exposing `/api/v1/agent/*` only, 404 otherwise) with `VECTISPIRE_TLS_CA_BUNDLE`. The control

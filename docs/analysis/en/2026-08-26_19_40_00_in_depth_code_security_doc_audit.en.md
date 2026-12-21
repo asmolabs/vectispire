@@ -3,7 +3,7 @@
 * **Project:** Vectispire — ASPM & Software Security Control Plane
 * **Date:** 26 August 2026, 19:40
 * **Commit audited:** `caa11096` (`develop`)
-* **Scope:** the five axes of [`PROMPT_AUDIT.md`](../../../PROMPT_AUDIT.md)
+* **Scope:** the five axes of [`PROMPT_AUDIT.md`](../attic/PROMPT_AUDIT.md)
 
 > **Thirteenth pass, the fourth today.** The three before it aimed at authorization, cryptography,
 > the fingerprint contract and ADR-0007. This one aims at the last artefact thirteen passes have

@@ -170,7 +170,7 @@ Vectispire 1** : une installation qui la suit ne bascule pas sans l'avoir décid
 `latest` par `2`, ou mieux par le digest de la release.
 
 **Avec la composition livrée**, `docker-compose.yml` déploie directement les images Rust 2
-(`ghcr.io/asmolabs/vectispire:2.0.0`, `ghcr.io/asmolabs/vectispire-agent:2.0.0`) en gardant les secrets en
+(`ghcr.io/asmolabs/vectispire:2.0.0-rc.1`, `ghcr.io/asmolabs/vectispire-agent:2.0.0-rc.1`) en gardant les secrets en
 fichiers, les proxys de socket, les répertoires de travail et le lien TLS de l'agent. Le même `.env` sert :
 
 ```bash

@@ -1,7 +1,7 @@
 # Measured precision
 
-What Vectispire's scanners find on projects whose flaws are known — measured at each release, not claimed (lot I
-§1 of `TODO-develop.md`). The published report and its commentary are `docs-site/guide/measured-precision.md`.
+What Vectispire's scanners find on projects whose flaws are known — measured at each release, not claimed. The
+published report and its commentary are `docs-site/guide/measured-precision.md`.
 
 ```sh
 # from vectispire-rust/, with a Docker daemon and the network

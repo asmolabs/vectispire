@@ -35,7 +35,7 @@ python3 vectispire-rust/scripts/dashboard.py --record   # et ajoute le commit co
 | 09/12/2026 | ✅ **Décidé** : l'interface Rust a **un design neuf et simple**, indépendant d'Optimus UI (Angular) ; rustup et `dx` installés sur cette machine pour le build navigateur. | utilisateur | `crates/vectispire-ui`, job `browser` de `rust.yml`. |
 | 08/12/2026 | ✅ **Décidé** : **Rust devient Vectispire 2.0.0, avec ses propres contrats** — l'installation Java n'a aucune intégration externe hormis un agent Java, remplacé par l'agent Rust ; le protocole agent et l'API CI/CD peuvent évoluer (chaque changement délibéré et consigné) ; les données Java sont migrées, converties mais jamais perdues. Et : améliorer Rust au-delà de Java partout où c'est utile. | utilisateur | `ARCHITECTURE.md` « Contracts », `.claude/agents/rust-rewriter.md`. |
 | 08/12/2026 | ✅ **Décidé** : délais de remédiation des dépendances 7/30/90/180 jours ; refus des mots de passe courants par une liste embarquée, sans interrogation externe (HIBP écarté). | utilisateur | `docs/*/DEPENDENCY_UPDATES*`, ASVS V15.1.1, V6.2.4. |
-| 06/12/2026 | ✅ **Décidé** : Rust a son propre schéma, migration unique depuis Java 1.0 final, bascule hors ligne sans cohabitation (retour = restauration de la sauvegarde). | utilisateur | `ARCHITECTURE.md`, « The switch ». Java est à 1.0.0-rc.4 (V106), la base V1 de Rust. |
+| 06/12/2026 | ✅ **Décidé** : Rust a son propre schéma, migration unique depuis Java 1.0 final, bascule hors ligne sans cohabitation (retour = restauration de la sauvegarde). | utilisateur | `ARCHITECTURE.md`, « The switch ». Java 1.0 finale est en V106, d'où convertit `vectispire migrate` (`BASELINE_JAVA_VERSION`). |
 | 01/12/2026 | Amender la décision 0043 §3 : PostgreSQL est testé et supporté par Rust (17.6, 19.0), hors 1.0 côté Java. | produit | Écart noté dans `ARCHITECTURE.md`. |
 | 07/12/2026 | ✅ **Décidé** : MySQL 8.4 LTS rejoint la campagne Rust (`mysql84`, `mysql:8.4.13`, l'image du `docker-compose.yml`), en local et dans `rust.yml`. | utilisateur | Première campagne en cours sur `cdd9957bb`. |
 
@@ -58,6 +58,10 @@ cette liste ne garde que ce qui reste._
    pour faux, orthographes d'Hibernate). `V16` a déjà aligné MySQL sur PostgreSQL ; le schéma est à `V19`.
 6. **ASVS niveau 2** : 16 exigences partielles (le tableau généré ci-dessous), dont V12 Secure Communication,
    le chapitre le moins couvert.
+7. **Un test d'intrusion indépendant**, par un cabinet extérieur : la fiche de contrôle et le guide de l'auditeur
+   disent qu'il n'a pas encore été réalisé (ZAP, automatisé, tourne chaque nuit).
+8. **Une répétition de `vectispire migrate` sur une copie d'une vraie base Java** de production : durée, volumes,
+   contrôle des empreintes, et un retour arrière écrit et essayé.
 
 **Fait depuis la dernière mise à jour de cette section** : `rust-2` est sur GitHub et `rust.yml` tourne sur
 chaque push et chaque PR ; l'arbre Java a quitté la branche ; le profil `with-agent` du compose joint l'agent en

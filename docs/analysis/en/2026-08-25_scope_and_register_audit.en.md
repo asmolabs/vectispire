@@ -3,7 +3,7 @@
 * **Project:** Vectispire — ASPM & Software Security Control Plane
 * **Analysis Date:** August 25, 2026 (fifth pass)
 * **Evaluator:** Claude (Anthropic) — automated code, security & documentation audit
-* **Scope:** The four axes of [`PROMPT_AUDIT.md`](../../../PROMPT_AUDIT.md)
+* **Scope:** The four axes of [`PROMPT_AUDIT.md`](../attic/PROMPT_AUDIT.md)
 * **Preceding:** [In-Depth](2026-08-25_in_depth_code_security_doc_audit.en.md) 7.9 → [Post-Remediation](2026-08-25_post_remediation_audit.en.md) 8.9 → [Four Axes](2026-08-25_in_depth_audit_4_axes.en.md) 8.7 → [Verification](2026-08-25_verification_audit.en.md) 9.1
 
 > **What is different about this pass.** The four commits since the last report mostly *removed*
@@ -56,7 +56,7 @@ The stubs, by how often the code leans on them:
 **Fix:** write 0007 first. It is the decision this project's most expensive defect came from
 violating, and the one a reader is most likely to reach for.
 
-**A smaller instance of the same thing:** [`PROMPT_AUDIT.md`](../../../PROMPT_AUDIT.md) still
+**A smaller instance of the same thing:** [`PROMPT_AUDIT.md`](../attic/PROMPT_AUDIT.md) still
 asks
 for "ADR 0001 through 0013". There are fifteen. The audit's own specification has drifted from
 the
