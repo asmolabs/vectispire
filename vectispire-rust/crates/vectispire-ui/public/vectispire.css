@@ -12,9 +12,45 @@
  * for a border or a focus ring) in both themes by `tests/contrast.rs`: a rule that puts two tokens together
  * adds their pair there, or the colour ships unmeasured. A severity never rests on colour alone: its word is the
  * badge's text, and a shape before it orders the five at a glance.
+ *
+ * **Order is behaviour.** Two rules of the same specificity are decided by which comes last, so the sections
+ * stay in the order below and a rule goes at the end of its own section: the screens' sections came after the
+ * components they adjust, as they were written, and moving a block across another can change a screen with
+ * no rule changed. Find a screen's rules by the comment that names it. A class no Rust source writes is
+ * removed with its rules (the RC 1 review's A-14 found `.window`, `.kpi-ring`, `.page-header`,
+ * `.target-meta`, `.scorecard`, `.setting-label-free`, `.kpi-row.start` and `.badge.ok`).
+ *
+ * Contents:
+ *   01. Tokens: colours, spacing, type, the five accents, light and dark
+ *   02. Base: the document, text, links, focus
+ *   03. The shell: top bar, menu, layout
+ *   04. Page header
+ *   05. Buttons
+ *   06. Forms
+ *   07. Tables
+ *   08. Screens (1): triage, exploration, an issue, posture, compliance, scans, projects, checklists, admin
+ *   09. Tables (2): a header that sorts its column
+ *   10. Notices
+ *   11. Tags and badges
+ *   12. Panels and cards
+ *   13. Screens (2): the dashboard, quality, remediation, scorecards
+ *   14. Charts and details
+ *   15. Screens (3): the backlog and a scan
+ *   16. Dialogs and secrets shown once
+ *   17. Facts and figures
+ *   18. Sign-in and the owed steps
+ *   19. Motion
+ *   20. Print
+ *   21. Screens (4): a model's suggestion, the backlog's and the scans' widths
+ *   22. The menu (2): icons and folding
+ *   23. Screens (5): settings, inventory, licences, compliance history, the statement of applicability
+ *   24. Paged lists
+ *   25. Screens (6): the simplified view, transparency, the scan's steps, Vectispire's own components
  */
 
-/* ---------------------------------------------------------------- tokens */
+/* ========================================================================
+ * 01. Tokens: colours, spacing, type, the five accents, light and dark
+ * ======================================================================== */
 
 :root {
   color-scheme: light dark;
@@ -319,7 +355,9 @@
   --accent-soft-dark: #232831;
 }
 
-/* ---------------------------------------------------------------- base */
+/* ========================================================================
+ * 02. Base: the document, text, links, focus
+ * ======================================================================== */
 
 /* Inter, the two subsets the Angular interface already shipped (same files, SIL OFL 1.1 in `fonts/LICENSE.txt`,
    listed in NOTICE): `unicode-range` downloads the extended one only for a page that shows one of its characters.
@@ -529,7 +567,9 @@ summary {
   color: var(--accent-text);
 }
 
-/* ---------------------------------------------------------------- the shell */
+/* ========================================================================
+ * 03. The shell: top bar, menu, layout
+ * ======================================================================== */
 
 .layout {
   display: grid;
@@ -1236,10 +1276,11 @@ main textarea {
   }
 }
 
-/* ---------------------------------------------------------------- page header */
+/* ========================================================================
+ * 04. Page header
+ * ======================================================================== */
 
-main > section > h1,
-.page-header h1 {
+main > section > h1 {
   margin-bottom: var(--space-1);
 }
 
@@ -1251,7 +1292,9 @@ main > section > h1 + .subtitle,
   max-width: 60rem;
 }
 
-/* ---------------------------------------------------------------- buttons */
+/* ========================================================================
+ * 05. Buttons
+ * ======================================================================== */
 
 button,
 .button {
@@ -1361,7 +1404,6 @@ main form > .button,
 .actions > .button,
 .pager > button,
 .filters > *,
-.window > button,
 .bulk > button,
 .topbar button,
 .preferences button,
@@ -1404,7 +1446,9 @@ td.actions button {
   font-size: var(--text-xs);
 }
 
-/* ---------------------------------------------------------------- forms */
+/* ========================================================================
+ * 06. Forms
+ * ======================================================================== */
 
 main form {
   display: flex;
@@ -1617,10 +1661,6 @@ fieldset > .setting:last-child {
   max-width: 60rem;
 }
 
-.setting > label.setting-label-free {
-  max-width: none;
-}
-
 /* A stored credential: its state on a line, the field to replace it below. */
 div.credential {
   padding: var(--space-3) 0;
@@ -1644,7 +1684,6 @@ div.credential > button {
 /* Filters and switches above a list: one row, wrapping. */
 .filters,
 .switches,
-.window,
 .bulk {
   display: flex;
   flex-wrap: wrap;
@@ -1683,14 +1722,9 @@ div.credential > button {
   margin-right: var(--space-3);
 }
 
-.window button[aria-pressed="true"],
-.window a.active {
-  --button-bg: var(--accent-soft);
-  --button-fg: var(--accent);
-  --button-border: var(--accent);
-}
-
-/* ---------------------------------------------------------------- tables */
+/* ========================================================================
+ * 07. Tables
+ * ======================================================================== */
 
 table {
   width: 100%;
@@ -1795,6 +1829,10 @@ p.empty {
   top: 0;
   border-radius: 0;
 }
+
+/* ========================================================================
+ * 08. Screens (1): triage, exploration, an issue, posture, compliance, scans, projects, checklists, admin
+ * ======================================================================== */
 
 /* The approvals: one line a request on fixed columns — the decision asked as a tag, who asked and how long ago,
    the day it would lapse and how far off — and the reason for turning one down asked in a dialog. */
@@ -5539,6 +5577,10 @@ section.card.cicd pre.snippet {
   overflow: auto;
 }
 
+/* ========================================================================
+ * 09. Tables (2): a header that sorts its column
+ * ======================================================================== */
+
 /* A header that sorts its column: the whole label is the button, the mark says the order — a faint double arrow
    until it is the one sorted. */
 th > button.sort {
@@ -5636,7 +5678,9 @@ table.sheet th {
   }
 }
 
-/* ---------------------------------------------------------------- notices */
+/* ========================================================================
+ * 10. Notices
+ * ======================================================================== */
 
 p.error,
 p.warning,
@@ -5750,7 +5794,9 @@ td.path {
   min-width: 12rem;
 }
 
-/* ---------------------------------------------------------------- tags and badges */
+/* ========================================================================
+ * 11. Tags and badges
+ * ======================================================================== */
 
 .tag,
 .badge {
@@ -5896,7 +5942,9 @@ td.status-scanning {
   color: var(--warning-ink);
 }
 
-/* ---------------------------------------------------------------- panels, cards and dialogs */
+/* ========================================================================
+ * 12. Panels and cards
+ * ======================================================================== */
 
 .panel,
 .card,
@@ -5956,15 +6004,6 @@ form.target-form,
   margin: 0;
   padding: 0;
   min-height: 0;
-  font-size: var(--text-xs);
-}
-
-.target-meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.25rem var(--space-3);
-  margin-top: var(--space-1);
-  color: var(--text-muted);
   font-size: var(--text-xs);
 }
 
@@ -6056,6 +6095,10 @@ form.triage > h2:first-child {
 .card {
   max-width: none;
 }
+
+/* ========================================================================
+ * 13. Screens (2): the dashboard, quality, remediation, scorecards
+ * ======================================================================== */
 
 /* The dashboard: its figures as cards in a grid. */
 .cards {
@@ -6153,12 +6196,6 @@ form.triage > h2:first-child {
   justify-content: space-between;
 }
 
-.kpis > .card.kpi-ring {
-  flex-direction: row;
-  align-items: center;
-  justify-content: flex-start;
-}
-
 .dashboard-grid > .card {
   margin: 0;
   min-width: 0;
@@ -6190,11 +6227,6 @@ form.triage > h2:first-child {
   align-items: flex-end;
   justify-content: space-between;
   gap: var(--space-3);
-}
-
-.kpi-row.start {
-  align-items: center;
-  justify-content: flex-start;
 }
 
 .kpi-note {
@@ -6250,30 +6282,16 @@ svg.spark .spark-dot {
   stop-opacity: 0.01;
 }
 
-.kpi-ring {
-  display: flex;
-  align-items: center;
-  gap: var(--space-4);
-}
-
 svg.ring .track {
   fill: none;
   stroke: var(--surface-2);
 }
 
-.kpi-ring svg.ring {
-  width: 4rem;
-  height: 4rem;
-  flex: none;
-}
-
-.kpi-ring svg.ring circle,
 svg.ring.kpi-mark circle {
   fill: none;
   stroke-width: 8;
 }
 
-.kpi-ring svg.ring .failing,
 svg.ring.kpi-mark .failing {
   stroke: var(--mark-critical);
   stroke-linecap: round;
@@ -7173,6 +7191,10 @@ figure.trend figcaption {
   font-size: var(--text-sm);
 }
 
+/* ========================================================================
+ * 14. Charts and details
+ * ======================================================================== */
+
 /* The OWASP weekly curves: up to four categories beside the total, each with a severity mark already measured
    against the surface in both themes, so a line is told apart without a colour the contrast test never saw. */
 figure.trend .series-0,
@@ -7376,6 +7398,10 @@ ol.activity small {
   background: var(--chart-line);
   color: var(--chart-line);
 }
+
+/* ========================================================================
+ * 15. Screens (3): the backlog and a scan
+ * ======================================================================== */
 
 /* The backlog: views as tabs, filters as chips, the table beside a preview of one row, and the selection's bar
    held at the bottom of the screen. */
@@ -7915,6 +7941,10 @@ figure.timeline .exit-stopped {
   color: var(--accent);
 }
 
+/* ========================================================================
+ * 16. Dialogs and secrets shown once
+ * ======================================================================== */
+
 /* An irreversible gesture asked once more: a dialog over the page, the page dimmed and out of reach. */
 .dialog-backdrop {
   position: fixed;
@@ -8017,7 +8047,9 @@ figure.timeline .exit-stopped {
   word-break: break-all;
 }
 
-/* ---------------------------------------------------------------- facts and figures */
+/* ========================================================================
+ * 17. Facts and figures
+ * ======================================================================== */
 
 dl.facts,
 dl.figures,
@@ -8205,11 +8237,9 @@ ol.history > li {
   padding: var(--space-1) 0;
 }
 
-.scorecard {
-  border-left: 4px solid var(--border-strong);
-}
-
-/* ---------------------------------------------------------------- sign-in */
+/* ========================================================================
+ * 18. Sign-in and the owed steps
+ * ======================================================================== */
 
 .auth-page {
   min-height: 100vh;
@@ -8398,7 +8428,9 @@ ol.history > li {
   margin-top: var(--space-3);
 }
 
-/* ---------------------------------------------------------------- motion */
+/* ========================================================================
+ * 19. Motion
+ * ======================================================================== */
 
 /* A screen arrives in a cascade: its blocks rise one after the other, 60 ms apart, 400 ms each — the order the
    eye should read them in. The data arriving later replays it for what it brings, which is the point: the reader
@@ -8619,7 +8651,9 @@ svg .fade,
   }
 }
 
-/* ---------------------------------------------------------------- print */
+/* ========================================================================
+ * 20. Print
+ * ======================================================================== */
 
 @media print {
   .topbar,
@@ -8645,7 +8679,9 @@ svg .fade,
   }
 }
 
-/* ---------------------------------------------------------------- a model's suggestion (decision 0051) */
+/* ========================================================================
+ * 21. Screens (4): a model's suggestion, the backlog's and the scans' widths
+ * ======================================================================== */
 
 /* Set apart from the line's answer by a dashed border: a model's, never an answer. */
 .suggestion {
@@ -8741,6 +8777,10 @@ ul.scan-chips {
   margin: 0 0 0 auto;
   padding: 0;
 }
+
+/* ========================================================================
+ * 22. The menu (2): icons and folding
+ * ======================================================================== */
 
 /* An entry's icon, in the muted ink, the accent on the screen shown. */
 .menu a > .icon {
@@ -8843,6 +8883,10 @@ ul.scan-chips {
     opacity: 0.75;
   }
 }
+
+/* ========================================================================
+ * 23. Screens (5): settings, inventory, licences, compliance history, the statement of applicability
+ * ======================================================================== */
 
 /* The backlog over time keeps a readable height on a wide screen: drawn to its width alone, its 640×230 view grew
    taller than the screen. Its text keeps its proportions — the drawing is centred, never stretched. */
@@ -9180,6 +9224,10 @@ td small.when {
   font-size: var(--text-sm);
 }
 
+/* ========================================================================
+ * 24. Paged lists
+ * ======================================================================== */
+
 /* A list the server pages — whether this page of it needs turning or not — is not also a frame that scrolls: the page scrolls, the header row stays under the top
    bar, and the pager sits above and under the rows. Two scrollbars, one inside the other, hid the way on. Below
    a laptop's width a wide table still scrolls sideways in its frame — its header then rides with the frame. */
@@ -9212,6 +9260,10 @@ td small.when {
 /* The compliance matrix's "Measured on": a day, and under it one short line — never a sentence a row deep. */
 td.observed { white-space: nowrap; }
 td.observed > small { display: block; }
+
+/* ========================================================================
+ * 25. Screens (6): the simplified view, transparency, the scan's steps, Vectispire's own components
+ * ======================================================================== */
 
 /* Part two of the simplified view: "My work", the glossary and "Who to ask". */
 
@@ -9399,8 +9451,7 @@ ol.plan > li::marker {
   font-weight: 600;
 }
 
-.tag.ok,
-.badge.ok {
+.tag.ok {
   background: var(--success-soft);
   color: var(--success-ink);
   border-color: var(--success-line);

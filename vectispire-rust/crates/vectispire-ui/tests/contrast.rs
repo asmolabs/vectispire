@@ -100,7 +100,7 @@ const PAIRS: &[(&str, &str, Use, &str)] = &[
         "accent",
         "accent-soft",
         Use::Text,
-        ".menu a.active, button.link:hover, .window a.active",
+        ".menu a.active, button.link:hover",
     ),
     ("accent-hover", "bg", Use::Text, "a:hover"),
     (
