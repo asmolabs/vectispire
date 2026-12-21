@@ -57,7 +57,7 @@
 - **Plafond sur Jetons Porteurs Refusés (`bearer_ceiling`)** : Limite les jetons refusés (sessions,
   clés API, jeton SCIM) à 60 échecs en 5 minutes par adresse client (`429`, audité `ACCESS_DENIED`,
   signalé `BEARER_TOKEN_THROTTLED`).
-- **Clés API d'Intégration & SCIM 2.0** : Clés (`vectispire_`) hachées Argon2id avec cache de
+- **Clés API d'Intégration & SCIM 2.0** : Clés (`zsk_`) hachées Argon2id avec cache de
   dérivation de 60 s en mémoire (`key_cache`, 4 096 entrées) vérifié à chaque requête contre la ligne
   SQL (`id` et hash) pour une révocation immédiate sur toutes les instances. Les routes SCIM
   n'acceptent que `ScimClient` (`VECTISPIRE_SCIM_TOKEN[_FILE]`, ≥ 32 caractères).
@@ -65,26 +65,32 @@
   cookie `HttpOnly` `SameSite=Lax` (`zs_sso`), vérification RS256 (≥ 2048 bits via `ring`) et
   cookie à usage unique `zs_handoff` (`Secure` sous `VECTISPIRE_PUBLIC_URL` HTTPS).
 
-### 2.2 MFA Administrateur Obligatoire, RBAC, `AuditReader` & `Visibility`
+### 2.2 Second Facteur Obligatoire, RBAC, `AuditReader` & `Visibility`
 L'autorisation repose sur deux moitiés imposées à la compilation et vérifiées sur tout le routeur :
 
 - **Extracteur Typé de Route (`Caller<R, A>`)** : Chaque handler Axum protégé exige
-  `Caller<R, A>` avec un marqueur statique `Requirement` (`Admin`, `SecurityLead`,
-  `GovernanceReader`, `PlatformGovernor`, `WriteAccount`, `SignedIn`, `CoverageReader`, etc.) et un
+  `Caller<R, A>` avec un marqueur statique `Requirement` (`Administrator`, `SecurityLead`,
+  `GovernanceReader`, `PlatformGovernor`, `Writer`, `ChecklistWriter`, `AnyAccount`,
+  `CoverageReader`, `InstallationReader`, etc.) et un
   périmètre de justificatif (`SessionOnly`, `ReadScope`, `ScanScope`, `ExportScope`). Les routes
   anonymes doivent être listées explicitement dans `routes::ANONYMOUS` ; les tests
   `every_route_states_its_requirement` et `every_route_refuses_the_anonymous_unless_listed`
   balayent l'intégralité du routeur.
-- **MFA Administrateur Obligatoire (`Role::is_privileged`, `t_session.second_factor`)** : En 2.0.0
-  (ASVS V6.3.3), une session privilégiée n'ayant pas prouvé son second facteur (`Standing`) ne peut
+- **Second Facteur Obligatoire (`Role::owes_second_factor`, `t_session.second_factor`)** : En 2.0.0
+  (ASVS V6.3.3), **tous les rôles sauf le compte simple** doivent un second facteur — les rôles
+  privilégiés et, depuis la revue RC 1, le développeur, dont les demandes de triage, tickets et
+  dépôts enregistrés portent le nom. Une session qui ne l'a pas prouvé (`Standing`) ne peut
   qu'enrôler son TOTP (`POST /api/v1/auth/mfa/enable`) et se déconnecter — toute autre route répond
-  `403 second-factor-required`. L'enrôlement clôt la session restreinte pour imposer une nouvelle
-  connexion à deux facteurs. Un administrateur ne peut pas supprimer son propre facteur (remplacement
+  `403 second-factor-required` — et une authentification unique est refusée quand le fournisseur
+  n'atteste aucun second facteur. L'enrôlement clôt la session restreinte pour imposer une nouvelle
+  connexion à deux facteurs. Un tel compte ne peut pas supprimer son propre facteur (remplacement
   via `POST /api/v1/auth/mfa/replace` sur preuve de l'ancien, ou commande CLI `vectispire
-  reset-second-factor` s'il est seul).
+  reset-second-factor` s'il est seul). Le rattachement d'un compte sur une revendication du
+  fournisseur d'identité reste refusé aux seuls rôles privilégiés (`Role::is_privileged`).
 - **Confinement Furtif `AuditReader` (`Role::AuditReader`, `AUDIT_READER`)** : Consulte uniquement
   le journal d'audit, sa vérification/dossier, la couverture des analyses (noms et dates, sans
-  vulnérabilité) et son propre compte (`Requirement::OPEN_TO_THE_AUDIT_READER`). Toute autre route
+  vulnérabilité), ce que l'installation exécute et son propre compte
+  (`Requirement::OPEN_TO_THE_AUDIT_READER`). Toute autre route
   lui répond **`404 no-such-route`**, indiscernable d'un chemin inexistant, avec audit
   `ACCESS_DENIED`. Jamais attribué par SSO ou SCIM.
 - **Visibilité du Parc (`Visibility`, 404-jamais-403)** : Toute route nommant une cible résout une
@@ -98,16 +104,26 @@ L'autorisation repose sur deux moitiés imposées à la compilation et vérifié
   `t_administrator_removal` (V4, survivant à la suppression du compte) bloquent les approbateurs
   créés ou administrés récemment (`approver-not-independent`) ainsi que le contournement par
   suppression des pairs administrateurs.
+- **Transparence sans Reconnaissance (`InstallationReader`, `transparency::Detail`)** : Tout compte
+  et le lecteur d'audit lisent ce que l'installation exécute ; le registre d'où une image
+  d'analyseur est mise en miroir et la version exacte de la base ne vont qu'aux rôles
+  d'administration et au lecteur d'audit (les autres lisent l'image sans son registre et la version
+  majeure). Le dossier signé est tenu à 5 par compte en 10 minutes entre instances
+  (`Ceiling::TRANSPARENCY_DOSSIER`, `429`).
+- **Paramètres Désignant une Destination** : `notification_mail_to`, `ticket_user` et
+  `ai_review_openai_url` sont `Sensitivity::Secret`, masqués aux non-administrateurs comme les URL
+  de webhooks.
 
 | Exigence / Rôle | Rôles Admis | Périmètre |
 |---|---|---|
-| `Admin` | `SUPERUSER`, `ADMIN` | Comptes, équipes, clés, agents, identifiants de clone, forges, paramètres |
+| `Administrator` | `SUPERUSER`, `ADMIN` | Comptes, équipes, clés, agents, identifiants de clone, forges, paramètres |
 | `SecurityLead` | `SUPERUSER`, `ADMIN`, `CISO` | Écriture barrières, jeux de règles, config SIEM, licences, SoA, périmètre certifié |
 | `GovernanceReader` | + `AUDITOR` | Lecture seule journal d'audit, preuves/dossiers conformité, registre gate, règles, SIEM |
 | `PlatformGovernor` | `SUPERUSER` seul | `target_visibility`, `triage_four_eyes_required`, interrupteurs `integrations`, sources SARIF, plugins |
-| `WriteAccount` | Tous sauf `AUDITOR` et `SUPERUSER` | Qualification, tickets tracker, écriture checklist, revues OWASP/IA |
-| `AuditReader` | `AUDIT_READER` | 404 furtif partout sauf journal d'audit, inventaire couverture et propre compte |
-| `SignedIn` / `ReadScope` | Tout compte / clé API actif | Vues du parc et `POST /api/v1/gate`, restreints par `Visibility` |
+| `Writer` | `ADMIN`, `CISO`, `SECURITY_CHAMPION`, `DEVELOPER` | Qualification, tickets tracker, revues OWASP/IA — ni l'auditeur, ni le gouverneur, ni le compte simple |
+| `ChecklistWriter` | Rôles de `Writer` + `USER` | Ouvrir, répondre, prouver, confirmer et soumettre une checklist de projet |
+| `AuditReader` | `AUDIT_READER` | 404 furtif partout sauf journal d'audit, inventaire couverture, transparence et propre compte |
+| `AnyAccount` / `ReadScope` | Tout compte actif sauf le lecteur d'audit / clé API | Vues du parc et `POST /api/v1/gate`, restreints par `Visibility` |
 
 ---
 
@@ -196,7 +212,17 @@ ligne :
 default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'
 ```
 Le job CI `browser` échoue si une balise `<style>`, un attribut `style=` ou un `<script>` en ligne
-apparaît.
+apparaît. La même couche pose `Cache-Control: no-store` sur `/api/`, `/scim/` et `/actuator/` : ni
+une liste SCIM ni le recensement des clés ne restent dans le cache d'un proxy partagé.
+
+### 4.5 Transport vers la Base, Vault & le Navigateur
+- **Base de données** : un certificat racine fourni (`VECTISPIRE_DB_SSL_ROOT_CERT`) implique
+  `verify-identity` ; une connexion non vérifiée est journalisée à chaque démarrage sauf si la base
+  est sur cette machine.
+- **Vault** : un point d'accès en HTTP simple arrête le démarrage sauf si Vault est sur cette
+  machine (`config::vault_settings`).
+- **Navigateur et agents** : TLS revient au proxy placé devant ; `docker-compose.yml` publie le
+  port HTTP simple sur `127.0.0.1` par défaut (`VECTISPIRE_PUBLISH_ADDRESS`).
 
 ---
 
@@ -205,7 +231,10 @@ apparaît.
 1. **Chaîne d'Empreintes (`t_audit_log`)** : Les ajouts sont sérialisés entre instances sous verrou de
    ligne `t_audit_chain_head` avec horodatage strictement croissant (`head + 1 ms`), calculant un
    SHA-256 sans clé sur champs séparés par octet NUL (`Hash_N = SHA256(Hash_{N-1} | Timestamp_N |
-   Operation_N | Resource_N | User_N | IP_N | UserAgent_N | Description_N)`).
+   Operation_N | Resource_N | User_N | IP_N | UserAgent_N | Description_N)`). Un geste de
+   gouvernance met son entrée en attente dans sa propre transaction (`t_audit_held`, V19) et la
+   chaîne juste après le commit — ou dans la minute par la tâche `audit-held` — : une approbation
+   n'est jamais validée sans son entrée.
 2. **Miroir Hors Base (`VECTISPIRE_AUDIT_MIRROR`, `FileMirror`)** : Écrit chaque entrée en JSONL
    immédiatement après validation de la transaction ; la vérification compare les empreintes comme un
    multi-ensemble afin de révéler les suppressions en queue.

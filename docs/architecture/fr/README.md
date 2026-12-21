@@ -19,7 +19,7 @@ ainsi, et ce qui casse si vous le modifiez sans le savoir.
 | [01 — Vue d'ensemble](01-overview.md) | Que fait Vectispire 2.0.0, quels sont ses 14 crates, et quel chemin emprunte un scan ? |
 | [02 — Modèle de données](02-data-model.md) | Qu'est-ce qui est stocké, pourquoi une *finding* n'est-elle pas une *issue*, et comment fonctionnent les migrations V1–V19 ? |
 | [03 — Sécurité](03-security.md) | Quelles sont les frontières de confiance, comment le compilateur et le runtime les protègent, et que reste-t-il ouvert ? |
-| [04 — Exécution et déploiement](04-runtime-and-deployment.md) | Binaire unique, agents distants, délestage de charge, 21 tâches supervisées et arrêt gracieux. |
+| [04 — Exécution et déploiement](04-runtime-and-deployment.md) | Binaire unique, agents distants, délestage de charge, 22 tâches supervisées et arrêt gracieux. |
 | [05 — Modularité et graphe des 14 crates](05-modularity.md) | Comment le DAG des 14 crates, `deny.toml`, `area_graph`, `module_graph` et les tests d'empreinte garantissent la modularité à la compilation. |
 | [Registre des décisions d'architecture (ADR)](decisions/README.md) | Une page par décision structurelle, avec l'alternative rejetée. |
 

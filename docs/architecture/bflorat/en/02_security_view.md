@@ -53,7 +53,7 @@
 - **Bearer Refusal Ceiling (`bearer_ceiling`)**: Caps refused bearer tokens (sessions, API keys,
   SCIM token) at 60 failures in 5 minutes per client address (`429`, audited `ACCESS_DENIED`,
   signalled `BEARER_TOKEN_THROTTLED`).
-- **Integration API Keys & SCIM 2.0**: Keys (`vectispire_` prefix) use Argon2id with a 60-second
+- **Integration API Keys & SCIM 2.0**: Keys (`zsk_` prefix) use Argon2id with a 60-second
   in-memory derivation cache (`key_cache`, 4,096 entries) validated on every request against the live
   SQL row (`id` and stored hash) so revocations take effect immediately across instances. SCIM
   routes accept only `ScimClient` (`VECTISPIRE_SCIM_TOKEN[_FILE]`, ≥ 32 chars).
@@ -61,24 +61,29 @@
   `HttpOnly` `SameSite=Lax` cookie (`zs_sso`), RS256 verification (≥ 2048-bit key via `ring`), and
   one-time `zs_handoff` cookie (`Secure` under HTTPS `VECTISPIRE_PUBLIC_URL`).
 
-### 2.2 Mandatory Admin MFA, RBAC, `AuditReader` & `Visibility`
+### 2.2 Mandatory Second Factor, RBAC, `AuditReader` & `Visibility`
 Authorization has two halves enforced at compile time and verified across the whole router:
 
 - **Typed Route Extractor (`Caller<R, A>`)**: Every protected Axum handler requires `Caller<R, A>`
-  with a compile-time `Requirement` (`Admin`, `SecurityLead`, `GovernanceReader`,
-  `PlatformGovernor`, `WriteAccount`, `SignedIn`, `CoverageReader`, etc.) and credential scope
+  with a compile-time `Requirement` (`Administrator`, `SecurityLead`, `GovernanceReader`,
+  `PlatformGovernor`, `Writer`, `ChecklistWriter`, `AnyAccount`, `CoverageReader`,
+  `InstallationReader`, etc.) and credential scope
   (`SessionOnly`, `ReadScope`, `ScanScope`, `ExportScope`). Anonymous routes must be listed
   explicitly in `routes::ANONYMOUS`; `every_route_states_its_requirement` and
   `every_route_refuses_the_anonymous_unless_listed` verify the entire router automatically.
-- **Mandatory Administrator MFA (`Role::is_privileged`, `t_session.second_factor`)**: In 2.0.0
-  (ASVS V6.3.3), privileged sessions that have not proved a second factor (`Standing`) can only
-  enrol TOTP (`POST /api/v1/auth/mfa/enable`) and sign out — every other endpoint returns `403
-  second-factor-required`. Enrolment terminates the restricted session so a fresh two-factor login
-  is required. Admins cannot delete their own factor (only replace it via `POST
-  /api/v1/auth/mfa/replace` on proof of the current one, or recover via CLI `vectispire
-  reset-second-factor` when lone).
+- **Mandatory Second Factor (`Role::owes_second_factor`, `t_session.second_factor`)**: In 2.0.0
+  (ASVS V6.3.3), **every role but the plain account** owes a second factor — the privileged roles
+  and, since the RC 1 review, the developer, whose triage requests, tickets and registered
+  repositories carry its name. A session that has not proved it (`Standing`) can only enrol TOTP
+  (`POST /api/v1/auth/mfa/enable`) and sign out — every other endpoint returns `403
+  second-factor-required` — and a single sign-on is refused when the provider states no second
+  factor. Enrolment terminates the restricted session so a fresh two-factor login is required. Such
+  an account cannot delete its own factor (only replace it via `POST /api/v1/auth/mfa/replace` on
+  proof of the current one, or recover via CLI `vectispire reset-second-factor` when lone). Linking
+  an account on an identity provider's claim stays refused for the privileged roles alone
+  (`Role::is_privileged`).
 - **Stealth `AuditReader` Confinement (`Role::AuditReader`, `AUDIT_READER`)**: Reads only the audit
-  trail, audit verification/dossier, scan coverage (names/dates, no findings), and its own account
+  trail, audit verification/dossier, scan coverage (names/dates, no findings), what the installation runs, and its own account
   (`Requirement::OPEN_TO_THE_AUDIT_READER`). Every other route answers **`404 no-such-route`**,
   indistinguishable from an unserved path, and audits `ACCESS_DENIED`. Never bound via SSO or SCIM.
 - **Estate `Visibility` (404-Never-403)**: A target route resolves `Visibility` (account grants
@@ -90,16 +95,24 @@ Authorization has two halves enforced at compile time and verified across the wh
   requests (`t_account_request`) require two distinct identities. `t_account_administration` and
   `t_administrator_removal` (V4, surviving account deletion) block self-created or recently
   administered approvers (`approver-not-independent`) and lone-admin circumvention.
+- **Transparency Without Reconnaissance (`InstallationReader`, `transparency::Detail`)**: Any account
+  and the audit reader read what the installation runs; the registry a scanner image is mirrored
+  from and the database's exact version go to the administrative roles and the audit reader only
+  (others read the image without its registry and the major version). The signed dossier is held to
+  5 per account in 10 minutes across instances (`Ceiling::TRANSPARENCY_DOSSIER`, `429`).
+- **Settings Naming a Destination**: `notification_mail_to`, `ticket_user`, and
+  `ai_review_openai_url` are `Sensitivity::Secret`, hidden from non-administrators like webhook URLs.
 
 | Requirement / Role | Roles Admitted | Scope |
 |---|---|---|
-| `Admin` | `SUPERUSER`, `ADMIN` | Accounts, teams, keys, agents, clone credentials, forges, settings |
+| `Administrator` | `SUPERUSER`, `ADMIN` | Accounts, teams, keys, agents, clone credentials, forges, settings |
 | `SecurityLead` | `SUPERUSER`, `ADMIN`, `CISO` | Write gate policies, rule sets, SIEM config, licence policy, SoA, certified scope |
 | `GovernanceReader` | + `AUDITOR` | Read-only audit log, compliance evidence/bundles, gate register, rules, SIEM |
 | `PlatformGovernor` | `SUPERUSER` only | `target_visibility`, `triage_four_eyes_required`, `integrations` switches, SARIF sources, plugins |
-| `WriteAccount` | All except `AUDITOR` and `SUPERUSER` | Triage issues, open tracker tickets, checklist writes, OWASP/AI reviews |
-| `AuditReader` | `AUDIT_READER` | Stealth 404 everywhere except audit log, coverage inventory, and own account |
-| `SignedIn` / `ReadScope` | Any active account / API key | Estate views and `POST /api/v1/gate`, narrowed by `Visibility` |
+| `Writer` | `ADMIN`, `CISO`, `SECURITY_CHAMPION`, `DEVELOPER` | Triage issues, open tracker tickets, OWASP/AI reviews — not the auditor, the governor, nor the plain account |
+| `ChecklistWriter` | `Writer` roles + `USER` | Open, answer, prove, confirm, and submit a project checklist |
+| `AuditReader` | `AUDIT_READER` | Stealth 404 everywhere except audit log, coverage inventory, transparency, and own account |
+| `AnyAccount` / `ReadScope` | Any active account but the audit reader / API key | Estate views and `POST /api/v1/gate`, narrowed by `Visibility` |
 
 ---
 
@@ -187,6 +200,16 @@ JS loader, `headers::security_headers` enforces a strict CSP without inline scri
 default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'
 ```
 The CI `browser` job rejects any build containing `<style>`, `style=`, or inline `<script>` tags.
+The same layer sets `Cache-Control: no-store` on `/api/`, `/scim/`, and `/actuator/`, so neither a
+SCIM listing nor the key census stays in a shared proxy's cache.
+
+### 4.5 Transport to the Database, Vault & the Browser
+- **Database**: a root certificate given (`VECTISPIRE_DB_SSL_ROOT_CERT`) implies `verify-identity`;
+  an unverified connection is logged at every start unless the database is on this machine.
+- **Vault**: a plain-HTTP endpoint stops the start unless Vault is on this machine
+  (`config::vault_settings`).
+- **Browser & agents**: TLS belongs to the proxy in front; `docker-compose.yml` publishes the
+  plain-HTTP port on `127.0.0.1` by default (`VECTISPIRE_PUBLISH_ADDRESS`).
 
 ---
 
@@ -195,7 +218,9 @@ The CI `browser` job rejects any build containing `<style>`, `style=`, or inline
 1. **Hash Chain (`t_audit_log`)**: Appends are serialized across instances under `t_audit_chain_head`
    row locks with strictly monotonic timestamps (`head + 1 ms`), computing an unkeyed SHA-256 chain
    over NUL-separated fields (`Hash_N = SHA256(Hash_{N-1} | Timestamp_N | Operation_N | Resource_N |
-   User_N | IP_N | UserAgent_N | Description_N)`).
+   User_N | IP_N | UserAgent_N | Description_N)`). A governance action holds its entry in its own
+   transaction (`t_audit_held`, V19) and chains it right after the commit — or within a minute by
+   the `audit-held` job — so an approval never commits without its entry.
 2. **Off-Database Mirror (`VECTISPIRE_AUDIT_MIRROR`, `FileMirror`)**: Appends each entry as JSONL
    immediately after commit; verification compares entry hashes as a multiset to expose tail
    deletions.

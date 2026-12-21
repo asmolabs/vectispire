@@ -21,7 +21,7 @@ WebAssembly user interface, compiled as a 14-crate workspace under
 1. **SBOM Inventory & Vulnerability Analysis (SCA)**: Component inventory and CVE detection via
    Syft & Grype, enriched with EPSS and CISA KEV feeds, plus CycloneDX 1.5 and OpenVEX exports.
 2. **Secret Detection**: Gitleaks with server-enforced rules (including in-source suppression
-   reporting via `--ignore-gitleaks-allow`), deduplicated by `IssueFingerprint`. One engine,
+   reporting via `--ignore-gitleaks-allow`), deduplicated by `FindingIdentity::fingerprint`. One engine,
    deliberately — [decision 0015](../../en/decisions/0015-one-secrets-engine.md).
 3. **IaC & SAST Analysis**: Infrastructure configuration scanning (Checkov) and source code analysis
    (Semgrep, executed unconditionally on every repository scan in 2.0.0, with `--disable-nosem`
@@ -51,13 +51,13 @@ WebAssembly user interface, compiled as a 14-crate workspace under
 ```mermaid
 flowchart TB
     subgraph Frontend["Browser Interface (vectispire-ui · wasm32)"]
-        UI["Dioxus 0.7 WASM SPA<br/>(57 screen routes, light/dark themes, WCAG 2.1 AA)"]
+        UI["Dioxus 0.7 WASM SPA<br/>(68 screen routes, light/dark themes, WCAG 2.1 AA)"]
         ContractsUI["vectispire-contracts<br/>(Shared wire views & requests)"]
         UI --> ContractsUI
     end
 
     subgraph ControlPlane["Control Plane (vectispire-server · Axum 0.8)"]
-        API["Typed Axum Router & OpenAPI 3.1<br/>(308 paths / 377 operations)"]
+        API["Typed Axum Router & OpenAPI 3.1<br/>(318 paths / 387 operations)"]
         Domain["4-Area Pure Domain via vectispire-domain<br/>(platform → findings → assessment → delivery)"]
         Crypto["vectispire-crypto<br/>(AEAD, Argon2id, Ed25519, X25519, P-256, RFC 3161)"]
         Storage["vectispire-storage (sqlx 0.9)<br/>(MySQL 8.4/9.x & PostgreSQL 17/19 · V1–V19)"]
@@ -91,10 +91,10 @@ flowchart TB
   shared between server and browser without pulling domain logic into `wasm32`.
 - **Four-Area Pure Domain (`vectispire-domain-*` + `vectispire-domain` facade)**: Zero I/O, zero
   async, zero SQL, strictly layered bottom-to-top:
-  1. `vectispire-domain-platform` (accounts, access, audit, agents, settings, plugins — 54 modules)
-  2. `vectispire-domain-findings` (targets, scans, evidence, issues, inventory, imports, exports — 41 modules)
+  1. `vectispire-domain-platform` (accounts, access, audit, agents, settings, plugins — 57 modules)
+  2. `vectispire-domain-findings` (targets, scans, evidence, issues, inventory, imports, exports — 42 modules)
   3. `vectispire-domain-assessment` (compliance, OWASP & ASVS 5.0, scorecards, posture, triage, reports — 20 modules)
-  4. `vectispire-domain-delivery` (checklists, notifications, tickets, forges, signed bundles — 13 modules)
+  4. `vectispire-domain-delivery` (checklists, notifications, tickets, forges, signed bundles — 14 modules)
   `vectispire-domain` re-exports all four areas under stable module paths.
 - **`vectispire-crypto`**: AEAD (`SecretCipher` AES-256-GCM), Vault Transit client, Argon2id,
   Ed25519 result attestation, X25519 agent key sealing, ECDSA P-256 document/DSSE signing, OIDC
@@ -103,7 +103,7 @@ flowchart TB
   families: MySQL 8.4 LTS / 9.x and PostgreSQL 17 / 19). Manages Rust schema history
   (`vectispire_schema_history`, V1–V19) and offline Java V106 database conversion (`java_import`).
 - **`vectispire-server` (`vectispire` binary)**: Axum 0.8 control plane serving the REST API,
-  request pipeline, 21 supervised background jobs (`maintenance::JOBS`), built-in worker, and static
+  request pipeline, 22 supervised background jobs (`maintenance::JOBS`), built-in worker, and static
   precompressed UI assets. Also provides CLI subcommands: `migrate`, `upgrade-schema`,
   `reseal-secrets`, `reset-second-factor`, `verify`, and `probe`.
 - **`vectispire-scanning`**: Pure-scanning library shared by the built-in worker and
@@ -112,10 +112,11 @@ flowchart TB
 - **`vectispire-agent`**: Standalone remote agent binary communicating exclusively via HTTPS
   long-polling, with zero database driver dependencies.
 - **`vectispire-ui`**: Dioxus 0.7 WebAssembly SPA compiled for `wasm32-unknown-unknown`, featuring
-  59 authenticated screen routes (61 total `#[route]` entries in `Route` including `/login` and
+  68 authenticated screen routes (70 total `#[route]` entries in `Route` including `/login` and
   `NotFound`), `Blob` object URL downloads (`DownloadHref`) that keep binary payloads out of the DOM
-  and revoke URLs on drop, light and dark themes with 5 selectable accents, and WCAG 2.1 AA
-  accessibility verified in headless Chromium.
+  and revoke URLs on drop, light and dark themes with 5 selectable accents, a project checklist laid out in three zones
+  (chapters, compact rows, the chosen line in full), a simplified view for the plain account and the
+  developer, and WCAG 2.1 AA accessibility verified in headless Chromium.
 - **`vectispire-verify`**: Standalone offline auditor CLI (and library, also exposed via
   `vectispire verify`) for checking signed project exports, scan evidence bundles, compliance
   bundles, hash-chained audit exports, and RFC 3161 anchors with zero network or database crates.
@@ -137,7 +138,7 @@ Finding (Raw scanner output)  ──►  SHA-256 Fingerprint  ──►  Issue (
   (`first_seen`), occurrence count (`times_seen`), status (`OPEN`/`RESOLVED`), computed
   `severity_rank` (V7), and VEX triage history (`NOT_AFFECTED`, `IN_TRIAGE`, etc.).
 
-### 3.1 Fingerprint Computation (`IssueFingerprint`)
+### 3.1 Fingerprint Computation (`FindingIdentity::fingerprint`)
 The deterministic identity fingerprint for an `Issue` is computed as:
 ```
 sha256( target_id + type + rule_or_cve_id + purl_or_package + file_path )
@@ -171,7 +172,7 @@ decisions across code changes.
 ## 4. Interfaces & Communication Flows
 
 1. **REST API (`/api/v1/*`, `/v3/api-docs`)**: OpenAPI 3.1 specification (`contracts/openapi.json`)
-   generated directly from typed Axum handler signatures (`302` paths, `371` operations).
+   generated directly from typed Axum handler signatures (`318` paths, `387` operations).
    `/v3/api-docs` is served exclusively to signed-in accounts, never anonymously.
 2. **Quality Gate Interface (`POST /api/v1/gate`)**: Dedicated CI/CD endpoint returning
    deterministic compliance verdicts (`PASS` / `FAIL`) for integration API keys or user sessions.
