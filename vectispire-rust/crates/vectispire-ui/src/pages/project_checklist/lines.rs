@@ -17,7 +17,6 @@ use crate::i18n::checklists::Words;
 use crate::i18n::{Lang, fill};
 use crate::session::use_session;
 use dioxus::prelude::*;
-use std::collections::BTreeMap;
 use vectispire_contracts::checklists::MeasuredLine;
 use vectispire_contracts::checklists::answers::{
     AnswerAuthor, ChecklistAnswer, ChecklistStatus, LineProblem, MeasurementOutcome, Reconciliation,
@@ -823,15 +822,273 @@ pub fn MeasurementsLine(lang: Lang, measured: MeasurementsView) -> Element {
     rsx! { p { class: "muted", {Words::PMeasurementsStored.get(l)} } }
 }
 
-/// The lines, grouped as the template groups them, each with its form when one is open. Owns the as-measured
-/// summary and the line history asked.
+/// The lines, grouped as the template groups them: three zones — the chapters, the rows of the one shown, the
+/// line chosen in full —, under the measurements' tools and the filter.
+///
+/// Was one component of 465 lines (RC 1 review, A-13); the tools above the zones (`LinesTools`), the chapters
+/// (`ChapterNav`), the rows (`ChapterRows`) and the line in full with every act on it (`LineDetail`) are now
+/// each their own, this one keeping the navigation they share.
 #[component]
 pub(super) fn ChecklistLines(checklist: ChecklistView, is_latest: bool) -> Element {
     let l = use_lang()();
     let desk = use_context::<Desk>();
-    let api = use_context::<Api>();
     let writes = use_session()().is_some_and(|s| s.can_fill_checklists());
+    let status = checklist.checklist.status.known();
+    let editable = writes && is_latest && status == Some(ChecklistStatus::Draft);
+    let mut open = desk.open;
+
+    // The filter narrows the rows and hides the chapters it empties; the header above still counts every line.
+    let mut filter = desk.filter;
+    let (mut chosen, mut keyed) = (desk.line, desk.keyed);
+    let kept = filter_lines(&checklist.lines, &filter());
+    let current = shown_line(&kept, chosen());
+    let chapters = by_domain(&checklist.lines);
+    let holds = |objectives: &Objectives, item: Option<i64>| {
+        objectives
+            .iter()
+            .any(|(_, lines)| lines.iter().any(|line| Some(line.item_id) == item))
+    };
+    let at = chapters
+        .iter()
+        .position(|(_, objectives)| holds(objectives, current));
+    let detail = current.and_then(|item| {
+        checklist
+            .lines
+            .iter()
+            .find(|line| line.item_id == item)
+            .cloned()
+    });
+    // A copy of each signal: the closure stays `Fn`, as every row and chapter holds one. A row chosen here is
+    // drawn anew (its key carries the choice), which drops the focus the click gave it: the focus is handed
+    // to the new row, so J and K go on from it.
+    let choose = move |item: i64| {
+        let (mut keyed, mut chosen, mut open) = (keyed, chosen, open);
+        keyed.set(true);
+        chosen.set(Some(item));
+        open.set(None);
+    };
+    let on_keys = {
+        let kept = kept.clone();
+        move |event: KeyboardEvent| {
+            let forward = match event.key() {
+                Key::ArrowDown => true,
+                Key::ArrowUp => false,
+                Key::Character(c) if c.eq_ignore_ascii_case("j") => true,
+                Key::Character(c) if c.eq_ignore_ascii_case("k") => false,
+                _ => return,
+            };
+            if let Some(next) = step(&kept, current, forward) {
+                event.prevent_default();
+                keyed.set(true);
+                chosen.set(Some(next));
+                open.set(None);
+            }
+        }
+    };
+    rsx! {
+        section { class: "lines",
+            LinesTools { checklist: checklist.clone(), editable }
+            LineFilterBar { lang: l, lines: checklist.lines.clone(), contacts: desk.contacts.loaded(), filter: filter(),
+                on_change: move |next| { filter.set(next); open.set(None); } }
+            div { class: "checklist-zones",
+                ChapterNav { lang: l, chapters: chapters.clone(), kept: kept.clone(), at, on_choose: choose }
+                div { class: "card rows", onkeydown: on_keys,
+                    if let Some(index) = at {
+                        ChapterRows { lang: l, chapter: chapters[index].clone(), kept: kept.clone(), current,
+                            words: checklist.answer_words.clone(), written: (desk.written)(), keyed: keyed(), on_choose: choose }
+                    }
+                }
+                if let Some(line) = detail {
+                    {
+                        let item = line.item_id;
+                        let (domain, objectives) = at.map(|index| chapters[index].clone()).unwrap_or_default();
+                        let in_chapter: Vec<i64> = objectives.iter().flat_map(|(_, lines)| lines.iter().map(|line| line.item_id)).collect();
+                        let n = in_chapter.iter().position(|i| *i == item).map_or(0, |p| p + 1);
+                        let name = if domain.is_empty() { Words::PNoDomain.get(l).to_owned() } else { domain };
+                        let place = fill(Words::PLineOf.get(l), &[("chapter", &name), ("n", &n.to_string()), ("total", &in_chapter.len().to_string())]);
+                        rsx! { LineDetail { key: "{item}", checklist: checklist.clone(), line, place, editable } }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// How the measurements were read, and the one act that answers every measured line as measured — with what
+/// it did, and what it left alone, said once it is done.
+#[component]
+fn LinesTools(checklist: ChecklistView, editable: bool) -> Element {
+    let l = use_lang()();
+    let desk = use_context::<Desk>();
+    let api = use_context::<Api>();
     let mut as_measured = use_signal(|| None::<AsMeasuredView>);
+    let (id, revision, edition) = (
+        desk.id,
+        checklist.checklist.revision,
+        checklist.checklist.edition,
+    );
+    let busy = (desk.busy)();
+    let measured_view = desk.measurements.loaded();
+    let live = measured_view.as_ref().is_some_and(|m| m.live);
+    let unanswered_measured = measured_view.as_ref().is_some_and(|m| {
+        m.lines
+            .iter()
+            .any(|line| line.answer.is_none() && line.measurement.is_some())
+    });
+    let answer_measured_all = {
+        let api = api.clone();
+        let measured = measured_view.clone();
+        move |_| {
+            let Some(measured) = measured.clone() else {
+                return;
+            };
+            let api = api.clone();
+            let token = desk.token();
+            let lines: Vec<Option<ShownMeasurement>> = measured
+                .lines
+                .iter()
+                .filter(|line| line.answer.is_none())
+                .filter_map(|line| {
+                    line.measurement.as_ref().map(|m| {
+                        Some(ShownMeasurement {
+                            item_id: Some(line.item_id),
+                            measurement_digest: Some(m.evidence_digest.clone()),
+                        })
+                    })
+                })
+                .collect();
+            let request = AsMeasuredRequest {
+                edition: Some(edition),
+                lines: Some(lines),
+            };
+            desk.send(
+                async move {
+                    match api.answer_as_measured(&token, id, revision, &request).await {
+                        Ok(done) => {
+                            let checklist = done.checklist.clone();
+                            as_measured.set(Some(done));
+                            (Ok(checklist), None)
+                        }
+                        Err(refused) => (Err(refused), None),
+                    }
+                },
+                None,
+            );
+        }
+    };
+
+    rsx! {
+        div { class: "lines-tools",
+            {Loaded::asked(l, desk.measurements)
+                .pending(rsx! { p { class: "muted", {Words::PMeasurementsLoading.get(l)} } })
+                .show(|measured| rsx! { MeasurementsLine { lang: l, measured: measured.clone() } })}
+            if editable && live && unanswered_measured {
+                button { r#type: "button", class: "secondary", disabled: busy, onclick: answer_measured_all, {Words::PAsMeasuredBtn.get(l)} }
+                p { class: "muted", {Words::PAsMeasuredHint.get(l)} }
+            }
+        }
+        if let Some(done) = as_measured() {
+            AsMeasuredSummary { lang: l, done, on_dismiss: move |()| as_measured.set(None) }
+        }
+    }
+}
+
+/// The chapters, each with its progress, the one shown marked; a chapter the filter empties is not offered.
+#[component]
+fn ChapterNav(
+    lang: Lang,
+    chapters: Vec<(String, Objectives)>,
+    kept: Vec<LineView>,
+    at: Option<usize>,
+    on_choose: EventHandler<i64>,
+) -> Element {
+    let l = lang;
+    let kept_of = |objectives: &Objectives| -> Vec<LineView> {
+        objectives
+            .iter()
+            .flat_map(|(_, lines)| lines.iter())
+            .filter(|line| kept.iter().any(|k| k.item_id == line.item_id))
+            .cloned()
+            .collect()
+    };
+    rsx! {
+        nav { class: "card chapters", aria_label: Words::PChaptersLabel.get(l),
+            for (index, (domain, objectives)) in chapters.iter().cloned().enumerate() {
+                {
+                    let shown = kept_of(&objectives);
+                    let (done, total) = chapter_progress(&objectives);
+                    let first = shown_line(&shown, None);
+                    rsx! {
+                        if !shown.is_empty() {
+                            button { key: "{index}-{domain}", r#type: "button",
+                                class: if at == Some(index) { "chapter chosen" } else { "chapter" },
+                                aria_current: if at == Some(index) { "true" } else { "false" },
+                                onclick: move |_| if let Some(first) = first { on_choose.call(first) },
+                                ChapterSummary { lang: l, name: domain.clone(), done, total } }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The rows of the chapter shown, by objective, as the filter keeps them; the current one marked, and given
+/// the focus when the reader moved to it in the lines.
+#[component]
+#[allow(clippy::too_many_arguments)]
+fn ChapterRows(
+    lang: Lang,
+    chapter: (String, Objectives),
+    kept: Vec<LineView>,
+    current: Option<i64>,
+    words: AnswerWordsView,
+    written: Option<i64>,
+    keyed: bool,
+    on_choose: EventHandler<i64>,
+) -> Element {
+    let l = lang;
+    let (domain, objectives) = chapter;
+    let name = if domain.is_empty() {
+        Words::PNoDomain.get(l).to_owned()
+    } else {
+        domain
+    };
+    rsx! {
+        div { role: "list", aria_label: fill(Words::PRowsLabel.get(l), &[("chapter", &name)]),
+            for (objective, lines) in objectives {
+                {
+                    let rows: Vec<LineView> = lines.into_iter().filter(|line| kept.iter().any(|k| k.item_id == line.item_id)).collect();
+                    rsx! {
+                        if !rows.is_empty() {
+                            h5 { key: "{objective}", {if objective.is_empty() { Words::PNoObjective.get(l).to_owned() } else { objective.clone() }} }
+                            for line in rows {
+                                {
+                                    let item = line.item_id;
+                                    let is_chosen = current == Some(item);
+                                    rsx! {
+                                        div { key: "{item}-{is_chosen}", role: "listitem",
+                                            LineRow { lang: l, line, words: words.clone(), chosen: is_chosen, saved: written == Some(item),
+                                                focus: is_chosen && keyed, on_choose: move |item| on_choose.call(item) }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The line chosen, in full: its card, its refusal, a model's suggestion, and the form open on it — an answer,
+/// a proof, its history. Owns every act on the line, and the history asked.
+#[component]
+fn LineDetail(checklist: ChecklistView, line: LineView, place: String, editable: bool) -> Element {
+    let l = use_lang()();
+    let desk = use_context::<Desk>();
+    let api = use_context::<Api>();
     let mut open = desk.open;
     let history = use_api_when(move |api, token| {
         let wanted = match (desk.open)() {
@@ -847,51 +1104,41 @@ pub(super) fn ChecklistLines(checklist: ChecklistView, is_latest: bool) -> Eleme
         checklist.checklist.revision,
         checklist.checklist.edition,
     );
-    let status = checklist.checklist.status.known();
-    let editable = writes && is_latest && status == Some(ChecklistStatus::Draft);
+    let item = line.item_id;
     let busy = (desk.busy)();
     let measured_view = desk.measurements.loaded();
-    let measured_lines: BTreeMap<i64, MeasuredLineView> = measured_view
+    let measured = measured_view
         .as_ref()
-        .map(|m| {
-            m.lines
-                .iter()
-                .map(|line| (line.item_id, line.clone()))
-                .collect()
-        })
-        .unwrap_or_default();
+        .and_then(|m| m.lines.iter().find(|m| m.item_id == item).cloned());
     let live = measured_view.as_ref().is_some_and(|m| m.live);
-    let unanswered_measured = measured_view.as_ref().is_some_and(|m| {
-        m.lines
-            .iter()
-            .any(|line| line.answer.is_none() && line.measurement.is_some())
-    });
     let explained = explain(l, (desk.refusal)(), &checklist.authors);
-    let suggested: BTreeMap<i64, LineSuggestion> = desk
+    let suggestion: Option<LineSuggestion> = desk
         .suggestions
         .loaded()
-        .map(|v| v.lines.into_iter().map(|s| (s.item_id, s)).collect())
-        .unwrap_or_default();
-    let refused_lines: BTreeMap<i64, Vec<LineProblem>> = explained
+        .and_then(|v| v.lines.into_iter().find(|s| s.item_id == item));
+    let refused: Vec<LineProblem> = explained
         .as_ref()
-        .map(|e| {
+        .and_then(|e| {
             e.refused
                 .incomplete
                 .iter()
-                .map(|line| (line.item_id, line.problems.clone()))
-                .collect()
+                .find(|line| line.item_id == item)
         })
+        .map(|line| line.problems.clone())
         .unwrap_or_default();
-    let conflicts: BTreeMap<i64, MeasuredLine> = explained
+    let conflict: Option<MeasuredLine> = explained.as_ref().and_then(|e| {
+        e.refused
+            .measured
+            .iter()
+            .find(|line| line.item_id == item)
+            .cloned()
+    });
+    let line_refusal = explained
         .as_ref()
-        .map(|e| {
-            e.refused
-                .measured
-                .iter()
-                .map(|line| (line.item_id, line.clone()))
-                .collect()
-        })
-        .unwrap_or_default();
+        .filter(|e| e.item == Some(item))
+        .map(|e| (e.text.clone(), e.reload));
+    let written = (desk.written)();
+    let words = checklist.answer_words.clone();
 
     let answer = {
         let api = api.clone();
@@ -1065,230 +1312,42 @@ pub(super) fn ChecklistLines(checklist: ChecklistView, is_latest: bool) -> Eleme
         }
     };
 
-    let answer_measured_all = {
-        let api = api.clone();
-        let measured = measured_view.clone();
-        move |_| {
-            let Some(measured) = measured.clone() else {
-                return;
-            };
-            let api = api.clone();
-            let token = desk.token();
-            let lines: Vec<Option<ShownMeasurement>> = measured
-                .lines
-                .iter()
-                .filter(|line| line.answer.is_none())
-                .filter_map(|line| {
-                    line.measurement.as_ref().map(|m| {
-                        Some(ShownMeasurement {
-                            item_id: Some(line.item_id),
-                            measurement_digest: Some(m.evidence_digest.clone()),
-                        })
-                    })
-                })
-                .collect();
-            let request = AsMeasuredRequest {
-                edition: Some(edition),
-                lines: Some(lines),
-            };
-            desk.send(
-                async move {
-                    match api.answer_as_measured(&token, id, revision, &request).await {
-                        Ok(done) => {
-                            let checklist = done.checklist.clone();
-                            as_measured.set(Some(done));
-                            (Ok(checklist), None)
-                        }
-                        Err(refused) => (Err(refused), None),
-                    }
-                },
-                None,
-            );
-        }
-    };
-
-    // Three zones: the chapters, the rows of the one shown, the line chosen in full. The filter narrows the
-    // rows and hides the chapters it empties; the header above still counts every line.
-    let mut filter = desk.filter;
-    let (mut chosen, mut keyed) = (desk.line, desk.keyed);
-    let kept = filter_lines(&checklist.lines, &filter());
-    let current = shown_line(&kept, chosen());
-    let chapters = by_domain(&checklist.lines);
-    let holds = |objectives: &Objectives, item: Option<i64>| {
-        objectives
-            .iter()
-            .any(|(_, lines)| lines.iter().any(|line| Some(line.item_id) == item))
-    };
-    let at = chapters
-        .iter()
-        .position(|(_, objectives)| holds(objectives, current));
-    let kept_of = |objectives: &Objectives| -> Vec<LineView> {
-        objectives
-            .iter()
-            .flat_map(|(_, lines)| lines.iter())
-            .filter(|line| kept.iter().any(|k| k.item_id == line.item_id))
-            .cloned()
-            .collect()
-    };
-    let written = (desk.written)();
-    let words = checklist.answer_words.clone();
-    let detail = current.and_then(|item| {
-        checklist
-            .lines
-            .iter()
-            .find(|line| line.item_id == item)
-            .cloned()
-    });
-    // A copy of each signal: the closure stays `Fn`, as every row and chapter holds one. A row chosen here is
-    // drawn anew (its key carries the choice), which drops the focus the click gave it: the focus is handed
-    // to the new row, so J and K go on from it.
-    let choose = move |item: i64| {
-        let (mut keyed, mut chosen, mut open) = (keyed, chosen, open);
-        keyed.set(true);
-        chosen.set(Some(item));
-        open.set(None);
-    };
-    let on_keys = {
-        let kept = kept.clone();
-        move |event: KeyboardEvent| {
-            let forward = match event.key() {
-                Key::ArrowDown => true,
-                Key::ArrowUp => false,
-                Key::Character(c) if c.eq_ignore_ascii_case("j") => true,
-                Key::Character(c) if c.eq_ignore_ascii_case("k") => false,
-                _ => return,
-            };
-            if let Some(next) = step(&kept, current, forward) {
-                event.prevent_default();
-                keyed.set(true);
-                chosen.set(Some(next));
-                open.set(None);
+    let form = match open() {
+        Some(Open::Answer(draft)) if draft.item == item => rsx! {
+            AnswerForm { key: "{item}", lang: l, draft, words: words.clone(), offers_not_applicable: checklist.offers_not_applicable,
+                automatic: line.answer.as_ref().is_some_and(|a| a.answered_by_kind.is(AnswerAuthor::System)),
+                busy, on_save: answer.clone(), on_cancel: move |()| open.set(None) }
+        },
+        Some(Open::Proof(at)) if at == item => {
+            let save_proof = save_proof.clone();
+            rsx! {
+                ProofForm { key: "{item}", lang: l, item, file_asked: EvidenceKind::from_wire(&line.evidence_kind) == Some(EvidenceKind::File), busy,
+                    on_save: move |proof| save_proof(item, proof), on_cancel: move |()| open.set(None) }
             }
         }
+        Some(Open::History(at)) if at == item => Loaded::asked(l, history).show(
+            |found| rsx! { HistoryView { lang: l, history: found.clone(), words: words.clone() } },
+        ),
+        _ => rsx! {},
     };
     rsx! {
-        section { class: "lines",
-            div { class: "lines-tools",
-                {Loaded::asked(l, desk.measurements)
-                    .pending(rsx! { p { class: "muted", {Words::PMeasurementsLoading.get(l)} } })
-                    .show(|measured| rsx! { MeasurementsLine { lang: l, measured: measured.clone() } })}
-                if editable && live && unanswered_measured {
-                    button { r#type: "button", class: "secondary", disabled: busy, onclick: answer_measured_all, {Words::PAsMeasuredBtn.get(l)} }
-                    p { class: "muted", {Words::PAsMeasuredHint.get(l)} }
+        div { class: "card line-detail",
+            p { class: "line-where muted", "{place}" }
+            LineCard { lang: l, line: line.clone(), words: words.clone(), measured, live, editable, busy,
+                refused, conflict,
+                offers_not_applicable: checklist.offers_not_applicable, saved: written == Some(item),
+                on_act: move |act| line_act(item, act), on_measured: move |chosen| on_measured(item, chosen),
+                if let Some((text, reload)) = line_refusal {
+                    div { class: "error", role: "alert", p { "{text}" }
+                        if reload { button { r#type: "button", onclick: move |_| desk.reread(), {Words::PReloadBtn.get(l)} } } }
                 }
+                if let Some(suggestion) = suggestion {
+                    SuggestionCard { lang: l, suggestion: suggestion.clone(), editable, busy,
+                        on_act: move |act| on_suggestion(suggestion.clone(), act) }
+                }
+                {form}
             }
-            if let Some(done) = as_measured() {
-                AsMeasuredSummary { lang: l, done, on_dismiss: move |()| as_measured.set(None) }
-            }
-            LineFilterBar { lang: l, lines: checklist.lines.clone(), contacts: desk.contacts.loaded(), filter: filter(),
-                on_change: move |next| { filter.set(next); open.set(None); } }
-            div { class: "checklist-zones",
-                nav { class: "card chapters", aria_label: Words::PChaptersLabel.get(l),
-                    for (index, (domain, objectives)) in chapters.iter().cloned().enumerate() {
-                        {
-                            let shown = kept_of(&objectives);
-                            let (done, total) = chapter_progress(&objectives);
-                            let first = shown_line(&shown, None);
-                            rsx! {
-                                if !shown.is_empty() {
-                                    button { key: "{index}-{domain}", r#type: "button",
-                                        class: if at == Some(index) { "chapter chosen" } else { "chapter" },
-                                        aria_current: if at == Some(index) { "true" } else { "false" },
-                                        onclick: move |_| if let Some(first) = first { choose(first) },
-                                        ChapterSummary { lang: l, name: domain.clone(), done, total } }
-                                }
-                            }
-                        }
-                    }
-                }
-                div { class: "card rows", onkeydown: on_keys,
-                    if let Some(index) = at {
-                        {
-                            let (domain, objectives) = chapters[index].clone();
-                            let name = if domain.is_empty() { Words::PNoDomain.get(l).to_owned() } else { domain };
-                            rsx! {
-                                div { role: "list", aria_label: fill(Words::PRowsLabel.get(l), &[("chapter", &name)]),
-                                    for (objective, lines) in objectives {
-                                        {
-                                            let rows: Vec<LineView> = lines.into_iter().filter(|line| kept.iter().any(|k| k.item_id == line.item_id)).collect();
-                                            rsx! {
-                                                if !rows.is_empty() {
-                                                    h5 { key: "{objective}", {if objective.is_empty() { Words::PNoObjective.get(l).to_owned() } else { objective.clone() }} }
-                                                    for line in rows {
-                                                        {
-                                                            let item = line.item_id;
-                                                            let is_chosen = current == Some(item);
-                                                            rsx! {
-                                                                div { key: "{item}-{is_chosen}", role: "listitem",
-                                                                    LineRow { lang: l, line, words: words.clone(), chosen: is_chosen, saved: written == Some(item),
-                                                                        focus: is_chosen && keyed(), on_choose: choose }
-                                                                }
-                                                            }
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                if let Some(line) = detail {
-                    {
-                        let item = line.item_id;
-                        let (domain, objectives) = at.map(|index| chapters[index].clone()).unwrap_or_default();
-                        let in_chapter: Vec<i64> = objectives.iter().flat_map(|(_, lines)| lines.iter().map(|line| line.item_id)).collect();
-                        let n = in_chapter.iter().position(|i| *i == item).map_or(0, |p| p + 1);
-                        let name = if domain.is_empty() { Words::PNoDomain.get(l).to_owned() } else { domain };
-                        let line_refusal = explained.as_ref().filter(|e| e.item == Some(item)).map(|e| (e.text.clone(), e.reload));
-                        let form = match open() {
-                            Some(Open::Answer(draft)) if draft.item == item => rsx! {
-                                AnswerForm { key: "{item}", lang: l, draft, words: words.clone(), offers_not_applicable: checklist.offers_not_applicable,
-                                    automatic: line.answer.as_ref().is_some_and(|a| a.answered_by_kind.is(AnswerAuthor::System)),
-                                    busy, on_save: answer.clone(), on_cancel: move |()| open.set(None) }
-                            },
-                            Some(Open::Proof(at)) if at == item => {
-                                let save_proof = save_proof.clone();
-                                rsx! {
-                                    ProofForm { key: "{item}", lang: l, item, file_asked: EvidenceKind::from_wire(&line.evidence_kind) == Some(EvidenceKind::File), busy,
-                                        on_save: move |proof| save_proof(item, proof), on_cancel: move |()| open.set(None) }
-                                }
-                            }
-                            Some(Open::History(at)) if at == item => {
-                                Loaded::asked(l, history).show(|found| rsx! { HistoryView { lang: l, history: found.clone(), words: words.clone() } })
-                            }
-                            _ => rsx! {},
-                        };
-                        let line_act = line_act.clone();
-                        let on_measured = on_measured.clone();
-                        let suggestion = suggested.get(&item).cloned();
-                        let on_suggestion = on_suggestion.clone();
-                        rsx! {
-                            div { class: "card line-detail", key: "{item}",
-                                p { class: "line-where muted",
-                                    {fill(Words::PLineOf.get(l), &[("chapter", &name), ("n", &n.to_string()), ("total", &in_chapter.len().to_string())])} }
-                                LineCard { lang: l, line: line.clone(), words: words.clone(), measured: measured_lines.get(&item).cloned(), live, editable, busy,
-                                    refused: refused_lines.get(&item).cloned().unwrap_or_default(), conflict: conflicts.get(&item).cloned(),
-                                    offers_not_applicable: checklist.offers_not_applicable, saved: written == Some(item),
-                                    on_act: move |act| line_act(item, act), on_measured: move |chosen| on_measured(item, chosen),
-                                    if let Some((text, reload)) = line_refusal {
-                                        div { class: "error", role: "alert", p { "{text}" }
-                                            if reload { button { r#type: "button", onclick: move |_| desk.reread(), {Words::PReloadBtn.get(l)} } } }
-                                    }
-                                    if let Some(suggestion) = suggestion {
-                                        SuggestionCard { lang: l, suggestion: suggestion.clone(), editable, busy,
-                                            on_act: move |act| on_suggestion(suggestion.clone(), act) }
-                                    }
-                                    {form}
-                                }
-                                p { class: "line-keys muted", {Words::PKeysHint.get(l)} }
-                            }
-                        }
-                    }
-                }
-            }
+            p { class: "line-keys muted", {Words::PKeysHint.get(l)} }
         }
     }
 }
