@@ -7,7 +7,7 @@
 //! as they came**: the service looks for the team first, so a team that does not exist is a 404 whatever
 //! was sent with it.
 
-use crate::auth::{Actor, Administrator, Caller};
+use crate::auth::{Actor, Administrator, Caller, Scoped};
 use crate::error::ApiResult;
 use crate::extract::{Body, Params};
 use crate::routes::accounts::{ListQuery, path_id};
@@ -112,13 +112,13 @@ pub(in crate::routes) async fn grants(
 /// the granter sees.
 pub(in crate::routes) async fn replace_grants(
     State(state): State<AppState>,
-    caller: Caller<Administrator>,
+    Scoped { caller, allowance }: Scoped<Administrator>,
     Path(raw): Path<segment::Id>,
     Body(body): Body<Vec<Option<GrantRequest>>>,
 ) -> ApiResult<Json<Vec<TargetGrant>>> {
     let id = path_id(&raw, "team")?;
     Ok(Json(
-        service::replace_grants(&state, &Actor::from(&caller), id, &body).await?,
+        service::replace_grants(&state, &Actor::from(&caller), &allowance, id, &body).await?,
     ))
 }
 

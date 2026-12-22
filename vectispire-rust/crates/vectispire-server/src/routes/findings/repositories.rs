@@ -1,7 +1,7 @@
 //! `/api/v1/repositories` — the inventory, narrowed to what the caller sees, and a scan of one
 //! requested. **CI/CD contracts**: a session and an API key get the same answer.
 
-use crate::auth::{Administrator, AnyAccount, Caller, ReadScope, ScanScope, Scoped};
+use crate::auth::{Administrator, AnyAccount, ReadScope, ScanScope, Scoped};
 use crate::error::ApiResult;
 use crate::extract::Params;
 use crate::scan_trigger;
@@ -73,11 +73,10 @@ pub(in crate::routes) async fn trigger_scan(
 /// is done by hand.
 pub(in crate::routes) async fn duplicates(
     State(state): State<AppState>,
-    caller: Caller<Administrator>,
+    Scoped { allowance, .. }: Scoped<Administrator>,
     Params(query): Params<crate::routes::accounts::ListQuery>,
 ) -> ApiResult<Json<Vec<DuplicateTarget>>> {
     let window = ListWindow::requested(query.limit, query.offset)?;
-    let allowance = caller.allowance(&state).await?;
     Ok(Json(
         crate::targets_service::duplicates(&state, &allowance, window).await?,
     ))

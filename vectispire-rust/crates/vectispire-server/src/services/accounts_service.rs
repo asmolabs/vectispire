@@ -29,6 +29,7 @@ use vectispire_storage::account_requests::{
 };
 use vectispire_storage::accounts::{self, Changed, Creation, Locked};
 use vectispire_storage::audit::Record;
+use vectispire_storage::visibility::Allowance;
 use vectispire_storage::{grants as grant_store, settings, triage as four_eyes_store};
 
 impl From<AccountInputError> for ApiError {
@@ -578,14 +579,14 @@ pub(crate) async fn grants(
 pub(crate) async fn replace_grants(
     state: &AppState,
     caller: &Caller<Administrator>,
+    granter: &Allowance,
     id: i64,
     body: Vec<Option<GrantRequest>>,
 ) -> ApiResult<Vec<TargetGrant>> {
     let account = accounts::find(&state.db, id).await?.ok_or_else(not_found)?;
     let held = accounts::grants(&state.db, id).await?;
     let wanted = grants::requested(&body)?;
-    let granter = caller.allowance(state).await?.visibility;
-    require_grantable(state, &wanted, &held, &granter).await?;
+    require_grantable(state, &wanted, &held, &granter.visibility).await?;
     let said = if wanted.is_empty() {
         "none".to_owned()
     } else {

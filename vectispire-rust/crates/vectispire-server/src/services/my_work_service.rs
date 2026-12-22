@@ -14,6 +14,7 @@ use vectispire_domain::role::Role;
 use vectispire_kernel::ids::UserId;
 use vectispire_storage::teams;
 use vectispire_storage::users::{self, Account};
+use vectispire_storage::visibility::Allowance;
 
 /// An account as a person to ask: its display name, else its sign-in name — each only if it does not read like an
 /// address.
@@ -26,7 +27,14 @@ fn person(account: &Account) -> Person {
 
 /// The security champions of the actor's teams, the CISOs, and whoever answers the other lines of the
 /// checklists that ask the actor. The actor is left out of every list.
-pub(crate) async fn who_to_ask(state: &AppState, actor: &Actor) -> ApiResult<WhoToAsk> {
+///
+/// `allowance` is the one the request was admitted with: the lines' filter and each project's guard judge by
+/// it, where each used to resolve its own — once for the lines, once more a project.
+pub(crate) async fn who_to_ask(
+    state: &AppState,
+    actor: &Actor,
+    allowance: &Allowance,
+) -> ApiResult<WhoToAsk> {
     let me = actor.id;
     let mut answer = WhoToAsk::default();
     for (team_id, team) in teams::of_account(&state.db, me).await? {
@@ -52,8 +60,8 @@ pub(crate) async fn who_to_ask(state: &AppState, actor: &Actor) -> ApiResult<Who
     // Through the checklist's own guard and its own contacts view: what is named here is what the project's
     // checklist page names to the same caller, no more.
     let ctx = Context::from(state);
-    for entry in service::lines_for(&ctx, actor).await? {
-        let project = service::project(&ctx, actor, entry.project_id).await?;
+    for entry in service::lines_for(&ctx, actor, allowance).await? {
+        let project = service::project(&ctx, actor, allowance, entry.project_id).await?;
         for profile in service::contacts(&ctx, actor, &project).await?.profiles {
             // Somebody who cannot answer any more is nobody to ask; a missing address only stops the reminder.
             let reachable = profile

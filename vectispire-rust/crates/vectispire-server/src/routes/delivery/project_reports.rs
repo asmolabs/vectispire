@@ -8,12 +8,13 @@
 //! Java installation whose built-in worker is switched off), and a run of the same plugin for the project
 //! already pending or running. Read back with what came of it; a produced run's package is downloaded as
 //! stored: an attachment, `nosniff`, `Content-Security-Policy: sandbox`, and `Vectispire-Document-Status`
-//! saying whether the installation still stands by it.
+//! saying whether the installation still stands by it. The guard, the reads, the queueing and the audit
+//! entries are `project_reports_service`'s.
 
-use crate::auth::{AnyAccount, Scoped};
+use crate::auth::{Actor, AnyAccount, Scoped};
 use crate::error::{ApiError, ApiResult};
 use crate::extract::{Body, Params};
-use crate::project_scope::require_whole_project;
+use crate::project_reports_service as service;
 use crate::routes::accounts::{ListQuery, path_id};
 use crate::segment;
 use crate::state::AppState;
@@ -22,16 +23,8 @@ use axum::extract::{Path, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
-use vectispire_domain::audit::AuditOperation;
 use vectispire_domain::paging::ListWindow;
-use vectispire_domain::problem::ProblemCode;
-use vectispire_domain::project_export::{GOVERNOR_REFUSED, may_export};
-use vectispire_domain::report_runs::RunViewExt;
-use vectispire_domain::report_runs::{
-    self as runs, DocumentStatus, Production, RequestRefused, RunState, RunView, Standing,
-};
-use vectispire_domain::siem::SecurityEventType;
-use vectispire_storage::report_runs as store;
+use vectispire_domain::report_runs::{self as runs, DocumentStatus, RunView, Standing};
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
@@ -49,21 +42,6 @@ pub(in crate::routes) async fn request(
     Body(body): Body<ReportRequest>,
 ) -> ApiResult<crate::openapi::Accepted<RunView>> {
     let project = path_id(&raw, "project")?;
-    let project_name = require_whole_project(&state, &allowance, project).await?;
-    if !may_export(caller.account.role) {
-        return Err(ApiError::forbidden(GOVERNOR_REFUSED));
-    }
-    let Some(plugin) = body
-        .plugin_id
-        .filter(|p| !p.chars().all(vectispire_kernel::text::is_java_whitespace))
-    else {
-        return Err(ApiError::bad_request(
-            "A report request names the report plugin to render it with (pluginId).",
-        ));
-    };
-    if !state.work.reports.has_executor() {
-        return Err(RequestRefused::ExecutorUnavailable.into());
-    }
     // The requester's locale as a run keeps it: nothing past a BCP 47 tag's usual length.
     let locale = vectispire_domain::project_export::locale(
         headers
@@ -71,52 +49,17 @@ pub(in crate::routes) async fn request(
             .and_then(|v| v.to_str().ok()),
     )
     .filter(|l| l.len() <= 35);
-    let asked = store::NewRun {
-        project_id: project,
-        project_name: &project_name,
-        plugin_id: &plugin,
-        // At the precision the column keeps: the 202 states it, the provenance reads it back from the row.
-        requested_at: state.clock.now().truncated_to_micros(),
-        requested_by: &caller.account.username,
-        requested_by_id: caller.account.id,
-        requester_locale: locale.as_deref(),
-    };
-    let run = match store::request(&state.db, &asked).await? {
-        store::Requested::Queued(run) => run,
-        store::Requested::NotSwitchedOn => {
-            return Err(RequestRefused::NotSwitchedOn { plugin, project }.into());
-        }
-        store::Requested::Disabled => return Err(RequestRefused::Disabled(plugin).into()),
-        store::Requested::NotApproved => return Err(RequestRefused::NotApproved(plugin).into()),
-        store::Requested::InProgress => {
-            return Err(RequestRefused::InProgress { plugin, project }.into());
-        }
-    };
-    state
-        .audit(caller.record(
-            AuditOperation::ReportRequested,
-            run.id.to_string(),
-            runs::requested_description(&plugin, &project_name, project, run.id),
-        ))
-        .await;
-    Ok(crate::openapi::Accepted(RunView::of(&run, None)))
-}
-
-impl From<RequestRefused> for ApiError {
-    fn from(refused: RequestRefused) -> Self {
-        match refused.code() {
-            None => Self::not_found(refused.to_string()),
-            Some(code) => {
-                let mut error = Self::new(
-                    StatusCode::CONFLICT,
-                    ProblemCode::Conflict,
-                    refused.to_string(),
-                );
-                code.clone_into(&mut error.code);
-                error
-            }
-        }
-    }
+    Ok(crate::openapi::Accepted(
+        service::request(
+            &state,
+            &Actor::from(&caller),
+            &allowance,
+            project,
+            body.plugin_id,
+            locale.as_deref(),
+        )
+        .await?,
+    ))
 }
 
 /// `GET /api/v1/projects/{id}/reports`: newest first, the latest 200 — or one window of them.
@@ -128,22 +71,8 @@ pub(in crate::routes) async fn list(
 ) -> ApiResult<Json<Vec<RunView>>> {
     let project = path_id(&raw, "project")?;
     let window = ListWindow::requested(query.limit, query.offset)?;
-    require_whole_project(&state, &allowance, project).await?;
-    let page = store::runs(&state.db, project, window).await?;
-    let digests: Vec<String> = page
-        .iter()
-        .filter_map(|r| r.manifest_digest.clone())
-        .collect();
-    let withdrawn = store::withdrawals(&state.db, &digests).await?;
     Ok(Json(
-        page.iter()
-            .map(|run| {
-                RunView::of(
-                    run,
-                    run.manifest_digest.as_ref().and_then(|d| withdrawn.get(d)),
-                )
-            })
-            .collect(),
+        service::list(&state, &allowance, project, window).await?,
     ))
 }
 
@@ -159,15 +88,9 @@ pub(in crate::routes) async fn read(
 ) -> ApiResult<Json<RunView>> {
     let project = path_id(&raw, "project")?;
     let run_id = run_id(&raw_run)?;
-    require_whole_project(&state, &allowance, project).await?;
-    let run = store::run(&state.db, project, run_id)
-        .await?
-        .ok_or_else(|| ApiError::not_found(runs::no_run(run_id)))?;
-    let withdrawn = store::withdrawals(&state.db, run.manifest_digest.as_slice()).await?;
-    Ok(Json(RunView::of(
-        &run,
-        run.manifest_digest.as_ref().and_then(|d| withdrawn.get(d)),
-    )))
+    Ok(Json(
+        service::read(&state, &allowance, project, run_id).await?,
+    ))
 }
 
 /// `GET /api/v1/projects/{id}/reports/{run}/document`: a produced run's package as stored — to save, never
@@ -180,60 +103,10 @@ pub(in crate::routes) async fn document(
 ) -> ApiResult<Response> {
     let project = path_id(&raw, "project")?;
     let run_id = run_id(&raw_run)?;
-    require_whole_project(&state, &allowance, project).await?;
-    let run = store::run(&state.db, project, run_id)
-        .await?
-        .filter(|run| {
-            runs::targets_seen_by(run.export_targets.as_deref(), &allowance.visibility, false)
-        })
-        .ok_or_else(|| ApiError::not_found(runs::no_run(run_id)))?;
-    let run_state = RunState::from_wire(&run.state)
-        .ok_or_else(|| ApiError::internal(&format!("Run {run_id} is in an unknown state.")))?;
-    if run_state != RunState::Produced {
-        return Err(ApiError::not_found(runs::no_document(run_id, run_state)));
-    }
-    let (content, package_sha256) = store::document(&state.db, run_id)
-        .await?
-        .ok_or_else(|| ApiError::not_found(runs::purged(&run)))?;
-    let withdrawal = store::withdrawals(&state.db, run.manifest_digest.as_slice())
-        .await?
-        .into_values()
-        .next();
-    let project_name = run.project_name.as_deref().unwrap_or("null");
-    let output = run.output_sha256.as_deref().unwrap_or("null");
-    let record = if may_export(caller.account.role) {
-        caller.record(
-            AuditOperation::ReportDownloaded,
-            run_id.to_string(),
-            format!(
-                "Report downloaded, run {run_id}: output {output}, package {package_sha256}; report plugin \"{}\", project \"{project_name}\" ({project}){}",
-                run.plugin_id,
-                withdrawal.as_ref().map_or_else(
-                    || ".".to_owned(),
-                    |w| format!(
-                        "; served as withdrawn, its manifest withdrawn at {}.",
-                        w.withdrawn_at.map_or_else(|| "null".to_owned(), |at| at.java_string())
-                    )
-                )
-            ),
-        )
-    } else {
-        caller
-            .record(
-                AuditOperation::ReportDownloaded,
-                run_id.to_string(),
-                format!(
-                    "Governor's report download, export.json SHA-256 {}: run {run_id}, package {package_sha256}{}; project {project} \"{project_name}\", report plugin \"{}\".",
-                    run.export_sha256.as_deref().unwrap_or("null"),
-                    if withdrawal.is_some() { ", served as withdrawn" } else { "" },
-                    run.plugin_id
-                ),
-            )
-            .signalling(SecurityEventType::ProjectExported)
-    };
-    state.audit(record).await;
-    let file_name = format!("report-{run_id}-{}.zip", run.plugin_id);
-    let mut response = (StatusCode::OK, content).into_response();
+    let package =
+        service::document(&state, &Actor::from(&caller), &allowance, project, run_id).await?;
+    let file_name = format!("report-{run_id}-{}.zip", package.plugin_id);
+    let mut response = (StatusCode::OK, package.content).into_response();
     let headers = response.headers_mut();
     headers.insert(
         header::CONTENT_TYPE,
@@ -249,7 +122,7 @@ pub(in crate::routes) async fn document(
     );
     headers.insert(
         "vectispire-document-status",
-        HeaderValue::from_static(if withdrawal.is_some() {
+        HeaderValue::from_static(if package.withdrawn {
             Standing::Withdrawn.wire_name()
         } else {
             Standing::Upheld.wire_name()
@@ -273,42 +146,5 @@ pub(in crate::routes) async fn status(
     Path(raw): Path<String>,
 ) -> ApiResult<Json<DocumentStatus>> {
     let digest = runs::document_digest(&raw).map_err(|e| ApiError::bad_request(e.to_string()))?;
-    let produced = store::produced_with_digest(&state.db, &digest).await?;
-    let mut seen_whole: std::collections::BTreeMap<i64, bool> = std::collections::BTreeMap::new();
-    let mut visible = Vec::new();
-    for run in produced {
-        let whole = match seen_whole.get(&run.project_id) {
-            Some(known) => *known,
-            None => {
-                // Hidden is not seen; a failure to read is a failure, never "not seen".
-                let known = match require_whole_project(&state, &allowance, run.project_id).await {
-                    Ok(_) => true,
-                    Err(hidden) if hidden.status == StatusCode::NOT_FOUND => false,
-                    Err(failure) => return Err(failure),
-                };
-                seen_whole.insert(run.project_id, known);
-                known
-            }
-        };
-        if whole
-            && runs::targets_seen_by(run.export_targets.as_deref(), &allowance.visibility, false)
-        {
-            visible.push(run);
-        }
-    }
-    let digests: Vec<String> = visible
-        .iter()
-        .filter_map(|r| r.manifest_digest.clone())
-        .collect();
-    let withdrawn = store::withdrawals(&state.db, &digests).await?;
-    let mut productions = Vec::with_capacity(visible.len());
-    for run in &visible {
-        productions.push(Production::of(
-            run,
-            &digest,
-            store::document_kept(&state.db, run.id).await?,
-            run.manifest_digest.as_ref().and_then(|d| withdrawn.get(d)),
-        ));
-    }
-    Ok(Json(DocumentStatus::of(digest, productions)))
+    Ok(Json(service::status(&state, &allowance, digest).await?))
 }
