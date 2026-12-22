@@ -5,24 +5,24 @@
 //! are **the solutions screen's**, administrators only: Java's paths, bodies, statuses, sentences and
 //! audit entries, a name held refused with the code `solution-name-taken` / `project-name-taken` where Java
 //! set the problem's `type` to the matching URN.
+//!
+//! The reads, the writes and their audit entries are `solutions_service`'s.
 
-use crate::auth::{Administrator, AnyAccount, Caller, Held, ReadScope};
+use crate::auth::{Actor, Administrator, AnyAccount, Caller, ReadScope, Scoped};
 use crate::error::{ApiError, ApiResult};
 use crate::extract::Body;
 use crate::routes::accounts::path_id;
 use crate::segment;
+use crate::solutions_service as service;
 use crate::state::AppState;
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
-use vectispire_domain::audit::AuditOperation;
 use vectispire_domain::problem::ProblemCode;
-use vectispire_domain::solution_tree::{Figures, Reader, SolutionTree};
+use vectispire_domain::solution_tree::SolutionTree;
 use vectispire_domain::solutions::{
     Level, NewNode, NodeChange, NodeInputError, NodeRequest, ProjectView, SolutionView, TreeRefusal,
 };
-use vectispire_domain::visibility::Visibility;
-use vectispire_storage::solutions as store;
 
 impl From<NodeInputError> for ApiError {
     fn from(error: NodeInputError) -> Self {
@@ -53,26 +53,11 @@ impl From<TreeRefusal> for ApiError {
 /// project grants.
 pub(in crate::routes) async fn tree(
     State(state): State<AppState>,
-    caller: Caller<AnyAccount, ReadScope>,
+    Scoped { caller, allowance }: Scoped<AnyAccount, ReadScope>,
 ) -> ApiResult<Json<SolutionTree>> {
-    let allowance = caller.allowance(&state).await?;
-    let reader = Reader {
-        visibility: &allowance.visibility,
-        granted_projects: &allowance.granted_projects,
-        narrowed_by_credential: caller.credential.restriction() != Visibility::Everything,
-    };
-    let estate = store::estate(&state.db).await?;
-    // Asked about the visible targets only, written into the statement: never the estate's figures,
-    // filtered afterwards. An unrestricted reader is not narrowed at all.
-    let narrowed = match reader.visibility {
-        Visibility::Everything => Visibility::Everything,
-        Visibility::Only(_) => Visibility::Only(estate.visible_targets(&reader)),
-    };
-    let figures = Figures {
-        open: store::open_by_target(&state.db, &narrowed).await?,
-        languages: store::languages(&state.db, &estate.languages_asked(&reader)).await?,
-    };
-    Ok(Json(estate.tree(&reader, &figures)))
+    Ok(Json(
+        service::tree(&state, &Actor::from(&caller), &allowance).await?,
+    ))
 }
 
 /// `POST /api/v1/solutions`.
@@ -82,14 +67,7 @@ pub(in crate::routes) async fn create(
     Body(body): Body<NodeRequest>,
 ) -> ApiResult<(StatusCode, Json<SolutionView>)> {
     let node = NewNode::parse(&body, Level::Solution)?;
-    let created = store::create_solution(&state.db, &node, state.clock.now()).await??;
-    state
-        .audit(caller.record(
-            AuditOperation::SolutionUpdated,
-            created.id.to_string(),
-            format!("Solution created: {}", created.name),
-        ))
-        .await;
+    let created = service::create(&state, &Actor::from(&caller), &node).await?;
     Ok((StatusCode::CREATED, Json(created)))
 }
 
@@ -102,15 +80,9 @@ pub(in crate::routes) async fn update(
 ) -> ApiResult<Json<SolutionView>> {
     let id = path_id(&raw, "solution")?;
     let change = NodeChange::of_solution(&body)?;
-    let updated = store::update_solution(&state.db, id, &change).await??;
-    state
-        .audit(caller.record(
-            AuditOperation::SolutionUpdated,
-            id.to_string(),
-            updated.audit_description(),
-        ))
-        .await;
-    Ok(Json(updated.view))
+    Ok(Json(
+        service::update(&state, &Actor::from(&caller), id, &change).await?,
+    ))
 }
 
 /// `DELETE /api/v1/solutions/{id}`: refused (409) while it holds a project — its projects are moved or
@@ -121,14 +93,7 @@ pub(in crate::routes) async fn remove(
     Path(raw): Path<segment::Id>,
 ) -> ApiResult<StatusCode> {
     let id = path_id(&raw, "solution")?;
-    let name = store::delete_solution(&state.db, id).await??;
-    state
-        .audit(caller.record(
-            AuditOperation::SolutionUpdated,
-            id.to_string(),
-            format!("Solution deleted: {name}"),
-        ))
-        .await;
+    service::remove(&state, &Actor::from(&caller), id).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -141,14 +106,6 @@ pub(in crate::routes) async fn create_project(
 ) -> ApiResult<(StatusCode, Json<ProjectView>)> {
     let solution = path_id(&raw, "solution")?;
     let node = NewNode::parse(&body, Level::Project)?;
-    let (created, solution_name) =
-        store::create_project(&state.db, solution, &node, state.clock.now()).await??;
-    state
-        .audit(caller.record(
-            AuditOperation::ProjectUpdated,
-            created.id.to_string(),
-            format!("Project created: {solution_name} / {}", created.name),
-        ))
-        .await;
+    let created = service::create_project(&state, &Actor::from(&caller), solution, &node).await?;
     Ok((StatusCode::CREATED, Json(created)))
 }
