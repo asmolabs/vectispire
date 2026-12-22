@@ -112,6 +112,8 @@ and leave a valid one; the verification screen says how many copies the log has 
 | A scan's evidence package: commit or image digest scanned, each analyser's image digest, version, exit code, inputs, and its raw output | `GET /api/v1/scans/{id}/evidence` ([Exports](exports.md#scan-evidence)) | the manifest, which lists every raw file's SHA-256 | `vectispire-verify` |
 | A project export | `GET /api/v1/projects/{id}/export` | yes | `vectispire-verify` |
 | The compliance evidence bundle, carrying the audit log and its anchors | `GET /api/v1/compliance/evidence-bundle.zip` ([Compliance](compliance.md#the-evidence-bundle)) | the manifest and the main documents | `vectispire-verify`, anchors against the authority's certificate |
+| The audit dossier of a period: exceptions with their two people, decisions, audit trail, coverage | `GET /api/v1/audit-log/dossier.zip` ([Audit log](../administration/audit-log.md#the-audit-dossier-of-a-period)) | the manifest, which lists every file's SHA-256 | `vectispire-verify`; the chain itself through the evidence bundle |
+| The transparency dossier: what the installation runs, and the SBOMs of Vectispire's binaries | `GET /api/v1/transparency/dossier.zip` | the manifest, which lists every file's SHA-256 | `vectispire-verify` |
 
 Signatures are by the installation's key, verified against the public key **fetched separately and pinned**
 (`GET /api/v1/crypto/public-key.pub`; after a rotation, `GET /api/v1/crypto/public-keys`). The verifier

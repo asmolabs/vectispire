@@ -99,14 +99,18 @@ automatisé par `cargo tree` toutes fonctionnalités activées :
 ### 4. Discipline de visibilité et architecture en couches de `vectispire-server` (*extract → service → map*)
 
 Les **14 crates** (bibliothèques comme binaires) activent `#![warn(unreachable_pub)]` en plus des
-interdictions Clippy du workspace (`panic`, `unwrap_used`, `expect_used`). Dans `vectispire-server`,
-les routes complexes suivent un découpage strict en trois temps :
+interdictions Clippy du workspace (`panic`, `unwrap_used`, `expect_used`). Ils activent aussi
+les lints de conversion numérique et `allow_attributes` : une exception est un `#[expect]`, qui échoue
+dès qu'elle n'excuse plus rien. Dans `vectispire-server`, `pub` est ce que nomment `main.rs` et les
+suites d'intégration ; le reste est `pub(crate)`. Chaque route y suit un découpage strict en trois
+temps, et `tests/layering.rs` refuse `vectispire_storage` dans tout fichier de `src/routes/`, sans
+liste d'exceptions :
 
 ```
-routes/* (extrait Caller<R, A>, Path, Params, Body)
-   └──► modules de service (accounts_service, mfa_service, scim_service, imports_service, forges/service, checklists/service/*)
+routes/* (extrait Caller<R, A> ou Scoped<R, A>, Path, Params, Body)
+   └──► modules de service (services/*, forges/service, checklists/service/*)
            ├──► vectispire-domain (décisions et validations pures)
-           └──► vectispire-storage (requêtes typées et transactions, jamais de SQL brut)
+           └──► vectispire-storage (requêtes typées et transactions ; le texte SQL est un `SqlText`, construit de constantes)
    ◄── convertit Outcome / Failure en ApiResult<_> RFC 9457
 ```
 

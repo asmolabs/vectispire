@@ -96,14 +96,17 @@ with all features enabled:
 ### 4. Visibility discipline and `vectispire-server` layering (*extract → service → map*)
 
 All **14 crates** (libraries and binaries alike) enable `#![warn(unreachable_pub)]` alongside the
-workspace Clippy denials (`panic`, `unwrap_used`, `expect_used`). Inside `vectispire-server`,
-complex endpoints follow a strict three-step layering:
+workspace Clippy denials (`panic`, `unwrap_used`, `expect_used`). They enable the cast
+lints too, and `allow_attributes`: an exception is an `#[expect]`, which fails once it excuses nothing.
+In `vectispire-server`, `pub` is what `main.rs` and the integration suites name; the rest is
+`pub(crate)`. Every endpoint there follows a strict three-step layering, and `tests/layering.rs`
+refuses `vectispire_storage` in any file of `src/routes/`, with no exception listed:
 
 ```
-routes/* (extract Caller<R, A>, Path, Params, Body)
-   └──► service modules (accounts_service, mfa_service, scim_service, imports_service, forges/service, checklists/service/*)
+routes/* (extract Caller<R, A> or Scoped<R, A>, Path, Params, Body)
+   └──► service modules (services/*, forges/service, checklists/service/*)
            ├──► vectispire-domain (pure decisions & validation)
-           └──► vectispire-storage (typed queries & transactions, never raw SQL strings)
+           └──► vectispire-storage (typed queries & transactions; statement text is a `SqlText`, built from constants)
    ◄── map Outcome / Failure into RFC 9457 ApiResult<_>
 ```
 

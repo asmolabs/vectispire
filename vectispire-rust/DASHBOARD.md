@@ -41,13 +41,12 @@ python3 vectispire-rust/scripts/dashboard.py --record   # et ajoute le commit co
 
 ## Prochaines étapes
 
-_Mis à jour le 21/12/2026. Le détail de ce qui est fait est dans l'historique git et dans les sections générées ;
+_Mis à jour le 22/12/2026. Le détail de ce qui est fait est dans l'historique git et dans les sections générées ;
 cette liste ne garde que ce qui reste._
 
 1. **Étiqueter `v2.0.0-rc.1`** : l'espace de travail est en `2.0.0-rc.1`, la composition et le chart aussi. La
-   revue de la RC 1 (20/12/2026) est traitée en entier avant le tag : ses constats bloquants et S-1 à S-13 sont
-   fusionnés ; A-3, A-6 à A-16, S-14 et E-6 à E-12 sont en cours ; restent ensuite les captures d'écran, la
-   documentation et les notes de version à reprendre sur l'état final. Tant qu'aucun tag `v2.*` n'existe,
+   revue de la RC 1 (20/12/2026) est close : ses 42 constats (A-1 à A-16, S-1 à S-14, E-1 à E-12) sont fusionnés.
+   Restent les captures d'écran, à refaire sur l'état final, puis le tag. Tant qu'aucun tag `v2.*` n'existe,
    `previous-agent.sh`, l'exercice de montée de version et `api-compat.sh` passent en le disant, sans rien comparer.
 2. **La bascule réelle** d'une installation Java 1.0 (V106) : rien de connu ne manque côté code
    (`vectispire migrate`, guide `docs/*/SWITCH_TO_RUST*`) ; elle reste à faire sur une vraie installation.

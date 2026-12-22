@@ -123,6 +123,8 @@ plutôt que d'en laisser supposer davantage.
 | Le paquet de preuves d'un scan : commit ou digest d'image scanné, digest d'image, version, code de sortie et entrées de chaque analyseur, et sa sortie brute | `GET /api/v1/scans/{id}/evidence` ([Exports](exports.fr.md#scan-evidence)) | le manifeste, qui liste le SHA-256 de chaque fichier brut | `vectispire-verify` |
 | L'export d'un projet | `GET /api/v1/projects/{id}/export` | oui | `vectispire-verify` |
 | Le paquet de preuves de conformité, qui porte le journal d'audit et ses ancrages | `GET /api/v1/compliance/evidence-bundle.zip` ([Conformité](compliance.fr.md#le-paquet-de-preuves)) | le manifeste et les documents principaux | `vectispire-verify`, les ancrages contre le certificat de l'autorité |
+| Le dossier d'audit d'une période : exceptions et leurs deux personnes, décisions, journal d'audit, couverture | `GET /api/v1/audit-log/dossier.zip` ([Journal d'audit](../administration/audit-log.fr.md#the-audit-dossier-of-a-period)) | le manifeste, qui liste le SHA-256 de chaque fichier | `vectispire-verify` ; la chaîne elle-même par le paquet de preuves de conformité |
+| Le dossier de transparence : ce que l'installation exécute, et les SBOM des binaires de Vectispire | `GET /api/v1/transparency/dossier.zip` | le manifeste, qui liste le SHA-256 de chaque fichier | `vectispire-verify` |
 
 Les signatures sont faites par la clé de l'installation et vérifiées contre la clé publique **obtenue à
 part et épinglée** (`GET /api/v1/crypto/public-key.pub` ; après une rotation,
