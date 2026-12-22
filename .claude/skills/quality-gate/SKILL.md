@@ -95,7 +95,9 @@ after a green local run (21/12/2026).
 **MySQL error 1615 under two campaigns at once is the test server, not the change.** The servers hold a
 thousand schemas and a table-definition cache smaller than that; `storage::eviction` retries, and two
 campaigns sharing one server can outlast the retries. Rerun the suite alone before reading it as a defect;
-if it fails alone, it is one.
+if it fails alone, it is one. **The same statement failing twice, days apart, is one too**: a password change
+failed so on 18/12/2026 and was put down to a burst; it was a prepared deletion that a full cache refuses on
+every attempt (22/12/2026). Read the statement the log names before rerunning.
 
 **Parallel lanes are cut by files, not by findings.** Two branches touching one file — one line of
 `narrowing.rs`, a row of the STRIDE model — cost a rebase and a second CI to whichever merges second. Before

@@ -6,6 +6,15 @@
 //! and an installation sharing its server with others may too), the eviction is ordinary, and the write
 //! failed with a 500 that nothing about the request explained.
 //!
+//! **A deletion from a table that others reference is never prepared.** Such a statement opens every
+//! referencing table when it runs, and running it again does not help it: once the open tables alone fill the
+//! definition cache — `table_open_cache` is 4000 by default, `table_definition_cache` 2000 — a definition is
+//! dropped as soon as it is released, on every attempt. Measured on MySQL 8.4 in that state: 774 of 800
+//! prepared deletions from `t_api_key` and `t_user` refused, none sent as text, and none of the other prepared
+//! statements tried (a select, an insert, an update of `t_user`, a deletion from a table nothing references).
+//! They are sent with `raw_sql`, their key written in — an integer or a `Uuid`, all [`crate::text!`] accepts —
+//! and `tests::no_deletion_from_a_referenced_table_is_prepared` holds it. The retry below is for the rest.
+//!
 //! Nothing of the statement ran when 1615 is raised, and a transaction that met it is rolled back when its
 //! handle drops: the whole transaction is run again. One helper, so a write is retried the same way
 //! wherever it is — a `?` inside `on!` leaves the function, not a loop around it, so the loop is outside.
@@ -22,6 +31,23 @@ const ATTEMPTS: u32 = 6;
 /// The pause before the second attempt; each later one doubles it (25, 50, 100, 200, 400 ms), so the last
 /// attempt comes most of a second after the first — past a burst, and still short for a write a person waits on.
 const FIRST_PAUSE: Duration = Duration::from_millis(25);
+
+/// A stored API key's id as a quoted literal, for a deletion sent as text: spelled **exactly as stored**, with
+/// its hyphens or without. Any other spelling is refused rather than normalised — the deletion would match no
+/// row, and leave alive a key the caller goes on to report as revoked.
+pub(crate) fn stored_key_literal(stored: &str) -> Result<crate::SqlText> {
+    let trimmed = stored.trim();
+    if let Ok(id) = uuid::Uuid::try_parse(trimmed) {
+        let simple = id.simple();
+        if id.to_string() == trimmed {
+            return Ok(crate::text!("'{id}'", id));
+        }
+        if simple.to_string() == trimmed {
+            return Ok(crate::text!("'{simple}'", simple));
+        }
+    }
+    Err(StorageError::Corrupt(format!("an API key id: {stored:?}")))
+}
 
 /// Whether `error` is MySQL's 1615.
 pub(crate) fn needs_preparing_again(error: &StorageError) -> bool {
@@ -254,5 +280,128 @@ mod tests {
         assert_eq!(pause_after(5, 1.0), Duration::from_millis(400));
         let fraction = jitter();
         assert!((0.0..=1.0).contains(&fraction));
+    }
+
+    #[test]
+    fn a_stored_key_is_written_as_it_is_stored_or_refused() {
+        let hyphens = "01234567-89ab-cdef-0123-456789abcdef";
+        let bare = "0123456789abcdef0123456789abcdef";
+        let spelled = |stored: &str| stored_key_literal(stored).map(|t| t.as_str().to_owned());
+        assert_eq!(spelled(hyphens).unwrap(), format!("'{hyphens}'"));
+        // `char(36)` comes back blank-padded on PostgreSQL.
+        assert_eq!(
+            spelled(&format!("{bare}    ")).unwrap(),
+            format!("'{bare}'")
+        );
+        for refused in [
+            &bare.to_uppercase(),
+            "",
+            "x' or '1'='1",
+            &format!("{{{hyphens}}}"),
+        ] {
+            assert!(spelled(refused).is_err(), "{refused}");
+        }
+    }
+
+    /// Prepared deletions whose table is chosen when they run, by file: each was read, and its tables are
+    /// referenced by none. A new one is read too, before its count changes here.
+    const CHOSEN_TABLE: [(&str, usize); 9] = [
+        ("delivery/forges/connections.rs", 1),
+        ("delivery/report_runs.rs", 1),
+        ("findings/api_inventory.rs", 1),
+        ("findings/inventory.rs", 2),
+        ("findings/solutions.rs", 1),
+        ("findings/target_admin.rs", 1),
+        ("platform/retention.rs", 2),
+        ("platform/scim.rs", 1),
+        ("platform/teams.rs", 1),
+    ];
+
+    /// The tables a foreign key names, read from the migrations.
+    fn referenced(folder: &std::path::Path, into: &mut std::collections::BTreeSet<String>) {
+        for entry in std::fs::read_dir(folder).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                referenced(&path, into);
+                continue;
+            }
+            let sql = std::fs::read_to_string(&path)
+                .unwrap()
+                .to_lowercase()
+                .replace(['`', '"'], "");
+            into.extend(sql.split("references ").skip(1).map(table_name));
+        }
+    }
+
+    fn table_name(text: &str) -> String {
+        text.chars()
+            .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+            .collect()
+    }
+
+    fn sources(folder: &std::path::Path, into: &mut Vec<std::path::PathBuf>) {
+        for entry in std::fs::read_dir(folder).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                sources(&path, into);
+            } else if path.extension().is_some_and(|e| e == "rs") {
+                into.push(path);
+            }
+        }
+    }
+
+    /// A deletion that binds a value is prepared; one sent as text carries its key. See the module: prepared,
+    /// a deletion from a referenced table fails for good on a server whose definition cache is full.
+    #[test]
+    fn no_deletion_from_a_referenced_table_is_prepared() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let mut parents = std::collections::BTreeSet::new();
+        referenced(&root.join("schema"), &mut parents);
+        for known in ["t_user", "t_api_key", "t_team", "t_scan", "t_repository"] {
+            assert!(
+                parents.contains(known),
+                "{known} not read as referenced: {parents:?}"
+            );
+        }
+        let src = root.join("src");
+        let mut files = Vec::new();
+        sources(&src, &mut files);
+        let mut chosen = std::collections::BTreeMap::new();
+        for file in files {
+            let name = file
+                .strip_prefix(&src)
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .replace('\\', "/");
+            // This file names the pattern; the fixtures and the conversion run on databases of their own.
+            if name == "eviction.rs" || name == "fixtures.rs" || name.starts_with("migration/") {
+                continue;
+            }
+            let source = std::fs::read_to_string(&file).unwrap();
+            for after in source.split("delete from ").skip(1) {
+                let statement = after.split('"').next().unwrap();
+                if !statement.contains('?') && !statement.contains("({})") {
+                    continue;
+                }
+                if statement.starts_with('{') {
+                    *chosen.entry(name.clone()).or_insert(0) += 1;
+                    continue;
+                }
+                let table = table_name(statement);
+                assert!(
+                    !parents.contains(&table),
+                    "{name}: `delete from {table}` is prepared, and other tables reference it: send it as text"
+                );
+            }
+        }
+        let expected: std::collections::BTreeMap<String, usize> = CHOSEN_TABLE
+            .iter()
+            .map(|(file, count)| ((*file).to_owned(), *count))
+            .collect();
+        assert_eq!(
+            chosen, expected,
+            "a prepared deletion whose table is chosen at run time: read its tables"
+        );
     }
 }

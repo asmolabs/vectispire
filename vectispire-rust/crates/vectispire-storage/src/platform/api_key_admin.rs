@@ -259,10 +259,11 @@ async fn delete_once(
 ) -> Result<Option<Vec<Held>>> {
     on!(db, |pool, engine| {
         let mut transaction = pool.begin().await?;
-        let done = sqlx::query(&engine.sql("delete from t_api_key where id = ?"))
-            .bind(id.to_string())
-            .execute(&mut *transaction)
-            .await?;
+        let done = sqlx::Executor::execute(
+            &mut *transaction,
+            sqlx::raw_sql(&engine.sql(&text!("delete from t_api_key where id = '{id}'", id))),
+        )
+        .await?;
         if done.rows_affected() == 0 {
             return Ok(None);
         }

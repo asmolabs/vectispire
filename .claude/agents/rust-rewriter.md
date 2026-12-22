@@ -225,10 +225,11 @@ corrected rather than reproduced. **Record each deliberate difference** in `ARCH
   included (`api_key_admin::integration_keys`: a bound regular expression per engine), held equal to the
   domain's reading by a storage test on hostile values. A page cut after the read is short, and grows with the table.
 - **Bound parameters only**; `sqlx` is banned outside `vectispire-storage` by `deny.toml`.
-  One exception, and only this shape: MySQL fails a *prepared* `delete from t_scan` with error 1615 when
-  its table-definition cache is full (a server of many schemas), so the target purge
-  (`storage::target_admin::statement`) is sent as text — with nothing but an `i64` id and compile-time
-  constants written in, and the transaction retried on 1615. Never a string a caller supplied.
+  One exception, and only this shape: MySQL fails a *prepared* `delete` from a table that others reference
+  (`t_user`, `t_api_key`, `t_scan`…) with error 1615 on every attempt once its table-definition cache is full
+  (a server of many schemas), so such a deletion is sent as text (`raw_sql`) — with nothing but an integer or
+  a `Uuid` and compile-time constants written in, which is all `text!` accepts. Never a string a caller
+  supplied. `eviction::tests::no_deletion_from_a_referenced_table_is_prepared` holds it.
 - **`in (…)` with an empty list is guarded by an `if`**: on some engines it matches every row — the
   whole estate shown to an account with no grant.
 - **Time is UTC**; the domain takes its `Instant` as a parameter; the server reads it from its `Clock`.

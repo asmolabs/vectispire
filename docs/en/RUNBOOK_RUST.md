@@ -407,8 +407,10 @@ write that opens a table and every table whose foreign keys name it (nine name `
 
 **What the code does.** Every write that can meet it is run again, **six attempts in all**, as a whole transaction, with a pause that doubles from 25 ms to 400 ms between
 them, each drawn at random between half and all of its step so that writes meeting the same burst do not return together (`rerun_on_eviction`, `ATTEMPTS = 6`,
-`FIRST_PAUSE`; nothing of the statement ran when 1615 is raised). The target's deletion sends its statements as text
-rather than prepared, to avoid it (`target_admin.rs`). So an occasional 1615 is absorbed; a 500 that reaches the user means the six
+`FIRST_PAUSE`; nothing of the statement ran when 1615 is raised). Running again does not help one shape, a
+**prepared deletion from a table others reference** (an account, an API key, a team, a project, a credential, a target): once the
+open tables alone fill the definition cache — `table_open_cache` is 4000 by default, `table_definition_cache` 2000 — it fails on every
+attempt. Those deletions are sent as text rather than prepared, which MySQL does not refuse with 1615; a test of `eviction.rs` holds it. So an occasional 1615 is absorbed; a 500 that reaches the user means the six
 attempts, spread over most of a second, all met it.
 
 **Confirm.**

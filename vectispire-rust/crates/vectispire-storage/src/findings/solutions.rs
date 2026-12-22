@@ -448,10 +448,11 @@ pub async fn delete_solution(
         if count > 0 {
             return Ok(Err(TreeRefusal::SolutionNotEmpty { name, count }));
         }
-        sqlx::query(&engine.sql("delete from t_solution where id = ?"))
-            .bind(id)
-            .execute(&mut *tx)
-            .await?;
+        sqlx::Executor::execute(
+            &mut *tx,
+            sqlx::raw_sql(&engine.sql(&text!("delete from t_solution where id = {id}", id))),
+        )
+        .await?;
         tx.commit().await?;
         Ok(Ok(name))
     })
@@ -701,23 +702,18 @@ async fn delete_project_once(
         }
         // `TargetGrants.revokeAll`: a key restricted to the project goes with it — never left to wake
         // up reading its account's whole estate. An agent's key has no owner and is not among them.
-        sqlx::query(&engine.sql(
-            "delete from t_api_key where target_kind = ? and target_id = ? and owner_user_id is not null",
-        ))
-        .bind(KIND_PROJECT)
-        .bind(id)
-        .execute(&mut *tx)
-        .await?;
+        sqlx::Executor::execute(&mut *tx, sqlx::raw_sql(&engine.sql(&text!("delete from t_api_key where target_kind = '{KIND_PROJECT}' and target_id = {id} and owner_user_id is not null", KIND_PROJECT, id)))).await?;
         for statement in PURGE {
             sqlx::query(&engine.sql(*statement))
                 .bind(id)
                 .execute(&mut *tx)
                 .await?;
         }
-        sqlx::query(&engine.sql("delete from t_project where id = ?"))
-            .bind(id)
-            .execute(&mut *tx)
-            .await?;
+        sqlx::Executor::execute(
+            &mut *tx,
+            sqlx::raw_sql(&engine.sql(&text!("delete from t_project where id = {id}", id))),
+        )
+        .await?;
         tx.commit().await?;
         let [repositories, images] = detached;
         Ok(Ok(ProjectDeletion {

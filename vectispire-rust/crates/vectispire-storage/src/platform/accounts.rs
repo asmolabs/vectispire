@@ -433,10 +433,14 @@ pub(crate) async fn revoke_keys(
         key.id = key.id.trim().to_owned();
     }
     within!(tx, |connection, engine| {
-        sqlx::query(&engine.sql("delete from t_api_key where owner_user_id = ?"))
-            .bind(id)
-            .execute(&mut *connection)
-            .await?;
+        sqlx::Executor::execute(
+            &mut *connection,
+            sqlx::raw_sql(&engine.sql(&text!(
+                "delete from t_api_key where owner_user_id = {id}",
+                id
+            ))),
+        )
+        .await?;
     });
     Ok(revoked)
 }
@@ -690,9 +694,8 @@ async fn delete_once<E>(
             return Ok(Locked::Refused(refusal));
         }
         // What names the account goes first, explicitly, though every key cascades (V19, V37, V100):
-        // revocation must not depend on a cascade an engine may not run — and on a MySQL whose table
-        // definition cache is full, a prepared delete that has to open eight child tables at once
-        // fails with 1615 ("needs to be re-prepared") where one table at a time does not.
+        // revocation must not depend on a cascade an engine may not run. As text, not prepared: MySQL's 1615
+        // ([`crate::eviction`]).
         for (table, column) in [
             ("t_session", "user_id"),
             ("t_mfa_challenge", "user_id"),
@@ -708,19 +711,22 @@ async fn delete_once<E>(
             ("t_sign_in_client", "account_id"),
             ("t_checklist_contact", "account_id"),
         ] {
-            sqlx::query(&engine.sql(&text!(
-                "delete from {table} where {column} = ?",
-                table,
-                column
-            )))
-            .bind(id)
-            .execute(&mut *transaction)
+            sqlx::Executor::execute(
+                &mut *transaction,
+                sqlx::raw_sql(&engine.sql(&text!(
+                    "delete from {table} where {column} = {id}",
+                    table,
+                    column,
+                    id
+                ))),
+            )
             .await?;
         }
-        sqlx::query(&engine.sql("delete from t_user where id = ?"))
-            .bind(id)
-            .execute(&mut *transaction)
-            .await?;
+        sqlx::Executor::execute(
+            &mut *transaction,
+            sqlx::raw_sql(&engine.sql(&text!("delete from t_user where id = {id}", id))),
+        )
+        .await?;
         if account.role.is_administrative() {
             sqlx::query(&engine.sql(
                 "insert into t_administrator_removal (removed_by, held_role, occurred_at) values (?, ?, ?)",
