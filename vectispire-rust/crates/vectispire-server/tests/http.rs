@@ -5434,72 +5434,6 @@ async fn the_interface_is_served_precompressed_by_what_the_client_accepts() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// One `async fn` of a route file: its name, its signature and its body, as text.
-struct RouteFn<'a> {
-    name: &'a str,
-    signature: &'a str,
-    body: &'a str,
-}
-
-/// Every `async fn` of `source`, its body cut at the brace that closes it.
-fn route_fns(source: &str) -> Vec<RouteFn<'_>> {
-    let mut found = Vec::new();
-    let mut rest = 0;
-    while let Some(at) = source[rest..].find("async fn ") {
-        let start = rest + at + "async fn ".len();
-        let name_len = source[start..]
-            .find(|c: char| !(c.is_alphanumeric() || c == '_'))
-            .unwrap_or(0);
-        let Some(open) = source[start..].find("{\n").map(|i| start + i) else {
-            break;
-        };
-        let mut depth = 0usize;
-        let mut end = open;
-        for (i, c) in source[open..].char_indices() {
-            match c {
-                '{' => depth += 1,
-                '}' => {
-                    depth -= 1;
-                    if depth == 0 {
-                        end = open + i;
-                        break;
-                    }
-                }
-                _ => {}
-            }
-        }
-        found.push(RouteFn {
-            name: &source[start..start + name_len],
-            signature: &source[start..open],
-            body: &source[open..end],
-        });
-        rest = end;
-    }
-    found
-}
-
-/// The name a handler gives its `Caller<…>` and the requirement it states, if it takes one.
-fn caller_of(signature: &str) -> Option<(&str, &str)> {
-    let at = signature.find(": Caller<")?;
-    let name = signature[..at]
-        .rsplit(|c: char| !(c.is_alphanumeric() || c == '_'))
-        .next()?;
-    let marker = &signature[at + ": Caller<".len()..];
-    Some((name, &marker[..marker.find('>')?]))
-}
-
-/// Whether `body` hands `caller` on **as an argument** — `service::read(&state, &caller, id)`,
-/// `Actor::from(&caller)` — which is what handing a caller to the service that resolves its allowance looks
-/// like. The caller's name anywhere in the body used to pass: `caller.record(…)`, an audit entry, read as a
-/// resolved visibility.
-fn handed_as_argument(body: &str, caller: &str) -> bool {
-    body.match_indices(caller).any(|(at, _)| {
-        let before = body[..at].trim_end().chars().next_back();
-        let after = body[at + caller.len()..].trim_start().chars().next();
-        matches!(before, Some('&' | '(' | ',')) && matches!(after, Some(',' | ')'))
-    })
-}
-
 /// `vectispire_server::routes::assessment::triage_rules::list` → `triage_rules::list`: the handler as the
 /// lists below name it.
 fn short(handler: &str) -> String {
@@ -5554,16 +5488,6 @@ const INSTALLATION_WIDE: &[(&str, &str)] = &[
     ),
 ];
 
-/// The handlers that still take a bare `Caller` and hand it to the function that resolves its allowance,
-/// as they did before [`vectispire_server::auth::Scoped`] existed. **This list only shrinks**: a handler
-/// added here is a route whose visibility no type proves, and one moved to `Scoped` must leave it (a stale
-/// line fails). Until then each is held to the reading below — its caller handed on as an argument.
-///
-/// **Empty since the delivery routes moved**: every route that names something to a restrictable caller takes
-/// `Scoped`, or is in [`INSTALLATION_WIDE`] with its reason. The list stays, empty, so that the test below
-/// keeps refusing a handler nobody listed — and so that adding one here is a diff somebody reads.
-const HANDS_ITS_CALLER_ON: &[&str] = &[];
-
 /// **The "404, never 403" guarantee, read from the router's types** (A-6). Every route whose signature takes
 /// a path parameter or a query from a caller that may not see every target — a role without the global
 /// scope, or a key — takes that caller as `Scoped`: its visibility is resolved as the request is admitted
@@ -5571,9 +5495,11 @@ const HANDS_ITS_CALLER_ON: &[&str] = &[];
 /// itself (`routes::visibility`), so a handler in a file nobody reads, or one that takes its identifier from
 /// the query, is in the count; the requirement is its extractor's type, not a word of its source.
 ///
-/// A route that does not must be named: in [`INSTALLATION_WIDE`] with why nothing it names is narrowed, or in
-/// [`HANDS_ITS_CALLER_ON`], the handlers not yet moved — which a new route cannot join unseen, and which are
-/// held to the stricter of the two readings this test used to make of every handler.
+/// A route that does not must be named in [`INSTALLATION_WIDE`], with why nothing it names is narrowed —
+/// and nowhere else. There was a second list, `HANDS_ITS_CALLER_ON`: the 95 handlers written before `Scoped`,
+/// which took a bare `Caller` and were read as text (the caller handed on as an argument). It emptied as each
+/// moved and is gone with that reading: a list that excuses a handler from the type is the way a route whose
+/// visibility nothing proves comes back, so there is none to add to.
 ///
 /// What it does not prove: that the allowance a handler holds is applied to the identifier it was given —
 /// each module's own HTTP tests do, with a restricted account and a restricted key.
@@ -5585,14 +5511,15 @@ fn every_target_route_resolves_visibility() {
         .filter(|(_, _, _, scope)| scope.names_something && scope.restrictable)
         .collect();
     assert!(
-        narrowed.len() >= 130,
-        "expected at least 130 routes naming something to a caller that may be restricted, saw {}",
+        narrowed.len() >= 150,
+        "expected at least 150 routes naming something to a caller that may be restricted, saw {}",
         narrowed.len()
     );
     let resolved = narrowed.iter().filter(|route| route.3.resolved).count();
     assert!(
-        resolved >= 45,
-        "expected at least 45 routes taking their caller as Scoped, saw {resolved}"
+        resolved >= 140,
+        "expected at least 140 routes taking their caller as Scoped, saw {resolved} of {}",
+        narrowed.len()
     );
     let unresolved: std::collections::BTreeSet<String> = narrowed
         .iter()
@@ -5603,131 +5530,24 @@ fn every_target_route_resolves_visibility() {
         .iter()
         .map(|(handler, _)| (*handler).to_owned())
         .collect();
-    let hands_on: std::collections::BTreeSet<String> = HANDS_ITS_CALLER_ON
-        .iter()
-        .map(|handler| (*handler).to_owned())
-        .collect();
 
-    let unlisted: Vec<_> = unresolved
-        .iter()
-        .filter(|handler| !installation_wide.contains(*handler) && !hands_on.contains(*handler))
-        .collect();
+    let unlisted: Vec<_> = unresolved.difference(&installation_wide).collect();
     assert!(
         unlisted.is_empty(),
         "a route taking a path parameter or a query from a caller that may not see every target takes its \
          caller as `Scoped<…>` — or is listed in INSTALLATION_WIDE with its reason: {unlisted:?}"
     );
-    // A line of a list that no longer excuses anything is a handler somebody would add beside it, unread.
-    let stale: Vec<_> = installation_wide
-        .union(&hands_on)
-        .filter(|handler| !unresolved.contains(*handler))
-        .collect();
+    // A line that no longer excuses anything is a handler somebody would add beside it, unread.
+    let stale: Vec<_> = installation_wide.difference(&unresolved).collect();
     assert!(
         stale.is_empty(),
-        "a list names a handler that needs no excuse any more — remove it: {stale:?}"
-    );
-    let both: Vec<_> = installation_wide.intersection(&hands_on).collect();
-    assert!(both.is_empty(), "listed twice: {both:?}");
-
-    // The handlers not yet moved, read as text: each resolves the allowance itself or hands its caller on.
-    let routes_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/routes");
-    let mut forgetful = Vec::new();
-    for (_, _, handler, _) in narrowed.iter().filter(|route| !route.3.resolved) {
-        let name = short(handler);
-        if !hands_on.contains(&name) {
-            continue;
-        }
-        let mut parts = handler.rsplit("::");
-        let (function, module, area) = (
-            parts.next().unwrap_or_default(),
-            parts.next().unwrap_or_default(),
-            parts.next().unwrap_or_default(),
-        );
-        let path = routes_dir.join(area).join(format!("{module}.rs"));
-        let source =
-            std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-        let handlers = route_fns(&source);
-        let found = handlers
-            .iter()
-            .find(|h| h.name == function)
-            .unwrap_or_else(|| panic!("{name}: not found in {}", path.display()));
-        let hands_over = caller_of(found.signature).is_some_and(|(caller, _)| {
-            !caller.starts_with('_') && handed_as_argument(found.body, caller)
-        });
-        if !found.body.contains(".allowance(") && !hands_over {
-            forgetful.push(name);
-        }
-    }
-    assert!(
-        forgetful.is_empty(),
-        "a handler of HANDS_ITS_CALLER_ON neither resolves .allowance(&state) nor hands its caller on as an \
-         argument: {forgetful:?}"
-    );
-}
-
-/// The reading of the handlers not yet moved, on the shapes it must tell apart — and on the one it was
-/// blind to: a caller named only to write an audit entry.
-#[test]
-fn the_visibility_guard_reads_handlers_and_keys() {
-    let source = "
-pub(in crate::routes) async fn resolves(
-    State(state): State<AppState>,
-    caller: Caller<AnyAccount>,
-    Path(id): Path<i64>,
-) -> ApiResult<Json<View>> {
-    let visible = caller.allowance(&state).await?;
-    Ok(Json(read(&state.db, id, &visible).await?))
-}
-
-pub(in crate::routes) async fn hands_over(
-    State(state): State<AppState>,
-    caller: Caller<Administrator, ScanScope>,
-    Path(id): Path<i64>,
-) -> ApiResult<Json<View>> {
-    Ok(Json(service::read(&state, &caller, id).await?))
-}
-
-pub(in crate::routes) async fn forgets(
-    State(state): State<AppState>,
-    _caller: Caller<Administrator, ScanScope>,
-    Path(id): Path<i64>,
-) -> ApiResult<Json<View>> {
-    Ok(Json(read(&state.db, id).await?))
-}
-
-pub(in crate::routes) async fn only_audits(
-    State(state): State<AppState>,
-    caller: Caller<Administrator, ScanScope>,
-    Path(id): Path<i64>,
-) -> ApiResult<Json<View>> {
-    let view = read(&state.db, id).await?;
-    state.audit(caller.record(Operation::Read, id.to_string(), caller.actor())).await;
-    Ok(Json(view))
-}
-";
-    let handlers = route_fns(source);
-    assert_eq!(
-        handlers.iter().map(|h| h.name).collect::<Vec<_>>(),
-        ["resolves", "hands_over", "forgets", "only_audits"]
+        "INSTALLATION_WIDE names a handler that needs no excuse any more — remove it: {stale:?}"
     );
     assert_eq!(
-        caller_of(handlers[1].signature),
-        Some(("caller", "Administrator, ScanScope"))
+        installation_wide.len(),
+        INSTALLATION_WIDE.len(),
+        "a handler listed twice"
     );
-    assert_eq!(
-        caller_of(handlers[2].signature).map(|c| c.0),
-        Some("_caller")
-    );
-    assert!(handlers[0].body.contains(".allowance("));
-    assert!(handed_as_argument(handlers[1].body, "caller"));
-    assert!(!handed_as_argument(handlers[2].body, "caller"));
-    // The caller's name is all over this body, and its visibility nowhere.
-    assert!(!handed_as_argument(handlers[3].body, "caller"));
-    assert!(handed_as_argument(
-        "let actor = Actor::from(&caller);",
-        "caller"
-    ));
-    assert!(!handed_as_argument("the_caller_id(x)", "caller"));
     assert_eq!(
         short("vectispire_server::routes::assessment::triage_rules::list"),
         "triage_rules::list"

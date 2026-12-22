@@ -18,6 +18,10 @@ use std::path::{Path, PathBuf};
 /// reads and writes have not moved to a service yet. **This list only shrinks.** A file moved leaves it (a
 /// stale line fails, so the list cannot keep an excuse nobody needs); a file is never added — a new route
 /// calls a service.
+///
+/// One file is left of the 55 the rule found. `platform/agent.rs`, the agent protocol, was being changed on
+/// another branch (S-14) while the others moved, and moving it under that change would have been a conflict
+/// on an external contract: it moves once that change has landed.
 const NOT_YET_MOVED: &[&str] = &["platform/agent.rs"];
 
 fn route_files(dir: &Path, out: &mut Vec<PathBuf>) {
