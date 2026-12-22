@@ -62,7 +62,8 @@ vectispire-kernel  ◄──  vectispire-crypto
   both `vectispire-agent` and `vectispire-scanning`, failing on any transitive path to
   `vectispire-storage`, `sqlx`, or any SQL driver ([ADR 0003](../../en/decisions/0003-long-polling-for-agents.md)).
 - **Workspace Lints**: `unsafe_code = "forbid"`, Clippy `unwrap_used`/`expect_used`/`panic` denied,
-  and `#![warn(unreachable_pub)]` across crates to keep public surfaces minimal.
+  `unreachable_pub` across crates to keep public surfaces minimal, the numeric cast lints, and
+  `allow_attributes`, so that an exception is an `#[expect]` that fails once it excuses nothing.
 
 ---
 

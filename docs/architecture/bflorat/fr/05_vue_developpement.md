@@ -66,7 +66,9 @@ vectispire-kernel  ◄──  vectispire-crypto
   `vectispire-storage`, `sqlx` ou un pilote SQL
   ([ADR 0003](../../fr/decisions/0003-long-polling-for-agents.md)).
 - **Lints du Workspace** : `unsafe_code = "forbid"`, Clippy `unwrap_used`/`expect_used`/`panic`
-  interdits et `#![warn(unreachable_pub)]` sur les crates pour minimiser la surface publique.
+  interdits, `unreachable_pub` sur les crates pour minimiser la surface publique, les lints de
+  conversion numérique, et `allow_attributes` : une exception est un `#[expect]`, qui échoue dès
+  qu'elle n'excuse plus rien.
 
 ---
 
