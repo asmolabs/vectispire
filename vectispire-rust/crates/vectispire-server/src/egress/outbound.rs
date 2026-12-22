@@ -105,7 +105,7 @@ impl GitHosts {
     /// # Errors
     /// The blocking task did not complete (a panic, or the runtime shutting down): a 500, never a
     /// permission.
-    pub async fn refusal(&self, url: &str) -> Result<Option<String>, ApiError> {
+    pub(crate) async fn refusal(&self, url: &str) -> Result<Option<String>, ApiError> {
         let list = Arc::clone(&self.list);
         let url = url.to_owned();
         tokio::task::spawn_blocking(move || {

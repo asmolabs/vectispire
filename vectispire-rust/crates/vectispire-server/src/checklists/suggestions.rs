@@ -41,7 +41,7 @@ use vectispire_storage::checklists as checklist_store;
 
 /// How long a request may stay running before the housekeeping calls it interrupted: past any wait for a
 /// model over seventeen chapters.
-pub const ABANDONED_AFTER: vectispire_kernel::instant::Duration =
+pub(crate) const ABANDONED_AFTER: vectispire_kernel::instant::Duration =
     vectispire_kernel::instant::Duration::hours(24);
 
 // ------------------------------------------------------------------------------------------ availability
@@ -154,7 +154,7 @@ async fn opened_excerpts(
 ///
 /// # Errors
 /// 400 without `enabled`.
-pub async fn set_excerpts(
+pub(crate) async fn set_excerpts(
     ctx: &Context<'_>,
     actor: &Actor,
     project: &Project,
@@ -187,7 +187,7 @@ pub async fn set_excerpts(
 ///
 /// # Errors
 /// The storage's failure.
-pub async fn excerpts(ctx: &Context<'_>, project: &Project) -> Outcome<ExcerptsView> {
+pub(crate) async fn excerpts(ctx: &Context<'_>, project: &Project) -> Outcome<ExcerptsView> {
     Ok(ExcerptsView {
         enabled: store::excerpts_requested(ctx.db, project.id).await?,
     })
@@ -200,7 +200,11 @@ pub async fn excerpts(ctx: &Context<'_>, project: &Project) -> Outcome<ExcerptsV
 ///
 /// # Errors
 /// As a revision's read.
-pub async fn view(state: &AppState, project: &Project, number: &str) -> Outcome<SuggestionsView> {
+pub(crate) async fn view(
+    state: &AppState,
+    project: &Project,
+    number: &str,
+) -> Outcome<SuggestionsView> {
     let ctx = Context::from(state);
     let checklist = require_revision(&ctx, project, number).await?;
     let (on, _) = available(state).await?;
@@ -293,7 +297,7 @@ struct Chapter {
 /// # Errors
 /// 400 for no chapter or one the revision has no line of; 409 when suggestions are off, the revision is not a
 /// draft, or a request is already running on the project.
-pub async fn request(
+pub(crate) async fn request(
     state: &AppState,
     actor: &Actor,
     project: &Project,
@@ -738,7 +742,7 @@ impl Run {
 ///
 /// # Errors
 /// 404 for a suggestion not of this revision; 409 for one dismissed already or a revision not a draft.
-pub async fn dismiss(
+pub(crate) async fn dismiss(
     state: &AppState,
     actor: &Actor,
     project: &Project,
@@ -788,7 +792,7 @@ pub async fn dismiss(
 
 /// A suggestion the revision does not have.
 #[must_use]
-pub fn no_suggestion(revision: i64, id: i64) -> String {
+pub(crate) fn no_suggestion(revision: i64, id: i64) -> String {
     format!("Revision {revision} has no suggestion {id}.")
 }
 
@@ -800,7 +804,7 @@ pub fn no_suggestion(revision: i64, id: i64) -> String {
 ///
 /// # Errors
 /// 404 for a request not of this revision, or a narrowed credential.
-pub async fn export_exchange(
+pub(crate) async fn export_exchange(
     state: &AppState,
     actor: &Actor,
     project: &Project,
@@ -851,7 +855,7 @@ pub async fn export_exchange(
 }
 
 /// The request as JSON and each chapter's exchange opened, under `prefix`; only `chapters` when named.
-pub async fn exchange_entries(
+pub(crate) async fn exchange_entries(
     state: &AppState,
     request: &RequestRow,
     chapters: Option<&BTreeSet<String>>,
@@ -888,7 +892,7 @@ pub async fn exchange_entries(
 
 /// The entries, a `manifest.json` naming each by size and SHA-256 with `fields`, and its detached signature,
 /// zipped the same way every time; the zip and its SHA-256.
-pub async fn signed_zip(
+pub(crate) async fn signed_zip(
     ctx: &Context<'_>,
     entries: Vec<(String, Vec<u8>)>,
     fields: &[(&str, serde_json::Value)],
@@ -929,7 +933,7 @@ pub async fn signed_zip(
 /// Whether an answer keeps the model's value and rationale as they were — the one comparison the audit line,
 /// the statement and the progress view make.
 #[must_use]
-pub fn as_suggested(
+pub(crate) fn as_suggested(
     suggestion: &domain::SuggestionRow,
     value: Option<vectispire_domain::checklists::answers::ChecklistAnswer>,
     comment: Option<&str>,
@@ -939,7 +943,7 @@ pub fn as_suggested(
         && comment.map(str::trim) == Some(suggestion.rationale.trim())
 }
 
-pub async fn provenance(
+pub(crate) async fn provenance(
     db: &vectispire_storage::Database,
     suggestion_ids: &[i64],
 ) -> vectispire_storage::Result<BTreeMap<i64, (domain::SuggestionRow, RequestRow)>> {

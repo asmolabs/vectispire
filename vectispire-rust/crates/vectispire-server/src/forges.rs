@@ -15,4 +15,4 @@ pub(crate) mod service;
 pub mod token_watch;
 pub mod worker;
 
-pub use pager::{Held, Pager, PagerFailure, Unleased};
+pub use pager::PagerFailure;

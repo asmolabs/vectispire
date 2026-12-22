@@ -180,7 +180,7 @@ impl Store<'_> {
 
 impl SigningKeys {
     #[must_use]
-    pub fn new(settings: SigningSettings, started_at: Instant) -> Self {
+    pub(crate) fn new(settings: SigningSettings, started_at: Instant) -> Self {
         Self {
             settings,
             started_at,
@@ -322,7 +322,7 @@ impl SigningKeys {
 
     /// The instance's key — loaded, or generated and stored the first time — once it is recorded as the
     /// active one: nothing is signed before it is.
-    pub async fn material(&self, store: Store<'_>) -> Result<Arc<SigningKey>, SigningError> {
+    pub(crate) async fn material(&self, store: Store<'_>) -> Result<Arc<SigningKey>, SigningError> {
         let mut loaded = self.loaded.lock().await;
         let material = match &loaded.material {
             Some(material) => Arc::clone(material),
@@ -353,7 +353,7 @@ impl SigningKeys {
         Ok((key.sign(payload), key.key_id()))
     }
 
-    pub async fn dsse(
+    pub(crate) async fn dsse(
         &self,
         store: Store<'_>,
         payload_type: &str,
@@ -365,7 +365,7 @@ impl SigningKeys {
             .wrap_and_sign_dsse(payload_type, payload))
     }
 
-    pub async fn key_id(&self, store: Store<'_>) -> Result<String, SigningError> {
+    pub(crate) async fn key_id(&self, store: Store<'_>) -> Result<String, SigningError> {
         Ok(self.material(store).await?.key_id())
     }
 
@@ -415,7 +415,7 @@ impl SigningKeys {
 
     /// What `public-key.pub` serves: the key the list calls active, so that it agrees with the list on every
     /// instance; only when the record names none, this instance's key, loaded or generated.
-    pub async fn active_public_pem(&self, store: Store<'_>) -> Result<String, SigningError> {
+    pub(crate) async fn active_public_pem(&self, store: Store<'_>) -> Result<String, SigningError> {
         if let Some(active) = self
             .published(store)
             .await?
@@ -428,7 +428,7 @@ impl SigningKeys {
     }
 
     /// One published key by its id, the case ignored.
-    pub async fn published_key(
+    pub(crate) async fn published_key(
         &self,
         store: Store<'_>,
         key_id: &str,
@@ -442,7 +442,7 @@ impl SigningKeys {
 
     /// Checks a signature, against Vectispire's keys or against one the caller supplies — and the answer
     /// names the key it was checked against. `Err(None)`: the supplied key cannot be read (400).
-    pub async fn verify(
+    pub(crate) async fn verify(
         &self,
         store: Store<'_>,
         payload: &[u8],

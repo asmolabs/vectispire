@@ -90,7 +90,7 @@ pub struct Channels<'a> {
 impl Channels<'_> {
     /// Whether the deployment has a relay — the half of the mail channel that is not a setting.
     #[must_use]
-    pub const fn mail_relay(&self) -> MailRelay {
+    pub(crate) const fn mail_relay(&self) -> MailRelay {
         if self.mail.is_some() {
             MailRelay::Configured
         } else {
@@ -254,7 +254,7 @@ impl From<MailError> for Undelivered {
 ///
 /// # Errors
 /// No relay, no recipient, or the relay's refusal.
-pub async fn send_mail(
+pub(crate) async fn send_mail(
     channels: &Channels<'_>,
     settings: &NotificationSettings,
     content: &MailContent,
@@ -281,7 +281,7 @@ pub async fn send_mail(
 ///
 /// # Errors
 /// [`Undelivered`], each settled differently by the relay.
-pub async fn deliver_alert(
+pub(crate) async fn deliver_alert(
     channels: &Channels<'_>,
     payload: &str,
     message_id: &str,
@@ -369,7 +369,7 @@ pub async fn deliver_alert(
 ///
 /// # Errors
 /// The settings or the switches could not be read.
-pub async fn token_alert_messages(
+pub(crate) async fn token_alert_messages(
     state: &crate::state::AppState,
     alert: &vectispire_domain::tickets::token::TokenAlert,
 ) -> Result<Vec<Outgoing>, StorageError> {
@@ -401,7 +401,7 @@ pub async fn token_alert_messages(
 ///
 /// # Errors
 /// [`Undelivered`]: a secret no key opens, the guard's refusal, the destination's answer.
-pub async fn post_signed(
+pub(crate) async fn post_signed(
     channels: &Channels<'_>,
     settings: &NotificationSettings,
     url: &str,

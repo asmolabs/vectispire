@@ -20,7 +20,7 @@ use vectispire_domain::report::Document;
 
 /// The most pages one document may have: three times the longest a 50,000-issue posture reaches (about
 /// 900), and more than a history of 200 scans of 500 undecided issues (about 3,700).
-pub const MAX_PAGES: usize = 5_000;
+pub(crate) const MAX_PAGES: usize = 5_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum RenderError {
@@ -66,7 +66,7 @@ pub fn render(document: &Document) -> Result<Vec<u8>, RenderError> {
 ///
 /// # Errors
 /// As [`render`], and a 500 if the thread was lost.
-pub async fn render_blocking(document: Document) -> Result<Vec<u8>, ApiError> {
+pub(crate) async fn render_blocking(document: Document) -> Result<Vec<u8>, ApiError> {
     tokio::task::spawn_blocking(move || render(&document))
         .await
         .map_err(|e| ApiError::internal(&e))?

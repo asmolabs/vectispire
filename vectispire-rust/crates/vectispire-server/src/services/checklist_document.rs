@@ -33,11 +33,11 @@ use vectispire_kernel::jackson_json::to_jackson_pretty_vec;
 use vectispire_storage::checklists as store;
 
 /// The version every document states.
-pub const PRODUCT_VERSION: &str = env!("CARGO_PKG_VERSION");
+pub(crate) const PRODUCT_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// The project a document is rendered for, as the whole-project guard let it through.
 #[derive(Debug, Clone, Copy)]
-pub struct Project<'a> {
+pub(crate) struct Project<'a> {
     pub id: i64,
     pub name: &'a str,
     /// Every repository filed in it: what a draft is measured over.
@@ -46,7 +46,7 @@ pub struct Project<'a> {
 
 /// The two parts of a document.
 #[derive(Debug)]
-pub struct Rendered {
+pub(crate) struct Rendered {
     pub workbook: Vec<u8>,
     pub statement: Vec<u8>,
     pub parsed: Statement,
@@ -72,7 +72,7 @@ fn gone(what: &str) -> Failure {
 }
 
 /// What a closed revision's stored measurements are: its submission's, the sign-off's over them.
-pub async fn closed_rows(
+pub(crate) async fn closed_rows(
     ctx: &Context<'_>,
     checklist_id: i64,
 ) -> Outcome<(Vec<MeasurementRow>, Vec<MeasurementRow>)> {
@@ -84,7 +84,7 @@ pub async fn closed_rows(
 
 /// Each measured line's measurement, as a read shows it: for a draft or a submitted revision what the rules
 /// find now — computed for this rendering, stored nowhere —, for a closed one what was stored.
-pub async fn measured_for(
+pub(crate) async fn measured_for(
     ctx: &Context<'_>,
     project: Project<'_>,
     checklist: &ChecklistRow,
@@ -125,7 +125,7 @@ pub async fn measured_for(
 }
 
 /// The statement and the workbook of a revision, from its rows and the measurements given.
-pub async fn render(
+pub(crate) async fn render(
     ctx: &Context<'_>,
     project: Project<'_>,
     checklist: &ChecklistRow,
@@ -229,7 +229,7 @@ async fn suggested(
 /// cosign writes them (base64 text), which `cosign verify-blob --key --signature checklist.xlsx.sig
 /// checklist.xlsx` checks against the published key.
 #[must_use]
-pub fn package(rendered: &Rendered, signatures: Option<(&str, &str)>) -> Vec<u8> {
+pub(crate) fn package(rendered: &Rendered, signatures: Option<(&str, &str)>) -> Vec<u8> {
     let mut entries = vec![
         Entry::of(document::WORKBOOK, rendered.workbook.clone()),
         Entry::of(document::STATEMENT, rendered.statement.clone()),
@@ -249,7 +249,7 @@ pub fn package(rendered: &Rendered, signatures: Option<(&str, &str)>) -> Vec<u8>
 
 /// A sign-off's signed package, owned until the transaction stores it.
 #[derive(Debug)]
-pub struct Signed {
+pub(crate) struct Signed {
     pub content: Vec<u8>,
     pub sha256: String,
     pub workbook_sha256: String,
@@ -261,7 +261,7 @@ pub struct Signed {
 
 impl Signed {
     #[must_use]
-    pub fn row(&self, project_id: i64) -> store::NewDocument<'_> {
+    pub(crate) fn row(&self, project_id: i64) -> store::NewDocument<'_> {
         store::NewDocument {
             project_id,
             content: &self.content,
@@ -278,7 +278,7 @@ impl Signed {
 
 /// A measurement the sign-off is about to store, as the statement carries it once stored.
 #[must_use]
-pub fn measured_of_new(m: &store::NewMeasurement, now: Instant) -> Measured {
+pub(crate) fn measured_of_new(m: &store::NewMeasurement, now: Instant) -> Measured {
     Measured {
         purpose: m.purpose.wire_name().to_owned(),
         rule_kind: m.rule_kind.clone(),
@@ -296,7 +296,7 @@ pub fn measured_of_new(m: &store::NewMeasurement, now: Instant) -> Measured {
 
 /// Renders and signs the package of a revision as it stands once signed off: `signed_off` is the row with
 /// the sign-off's act written in, `measured` the measurements the sign-off stores over the submission's.
-pub async fn produce_signed(
+pub(crate) async fn produce_signed(
     ctx: &Context<'_>,
     project: Project<'_>,
     signed_off: &ChecklistRow,
@@ -329,7 +329,7 @@ pub async fn produce_signed(
 /// A revision's statement as the project export embeds it (decision 0035 §1): the open revision rendered for
 /// the export, unsigned; a signed-off one's as it was signed — read back from its stored package.
 #[derive(Debug, Clone)]
-pub struct ExportedStatement {
+pub(crate) struct ExportedStatement {
     pub draft: bool,
     pub document_sha256: Option<String>,
     pub statement: Statement,
@@ -342,7 +342,7 @@ pub struct ExportedStatement {
 /// newest revision signed off with a stored package, then the open revision if there is one, oldest template
 /// first. A signed statement carrying a repository the reader does not see refuses the whole export (404): a
 /// history with that revision left out would state one the project does not have.
-pub async fn statements_for_export(
+pub(crate) async fn statements_for_export(
     state: &AppState,
     project: Project<'_>,
     visibility: &vectispire_domain::visibility::Visibility,

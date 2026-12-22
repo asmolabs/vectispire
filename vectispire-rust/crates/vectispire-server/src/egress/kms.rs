@@ -210,12 +210,6 @@ impl Transit {
         Ok(transit)
     }
 
-    /// What the start read of the key.
-    #[must_use]
-    pub const fn key(&self) -> KeyFacts {
-        self.key
-    }
-
     /// `GET /v1/{mount}/keys/{key}`.
     async fn read_key(&self) -> Result<KeyFacts, VaultError> {
         let answer = self
@@ -235,7 +229,11 @@ impl Transit {
     /// # Errors
     /// [`VaultError::NotDerived`] before any call when the key would ignore the context; otherwise what the
     /// exchange met.
-    pub async fn encrypt(&self, plain: &str, context: &Context) -> Result<String, VaultError> {
+    pub(crate) async fn encrypt(
+        &self,
+        plain: &str,
+        context: &Context,
+    ) -> Result<String, VaultError> {
         if !self.key.derived {
             return Err(VaultError::NotDerived {
                 key: self.settings.key_name.clone(),
@@ -260,7 +258,11 @@ impl Transit {
     ///
     /// # Errors
     /// What the exchange met: a value Vault cannot open — another context, another key — is its `400`.
-    pub async fn decrypt(&self, ciphertext: &str, context: &Context) -> Result<Secret, VaultError> {
+    pub(crate) async fn decrypt(
+        &self,
+        ciphertext: &str,
+        context: &Context,
+    ) -> Result<Secret, VaultError> {
         let body = transit::decrypt_body(ciphertext, context);
         let answer = self
             .exchange(
@@ -276,7 +278,7 @@ impl Transit {
     }
 
     /// Whether Vault answers now: the key read again.
-    pub async fn answers(&self) -> bool {
+    pub(crate) async fn answers(&self) -> bool {
         self.read_key().await.is_ok()
     }
 
@@ -454,7 +456,7 @@ impl Transit {
 /// How often the `vault-token` job looks at the token. A minute: a token is renewed at three looks from its end
 /// at the latest, so one living less than that is not one this can keep alive — Vault's own minimum for a
 /// renewable token is far above it.
-pub const TOKEN_CADENCE: Duration = Duration::from_secs(60);
+pub(crate) const TOKEN_CADENCE: Duration = Duration::from_secs(60);
 
 /// What one look at the token found.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -498,7 +500,7 @@ pub enum TokenState {
 
 /// The `vault-token` job: a look at the token every [`TOKEN_CADENCE`] ([`Transit::tend_token`]), said in the log
 /// ([`TokenLog`]). Idle where Vault holds no custody.
-pub fn spawn_token_watch(
+pub(crate) fn spawn_token_watch(
     state: crate::state::AppState,
     pulse: crate::maintenance::Pulse,
 ) -> tokio::task::JoinHandle<()> {
@@ -528,13 +530,13 @@ pub fn spawn_token_watch(
 /// lasts**, not every minute: a log one line a minute long is one nobody reads to the end. Adopting and renewing
 /// are said each time — they are what an operator checks happened.
 #[derive(Debug, Default)]
-pub struct TokenLog {
+pub(crate) struct TokenLog {
     said: std::collections::HashMap<&'static str, tokio::time::Instant>,
 }
 
 impl TokenLog {
     /// How often a trouble that lasts is said again.
-    pub const REPEAT: Duration = Duration::from_secs(15 * 60);
+    pub(crate) const REPEAT: Duration = Duration::from_secs(15 * 60);
 
     /// Whether `kind` is to be said at `now`: never said, or last said [`Self::REPEAT`] ago. A kind that stops
     /// being met is forgotten, so its return is said at once.
@@ -549,7 +551,7 @@ impl TokenLog {
     }
 
     /// Says `outcome`, the troubles at most once per [`Self::REPEAT`].
-    pub fn say(&mut self, outcome: &TokenOutcome, now: tokio::time::Instant) {
+    pub(crate) fn say(&mut self, outcome: &TokenOutcome, now: tokio::time::Instant) {
         let met = Self::kinds(outcome);
         self.said.retain(|kind, _| met.contains(kind));
         match &outcome.file {
@@ -649,7 +651,7 @@ impl TokenLog {
 impl VaultError {
     /// The HTTP status Vault refused with, if it answered.
     #[must_use]
-    pub const fn status(&self) -> Option<u16> {
+    pub(crate) const fn status(&self) -> Option<u16> {
         match self {
             Self::Refused { status, .. } => Some(*status),
             _ => None,
@@ -828,7 +830,8 @@ impl Kms {
     /// Whether the last exchange with Vault succeeded — `false` locally. For a log line; the assessment asks
     /// [`Self::external_custody`].
     #[must_use]
-    pub fn vault_answering(&self) -> bool {
+    #[cfg(test)]
+    pub(crate) fn vault_answering(&self) -> bool {
         self.transit()
             .is_some_and(|transit| transit.answering.load(Ordering::Relaxed))
     }

@@ -24,7 +24,7 @@ use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Where the served document lives: springdoc's path, which Java served it at.
-pub const PATH: &str = "/v3/api-docs";
+pub(crate) const PATH: &str = "/v3/api-docs";
 
 /// A name OpenAPI accepts for a component (`^[a-zA-Z0-9.\-_]+$`).
 fn component_name(name: &str) -> String {
@@ -42,7 +42,7 @@ fn component_name(name: &str) -> String {
 /// The two schema generators: what the server reads (a defaulted field optional) and what it writes (a field
 /// skipped when empty optional, every other one present).
 #[derive(Debug)]
-pub struct Generators {
+pub(crate) struct Generators {
     reads: SchemaGenerator,
     writes: SchemaGenerator,
     /// The inlined form of a parameter's type: the query's members are parameters, not a referenced object.
@@ -71,24 +71,24 @@ impl Default for Generators {
 
 impl Generators {
     /// `T` as a request carries it: a reference, or the schema itself for an inline type.
-    pub fn read<T: JsonSchema>(&mut self) -> Value {
+    pub(crate) fn read<T: JsonSchema>(&mut self) -> Value {
         self.reads.subschema_for::<T>().to_value()
     }
 
     /// `T` as a response carries it.
-    pub fn written<T: JsonSchema>(&mut self) -> Value {
+    pub(crate) fn written<T: JsonSchema>(&mut self) -> Value {
         self.writes.subschema_for::<T>().to_value()
     }
 
     /// `T` read, every subschema inlined: a parameter's type, whose members become parameters.
-    pub fn inlined<T: JsonSchema>(&mut self) -> Value {
+    pub(crate) fn inlined<T: JsonSchema>(&mut self) -> Value {
         self.inline.subschema_for::<T>().to_value()
     }
 }
 
 /// One operation, as its handler's signature describes it.
 #[derive(Debug, Default)]
-pub struct Operation {
+pub(crate) struct Operation {
     path: Option<Value>,
     query: Option<Value>,
     body: Option<Value>,
@@ -113,19 +113,19 @@ pub struct Scope {
 
 impl Operation {
     /// The type the path's parameters are read as, inlined.
-    pub fn path_parameters(&mut self, schema: Value) {
+    pub(crate) fn path_parameters(&mut self, schema: Value) {
         self.scope.names_something = true;
         self.path = Some(schema);
     }
 
     /// The type the query string is read as, inlined: each member a parameter.
-    pub fn query(&mut self, schema: Value) {
+    pub(crate) fn query(&mut self, schema: Value) {
         self.scope.names_something = true;
         self.query = Some(schema);
     }
 
     /// The request body: its media type, its schema, and whether it may be absent.
-    pub fn body(&mut self, media_type: &str, schema: Value, required: bool) {
+    pub(crate) fn body(&mut self, media_type: &str, schema: Value, required: bool) {
         self.body = Some(json!({
             "required": required,
             "content": { media_type: { "schema": schema } },
@@ -133,12 +133,17 @@ impl Operation {
     }
 
     /// An answer under `status` (`200`, `2XX`, `default`): its description and, when it has one, its body.
-    pub fn respond(&mut self, status: &str, description: &str, body: Option<(&str, Value)>) {
+    pub(crate) fn respond(&mut self, status: &str, description: &str, body: Option<(&str, Value)>) {
         self.respond_in(status, description, body.into_iter().collect());
     }
 
     /// An answer whose body comes in one of several media types.
-    pub fn respond_in(&mut self, status: &str, description: &str, bodies: Vec<(&str, Value)>) {
+    pub(crate) fn respond_in(
+        &mut self,
+        status: &str,
+        description: &str,
+        bodies: Vec<(&str, Value)>,
+    ) {
         let mut answer = json!({ "description": description });
         if !bodies.is_empty() {
             let content: Map<String, Value> = bodies
@@ -151,7 +156,13 @@ impl Operation {
     }
 
     /// A response header declared on `status`, when `status` exists.
-    pub fn response_header(&mut self, status: &str, name: &str, description: &str, schema: Value) {
+    pub(crate) fn response_header(
+        &mut self,
+        status: &str,
+        name: &str,
+        description: &str,
+        schema: Value,
+    ) {
         if let Some(Value::Object(answer)) = self.responses.get_mut(status) {
             let headers = answer
                 .entry("headers")
@@ -169,31 +180,31 @@ impl Operation {
     }
 
     /// Who may call it: the security schemes accepted, one requirement each.
-    pub fn security(&mut self, schemes: &[&str]) {
+    pub(crate) fn security(&mut self, schemes: &[&str]) {
         let alternatives: Vec<Value> = schemes.iter().map(|s| json!({ *s: [] })).collect();
         self.security = Some(Value::Array(alternatives));
     }
 
     /// A fact the standard has no field for (`x-vectispire-…`): the role a route asks, an API key's scope.
-    pub fn extension(&mut self, name: &str, value: Value) {
+    pub(crate) fn extension(&mut self, name: &str, value: Value) {
         self.extensions
             .insert(format!("x-vectispire-{name}"), value);
     }
 }
 
 /// What an extractor takes from the request.
-pub trait Extracts {
+pub(crate) trait Extracts {
     fn describe(operation: &mut Operation, schemas: &mut Generators);
 }
 
 /// What a handler's answer sends back.
-pub trait Responds {
+pub(crate) trait Responds {
     fn describe(operation: &mut Operation, schemas: &mut Generators);
 }
 
 /// A handler, described by its signature: implemented below for every function whose arguments are
 /// [`Extracts`] and whose future's output [`Responds`] — as axum implements `Handler`.
-pub trait Described<Args> {
+pub(crate) trait Described<Args> {
     fn describe(operation: &mut Operation, schemas: &mut Generators);
 }
 
@@ -229,7 +240,7 @@ described!(A1, A2, A3, A4, A5, A6, A7, A8, A9, A10);
 /// One method of one path, its description deferred: the router is built at every start, the document only
 /// when asked.
 #[derive(Clone)]
-pub struct Entry {
+pub(crate) struct Entry {
     pub method: Method,
     /// The handler's Rust path (`vectispire_server::routes::scans::detail`): its operation id and tag.
     pub handler: &'static str,
@@ -381,7 +392,7 @@ fn merge_contracts(
 
 /// The document, for every route `routes` declares.
 #[must_use]
-pub fn document(routes: &Routes) -> Value {
+pub(crate) fn document(routes: &Routes) -> Value {
     let mut schemas = Generators::default();
     let mut ids: BTreeSet<String> = BTreeSet::new();
     let mut paths: BTreeMap<&str, Map<String, Value>> = BTreeMap::new();
@@ -512,7 +523,7 @@ pub fn document(routes: &Routes) -> Value {
 /// always served, since it is the committed `contracts/openapi.json` this release publishes anyway, but never
 /// anonymously — a catalogue of the instance's routes and its version is still reconnaissance for whoever
 /// has no account on it. Generated once, on the first request.
-pub async fn serve(
+pub(crate) async fn serve(
     _caller: crate::auth::Caller<crate::auth::AnyAccount>,
 ) -> axum::Json<&'static Value> {
     static DOCUMENT: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
@@ -683,7 +694,7 @@ impl<T: JsonSchema> Responds for (axum::http::StatusCode, axum::Json<T>) {
 
 /// A `202 Accepted` JSON response, typed in the OpenAPI contract as `202` rather than `2XX`.
 #[derive(Debug, Clone, Copy)]
-pub struct Accepted<T>(pub T);
+pub(crate) struct Accepted<T>(pub T);
 
 impl<T: serde::Serialize> axum::response::IntoResponse for Accepted<T> {
     fn into_response(self) -> axum::response::Response {
@@ -704,14 +715,14 @@ impl<T: JsonSchema> Responds for Accepted<T> {
 /// A response that attaches a `Set-Cookie` header when present, keeping the inner type's OpenAPI
 /// description while declaring the `Set-Cookie` response header on its `200` answer.
 #[derive(Debug)]
-pub struct WithCookie<T> {
+pub(crate) struct WithCookie<T> {
     cookie: Option<axum::http::HeaderValue>,
     inner: T,
 }
 
 impl<T> WithCookie<T> {
     /// Attach `cookie` as a `Set-Cookie` response header.
-    pub fn new(cookie: axum::http::HeaderValue, inner: T) -> Self {
+    pub(crate) fn new(cookie: axum::http::HeaderValue, inner: T) -> Self {
         Self {
             cookie: Some(cookie),
             inner,
@@ -719,7 +730,7 @@ impl<T> WithCookie<T> {
     }
 
     /// Answer without adding a `Set-Cookie` header.
-    pub fn none(inner: T) -> Self {
+    pub(crate) fn none(inner: T) -> Self {
         Self {
             cookie: None,
             inner,
@@ -789,7 +800,7 @@ impl<T: Responds> Responds for crate::error::ApiResult<T> {
 
 impl Operation {
     /// The refusals every fallible route answers: an RFC 9457 problem carrying its code.
-    pub fn refusals(&mut self, schemas: &mut Generators) {
+    pub(crate) fn refusals(&mut self, schemas: &mut Generators) {
         let problem = schemas.written::<vectispire_domain::problem::Problem>();
         self.respond(
             "default",
@@ -802,7 +813,7 @@ impl Operation {
 /// Each operation `routes` serves with what its signature says of its caller's visibility:
 /// (method, path, handler, scope).
 #[must_use]
-pub fn scopes(routes: &Routes) -> Vec<(Method, &'static str, &'static str, Scope)> {
+pub(crate) fn scopes(routes: &Routes) -> Vec<(Method, &'static str, &'static str, Scope)> {
     let mut schemas = Generators::default();
     operations(routes)
         .map(|(path, entry)| {

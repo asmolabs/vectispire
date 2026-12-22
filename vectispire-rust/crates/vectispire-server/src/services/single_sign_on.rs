@@ -65,15 +65,15 @@ use vectispire_storage::sign_on::{self, NewHandoff, SignOn};
 
 /// The one-time cookie that carries the hand-off's token from the callback to the sign-in screen
 /// (Java's `OidcConfiguration.HANDOFF_COOKIE`).
-pub const HANDOFF_COOKIE: &str = "zs_handoff";
+pub(crate) const HANDOFF_COOKIE: &str = "zs_handoff";
 
 /// The cookie binding an authorization request to the browser that started it.
-pub const BINDING_COOKIE: &str = "zs_sso";
+pub(crate) const BINDING_COOKIE: &str = "zs_sso";
 
 /// Where the provider sends the browser back — the path Spring's `oauth2Login` listens on, which every
 /// realm configured for the Java control plane lists as its redirect URI. Kept, or each realm would refuse
 /// the switch with "invalid redirect_uri".
-pub const CALLBACK_PATH: &str = "/login/oauth2/code/oidc";
+pub(crate) const CALLBACK_PATH: &str = "/login/oauth2/code/oidc";
 
 /// What a provider is asked for: who, their profile, their address — Java's registration.
 const SCOPES: &str = "openid profile email";
@@ -89,11 +89,11 @@ const PENDING_LIFETIME: Duration = Duration::minutes(10);
 /// The authorization requests held at once. The start is anonymous: without a bound, a loop on it would be
 /// a way to fill the process's memory. Reached, the oldest is dropped — **never a new start refused**, or one
 /// client filling the map would close single sign-on to everybody.
-pub const MAX_PENDING: usize = 10_000;
+pub(crate) const MAX_PENDING: usize = 10_000;
 
 /// The requests one client address (its /64 in IPv6) keeps waiting: a ninth drops its own oldest. A person
 /// opening sign-on in a few tabs is far below it; a loop from one address only ever replaces its own.
-pub const PENDING_PER_ADDRESS: usize = 8;
+pub(crate) const PENDING_PER_ADDRESS: usize = 8;
 
 /// How long the provider's keys are trusted before they are fetched again (Nimbus's default cache).
 const KEYS_LIFETIME: Duration = Duration::minutes(5);
@@ -195,13 +195,13 @@ impl PublicOrigin {
 
     /// The origin, without a trailing slash.
     #[must_use]
-    pub fn as_str(&self) -> &str {
+    pub(crate) fn as_str(&self) -> &str {
         &self.url
     }
 
     /// Whether browsers reach it over HTTPS — `Secure` on the cookies.
     #[must_use]
-    pub const fn secure(&self) -> bool {
+    pub(crate) const fn secure(&self) -> bool {
         self.secure
     }
 }
@@ -303,7 +303,7 @@ pub enum Failure {
 
 /// How a callback ends for the browser.
 #[derive(Debug)]
-pub enum Ending {
+pub(crate) enum Ending {
     /// Signed in: the hand-off's token, its only copy — the row holds its hash.
     SignedIn {
         handoff: Secret,
@@ -321,7 +321,7 @@ pub enum Ending {
 
 impl SingleSignOn {
     #[must_use]
-    pub fn new(settings: SignOnSettings) -> Self {
+    pub(crate) fn new(settings: SignOnSettings) -> Self {
         let provider = settings.provider.clone().map(|settings| Provider {
             settings,
             metadata: tokio::sync::Mutex::new(None),
@@ -332,13 +332,13 @@ impl SingleSignOn {
     }
 
     #[must_use]
-    pub const fn methods(&self) -> SignInMethods {
+    pub(crate) const fn methods(&self) -> SignInMethods {
         self.settings.methods()
     }
 
     /// The button's label, with a provider.
     #[must_use]
-    pub fn label(&self) -> Option<&str> {
+    pub(crate) fn label(&self) -> Option<&str> {
         self.provider.as_ref().map(|p| p.settings.name.as_str())
     }
 
@@ -361,7 +361,7 @@ impl SingleSignOn {
 
     /// `GET /oauth2/authorization/oidc`: the browser handed to the provider, the request remembered under a
     /// fresh binding cookie. `None` without a provider.
-    pub async fn start(
+    pub(crate) async fn start(
         &self,
         state: &AppState,
         client: &Client,
@@ -390,7 +390,7 @@ impl SingleSignOn {
 
     /// `GET /login/oauth2/code/oidc`: the provider's answer, exchanged and checked, and the sign-in made.
     /// `None` without a provider.
-    pub async fn callback(
+    pub(crate) async fn callback(
         &self,
         state: &AppState,
         headers: &HeaderMap,
@@ -510,7 +510,7 @@ fn binding_cookie(binding: &str, secure: bool) -> String {
 
 /// A cookie's value from the request, when it carries a non-blank one.
 #[must_use]
-pub fn cookie<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
+pub(crate) fn cookie<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
     headers
         .get_all(header::COOKIE)
         .iter()
@@ -523,7 +523,7 @@ pub fn cookie<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
 
 /// The first value of each parameter of a query string, decoded.
 #[must_use]
-pub fn query_pairs(query: Option<&str>) -> Vec<(String, String)> {
+pub(crate) fn query_pairs(query: Option<&str>) -> Vec<(String, String)> {
     let Some(query) = query else {
         return Vec::new();
     };

@@ -14,7 +14,7 @@ pub(crate) mod audit_service;
 pub(crate) mod auth_service;
 pub(crate) mod badges_service;
 pub mod breached_passwords;
-pub mod checklist_document;
+pub(crate) mod checklist_document;
 pub(crate) mod compliance_service;
 pub mod controls;
 pub(crate) mod credentials_service;

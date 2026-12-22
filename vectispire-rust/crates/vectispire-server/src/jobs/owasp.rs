@@ -65,7 +65,7 @@ impl From<ReviewRefused> for ApiError {
 /// What a grid reads that does not depend on whose grid it is — read once and handed to every grid of a
 /// pass.
 #[derive(Debug, Clone, Default)]
-pub struct Reading {
+pub(crate) struct Reading {
     pub end_of_life: bool,
     /// More than the shipped rule installed — code analysis itself runs on every repository scan.
     pub code_analysis: bool,
@@ -78,7 +78,7 @@ pub struct Reading {
 impl Reading {
     /// A target's evidence; one created since the reading was taken has none, and is never scanned.
     #[must_use]
-    pub fn of(&self, target: ScanTarget) -> Evidence {
+    pub(crate) fn of(&self, target: ScanTarget) -> Evidence {
         self.evidence
             .get(&target)
             .cloned()
@@ -88,7 +88,7 @@ impl Reading {
     /// The evidence of the targets `visible` permits — a target a visibility names and that no longer
     /// exists adds none.
     #[must_use]
-    pub fn in_view(&self, visible: &Visibility) -> Vec<Evidence> {
+    pub(crate) fn in_view(&self, visible: &Visibility) -> Vec<Evidence> {
         self.evidence
             .values()
             .filter(|e| visible.permits(e.target))
@@ -111,7 +111,7 @@ fn languages(column: Option<&str>) -> Option<BTreeSet<Language>> {
 ///
 /// # Errors
 /// A read failed, or the active rule set's stored files no longer read back.
-pub async fn reading(state: &AppState) -> ApiResult<Reading> {
+pub(crate) async fn reading(state: &AppState) -> ApiResult<Reading> {
     let snapshot = settings_admin::snapshot(&state.db).await?;
     let active = match rule_sets::active(&state.db).await? {
         Some(set) => read_files(&set.files)
@@ -215,7 +215,7 @@ fn unplaced(counts: &[&OpenCount]) -> i64 {
 ///
 /// # Errors
 /// A read failed.
-pub async fn grid(state: &AppState, visible: &Visibility) -> ApiResult<(Grid, i64)> {
+pub(crate) async fn grid(state: &AppState, visible: &Visibility) -> ApiResult<(Grid, i64)> {
     let reading = reading(state).await?;
     let counts = store::open_counts(&state.db, visible).await?;
     let rows: Vec<&OpenCount> = counts.iter().collect();
@@ -229,7 +229,11 @@ pub async fn grid(state: &AppState, visible: &Visibility) -> ApiResult<(Grid, i6
 /// One target's lines, its open findings counted as the grid counts them and with the settled ones — the
 /// lines the weekly record keeps. `counts` are the estate's; only the target's are read.
 #[must_use]
-pub fn target_lines(reading: &Reading, counts: &[OpenCount], target: ScanTarget) -> Vec<Split> {
+pub(crate) fn target_lines(
+    reading: &Reading,
+    counts: &[OpenCount],
+    target: ScanTarget,
+) -> Vec<Split> {
     let own: Vec<&OpenCount> = counts.iter().filter(|r| r.target == Some(target)).collect();
     let evidence = reading.of(target);
     coverage::split(
@@ -365,10 +369,13 @@ pub async fn settle_abandoned(state: &AppState) -> u64 {
 }
 
 /// Hourly, as Java's maintenance tick: the review sweep, then the week's capture, then the purge.
-pub const INTERVAL: StdDuration = StdDuration::from_secs(3600);
+pub(crate) const INTERVAL: StdDuration = StdDuration::from_secs(3600);
 
 /// The hourly tick, for the life of the process; the first pass at start.
-pub fn spawn(state: AppState, pulse: crate::maintenance::Pulse) -> tokio::task::JoinHandle<()> {
+pub(crate) fn spawn(
+    state: AppState,
+    pulse: crate::maintenance::Pulse,
+) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         let mut tick = tokio::time::interval(INTERVAL);
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
@@ -386,7 +393,7 @@ pub fn spawn(state: AppState, pulse: crate::maintenance::Pulse) -> tokio::task::
 
 /// The repository a report is about, as its digest names it.
 #[derive(Debug, Clone)]
-pub struct Reviewed {
+pub(crate) struct Reviewed {
     pub id: RepositoryId,
     /// The chosen name, or the URL masked.
     pub name: String,
@@ -397,7 +404,7 @@ pub struct Reviewed {
 ///
 /// # Errors
 /// A read failed.
-pub async fn reviewed(state: &AppState, id: RepositoryId) -> ApiResult<Option<Reviewed>> {
+pub(crate) async fn reviewed(state: &AppState, id: RepositoryId) -> ApiResult<Option<Reviewed>> {
     Ok(store::repository(&state.db, id)
         .await?
         .map(|(url, name, branch)| Reviewed {
@@ -412,7 +419,9 @@ pub async fn reviewed(state: &AppState, id: RepositoryId) -> ApiResult<Option<Re
 ///
 /// # Errors
 /// 409: review switched off, or its provider disabled.
-pub async fn require_review(state: &AppState) -> ApiResult<vectispire_domain::ai::ModelSettings> {
+pub(crate) async fn require_review(
+    state: &AppState,
+) -> ApiResult<vectispire_domain::ai::ModelSettings> {
     let settings = model::settings(state).await?;
     if !settings.enabled {
         return Err(ReviewRefused::SwitchedOff.into());
@@ -433,7 +442,7 @@ pub async fn require_review(state: &AppState) -> ApiResult<vectispire_domain::ai
 ///
 /// # Errors
 /// 409 when review or its provider is off; a read or a write failed.
-pub async fn write_report(
+pub(crate) async fn write_report(
     state: &AppState,
     repository: &Reviewed,
     scan: &ReportedScan,
@@ -590,7 +599,7 @@ impl AfterScans {
 
     /// Acquires a per-project guard for checklist suggestions, returning `None` if a run is
     /// already starting or running on `project_id` in this `AppState`.
-    pub fn try_acquire_suggestion_project(&self, project_id: i64) -> bool {
+    pub(crate) fn try_acquire_suggestion_project(&self, project_id: i64) -> bool {
         self.suggestion_projects
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -598,7 +607,7 @@ impl AfterScans {
     }
 
     /// Releases the per-project checklist suggestion guard.
-    pub fn release_suggestion_project(&self, project_id: i64) {
+    pub(crate) fn release_suggestion_project(&self, project_id: i64) {
         self.suggestion_projects
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -606,7 +615,7 @@ impl AfterScans {
     }
 
     /// Acquires a bounded queue slot for a checklist suggestion run before decrypting excerpts.
-    pub fn try_acquire_suggestion_slot(&self) -> Option<tokio::sync::OwnedSemaphorePermit> {
+    pub(crate) fn try_acquire_suggestion_slot(&self) -> Option<tokio::sync::OwnedSemaphorePermit> {
         self.suggestion_slots.clone().try_acquire_owned().ok()
     }
 
@@ -796,7 +805,11 @@ async fn written_after_scan(
 ///
 /// # Errors
 /// The payload's sentence, or a read that failed.
-pub async fn deliver(state: &AppState, message_id: &str, payload: &str) -> Result<Offer, String> {
+pub(crate) async fn deliver(
+    state: &AppState,
+    message_id: &str,
+    payload: &str,
+) -> Result<Offer, String> {
     let body: serde_json::Value = serde_json::from_str(payload)
         .map_err(|_| format!("OWASP report request {message_id} has an unreadable payload"))?;
     // `canConvertToLong`: a number within a long, a fraction cut — never a text.

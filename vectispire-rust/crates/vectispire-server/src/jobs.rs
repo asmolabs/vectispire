@@ -1,5 +1,5 @@
 pub mod audit_anchoring;
-pub mod audit_held;
+pub(crate) mod audit_held;
 pub mod compliance_history;
 pub mod credentialed_backlog;
 pub mod dispatch;
@@ -10,7 +10,7 @@ pub mod posture_digest;
 pub mod relay;
 pub mod reminders;
 pub mod reports;
-pub mod results;
+pub(crate) mod results;
 pub mod scheduler;
 pub mod threat_feeds;
 pub mod tracker;

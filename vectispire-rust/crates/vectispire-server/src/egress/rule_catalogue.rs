@@ -31,14 +31,14 @@ use vectispire_kernel::instant::Instant;
 
 /// The head of `main`, as the host's archive service cuts it. Not `github.com/…/archive/…`: that answers with
 /// a redirect to this host, another origin, which the door refuses rather than follows.
-pub const UPSTREAM_ARCHIVE: &str =
+pub(crate) const UPSTREAM_ARCHIVE: &str =
     "https://codeload.github.com/opengrep/opengrep-rules/tar.gz/refs/heads/main";
 
 /// The archive's ceiling: a few megabytes today, an open door never.
-pub const MAX_ARCHIVE_BYTES: u64 = 64 * 1024 * 1024;
+pub(crate) const MAX_ARCHIVE_BYTES: u64 = 64 * 1024 * 1024;
 
 /// Each read's timeout; the whole download gets twice it. Java's clone had five minutes.
-pub const TIMEOUT: Duration = Duration::from_secs(60);
+pub(crate) const TIMEOUT: Duration = Duration::from_secs(60);
 
 /// How long a preview answers for itself before the upstream is asked again.
 const PREVIEW_LIFETIME: vectispire_kernel::instant::Duration =
@@ -65,7 +65,7 @@ impl Default for CatalogueSource {
 
 /// What one fetch brought.
 #[derive(Debug, Clone)]
-pub struct Fetched {
+pub(crate) struct Fetched {
     pub commit: String,
     pub contents: Contents,
     /// What the operator's acceptance is bound to.
@@ -82,7 +82,7 @@ pub struct RuleCatalogue {
 
 impl RuleCatalogue {
     #[must_use]
-    pub fn new(source: CatalogueSource) -> Self {
+    pub(crate) fn new(source: CatalogueSource) -> Self {
         Self {
             source,
             preview: tokio::sync::Mutex::default(),
@@ -94,7 +94,7 @@ impl RuleCatalogue {
     /// # Errors
     /// [`FetchFailure`]: the upstream could not be reached or its archive not read. Not kept: the next call
     /// asks again.
-    pub async fn preview(&self, state: &AppState) -> Result<CataloguePreview, FetchFailure> {
+    pub(crate) async fn preview(&self, state: &AppState) -> Result<CataloguePreview, FetchFailure> {
         let mut kept = self.preview.lock().await;
         let now = state.clock.now();
         if let Some((at, preview)) = kept.as_ref()
@@ -113,7 +113,7 @@ impl RuleCatalogue {
     /// # Errors
     /// [`FetchFailure`], always with its reason: the guard's refusal, a status, a transport failure, an
     /// archive that is not one, one past a ceiling, one naming no commit, one without a licence.
-    pub async fn fetch(&self, state: &AppState) -> Result<Fetched, FetchFailure> {
+    pub(crate) async fn fetch(&self, state: &AppState) -> Result<Fetched, FetchFailure> {
         catalogue::require_allowed(UPSTREAM).map_err(|refused| FetchFailure(refused.0))?;
         let unreachable =
             |reason: String| FetchFailure(format!("Could not reach {UPSTREAM}. ({reason})"));

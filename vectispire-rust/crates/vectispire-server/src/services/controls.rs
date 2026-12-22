@@ -10,7 +10,7 @@ use vectispire_domain::login_throttle::SignInLimits;
 use vectispire_domain::rate_window::Ceiling;
 
 /// `CredentialConfinement`'s shipped budget: six hundred requests a minute per integration key.
-pub const API_KEY_REQUESTS_PER_MINUTE: u32 = 600;
+pub(crate) const API_KEY_REQUESTS_PER_MINUTE: u32 = 600;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Controls {
@@ -43,7 +43,7 @@ impl Default for Controls {
 }
 
 impl Controls {
-    pub fn from_lookup(env: &dyn Fn(&str) -> Option<String>) -> Result<Self, ConfigError> {
+    pub(crate) fn from_lookup(env: &dyn Fn(&str) -> Option<String>) -> Result<Self, ConfigError> {
         let trusted_proxies = TrustedProxies::parse(
             &env("VECTISPIRE_TRUSTED_PROXIES").unwrap_or_default(),
         )

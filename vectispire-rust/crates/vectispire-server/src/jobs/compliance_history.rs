@@ -22,7 +22,7 @@ use vectispire_domain::visibility::Visibility;
 use vectispire_storage::{compliance, compliance_history as store, rule_sets, settings};
 
 /// Hourly, as Java's maintenance tick runs both tasks.
-pub const CAPTURE_INTERVAL: Duration = Duration::from_secs(3600);
+pub(crate) const CAPTURE_INTERVAL: Duration = Duration::from_secs(3600);
 
 /// `evidence_retention_days` and its catalogue default: the captures are the record an assessment reads.
 const RETENTION: (&str, i64) = ("evidence_retention_days", 400);
@@ -119,7 +119,10 @@ pub async fn purge(state: &AppState) -> u64 {
 
 /// The hourly tick, for the life of the process; the first pass at start, so a restart late in a month
 /// still records it.
-pub fn spawn(state: AppState, pulse: crate::maintenance::Pulse) -> tokio::task::JoinHandle<()> {
+pub(crate) fn spawn(
+    state: AppState,
+    pulse: crate::maintenance::Pulse,
+) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         let mut tick = tokio::time::interval(CAPTURE_INTERVAL);
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);

@@ -26,8 +26,8 @@ use vectispire_domain::tickets::{DeliveryBudget, client_bucket};
 use vectispire_kernel::instant::Duration;
 
 /// `LoginRateLimitFilter.DEFAULT_CAPACITY` and `DEFAULT_REFILL_PERIOD`.
-pub const DEFAULT_ATTEMPTS: u32 = 10;
-pub const DEFAULT_WINDOW: Duration = Duration::minutes(1);
+pub(crate) const DEFAULT_ATTEMPTS: u32 = 10;
+pub(crate) const DEFAULT_WINDOW: Duration = Duration::minutes(1);
 
 /// The buckets, one per address.
 #[derive(Debug)]
@@ -59,7 +59,7 @@ impl SignInBucket {
 }
 
 /// Spends one attempt of the caller's address, or answers Java's 429.
-pub async fn sign_in_bucket(
+pub(crate) async fn sign_in_bucket(
     State(state): State<AppState>,
     request: Request,
     next: Next,

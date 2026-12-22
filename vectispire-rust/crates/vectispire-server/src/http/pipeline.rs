@@ -75,7 +75,7 @@ use tracing::Instrument as _;
 use vectispire_domain::problem::ProblemCode;
 
 /// The header a request's id travels in, both ways.
-pub const REQUEST_ID: HeaderName = HeaderName::from_static("x-request-id");
+pub(crate) const REQUEST_ID: HeaderName = HeaderName::from_static("x-request-id");
 /// The longest client-supplied id kept.
 const REQUEST_ID_MAX: usize = 64;
 
@@ -170,7 +170,7 @@ pub struct PipelineSettings {
 /// (`docs/en/LOAD_TEST_RUST.md` §3.4): under a saturation of 300 users, 1,024 let every list climb to 10–17 s and
 /// refused nothing; 64 kept the lists served at 2–3 s and refused the rest at once; 32 (two per connection) served
 /// them at 1–2 s but refused 98 % of the requests. At a nominal load none of the three is reached.
-pub const REQUESTS_PER_CONNECTION: usize = 4;
+pub(crate) const REQUESTS_PER_CONNECTION: usize = 4;
 
 /// The sign-in's and the agents' polls' bounds are each this share of the general one, and never under
 /// [`RESERVED_FLOOR`].
@@ -185,7 +185,7 @@ const WAITING_PER_PERMIT: usize = 16;
 /// general bound used to be. A waiting poll costs a timer and a socket, not a connection, so the cap is wide: it
 /// bounds a holder of an agent's key opening polls by the thousand, not a fleet. Past it, a poll is shed on arrival.
 #[must_use]
-pub const fn waiting_cap(max_in_flight: usize) -> usize {
+pub(crate) const fn waiting_cap(max_in_flight: usize) -> usize {
     let cap = max_in_flight.saturating_mul(WAITING_PER_PERMIT);
     if cap < WAITING_PER_PERMIT {
         WAITING_PER_PERMIT
@@ -199,7 +199,7 @@ pub const fn waiting_cap(max_in_flight: usize) -> usize {
 /// costliest thing a request does on the processor; a poll's look is one claim, a few milliseconds, so fifty agents
 /// looking once a second keep a handful busy at most.
 #[must_use]
-pub const fn reserved_bound(max_in_flight: usize) -> usize {
+pub(crate) const fn reserved_bound(max_in_flight: usize) -> usize {
     let share = max_in_flight / RESERVED_SHARE;
     if share < RESERVED_FLOOR {
         RESERVED_FLOOR
@@ -211,7 +211,7 @@ pub const fn reserved_bound(max_in_flight: usize) -> usize {
 impl PipelineSettings {
     /// The defaults for a serving pool of `connections`: the general bound at [`REQUESTS_PER_CONNECTION`] each.
     #[must_use]
-    pub const fn for_pool(connections: u32) -> Self {
+    pub(crate) const fn for_pool(connections: u32) -> Self {
         Self {
             deadline: Duration::from_secs(60),
             long_deadline: Duration::from_secs(600),
@@ -229,7 +229,7 @@ impl Default for PipelineSettings {
 /// The routes of the sign-in, given a bound of their own ([`reserved_bound`]): what a person crosses to obtain a
 /// session — the password, the second factor, single sign-on's start, callback and hand-off — and the methods
 /// screen that comes first. Each is checked against the router by a test.
-pub const SIGN_IN_ROUTES: &[(Method, &str)] = &[
+pub(crate) const SIGN_IN_ROUTES: &[(Method, &str)] = &[
     (Method::GET, "/api/v1/auth/methods"),
     (Method::POST, "/api/v1/auth/login"),
     (Method::POST, "/api/v1/auth/mfa/verify"),
@@ -240,7 +240,7 @@ pub const SIGN_IN_ROUTES: &[(Method, &str)] = &[
 
 /// The routes that wait for something to happen rather than work: the agent's long poll. Each takes its permit
 /// only while it works ([`Hold`]).
-pub const WAITING_ROUTES: &[(Method, &str)] = &[(Method::GET, "/api/v1/agent/jobs")];
+pub(crate) const WAITING_ROUTES: &[(Method, &str)] = &[(Method::GET, "/api/v1/agent/jobs")];
 
 /// The paths never shed: the probes and the metrics.
 const NEVER_SHED: &[&str] = &[
@@ -252,7 +252,7 @@ const NEVER_SHED: &[&str] = &[
 
 /// What bounds a request, by its path, its method and its matched route ([`admission_of`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Admission {
+pub(crate) enum Admission {
     /// The probes and the metrics: never shed.
     Always,
     /// The sign-in's own bound.
@@ -266,7 +266,7 @@ pub enum Admission {
 impl Admission {
     /// The label of its refusals in the metrics.
     #[must_use]
-    pub const fn label(self) -> &'static str {
+    pub(crate) const fn label(self) -> &'static str {
         match self {
             Self::Always => "never",
             Self::SignIn => "sign_in",
@@ -279,7 +279,7 @@ impl Admission {
 /// The decision: which bound `method` on `path` (matched as `route`) answers to. The probes are matched on the
 /// path, so that one the router did not match is still never shed; the rest on the route template.
 #[must_use]
-pub fn admission_of(method: &Method, path: &str, route: Option<&str>) -> Admission {
+pub(crate) fn admission_of(method: &Method, path: &str, route: Option<&str>) -> Admission {
     let listed = |routes: &[(Method, &str)]| {
         route.is_some_and(|route| routes.iter().any(|(m, r)| m == method && *r == route))
     };
@@ -297,7 +297,7 @@ pub fn admission_of(method: &Method, path: &str, route: Option<&str>) -> Admissi
 /// What the shedding did since the start, for the metrics: the refusals by class, the waiting requests' looks
 /// skipped for want of a permit, and those waiting now without one.
 #[derive(Debug, Default)]
-pub struct Shedding {
+pub(crate) struct Shedding {
     general: AtomicU64,
     sign_in: AtomicU64,
     agent_poll: AtomicU64,
@@ -331,7 +331,7 @@ impl Shedding {
     }
 
     #[must_use]
-    pub fn counts(&self) -> SheddingCounts {
+    pub(crate) fn counts(&self) -> SheddingCounts {
         SheddingCounts {
             general: self.general.load(Ordering::Relaxed),
             sign_in: self.sign_in.load(Ordering::Relaxed),
@@ -346,7 +346,7 @@ impl Shedding {
 /// back for the wait ([`Hold::release`]), taken again for each look ([`Hold::retake`]). A handler reached outside
 /// the pipeline finds none and simply works.
 #[derive(Debug, Clone)]
-pub struct Hold(Arc<Mutex<Held>>);
+pub(crate) struct Hold(Arc<Mutex<Held>>);
 
 #[derive(Debug)]
 struct Held {
@@ -408,7 +408,7 @@ impl Hold {
     }
 
     /// The wait begins: the permit goes back to the bound.
-    pub fn release(&self) {
+    pub(crate) fn release(&self) {
         self.lock().set_waiting(None);
     }
 
@@ -418,7 +418,7 @@ impl Hold {
     /// looks were skipped at a nominal load (4,384 in three minutes) though each permit came back within
     /// milliseconds. The semaphore serves in arrival order, and the wait holds no connection; `within` bounds it to
     /// the poll's own interval.
-    pub async fn retake(&self, within: Duration) -> bool {
+    pub(crate) async fn retake(&self, within: Duration) -> bool {
         let bound = {
             let held = self.lock();
             if held.permit.is_some() {
@@ -443,7 +443,7 @@ impl Hold {
 /// client has had its 503; past the second, nothing it waits on — a statement (`VECTISPIRE_DB_STATEMENT_TIMEOUT`,
 /// at most the deadline by default), an outbound call, a body read against the deadline — explains it but a
 /// defect, and the permit it holds is one fewer for every other caller.
-pub const DETACHED_FACTOR: u32 = 2;
+pub(crate) const DETACHED_FACTOR: u32 = 2;
 
 /// The settings, the permits of the requests in flight and the tracker of the detached tasks. Cheap to clone.
 #[derive(Debug, Clone)]
@@ -472,13 +472,13 @@ impl Default for Pipeline {
 impl Pipeline {
     /// A pipeline with a tracker of its own — a test's.
     #[must_use]
-    pub fn new(settings: PipelineSettings) -> Self {
+    pub(crate) fn new(settings: PipelineSettings) -> Self {
         Self::tracked(settings, TaskTracker::new())
     }
 
     /// A pipeline whose detached tasks run under `tasks`, the process's: what its shutdown waits for.
     #[must_use]
-    pub fn tracked(settings: PipelineSettings, tasks: TaskTracker) -> Self {
+    pub(crate) fn tracked(settings: PipelineSettings, tasks: TaskTracker) -> Self {
         Self {
             settings,
             in_flight: Arc::new(Semaphore::new(settings.max_in_flight.max(1))),
@@ -493,20 +493,20 @@ impl Pipeline {
 
     /// The tracker of the detached tasks.
     #[must_use]
-    pub const fn tasks(&self) -> &TaskTracker {
+    pub(crate) const fn tasks(&self) -> &TaskTracker {
         &self.tasks
     }
 
     /// The bound of a detached change to `route` by `method`: [`DETACHED_FACTOR`] times its deadline.
     #[must_use]
-    pub fn detached_bound(&self, method: &Method, route: Option<&str>) -> Duration {
+    pub(crate) fn detached_bound(&self, method: &Method, route: Option<&str>) -> Duration {
         self.deadline_of(method, route)
             .saturating_mul(DETACHED_FACTOR)
     }
 
     /// The requests answered since start, by route template and status.
     #[must_use]
-    pub fn requests(&self) -> &crate::metrics::Requests {
+    pub(crate) fn requests(&self) -> &crate::metrics::Requests {
         &self.requests
     }
 
@@ -518,7 +518,7 @@ impl Pipeline {
 
     /// The sign-ins in flight now, and their bound.
     #[must_use]
-    pub fn sign_ins(&self) -> (usize, usize) {
+    pub(crate) fn sign_ins(&self) -> (usize, usize) {
         let bound = reserved_bound(self.settings.max_in_flight);
         (
             bound.saturating_sub(self.sign_ins.available_permits()),
@@ -538,7 +538,7 @@ impl Pipeline {
 
     /// The most agents' polls admitted at once, working or waiting ([`waiting_cap`]).
     #[must_use]
-    pub const fn max_waiting(&self) -> usize {
+    pub(crate) const fn max_waiting(&self) -> usize {
         waiting_cap(self.settings.max_in_flight)
     }
 
@@ -564,13 +564,13 @@ impl Pipeline {
     }
 
     #[must_use]
-    pub const fn settings(&self) -> PipelineSettings {
+    pub(crate) const fn settings(&self) -> PipelineSettings {
         self.settings
     }
 
     /// The deadline of a request to `route` (its matched path) by `method`.
     #[must_use]
-    pub fn deadline_of(&self, method: &Method, route: Option<&str>) -> Duration {
+    pub(crate) fn deadline_of(&self, method: &Method, route: Option<&str>) -> Duration {
         let long = route.is_some_and(|route| {
             LONG_ROUTES
                 .iter()
@@ -587,7 +587,7 @@ impl Pipeline {
 /// The pipeline around `router`, `guards` — the client address, the bearer ceiling — placed between the
 /// panic catcher and the load shedding, so their refusals cost no permit and their panics are caught.
 /// `witness` records a detached change stopped at its bound ([`Cut`]).
-pub fn layered(
+pub(crate) fn layered(
     router: Router,
     pipeline: &Pipeline,
     witness: Arc<dyn Witness>,
@@ -634,7 +634,7 @@ tokio::task_local! {
 
 /// The id of the request this task serves, when it serves one.
 #[must_use]
-pub fn current_request_id() -> Option<String> {
+pub(crate) fn current_request_id() -> Option<String> {
     CURRENT_REQUEST.try_with(Clone::clone).ok()
 }
 
@@ -703,7 +703,7 @@ fn on_response<B>(response: &axum::http::Response<B>, latency: Duration, span: &
 
 /// Records who is calling on the request's span, once the credential is resolved — and, in a detached change,
 /// for the record of its cut.
-pub fn record_caller(caller: &dyn std::fmt::Display) {
+pub(crate) fn record_caller(caller: &dyn std::fmt::Display) {
     tracing::Span::current().record("caller", tracing::field::display(caller));
     let _ = CURRENT_CALLER.try_with(|slot| slot.set(caller.to_string()));
 }
@@ -827,7 +827,7 @@ fn spoken(limit: Duration) -> String {
 /// idle timeout (tower-http's `TimeoutBody` restarts its clock at every frame, so a byte a minute keeps it
 /// open for ever): a whole body owed by a moment.
 #[derive(Debug)]
-pub struct ReadBy {
+pub(crate) struct ReadBy {
     body: Body,
     by: Pin<Box<tokio::time::Sleep>>,
     limit: Duration,
@@ -835,7 +835,7 @@ pub struct ReadBy {
 
 impl ReadBy {
     #[must_use]
-    pub fn new(body: Body, limit: Duration) -> Self {
+    pub(crate) fn new(body: Body, limit: Duration) -> Self {
         Self {
             body,
             by: Box::pin(tokio::time::sleep(limit)),
@@ -847,7 +847,7 @@ impl ReadBy {
 /// Why a body read stopped: the request's deadline passed before the body was whole.
 #[derive(Debug, thiserror::Error)]
 #[error("the request body was not received within {}", spoken(*.0))]
-pub struct BodyTooSlow(Duration);
+pub(crate) struct BodyTooSlow(Duration);
 
 impl http_body::Body for ReadBy {
     type Data = Bytes;
@@ -885,7 +885,7 @@ impl http_body::Body for ReadBy {
 /// been applied here without its own entry" where it would otherwise say nothing. Reaching the bound is a
 /// defect (every wait below it is bounded shorter), never a load.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Cut {
+pub(crate) struct Cut {
     pub method: Method,
     /// The matched route, never the raw path.
     pub route: Option<String>,
@@ -898,7 +898,7 @@ pub struct Cut {
 impl Cut {
     /// The audit entry's sentence.
     #[must_use]
-    pub fn described(&self) -> String {
+    pub(crate) fn described(&self) -> String {
         format!(
             "A {} {} request (id {}) by {} ran past its bound of {} and was stopped: the change it asked for may be partly applied, and its own audit entry may be missing.",
             self.method,
@@ -912,7 +912,7 @@ impl Cut {
 
 /// Who records a [`Cut`]: the state's audit trail in the process (`impl Witness for AppState`), a test's
 /// recorder in a test.
-pub trait Witness: Send + Sync + 'static {
+pub(crate) trait Witness: Send + Sync + 'static {
     fn cut(&self, cut: Cut) -> Pin<Box<dyn Future<Output = ()> + Send + '_>>;
 }
 
@@ -1019,7 +1019,7 @@ async fn detach(State(detacher): State<Detacher>, mut request: Request, next: Ne
 /// Used when a `GET` route (such as the OIDC callback, which commits account linking and a handoff
 /// on `GET`) is skipped by [`detach`] because `Method::GET.is_safe()`. Dropping the outer future
 /// drops only the `JoinHandle`, so a client disconnect after commit cannot drop the audit entry.
-pub async fn detach_future<F, T>(
+pub(crate) async fn detach_future<F, T>(
     tasks: &TaskTracker,
     witness: Arc<dyn Witness>,
     method: Method,

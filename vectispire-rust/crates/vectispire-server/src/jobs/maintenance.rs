@@ -33,14 +33,14 @@ use tokio_util::sync::CancellationToken;
 
 /// How a job is started: once at boot, and again after each panic or unexpected return. It beats its
 /// [`Pulse`] at each pass.
-pub type Start = fn(AppState, Pulse) -> JoinHandle<()>;
+pub(crate) type Start = fn(AppState, Pulse) -> JoinHandle<()>;
 
 /// A job is stalled once its next pass is this many times later than it said, and [`LIVENESS_SLACK`] more.
-pub const LIVENESS_FACTOR: u32 = 3;
+pub(crate) const LIVENESS_FACTOR: u32 = 3;
 /// Added to the factor's allowance: a minute-long cadence must not read a slow database as a hang.
-pub const LIVENESS_SLACK: StdDuration = StdDuration::from_secs(5 * 60);
+pub(crate) const LIVENESS_SLACK: StdDuration = StdDuration::from_secs(5 * 60);
 /// What a job is allowed before its first beat, at each (re)start: every job beats before its first wait.
-pub const FIRST_BEAT_WITHIN: StdDuration = StdDuration::from_secs(10 * 60);
+pub(crate) const FIRST_BEAT_WITHIN: StdDuration = StdDuration::from_secs(10 * 60);
 /// How often a supervisor looks at its job's heartbeat, to say a stall in the log.
 const LIVENESS_WATCH: StdDuration = StdDuration::from_secs(60);
 
@@ -54,18 +54,18 @@ pub struct Pulse {
 impl Pulse {
     /// A pulse reporting to `health` under `name` — the supervisor's; a test's own.
     #[must_use]
-    pub const fn new(name: &'static str, health: Arc<JobHealth>) -> Self {
+    pub(crate) const fn new(name: &'static str, health: Arc<JobHealth>) -> Self {
         Self { name, health }
     }
 
     /// A pass begins; the next one is due within `next_within` — the job's cadence, and what a pass may take.
-    pub fn beat(&self, next_within: StdDuration) {
+    pub(crate) fn beat(&self, next_within: StdDuration) {
         self.health.beat(self.name, Monotonic::now(), next_within);
     }
 
     /// The job returns by design: it has nothing to do on this instance (the built-in worker where it is off).
     /// Any other return is a stop, and is restarted.
-    pub fn idle(&self) {
+    pub(crate) fn idle(&self) {
         self.health.declare_idle(self.name);
     }
 }
@@ -139,7 +139,7 @@ impl Default for Supervision {
 impl Supervision {
     /// The pause after the `panics`-th panic in a row.
     #[must_use]
-    pub fn backoff(&self, panics: u32) -> StdDuration {
+    pub(crate) fn backoff(&self, panics: u32) -> StdDuration {
         let doublings = panics.saturating_sub(1).min(16);
         self.first_backoff
             .saturating_mul(1_u32 << doublings)
@@ -149,7 +149,7 @@ impl Supervision {
 
 /// What a supervised job is doing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum JobState {
+pub(crate) enum JobState {
     Running,
     /// Returned by design, as it said ([`Pulse::idle`]) — the built-in worker where it is off, the report worker
     /// without an executor.
@@ -222,7 +222,7 @@ impl JobHealth {
     /// The running jobs whose next pass is overdue past [`LIVENESS_FACTOR`] and [`LIVENESS_SLACK`] at `now`:
     /// what makes the probe answer `DOWN` too.
     #[must_use]
-    pub fn stalled_at(&self, now: Monotonic) -> Vec<&'static str> {
+    pub(crate) fn stalled_at(&self, now: Monotonic) -> Vec<&'static str> {
         let states = self
             .states
             .lock()
@@ -240,12 +240,13 @@ impl JobHealth {
 
     /// [`Self::stalled_at`] now.
     #[must_use]
-    pub fn stalled(&self) -> Vec<&'static str> {
+    pub(crate) fn stalled(&self) -> Vec<&'static str> {
         self.stalled_at(Monotonic::now())
     }
 
     #[must_use]
-    pub fn state_of(&self, name: &str) -> Option<JobState> {
+    #[cfg(test)]
+    pub(crate) fn state_of(&self, name: &str) -> Option<JobState> {
         self.states
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -432,7 +433,7 @@ where
 }
 
 /// Every task, started on every instance — each one's write is conditional, so two instances do it once.
-pub const JOBS: &[(&str, Start)] = &[
+pub(crate) const JOBS: &[(&str, Start)] = &[
     // The outbox's relay: the claim keeps two instances off one message.
     ("outbox-relay", crate::relay::spawn),
     // A scan whose agent died goes back to the queue, or fails once its attempts are spent.

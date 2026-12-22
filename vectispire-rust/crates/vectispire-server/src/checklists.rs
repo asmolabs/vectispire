@@ -13,8 +13,8 @@
 //! [`service`] is the application layer the checklist routes call: the reads and writes around the domain's
 //! decisions, behind a context and an actor, with no request in sight.
 
-pub mod bundle;
-pub mod progress;
+pub(crate) mod bundle;
+pub(crate) mod progress;
 pub mod service;
 pub mod suggestions;
 
@@ -38,7 +38,7 @@ const MAX_REASON: usize = 4_000;
 
 /// What one bound line's rule found.
 #[derive(Debug, Clone)]
-pub struct LineMeasurement {
+pub(crate) struct LineMeasurement {
     pub item: ItemRow,
     pub rule: Rule,
     pub measurement: Measurement,
@@ -47,7 +47,7 @@ pub struct LineMeasurement {
 impl LineMeasurement {
     /// The row a measurement is stored as, with the answer it was reconciled with.
     #[must_use]
-    pub fn stored(
+    pub(crate) fn stored(
         &self,
         purpose: MeasurementPurpose,
         computed_by: &str,
@@ -76,7 +76,7 @@ impl LineMeasurement {
 }
 
 /// Every bound line of `items`, measured over these repositories at `now`, in their order.
-pub async fn measure(
+pub(crate) async fn measure(
     db: &Database,
     repositories: &[i64],
     items: &[ItemRow],
@@ -102,7 +102,7 @@ pub async fn measure(
 }
 
 /// `checklist_auto_answer`: no row is the catalogue's "on"; `isEnabled` is exactly `"true"`.
-pub async fn auto_answer_on(db: &Database) -> Result<bool> {
+pub(crate) async fn auto_answer_on(db: &Database) -> Result<bool> {
     let (key, default) = vectispire_domain::reactions::CHECKLIST_AUTO_ANSWER;
     Ok(vectispire_storage::settings::get(db, key)
         .await?
@@ -119,7 +119,7 @@ struct Automatic {
 
 /// The comment of a "no" Vectispire gives: the rule and what the measurement found.
 #[must_use]
-pub fn generated_comment(line: &LineMeasurement) -> String {
+pub(crate) fn generated_comment(line: &LineMeasurement) -> String {
     clip(
         &format!(
             "Measured by Vectispire ({}): {}",
@@ -219,7 +219,7 @@ fn described(project: &str, revision: i64, automatic: &Automatic) -> String {
 /// Vectispire answers one draft's measured lines from what the rules find over `repositories` — behind the
 /// conditional statement on the edition read before measuring, read again a few times when a person wrote
 /// meanwhile. How many lines were written.
-pub async fn answer_automatically(
+pub(crate) async fn answer_automatically(
     ctx: &service::Context<'_>,
     project: (i64, &str),
     repositories: &[i64],
@@ -287,7 +287,10 @@ pub async fn answer_automatically(
 /// `answerFromEvidence`: the draft checklist of the project a repository is filed in, answered from the new
 /// evidence — nothing when the setting is off, the repository is in no project, or no template's newest
 /// revision is a draft. Vectispire's own allowance is everything: the rules measure the whole project.
-pub async fn answer_from_evidence(ctx: &service::Context<'_>, repository: i64) -> Result<usize> {
+pub(crate) async fn answer_from_evidence(
+    ctx: &service::Context<'_>,
+    repository: i64,
+) -> Result<usize> {
     if !auto_answer_on(ctx.db).await? {
         return Ok(0);
     }

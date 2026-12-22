@@ -45,11 +45,11 @@ use vectispire_storage::{issue_tickets, settings_admin, tracker_token};
 const CLAIM: Duration = Duration::minutes(10);
 
 /// How often the sweep and the token check run: hourly, as Java's maintenance tasks.
-pub const SWEEP_INTERVAL: std::time::Duration = std::time::Duration::from_secs(3600);
+pub(crate) const SWEEP_INTERVAL: std::time::Duration = std::time::Duration::from_secs(3600);
 
 /// The tracker as the settings describe it now, with its token opened.
 #[derive(Debug)]
-pub struct Tracker {
+pub(crate) struct Tracker {
     pub config: TrackerConfig,
     /// `None` when none is set, or no configured key opens it.
     token: Option<Secret>,
@@ -63,7 +63,7 @@ impl Tracker {
     ///
     /// # Errors
     /// The settings could not be read.
-    pub async fn load(state: &AppState) -> vectispire_storage::Result<(Self, Snapshot)> {
+    pub(crate) async fn load(state: &AppState) -> vectispire_storage::Result<(Self, Snapshot)> {
         let snapshot = settings_admin::snapshot(&state.db).await?;
         let config = TrackerConfig::of(&snapshot);
         let token = readable_token(state, snapshot.value(Setting::TicketToken)).await;
@@ -79,13 +79,13 @@ impl Tracker {
     }
 
     #[must_use]
-    pub fn has_token(&self) -> bool {
+    pub(crate) fn has_token(&self) -> bool {
         self.token.is_some()
     }
 
     /// Tickets are opened and closed now: configured, and not suspended.
     #[must_use]
-    pub fn enabled(&self) -> bool {
+    pub(crate) fn enabled(&self) -> bool {
         self.config.enabled(self.has_token())
     }
 
@@ -157,7 +157,7 @@ impl Tracker {
     }
 
     /// Opens a ticket; `None` on any failure, after logging it — the issue is tried again at the next pass.
-    pub async fn open(
+    pub(crate) async fn open(
         &self,
         state: &AppState,
         issue: &TicketableIssue,
@@ -199,7 +199,7 @@ impl Tracker {
     }
 
     /// Closes a ticket Vectispire opened, once its issue is resolved; whether it did.
-    pub async fn close(&self, state: &AppState, reference: &str, reason: &str) -> bool {
+    pub(crate) async fn close(&self, state: &AppState, reference: &str, reason: &str) -> bool {
         if !self.enabled() || reference.trim().is_empty() {
             return false;
         }
@@ -382,7 +382,7 @@ async fn health(state: &AppState) -> vectispire_storage::Result<(TicketTokenStat
 /// Announces what there is to say when it changed since it was last said; the notice, or `None` when it had
 /// been already — here or by another instance. Nothing is said while no token is configured: a removed token
 /// neither expires nor works again.
-pub async fn announce(
+pub(crate) async fn announce(
     state: &AppState,
     now: Instant,
 ) -> vectispire_storage::Result<Option<Notice>> {
@@ -488,7 +488,7 @@ async fn ask_the_tracker(
 }
 
 /// `checkTokenNow`: when the token is saved — asked at once, and announced. Never fails.
-pub async fn check_token_now(state: &AppState) {
+pub(crate) async fn check_token_now(state: &AppState) {
     let now = state.clock.now();
     let checked = async {
         let (tracker, _) = Tracker::load(state).await?;
@@ -700,7 +700,10 @@ async fn close_resolved(state: &AppState, tracker: &Tracker) -> vectispire_stora
 
 /// The sweep and the token check, hourly, for the life of the process — on every instance: the claims keep
 /// two of them off one issue, and the announcement's conditional update off one change.
-pub fn spawn(state: AppState, pulse: crate::maintenance::Pulse) -> tokio::task::JoinHandle<()> {
+pub(crate) fn spawn(
+    state: AppState,
+    pulse: crate::maintenance::Pulse,
+) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         let mut tick = tokio::time::interval(SWEEP_INTERVAL);
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);

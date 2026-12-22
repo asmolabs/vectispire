@@ -25,7 +25,7 @@ use vectispire_storage::retention::{self, AuthTable};
 use vectispire_storage::{StorageError, settings_admin, sla_breaches};
 
 /// Hourly: the purges walk tables that change at the rate scans and builds happen.
-pub const INTERVAL: Duration = Duration::from_secs(3600);
+pub(crate) const INTERVAL: Duration = Duration::from_secs(3600);
 
 /// `SettingsService.asInt`: the stored value as `Integer.parseInt(value.trim())`, the catalogue's default
 /// when there is no row or it does not read — never zero, which on these dials means "keep for ever".
@@ -304,7 +304,7 @@ pub async fn signal_sla_breaches(state: &AppState) -> usize {
 }
 
 /// One turn, in Java's order.
-pub async fn turn(state: &AppState) {
+pub(crate) async fn turn(state: &AppState) {
     lighten_scans(state).await;
     key_repositories(state).await;
     clean_sessions(state).await;
@@ -318,7 +318,10 @@ pub async fn turn(state: &AppState) {
 
 /// The turn, hourly for the life of the process; the first at start, so the rows a deletion left while the
 /// control plane was down, or a database grown past its dials, are seen to at once.
-pub fn spawn(state: AppState, pulse: crate::maintenance::Pulse) -> tokio::task::JoinHandle<()> {
+pub(crate) fn spawn(
+    state: AppState,
+    pulse: crate::maintenance::Pulse,
+) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         let mut tick = tokio::time::interval(INTERVAL);
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);

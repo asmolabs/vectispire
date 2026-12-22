@@ -29,14 +29,14 @@ use vectispire_storage::audit::Record;
 use vectispire_storage::{StorageError, audit, notifications as store, posture};
 
 /// Hourly for a weekly job: the report decides for itself whether one went out since Monday.
-pub const INTERVAL: std::time::Duration = std::time::Duration::from_secs(3600);
+pub(crate) const INTERVAL: std::time::Duration = std::time::Duration::from_secs(3600);
 
 /// The window the "this week" figures cover.
 const WEEK_DAYS: i64 = 7;
 
 /// Why a turn did not send — logged, and tried again next tick.
 #[derive(Debug, thiserror::Error)]
-pub enum DigestFailure {
+pub(crate) enum DigestFailure {
     #[error(transparent)]
     Storage(#[from] StorageError),
     #[error(transparent)]
@@ -187,7 +187,10 @@ async fn counts(state: &AppState) -> Result<Counts, DigestFailure> {
 }
 
 /// The task, for the life of the process: offered at start, then hourly.
-pub fn spawn(state: AppState, pulse: crate::maintenance::Pulse) -> tokio::task::JoinHandle<()> {
+pub(crate) fn spawn(
+    state: AppState,
+    pulse: crate::maintenance::Pulse,
+) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         let mut tick = tokio::time::interval(INTERVAL);
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);

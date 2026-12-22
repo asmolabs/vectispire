@@ -50,7 +50,7 @@ use vectispire_storage::forges::{self as store, Ending};
 use vectispire_storage::integrations;
 
 /// How often the worker looks for waiting runs.
-pub const TICK: std::time::Duration = std::time::Duration::from_secs(5);
+pub(crate) const TICK: std::time::Duration = std::time::Duration::from_secs(5);
 /// How many runs one instance carries out at once.
 const CONCURRENCY: usize = 2;
 
@@ -953,7 +953,10 @@ async fn dispatch_available<C, CFut, R, RFut>(
 
 /// The worker for the life of the process: every five seconds, the lapsed runs recovered and what the pool
 /// has room for claimed and carried out.
-pub fn spawn(state: AppState, pulse: crate::maintenance::Pulse) -> tokio::task::JoinHandle<()> {
+pub(crate) fn spawn(
+    state: AppState,
+    pulse: crate::maintenance::Pulse,
+) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         let slots = Arc::new(Semaphore::new(CONCURRENCY));
         let mut tick = tokio::time::interval(TICK);

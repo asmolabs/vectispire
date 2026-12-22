@@ -22,15 +22,15 @@ use std::sync::{Mutex, PoisonError};
 use vectispire_kernel::instant::{Duration, Instant};
 
 /// How long a verified token is trusted without a new derivation.
-pub const TTL: Duration = Duration::seconds(60);
+pub(crate) const TTL: Duration = Duration::seconds(60);
 /// Entries remembered at once.
-pub const CAPACITY: usize = 4_096;
+pub(crate) const CAPACITY: usize = 4_096;
 
 /// The digest a presented token is remembered under.
-pub type TokenDigest = [u8; 32];
+pub(crate) type TokenDigest = [u8; 32];
 
 #[must_use]
-pub fn digest_of(token: &str) -> TokenDigest {
+pub(crate) fn digest_of(token: &str) -> TokenDigest {
     Sha256::digest(token.as_bytes()).into()
 }
 
@@ -58,7 +58,7 @@ impl Default for VerifiedKeys {
 
 impl VerifiedKeys {
     #[must_use]
-    pub fn new(ttl: Duration, capacity: usize) -> Self {
+    pub(crate) fn new(ttl: Duration, capacity: usize) -> Self {
         Self {
             ttl,
             capacity: capacity.max(1),
@@ -68,7 +68,13 @@ impl VerifiedKeys {
 
     /// Whether `token` was verified against this very row — its id and its stored hash — less than the TTL
     /// ago. An entry that lapsed is forgotten on the way.
-    pub fn holds(&self, token: &TokenDigest, key_id: &str, key_hash: &str, now: Instant) -> bool {
+    pub(crate) fn holds(
+        &self,
+        token: &TokenDigest,
+        key_id: &str,
+        key_hash: &str,
+        now: Instant,
+    ) -> bool {
         let mut entries = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
         let Some(entry) = entries.get(token) else {
             return false;
@@ -81,7 +87,7 @@ impl VerifiedKeys {
     }
 
     /// Remembers a token Argon2 just verified against `key_hash`.
-    pub fn remember(&self, token: TokenDigest, key_id: &str, key_hash: &str, now: Instant) {
+    pub(crate) fn remember(&self, token: TokenDigest, key_id: &str, key_hash: &str, now: Instant) {
         let mut entries = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
         if !entries.contains_key(&token) && entries.len() >= self.capacity {
             // Lapsed entries first; then the oldest. Linear, and only when full: a full cache is a
@@ -109,7 +115,7 @@ impl VerifiedKeys {
 
     /// Forgets every token of `key_id` — called where this instance revokes a key, so its memory holds
     /// nothing of it. Not what makes revocation work (the row does), but nothing outlives its key here.
-    pub fn forget(&self, key_id: &str) {
+    pub(crate) fn forget(&self, key_id: &str) {
         self.entries
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -117,7 +123,8 @@ impl VerifiedKeys {
     }
 
     #[must_use]
-    pub fn len(&self) -> usize {
+    #[cfg(test)]
+    pub(crate) fn len(&self) -> usize {
         self.entries
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -125,7 +132,8 @@ impl VerifiedKeys {
     }
 
     #[must_use]
-    pub fn is_empty(&self) -> bool {
+    #[cfg(test)]
+    pub(crate) fn is_empty(&self) -> bool {
         self.len() == 0
     }
 }

@@ -205,13 +205,13 @@ impl Instance {
 
     /// The host as the syslog header states it: `None` is the NILVALUE.
     #[must_use]
-    pub fn host(&self) -> Option<&str> {
+    pub(crate) fn host(&self) -> Option<&str> {
         self.host.as_deref()
     }
 
     /// The host, `control-plane` when none is known, cut to `limit` characters — the first part of a claim.
     #[must_use]
-    pub fn host_or_default(&self, limit: usize) -> String {
+    pub(crate) fn host_or_default(&self, limit: usize) -> String {
         self.host
             .as_deref()
             .unwrap_or("control-plane")
@@ -222,7 +222,7 @@ impl Instance {
 
     /// `host/kind-suffix`: what a claim of `kind` is taken under by this process.
     #[must_use]
-    pub fn claimant(&self, kind: &str) -> String {
+    pub(crate) fn claimant(&self, kind: &str) -> String {
         format!("{}/{kind}-{}", self.host_or_default(80), self.suffix)
     }
 }
@@ -366,7 +366,7 @@ impl AppState {
 
     /// Whether this deployment has a mail relay — what decides whether mail is a channel at all.
     #[must_use]
-    pub fn mail_relay(&self) -> vectispire_domain::notifications::MailRelay {
+    pub(crate) fn mail_relay(&self) -> vectispire_domain::notifications::MailRelay {
         if self.egress.mail.is_some() {
             vectispire_domain::notifications::MailRelay::Configured
         } else {
@@ -383,7 +383,7 @@ impl AppState {
     }
 
     /// Verifies on a blocking thread under the derivation bound ([`Access::verify_password`]).
-    pub async fn verify_password(
+    pub(crate) async fn verify_password(
         &self,
         password: Secret,
         hash: Option<String>,
@@ -392,7 +392,7 @@ impl AppState {
     }
 
     /// Hashes on a blocking thread under the derivation bound ([`Access::hash_password`]).
-    pub async fn hash_password(&self, password: Secret) -> Result<String, ApiError> {
+    pub(crate) async fn hash_password(&self, password: Secret) -> Result<String, ApiError> {
         self.access.hash_password(password).await
     }
 
@@ -403,7 +403,7 @@ impl AppState {
 
     /// Chains the entries a governance write held in its transaction, now that it has committed — never
     /// failing the caller: one not chained here waits for the `audit-held` job (`vectispire_storage::audit::Held`).
-    pub async fn chain(&self, held: &[vectispire_storage::audit::Held]) {
+    pub(crate) async fn chain(&self, held: &[vectispire_storage::audit::Held]) {
         self.audit
             .chain_all_held(&self.db, held, self.clock.now())
             .await;
@@ -687,7 +687,7 @@ impl Builder {
 impl Access {
     /// Verifies on a blocking thread under the derivation bound. `None` as `hash` verifies the
     /// stand-in, and answers `false` whatever it says.
-    pub async fn verify_password(
+    pub(crate) async fn verify_password(
         &self,
         password: Secret,
         hash: Option<String>,
@@ -724,7 +724,10 @@ impl Access {
     ///
     /// # Errors
     /// 400 `password-breached`; 500 when the list cannot be read (fails closed) or the hash fails.
-    pub async fn hash_new_password(&self, password: NewPassword) -> Result<String, ApiError> {
+    pub(crate) async fn hash_new_password(
+        &self,
+        password: NewPassword,
+    ) -> Result<String, ApiError> {
         self.screen(&password).await?;
         self.hash_password(password.into_secret()).await
     }
@@ -733,7 +736,7 @@ impl Access {
     ///
     /// # Errors
     /// [`InvalidPassword::Breached`], or [`InvalidPassword::BreachListUnavailable`] when the file fails.
-    pub async fn screen(&self, password: &NewPassword) -> Result<(), InvalidPassword> {
+    pub(crate) async fn screen(&self, password: &NewPassword) -> Result<(), InvalidPassword> {
         let Some(list) = self.breached_passwords.clone() else {
             return Ok(());
         };
@@ -754,7 +757,7 @@ impl Access {
 
     /// Hashes on a blocking thread under the same bound. A password a person chose goes through
     /// [`Self::hash_new_password`]; a key or a random stand-in comes as its own secret.
-    pub async fn hash_password(&self, password: Secret) -> Result<String, ApiError> {
+    pub(crate) async fn hash_password(&self, password: Secret) -> Result<String, ApiError> {
         let _permit = self
             .derivations
             .acquire()

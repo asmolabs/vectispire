@@ -38,7 +38,7 @@ pub const PATH: &str = "/actuator/prometheus";
 pub const CONTENT_TYPE: &str = "text/plain; version=0.0.4; charset=utf-8";
 
 /// The route label of a request no route matched — the interface's files, a path served by nothing.
-pub const UNMATCHED: &str = "<unmatched>";
+pub(crate) const UNMATCHED: &str = "<unmatched>";
 
 /// The shortest metrics token accepted, as the SCIM token: a static secret compared on every scrape, held by a
 /// third system (the monitoring stack), whose throttle is per address — its length is what makes guessing it
@@ -96,7 +96,7 @@ impl MetricsToken {
 
     /// In constant time, as every other static secret here.
     #[must_use]
-    pub fn matches(&self, presented: &str) -> bool {
+    pub(crate) fn matches(&self, presented: &str) -> bool {
         vectispire_crypto::secret_equals(self.0.expose(), presented)
     }
 }
@@ -104,7 +104,7 @@ impl MetricsToken {
 /// Whether `headers` carry the configured token as a bearer token. No token configured admits nobody: a
 /// deployment that never set one has no metrics reader, rather than an anonymous one.
 #[must_use]
-pub fn admitted(token: Option<&MetricsToken>, headers: &HeaderMap) -> bool {
+pub(crate) fn admitted(token: Option<&MetricsToken>, headers: &HeaderMap) -> bool {
     let presented = headers
         .get(header::AUTHORIZATION)
         .and_then(|value| value.to_str().ok())
@@ -115,7 +115,7 @@ pub fn admitted(token: Option<&MetricsToken>, headers: &HeaderMap) -> bool {
 /// The scraper, authenticated by the metrics token. Taken only by [`scrape`]: no other route compares the token,
 /// so it opens nothing else, and no other credential opens this.
 #[derive(Debug)]
-pub struct Scraper;
+pub(crate) struct Scraper;
 
 impl FromRequestParts<AppState> for Scraper {
     type Rejection = ApiError;
@@ -141,7 +141,7 @@ impl FromRequestParts<AppState> for Scraper {
 /// The method label: the standard methods by name, anything else `other` — a method is a client's free text, and
 /// each new one would otherwise be a new series.
 #[must_use]
-pub fn method_label(method: &Method) -> &'static str {
+pub(crate) fn method_label(method: &Method) -> &'static str {
     match *method {
         Method::GET => "GET",
         Method::HEAD => "HEAD",
@@ -167,13 +167,13 @@ struct Series {
 /// The requests answered since start, by method and route template. Per process, as Prometheus expects of a
 /// counter: a restart resets them, and `rate()` reads the reset as one.
 #[derive(Debug, Default)]
-pub struct Requests {
+pub(crate) struct Requests {
     series: Mutex<BTreeMap<&'static str, BTreeMap<Box<str>, Series>>>,
 }
 
 impl Requests {
     /// One request answered. `route`: its matched path, `None` when no route matched — never the raw path.
-    pub fn observe(
+    pub(crate) fn observe(
         &self,
         method: &Method,
         route: Option<&str>,
@@ -267,7 +267,7 @@ impl Requests {
 
 /// Counts every request into `requests` once answered: outside the load bound and the deadline, so a request shed
 /// or cut is counted with the 503 it was answered.
-pub async fn count(
+pub(crate) async fn count(
     State(requests): State<Arc<Requests>>,
     request: Request,
     next: Next,
@@ -290,7 +290,7 @@ pub async fn count(
 
 /// What a scrape reads besides the requests.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Gauges {
+pub(crate) struct Gauges {
     /// Requests holding a load permit now, and the bound (`VECTISPIRE_MAX_CONCURRENT_REQUESTS`).
     pub in_flight: usize,
     pub max_in_flight: usize,
@@ -310,7 +310,7 @@ pub struct Gauges {
 
 /// The whole page.
 #[must_use]
-pub fn render(requests: &Requests, gauges: &Gauges) -> String {
+pub(crate) fn render(requests: &Requests, gauges: &Gauges) -> String {
     let mut out = String::new();
     header(
         &mut out,
@@ -462,7 +462,7 @@ pub fn render(requests: &Requests, gauges: &Gauges) -> String {
 }
 
 /// `GET /actuator/prometheus`.
-pub async fn scrape(State(state): State<AppState>, _scraper: Scraper) -> Exposition {
+pub(crate) async fn scrape(State(state): State<AppState>, _scraper: Scraper) -> Exposition {
     let pipeline = &state.access.pipeline;
     let database = read_counts(&state).await;
     let gauges = Gauges {
@@ -481,7 +481,7 @@ pub async fn scrape(State(state): State<AppState>, _scraper: Scraper) -> Exposit
 /// The page in Prometheus' text exposition format: a type of its own, so the API contract publishes its media
 /// type ([`CONTENT_TYPE`]) instead of an untyped body.
 #[derive(Debug)]
-pub struct Exposition(pub String);
+pub(crate) struct Exposition(pub String);
 
 impl IntoResponse for Exposition {
     fn into_response(self) -> Response {

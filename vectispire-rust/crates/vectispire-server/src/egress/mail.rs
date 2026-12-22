@@ -36,10 +36,10 @@ use zeroize::Zeroizing;
 
 /// Java's `mail.smtp.connectiontimeout`, `timeout` and `writetimeout`: a relay that accepts a connection and
 /// never answers must not hold the relay's tick for ever.
-pub const TIMEOUT: Duration = Duration::from_secs(10);
+pub(crate) const TIMEOUT: Duration = Duration::from_secs(10);
 
 /// `vectispire.mail.from`'s default.
-pub const DEFAULT_FROM: &str = "vectispire@localhost";
+pub(crate) const DEFAULT_FROM: &str = "vectispire@localhost";
 
 /// Why a message did not leave — said in the log and in the outbox row's `last_error`, never to a client.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]

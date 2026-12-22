@@ -33,23 +33,23 @@ use vectispire_domain::problem::ProblemCode;
 use vectispire_kernel::digest::sha256_hex;
 
 /// `VECTISPIRE_CLAMAV_ADDRESS`.
-pub const ADDRESS: &str = "VECTISPIRE_CLAMAV_ADDRESS";
+pub(crate) const ADDRESS: &str = "VECTISPIRE_CLAMAV_ADDRESS";
 /// `VECTISPIRE_CLAMAV_CONNECT_TIMEOUT`, a duration (`5s`, `PT5S`).
-pub const CONNECT_TIMEOUT: &str = "VECTISPIRE_CLAMAV_CONNECT_TIMEOUT";
+pub(crate) const CONNECT_TIMEOUT: &str = "VECTISPIRE_CLAMAV_CONNECT_TIMEOUT";
 /// `VECTISPIRE_CLAMAV_SCAN_TIMEOUT`, a duration.
-pub const SCAN_TIMEOUT: &str = "VECTISPIRE_CLAMAV_SCAN_TIMEOUT";
+pub(crate) const SCAN_TIMEOUT: &str = "VECTISPIRE_CLAMAV_SCAN_TIMEOUT";
 
 const DEFAULT_CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// How many files of one upload are streamed to clamd at once — a rule set's thousands — each on a connection of
 /// its own: enough to keep clamd's threads busy, few enough that one upload does not take them all (clamd's
 /// `MaxThreads` is ten by default).
-pub const LANES: usize = 4;
+pub(crate) const LANES: usize = 4;
 
 /// The most one upload's scanning may take, all its files together: under the long request deadline
 /// (`pipeline::LONG_ROUTES`, ten minutes by default). Each file has the scan timeout besides; eight thousand files
 /// at that timeout one after the other would have been days.
-pub const UPLOAD_BUDGET: Duration = Duration::from_secs(5 * 60);
+pub(crate) const UPLOAD_BUDGET: Duration = Duration::from_secs(5 * 60);
 
 // `sweep_files` joins its lanes by name.
 const _: () = assert!(LANES == 4);
@@ -72,7 +72,7 @@ pub enum UploadKind {
 
 impl UploadKind {
     /// Every upload route — each one scanned.
-    pub const ALL: [Self; 8] = [
+    pub(crate) const ALL: [Self; 8] = [
         Self::SarifReport,
         Self::CoverageReport,
         Self::TestReport,
@@ -118,7 +118,7 @@ impl UploadKind {
 
     /// The upload's name in a sentence.
     #[must_use]
-    pub const fn described(self) -> &'static str {
+    pub(crate) const fn described(self) -> &'static str {
         match self {
             Self::SarifReport => "SARIF report",
             Self::CoverageReport => "coverage report",
@@ -143,7 +143,7 @@ impl UploadKind {
 
 /// One upload, as the refusal and the audit entry name it.
 #[derive(Debug, Clone)]
-pub struct Upload {
+pub(crate) struct Upload {
     pub kind: UploadKind,
     /// The audit entry's resource: the repository, the template's version, the checklist…
     pub resource: String,
@@ -151,7 +151,7 @@ pub struct Upload {
 
 impl Upload {
     #[must_use]
-    pub fn new(kind: UploadKind, resource: impl Into<String>) -> Self {
+    pub(crate) fn new(kind: UploadKind, resource: impl Into<String>) -> Self {
         Self {
             kind,
             resource: resource.into(),
@@ -162,7 +162,7 @@ impl Upload {
 /// One file of an upload, **scanned on its own**: an engine recognises a file's type, and signatures such as
 /// EICAR's, from the file's first bytes, which a file appended to another no longer has.
 #[derive(Debug, Clone, Copy)]
-pub struct File<'a> {
+pub(crate) struct File<'a> {
     /// The name the uploader gave it, when it has one.
     pub name: Option<&'a str>,
     pub content: &'a [u8],
@@ -170,7 +170,7 @@ pub struct File<'a> {
 
 impl<'a> File<'a> {
     #[must_use]
-    pub const fn new(content: &'a [u8]) -> Self {
+    pub(crate) const fn new(content: &'a [u8]) -> Self {
         Self {
             name: None,
             content,
@@ -178,7 +178,7 @@ impl<'a> File<'a> {
     }
 
     #[must_use]
-    pub const fn named(name: &'a str, content: &'a [u8]) -> Self {
+    pub(crate) const fn named(name: &'a str, content: &'a [u8]) -> Self {
         Self {
             name: Some(name),
             content,
@@ -208,7 +208,7 @@ impl Antivirus {
 /// # Errors
 /// An address that is not `host[:port]` — a URL, a path, a port outside 1–65535 — or a timeout that is not a
 /// positive duration, naming the variable.
-pub fn settings(
+pub(crate) fn settings(
     env: &dyn Fn(&str) -> Option<String>,
 ) -> Result<Option<ClamdSettings>, ConfigError> {
     let Some(raw) = env(ADDRESS).filter(|value| !value.trim().is_empty()) else {
@@ -356,7 +356,7 @@ pub async fn verify(clamd: &Clamd, bytes: usize, route: &'static str) -> Result<
 /// # Errors
 /// 422 `upload-infected` with the signature, audited `UPLOAD_INFECTED` in the caller's name; 503
 /// `antivirus-unavailable` when clamd gave no verdict, or not within the budget, its cause in the log only.
-pub async fn screen<R: Requirement, A: Admission>(
+pub(crate) async fn screen<R: Requirement, A: Admission>(
     state: &AppState,
     caller: &Caller<R, A>,
     upload: &Upload,
@@ -377,7 +377,7 @@ pub async fn screen<R: Requirement, A: Admission>(
 
 /// What scanning an upload's files came to.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Swept {
+pub(crate) enum Swept {
     Clean,
     /// The file at this index holds this signature.
     Infected(usize, clamd::Signature),
@@ -387,7 +387,7 @@ pub enum Swept {
 /// Every file through `clamd`, [`LANES`] at a time, within `budget`; the first that is not clean stops the others.
 /// Of an infected file and a failure found together, the infected file is answered: it is the refusal that says
 /// more, and the one audited.
-pub async fn sweep_files(clamd: &Clamd, files: &[File<'_>], budget: Duration) -> Swept {
+pub(crate) async fn sweep_files(clamd: &Clamd, files: &[File<'_>], budget: Duration) -> Swept {
     use std::sync::atomic::{AtomicBool, Ordering};
     let stop = AtomicBool::new(false);
     let lane = |first: usize| {

@@ -25,11 +25,11 @@ use vectispire_domain::outbound::Policy;
 use vectispire_kernel::instant::{Duration, Instant};
 
 /// How long an answer is kept: the catalogue changes by the day, not by the scan.
-pub const CACHE_TTL: Duration = Duration::hours(24);
+pub(crate) const CACHE_TTL: Duration = Duration::hours(24);
 
 /// Why the step did not run.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-pub enum LookupFailed {
+pub(crate) enum LookupFailed {
     /// The guard refused the catalogue, or it did not answer usefully: Java's `OutboundFailureException`.
     #[error(transparent)]
     Lookup(#[from] SendError),
@@ -68,7 +68,7 @@ impl Default for EndOfLifeLookup {
 impl EndOfLifeLookup {
     /// `https://endoflife.date/api/v1`, public addresses only — Java's `OutboundPolicy.PUBLIC_ONLY`.
     #[must_use]
-    pub fn endoflife_date() -> Self {
+    pub(crate) fn endoflife_date() -> Self {
         Self::at(API_ROOT, Policy::PublicOnly)
     }
 
@@ -89,7 +89,7 @@ impl EndOfLifeLookup {
     /// # Errors
     /// Any lookup that did not answer, even one of several: a partial pass would declare the type examined
     /// while one product was never looked at, resolving that product's issue and not its neighbours'.
-    pub async fn findings(
+    pub(crate) async fn findings(
         &self,
         http: &OutboundJson,
         catalogue: &Catalogue,

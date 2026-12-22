@@ -1,5 +1,5 @@
-pub mod ai;
-pub mod inbound;
+pub(crate) mod ai;
+pub(crate) mod inbound;
 pub mod kms;
 pub mod mail;
 pub mod notify;

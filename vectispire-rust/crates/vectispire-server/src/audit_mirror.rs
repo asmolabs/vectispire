@@ -24,7 +24,7 @@ pub struct FileMirror {
 /// The mirror could not be read at all: the verification fails rather than report "nothing missing".
 #[derive(Debug, thiserror::Error)]
 #[error("The audit mirror at {path} could not be read: {cause}")]
-pub struct MirrorUnreadable {
+pub(crate) struct MirrorUnreadable {
     path: String,
     cause: std::io::Error,
 }
@@ -65,7 +65,7 @@ impl FileMirror {
     /// Every entry hash the file holds, in the order written. No file yet is not an error: a mirror freshly
     /// configured has none until its first entry, and "the mirror holds nothing" is then true. A line that
     /// is no entry is skipped — the counts then differ from the table's, which is the finding.
-    pub fn entry_hashes(&self) -> Result<Vec<String>, MirrorUnreadable> {
+    pub(crate) fn entry_hashes(&self) -> Result<Vec<String>, MirrorUnreadable> {
         let unreadable = |cause| MirrorUnreadable {
             path: self.path.display().to_string(),
             cause,

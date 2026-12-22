@@ -84,7 +84,7 @@ where
 /// # Errors
 /// As a revision's read; 400 for an answer the version does not offer or a digest on an unmeasured line; 409
 /// for a line changed since the edition read, a revision no longer a draft, a measurement changed.
-pub async fn answer(
+pub(crate) async fn answer(
     ctx: &Context<'_>,
     actor: &Actor,
     project: &Project,
@@ -317,7 +317,7 @@ fn shown(lines: &[ItemRow], request: &AsMeasuredRequest) -> Outcome<BTreeMap<i64
 /// # Errors
 /// As a revision's read; 400 for a malformed list; 409 for a revision no longer a draft or changed since the
 /// edition read.
-pub async fn answer_as_measured(
+pub(crate) async fn answer_as_measured(
     ctx: &Context<'_>,
     actor: &Actor,
     project: &Project,
@@ -428,7 +428,7 @@ pub async fn answer_as_measured(
 ///
 /// # Errors
 /// As [`answer`]; 409 when the line has no carried answer awaiting confirmation.
-pub async fn confirm(
+pub(crate) async fn confirm(
     ctx: &Context<'_>,
     actor: &Actor,
     project: &Project,
@@ -501,7 +501,7 @@ fn dated(performed: time::Date, item: &ItemRow) -> (Instant, Option<Instant>) {
 ///
 /// # Errors
 /// As [`answer`]; 400 for a link or a day that is not one.
-pub async fn attach_link(
+pub(crate) async fn attach_link(
     ctx: &Context<'_>,
     actor: &Actor,
     project: &Project,
@@ -544,7 +544,7 @@ pub async fn attach_link(
 
 /// An uploaded proof as the route received it: the query, the declared media type, the bytes.
 #[derive(Debug, Clone, Copy)]
-pub struct FileProof<'a> {
+pub(crate) struct FileProof<'a> {
     pub query: &'a FileQuery,
     pub declared_type: Option<&'a str>,
     pub content: &'a [u8],
@@ -552,7 +552,7 @@ pub struct FileProof<'a> {
 
 /// An upload every check but the antivirus has let through: what the route screens, then attaches.
 #[derive(Debug)]
-pub struct PreparedFile<'a> {
+pub(crate) struct PreparedFile<'a> {
     checklist: ChecklistRow,
     seen: i64,
     item: ItemRow,
@@ -565,13 +565,13 @@ pub struct PreparedFile<'a> {
 impl PreparedFile<'_> {
     /// The upload's file name, as the antivirus names it in a refusal.
     #[must_use]
-    pub fn name(&self) -> &str {
+    pub(crate) fn name(&self) -> &str {
         &self.name
     }
 
     /// What the antivirus's audit entry names: `project/revision`.
     #[must_use]
-    pub fn resource(&self, project: &Project) -> String {
+    pub(crate) fn resource(&self, project: &Project) -> String {
         project.resource(self.checklist.revision)
     }
 }
@@ -580,7 +580,7 @@ impl PreparedFile<'_> {
 ///
 /// # Errors
 /// As [`answer`]; 400 for a name, a media type or a day that is not one, and for an empty file.
-pub async fn prepare_file<'a>(
+pub(crate) async fn prepare_file<'a>(
     ctx: &Context<'_>,
     project: &Project,
     (number, line): (&str, &str),
@@ -617,7 +617,7 @@ pub async fn prepare_file<'a>(
 ///
 /// # Errors
 /// 409 for a line changed since the edition read, a revision no longer a draft.
-pub async fn attach_file(
+pub(crate) async fn attach_file(
     ctx: &Context<'_>,
     actor: &Actor,
     project: &Project,
@@ -673,7 +673,7 @@ pub async fn attach_file(
 /// # Errors
 /// As a revision's read; "no proof" (404); 409 for a proof already withdrawn, a line changed since the edition
 /// read, a revision no longer a draft.
-pub async fn withdraw(
+pub(crate) async fn withdraw(
     ctx: &Context<'_>,
     actor: &Actor,
     project: &Project,

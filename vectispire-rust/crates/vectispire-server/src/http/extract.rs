@@ -18,7 +18,7 @@ const UNREADABLE: &str =
 
 /// A JSON body.
 #[derive(Debug)]
-pub struct Body<T>(pub T);
+pub(crate) struct Body<T>(pub T);
 
 impl<S: Send + Sync, T: DeserializeOwned> FromRequest<S> for Body<T> {
     type Rejection = ApiError;
@@ -47,7 +47,7 @@ impl<S: Send + Sync, T: DeserializeOwned> FromRequest<S> for Body<T> {
 
 /// A query string. A parameter given twice, or of the wrong type, is a 400 rather than a guess.
 #[derive(Debug)]
-pub struct Params<T>(pub T);
+pub(crate) struct Params<T>(pub T);
 
 impl<S: Send + Sync, T: DeserializeOwned> FromRequestParts<S> for Params<T> {
     type Rejection = ApiError;
@@ -68,13 +68,13 @@ impl<S: Send + Sync, T: DeserializeOwned> FromRequestParts<S> for Params<T> {
 /// The parameters of a query struct a client may give as a list — repeated (`?branches=main&branches=develop`) or
 /// comma-separated (`?branches=main,develop`), as Spring binds a `List<String>`. Each is read as one text, its
 /// values joined by commas, for the route to split.
-pub trait ListedParams {
+pub(crate) trait ListedParams {
     const LISTS: &'static [&'static str];
 }
 
 /// A query string whose [`ListedParams`] may be repeated; any other parameter given twice is still a 400.
 #[derive(Debug)]
-pub struct ListParams<T>(pub T);
+pub(crate) struct ListParams<T>(pub T);
 
 impl<S: Send + Sync, T: DeserializeOwned + ListedParams> FromRequestParts<S> for ListParams<T> {
     type Rejection = ApiError;
@@ -114,7 +114,7 @@ impl<S: Send + Sync, T: DeserializeOwned + ListedParams> FromRequestParts<S> for
 /// the route's `DefaultBodyLimit` sets. Past it, the 413 problem Java's `RequestBodyLimitFilter`
 /// answers, naming the ceiling, rather than axum's plain text.
 #[derive(Debug)]
-pub struct RawBody<const LIMIT: usize>(pub axum::body::Bytes);
+pub(crate) struct RawBody<const LIMIT: usize>(pub axum::body::Bytes);
 
 impl<S: Send + Sync, const LIMIT: usize> FromRequest<S> for RawBody<LIMIT> {
     type Rejection = ApiError;
@@ -151,7 +151,7 @@ fn too_large(limit: usize) -> ApiError {
 /// images), readable by this process's user alone, and unlinked at once: a result holds an SBOM and
 /// findings, and a process killed half-way leaves nothing behind to read or to fill the disk.
 #[derive(Debug)]
-pub struct SpooledBody<const LIMIT: usize>(pub Spooled);
+pub(crate) struct SpooledBody<const LIMIT: usize>(pub Spooled);
 
 impl<S: Send + Sync, const LIMIT: usize> FromRequest<S> for SpooledBody<LIMIT> {
     type Rejection = ApiError;
@@ -163,7 +163,7 @@ impl<S: Send + Sync, const LIMIT: usize> FromRequest<S> for SpooledBody<LIMIT> {
 
 /// What [`SpooledBody`] holds of a body: where it is, how long, and its digest.
 #[derive(Debug)]
-pub struct Spooled {
+pub(crate) struct Spooled {
     file: std::fs::File,
     length: u64,
     sha256: [u8; 32],
@@ -231,20 +231,15 @@ impl Spooled {
 
     /// The SHA-256 of the body as it arrived — what a signature over the body covers.
     #[must_use]
-    pub const fn sha256(&self) -> &[u8; 32] {
+    pub(crate) const fn sha256(&self) -> &[u8; 32] {
         &self.sha256
-    }
-
-    #[must_use]
-    pub const fn length(&self) -> u64 {
-        self.length
     }
 
     /// The body from its first byte. Blocking: call it where blocking is allowed.
     ///
     /// # Errors
     /// What the file refuses.
-    pub fn reader(&mut self) -> std::io::Result<impl std::io::Read + '_> {
+    pub(crate) fn reader(&mut self) -> std::io::Result<impl std::io::Read + '_> {
         use std::io::Seek as _;
         self.file.rewind()?;
         Ok(std::io::BufReader::new(&self.file))
@@ -275,7 +270,7 @@ async fn spool_file() -> std::io::Result<(tokio::fs::File, Option<std::path::Pat
 /// A JSON body a route reads when one is sent — Java's `@RequestBody(required = false)`: no body is
 /// `None`; a body is held to [`Body`]'s rules.
 #[derive(Debug)]
-pub struct OptionalBody<T>(pub Option<T>);
+pub(crate) struct OptionalBody<T>(pub Option<T>);
 
 impl<S: Send + Sync, T: DeserializeOwned> FromRequest<S> for OptionalBody<T> {
     type Rejection = ApiError;
@@ -359,7 +354,7 @@ mod tests {
             .await
             .expect("under the ceiling");
         let expected = vec![b'x'; 10 * CHUNK + 7];
-        assert_eq!(spooled.length(), expected.len() as u64);
+        assert_eq!(spooled.length, expected.len() as u64);
         assert_eq!(
             spooled.sha256(),
             &vectispire_kernel::digest::sha256(&[expected.as_slice()])

@@ -251,7 +251,7 @@ async fn require_another_person(
 // ------------------------------------------------------------------ reads
 
 /// Every template by slug, with its versions; all or one page.
-pub async fn list(
+pub(crate) async fn list(
     ctx: &Context<'_>,
     window: Option<ListWindow>,
 ) -> Result<Vec<TemplateView>, Failure> {
@@ -274,14 +274,18 @@ pub async fn list(
 }
 
 /// One template by slug, with its versions.
-pub async fn get_one(ctx: &Context<'_>, slug: &str) -> Result<TemplateView, Failure> {
+pub(crate) async fn get_one(ctx: &Context<'_>, slug: &str) -> Result<TemplateView, Failure> {
     let template = require_template(ctx, slug).await?;
     let versions = store::versions(ctx.db, template.id).await?;
     Ok(TemplateView::of(&template, &versions))
 }
 
 /// One version of a template.
-pub async fn version(ctx: &Context<'_>, slug: &str, ordinal: i64) -> Result<VersionView, Failure> {
+pub(crate) async fn version(
+    ctx: &Context<'_>,
+    slug: &str,
+    ordinal: i64,
+) -> Result<VersionView, Failure> {
     let template = require_template(ctx, slug).await?;
     let version = require_version(ctx, &template, ordinal).await?;
     version_view(ctx, &template, version.id).await
@@ -289,7 +293,7 @@ pub async fn version(ctx: &Context<'_>, slug: &str, ordinal: i64) -> Result<Vers
 
 /// The proposal from the workbook's structure, the confirmed layout, a sheet's cells, and each
 /// item's pairing with the previous version.
-pub async fn preview(
+pub(crate) async fn preview(
     ctx: &Context<'_>,
     slug: &str,
     ordinal: i64,
@@ -379,7 +383,7 @@ pub async fn preview(
 // ------------------------------------------------------------------ writes
 
 /// Import an `.xlsx` workbook as a template's next draft version (creating the template on a new slug).
-pub async fn import(
+pub(crate) async fn import(
     ctx: &Context<'_>,
     actor: &Actor,
     slug: &Slug,
@@ -444,7 +448,7 @@ pub async fn import(
 }
 
 /// Confirm a draft's layout and answer words, and read its items by it.
-pub async fn confirm_layout(
+pub(crate) async fn confirm_layout(
     ctx: &Context<'_>,
     actor: &Actor,
     slug: &str,
@@ -503,7 +507,7 @@ pub async fn confirm_layout(
 }
 
 /// Pair added items with removed ones from the previous version so project answers follow them.
-pub async fn pair_items(
+pub(crate) async fn pair_items(
     ctx: &Context<'_>,
     actor: &Actor,
     slug: &str,
@@ -571,7 +575,7 @@ pub async fn pair_items(
 }
 
 /// Set evidence requirements and validity windows on a draft's listed lines.
-pub async fn set_evidence(
+pub(crate) async fn set_evidence(
     ctx: &Context<'_>,
     actor: &Actor,
     slug: &str,
@@ -647,7 +651,7 @@ pub async fn set_evidence(
 }
 
 /// Bind or unbind measurement rules on a draft's listed lines.
-pub async fn bind_rules(
+pub(crate) async fn bind_rules(
     ctx: &Context<'_>,
     actor: &Actor,
     slug: &str,
@@ -719,7 +723,7 @@ pub async fn bind_rules(
 }
 
 /// Derive a new draft from a published version, without a new file.
-pub async fn derive(
+pub(crate) async fn derive(
     ctx: &Context<'_>,
     actor: &Actor,
     slug: &str,
@@ -774,7 +778,7 @@ pub async fn derive(
 }
 
 /// Publish a draft version so projects can open their checklists on it.
-pub async fn publish(
+pub(crate) async fn publish(
     ctx: &Context<'_>,
     actor: &Actor,
     slug: &str,
@@ -829,7 +833,7 @@ pub async fn publish(
 }
 
 /// Retire a published version or set aside a draft.
-pub async fn retire(
+pub(crate) async fn retire(
     ctx: &Context<'_>,
     actor: &Actor,
     slug: &str,

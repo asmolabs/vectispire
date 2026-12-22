@@ -24,13 +24,13 @@ use axum::http::{HeaderName, HeaderValue, header};
 use axum::middleware::Next;
 use axum::response::Response;
 
-pub const CONTENT_SECURITY_POLICY: &str = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; \
+pub(crate) const CONTENT_SECURITY_POLICY: &str = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; \
     style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; \
     object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 
 // No `bluetooth`: Chromium does not know the feature and logs a warning on every page — a header that
 // names what the browser ignores protects nothing (Java's carried it).
-pub const PERMISSIONS_POLICY: &str = "accelerometer=(), camera=(), display-capture=(), geolocation=(), \
+pub(crate) const PERMISSIONS_POLICY: &str = "accelerometer=(), camera=(), display-capture=(), geolocation=(), \
     gyroscope=(), hid=(), magnetometer=(), microphone=(), midi=(), payment=(), serial=(), usb=()";
 
 /// The paths whose answers are about one caller at one moment, and so never cached: the API, SCIM — which
@@ -47,7 +47,7 @@ pub(crate) fn private(path: &str) -> bool {
         .any(|prefix| path.starts_with(prefix))
 }
 
-pub async fn security_headers(request: Request, next: Next) -> Response {
+pub(crate) async fn security_headers(request: Request, next: Next) -> Response {
     let api = private(request.uri().path());
     let mut response = next.run(request).await;
     let headers = response.headers_mut();

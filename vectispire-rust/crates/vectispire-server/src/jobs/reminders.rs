@@ -32,7 +32,7 @@ use vectispire_storage::users::Account;
 use vectispire_storage::{StorageError, accounts, audit, checklists, notifications, solutions};
 
 /// Hourly for a weekly job: the log decides whether a recipient was written to this week.
-pub const INTERVAL: std::time::Duration = std::time::Duration::from_secs(3600);
+pub(crate) const INTERVAL: std::time::Duration = std::time::Duration::from_secs(3600);
 
 /// What this task remembers between its turns: the sends of this week whose mark the audit log refused. Lost
 /// with the process, which then sends that one once more — a restart is rarer than the tick.
@@ -390,7 +390,10 @@ async fn due(state: &AppState) -> Result<Due, StorageError> {
 }
 
 /// The task, for the life of the process: offered at start, then hourly, remembering its unmarked sends.
-pub fn spawn(state: AppState, pulse: crate::maintenance::Pulse) -> tokio::task::JoinHandle<()> {
+pub(crate) fn spawn(
+    state: AppState,
+    pulse: crate::maintenance::Pulse,
+) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         let mut ledger = Ledger::default();
         let mut tick = tokio::time::interval(INTERVAL);

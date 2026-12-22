@@ -30,7 +30,7 @@ use vectispire_domain::siem::{LABEL, SiemProtocol, octet_counted};
 pub const MAX_DATAGRAM: usize = 65_507;
 
 /// Long enough for a slow collector, short enough not to hold the relay — the HTTP sender's.
-pub const TIMEOUT: Duration = Duration::from_secs(10);
+pub(crate) const TIMEOUT: Duration = Duration::from_secs(10);
 
 /// The syslog transport. Cheap to build: the default trust store is read once per process.
 #[derive(Debug, Clone)]
@@ -76,7 +76,10 @@ impl SyslogSender {
     ///
     /// # Errors
     /// A certificate the TLS stack refuses as an anchor: "the pinned CA could not be loaded".
-    pub fn pinned(&self, ca: &vectispire_domain::pinned_ca::PinnedCa) -> Result<Self, SendError> {
+    pub(crate) fn pinned(
+        &self,
+        ca: &vectispire_domain::pinned_ca::PinnedCa,
+    ) -> Result<Self, SendError> {
         let mut roots = RootCertStore::empty();
         for anchor in ca.anchors() {
             roots

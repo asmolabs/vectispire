@@ -30,7 +30,7 @@ pub struct Target {
 impl Target {
     /// How a sentence names the server.
     #[must_use]
-    pub fn where_(&self) -> String {
+    pub(crate) fn where_(&self) -> String {
         format!(
             "{} at {}",
             self.address.edition.label(),
@@ -83,7 +83,7 @@ fn unsent(target: &Target, failure: SendError) -> ConnectionRefusal {
 ///
 /// # Errors
 /// [`ConnectionRefusal`] for every reason the connection is not made.
-pub async fn probe(
+pub(crate) async fn probe(
     state: &AppState,
     target: &Target,
     token: &str,
