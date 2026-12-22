@@ -380,7 +380,7 @@ pub async fn build(
         ))
     });
 
-    let summary = crate::routes::compliance_estate(state, &scope.visibility())
+    let summary = crate::compliance_service::estate(state, &scope.visibility())
         .await?
         .summary(SummaryScope::Estate);
     let compliance = Compliance {

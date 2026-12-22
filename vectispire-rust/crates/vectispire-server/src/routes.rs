@@ -6,7 +6,7 @@ mod findings;
 mod platform;
 
 pub(crate) use delivery::project_checklists;
-use {assessment::*, delivery::*, findings::*, platform::*};
+use {delivery::*, findings::*, platform::*};
 
 use crate::error::ApiError;
 use crate::state::AppState;
@@ -19,8 +19,6 @@ use tower_http::services::{ServeDir, ServeFile};
 pub use crate::auth::ANONYMOUS;
 /// The longest an agent's claim waits for work: every deadline must exceed it.
 pub(crate) use agent::MAX_WAIT_SECONDS as AGENT_LONG_POLL_SECONDS;
-/// The compliance summary over a scope, for the project export.
-pub(crate) use compliance::estate as compliance_estate;
 
 /// The ceiling on every request body a route does not set its own for (ASVS 13.1): counted as it
 /// is read, whatever its declared length.
