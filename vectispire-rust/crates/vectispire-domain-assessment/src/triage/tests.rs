@@ -744,3 +744,44 @@ fn an_endorsement_refusal_and_its_record_say_what_waits_for_whom() {
         None
     );
 }
+
+#[test]
+fn an_entry_says_an_endorsement_as_one_and_any_other_decision_as_itself() {
+    // Endorsed: the request is named, never the status the issue still holds.
+    assert_eq!(
+        decided_description(
+            TriageStatus::PendingApproval,
+            Some(TriageStatus::NotAffected),
+            Some(VexJustification::ComponentNotPresent),
+            true
+        ),
+        endorsement_description(TriageStatus::NotAffected)
+    );
+    // A request queued, not endorsed: the decision's own sentence.
+    assert_eq!(
+        decided_description(
+            TriageStatus::PendingApproval,
+            Some(TriageStatus::NotAffected),
+            None,
+            false
+        ),
+        "Triage \"pending_approval\" asking for \"not_affected\""
+    );
+    // Nothing was asked for, so nothing was endorsed whatever the flag says.
+    assert_eq!(
+        decided_description(TriageStatus::Affected, None, None, true),
+        "Triage \"affected\""
+    );
+}
+
+#[test]
+fn a_bulk_entry_counts_what_was_only_endorsed() {
+    assert_eq!(
+        bulk_decided_description(TriageStatus::Fixed, 3, None, 0),
+        bulk_audit_description(TriageStatus::Fixed, 3, None)
+    );
+    assert_eq!(
+        bulk_decided_description(TriageStatus::NotAffected, 3, None, 2),
+        "Bulk triage \"not_affected\" on 3 issues — per-issue transitions are in each issue's triage history; 2 endorsed, waiting for a CISO or an administrator to grant them"
+    );
+}

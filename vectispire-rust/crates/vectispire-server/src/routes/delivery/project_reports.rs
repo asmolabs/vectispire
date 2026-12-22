@@ -13,8 +13,8 @@
 use crate::auth::{AnyAccount, Scoped};
 use crate::error::{ApiError, ApiResult};
 use crate::extract::{Body, Params};
+use crate::project_scope::require_whole_project;
 use crate::routes::accounts::{ListQuery, path_id};
-use crate::routes::report_plugins::require_whole_project;
 use crate::segment;
 use crate::state::AppState;
 use axum::Json;
