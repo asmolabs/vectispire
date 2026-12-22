@@ -129,6 +129,83 @@ fn day(name: &'static str, raw: Option<&str>) -> Result<Option<Instant>, ScanHis
         .map_err(|_| refused())
 }
 
+/// What the scan history can be read in order of — each a column of `t_scan` the storage names, the target's
+/// name being another table's. Unasked, the newest first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ScanSort {
+    Created,
+    Status,
+    Duration,
+    Findings,
+    NewIssues,
+}
+
+impl ScanSort {
+    pub const ALL: [Self; 5] = [
+        Self::Created,
+        Self::Status,
+        Self::Duration,
+        Self::Findings,
+        Self::NewIssues,
+    ];
+
+    #[must_use]
+    pub const fn wire_name(self) -> &'static str {
+        match self {
+            Self::Created => "created",
+            Self::Status => "status",
+            Self::Duration => "duration",
+            Self::Findings => "findings",
+            Self::NewIssues => "new_issues",
+        }
+    }
+}
+
+/// The column and the direction.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ScanOrder {
+    pub by: ScanSort,
+    pub descending: bool,
+}
+
+impl Default for ScanOrder {
+    fn default() -> Self {
+        Self {
+            by: ScanSort::Created,
+            descending: true,
+        }
+    }
+}
+
+/// A `sort` that names none of the orders: the request's word, and the ones it may use.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("Unknown sort \"{0}\". Expected one of: {expected}, each with a leading - to reverse it.", expected = ScanSort::ALL.map(ScanSort::wire_name).join(", "))]
+pub struct UnknownSort(pub String);
+
+impl ScanOrder {
+    /// `created`, `-created`, …: a wire name, a leading `-` for descending. `None` for anything else.
+    #[must_use]
+    pub fn parse(raw: &str) -> Option<Self> {
+        let raw = raw.trim();
+        let (descending, name) = raw
+            .strip_prefix('-')
+            .map_or((false, raw), |rest| (true, rest));
+        ScanSort::ALL
+            .into_iter()
+            .find(|s| s.wire_name() == name.to_lowercase())
+            .map(|by| Self { by, descending })
+    }
+
+    /// The order a request asks: the default when it asks none (absent or blank), its own when it names one,
+    /// and a refusal naming the choices otherwise — the word is never passed on to the statement.
+    pub fn asked(sort: Option<&str>) -> Result<Self, UnknownSort> {
+        match sort.map(str::trim).filter(|s| !s.is_empty()) {
+            None => Ok(Self::default()),
+            Some(raw) => Self::parse(raw).ok_or_else(|| UnknownSort(raw.to_owned())),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -235,6 +312,43 @@ mod tests {
                 ..ScanHistoryParams::default()
             })
             .is_err()
+        );
+    }
+
+    #[test]
+    fn no_sort_is_the_newest_first_and_a_named_one_is_read_with_its_direction() {
+        assert_eq!(ScanOrder::asked(None), Ok(ScanOrder::default()));
+        assert_eq!(ScanOrder::asked(Some("  ")), Ok(ScanOrder::default()));
+        assert_eq!(
+            ScanOrder::default(),
+            ScanOrder {
+                by: ScanSort::Created,
+                descending: true
+            }
+        );
+        assert_eq!(
+            ScanOrder::asked(Some(" -Duration ")),
+            Ok(ScanOrder {
+                by: ScanSort::Duration,
+                descending: true
+            })
+        );
+        assert_eq!(
+            ScanOrder::asked(Some("new_issues")),
+            Ok(ScanOrder {
+                by: ScanSort::NewIssues,
+                descending: false
+            })
+        );
+    }
+
+    #[test]
+    fn an_unknown_sort_is_refused_naming_the_choices() {
+        let refusal = ScanOrder::asked(Some("s.id; drop table t_scan")).expect_err("refused");
+        assert_eq!(
+            refusal.to_string(),
+            "Unknown sort \"s.id; drop table t_scan\". Expected one of: created, status, duration, findings, \
+             new_issues, each with a leading - to reverse it."
         );
     }
 }

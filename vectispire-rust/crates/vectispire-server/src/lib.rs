@@ -24,11 +24,13 @@ pub mod state;
 
 pub(crate) use services::{
     account_requests_service, accounts_service, adoption_service, agent_activity_service,
-    agents_admin_service, api_keys_service, audit_service, auth_service, exceptions_service,
-    gate_register_service, health_service, imports_service, mfa_service, my_work_service,
-    plugins_service, project_scope, rule_sets_service, scan_trigger, scim_service,
-    sessions_service, settings_service, targets_service, teams_service, transparency_service,
-    triage_rules_service,
+    agents_admin_service, api_inventory_service, api_keys_service, attestations_service,
+    audit_service, auth_service, credentials_service, exceptions_service, exports_service,
+    gate_register_service, health_service, imports_service, issues_service, licenses_service,
+    mfa_service, my_work_service, plugins_service, project_scope, projects_service,
+    rule_sets_service, sarif_sources_service, scan_trigger, scans_service, scim_service,
+    sessions_service, settings_service, solutions_service, target_admin_service, targets_service,
+    teams_service, transparency_service, triage_rules_service,
 };
 pub use services::{
     breached_passwords, checklist_document, controls, encryption_census, project_export,

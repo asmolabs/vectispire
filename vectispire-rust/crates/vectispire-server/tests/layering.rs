@@ -42,17 +42,6 @@ const NOT_YET_MOVED: &[&str] = &[
     "delivery/project_reports.rs",
     "delivery/scan_coverage.rs",
     "delivery/tickets.rs",
-    "findings/api_inventory.rs",
-    "findings/attestations.rs",
-    "findings/credentials.rs",
-    "findings/exports.rs",
-    "findings/issues.rs",
-    "findings/licenses.rs",
-    "findings/projects.rs",
-    "findings/sarif_sources.rs",
-    "findings/scans.rs",
-    "findings/solutions.rs",
-    "findings/target_admin.rs",
     "platform/agent.rs",
 ];
 
