@@ -79,7 +79,8 @@ flowchart LR
    (`every_target_route_resolves_visibility`) reads each route's extractors from the router itself:
    a route that takes a path parameter or a query from a caller who may not see every target takes
    that caller as `Scoped<R>`, whose visibility is resolved as the request is admitted — or is named,
-   with its reason, as installation-wide, or in the list of handlers not yet moved, which only shrinks.
+   with its reason, as installation-wide. Every such route takes `Scoped`: no list excuses a handler
+   written before it.
 3. **`Role::AuditReader` stealth confinement**: an `AuditReader` may inspect the audit log, verify
    the chain, download the audit dossier, read the scan coverage report (names and dates only, no
    findings) and what the installation runs, and manage its own account
