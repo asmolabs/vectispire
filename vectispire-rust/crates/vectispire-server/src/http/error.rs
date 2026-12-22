@@ -199,6 +199,7 @@ macro_rules! bad_request_from {
 
 bad_request_from!(
     vectispire_domain::gate::PolicyRequestError,
+    vectispire_domain::gate::NoteTooLong,
     vectispire_domain::gate::VerdictQueryError,
     vectispire_domain::account::InvalidUsername,
     vectispire_domain::account::MissingCurrentPassword,

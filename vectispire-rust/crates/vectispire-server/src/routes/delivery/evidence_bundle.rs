@@ -16,7 +16,6 @@
 
 use crate::auth::{Caller, ExportScope, GovernanceReader};
 use crate::error::{ApiError, ApiResult};
-use crate::routes::compliance;
 use crate::signing::Store;
 use crate::state::AppState;
 use axum::extract::State;
@@ -117,7 +116,7 @@ async fn build(state: &AppState, allowance: &Allowance, generated_by: &str) -> A
     );
 
     // 01
-    let summary = compliance::estate(state, visible)
+    let summary = crate::compliance_service::estate(state, visible)
         .await?
         .summary(SummaryScope::Estate);
     bundle.add(
@@ -278,7 +277,7 @@ async fn build(state: &AppState, allowance: &Allowance, generated_by: &str) -> A
         pretty(&TimelinessEvidence {
             coverage: SectionCoverage::of(whole, false, ""),
             window_days: window.get(),
-            distribution: crate::routes::posture::distribution_of(state, visible, window).await?,
+            distribution: crate::posture_service::distribution_of(state, visible, window).await?,
         })?,
     );
 

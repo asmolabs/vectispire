@@ -19,19 +19,6 @@ use std::path::{Path, PathBuf};
 /// stale line fails, so the list cannot keep an excuse nobody needs); a file is never added — a new route
 /// calls a service.
 const NOT_YET_MOVED: &[&str] = &[
-    "assessment/advisor.rs",
-    "assessment/asvs.rs",
-    "assessment/badges.rs",
-    "assessment/compliance.rs",
-    "assessment/exploration.rs",
-    "assessment/gate.rs",
-    "assessment/history.rs",
-    "assessment/owasp.rs",
-    "assessment/posture.rs",
-    "assessment/report_plugins.rs",
-    "assessment/siem.rs",
-    "assessment/threat_intel.rs",
-    "assessment/triage.rs",
     "delivery/audit_dossier.rs",
     "delivery/evidence_bundle.rs",
     "delivery/integrations.rs",

@@ -674,5 +674,39 @@ pub fn bulk_audit_description(
     )
 }
 
+/// The sentence of one issue's audit entry, as the decision left the issue: a champion's approval that only
+/// endorsed the request is said as an endorsement — nothing was granted — and every other decision as itself.
+#[must_use]
+pub fn decided_description(
+    status: TriageStatus,
+    requested: Option<TriageStatus>,
+    justification: Option<VexJustification>,
+    endorsed: bool,
+) -> String {
+    match requested {
+        Some(requested) if endorsed => endorsement_description(requested),
+        _ => audit_description(status, requested, justification),
+    }
+}
+
+/// The one entry of a bulk decision as it was written: [`bulk_audit_description`], and how many of its issues
+/// were only endorsed. A bulk approval by a champion held to endorsing grants nothing it endorsed: said, not
+/// left implied.
+#[must_use]
+pub fn bulk_decided_description(
+    status: TriageStatus,
+    count: usize,
+    justification: Option<VexJustification>,
+    endorsed: usize,
+) -> String {
+    let mut description = bulk_audit_description(status, count, justification);
+    if endorsed > 0 {
+        description.push_str(&format!(
+            "; {endorsed} endorsed, waiting for a CISO or an administrator to grant them"
+        ));
+    }
+    description
+}
+
 #[cfg(test)]
 mod tests;

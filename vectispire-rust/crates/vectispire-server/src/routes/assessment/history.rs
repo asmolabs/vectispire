@@ -6,10 +6,13 @@
 //! who may read them. **The CSV's bytes are Java's** (`triage_history::csv`, JVM-proven); it is an
 //! attachment, not a document a browser renders in the tab. **The PDF says what Java's says**
 //! (`report::history`, read back against the JVM's in `tests/java_parity_pdf.rs`), over the same 200 scans.
+//!
+//! The reads and the refusal of a hidden repository are `history_service`'s.
 
-use crate::auth::{AnyAccount, Caller, Scoped};
+use crate::auth::{AnyAccount, Scoped};
 use crate::error::{ApiError, ApiResult};
 use crate::extract::Params;
+use crate::history_service as service;
 use crate::segment;
 use crate::state::AppState;
 use axum::Json;
@@ -19,12 +22,7 @@ use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 use vectispire_domain::paging::ListWindow;
 use vectispire_domain::query_param;
-use vectispire_domain::target::ScanTarget;
-use vectispire_domain::triage_history::{
-    self, Dossier, InvalidScanLimit, MAX_SCANS, RepositoryFacts, RepositoryHistory, ScanHistory,
-};
-use vectispire_kernel::ids::RepositoryId;
-use vectispire_storage::triage_history as store;
+use vectispire_domain::triage_history::{self, Dossier, InvalidScanLimit, RepositoryHistory};
 
 impl From<InvalidScanLimit> for ApiError {
     fn from(error: InvalidScanLimit) -> Self {
@@ -51,36 +49,8 @@ pub(in crate::routes) async fn repositories(
         query_param::long("limit", params.limit.as_deref())?,
         query_param::long("offset", params.offset.as_deref())?,
     )?;
-    let visible = allowance.visibility;
-    let page = store::visible_page(&state.db, &visible, window).await?;
-    // One gone between the two reads is left out, as a list read a moment later would.
-    let rows = store::repositories(&state.db, &page).await?;
-    Ok(Json(rows.iter().map(RepositoryHistory::from).collect()))
-}
-
-/// The repository, if the caller sees it and it is filed — "Target not found." for both otherwise.
-async fn visible(
-    state: &AppState,
-    caller: &Caller<AnyAccount>,
-    raw: &str,
-) -> ApiResult<RepositoryFacts> {
-    let id = query_param::path_id(raw)?;
-    caller
-        .allowance(state)
-        .await?
-        .visibility
-        .require(ScanTarget::Repository(RepositoryId(id)))?;
-    store::repository(&state.db, id)
-        .await?
-        .ok_or_else(|| ApiError::not_found("Target not found."))
-}
-
-async fn scan_rows(state: &AppState, repository: i64, limit: u32) -> ApiResult<Vec<ScanHistory>> {
-    let scans = store::scans(&state.db, repository, limit).await?;
-    let ids: Vec<i64> = scans.iter().map(|s| s.id).collect();
-    let (observed, issues, events) = store::observations(&state.db, &ids).await?;
-    Ok(triage_history::scan_rows(
-        &scans, &observed, &issues, &events,
+    Ok(Json(
+        service::repositories(&state, &allowance, window).await?,
     ))
 }
 
@@ -94,28 +64,23 @@ pub(in crate::routes) struct DossierParams {
 /// every decision on the issues they observed.
 pub(in crate::routes) async fn dossier(
     State(state): State<AppState>,
-    caller: Caller<AnyAccount>,
+    Scoped { allowance, .. }: Scoped<AnyAccount>,
     Path(id): Path<segment::Id>,
     Params(params): Params<DossierParams>,
 ) -> ApiResult<Json<Dossier>> {
     let limit = triage_history::scan_limit(query_param::long("limit", params.limit.as_deref())?)?;
-    let facts = visible(&state, &caller, &id).await?;
-    let scans = scan_rows(&state, facts.id, limit).await?;
-    Ok(Json(Dossier {
-        repository: RepositoryHistory::from(&facts),
-        scans,
-        generated_at: state.clock.now(),
-    }))
+    let id = query_param::path_id(&id)?;
+    Ok(Json(service::dossier(&state, &allowance, id, limit).await?))
 }
 
 /// `GET /api/v1/history/repositories/{id}/export.csv`: the trail as rows, over its last 200 scans.
 pub(in crate::routes) async fn csv(
     State(state): State<AppState>,
-    caller: Caller<AnyAccount>,
+    Scoped { allowance, .. }: Scoped<AnyAccount>,
     Path(id): Path<segment::Id>,
 ) -> ApiResult<Response> {
-    let facts = visible(&state, &caller, &id).await?;
-    let scans = scan_rows(&state, facts.id, MAX_SCANS).await?;
+    let id = query_param::path_id(&id)?;
+    let (facts, scans) = service::trail(&state, &allowance, id).await?;
     let body = triage_history::csv(&RepositoryHistory::from(&facts), &scans);
     let mut response = (StatusCode::OK, body).into_response();
     let headers = response.headers_mut();
@@ -135,11 +100,11 @@ pub(in crate::routes) async fn csv(
 /// convinced and does not have Vectispire — what was decided first, over the last 200 scans.
 pub(in crate::routes) async fn pdf(
     State(state): State<AppState>,
-    caller: Caller<AnyAccount>,
+    Scoped { allowance, .. }: Scoped<AnyAccount>,
     Path(id): Path<segment::Id>,
 ) -> ApiResult<Response> {
-    let facts = visible(&state, &caller, &id).await?;
-    let scans = scan_rows(&state, facts.id, MAX_SCANS).await?;
+    let id = query_param::path_id(&id)?;
+    let (facts, scans) = service::trail(&state, &allowance, id).await?;
     let document = vectispire_domain::report::history::document(
         &RepositoryHistory::from(&facts),
         &scans,

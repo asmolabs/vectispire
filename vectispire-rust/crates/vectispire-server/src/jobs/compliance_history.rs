@@ -7,8 +7,8 @@
 //! **Never fails the tick**: a capture that fails is a hole in a chart, logged; a tick that stops would be
 //! a purge that stops. Started by `maintenance::spawn`, which `main` starts and a test runs.
 
+use crate::compliance_service::estate as compliance_estate;
 use crate::error::ApiError;
-use crate::routes::compliance_estate;
 use crate::state::AppState;
 use std::time::Duration;
 use vectispire_domain::compliance::SummaryScope;
