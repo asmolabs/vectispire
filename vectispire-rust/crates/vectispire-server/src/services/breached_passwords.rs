@@ -107,7 +107,7 @@ impl BreachedPasswords {
     ///
     /// # Errors
     /// The file could not be read, or a line read is not the list's — the caller fails closed.
-    pub fn contains(&self, password: &str) -> Result<bool, BreachListError> {
+    pub(crate) fn contains(&self, password: &str) -> Result<bool, BreachListError> {
         let target: [u8; 20] = Sha1::digest(password.as_bytes()).into();
         // Invariant: every line that may hold `target` starts in [lo, hi), and `lo` is a line's start.
         let (mut lo, mut hi) = (0, self.len);

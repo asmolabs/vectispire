@@ -11,7 +11,7 @@ use crate::state::AppState;
 use vectispire_domain::agent_activity::{BacklogWarning, Say};
 
 /// How often the watch looks — Java's scheduling tick.
-pub const TICK: std::time::Duration = std::time::Duration::from_secs(60);
+pub(crate) const TICK: std::time::Duration = std::time::Duration::from_secs(60);
 
 /// One look: what the backlog is now, and what the log says of it given what it last said.
 pub async fn look(state: &AppState, said: &mut BacklogWarning) -> Say {
@@ -33,7 +33,10 @@ pub async fn look(state: &AppState, said: &mut BacklogWarning) -> Say {
     say
 }
 
-pub fn spawn(state: AppState, pulse: crate::maintenance::Pulse) -> tokio::task::JoinHandle<()> {
+pub(crate) fn spawn(
+    state: AppState,
+    pulse: crate::maintenance::Pulse,
+) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         let mut said = BacklogWarning::default();
         let mut tick = tokio::time::interval(TICK);

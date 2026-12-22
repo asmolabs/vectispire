@@ -896,10 +896,13 @@ async fn github_history(
 
 /// How often the turn runs — Java's hourly maintenance cadence; each reading is due only every few hours, so most
 /// turns cost a query and a few conditional updates.
-pub const TICK: std::time::Duration = std::time::Duration::from_secs(3_600);
+pub(crate) const TICK: std::time::Duration = std::time::Duration::from_secs(3_600);
 
 /// The hourly turn, on every instance: the claim gives each reading to one of them. Never fails.
-pub fn spawn(state: AppState, pulse: crate::maintenance::Pulse) -> tokio::task::JoinHandle<()> {
+pub(crate) fn spawn(
+    state: AppState,
+    pulse: crate::maintenance::Pulse,
+) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         let bounds = ReviewBounds::default();
         let mut tick = tokio::time::interval(TICK);

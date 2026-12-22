@@ -167,7 +167,7 @@ async fn answer_after_opening(ctx: &Context<'_>, project: &Project, opened: &Che
 /// # Errors
 /// 400 without a template and a version; 404 for an unknown one; 409 for a version not published, a checklist
 /// that changed since the edition read, the version it is already on, or a workbook no sign-off could fill.
-pub async fn open(
+pub(crate) async fn open(
     ctx: &Context<'_>,
     actor: &Actor,
     project: &Project,
@@ -278,7 +278,7 @@ pub async fn open(
 /// # Errors
 /// As a revision's read; 400 without an edition; 409 for a revision not signed off, not the newest, or changed
 /// since the edition read.
-pub async fn reopen(
+pub(crate) async fn reopen(
     ctx: &Context<'_>,
     actor: &Actor,
     project: &Project,

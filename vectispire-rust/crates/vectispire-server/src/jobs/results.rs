@@ -16,7 +16,7 @@ use vectispire_storage::{queue, results, settings, threat_intel};
 
 /// What became of a result.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Taken {
+pub(crate) enum Taken {
     /// Written, with what was to commit beside it.
     Accepted,
     /// The scan is no longer the worker's — taken over while it ran, or gone: the results are discarded,
@@ -29,7 +29,7 @@ pub enum Taken {
 ///
 /// # Errors
 /// The database: the write rolled back whole, and the scan is still the worker's.
-pub async fn take(
+pub(crate) async fn take(
     state: &AppState,
     scan: i64,
     worker: &str,

@@ -19,7 +19,7 @@ use vectispire_domain::tickets::token::{FORGE_ANNOUNCED, Notice, Standing, Token
 use vectispire_storage::tracker_token;
 
 /// How often the dates are compared: what moves is the date, at an hour nobody chose.
-pub const INTERVAL: std::time::Duration = std::time::Duration::from_secs(3_600);
+pub(crate) const INTERVAL: std::time::Duration = std::time::Duration::from_secs(3_600);
 
 /// Every connection's token compared with the clock, and each change announced; how many this instance
 /// announced. **Never fails**: a connection whose announcement fails is logged and tried again next hour,
@@ -107,7 +107,10 @@ async fn watch_one(
 }
 
 /// Hourly, on every instance — the conditional update lets one of them announce each change.
-pub fn spawn(state: AppState, pulse: crate::maintenance::Pulse) -> tokio::task::JoinHandle<()> {
+pub(crate) fn spawn(
+    state: AppState,
+    pulse: crate::maintenance::Pulse,
+) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         let mut tick = tokio::time::interval(INTERVAL);
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);

@@ -48,7 +48,7 @@ pub struct Claimed {
 
 impl Claimed {
     /// The answer is on its way: nothing to put back.
-    pub fn delivered(mut self) {
+    pub(crate) fn delivered(mut self) {
         self.receipt.scan = None;
     }
 }
@@ -614,9 +614,9 @@ pub async fn reclaim_lapsed(state: &AppState) -> ApiResult<Reclaimed> {
 
 /// The sweep's tick — Java's worker round, every fifteen seconds, on every instance: the release is
 /// conditional, so two instances reclaim a scan once.
-pub const RECLAIM_INTERVAL: std::time::Duration = std::time::Duration::from_secs(15);
+pub(crate) const RECLAIM_INTERVAL: std::time::Duration = std::time::Duration::from_secs(15);
 
-pub fn spawn_reclaim(
+pub(crate) fn spawn_reclaim(
     state: AppState,
     pulse: crate::maintenance::Pulse,
 ) -> tokio::task::JoinHandle<()> {

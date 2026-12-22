@@ -69,7 +69,7 @@ pub async fn list(
 ///
 /// # Errors
 /// The storage's failure.
-pub async fn context(
+pub(crate) async fn context(
     ctx: &Context<'_>,
     project: Project,
     template: Option<&str>,
@@ -118,7 +118,7 @@ pub async fn context(
 ///
 /// # Errors
 /// The storage's failure; a defect when a version's layout or workbook no longer reads.
-pub async fn offered(ctx: &Context<'_>, only: Option<&str>) -> Outcome<Vec<OfferedVersion>> {
+pub(crate) async fn offered(ctx: &Context<'_>, only: Option<&str>) -> Outcome<Vec<OfferedVersion>> {
     let only = only
         .map(vectispire_kernel::text::java_strip)
         .filter(|s| !s.is_empty());
@@ -164,7 +164,11 @@ pub async fn offered(ctx: &Context<'_>, only: Option<&str>) -> Outcome<Vec<Offer
 ///
 /// # Errors
 /// "no revision" (404), a revision number that is not one (400); the storage's failure.
-pub async fn read(ctx: &Context<'_>, project: &Project, number: &str) -> Outcome<ChecklistView> {
+pub(crate) async fn read(
+    ctx: &Context<'_>,
+    project: &Project,
+    number: &str,
+) -> Outcome<ChecklistView> {
     let checklist = require_revision(ctx, project, number).await?;
     view(ctx, project, &checklist).await
 }
@@ -173,7 +177,7 @@ pub async fn read(ctx: &Context<'_>, project: &Project, number: &str) -> Outcome
 ///
 /// # Errors
 /// As [`read`]; "no line" (404).
-pub async fn history(
+pub(crate) async fn history(
     ctx: &Context<'_>,
     project: &Project,
     number: &str,
@@ -203,7 +207,7 @@ pub async fn history(
 
 /// An uploaded proof's file: its name as uploaded, and its bytes.
 #[derive(Debug)]
-pub struct Download {
+pub(crate) struct Download {
     pub name: String,
     pub content: Vec<u8>,
 }
@@ -212,7 +216,7 @@ pub struct Download {
 ///
 /// # Errors
 /// As [`read`]; "no proof" (404), a link (404).
-pub async fn download(
+pub(crate) async fn download(
     ctx: &Context<'_>,
     project: &Project,
     number: &str,
@@ -251,7 +255,7 @@ fn newest(rows: Vec<MeasurementRow>) -> BTreeMap<i64, MeasurementRow> {
 /// # Errors
 /// As [`read`]; a defect for a status this version does not know.
 #[expect(clippy::too_many_lines)]
-pub async fn measurements(
+pub(crate) async fn measurements(
     ctx: &Context<'_>,
     actor: &Actor,
     allowance: &Allowance,

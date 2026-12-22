@@ -170,7 +170,7 @@ async fn view(
 ///
 /// # Errors
 /// The storage's failure.
-pub async fn contacts(
+pub(crate) async fn contacts(
     ctx: &Context<'_>,
     actor: &Actor,
     project: &Project,
@@ -191,7 +191,7 @@ pub async fn contacts(
 ///
 /// # Errors
 /// The storage's failure.
-pub async fn lines_for(
+pub(crate) async fn lines_for(
     ctx: &Context<'_>,
     actor: &Actor,
     allowance: &Allowance,
@@ -288,7 +288,7 @@ pub async fn lines_for(
 ///
 /// # Errors
 /// The storage's failure.
-pub async fn candidates(
+pub(crate) async fn candidates(
     ctx: &Context<'_>,
     project: &Project,
     window: Option<ListWindow>,
@@ -319,7 +319,7 @@ pub async fn candidates(
 /// # Errors
 /// 404 for a profile the newest revision does not name; 400 without an account or for one that cannot fill
 /// the checklist in.
-pub async fn link_contact(
+pub(crate) async fn link_contact(
     ctx: &Context<'_>,
     actor: &Actor,
     project: &Project,
@@ -421,7 +421,7 @@ pub async fn link_contact(
 ///
 /// # Errors
 /// The storage's failure.
-pub async fn unlink_contact(
+pub(crate) async fn unlink_contact(
     ctx: &Context<'_>,
     actor: &Actor,
     project: &Project,

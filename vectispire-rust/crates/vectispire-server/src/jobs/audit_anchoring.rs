@@ -29,14 +29,14 @@ use vectispire_storage::audit::{self, StoredEntry};
 use vectispire_storage::audit_anchor::{self as store, NewAnchor};
 
 /// What the refusals and the log name the destination.
-pub const LABEL: &str = "Time-stamping authority";
+pub(crate) const LABEL: &str = "Time-stamping authority";
 /// A reply is a token of a few kilobytes; a TSA answering more is not answering a time-stamp request.
 const MAX_REPLY_BYTES: u64 = 256 * 1024;
 const TIMEOUT: Duration = Duration::from_secs(20);
 /// Unset, hourly.
-pub const DEFAULT_INTERVAL: Duration = Duration::from_secs(3600);
+pub(crate) const DEFAULT_INTERVAL: Duration = Duration::from_secs(3600);
 /// Below this, a TSA would be asked more often than any head could matter.
-pub const MIN_INTERVAL: Duration = Duration::from_secs(60);
+pub(crate) const MIN_INTERVAL: Duration = Duration::from_secs(60);
 
 /// `VECTISPIRE_AUDIT_TSA_*`.
 #[derive(Clone, PartialEq, Eq)]
@@ -87,7 +87,10 @@ impl From<vectispire_storage::StorageError> for Failure {
 
 /// The job: idle without a TSA; otherwise a pass at each interval, a failure said at error level — a chain
 /// that stops being anchored is a control that stopped, and the log is where an operator looks.
-pub fn spawn(state: AppState, pulse: crate::maintenance::Pulse) -> tokio::task::JoinHandle<()> {
+pub(crate) fn spawn(
+    state: AppState,
+    pulse: crate::maintenance::Pulse,
+) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         let Some(settings) = state.egress.audit_anchoring.clone() else {
             pulse.idle();

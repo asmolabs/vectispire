@@ -366,11 +366,11 @@ fn configured_database(env: &dyn Fn(&str) -> Option<String>) -> Result<String, C
 const DB_URL: &str = "VECTISPIRE_DB_URL";
 
 /// The serving pool's default size — what it was before the variable existed.
-pub const DEFAULT_POOL_SIZE: u32 = 16;
+pub(crate) const DEFAULT_POOL_SIZE: u32 = 16;
 /// The largest pool accepted. A server's own ceiling is far below it (MySQL's `max_connections` is 151 by default,
 /// PostgreSQL's 100) and every instance takes its pool *plus* the migrations' two: a value above this is a typo
 /// (a missing separator, a byte count), not a sizing.
-pub const MAX_POOL_SIZE: u32 = 1000;
+pub(crate) const MAX_POOL_SIZE: u32 = 1000;
 
 /// `VECTISPIRE_DB_POOL_SIZE`: how many connections the serving pool holds at most; [`DEFAULT_POOL_SIZE`] unset.
 /// The pool was fixed at sixteen, so an estate whose requests and nineteen jobs queued on it (503 after ten
@@ -380,7 +380,7 @@ pub const MAX_POOL_SIZE: u32 = 1000;
 ///
 /// # Errors
 /// [`ConfigError::Invalid`] naming the variable.
-pub fn pool_size(env: &dyn Fn(&str) -> Option<String>) -> Result<u32, ConfigError> {
+pub(crate) fn pool_size(env: &dyn Fn(&str) -> Option<String>) -> Result<u32, ConfigError> {
     const NAME: &str = "VECTISPIRE_DB_POOL_SIZE";
     let Some(written) = env(NAME) else {
         return Ok(DEFAULT_POOL_SIZE);
@@ -1126,7 +1126,7 @@ pub fn encryption_keys(secret: &dyn Fn(&str) -> Option<String>) -> Result<Keyrin
 ///
 /// # Errors
 /// [`ConfigError::Invalid`] naming `ENCRYPTION_KEY`, with the command that generates one.
-pub fn sealing_custody(
+pub(crate) fn sealing_custody(
     env: &dyn Fn(&str) -> Option<String>,
     keys: &Keyring,
     vault: Option<&crate::kms::VaultSettings>,

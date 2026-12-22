@@ -38,7 +38,7 @@ use vectispire_storage::{agents, sessions, users, visibility};
 
 /// What a caller may see, as [`Scoped`] hands it to a handler: named here so that a route's helper can take
 /// the allowance its extractor resolved without reaching for the storage crate (`tests/layering.rs`).
-pub use vectispire_storage::visibility::Allowance;
+pub(crate) use vectispire_storage::visibility::Allowance;
 
 pub(crate) const UNAUTHENTICATED: &str =
     "Authentication required: sign in, or send a valid credential as a bearer token.";
@@ -55,7 +55,7 @@ const KEY_PREFIX_LENGTH: usize = 12;
 const API_KEY_HEADER: &str = "x-api-key";
 
 /// What a route requires of its caller's role.
-pub trait Requirement: Send + Sync + 'static {
+pub(crate) trait Requirement: Send + Sync + 'static {
     /// Its name in the API's contract (`x-vectispire-requirement`): a route's requirement changed is a change
     /// of who may call it, and the contract's diff shows it.
     const NAME: &'static str;
@@ -79,7 +79,7 @@ macro_rules! requirement {
         $(, audit_reader = $reader:literal)?) => {
         $(#[$doc])*
         #[derive(Debug)]
-        pub struct $name;
+        pub(crate) struct $name;
         impl Requirement for $name {
             const NAME: &'static str = stringify!($name);
             fn admits($role: Role) -> bool { $admits }
@@ -157,7 +157,7 @@ requirement!(
 /// A signed-in browser's session: the stored hash of the token it came with, the id its owner names it
 /// by, and what its sign-in proved.
 #[derive(Debug, Clone)]
-pub struct Session {
+pub(crate) struct Session {
     pub hash: String,
     pub id: SessionId,
     pub assurance: Assurance,
@@ -168,14 +168,14 @@ pub struct Session {
 impl Session {
     /// Where this session stands with `account`.
     #[must_use]
-    pub const fn standing(&self, account: &Account) -> Standing {
+    pub(crate) const fn standing(&self, account: &Account) -> Standing {
         Standing::of(account.role, account.mfa_enabled, self.assurance)
     }
 }
 
 /// An integration API key, acting for its account.
 #[derive(Debug, Clone)]
-pub struct IntegrationKey {
+pub(crate) struct IntegrationKey {
     pub id: String,
     pub name: String,
     restriction: Visibility,
@@ -183,13 +183,13 @@ pub struct IntegrationKey {
 
 /// The credential a request came with, on a route that accepts a key beside a session.
 #[derive(Debug, Clone)]
-pub enum Credential {
+pub(crate) enum Credential {
     Session(Session),
     Key(IntegrationKey),
 }
 
 /// What a held credential says about the request beyond its account.
-pub trait Held: Send + Sync + std::fmt::Debug + 'static {
+pub(crate) trait Held: Send + Sync + std::fmt::Debug + 'static {
     /// The narrowing the credential itself carries: everything for a session, the key's target for a
     /// restricted key.
     fn restriction(&self) -> Visibility;
@@ -223,7 +223,7 @@ impl Held for Credential {
 
 /// Which credentials a route accepts besides a session: none ([`SessionOnly`], the default), or an
 /// integration key holding one scope.
-pub trait Admission: Send + Sync + 'static {
+pub(crate) trait Admission: Send + Sync + 'static {
     type Credential: Held;
     /// The scope a key must hold here; `None`: no key at all.
     const SCOPE: Option<ApiKeyScope>;
@@ -234,7 +234,7 @@ pub trait Admission: Send + Sync + 'static {
 
 /// A session and nothing else: the screens', the administration's.
 #[derive(Debug)]
-pub struct SessionOnly;
+pub(crate) struct SessionOnly;
 
 impl Admission for SessionOnly {
     type Credential = Session;
@@ -251,7 +251,7 @@ macro_rules! key_scope {
     ($(#[$doc:meta])* $name:ident => $scope:expr) => {
         $(#[$doc])*
         #[derive(Debug)]
-        pub struct $name;
+        pub(crate) struct $name;
         impl Admission for $name {
             type Credential = Credential;
             const SCOPE: Option<ApiKeyScope> = Some($scope);
@@ -297,7 +297,7 @@ impl<S: Send + Sync> FromRequestParts<S> for Client {
 
 impl Client {
     #[must_use]
-    pub fn from_parts(parts: &Parts) -> Self {
+    pub(crate) fn from_parts(parts: &Parts) -> Self {
         client_of(parts)
     }
 }
@@ -323,7 +323,7 @@ fn client_of(parts: &Parts) -> Client {
 
 /// A caller the route admits: an account, and the credential it came with.
 #[derive(Debug)]
-pub struct Caller<R: Requirement, A: Admission = SessionOnly> {
+pub(crate) struct Caller<R: Requirement, A: Admission = SessionOnly> {
     pub account: Account,
     pub credential: A::Credential,
     pub client: Client,
@@ -334,7 +334,7 @@ impl<R: Requirement, A: Admission> Caller<R, A> {
     /// What this caller may see: the account's grants — its own, its teams', its projects' —
     /// **intersected** with the credential's restriction. A key narrowed to a target reveals no
     /// project through its account's grants.
-    pub async fn allowance(&self, state: &AppState) -> ApiResult<visibility::Allowance> {
+    pub(crate) async fn allowance(&self, state: &AppState) -> ApiResult<visibility::Allowance> {
         Ok(allowance_of(
             &state.db,
             self.account.id,
@@ -347,13 +347,13 @@ impl<R: Requirement, A: Admission> Caller<R, A> {
     /// Who this caller's actions are recorded under: the account, with the key beside it when one was
     /// used — `alice (API key ci)`.
     #[must_use]
-    pub fn actor(&self) -> String {
+    pub(crate) fn actor(&self) -> String {
         actor_name(&self.account.username, self.credential.key_name())
     }
 
     /// The audit record of something this caller did, from where they did it.
     #[must_use]
-    pub fn record(
+    pub(crate) fn record(
         &self,
         operation: AuditOperation,
         resource_id: impl Into<String>,
@@ -382,7 +382,7 @@ impl<R: Requirement, A: Admission> Caller<R, A> {
 /// Resolving reads the grants and refuses nothing: a target outside the allowance is the handler's 404, in
 /// its own words.
 #[derive(Debug)]
-pub struct Scoped<R: Requirement, A: Admission = SessionOnly> {
+pub(crate) struct Scoped<R: Requirement, A: Admission = SessionOnly> {
     pub caller: Caller<R, A>,
     pub allowance: visibility::Allowance,
 }
@@ -402,7 +402,7 @@ impl<R: Requirement, A: Admission> FromRequestParts<AppState> for Scoped<R, A> {
 
 /// An account's grants intersected with what its credential narrows them to: a key narrowed to a target
 /// reveals no project through its account's grants.
-pub async fn allowance_of(
+pub(crate) async fn allowance_of(
     db: &vectispire_storage::Database,
     account: i64,
     role: Role,
@@ -457,13 +457,13 @@ impl Actor {
 
     /// Whether the credential narrows the account's grants.
     #[must_use]
-    pub fn narrowed_by_credential(&self) -> bool {
+    pub(crate) fn narrowed_by_credential(&self) -> bool {
         self.restriction != Visibility::Everything
     }
 
     /// The audit record of something this actor did, from where it did it — [`Caller::record`]'s.
     #[must_use]
-    pub fn record(
+    pub(crate) fn record(
         &self,
         operation: AuditOperation,
         resource_id: impl Into<String>,
@@ -716,7 +716,7 @@ async fn session(state: &AppState, token: &str) -> ApiResult<Option<Presented>> 
 /// every CI call behind the four permits sign-ins share, capped the API's throughput and turned a burst of
 /// pipeline calls into 503s at the sign-in screen. What the row says — gone, expired — is still decided
 /// here, from the row, every time.
-pub async fn resolve_key(state: &AppState, presented: &str) -> ApiResult<Option<StoredKey>> {
+pub(crate) async fn resolve_key(state: &AppState, presented: &str) -> ApiResult<Option<StoredKey>> {
     let token = vectispire_kernel::text::java_trim(presented);
     let Some(prefix) = token
         .get(..KEY_PREFIX_LENGTH)
@@ -792,7 +792,7 @@ impl KeyBudget {
     /// A budget of `per_minute` requests a key, refilled over a minute; zero is the shipped 600, as Java
     /// reads a zero.
     #[must_use]
-    pub fn new(per_minute: u32) -> Self {
+    pub(crate) fn new(per_minute: u32) -> Self {
         let per_minute = if per_minute == 0 {
             crate::controls::API_KEY_REQUESTS_PER_MINUTE
         } else {

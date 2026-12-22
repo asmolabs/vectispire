@@ -26,7 +26,7 @@ use vectispire_domain::outbound::{self, ReservedHost};
 
 /// How the connection to the database is protected — MySQL's five modes, PostgreSQL's read onto them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Tls {
+pub(crate) enum Tls {
     Disabled,
     /// TLS when the server offers it, plain otherwise.
     Preferred,
@@ -43,7 +43,7 @@ impl Tls {
     /// (`verify-full`), case aside. PostgreSQL's `allow` — plain first, TLS if refused — is read as `prefer`,
     /// the stronger of the two: sqlx's `allow` would try the connection without TLS first.
     #[must_use]
-    pub fn parse(value: &str) -> Option<Self> {
+    pub(crate) fn parse(value: &str) -> Option<Self> {
         match value.trim().to_ascii_lowercase().replace('_', "-").as_str() {
             "disabled" | "disable" => Some(Self::Disabled),
             "preferred" | "prefer" | "allow" => Some(Self::Preferred),
@@ -56,13 +56,13 @@ impl Tls {
 
     /// Whether no connection is made without TLS.
     #[must_use]
-    pub const fn required(self) -> bool {
+    pub(crate) const fn required(self) -> bool {
         matches!(self, Self::Required | Self::VerifyCa | Self::VerifyIdentity)
     }
 
     /// Whether the server's certificate is checked against an authority.
     #[must_use]
-    pub const fn verifies(self) -> bool {
+    pub(crate) const fn verifies(self) -> bool {
         matches!(self, Self::VerifyCa | Self::VerifyIdentity)
     }
 
@@ -99,7 +99,7 @@ impl Engine {
 
 /// What the operator states beside the URL: `VECTISPIRE_DB_SSL_MODE` and `VECTISPIRE_DB_SSL_ROOT_CERT`.
 #[derive(Debug, Clone, Copy, Default)]
-pub struct TlsSettings<'a> {
+pub(crate) struct TlsSettings<'a> {
     pub mode: Option<&'a str>,
     /// A PEM file: the authority the server's certificate is checked against, in place of the public ones.
     pub root_certificate: Option<&'a str>,
@@ -107,7 +107,7 @@ pub struct TlsSettings<'a> {
 
 /// The user and password for a URL that carries none; `None` leaves sqlx's default.
 #[derive(Clone, Copy, Default)]
-pub struct Credentials<'a> {
+pub(crate) struct Credentials<'a> {
     pub user: Option<&'a str>,
     pub password: Option<&'a str>,
 }
@@ -123,7 +123,7 @@ impl std::fmt::Debug for Credentials<'_> {
 
 /// A database URL as configured, and what goes with it.
 #[derive(Clone, Copy)]
-pub struct DatabaseUrl<'a> {
+pub(crate) struct DatabaseUrl<'a> {
     /// What a refusal names: `VECTISPIRE_DB_URL`, or `--from`/`--to`.
     pub setting: &'static str,
     pub url: &'a str,
@@ -189,7 +189,7 @@ impl DatabaseUrl<'_> {
     /// # Errors
     /// Not a URL of either engine, an option that is not translated, a TLS option the settings contradict, or
     /// hosts that cannot be read.
-    pub fn to_sqlx(&self) -> Result<String, ConfigError> {
+    pub(crate) fn to_sqlx(self) -> Result<String, ConfigError> {
         let invalid = |reason: String| ConfigError::Invalid {
             name: self.setting,
             reason,

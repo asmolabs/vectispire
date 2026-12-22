@@ -28,7 +28,7 @@ fn handled() -> Vec<&'static str> {
     .collect()
 }
 /// The tick: the shortest retry delay, so a message is never kept waiting past its turn.
-pub const RELAY_INTERVAL: std::time::Duration = std::time::Duration::from_secs(60);
+pub(crate) const RELAY_INTERVAL: std::time::Duration = std::time::Duration::from_secs(60);
 /// Sixty ticks: the delivered messages are purged hourly.
 const PURGE_EVERY: u32 = 60;
 
@@ -306,7 +306,10 @@ pub async fn purge(state: &AppState) {
 }
 
 /// The relay's tick, for the life of the process: relayed every minute, purged every hour.
-pub fn spawn(state: AppState, pulse: crate::maintenance::Pulse) -> tokio::task::JoinHandle<()> {
+pub(crate) fn spawn(
+    state: AppState,
+    pulse: crate::maintenance::Pulse,
+) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         let mut tick = tokio::time::interval(RELAY_INTERVAL);
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);

@@ -27,7 +27,7 @@ pub struct AgentCaller {
 impl AgentCaller {
     /// The worker id the queue records in `claimed_by`.
     #[must_use]
-    pub fn worker(&self) -> String {
+    pub(crate) fn worker(&self) -> String {
         self.agent.id.to_string()
     }
 }

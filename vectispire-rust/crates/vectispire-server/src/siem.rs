@@ -14,7 +14,7 @@ use vectispire_domain::siem::SiemConfigRequestExt;
 use vectispire_domain::siem::SiemTestRequestExt;
 mod syslog;
 
-pub use syslog::{MAX_DATAGRAM, SyslogSender, TIMEOUT};
+pub use syslog::{MAX_DATAGRAM, SyslogSender};
 
 use crate::error::{ApiError, ApiResult};
 use crate::kms::{Kms, SealError};
@@ -39,7 +39,7 @@ use vectispire_kernel::instant::Instant;
 use vectispire_kernel::secret::Secret;
 use vectispire_storage::{Database, StorageError, settings, siem as store};
 
-pub use vectispire_domain::siem::TYPE;
+pub(crate) use vectispire_domain::siem::TYPE;
 
 /// The outbox types this module delivers — the relay claims these and no other.
 pub const HANDLED: &[&str] = &[TYPE];
@@ -81,7 +81,7 @@ impl Transports<'_> {
     ///
     /// # Errors
     /// As [`Self::send`]; a CA the TLS stack refuses is a transport failure.
-    pub async fn send_trusting(
+    pub(crate) async fn send_trusting(
         &self,
         endpoint: &SiemEndpoint,
         header: Option<&str>,
@@ -319,7 +319,7 @@ fn storage(error: &StorageError) -> Undelivered {
 
 /// The stored header no configured key opens, or one stored unsealed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct UnreadableHeader;
+pub(crate) struct UnreadableHeader;
 
 /// The authorization header to send, `None` when none is stored. **A ciphertext no key opens is never sent,
 /// nor is the event sent without it** — Java sent it without the header, which a collector either refuses or,
@@ -329,7 +329,7 @@ pub struct UnreadableHeader;
 ///
 /// # Errors
 /// A ciphertext none of `keys` opens, or a value that is no ciphertext.
-pub async fn read_header(
+pub(crate) async fn read_header(
     keys: &Kms,
     stored: Option<&str>,
 ) -> Result<Option<Secret>, UnreadableHeader> {
@@ -367,7 +367,7 @@ pub async fn publish(db: &Database, event: &CefEvent, now: Instant) {
 
 /// Who changed the configuration, from where.
 #[derive(Debug, Clone, Copy)]
-pub struct Actor<'a> {
+pub(crate) struct Actor<'a> {
     pub username: &'a str,
     pub ip_address: Option<&'a str>,
     pub user_agent: Option<&'a str>,
@@ -379,7 +379,7 @@ pub struct Actor<'a> {
 #[error(
     "The integration \"{0}\" is disabled on this installation; a platform governor enables it with PUT /api/v1/integrations/{0}/enabled."
 )]
-pub struct IntegrationDisabled(pub &'static str);
+pub(crate) struct IntegrationDisabled(pub &'static str);
 
 impl From<IntegrationDisabled> for ApiError {
     fn from(refused: IntegrationDisabled) -> Self {
@@ -408,9 +408,8 @@ async fn require_enabled(db: &Database, protocol: SiemProtocol) -> ApiResult<()>
 
 /// What a save answers, and the audit entry it leaves — the caller records it.
 #[derive(Debug, Clone)]
-pub struct SavedConfig {
+pub(crate) struct SavedConfig {
     pub view: SiemConfigView,
-    pub saved: StoredConfig,
     /// The audit entry's description: the configuration, and whether the collector being left heard it.
     pub description: String,
 }
@@ -420,7 +419,7 @@ pub struct SavedConfig {
 ///
 /// # Errors
 /// 400 for a field refused, 409 for an enabled export over a disabled transport, 503 for a collector CA.
-pub async fn save(
+pub(crate) async fn save(
     exporter: &Exporter<'_>,
     request: &SiemConfigRequest,
     actor: Actor<'_>,
@@ -476,7 +475,6 @@ pub async fn save(
     Ok(SavedConfig {
         view: SiemConfigView::from(&saved),
         description: audit_description(&saved, &notice),
-        saved,
     })
 }
 
@@ -558,7 +556,7 @@ async fn announce_stop(
 /// # Errors
 /// 409 when the transport tested is switched off — not an answer about the collector; 503 when it would
 /// verify against a pinned collector CA.
-pub async fn test_connection(
+pub(crate) async fn test_connection(
     exporter: &Exporter<'_>,
     request: &SiemTestRequest,
     now: Instant,

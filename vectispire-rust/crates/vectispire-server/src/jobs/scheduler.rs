@@ -20,15 +20,15 @@ use vectispire_storage::scheduler::{self as store, Round, SCHEDULER_LEASE};
 use vectispire_storage::targets;
 
 /// `vectispire.jobs.scheduler-interval`: a minute.
-pub const TICK: std::time::Duration = std::time::Duration::from_secs(60);
+pub(crate) const TICK: std::time::Duration = std::time::Duration::from_secs(60);
 
 /// `vectispire.leader.lease`'s default: comfortably longer than the tick that renews it, so a slow tick
 /// does not hand the work over, and short enough that a dead leader is replaced in three minutes.
-pub const LEASE: Duration = Duration::seconds(180);
+pub(crate) const LEASE: Duration = Duration::seconds(180);
 
 /// This process, for its life — `LeaderElection.INSTANCE_ID`. Not the host name (two instances on one host
 /// must differ), not persisted (a restarted instance has forgotten what it was doing).
-pub static INSTANCE_ID: LazyLock<String> =
+pub(crate) static INSTANCE_ID: LazyLock<String> =
     LazyLock::new(|| uuid::Uuid::new_v4().simple().to_string());
 
 /// One tick at `at`, as `holder`: how many scans were queued. **Never fails**: a failure is logged, and a
@@ -76,7 +76,10 @@ pub async fn run_once(state: &AppState, holder: &str, at: Instant) -> usize {
 
 /// The tick, for the life of the process — the first at start, so a target due while the control plane
 /// was down is taken up at once.
-pub fn spawn(state: AppState, pulse: crate::maintenance::Pulse) -> tokio::task::JoinHandle<()> {
+pub(crate) fn spawn(
+    state: AppState,
+    pulse: crate::maintenance::Pulse,
+) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         let mut tick = tokio::time::interval(TICK);
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);

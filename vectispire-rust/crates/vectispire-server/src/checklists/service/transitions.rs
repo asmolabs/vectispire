@@ -67,7 +67,7 @@ fn stored_with_answers(
 /// # Errors
 /// As a revision's read; 400 without an edition; 409 for a revision not a draft, changed since the edition
 /// read, incomplete or contradicted by its measurements.
-pub async fn submit(
+pub(crate) async fn submit(
     ctx: &Context<'_>,
     actor: &Actor,
     project: &Project,
@@ -136,7 +136,7 @@ pub async fn submit(
 /// # Errors
 /// As a revision's read; 400 without an edition or a reason; 409 for a revision not submitted or changed since
 /// the edition read.
-pub async fn return_to_authors(
+pub(crate) async fn return_to_authors(
     ctx: &Context<'_>,
     actor: &Actor,
     project: &Project,
@@ -219,7 +219,7 @@ async fn refuse(
 /// As a revision's read; 400 without an edition; 409 for a revision not submitted, changed since the edition
 /// read, written by the signer under four-eyes, approved by a signer not independent of its authors, no longer
 /// complete, or measured otherwise than at its submission; the signing key's and the rendering's failures.
-pub async fn sign_off(
+pub(crate) async fn sign_off(
     ctx: &Context<'_>,
     actor: &Actor,
     project: &Project,

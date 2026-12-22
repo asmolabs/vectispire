@@ -16,17 +16,17 @@ use vectispire_kernel::instant::Duration as Span;
 use vectispire_storage::audit;
 
 /// Each minute: the window in which a stopped process's actions are missing from the log.
-pub const INTERVAL: Duration = Duration::from_secs(60);
+pub(crate) const INTERVAL: Duration = Duration::from_secs(60);
 
 /// What the request that held an entry is given to chain it itself.
-pub const GRACE: Span = Span::seconds(30);
+pub(crate) const GRACE: Span = Span::seconds(30);
 
 /// The most entries one pass moves: a backlog drains over a few minutes instead of holding the chain's lock
 /// for all of it at once.
-pub const MAX_PER_PASS: i64 = 200;
+pub(crate) const MAX_PER_PASS: i64 = 200;
 
 /// One pass: the entries held longer than [`GRACE`] chained; how many.
-pub async fn chain_waiting(state: &AppState) -> usize {
+pub(crate) async fn chain_waiting(state: &AppState) -> usize {
     let now = state.clock.now();
     match state
         .audit
@@ -55,7 +55,10 @@ pub async fn chain_waiting(state: &AppState) -> usize {
     }
 }
 
-pub fn spawn(state: AppState, pulse: crate::maintenance::Pulse) -> tokio::task::JoinHandle<()> {
+pub(crate) fn spawn(
+    state: AppState,
+    pulse: crate::maintenance::Pulse,
+) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         let mut tick = tokio::time::interval(INTERVAL);
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);

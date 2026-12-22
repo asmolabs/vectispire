@@ -45,7 +45,7 @@ impl From<vectispire_storage::StorageError> for PagerFailure {
 
 /// The run's lease and progress, renewed before the requests it makes.
 #[derive(Debug)]
-pub struct Renewal {
+pub(crate) struct Renewal {
     pub discovery: i64,
     pub owner: String,
     pub renewed: Instant,
@@ -53,7 +53,7 @@ pub struct Renewal {
 }
 
 /// What a run holds while it pages: a lease to renew before its requests, or nothing.
-pub trait Held: Send + std::fmt::Debug {
+pub(crate) trait Held: Send + std::fmt::Debug {
     /// Called before each request, with how long the pager slept on rate limits so far.
     fn before_request(
         &mut self,
@@ -64,7 +64,7 @@ pub trait Held: Send + std::fmt::Debug {
 
 /// A change-review reading: claimed by a conditional update beforehand, it renews nothing while it pages.
 #[derive(Debug, Clone, Copy, Default)]
-pub struct Unleased;
+pub(crate) struct Unleased;
 
 impl Held for Unleased {
     async fn before_request(&mut self, _: &AppState, _: Duration) -> Result<(), PagerFailure> {
@@ -111,7 +111,7 @@ impl Renewal {
 
 /// One run's pager.
 #[derive(Debug)]
-pub struct Pager<'a, H: Held = Renewal> {
+pub(crate) struct Pager<'a, H: Held = Renewal> {
     state: &'a AppState,
     target: &'a Target,
     label: String,
@@ -125,7 +125,7 @@ pub struct Pager<'a, H: Held = Renewal> {
 
 impl<'a, H: Held> Pager<'a, H> {
     #[must_use]
-    pub fn new(
+    pub(crate) fn new(
         state: &'a AppState,
         target: &'a Target,
         credential: Vec<(String, String)>,
@@ -146,7 +146,7 @@ impl<'a, H: Held> Pager<'a, H> {
 
     /// The longest rate limit this pager waits out; a longer one ends the run.
     #[must_use]
-    pub const fn waiting_at_most(mut self, wait: Duration) -> Self {
+    pub(crate) const fn waiting_at_most(mut self, wait: Duration) -> Self {
         self.max_rate_limit_wait = wait;
         self
     }
@@ -154,7 +154,11 @@ impl<'a, H: Held> Pager<'a, H> {
     /// The next page's URL, resolved against `url` when the forge wrote it relative; `None` on the last
     /// page. Not checked here: [`Self::get`] refuses it before anything is sent if it leads elsewhere.
     #[must_use]
-    pub fn next(response: &crate::pinned::Response, url: &str, gitlab: bool) -> Option<String> {
+    pub(crate) fn next(
+        response: &crate::pinned::Response,
+        url: &str,
+        gitlab: bool,
+    ) -> Option<String> {
         let link = response.joined("link");
         let target = if gitlab {
             vectispire_domain::forges::listing::gitlab_next(
@@ -183,7 +187,7 @@ impl<'a, H: Held> Pager<'a, H> {
     ///
     /// # Errors
     /// [`PagerFailure`].
-    pub async fn get(&mut self, url: &str) -> Result<crate::pinned::Response, PagerFailure> {
+    pub(crate) async fn get(&mut self, url: &str) -> Result<crate::pinned::Response, PagerFailure> {
         same_origin(&self.label, &self.target.address.api_root, url)
             .map_err(|e| PagerFailure::CrossOrigin(e.to_string()))?;
         let mut failures = 0;
@@ -252,18 +256,10 @@ impl<'a, H: Held> Pager<'a, H> {
 impl Pager<'_, Renewal> {
     /// The progress as the run's row should say it now.
     #[must_use]
-    pub fn progress(&self) -> Progress {
+    pub(crate) fn progress(&self) -> Progress {
         Progress {
             waited_seconds: self.waited.whole_seconds(),
             ..self.renewal.progress
         }
-    }
-
-    /// Renews the lease and writes the progress, now.
-    ///
-    /// # Errors
-    /// [`PagerFailure::LeaseLost`] when the run is another instance's.
-    pub async fn renew(&mut self) -> Result<(), PagerFailure> {
-        self.renewal.renew(self.state, self.waited).await
     }
 }

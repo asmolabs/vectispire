@@ -17,14 +17,9 @@ macro_rules! segment {
     ($(#[$doc:meta])* $name:ident => $schema:tt) => {
         $(#[$doc])*
         #[derive(Debug, Clone, PartialEq, Eq)]
-        pub struct $name(String);
+        pub(crate) struct $name(String);
 
         impl $name {
-            /// The text as the client sent it.
-            #[must_use]
-            pub fn into_string(self) -> String {
-                self.0
-            }
         }
 
         impl Deref for $name {

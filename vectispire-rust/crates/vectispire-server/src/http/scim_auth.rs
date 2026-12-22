@@ -27,7 +27,7 @@ use vectispire_storage::audit::Record;
 /// The shortest SCIM token accepted, in UTF-16 units (`ScimProperties.MIN_TOKEN_LENGTH`): a static secret
 /// held by a third system and compared on every request, whose throttle is per address — its length is what
 /// makes guessing it pointless. Thirty-two is what `openssl rand -base64 24` prints.
-pub const MIN_TOKEN_LENGTH: usize = 32;
+pub(crate) const MIN_TOKEN_LENGTH: usize = 32;
 
 /// The SCIM token. `Debug` never shows it (its [`Secret`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -54,7 +54,7 @@ impl ScimToken {
 
     /// `SecretCipher.secretEquals`: the UTF-8 bytes, in constant time.
     #[must_use]
-    pub fn matches(&self, presented: &str) -> bool {
+    pub(crate) fn matches(&self, presented: &str) -> bool {
         vectispire_crypto::secret_equals(self.0.expose(), presented)
     }
 }
@@ -71,7 +71,7 @@ pub struct ScimSettings {
 
 /// The identity provider, authenticated by the SCIM token.
 #[derive(Debug)]
-pub struct ScimClient {
+pub(crate) struct ScimClient {
     pub client: Client,
 }
 
@@ -79,7 +79,7 @@ impl ScimClient {
     /// The audit record of something the directory did: the directory is the actor, the account or team the
     /// resource, from where the request came.
     #[must_use]
-    pub fn record(
+    pub(crate) fn record(
         &self,
         operation: AuditOperation,
         resource_id: impl Into<String>,

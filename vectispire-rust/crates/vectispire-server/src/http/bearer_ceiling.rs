@@ -35,7 +35,7 @@ const REFUSED: u8 = 2;
 struct Resolution(Arc<AtomicU8>);
 
 /// Called by every extractor that resolves a credential: whether it turned out to be somebody.
-pub fn resolved(parts: &Parts, somebody: bool) {
+pub(crate) fn resolved(parts: &Parts, somebody: bool) {
     if let Some(resolution) = parts.extensions.get::<Resolution>() {
         resolution.0.store(
             if somebody { AUTHENTICATED } else { REFUSED },
@@ -57,7 +57,7 @@ fn carries_credential(headers: &HeaderMap) -> bool {
     }
 }
 
-pub async fn bearer_ceiling(
+pub(crate) async fn bearer_ceiling(
     State(state): State<AppState>,
     request: Request,
     next: Next,

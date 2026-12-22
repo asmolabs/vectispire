@@ -23,7 +23,7 @@ pub struct ApiError {
 
 impl ApiError {
     #[must_use]
-    pub fn new(status: StatusCode, code: ProblemCode, detail: impl Into<String>) -> Self {
+    pub(crate) fn new(status: StatusCode, code: ProblemCode, detail: impl Into<String>) -> Self {
         Self {
             status,
             code: code.wire_name().to_owned(),
@@ -36,12 +36,12 @@ impl ApiError {
     }
 
     #[must_use]
-    pub fn bad_request(detail: impl Into<String>) -> Self {
+    pub(crate) fn bad_request(detail: impl Into<String>) -> Self {
         Self::new(StatusCode::BAD_REQUEST, ProblemCode::InvalidRequest, detail)
     }
 
     #[must_use]
-    pub fn unauthorized(detail: impl Into<String>) -> Self {
+    pub(crate) fn unauthorized(detail: impl Into<String>) -> Self {
         Self::new(
             StatusCode::UNAUTHORIZED,
             ProblemCode::AuthenticationRequired,
@@ -50,14 +50,14 @@ impl ApiError {
     }
 
     #[must_use]
-    pub fn forbidden(detail: impl Into<String>) -> Self {
+    pub(crate) fn forbidden(detail: impl Into<String>) -> Self {
         Self::new(StatusCode::FORBIDDEN, ProblemCode::Forbidden, detail)
     }
 
     /// The one refusal a route naming a target answers when the caller may not see it: a 403
     /// would confirm the thing exists.
     #[must_use]
-    pub fn not_found(detail: impl Into<String>) -> Self {
+    pub(crate) fn not_found(detail: impl Into<String>) -> Self {
         Self::new(StatusCode::NOT_FOUND, ProblemCode::NotFound, detail)
     }
 
@@ -65,7 +65,7 @@ impl ApiError {
     /// ([`Role::is_confined_to_audit_log`](vectispire_domain::role::Role::is_confined_to_audit_log)), byte
     /// for byte, so the two cannot be told apart.
     #[must_use]
-    pub fn no_such_route() -> Self {
+    pub(crate) fn no_such_route() -> Self {
         Self::new(
             StatusCode::NOT_FOUND,
             ProblemCode::NoSuchRoute,
@@ -76,7 +76,7 @@ impl ApiError {
     /// A 429 saying how long to wait, in whole seconds and at least one — `Retry-After`, and
     /// `retryAfterSeconds` in the problem, where the sign-in screen reads it.
     #[must_use]
-    pub fn throttled(code: ProblemCode, wait: vectispire_kernel::instant::Duration) -> Self {
+    pub(crate) fn throttled(code: ProblemCode, wait: vectispire_kernel::instant::Duration) -> Self {
         let seconds = u64::try_from(wait.whole_seconds()).unwrap_or(0).max(1);
         Self {
             retry_after_seconds: Some(seconds),
@@ -92,7 +92,7 @@ impl ApiError {
     /// (`x-request-id`, [`crate::pipeline`]), which the request's log lines carry too; a fresh one outside a
     /// request.
     #[must_use]
-    pub fn internal(cause: &dyn std::fmt::Display) -> Self {
+    pub(crate) fn internal(cause: &dyn std::fmt::Display) -> Self {
         let reference = crate::pipeline::current_request_id()
             .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
         tracing::error!(correlation_id = %reference, error = %cause, "unexpected failure");
@@ -177,7 +177,7 @@ impl IntoResponse for ApiError {
     }
 }
 
-pub type ApiResult<T> = Result<T, ApiError>;
+pub(crate) type ApiResult<T> = Result<T, ApiError>;
 
 /// A target out of the caller's sight is answered as one that does not exist: a 403 would confirm
 /// it does.

@@ -15,7 +15,7 @@ use std::net::SocketAddr;
 
 /// The address [`resolve`] decided, read back by [`crate::auth::Client`].
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ResolvedClient(pub String);
+pub(crate) struct ResolvedClient(pub String);
 
 /// The peer as the connection gives it, `unknown` when no connection information exists (a test calling the
 /// router directly) — what Java's container answers.
@@ -39,7 +39,11 @@ fn forwarded_lines(request: &Request) -> Vec<String> {
 }
 
 /// Resolves the client and records it in the request, for everything after.
-pub async fn resolve(State(state): State<AppState>, mut request: Request, next: Next) -> Response {
+pub(crate) async fn resolve(
+    State(state): State<AppState>,
+    mut request: Request,
+    next: Next,
+) -> Response {
     // Through the extractor, which also reads the address a test's `MockConnectInfo` gives.
     let peer = request
         .extract_parts::<ConnectInfo<SocketAddr>>()

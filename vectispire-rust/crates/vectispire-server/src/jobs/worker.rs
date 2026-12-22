@@ -73,7 +73,7 @@ impl Default for WorkerSettings {
 }
 
 /// A boxed future, as [`ScanExecutor`] returns one.
-pub type Boxed<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
+pub(crate) type Boxed<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
 /// An agent crate [`Executor`] behind a pointer: chosen once at start, held by the state.
 pub trait ScanExecutor: Send + Sync + std::fmt::Debug {
@@ -95,7 +95,7 @@ pub trait ScanExecutor: Send + Sync + std::fmt::Debug {
 
 /// The executor `main` composes: the scanning library's on a Docker daemon, which it names to the worker.
 #[derive(Debug)]
-pub struct DockerScans(
+pub(crate) struct DockerScans(
     vectispire_scanning::runner::ContainerExecutor<vectispire_scanning::docker::Docker>,
 );
 
@@ -288,7 +288,7 @@ impl BuiltInWorker {
 
     /// Switched on with an executor: the one case in which it claims anything.
     #[must_use]
-    pub const fn runs(&self) -> bool {
+    pub(crate) const fn runs(&self) -> bool {
         self.0.is_some()
     }
 
@@ -346,7 +346,7 @@ pub struct Dispatched {
 /// The worker's supplies from this control plane's own tables: the rule set a task names by its hash, the
 /// manifest a plugin reference names — **checked against its digest**, as an agent checks what it fetches.
 #[derive(Debug, Clone)]
-pub struct Stored(pub Database);
+pub(crate) struct Stored(pub Database);
 
 impl Source for Stored {
     fn rule_set<'a>(&'a self, hash: &'a str) -> Fetched<'a, Vec<StoredFile>> {
@@ -722,7 +722,10 @@ const SCAN_ALLOWANCE: std::time::Duration = std::time::Duration::from_secs(3 * 3
 /// The worker's turns, one at a time, `interval` apart — on every instance whose worker runs; idle where it
 /// does not. Its first act is to sweep what a previous process left ([`sweep_leftovers`]). A round never fails:
 /// a passing outage must not stop the schedule.
-pub fn spawn(state: AppState, pulse: crate::maintenance::Pulse) -> tokio::task::JoinHandle<()> {
+pub(crate) fn spawn(
+    state: AppState,
+    pulse: crate::maintenance::Pulse,
+) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         let Some((interval, room)) = state
             .work

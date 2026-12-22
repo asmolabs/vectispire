@@ -40,7 +40,7 @@ struct Entry {
 }
 
 /// A bundle ready to stream.
-pub struct Bundle {
+pub(crate) struct Bundle {
     pub file_name: String,
     pub length: u64,
     pub body: axum::body::Body,
@@ -72,7 +72,7 @@ fn measurements_json(rows: &[MeasurementRow]) -> serde_json::Value {
 /// # Errors
 /// 404 for an absent revision, a reader who does not see every repository a closed revision's measurements
 /// carry, or exchanges asked by a credential narrowed to some repositories; 409 for a bundle too large.
-pub async fn build(
+pub(crate) async fn build(
     state: &AppState,
     actor: &Actor,
     allowance: &Allowance,

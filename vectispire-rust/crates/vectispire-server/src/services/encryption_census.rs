@@ -36,7 +36,7 @@ pub(crate) async fn seal_of(keys: &Kms, stored: Option<&str>, context: &Context)
 
 /// Where one sealed value lives — what a re-seal writes back to ([`crate::reseal`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Place {
+pub(crate) enum Place {
     /// A row of a table holding one sealed column, by the id its context names.
     Column(SealedColumn, String),
     /// An account's TOTP secret.
@@ -53,7 +53,7 @@ pub enum Place {
 
 /// One stored value of a sealed store: where it is, what the column holds as read, and the context it is sealed for.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SealedValue {
+pub(crate) struct SealedValue {
     pub store: Store,
     pub place: Place,
     pub stored: Option<String>,
@@ -68,7 +68,7 @@ pub struct SealedValue {
 /// **Every sealed value, store by store — the one enumeration** the census counts and `vectispire reseal-secrets`
 /// re-seals, so a store the census knows is a store the rotation moves. A store with no row has no value here and
 /// still its line in the census ([`census`]).
-pub async fn values(db: &Database) -> Result<Vec<SealedValue>> {
+pub(crate) async fn values(db: &Database) -> Result<Vec<SealedValue>> {
     let mut values = java_values(db).await?;
     use vectispire_storage::checklist_suggestions::{self as suggestions, SealedPlace};
     for (place, sealed) in suggestions::sealed_values(db).await? {
@@ -103,7 +103,7 @@ pub async fn values(db: &Database) -> Result<Vec<SealedValue>> {
 /// database has no such table, the census fails, and the comparison of the sealed values between source
 /// and target was skipped without a word on every conversion from the day V13 landed. A store added to
 /// Rust with a table of its own goes in [`values`]; one Java had goes here.
-pub async fn java_values(db: &Database) -> Result<Vec<SealedValue>> {
+pub(crate) async fn java_values(db: &Database) -> Result<Vec<SealedValue>> {
     let mut values = Vec::new();
     for (store, column, context) in [
         (
@@ -224,7 +224,7 @@ pub async fn census(db: &Database, keys: &Kms) -> Result<Vec<StoreCensus>> {
 
 /// [`census`] of a Java database ([`java_values`]): the same lines, the stores Java never had at zero —
 /// what a converted database must count again, store by store.
-pub async fn java_census(db: &Database, keys: &Kms) -> Result<Vec<StoreCensus>> {
+pub(crate) async fn java_census(db: &Database, keys: &Kms) -> Result<Vec<StoreCensus>> {
     Ok(count(&java_values(db).await?, keys).await)
 }
 
@@ -241,20 +241,20 @@ async fn count(values: &[SealedValue], keys: &Kms) -> Vec<StoreCensus> {
 }
 
 /// What an operator runs to bind the HTTPS tokens sealed before their host was part of their place.
-pub const BIND_GIT_TOKEN_HOSTS: &str = "vectispire reseal-secrets --bind-git-token-hosts";
+pub(crate) const BIND_GIT_TOKEN_HOSTS: &str = "vectispire reseal-secrets --bind-git-token-hosts";
 
 /// **The HTTPS tokens a configured key opens, but only for the place they had before their host was bound**
 /// — a database converted from Java, or written by a build before 17/12/2026. The census counts them
 /// unreadable, which is what they are to a scan; this tells them from a lost key, so that the start and the
 /// re-seal can name the one command that carries them over.
-pub async fn unbound_git_tokens(db: &Database, keys: &Kms) -> Result<u64> {
+pub(crate) async fn unbound_git_tokens(db: &Database, keys: &Kms) -> Result<u64> {
     Ok(unbound_among(&values(db).await?, keys).await)
 }
 
 /// [`unbound_git_tokens`] of a Java database, read through [`java_values`] for the reason given there:
 /// [`values`] fails on a database without Rust's tables, and a count that fails on every source is a
 /// comparison that never runs.
-pub async fn java_unbound_git_tokens(db: &Database, keys: &Kms) -> Result<u64> {
+pub(crate) async fn java_unbound_git_tokens(db: &Database, keys: &Kms) -> Result<u64> {
     Ok(unbound_among(&java_values(db).await?, keys).await)
 }
 
@@ -277,7 +277,7 @@ async fn unbound_among(values: &[SealedValue], keys: &Kms) -> u64 {
 }
 
 /// Every store, its values counted against the configured keys.
-pub async fn take(state: &AppState) -> Result<Vec<StoreCensus>> {
+pub(crate) async fn take(state: &AppState) -> Result<Vec<StoreCensus>> {
     census(&state.db, &state.keys).await
 }
 

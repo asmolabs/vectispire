@@ -59,7 +59,7 @@ impl Reservation {
 
 impl LoginThrottle {
     #[must_use]
-    pub fn new(limits: SignInLimits) -> Self {
+    pub(crate) fn new(limits: SignInLimits) -> Self {
         Self {
             limits,
             warned: Mutex::default(),
@@ -71,7 +71,7 @@ impl LoginThrottle {
     /// One refusal of `client` — by its own ceilings, or the password door being closed: what to append to
     /// its audit entry, or `None` for no entry. The first in a window is recorded, and the twentieth; the
     /// attempts in between were refused before anything was checked and say nothing the first did not.
-    pub fn client_refused(&self, client: &ClientId, now: Instant) -> Option<String> {
+    pub(crate) fn client_refused(&self, client: &ClientId, now: Instant) -> Option<String> {
         self.refused_clients
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -80,7 +80,7 @@ impl LoginThrottle {
 
     /// One refusal by `budget`, an account's across every client ([`login_throttle::account_key`], or the
     /// typed name's): tallied per budget, since the clients it refuses are as many as the guesser has.
-    pub fn budget_refused(&self, budget: &str, now: Instant) -> Option<String> {
+    pub(crate) fn budget_refused(&self, budget: &str, now: Instant) -> Option<String> {
         self.refused_accounts
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -88,7 +88,7 @@ impl LoginThrottle {
     }
 
     #[must_use]
-    pub const fn limits(&self) -> &SignInLimits {
+    pub(crate) const fn limits(&self) -> &SignInLimits {
         &self.limits
     }
 
@@ -134,7 +134,7 @@ impl LoginThrottle {
     /// sign-in form's budget from the same client and the account's across clients. That one is soft here as at
     /// sign-in, by the same rule: a session is no exemption of its own — it may be a stolen one, used from
     /// anywhere — but the client the owner signs in from is.
-    pub async fn reserve_password(
+    pub(crate) async fn reserve_password(
         &self,
         db: &Database,
         account: i64,
@@ -163,7 +163,7 @@ impl LoginThrottle {
 
     /// A right password presented by a signed-in account: its counter from this client starts again, as a
     /// sign-in's does; the global one keeps the other clients' failures.
-    pub async fn password_proved(
+    pub(crate) async fn password_proved(
         &self,
         db: &Database,
         reservation: Reservation,
@@ -176,12 +176,12 @@ impl LoginThrottle {
     }
 
     /// Takes a reservation's rows back: a refused attempt, or one whose outcome is no failure.
-    pub async fn release(&self, db: &Database, reservation: Reservation) -> Result<()> {
+    pub(crate) async fn release(&self, db: &Database, reservation: Reservation) -> Result<()> {
         login_attempts::release(db, &reservation.rows).await
     }
 
     /// Empties counters — what a right password or a right code proves.
-    pub async fn clear(&self, db: &Database, keys: &[String]) -> Result<()> {
+    pub(crate) async fn clear(&self, db: &Database, keys: &[String]) -> Result<()> {
         for key in keys {
             login_attempts::clear(db, key).await?;
         }
@@ -190,7 +190,7 @@ impl LoginThrottle {
 
     /// `secondFactorLockout`: how long this account waits before presenting another code; `None` when it
     /// may. Asked before a challenge is issued, for the reason the password throttle is asked first.
-    pub async fn second_factor_lockout(
+    pub(crate) async fn second_factor_lockout(
         &self,
         db: &Database,
         account: i64,
@@ -213,7 +213,7 @@ impl LoginThrottle {
     /// `isKnownClient`: whether the client signed in to the account within the retention. **Asked for an
     /// unknown name too**, of a key no row holds: asked only when the account exists, the query would time
     /// the answer to "does it exist".
-    pub async fn is_known_client(
+    pub(crate) async fn is_known_client(
         &self,
         db: &Database,
         account: Option<i64>,
@@ -233,7 +233,7 @@ impl LoginThrottle {
 
     /// `rememberClient`: the client a session was opened for. Never fails the sign-in — it succeeded, and
     /// this only makes the next one easier.
-    pub async fn remember_client(
+    pub(crate) async fn remember_client(
         &self,
         db: &Database,
         account: i64,
@@ -248,7 +248,7 @@ impl LoginThrottle {
 
     /// The operator's first sign that an account is guessed at from many places — which no single
     /// address's ceiling shows: said once a window per budget. The account by its id, or no name at all.
-    pub fn warn_budget_spent(
+    pub(crate) fn warn_budget_spent(
         &self,
         budget: &str,
         account: Option<i64>,

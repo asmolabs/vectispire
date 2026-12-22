@@ -125,7 +125,7 @@ impl Endpoint {
     }
 
     #[must_use]
-    pub fn url(&self) -> &str {
+    pub(crate) fn url(&self) -> &str {
         &self.url
     }
 }
@@ -196,7 +196,7 @@ pub struct Options {
     pub accept_unreadable_sealed_values: bool,
 }
 
-pub const USAGE: &str = "usage: vectispire migrate --from <Java database URL> --to <new, empty database URL>\n\
+pub(crate) const USAGE: &str = "usage: vectispire migrate --from <Java database URL> --to <new, empty database URL>\n\
      \x20                         [--accept-broken-audit-chain] [--accept-unreadable-sealed-values]\n\
      \n\
      A URL is mysql://host:port/database, postgres://host:port/database, or Java's\n\
@@ -271,7 +271,7 @@ pub struct Summary {
 }
 
 /// The log the conversion writes, a line at a time.
-pub type Log<'a> = &'a mut (dyn FnMut(&str) + Send);
+pub(crate) type Log<'a> = &'a mut (dyn FnMut(&str) + Send);
 
 fn refused(error: StorageError) -> MigrationError {
     MigrationError::Refused(error.to_string())

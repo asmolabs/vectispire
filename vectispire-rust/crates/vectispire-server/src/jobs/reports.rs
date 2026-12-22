@@ -89,11 +89,6 @@ impl DockerExecutor {
         .map_err(|refused| refused.to_string())?;
         Ok(Self { docker, mirror })
     }
-
-    /// Waits, at most `grace`, for the removal of the containers its stopped runs left.
-    pub async fn settle(&self, grace: std::time::Duration) -> bool {
-        self.docker.settle(grace).await
-    }
 }
 
 impl ReportExecutor for DockerExecutor {
@@ -141,7 +136,7 @@ impl Default for ReportSettings {
 /// `ReportQueue.LEASE`: the longest timeout a manifest may declare, the verifier's two minutes before it,
 /// and the ten minutes decision 0035 gives a lost executor.
 #[must_use]
-pub fn standard_lease() -> Duration {
+pub(crate) fn standard_lease() -> Duration {
     Duration::seconds(i64::from(MAX_TIMEOUT_SECONDS)) + Duration::minutes(12)
 }
 
@@ -196,19 +191,8 @@ impl Reports {
 
     /// Whether a request may be queued here.
     #[must_use]
-    pub fn has_executor(&self) -> bool {
+    pub(crate) fn has_executor(&self) -> bool {
         self.executor.is_some()
-    }
-
-    /// What this executor calls itself in `claimed_by`.
-    #[must_use]
-    pub fn identity(&self) -> &str {
-        &self.owner
-    }
-
-    #[must_use]
-    pub const fn lease(&self) -> Duration {
-        self.lease
     }
 
     /// Waits, at most `grace`, for the removal of the containers its stopped runs left — alongside the built-in
@@ -251,7 +235,7 @@ pub async fn claim(state: &AppState) -> vectispire_storage::Result<Option<i64>> 
 ///
 /// # Errors
 /// A read or a write failed.
-pub async fn fail_lapsed(state: &AppState) -> vectispire_storage::Result<Vec<i64>> {
+pub(crate) async fn fail_lapsed(state: &AppState) -> vectispire_storage::Result<Vec<i64>> {
     let now = state.clock.now();
     let mut failed = Vec::new();
     for id in store::lapsed(&state.db, now).await? {
@@ -279,7 +263,7 @@ pub async fn fail_lapsed(state: &AppState) -> vectispire_storage::Result<Vec<i64
 ///
 /// # Errors
 /// A read or a write failed.
-pub async fn fail_unclaimed(state: &AppState) -> vectispire_storage::Result<Vec<i64>> {
+pub(crate) async fn fail_unclaimed(state: &AppState) -> vectispire_storage::Result<Vec<i64>> {
     let now = state.clock.now();
     let since = now - state.work.reports.lease;
     if store::executors_seen_since(&state.db, since).await? > 0 {
@@ -397,7 +381,10 @@ async fn carry_out(state: &AppState, run_id: i64) {
 
 /// The worker: claims what the pool has room for and hands each run over; returns at once. Idle where there
 /// is no executor — it claims nothing it could not run.
-pub fn spawn(state: AppState, pulse: crate::maintenance::Pulse) -> tokio::task::JoinHandle<()> {
+pub(crate) fn spawn(
+    state: AppState,
+    pulse: crate::maintenance::Pulse,
+) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         if !state.work.reports.has_executor() {
             pulse.idle();
@@ -443,7 +430,7 @@ pub fn spawn(state: AppState, pulse: crate::maintenance::Pulse) -> tokio::task::
 /// The runs no executor holds or will claim, failed — on **every** instance, the scheduler's minute: the
 /// worker turns idle where there is no executor, which is where they are. Both sweeps are conditional, so
 /// two instances fail a run once.
-pub fn spawn_sweep(
+pub(crate) fn spawn_sweep(
     state: AppState,
     pulse: crate::maintenance::Pulse,
 ) -> tokio::task::JoinHandle<()> {
@@ -480,7 +467,7 @@ pub async fn sweep_once(state: &AppState) -> (usize, usize) {
 
 /// The exports runs were given and the documents they produced, purged past the evidence window
 /// (`evidence_retention_days`, the dial of the other evidence; zero purges nothing) — hourly.
-pub fn spawn_retention(
+pub(crate) fn spawn_retention(
     state: AppState,
     pulse: crate::maintenance::Pulse,
 ) -> tokio::task::JoinHandle<()> {

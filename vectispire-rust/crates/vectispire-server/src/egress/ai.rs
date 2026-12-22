@@ -21,7 +21,7 @@ use vectispire_domain::settings::AiProvider;
 
 /// Why a call to the model did not answer.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-pub enum ModelError {
+pub(crate) enum ModelError {
     /// The configured provider's integration is off: refused, never the other provider.
     #[error("{}", ai::UNAVAILABLE)]
     Disabled(Integration),
@@ -35,7 +35,7 @@ pub enum ModelError {
 
 /// A disabled provider's refusal: the integration's own 409, opened by `AI unavailable — provider disabled.`
 #[must_use]
-pub fn unavailable(integration: Integration) -> ApiError {
+pub(crate) fn unavailable(integration: Integration) -> ApiError {
     let mut error = ApiError::from(IntegrationDisabled(integration));
     error.detail = format!("{} {}", ai::UNAVAILABLE, error.detail);
     error
@@ -58,7 +58,7 @@ impl From<ModelError> for ApiError {
 ///
 /// # Errors
 /// The settings cannot be read.
-pub async fn settings(state: &AppState) -> ApiResult<ModelSettings> {
+pub(crate) async fn settings(state: &AppState) -> ApiResult<ModelSettings> {
     let snapshot = vectispire_storage::settings_admin::snapshot(&state.db).await?;
     Ok(ModelSettings::of(&snapshot))
 }
@@ -76,7 +76,10 @@ const fn guard_label(provider: AiProvider) -> &'static str {
 ///
 /// # Errors
 /// [`ModelError::Refused`].
-pub async fn validated_url(state: &AppState, model: &ModelSettings) -> Result<String, ModelError> {
+pub(crate) async fn validated_url(
+    state: &AppState,
+    model: &ModelSettings,
+) -> Result<String, ModelError> {
     let root = model
         .api_root()
         .map_err(|e| ModelError::Refused(e.to_string()))?
@@ -131,7 +134,7 @@ fn door(state: &AppState, model: &ModelSettings) -> OutboundHttp {
 
 /// The models the host holds — **never fails**: unreachable, or a provider switched off (which is not
 /// asked at all), answers the suggestions, never presented as installed.
-pub async fn available_models(state: &AppState, model: &ModelSettings) -> Vec<String> {
+pub(crate) async fn available_models(state: &AppState, model: &ModelSettings) -> Vec<String> {
     if !model.provider_enabled {
         return model.suggestions();
     }
@@ -178,7 +181,7 @@ pub async fn available_models(state: &AppState, model: &ModelSettings) -> Vec<St
 ///
 /// # Errors
 /// [`ModelError`].
-pub async fn chat(
+pub(crate) async fn chat(
     state: &AppState,
     model: &ModelSettings,
     messages: &[Message],
@@ -214,7 +217,7 @@ pub async fn chat(
 /// What one checklist suggestion's call sent and received (decision 0051 §6): the body as sent, the raw answer,
 /// the text read from it, and the model's identity.
 #[derive(Debug, Clone)]
-pub struct Exchanged {
+pub(crate) struct Exchanged {
     pub request: serde_json::Value,
     /// The raw body received, when one came with a 2xx.
     pub response: Option<String>,
@@ -225,7 +228,7 @@ pub struct Exchanged {
 /// One checklist suggestion's call: temperature 0, a fixed seed, JSON asked for — through the same guard and
 /// pinned door as every model call, and nothing else. **Never fails**: what went wrong is the exchange's
 /// outcome, which the caller records as a failed chapter — no suggestion, never an empty one.
-pub async fn chat_fixed(
+pub(crate) async fn chat_fixed(
     state: &AppState,
     model: &ModelSettings,
     messages: &[Message],

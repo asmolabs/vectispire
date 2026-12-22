@@ -26,17 +26,17 @@ use tokio::net::TcpStream;
 use vectispire_domain::outbound::{Destination, Policy};
 
 /// What the outbound guard's refusals call it.
-pub const LABEL: &str = "ClamAV (VECTISPIRE_CLAMAV_ADDRESS)";
+pub(crate) const LABEL: &str = "ClamAV (VECTISPIRE_CLAMAV_ADDRESS)";
 
 /// clamd's port when the address names none.
-pub const DEFAULT_PORT: u16 = 3310;
+pub(crate) const DEFAULT_PORT: u16 = 3310;
 
 /// One chunk of the stream. clamd reads a chunk whole before the next; a quarter of a mebibyte keeps the
 /// writes few without holding much of clamd's memory per connection.
 const CHUNK: usize = 256 * 1024;
 
 /// The longest answer read. clamd's longest is a signature name, well under it.
-pub const MAX_REPLY: usize = 4096;
+pub(crate) const MAX_REPLY: usize = 4096;
 
 /// The longest signature name kept: what reaches the audit log and the problem.
 const MAX_SIGNATURE: usize = 256;
@@ -159,7 +159,7 @@ impl Clamd {
     }
 
     #[must_use]
-    pub fn settings(&self) -> &ClamdSettings {
+    pub(crate) fn settings(&self) -> &ClamdSettings {
         &self.settings
     }
 

@@ -38,14 +38,14 @@ use vectispire_storage::audit::Record;
 use vectispire_storage::threat_feeds as store;
 
 /// CISA's own catalogue.
-pub const KEV_DEFAULT_URL: &str =
+pub(crate) const KEV_DEFAULT_URL: &str =
     "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json";
 /// The catalogue's ceiling: a decade of growth, not an open door.
-pub const KEV_MAX_BYTES: u64 = 32 * 1024 * 1024;
+pub(crate) const KEV_MAX_BYTES: u64 = 32 * 1024 * 1024;
 /// The archive's ceiling: twenty times today's.
-pub const EPSS_MAX_BYTES: u64 = 64 * 1024 * 1024;
+pub(crate) const EPSS_MAX_BYTES: u64 = 64 * 1024 * 1024;
 /// Each read's timeout for the archive: a few megabytes over a slow link to a mirror, once a day.
-pub const EPSS_TIMEOUT: Duration = Duration::from_secs(60);
+pub(crate) const EPSS_TIMEOUT: Duration = Duration::from_secs(60);
 /// How long a synchronisation holds the EPSS feed.
 const LEASE: vectispire_kernel::instant::Duration =
     vectispire_kernel::instant::Duration::minutes(30);
@@ -95,7 +95,7 @@ impl Default for FeedSchedule {
 /// A switch that is neither `true` nor `false`.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error("{0} must be true or false.")]
-pub struct UnreadableSwitch(pub &'static str);
+pub(crate) struct UnreadableSwitch(pub &'static str);
 
 impl FeedSources {
     /// From the environment through `lookup`: a blank URL reads the publisher's own; a mirror may reach the
@@ -103,7 +103,9 @@ impl FeedSources {
     ///
     /// # Errors
     /// A switch that is neither `true` nor `false`: the start stops rather than guess.
-    pub fn from_lookup(lookup: &dyn Fn(&str) -> Option<String>) -> Result<Self, UnreadableSwitch> {
+    pub(crate) fn from_lookup(
+        lookup: &dyn Fn(&str) -> Option<String>,
+    ) -> Result<Self, UnreadableSwitch> {
         let url = |name: &str, default: &str| {
             lookup(name)
                 .map(|v| vectispire_kernel::text::java_trim(&v).to_owned())
@@ -451,7 +453,7 @@ pub async fn sync_epss_if_due(state: &AppState) -> Option<EpssFeedStatus> {
 
 /// One turn of the schedule: the catalogue, then the file, each only when due. Never fails: a failure is
 /// on the feed's status and in the audit log, and the next attempt is a retry interval away.
-pub async fn turn(state: &AppState) {
+pub(crate) async fn turn(state: &AppState) {
     if let Some(kev) = sync_kev_if_due(state).await
         && kev.status == vectispire_domain::threat_intel::FeedState::Synced
     {
@@ -474,7 +476,10 @@ pub async fn turn(state: &AppState) {
 
 /// The schedule's turns, for the life of the process: the first after [`FeedSchedule::first_turn_after`],
 /// then every [`FeedSchedule::every`].
-pub fn spawn(state: AppState, pulse: crate::maintenance::Pulse) -> tokio::task::JoinHandle<()> {
+pub(crate) fn spawn(
+    state: AppState,
+    pulse: crate::maintenance::Pulse,
+) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         let schedule = state.egress.threat_feeds.schedule;
         pulse.beat(schedule.first_turn_after);
@@ -491,7 +496,7 @@ pub fn spawn(state: AppState, pulse: crate::maintenance::Pulse) -> tokio::task::
 
 /// The audit record of a synchronisation, for a caller with no account.
 #[must_use]
-pub fn scheduled_record(description: String) -> Record {
+pub(crate) fn scheduled_record(description: String) -> Record {
     Record::new(
         AuditOperation::ThreatIntelSynced,
         "threat_intel",

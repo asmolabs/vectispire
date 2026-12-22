@@ -66,7 +66,7 @@ struct Read {
 ///
 /// # Errors
 /// 404 for an unknown template or a project without a checklist; 400 when several templates and none named.
-pub async fn read(
+pub(crate) async fn read(
     ctx: &Context<'_>,
     project: &Project,
     named: Option<&str>,

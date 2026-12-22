@@ -22,18 +22,19 @@ mod contacts;
 mod lines;
 mod openings;
 mod reads;
-pub mod templates;
+pub(crate) mod templates;
 mod transitions;
 
-pub use checks::{require_independent, require_renderable, workbook_of};
-pub use contacts::{candidates, contacts, lines_for, link_contact, unlink_contact};
-pub use lines::{
-    FileProof, PreparedFile, answer, answer_as_measured, attach_file, attach_link, confirm,
-    prepare_file, withdraw,
+pub(crate) use checks::{require_independent, require_renderable, workbook_of};
+pub(crate) use contacts::{candidates, contacts, lines_for, link_contact, unlink_contact};
+pub(crate) use lines::{
+    FileProof, answer, answer_as_measured, attach_file, attach_link, confirm, prepare_file,
+    withdraw,
 };
-pub use openings::{open, reopen};
-pub use reads::{Download, context, download, history, list, measurements, offered, read};
-pub use transitions::{return_to_authors, sign_off, submit};
+pub(crate) use openings::{open, reopen};
+pub use reads::list;
+pub(crate) use reads::{context, download, history, measurements, offered, read};
+pub(crate) use transitions::{return_to_authors, sign_off, submit};
 
 use crate::auth::Actor;
 use crate::checklists::LineMeasurement;
@@ -86,25 +87,25 @@ impl<'a> From<&'a AppState> for Context<'a> {
 
 impl Context<'_> {
     #[must_use]
-    pub fn now(&self) -> Instant {
+    pub(crate) fn now(&self) -> Instant {
         self.clock.now()
     }
 
     /// Today, as a proof's validity is judged.
     #[must_use]
-    pub fn today(&self) -> time::Date {
+    pub(crate) fn today(&self) -> time::Date {
         answers::day_of(self.now())
     }
 
     /// Records, never failing the caller — in a task of its own, so a request dropped after its commit still
     /// leaves its entry.
-    pub async fn record(&self, record: Record) {
+    pub(crate) async fn record(&self, record: Record) {
         self.audit.record(self.db, record, self.now()).await;
     }
 
     /// The signing door's store: this context's database and keys, now.
     #[must_use]
-    pub fn signing_store(&self) -> crate::signing::Store<'_> {
+    pub(crate) fn signing_store(&self) -> crate::signing::Store<'_> {
         crate::signing::Store {
             db: self.db,
             keys: self.keys,
@@ -144,15 +145,15 @@ impl From<Invalid> for Failure {
 }
 
 impl Failure {
-    pub fn defect(cause: impl std::fmt::Display) -> Self {
+    pub(crate) fn defect(cause: impl std::fmt::Display) -> Self {
         Self::Defect(cause.to_string())
     }
 
-    pub fn not_found(sentence: impl Into<String>) -> Self {
+    pub(crate) fn not_found(sentence: impl Into<String>) -> Self {
         Self::Refused(Refusal::NotFound(sentence.into()))
     }
 
-    pub fn invalid(sentence: impl Into<String>) -> Self {
+    pub(crate) fn invalid(sentence: impl Into<String>) -> Self {
         Self::Refused(Refusal::Invalid(Invalid(sentence.into())))
     }
 }
@@ -169,7 +170,7 @@ impl From<Failure> for crate::error::ApiError {
     }
 }
 
-pub type Outcome<T> = Result<T, Failure>;
+pub(crate) type Outcome<T> = Result<T, Failure>;
 
 /// A project the whole-project guard let through, and the repositories it judged it by.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -345,7 +346,7 @@ fn measured_line(
 
 /// A revision whole, as the page shows it — a draft's measured lines measured for the read: their problems
 /// are the submission's own.
-pub async fn view(
+pub(crate) async fn view(
     ctx: &Context<'_>,
     project: &Project,
     checklist: &ChecklistRow,

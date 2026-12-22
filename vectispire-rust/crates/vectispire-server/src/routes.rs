@@ -22,7 +22,7 @@ pub(crate) use agent::MAX_WAIT_SECONDS as AGENT_LONG_POLL_SECONDS;
 
 /// The ceiling on every request body a route does not set its own for (ASVS 13.1): counted as it
 /// is read, whatever its declared length.
-pub const DEFAULT_BODY_LIMIT: usize = 1024 * 1024;
+pub(crate) const DEFAULT_BODY_LIMIT: usize = 1024 * 1024;
 
 /// The routes as they are declared, each path recorded as it is added: the anonymous-route test reads this
 /// list from the router itself, so a handler added without its `Caller<R>` cannot be missed by a list written
@@ -30,7 +30,7 @@ pub const DEFAULT_BODY_LIMIT: usize = 1024 * 1024;
 /// its handler. The only way into the router is [`Routes::route`] and [`Routes::merge`]; it needs no state,
 /// so the contract is generated without a database.
 #[derive(Debug)]
-pub struct Routes {
+pub(crate) struct Routes {
     endpoints: Vec<(&'static str, Endpoint)>,
 }
 
@@ -83,7 +83,7 @@ impl Routes {
 /// One path's methods: axum's `MethodRouter`, and for each method the handler that describes it in the
 /// contract. Built by [`get`], [`post`], [`put`], [`patch`] and [`delete`], which take the handler itself — a
 /// handler whose signature does not describe itself (`crate::openapi::Described`) does not compile.
-pub struct Endpoint {
+pub(crate) struct Endpoint {
     router: MethodRouter<AppState>,
     operations: Vec<crate::openapi::Entry>,
     bucketed: bool,
@@ -277,7 +277,7 @@ pub fn router(state: AppState, ui_dir: Option<&Path>) -> Router {
 /// answered for an unknown path is the page, even under `/assets/`: kept a year, a mistyped asset would
 /// stay the page after the asset exists.
 #[must_use]
-pub fn ui_cache_policy(path: &str, answered_the_page: bool) -> &'static str {
+pub(crate) fn ui_cache_policy(path: &str, answered_the_page: bool) -> &'static str {
     if path.starts_with("/assets/") && !answered_the_page {
         "public, max-age=31536000, immutable"
     } else {

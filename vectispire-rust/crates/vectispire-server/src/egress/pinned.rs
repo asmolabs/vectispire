@@ -39,11 +39,11 @@ pub const DEFAULT_MAX_BODY_BYTES: u64 = 4 * 1024 * 1024;
 /// How much longer than its timeout a whole exchange may last. The read timeout bounds each read, not
 /// the exchange: a server sending one byte just inside it, again and again, would hold the caller for
 /// as long as it liked.
-pub const DEADLINE_IN_TIMEOUTS: u32 = 2;
+pub(crate) const DEADLINE_IN_TIMEOUTS: u32 = 2;
 
 /// A webhook's and a tracker's bound — Java's `OutboundPost.TIMEOUT`: a destination that has not
 /// answered in ten seconds is one to retry, not to wait on.
-pub const TIMEOUT: Duration = Duration::from_secs(10);
+pub(crate) const TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Sent when the caller names none. Java's client sends its own (`Apache-HttpClient/…`); an API that
 /// refuses an anonymous agent (GitHub's) refuses a request without one.
@@ -100,7 +100,7 @@ pub struct Response {
 impl Response {
     /// The first value of a header, by name in any case.
     #[must_use]
-    pub fn header(&self, name: &str) -> Option<&str> {
+    pub(crate) fn header(&self, name: &str) -> Option<&str> {
         self.headers
             .iter()
             .find(|(found, _)| found.eq_ignore_ascii_case(name))
@@ -109,7 +109,7 @@ impl Response {
 
     /// Every value of a header joined by commas, as one list-valued header reads — `Link` split over lines.
     #[must_use]
-    pub fn joined(&self, name: &str) -> Option<String> {
+    pub(crate) fn joined(&self, name: &str) -> Option<String> {
         let values: Vec<&str> = self
             .headers
             .iter()
@@ -144,7 +144,7 @@ impl PinnedSender {
     ///
     /// # Errors
     /// As [`Self::send`].
-    pub async fn send_trusting(
+    pub(crate) async fn send_trusting(
         &self,
         exchange: Exchange<'_>,
         roots: &[reqwest::Certificate],
@@ -248,7 +248,7 @@ pub struct OutboundJson {
 
 impl OutboundJson {
     #[must_use]
-    pub const fn new(guard: OutboundGuard) -> Self {
+    pub(crate) const fn new(guard: OutboundGuard) -> Self {
         Self::with_timeout(guard, TIMEOUT)
     }
 
@@ -285,7 +285,7 @@ impl OutboundJson {
     ///
     /// # Errors
     /// As [`Self::get`].
-    pub async fn get_bounded(
+    pub(crate) async fn get_bounded(
         &self,
         url: &str,
         policy: Policy,
@@ -328,7 +328,7 @@ impl OutboundJson {
 /// and a forge are spoken to with, a `401` or a `404` meaning something of their own there. Java's
 /// `OutboundPost.send` and `OutboundJson.answer`.
 #[derive(Debug, Clone)]
-pub struct Call<'a> {
+pub(crate) struct Call<'a> {
     pub method: Method,
     pub url: &'a str,
     pub policy: Policy,
@@ -348,7 +348,7 @@ pub struct Call<'a> {
 /// # Errors
 /// [`SendError::Transport`] when a certificate the domain read is refused by the TLS stack — Java's "the pinned
 /// CA could not be loaded".
-pub fn trust_of(ca: &PinnedCa, label: &str) -> Result<Vec<reqwest::Certificate>, SendError> {
+pub(crate) fn trust_of(ca: &PinnedCa, label: &str) -> Result<Vec<reqwest::Certificate>, SendError> {
     ca.anchors()
         .iter()
         .map(|anchor| reqwest::Certificate::from_der(&anchor.der))
@@ -382,7 +382,7 @@ impl OutboundHttp {
 
     /// A test's shorter bound.
     #[must_use]
-    pub const fn with_timeout(guard: OutboundGuard, timeout: Duration) -> Self {
+    pub(crate) const fn with_timeout(guard: OutboundGuard, timeout: Duration) -> Self {
         Self {
             guard,
             sender: PinnedSender,
@@ -407,7 +407,7 @@ impl OutboundHttp {
     ///
     /// # Errors
     /// [`SendError::Refused`] when the guard refuses the URL, [`SendError::Transport`] for no answer.
-    pub async fn call(&self, call: Call<'_>) -> Result<Response, SendError> {
+    pub(crate) async fn call(&self, call: Call<'_>) -> Result<Response, SendError> {
         let destination = checked(&self.guard, call.url, call.policy, call.label).await?;
         // The destination's own CA first; the test authority only where none is pinned.
         let roots = match call.trust {
@@ -692,14 +692,14 @@ fn describe(error: reqwest::Error) -> String {
 /// at most**: FIRST's stable address answers with one to the day's dated file. A redirect elsewhere is
 /// refused, never followed: a guard that checks a URL and then follows a 302 has checked nothing.
 #[derive(Debug, Clone)]
-pub struct OutboundDownload {
+pub(crate) struct OutboundDownload {
     guard: OutboundGuard,
     timeout: Duration,
 }
 
 impl OutboundDownload {
     #[must_use]
-    pub const fn new(guard: OutboundGuard, timeout: Duration) -> Self {
+    pub(crate) const fn new(guard: OutboundGuard, timeout: Duration) -> Self {
         Self { guard, timeout }
     }
 
@@ -709,7 +709,7 @@ impl OutboundDownload {
     /// # Errors
     /// [`SendError::Refused`] when the guard refuses a hop, [`SendError::Status`] for another status or a
     /// redirect it does not follow, [`SendError::Transport`] for no answer or one past `max_bytes`.
-    pub async fn get(
+    pub(crate) async fn get(
         &self,
         url: &str,
         policy: Policy,
@@ -790,14 +790,14 @@ impl OutboundDownload {
 /// checked, no redirect, no proxy, bounded in size and time — and its 2xx answer's bytes. What an RFC 3161
 /// time-stamp request is (`crate::audit_anchoring`): DER both ways, which the JSON doors would mangle.
 #[derive(Debug, Clone)]
-pub struct OutboundBinary {
+pub(crate) struct OutboundBinary {
     guard: OutboundGuard,
     timeout: Duration,
 }
 
 impl OutboundBinary {
     #[must_use]
-    pub const fn new(guard: OutboundGuard, timeout: Duration) -> Self {
+    pub(crate) const fn new(guard: OutboundGuard, timeout: Duration) -> Self {
         Self { guard, timeout }
     }
 
@@ -806,7 +806,7 @@ impl OutboundBinary {
     /// # Errors
     /// [`SendError::Refused`] when the guard refuses the URL, [`SendError::Status`] for a status outside 2xx
     /// (a redirect included: never followed), [`SendError::Transport`] for no answer or one past `max_bytes`.
-    pub async fn post(
+    pub(crate) async fn post(
         &self,
         url: &str,
         policy: Policy,

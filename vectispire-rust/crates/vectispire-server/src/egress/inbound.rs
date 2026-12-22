@@ -29,7 +29,7 @@ impl Default for Inbound {
 impl Inbound {
     /// One ceiling for both layers: this instance's budget and the shared count can never disagree.
     #[must_use]
-    pub fn new(ceiling: Ceiling) -> Self {
+    pub(crate) fn new(ceiling: Ceiling) -> Self {
         Self {
             ceiling,
             deliveries: Mutex::new(DeliveryBudget::new(ceiling.hits(), ceiling.length())),
@@ -38,19 +38,18 @@ impl Inbound {
         }
     }
 
-    /// The ceiling both layers count against.
-    #[must_use]
-    pub const fn ceiling(&self) -> Ceiling {
-        self.ceiling
-    }
-
     /// One delivery from `bucket`, counted by every instance together against the ceiling in
     /// `t_rate_window`, or the whole seconds until its window closes.
     ///
     /// **A database failure admits**, as Java's `RateWindows` does: the delivery behind the limit reads the
     /// database too and fails on its own, a 429 would only add to the outage, and the in-memory budget in
     /// front of this still bounds one instance. The failure is logged.
-    pub async fn count_shared(&self, db: &Database, bucket: &str, now: Instant) -> Result<(), u64> {
+    pub(crate) async fn count_shared(
+        &self,
+        db: &Database,
+        bucket: &str,
+        now: Instant,
+    ) -> Result<(), u64> {
         let window = self.ceiling.window(Limit::TicketWebhook, bucket, now);
         match rate_windows::hit(db, &window).await {
             Ok(position) => self.ceiling.admits(&window, position, now),
@@ -62,7 +61,7 @@ impl Inbound {
     }
 
     /// One delivery from `bucket`, or the whole seconds to wait.
-    pub fn spend(&self, bucket: &str, now: Instant) -> Result<(), u64> {
+    pub(crate) fn spend(&self, bucket: &str, now: Instant) -> Result<(), u64> {
         self.deliveries
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -70,7 +69,7 @@ impl Inbound {
     }
 
     /// One refusal from `address`: what to append to its audit entry, or `None` for no entry.
-    pub fn refused(&self, address: &str, now: Instant) -> Option<String> {
+    pub(crate) fn refused(&self, address: &str, now: Instant) -> Option<String> {
         self.refusals
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -78,7 +77,7 @@ impl Inbound {
     }
 
     /// Whether `integration` is ignored now: `true` the first time, so the suspension is logged once.
-    pub fn begins_ignoring(&self, integration: &str) -> bool {
+    pub(crate) fn begins_ignoring(&self, integration: &str) -> bool {
         self.ignoring
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -86,7 +85,7 @@ impl Inbound {
     }
 
     /// Whether `integration` was being ignored until now: its end is logged once.
-    pub fn stops_ignoring(&self, integration: &str) -> bool {
+    pub(crate) fn stops_ignoring(&self, integration: &str) -> bool {
         self.ignoring
             .lock()
             .unwrap_or_else(PoisonError::into_inner)

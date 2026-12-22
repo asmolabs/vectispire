@@ -18,7 +18,10 @@ fn stored_ceiling(bytes: &[u8]) -> u64 {
 ///
 /// # Errors
 /// A defect when the version has no workbook or it no longer reads; the storage's failure.
-pub async fn workbook_of(ctx: &Context<'_>, version: &VersionRow) -> Outcome<(Vec<u8>, Workbook)> {
+pub(crate) async fn workbook_of(
+    ctx: &Context<'_>,
+    version: &VersionRow,
+) -> Outcome<(Vec<u8>, Workbook)> {
     let bytes = store::source(ctx.db, version.id)
         .await?
         .ok_or_else(|| Failure::defect("A template version has no workbook."))?;
@@ -70,7 +73,7 @@ pub(super) async fn unrenderable(
 ///
 /// # Errors
 /// [`Conflict`] with `cause` and the cells; as [`unrenderable`].
-pub async fn require_renderable(
+pub(crate) async fn require_renderable(
     ctx: &Context<'_>,
     template: &TemplateRow,
     version: &VersionRow,
@@ -87,7 +90,7 @@ pub async fn require_renderable(
 ///
 /// # Errors
 /// [`Conflict`] `approver-not-independent`; the storage's failure.
-pub async fn require_independent(
+pub(crate) async fn require_independent(
     ctx: &Context<'_>,
     authors: &[(i64, String)],
     approver: i64,
