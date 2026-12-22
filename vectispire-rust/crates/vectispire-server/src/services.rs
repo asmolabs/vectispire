@@ -3,6 +3,7 @@ pub(crate) mod accounts_service;
 pub(crate) mod adoption_service;
 pub(crate) mod advisor_service;
 pub(crate) mod agent_activity_service;
+pub(crate) mod agent_protocol_service;
 pub(crate) mod agents_admin_service;
 pub(crate) mod api_inventory_service;
 pub(crate) mod api_keys_service;

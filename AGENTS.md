@@ -92,8 +92,8 @@ rules are in [`vectispire-rust/ARCHITECTURE.md`](vectispire-rust/ARCHITECTURE.md
   resolved by the extractor); `every_target_route_resolves_visibility` reads that from the router's types:
   every such route takes `Scoped`, or is named in `INSTALLATION_WIDE` with its reason — there is no other list.
 - **A route does not reach the storage**: a handler is extract → service → map, the decision in the domain
-  with its unit tests. `tests/layering.rs` refuses `vectispire_storage` in `src/routes/`; one file is
-  still excused, `platform/agent.rs` (the agent protocol), and the list takes no other.
+  with its unit tests. `tests/layering.rs` refuses `vectispire_storage` in `src/routes/`, and no file is
+  excused: there is no list to add one to.
 - **Anything entering `Issue::fingerprint` is a data contract**: changing a rule id or path normalization
   silently recreates issues and loses triage across every target.
 - **An analyzer that fails returns `None`, never `[]`** ([0007](docs/architecture/en/decisions/0007-none-is-not-an-empty-list.md)).

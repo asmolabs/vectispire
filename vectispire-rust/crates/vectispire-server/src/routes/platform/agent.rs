@@ -6,6 +6,7 @@ use crate::dispatch;
 use crate::error::{ApiError, ApiResult};
 use crate::extract::{Body, Params, RawBody, SpooledBody};
 use crate::segment;
+use crate::services::agent_protocol_service::{self as protocol, Announcement, Record};
 use crate::state::AppState;
 use axum::Json;
 use axum::extract::{Extension, Path, State};
@@ -28,9 +29,6 @@ use vectispire_domain::scan::ScanStatus;
 use vectispire_domain::scan_artifacts::ScanArtifacts;
 use vectispire_kernel::instant::Duration;
 use vectispire_kernel::text::java_trim;
-use vectispire_storage::agents::{self, Announcement};
-use vectispire_storage::audit::Record;
-use vectispire_storage::queue;
 
 /// A sign of life is written at most this often.
 const SEEN_GRANULARITY: Duration = Duration::seconds(15);
@@ -66,7 +64,7 @@ async fn heard_from(state: &AppState, caller: &AgentCaller) -> ApiResult<()> {
         .last_seen_at
         .is_none_or(|seen| seen < stale_before)
     {
-        agents::record_seen(&state.db, caller.agent.id, now, stale_before).await?;
+        protocol::record_seen(state, caller.agent.id, now, stale_before).await?;
     }
     Ok(())
 }
@@ -94,10 +92,10 @@ pub(in crate::routes) async fn hello(
         contract_version: &contract,
         executors: executors.as_deref(),
     };
-    agents::record_heartbeat(&state.db, caller.agent.id, state.clock.now(), &said).await?;
+    protocol::record_heartbeat(&state, caller.agent.id, &said).await?;
     // Said when the agent that makes the fleet mixed arrives, before it scans: the administration
     // screen says it too, but nobody is looking at it when an agent starts.
-    let platforms = vectispire_storage::agent_admin::enabled_platforms(&state.db).await?;
+    let platforms = protocol::enabled_platforms(&state).await?;
     let unpinned = vectispire_domain::agent_admin::unpinned_architectures(
         state.work.scanning.image_platform.as_deref(),
         platforms.iter().map(String::as_str),
@@ -186,7 +184,7 @@ pub(in crate::routes) async fn announce_sealing_key(
             agent.name
         )));
     }
-    if !agents::accept_sealing_key(&state.db, agent.id, key, generation).await? {
+    if !protocol::accept_sealing_key(&state, agent.id, key, generation).await? {
         state
             .audit(record(format!(
                 "Sealing key refused for agent \"{}\": generation {generation} is not newer than the key already accepted. \
@@ -226,7 +224,7 @@ pub(in crate::routes) async fn rule_set(
     _caller: AgentCaller,
     Path(hash): Path<String>,
 ) -> ApiResult<Json<RuleSetResponse>> {
-    let Some(stored) = vectispire_storage::tasks::rules_by_hash(&state.db, &hash).await? else {
+    let Some(stored) = protocol::rules_by_hash(&state, &hash).await? else {
         return Err(ApiError::not_found(format!(
             "No rule set with hash {hash}."
         )));
@@ -251,13 +249,7 @@ pub(in crate::routes) async fn report_executors(
 ) -> ApiResult<StatusCode> {
     let executors = executors(body.executors)
         .ok_or_else(|| ApiError::bad_request("An executors report needs an \"executors\" list."))?;
-    agents::record_executors(
-        &state.db,
-        caller.agent.id,
-        &executors.to_stored(),
-        state.clock.now(),
-    )
-    .await?;
+    protocol::record_executors(&state, caller.agent.id, &executors.to_stored()).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -271,7 +263,7 @@ pub(in crate::routes) async fn heartbeat(
     let scan = scan_id(&raw)?;
     heard_from(&state, &caller).await?;
     let until = state.clock.now() + state.work.queue.lease;
-    if !queue::renew_lease(&state.db, scan, &caller.worker(), until).await? {
+    if !protocol::renew_lease(&state, scan, &caller.worker(), until).await? {
         return Err(conflict(
             "This scan is no longer yours: its lease was taken over.",
         ));
@@ -444,7 +436,7 @@ pub(in crate::routes) async fn report_failure(
     };
 
     let worker = caller.worker();
-    if queue::held_attempt(&state.db, scan, &worker).await? != Some(attempt) {
+    if protocol::held_attempt(&state, scan, &worker).await? != Some(attempt) {
         return Err(not_yours());
     }
     let now = state.clock.now();
@@ -467,8 +459,8 @@ pub(in crate::routes) async fn report_failure(
             &reason
         },
     );
-    if !queue::release_attempt(
-        &state.db,
+    if !protocol::release_attempt(
+        &state,
         scan,
         &worker,
         attempt,
