@@ -2,7 +2,6 @@
 //! [`crate::audit_service`]'s, which the audit dossier calls too.
 
 use crate::audit_service::{self as service, Search};
-pub(in crate::routes) use crate::audit_service::{verified, view};
 use crate::auth::{AuditLogReader, Caller};
 use crate::error::{ApiError, ApiResult};
 use crate::extract::Params;

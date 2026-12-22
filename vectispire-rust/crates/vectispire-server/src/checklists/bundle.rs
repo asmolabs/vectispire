@@ -25,6 +25,7 @@ use vectispire_domain::checklists::views::{
 };
 use vectispire_kernel::digest::sha256_hex;
 use vectispire_storage::checklists as store;
+use vectispire_storage::visibility::Allowance;
 
 /// An entry's bytes: in memory, or an evidence file read when its turn comes.
 enum Content {
@@ -74,6 +75,7 @@ fn measurements_json(rows: &[MeasurementRow]) -> serde_json::Value {
 pub async fn build(
     state: &AppState,
     actor: &Actor,
+    allowance: &Allowance,
     project: &Project,
     number: &str,
     with_exchanges: bool,
@@ -90,7 +92,6 @@ pub async fn build(
     let status = checklist.status().map_err(Failure::defect)?;
     let (submission, sign_off) = crate::checklist_document::closed_rows(&ctx, checklist.id).await?;
     if !status.is_open() {
-        let allowance = actor.allowance(&state.db).await?;
         let carried =
             document::carried(document::closed_measurements(&submission, &sign_off).into_values());
         if !document::seen_by(

@@ -10,6 +10,7 @@
 //! `mail`) or its outbox type, and an unknown one is a 404 where Java answered 200 with `success: false`.
 //! Mail is listed and never configured: this control plane has no SMTP relay.
 
+use crate::integrations::Integration;
 use crate::notification_channel::ChannelKind;
 use crate::notifications::{Detail, NotificationSettings, Payload};
 use vectispire_kernel::instant::Instant;
@@ -29,6 +30,19 @@ pub use vectispire_contracts::notification_center::{ChannelStatus, NOT_DELIVERED
 pub fn channel_named(name: &str) -> Option<ChannelKind> {
     let lower = name.to_lowercase();
     ChannelKind::from_wire(&lower).or_else(|| ChannelKind::by_outbox_type(&lower))
+}
+
+/// The integration the governor switches a channel by: what a test on a channel switched off is refused
+/// with (409 `integration-disabled`), naming it.
+#[must_use]
+pub const fn integration_of(kind: ChannelKind) -> Integration {
+    match kind {
+        ChannelKind::Webhook => Integration::NotificationWebhook,
+        ChannelKind::Teams => Integration::NotificationTeams,
+        ChannelKind::Slack => Integration::NotificationSlack,
+        ChannelKind::Discord => Integration::NotificationDiscord,
+        ChannelKind::Mail => Integration::NotificationMail,
+    }
 }
 
 const fn display_name(kind: ChannelKind) -> &'static str {
@@ -124,6 +138,15 @@ mod tests {
             mask("https://hooks.slack.com/services/T000/B000/XXXXXXXX"),
             "https://hook...XXXXXXXX"
         );
+    }
+
+    /// The refusal names the integration whose row the storage reads for the channel: two keys that drifted
+    /// apart would refuse a test in the name of a switch that is not the one that stopped it.
+    #[test]
+    fn a_channel_is_switched_by_the_integration_of_its_own_key() {
+        for kind in ChannelKind::ALL {
+            assert_eq!(integration_of(*kind).key(), kind.integration_key());
+        }
     }
 
     #[test]

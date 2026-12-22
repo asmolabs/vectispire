@@ -2702,7 +2702,8 @@ async fn the_checklist_service_is_called_without_a_request() {
         },
     };
     let ctx = Context::from(&app.state);
-    match service::project(&ctx, &actor, project).await {
+    let hidden = actor.allowance(&app.db).await.expect("allowance");
+    match service::project(&ctx, &actor, &hidden, project).await {
         Err(Failure::Refused(Refusal::NotFound(sentence))) => {
             assert_eq!(sentence, "Project not found.");
         }
@@ -2711,7 +2712,8 @@ async fn the_checklist_service_is_called_without_a_request() {
     fixtures::grant(&app.db, Some(user), None, "repository", repository)
         .await
         .expect("grant");
-    let seen = service::project(&ctx, &actor, project)
+    let granted = actor.allowance(&app.db).await.expect("allowance");
+    let seen = service::project(&ctx, &actor, &granted, project)
         .await
         .expect("the whole project seen");
     assert_eq!(
