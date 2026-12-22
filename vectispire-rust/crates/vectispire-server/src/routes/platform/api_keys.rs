@@ -12,7 +12,7 @@
 //! The reads, the writes and their audit entries are [`crate::api_keys_service`]'s.
 
 use crate::api_keys_service as service;
-use crate::auth::{Actor, Administrator, Caller};
+use crate::auth::{Actor, Administrator, Caller, Scoped};
 use crate::error::{ApiError, ApiResult};
 use crate::extract::{Body, Params};
 use crate::routes::accounts::ListQuery;
@@ -40,11 +40,11 @@ pub(in crate::routes) async fn list(
 /// `POST /api/v1/api-keys`: a key acting for the caller — **the only answer that carries its secret**.
 pub(in crate::routes) async fn issue(
     State(state): State<AppState>,
-    caller: Caller<Administrator>,
+    Scoped { caller, allowance }: Scoped<Administrator>,
     Body(body): Body<KeyRequest>,
 ) -> ApiResult<(StatusCode, Json<IssuedKey>)> {
     let request = KeyIssue::try_from(&body)?;
-    let issued = service::issue(&state, &Actor::from(&caller), request).await?;
+    let issued = service::issue(&state, &Actor::from(&caller), &allowance, request).await?;
     Ok((StatusCode::CREATED, Json(issued)))
 }
 

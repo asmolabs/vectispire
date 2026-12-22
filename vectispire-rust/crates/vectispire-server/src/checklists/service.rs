@@ -59,6 +59,7 @@ use vectispire_domain::target::ScanTarget;
 use vectispire_kernel::instant::Instant;
 use vectispire_storage::audit::{AuditWriter, Record};
 use vectispire_storage::checklists::{self as store, Person};
+use vectispire_storage::visibility::Allowance;
 use vectispire_storage::{Database, StorageError};
 
 /// What the application layer acts through. Cheap to copy: references into the state.
@@ -196,9 +197,18 @@ impl Project {
 /// The whole-project guard: the project, when the actor sees every repository filed in it (or was granted the
 /// project and is not narrowed by its credential) — "Project not found." otherwise, absent or hidden alike.
 ///
+/// `allowance` is what the request was admitted with (`auth::Scoped`): the guard judges by it and resolves
+/// none of its own, so the route's signature is the proof that a visibility stood between the caller and the
+/// project (A-6).
+///
 /// # Errors
 /// [`Refusal::NotFound`]; the storage's failure.
-pub async fn project(ctx: &Context<'_>, actor: &Actor, id: i64) -> Outcome<Project> {
+pub async fn project(
+    ctx: &Context<'_>,
+    actor: &Actor,
+    allowance: &Allowance,
+    id: i64,
+) -> Outcome<Project> {
     let not_found = || Failure::not_found(revision::PROJECT_NOT_FOUND);
     let members = vectispire_storage::solutions::project(ctx.db, id)
         .await?
@@ -211,7 +221,6 @@ pub async fn project(ctx: &Context<'_>, actor: &Actor, id: i64) -> Outcome<Proje
             ScanTarget::Container(_) => None,
         })
         .collect();
-    let allowance = actor.allowance(ctx.db).await?;
     let reader = Reader {
         visibility: &allowance.visibility,
         granted_projects: &allowance.granted_projects,

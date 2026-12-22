@@ -18,19 +18,7 @@ use std::path::{Path, PathBuf};
 /// reads and writes have not moved to a service yet. **This list only shrinks.** A file moved leaves it (a
 /// stale line fails, so the list cannot keep an excuse nobody needs); a file is never added — a new route
 /// calls a service.
-const NOT_YET_MOVED: &[&str] = &[
-    "delivery/audit_dossier.rs",
-    "delivery/evidence_bundle.rs",
-    "delivery/integrations.rs",
-    "delivery/issue_reports.rs",
-    "delivery/issue_tickets.rs",
-    "delivery/notification_center.rs",
-    "delivery/project_documents.rs",
-    "delivery/project_reports.rs",
-    "delivery/scan_coverage.rs",
-    "delivery/tickets.rs",
-    "platform/agent.rs",
-];
+const NOT_YET_MOVED: &[&str] = &["platform/agent.rs"];
 
 fn route_files(dir: &Path, out: &mut Vec<PathBuf>) {
     for entry in std::fs::read_dir(dir).expect("read src/routes") {
