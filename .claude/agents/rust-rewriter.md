@@ -303,8 +303,8 @@ corrected rather than reproduced. **Record each deliberate difference** in `ARCH
   (`src/services/`, or the module's own application layer), its refusals the domain's. The four-eyes rule of
   a standing triage rule, its expiry and the approver's independence were handler lines, as were an
   exception's approval and refusal (A-3): they are `triage_rules::gestures` and `exceptions::requests` now.
-  Every route file has moved but `platform/agent.rs` (the agent protocol), the one line left in
-  `NOT_YET_MOVED`, which takes no new one.
+  Every route file has moved, the agent protocol (`platform/agent.rs`) last, and the excuse list is gone:
+  an exception would be a change to the test itself.
 - **A route that names something to a caller who may be restricted takes it as `Scoped<R>`** — never a bare
   `Caller<R>` whose allowance the body is trusted to resolve. The proof was a reading of the source: the
   caller's name anywhere in the body passed, an audit entry included, and a query's identifier was not looked

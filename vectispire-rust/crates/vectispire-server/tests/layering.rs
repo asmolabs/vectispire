@@ -7,22 +7,16 @@
 //! its expiry and the approver's independence were handler lines until they moved to
 //! `vectispire_domain::triage_rules::gestures`, where they are unit-tested, and to `triage_rules_service`.
 //!
+//! The rule had an excuse list, `NOT_YET_MOVED`, of the 55 route files that named the storage when it was
+//! written; it only shrank, and went empty with the agent protocol (`platform/agent.rs`), the last to move
+//! once S-14 had rewritten its result upload. There is no list now: a new exception is a change to this test.
+//!
 //! No database: this suite reads files.
 
 #![allow(clippy::expect_used, clippy::panic)]
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
-
-/// The route files that still name `vectispire_storage`, as they did before the rule: each is a module whose
-/// reads and writes have not moved to a service yet. **This list only shrinks.** A file moved leaves it (a
-/// stale line fails, so the list cannot keep an excuse nobody needs); a file is never added — a new route
-/// calls a service.
-///
-/// One file is left of the 55 the rule found. `platform/agent.rs`, the agent protocol, was being changed on
-/// another branch (S-14) while the others moved, and moving it under that change would have been a conflict
-/// on an external contract: it moves once that change has landed.
-const NOT_YET_MOVED: &[&str] = &["platform/agent.rs"];
 
 fn route_files(dir: &Path, out: &mut Vec<PathBuf>) {
     for entry in std::fs::read_dir(dir).expect("read src/routes") {
@@ -45,7 +39,7 @@ fn names_the_storage(source: &str) -> bool {
 }
 
 #[test]
-fn no_route_reaches_the_storage_but_those_not_yet_moved() {
+fn no_route_reaches_the_storage() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/routes");
     let mut files = Vec::new();
     route_files(&root, &mut files);
@@ -60,34 +54,11 @@ fn no_route_reaches_the_storage_but_those_not_yet_moved() {
                 .replace('\\', "/")
         })
         .collect();
-    let excused: BTreeSet<String> = NOT_YET_MOVED.iter().map(|f| (*f).to_owned()).collect();
-    assert_eq!(excused.len(), NOT_YET_MOVED.len(), "a file listed twice");
-
-    let new: Vec<_> = reaching.difference(&excused).collect();
     assert!(
-        new.is_empty(),
+        reaching.is_empty(),
         "a route file names vectispire_storage: move its reads and writes to a service in src/services/ \
-         (the decision itself to the domain, with its unit tests) — NOT_YET_MOVED takes no new file: {new:?}"
+         (the decision itself to the domain, with its unit tests) — there is no list of exceptions: {reaching:?}"
     );
-    let stale: Vec<_> = excused.difference(&reaching).collect();
-    assert!(
-        stale.is_empty(),
-        "NOT_YET_MOVED lists a file that no longer reaches the storage — remove it, the list only shrinks: \
-         {stale:?}"
-    );
-}
-
-/// The modules moved first, by name: listing one again is refused even with the list edited to match.
-#[test]
-fn the_rules_and_the_exceptions_stay_out_of_the_storage() {
-    for moved in ["assessment/triage_rules.rs", "assessment/exceptions.rs"] {
-        assert!(!NOT_YET_MOVED.contains(&moved), "{moved}");
-        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("src/routes")
-            .join(moved);
-        let source = std::fs::read_to_string(&path).expect("a route file");
-        assert!(!names_the_storage(&source), "{moved}");
-    }
 }
 
 #[test]
