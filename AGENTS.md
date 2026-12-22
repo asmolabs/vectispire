@@ -118,6 +118,33 @@ carry move with it:
 Each carries the defects already made here, so that the next change does not make them again. When a
 new class of defect is found, add it to the agent or skill that should have caught it.
 
+**Whatever tool reads this file.** The agents' front matter (`tools`, `model`) is Claude Code's; the
+skills follow the Agent Skills format, which other tools read in part. Their text is plain Markdown: an
+assistant that does not load them reads [`rust-rewriter`](.claude/agents/rust-rewriter.md) before
+changing `vectispire-rust/`, [`quality-gate`](.claude/skills/quality-gate/SKILL.md) before a commit, and
+[`owasp-asvs`](.claude/skills/owasp-asvs/SKILL.md) before touching a route, a credential or a deployment.
+The rules that cost the most when missed, from those files:
+
+- **Before committing**: `cargo fmt`, clippy **with every feature `rust.yml` passes** (the plain run
+  does not lint the integration suites), the tests, the database campaign on the engines a change touches,
+  `register.py --check`, the doc checks. A green that was not read is not a green.
+- **Authorization**: a route naming a target takes its caller as `Scoped<R>` and answers 404, never 403;
+  a route does not name `vectispire_storage` (`tests/layering.rs`); a list is narrowed by visibility in
+  the statement, before paging.
+- **Storage**: statement text is a `&'static str` or a `SqlText`, every value bound; an empty `in (…)` is
+  guarded; a migration file is written in one commit and never edited.
+- **Governance**: a gesture's audit entry is committed with it; four-eyes independence is checked both
+  ways (one person with two accounts is one pair of eyes); a gesture that withdraws trust revokes sessions
+  and API keys alike.
+- **Integrity**: what is signed is read from evidence, never a constant, and `vectispire-verify` knows
+  every signed document, reading an archive by both its indexes.
+- **The published contract** is typed — integer ids, enums, typed responses — before a `v2.*` tag freezes
+  it; the workspace version is the tag, suffix included; compose and Helm run that version.
+- **`done` in the ASVS register means done in the configuration the project ships**, with a test named as
+  its proof.
+- **Screens**: checked at 1280 px and 375 px in both languages — no page scrolling sideways, no name cut
+  without its whole text on hover, a dash where nothing was computed.
+
 ## Writing code here
 
 **Comments explain why, not what.** This codebase's comments carry the reasoning — the
