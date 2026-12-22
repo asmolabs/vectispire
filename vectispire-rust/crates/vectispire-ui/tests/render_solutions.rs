@@ -1,8 +1,6 @@
 //! The solutions tree and a project's page render, in both languages, with no browser (`dioxus-ssr`).
 //! What it cannot show — events, requests, routing — is the browser build's.
 
-#![allow(clippy::expect_used)]
-
 use dioxus::prelude::*;
 use vectispire_domain::rules::Language;
 use vectispire_domain::solution_tree::{
@@ -85,7 +83,7 @@ struct TreeProps {
 }
 
 /// The tree inside a component: its handlers are made in the runtime a component runs in.
-#[allow(non_snake_case)]
+#[expect(non_snake_case)]
 fn TreeHost(props: TreeProps) -> Element {
     rsx! {
         SolutionTreeView { lang: props.lang, tree: props.tree, administers: props.administers, on_action: move |_| {} }

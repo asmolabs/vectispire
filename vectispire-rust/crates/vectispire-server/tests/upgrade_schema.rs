@@ -4,7 +4,7 @@
 //! nothing the second time, refuses a Java database without touching it, and exits without connecting on an
 //! argument or a setting it refuses. Fails without the URL: a suite that skips itself checks nothing.
 
-#![allow(clippy::expect_used)]
+#![expect(clippy::expect_used)]
 
 use std::process::{Command, Output};
 use vectispire_storage::{Database, fixtures, migrate};

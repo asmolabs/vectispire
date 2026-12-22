@@ -2,7 +2,7 @@
 //! (`dioxus-ssr`): the settings catalogue with who may edit what, the rule sets, the plugins'
 //! registries, the licence inventory. Events and requests are the browser build's.
 
-#![allow(clippy::expect_used)]
+#![expect(clippy::expect_used)]
 
 use dioxus::prelude::*;
 use vectispire_domain::license_inventory::{
@@ -48,7 +48,7 @@ struct HostProps {
 }
 
 /// Inside a component: an event handler is made in a Dioxus runtime.
-#[allow(non_snake_case)]
+#[expect(non_snake_case)]
 fn Host(props: HostProps) -> Element {
     let lang = props.lang;
     let governs = props.role.governs_platform();

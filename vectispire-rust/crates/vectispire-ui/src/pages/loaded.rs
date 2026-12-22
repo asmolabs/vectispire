@@ -131,7 +131,7 @@ type Worded<'a, E> = Box<dyn Fn(&E) -> String + 'a>;
 type Refusal<'a, E> = Box<dyn Fn(&E) -> Option<Element> + 'a>;
 
 /// A load shown: [`Loaded::of`], the options, then [`Loaded::show`] with what the answer renders.
-#[allow(missing_debug_implementations)] // holds closures and an element; built and spent in one render
+#[expect(missing_debug_implementations)] // holds closures and an element; built and spent in one render
 pub struct Loaded<'a, T: 'static, E: 'static> {
     lang: Lang,
     source: Source<T, E>,

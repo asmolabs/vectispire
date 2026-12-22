@@ -93,7 +93,7 @@ pub fn worse(analytics: &PostureTrendAnalytics) -> Vec<Worse> {
     };
     let measured: Vec<f64> = analytics.daily_series.iter().filter_map(days).collect();
     if let (Some(from), Some(to)) = (measured.first(), measured.last()) {
-        #[allow(clippy::cast_possible_truncation)]
+        #[expect(clippy::cast_possible_truncation)]
         let (from, to) = (from.round() as i64, to.round() as i64);
         if to > from {
             found.push(Worse::SlowerFixes { from, to });

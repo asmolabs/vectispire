@@ -221,7 +221,7 @@ pub fn slot_offset(target: ScanTarget, interval: Duration) -> i64 {
 }
 
 /// SplitMix64's finaliser, on Java's `long`: wrapping arithmetic and logical shifts.
-#[allow(clippy::cast_possible_wrap, clippy::cast_sign_loss)]
+#[expect(clippy::cast_possible_wrap, clippy::cast_sign_loss)]
 const fn mix(value: i64) -> i64 {
     let mut z = (value as u64).wrapping_add(0x9e37_79b9_7f4a_7c15);
     z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);

@@ -2,7 +2,7 @@
 //! the documents come from — or why there is none — before any document, the warning when a newer completed scan
 //! carried none, and the two documents offered only once a scan is named.
 
-#![allow(clippy::expect_used)]
+#![expect(clippy::expect_used)]
 
 use dioxus::prelude::*;
 use serde_json::json;
@@ -41,7 +41,7 @@ struct HostProps {
     save: SbomSave,
 }
 
-#[allow(non_snake_case)]
+#[expect(non_snake_case)]
 fn Host(props: HostProps) -> Element {
     let l = props.lang;
     // The page's own rule: the documents are those of the scan the answer named.

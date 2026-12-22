@@ -373,7 +373,7 @@ impl ApiEndpoint {
     /// An endpoint as `ApiEndpoint`'s constructor builds it: the method upper-cased, a blank path `/`,
     /// a path rooted. The discovery deduplicates on the normalised method and path, so they are
     /// normalised here, where the value is made, and nowhere else.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(clippy::too_many_arguments)]
     #[must_use]
     pub fn new(
         method: Option<&str>,

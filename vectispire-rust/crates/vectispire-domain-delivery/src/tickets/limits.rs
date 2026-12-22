@@ -96,7 +96,13 @@ impl DeliveryBudget {
         }
         // `nanosToWaitForRefill / 1e9`, truncated, then at least one.
         let wait = ((1.0 - entry.tokens) / per_second).floor();
-        Err(if wait >= 1.0 { wait as u64 } else { 1 })
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "a floored wait, never negative; past `u64` it saturates"
+        )]
+        let seconds = wait as u64;
+        Err(seconds.max(1))
     }
 }
 

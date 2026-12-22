@@ -19,7 +19,7 @@ pub use vectispire_contracts::compliance::engine::ComplianceEvaluation;
 
 /// `Math.round(float)`: the nearest integer, a half rounded up, saturated to an `int`. Exact: the
 /// `f32` widens to `f64` without loss and adding a half cannot round there.
-#[allow(clippy::cast_possible_truncation)]
+#[expect(clippy::cast_possible_truncation)]
 pub(crate) fn round_float(value: f32) -> i32 {
     if value.is_nan() {
         return 0;
@@ -29,13 +29,13 @@ pub(crate) fn round_float(value: f32) -> i32 {
 }
 
 /// `(float) part / whole * 100`, rounded as Java rounds it.
-#[allow(clippy::cast_precision_loss)]
+#[expect(clippy::cast_precision_loss)]
 fn percent(part: i32, whole: i32) -> i32 {
     round_float((part as f32 / whole as f32) * 100.0)
 }
 
 /// `(int) count`: the low 32 bits, as Java's narrowing cast keeps them.
-#[allow(clippy::cast_possible_truncation)]
+#[expect(clippy::cast_possible_truncation)]
 const fn int(count: i64) -> i32 {
     count as i32
 }
@@ -78,7 +78,7 @@ pub fn evaluate(
     let non_compliant = controls.iter().any(|c| c.status == Status::NonCompliant);
     let partial = controls.iter().any(|c| c.status == Status::Partial);
     let size = i32::try_from(controls.len()).unwrap_or(i32::MAX);
-    #[allow(clippy::cast_precision_loss)]
+    #[expect(clippy::cast_precision_loss)]
     let overall = if controls.is_empty() {
         100
     } else {

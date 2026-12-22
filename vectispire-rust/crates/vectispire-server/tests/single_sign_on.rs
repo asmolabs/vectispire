@@ -8,7 +8,7 @@
 //! PKCE, the signature and the claims — refused case by case. Fails without the URL: a suite that skips itself
 //! reports green having checked nothing.
 
-#![allow(clippy::expect_used, clippy::too_many_lines)]
+#![expect(clippy::expect_used, clippy::too_many_lines)]
 
 mod common;
 

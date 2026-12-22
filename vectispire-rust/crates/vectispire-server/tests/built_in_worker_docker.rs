@@ -9,7 +9,7 @@
 //! containers are labelled and removed by the executor; the repository's directory is this test's own
 //! (`vectispire-rust-agent-test-git-*`), removed after.
 
-#![allow(clippy::expect_used)]
+#![expect(clippy::expect_used)]
 
 use std::path::{Path, PathBuf};
 use std::process::Command;

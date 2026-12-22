@@ -8,7 +8,7 @@
 //! passed it. Every crate the kernel's graph may hold is named in [`KERNEL_GRAPH`]; a new one — a direct
 //! dependency, or a transitive one an update brought — fails here, and is let in by a line with its reason.
 
-#![allow(clippy::expect_used)]
+#![expect(clippy::expect_used)]
 
 use std::process::Command;
 

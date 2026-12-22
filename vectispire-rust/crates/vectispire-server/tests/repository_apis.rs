@@ -3,7 +3,7 @@
 //! deduplication and statuses, the purge's role, the export's bytes and name) and `RepositoryDuplicatesTest`.
 //! Each refusal on the guard it names. Fails without the URL.
 
-#![allow(clippy::expect_used, clippy::too_many_lines)]
+#![expect(clippy::expect_used)]
 
 use axum::Router;
 use axum::body::Body;

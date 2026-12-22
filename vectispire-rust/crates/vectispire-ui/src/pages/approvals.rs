@@ -350,7 +350,7 @@ fn issue_reserved(pending: &PendingApprovals, entry: &ExceptionEntry) -> Option<
 /// who did not ask and whom the request is not `reserved` from; withdraw to its author, whatever their role —
 /// four eyes are two people. A champion reading a request reserved to a CISO or an administrator is told why,
 /// in the reason the server reserved it for, and may still turn it down.
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments)]
 fn gestures(
     l: Lang,
     item: Awaiting,

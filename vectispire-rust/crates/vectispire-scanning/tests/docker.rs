@@ -7,7 +7,7 @@
 //! first run downloads it, some 3 GB.
 
 #![cfg(feature = "docker-tests")]
-#![allow(clippy::expect_used)]
+#![expect(clippy::expect_used)]
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -625,7 +625,7 @@ async fn a_start_sweeps_what_a_crash_of_the_same_agent_left_and_nothing_else() {
     .await;
     assert!(started.is_ok(), "the container was started");
     // The crash: nothing of the run's guard ever executes.
-    #[allow(clippy::mem_forget)]
+    #[expect(clippy::mem_forget)]
     std::mem::forget(run.take());
 
     // Another agent's container on the same daemon, and one no agent started (the control plane's
@@ -702,7 +702,7 @@ async fn the_built_in_worker_s_leftovers_are_listed_by_host_and_swept_by_identit
     })
     .await;
     assert!(started.is_ok(), "the container was started");
-    #[allow(clippy::mem_forget)]
+    #[expect(clippy::mem_forget)]
     std::mem::forget(run.take());
 
     // A live process's container on the same host, and a container of a host whose name begins with this one's.

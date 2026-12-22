@@ -15,7 +15,7 @@
 //! signatures are deterministic (RFC 6979), so `the_jvm_verified_these_rust_signatures` holds that signing
 //! again yields exactly what the JVM verified.
 
-#![allow(clippy::expect_used)]
+#![expect(clippy::expect_used)]
 
 use vectispire_crypto::cosign::{PublicKey, SigningKey, pre_authentication_encoding};
 use vectispire_crypto::signing_record::{Known, Record};
@@ -177,7 +177,6 @@ fn escaped(text: &str) -> String {
 /// What `parity/Cosign.java <file>` reads: `NAME value`, `\n` and `\\` escaped.
 #[test]
 #[ignore = "prints the Rust vectors for parity/Cosign.java"]
-#[allow(clippy::print_stdout)]
 fn print_rust_vectors() {
     let signing = SigningKey::parse(RUST_PRIVATE_PEM).expect("key");
     let pem = signing.to_pem().expect("pem");

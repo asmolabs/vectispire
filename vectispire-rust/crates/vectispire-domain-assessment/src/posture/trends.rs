@@ -73,13 +73,13 @@ pub fn over(
             within(resolved, start, end).then(|| {
                 // Clamped at zero: a resolution before the sighting is bad data, and a negative age
                 // would read as an improvement.
-                #[allow(clippy::cast_precision_loss)]
+                #[expect(clippy::cast_precision_loss)]
                 let seconds = (resolved - first).whole_seconds().max(0) as f64;
                 seconds / SECONDS_PER_DAY
             })
         })
         .collect();
-    #[allow(clippy::cast_precision_loss)]
+    #[expect(clippy::cast_precision_loss)]
     let mean = (!resolved.is_empty()).then(|| resolved.iter().sum::<f64>() / resolved.len() as f64);
     Trends {
         points,

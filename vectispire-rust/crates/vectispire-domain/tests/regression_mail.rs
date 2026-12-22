@@ -8,12 +8,7 @@
 //! bodies are compared as JSON values — Java builds their objects with `Map.of`, whose order is salted per run.
 
 // The JVM's output holds the zero-width spaces the chats' escapes write (Discord's mentions, Teams' links), as it printed them.
-#![allow(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    clippy::panic,
-    clippy::invisible_characters
-)]
+#![expect(clippy::unwrap_used, clippy::panic, clippy::invisible_characters)]
 
 use serde_json::Value;
 use vectispire_domain::checklists::contacts::Gap;

@@ -1,8 +1,6 @@
 //! The scan history's filters, as the screen shows them (`pages::ScanFilters`): the state as tabs, the target, the
 //! branch and the period, the switch, and each filter in force as a pill that takes it away.
 
-#![allow(clippy::expect_used)]
-
 use dioxus::prelude::*;
 use vectispire_ui::api::ScanFilter;
 use vectispire_ui::i18n::Lang;
@@ -16,7 +14,7 @@ struct HostProps {
     unread: bool,
 }
 
-#[allow(non_snake_case)]
+#[expect(non_snake_case)]
 fn Host(props: HostProps) -> Element {
     rsx! {
         ScanFilters { lang: props.lang, filter: props.filter, targets: props.targets, unread: props.unread,

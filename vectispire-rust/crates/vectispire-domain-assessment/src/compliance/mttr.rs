@@ -20,14 +20,14 @@ pub struct ResolvedIssue {
 pub use vectispire_contracts::compliance::mttr::MttrResult;
 
 /// `Math.round(double)`: the nearest integer, a half rounded up.
-#[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)]
+#[expect(clippy::cast_possible_truncation, clippy::cast_precision_loss)]
 fn tenth(value: f64) -> f64 {
     ((value * 10.0 + 0.5).floor() as i64) as f64 / 10.0
 }
 
 /// The averages over the issues whose dates are both known and in order.
 #[must_use]
-#[allow(clippy::cast_precision_loss)]
+#[expect(clippy::cast_precision_loss)]
 pub fn calculate(issues: &[ResolvedIssue]) -> MttrResult {
     let mut by_severity: BTreeMap<SeverityKey, Vec<i64>> = BTreeMap::new();
     let mut total_days: i64 = 0;

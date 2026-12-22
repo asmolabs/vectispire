@@ -3,7 +3,7 @@
 //! quotes or says it quotes none, and offers the one-act acceptance only for a supported *yes* or *no*; the
 //! panel says when a model may not be asked; the progress view counts answers by who gave them.
 
-#![allow(clippy::expect_used)]
+#![expect(clippy::expect_used)]
 
 use dioxus::prelude::*;
 use std::collections::BTreeMap;

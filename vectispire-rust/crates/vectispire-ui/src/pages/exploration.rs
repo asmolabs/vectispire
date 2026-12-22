@@ -1070,7 +1070,7 @@ pub fn AttackPaths() -> Element {
         .read()
         .as_ref()
         .and_then(|r| r.as_ref().ok())
-        .is_some_and(|g| g.len() as u32 == PAGE);
+        .is_some_and(|g| g.len() == PAGE as usize);
     rsx! {
         section { class: "attack-paths-page",
             div { class: "page-head with-action",
@@ -1420,7 +1420,7 @@ pub fn TriageHistory() -> Element {
         .read()
         .as_ref()
         .and_then(|r| r.as_ref().ok())
-        .is_some_and(|r| r.len() as u32 == PAGE);
+        .is_some_and(|r| r.len() == PAGE as usize);
     rsx! {
         section {
             h1 { {Words::HistoryTitle.get(l)} }

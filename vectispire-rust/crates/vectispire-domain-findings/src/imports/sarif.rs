@@ -267,7 +267,7 @@ fn int_of_number(node: &Value) -> Option<i32> {
     }
     let real = number.as_f64()?;
     // Within `int`'s range by the check, so the cast cuts toward zero and saturates nothing.
-    #[allow(clippy::cast_possible_truncation)]
+    #[expect(clippy::cast_possible_truncation)]
     (real >= f64::from(i32::MIN) && real <= f64::from(i32::MAX)).then(|| real.trunc() as i32)
 }
 

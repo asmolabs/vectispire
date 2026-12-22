@@ -3,7 +3,7 @@
 //! asks an approver about others' requests, oldest first, never offers what the server reserves to someone else, and
 //! wants the reason before a refusal.
 
-#![allow(clippy::expect_used)]
+#![expect(clippy::expect_used)]
 #![recursion_limit = "256"]
 
 use dioxus::prelude::*;
@@ -66,7 +66,7 @@ struct FiguresProps {
     lang: Lang,
 }
 
-#[allow(non_snake_case)]
+#[expect(non_snake_case)]
 fn Figures(props: FiguresProps) -> Element {
     rsx! { StateFigures { lang: props.lang, overview: overview(3, 12, 2, 5, 2) } }
 }
@@ -201,7 +201,7 @@ struct CardProps {
     reason: String,
 }
 
-#[allow(non_snake_case)]
+#[expect(non_snake_case)]
 fn Card(props: CardProps) -> Element {
     rsx! {
         DecisionCard { lang: props.lang, entry: props.entry, at: 0, total: 3, reserved: props.reserved, endorses: props.endorses,
@@ -282,7 +282,7 @@ struct StateProps {
     decided: usize,
 }
 
-#[allow(non_snake_case)]
+#[expect(non_snake_case)]
 fn State(props: StateProps) -> Element {
     rsx! { DecisionsState { lang: Lang::En, remaining: props.remaining, decided: props.decided, on_restart: |()| {} } }
 }

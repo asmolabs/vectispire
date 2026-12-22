@@ -9,7 +9,7 @@
 //! The servers are written by hand on a `TcpListener`, so that a test controls every byte: a body with
 //! no length, one trickled a byte at a time, a redirect. Nothing leaves 127.0.0.1.
 
-#![allow(clippy::expect_used)] // a test's helpers fail the test
+#![expect(clippy::expect_used)] // a test's helpers fail the test
 
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};

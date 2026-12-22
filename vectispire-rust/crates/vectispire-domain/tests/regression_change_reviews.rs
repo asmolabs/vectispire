@@ -3,7 +3,7 @@
 //! record written by its own `ObjectNode`, `parity/ChangeReviews.java`, run in an English locale with the classpath
 //! `parity/Checklists.java` gives. Never derived from the Rust writer.
 
-#![allow(clippy::expect_used)]
+#![expect(clippy::expect_used)]
 
 use vectispire_domain::checklists::measurement::{
     ChangeReviewEvidence, MergedChange, ReviewHistory, ReviewSettings,

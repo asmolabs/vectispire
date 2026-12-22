@@ -130,7 +130,8 @@ fn pause_after(attempt: u32, jitter: f64) -> Duration {
 /// A fraction from 0 to 1, from a v4 UUID's random bits — the crate's random source already; a pause
 /// needs no stronger one.
 fn jitter() -> f64 {
-    f64::from(uuid::Uuid::new_v4().as_u128() as u16) / f64::from(u16::MAX)
+    let random = uuid::Uuid::new_v4().into_bytes();
+    f64::from(u16::from_be_bytes([random[14], random[15]])) / f64::from(u16::MAX)
 }
 
 #[cfg(test)]

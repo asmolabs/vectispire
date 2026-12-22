@@ -10,7 +10,7 @@
 //! workbook part and the added `Evidence` sheet. The archive around them is not compared: zlib's deflate and
 //! miniz_oxide's are different, equally valid streams (`checklists::document_zip`).
 
-#![allow(clippy::expect_used, clippy::unwrap_used)]
+#![expect(clippy::expect_used)]
 
 use base64::Engine as _;
 use vectispire_domain::checklists::layout::AnswerWordsExt;

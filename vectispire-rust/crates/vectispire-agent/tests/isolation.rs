@@ -9,7 +9,7 @@
 //! the library is the half the control plane shares, the one a convenience would reach into storage from —
 //! and an agent that stopped linking it must not take the check on the library with it.
 
-#![allow(clippy::expect_used)]
+#![expect(clippy::expect_used)]
 
 use std::process::Command;
 

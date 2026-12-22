@@ -3,7 +3,7 @@
 //! `ExecutorWatchTest`, case by case. The same agent against the real server, on a real database, is
 //! `vectispire-server/tests/agent_e2e.rs`.
 
-#![allow(clippy::expect_used, clippy::unwrap_used)]
+#![expect(clippy::expect_used, clippy::unwrap_used)]
 
 use axum::body::Bytes;
 use axum::extract::State;

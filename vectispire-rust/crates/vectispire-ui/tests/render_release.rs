@@ -3,7 +3,7 @@
 //! sentences, the note and the author of the policy nowhere; a check that did not run reads "not checked" —
 //! never "nothing found" —; "My findings" in three groups, each pointing to the full list it is cut from.
 
-#![allow(clippy::expect_used, clippy::unwrap_used)]
+#![expect(clippy::expect_used)]
 #![recursion_limit = "256"]
 
 use dioxus::prelude::*;
@@ -108,7 +108,7 @@ struct HostProps {
     screen: &'static str,
 }
 
-#[allow(non_snake_case)]
+#[expect(non_snake_case)]
 fn Host(props: HostProps) -> Element {
     let l = props.lang;
     match props.screen {

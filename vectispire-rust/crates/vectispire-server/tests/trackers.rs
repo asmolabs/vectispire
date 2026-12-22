@@ -5,7 +5,7 @@
 //! the claim, the reference written once, the close of what Vectispire opened only, the suspension, the token's
 //! refusal announced once, and the composition the binary starts. Fails without the URL.
 
-#![allow(clippy::expect_used, clippy::too_many_lines)]
+#![expect(clippy::expect_used, clippy::too_many_lines)]
 
 mod common;
 

@@ -23,7 +23,7 @@
 
 // Test code outside `#[test]` functions, which the workspace lint does not recognise as such: a
 // failed setup must stop the test loudly, which is what `expect` does.
-#![allow(clippy::expect_used)]
+#![expect(clippy::expect_used)]
 
 use std::collections::BTreeSet;
 use std::sync::Arc;

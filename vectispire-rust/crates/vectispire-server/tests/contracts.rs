@@ -1,8 +1,6 @@
 //! The external-contract list (`contracts/external-routes.txt`) names only routes in `contracts/openapi.json`:
 //! a typo there would leave a real contract unprotected while looking listed.
 
-#![allow(clippy::expect_used)]
-
 use std::collections::{BTreeMap, BTreeSet};
 
 const LIST: &str = include_str!("../../../contracts/external-routes.txt");

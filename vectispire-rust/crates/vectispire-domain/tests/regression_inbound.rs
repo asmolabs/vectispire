@@ -3,8 +3,6 @@
 //! the signature a tracker sends, the replay key, the grade a public badge carries and the badge's bytes are
 //! what the Java control plane computes on the same input.
 
-#![allow(clippy::expect_used)]
-
 use sha2::{Digest, Sha256};
 use vectispire_domain::license_policy::LicenseRiskCategoryExt;
 use vectispire_domain::license_policy::{LicensePolicy, LicenseRiskCategory};
@@ -490,7 +488,7 @@ fn the_exponential_rounds_as_the_jvms_over_the_whole_range() {
     let mut all = String::new();
     for eighth in 0..=8000_u32 {
         let exact = 100.0 * (-(f64::from(eighth) / 8.0) / 55.0).exp();
-        #[allow(clippy::cast_possible_truncation)]
+        #[expect(clippy::cast_possible_truncation)]
         let score = (exact.round() as i64).max(1);
         all.push_str(&format!("{score},"));
     }

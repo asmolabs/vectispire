@@ -6,7 +6,7 @@
 //! layout checked before it is sent, an answer resting on a measurement only while it is the measured one,
 //! the sign-off withheld from who may not give it. Events and requests are the browser build's.
 
-#![allow(clippy::expect_used)]
+#![expect(clippy::expect_used)]
 
 use dioxus::prelude::*;
 use serde_json::json;

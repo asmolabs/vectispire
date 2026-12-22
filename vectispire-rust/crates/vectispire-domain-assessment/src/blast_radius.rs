@@ -78,7 +78,7 @@ pub use vectispire_contracts::blast_radius::{GraphEdge, GraphNode};
 
 /// `BlastRadiusReport.calculateScore`: reach up to 40, direct exposure up to 20, severity up to 40.
 #[must_use]
-#[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)]
+#[expect(clippy::cast_possible_truncation, clippy::cast_precision_loss)]
 pub fn score(targets: usize, direct: usize, transitive: usize, _cves: usize, max_cvss: f64) -> i32 {
     if targets == 0 {
         return 0;
@@ -115,7 +115,7 @@ fn is_cve(identifier: Option<&str>) -> Option<&str> {
     identifier.filter(|id| id.to_uppercase().starts_with("CVE-"))
 }
 
-#[allow(clippy::cast_possible_truncation)]
+#[expect(clippy::cast_possible_truncation)]
 fn tenfold(cvss: Option<f64>, absent: i32) -> i32 {
     cvss.map_or(absent, |score| (score * 10.0) as i32)
 }

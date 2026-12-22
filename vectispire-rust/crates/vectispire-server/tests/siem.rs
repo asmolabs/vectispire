@@ -8,7 +8,7 @@
 //! them, handed to `siem::deliver`, settled — the relay's own wiring of this handler is the caller's change.
 //! Fails without the URL: a suite that skips itself reports green having checked nothing.
 
-#![allow(clippy::expect_used, clippy::unwrap_used)]
+#![expect(clippy::expect_used, clippy::unwrap_used)]
 
 mod common;
 

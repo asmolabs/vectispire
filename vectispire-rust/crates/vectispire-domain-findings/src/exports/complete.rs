@@ -463,9 +463,9 @@ pub fn csv(issues: &[CompleteIssue], language: AdviceLanguage) -> String {
 }
 
 #[cfg(any(test, feature = "test-support"))]
-#[allow(clippy::unwrap_used)]
+#[expect(clippy::unwrap_used)]
 pub mod fixture;
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, clippy::indexing_slicing)]
+#[expect(clippy::indexing_slicing)]
 mod tests;

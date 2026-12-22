@@ -31,7 +31,7 @@ fn number(value: Option<f64>) -> String {
     match value {
         None => String::new(),
         // `value == Math.floor(value) && !isInfinite` then `longValue()`, which saturates as `as` does.
-        #[allow(clippy::cast_possible_truncation)]
+        #[expect(clippy::cast_possible_truncation)]
         Some(value) if value.is_finite() && value == value.floor() => (value as i64).to_string(),
         Some(value) => vectispire_kernel::jackson_json::java_double_text(value),
     }
@@ -209,7 +209,7 @@ pub fn build(issues: &[ExportableIssue]) -> String {
 }
 
 #[cfg(test)]
-#[allow(clippy::indexing_slicing)]
+#[expect(clippy::indexing_slicing)]
 mod tests {
     use super::*;
     use crate::exports::exportable::Directness;

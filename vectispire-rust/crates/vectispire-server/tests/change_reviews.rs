@@ -5,7 +5,7 @@
 //! measurement. Against a real server (`VECTISPIRE_TEST_DB_URL`) only because the state holds one: the readers
 //! write nothing.
 
-#![allow(clippy::panic, clippy::expect_used, clippy::too_many_lines)]
+#![expect(clippy::panic, clippy::expect_used)]
 
 mod common;
 

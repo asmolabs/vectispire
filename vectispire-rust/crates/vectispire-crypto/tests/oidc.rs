@@ -1,7 +1,7 @@
 //! The ID token's signature against real RSA keys: signed here with `ring` and a throwaway key
 //! (`tests/fixtures/oidc`), verified by `vectispire_crypto::oidc` against the JWK set a provider publishes.
 
-#![allow(clippy::expect_used)]
+#![expect(clippy::expect_used)]
 
 use base64::Engine as _;
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};

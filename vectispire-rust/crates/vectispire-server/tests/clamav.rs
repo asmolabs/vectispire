@@ -8,7 +8,7 @@
 //! 503 with nothing stored. **The EICAR string is assembled at run time** from two halves, so that no source or
 //! binary of this repository carries it whole for a workstation's antivirus to quarantine.
 
-#![allow(clippy::expect_used, clippy::unwrap_used, clippy::too_many_lines)]
+#![expect(clippy::expect_used)]
 
 use axum::Router;
 use axum::body::Body;

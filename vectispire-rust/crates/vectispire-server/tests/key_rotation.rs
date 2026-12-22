@@ -5,7 +5,7 @@
 //! do and auditing nothing; no current key refused. Fails without the URL: a suite that skips itself checks
 //! nothing.
 
-#![allow(clippy::expect_used)]
+#![expect(clippy::expect_used)]
 
 use base64::Engine as _;
 use std::process::{Command, Output};

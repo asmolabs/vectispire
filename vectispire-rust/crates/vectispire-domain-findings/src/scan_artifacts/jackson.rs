@@ -112,7 +112,7 @@ fn number_as_int(number: &Number) -> Read<i32> {
         return Err(out_of_range());
     }
     // Within range, `as` truncates toward zero exactly as the JVM's `(int)` does.
-    #[allow(clippy::cast_possible_truncation)]
+    #[expect(clippy::cast_possible_truncation)]
     Ok(real.trunc() as i32)
 }
 

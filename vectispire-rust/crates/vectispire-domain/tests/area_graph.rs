@@ -15,7 +15,7 @@
 //! `cargo metadata`, dev-dependencies included: a test may lean on a lower area's fixtures
 //! (`test-support`), never on a higher area.
 
-#![allow(clippy::expect_used, clippy::panic)]
+#![expect(clippy::expect_used)]
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::process::Command;

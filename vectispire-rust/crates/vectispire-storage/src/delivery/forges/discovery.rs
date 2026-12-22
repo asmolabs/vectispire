@@ -616,7 +616,7 @@ pub struct PageWritten {
 
 /// Writes a page into the snapshot, each repository compared with what it knew — in a transaction that
 /// renews the lease first and writes nothing when the run is no longer `owner`'s. `None`: the lease is lost.
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments)]
 pub async fn write_page(
     db: &Database,
     connection: Uuid,
@@ -648,7 +648,7 @@ pub async fn write_page(
     })
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments)]
 async fn write_page_in(
     tx: &mut InTransaction<'_, '_>,
     connection: Uuid,
@@ -898,7 +898,6 @@ pub async fn finish(
     })
 }
 
-#[allow(clippy::too_many_arguments)]
 async fn finish_in(
     tx: &mut InTransaction<'_, '_>,
     connection: Uuid,

@@ -5,7 +5,7 @@
 //! The unit tests of `config` prove the reading; these prove `main` acts on it — that a refused configuration
 //! stops the process rather than being logged and served past, as the missing `ENCRYPTION_KEY` once was.
 
-#![allow(clippy::expect_used)]
+#![expect(clippy::expect_used)]
 
 use std::process::{Command, Output};
 

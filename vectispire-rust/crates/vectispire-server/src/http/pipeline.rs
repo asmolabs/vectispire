@@ -721,7 +721,7 @@ fn panic_response(payload: Box<dyn std::any::Any + Send + 'static>) -> Response 
 /// A request's load permit, shared between the answer and — for a detached change — the task that carries it
 /// out: it returns to the bound when the last of the two ends.
 #[derive(Debug, Clone)]
-struct InFlight(#[allow(dead_code)] Arc<OwnedSemaphorePermit>);
+struct InFlight(#[expect(dead_code)] Arc<OwnedSemaphorePermit>);
 
 async fn shed(State(pipeline): State<Pipeline>, mut request: Request, next: Next) -> Response {
     let admission = admission_of(

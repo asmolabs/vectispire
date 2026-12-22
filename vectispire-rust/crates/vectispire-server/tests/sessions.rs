@@ -3,7 +3,7 @@
 //! each account and had no sessions screen. Fails without the URL: a suite that skips itself reports green
 //! having checked nothing.
 
-#![allow(clippy::expect_used, clippy::too_many_lines)]
+#![expect(clippy::expect_used, clippy::too_many_lines)]
 
 use axum::Router;
 use axum::body::Body;

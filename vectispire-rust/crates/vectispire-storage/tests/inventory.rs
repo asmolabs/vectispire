@@ -5,7 +5,7 @@
 //!
 //! **No skip**: without the URL every test fails.
 
-#![allow(clippy::expect_used, clippy::unwrap_used)]
+#![expect(clippy::expect_used)]
 
 use vectispire_domain::dependency_graph::DependencyGraph;
 use vectispire_domain::inventory::completion::Stated;
@@ -92,12 +92,20 @@ macro_rules! in_transaction {
     ($db:expr, |$t:ident| $body:expr) => {
         match $db.pool() {
             Pool::MySql(pool) => {
-                #[allow(unused_mut)]
+                #[allow(
+                    unused_mut,
+                    clippy::allow_attributes,
+                    reason = "not every body writes through it, and an `expect` would fail there"
+                )]
                 let mut $t = pool.begin().await.expect("a transaction");
                 $body
             }
             Pool::Postgres(pool) => {
-                #[allow(unused_mut)]
+                #[allow(
+                    unused_mut,
+                    clippy::allow_attributes,
+                    reason = "not every body writes through it, and an `expect` would fail there"
+                )]
                 let mut $t = pool.begin().await.expect("a transaction");
                 $body
             }

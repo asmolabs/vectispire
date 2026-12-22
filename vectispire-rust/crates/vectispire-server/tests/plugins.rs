@@ -5,7 +5,7 @@
 //! The stored rows are the JSON Java's registration writes (Jackson 2, nulls written), with the
 //! digests the JVM computed for them (`parity/Plugins.java`).
 
-#![allow(clippy::expect_used)]
+#![expect(clippy::expect_used)]
 
 use axum::Router;
 use axum::body::Body;

@@ -409,7 +409,7 @@ pub fn against(
 /// # Errors
 /// The reason.
 pub fn require_comparable(previous_rows: i64, rows: usize) -> Result<(), UnreadableFeed> {
-    #[allow(clippy::cast_precision_loss)]
+    #[expect(clippy::cast_precision_loss)]
     let short = previous_rows > 0 && (rows as f64) < previous_rows as f64 * 0.9;
     if short {
         Err(UnreadableFeed(format!(
@@ -506,7 +506,7 @@ mod flate {
                 if crc32fast::hash(member) != crc {
                     return Err(Self::broken("Corrupt GZIP trailer"));
                 }
-                #[allow(clippy::cast_possible_truncation)]
+                #[expect(clippy::cast_possible_truncation)]
                 if member.len() as u32 != size {
                     return Err(Self::broken("Corrupt GZIP trailer"));
                 }
@@ -669,7 +669,7 @@ pub struct KnownScore {
 
 /// `EpssRiskMatrix.calculatePriorityScore`: CVSS up to 30, EPSS up to 40 (reached at 0.50), KEV 30.
 #[must_use]
-#[allow(clippy::cast_possible_truncation)]
+#[expect(clippy::cast_possible_truncation)]
 pub fn priority_score(cvss: Option<f64>, epss: Option<f64>, kev: bool) -> i32 {
     let cvss = cvss.unwrap_or(5.0);
     let epss = epss.unwrap_or(0.01);
@@ -739,7 +739,7 @@ pub trait FleetSummaryExt: Sized {
 }
 
 impl FleetSummaryExt for FleetSummary {
-    #[allow(clippy::cast_precision_loss)]
+    #[expect(clippy::cast_precision_loss)]
     fn of(
         rows: Vec<RankedRow>,
         intel: &std::collections::HashMap<String, ThreatIntelRecord>,
@@ -893,7 +893,7 @@ mod tests {
         let mut out = vec![0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 0xff];
         out.extend(deflated);
         out.extend(crc32fast::hash(text.as_bytes()).to_le_bytes());
-        #[allow(clippy::cast_possible_truncation)]
+        #[expect(clippy::cast_possible_truncation)]
         out.extend((text.len() as u32).to_le_bytes());
         out
     }

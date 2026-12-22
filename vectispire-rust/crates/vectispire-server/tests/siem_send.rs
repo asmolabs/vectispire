@@ -11,7 +11,7 @@
 //! The certificates were generated once with OpenSSL 3.6 (P-256, a CA and a leaf for `localhost` and
 //! 127.0.0.1, valid until 2126) and are pasted here: no certificate generator is in the dependency graph.
 
-#![allow(clippy::panic, clippy::expect_used, clippy::unwrap_used)]
+#![expect(clippy::panic, clippy::expect_used, clippy::unwrap_used)]
 
 use base64::Engine as _;
 use std::net::{IpAddr, Ipv4Addr};

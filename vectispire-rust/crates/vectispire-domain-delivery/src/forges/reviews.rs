@@ -181,7 +181,7 @@ pub fn plain_text(node: Option<&Value>) -> String {
 /// `JsonNode.asInt(default)`: a number truncated, a string parsed (as a decimal when not an integer), a boolean
 /// 1 or 0, anything else the default.
 #[must_use]
-#[allow(clippy::cast_possible_truncation)]
+#[expect(clippy::cast_possible_truncation)]
 pub fn int(node: Option<&Value>, default: i64) -> i64 {
     match node {
         Some(Value::Number(number)) => number

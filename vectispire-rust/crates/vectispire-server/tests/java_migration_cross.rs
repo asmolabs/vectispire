@@ -4,7 +4,7 @@
 //! feature only, so the single-server campaign does not need a second server; without either URL it fails,
 //! never skips.
 
-#![allow(clippy::expect_used)]
+#![expect(clippy::expect_used)]
 
 mod switch;
 

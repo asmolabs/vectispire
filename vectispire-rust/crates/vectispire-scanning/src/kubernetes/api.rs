@@ -500,7 +500,7 @@ impl KubernetesApi {
     ///
     /// # Errors
     /// The exec could not be opened, broke, did not end in time, or ended with no status.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(clippy::too_many_arguments)]
     pub async fn exec(
         &self,
         namespace: &str,

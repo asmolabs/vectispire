@@ -4,7 +4,7 @@
 //! running vectispire-common's own classes (see its header for the classpath). Never derived from the
 //! Rust formulas.
 
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::type_complexity)]
+#![expect(clippy::type_complexity)]
 
 use base64::Engine as _;
 use vectispire_domain::checklists::items::{

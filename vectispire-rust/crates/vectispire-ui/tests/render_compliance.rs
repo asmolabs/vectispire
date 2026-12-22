@@ -2,7 +2,7 @@
 //! a framework's controls, the per-target matrix, the Statement of Applicability. No data is shown as
 //! no data — a dash, never a zero — and the declare action is offered only when a handler is given.
 
-#![allow(clippy::expect_used)]
+#![expect(clippy::expect_used)]
 
 use dioxus::prelude::*;
 use std::collections::BTreeMap;
@@ -48,7 +48,7 @@ fn attempted_at() -> Instant {
     Instant::utc(2026, 12, 16, 7, 5, 0).expect("instant")
 }
 
-#[allow(non_snake_case)]
+#[expect(non_snake_case)]
 fn Host(props: HostProps) -> Element {
     let input = if props.measured {
         PostureInput {

@@ -264,7 +264,7 @@ fn plural(metric: Metric) -> &'static str {
     }
 }
 
-#[allow(clippy::too_many_lines)]
+#[expect(clippy::too_many_lines)]
 fn coverage(
     metric: Metric,
     minimum: &Ratio,

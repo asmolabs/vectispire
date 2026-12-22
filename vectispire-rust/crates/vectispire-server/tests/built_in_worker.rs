@@ -7,7 +7,7 @@
 //! counts as an executor while it runs. Fails without the URL; the executor is the agent crate's test one
 //! (`Scripted`), the real one is `built_in_worker_docker.rs`'s.
 
-#![allow(clippy::expect_used, clippy::too_many_lines)]
+#![expect(clippy::expect_used)]
 
 use axum::Router;
 use axum::body::Body;

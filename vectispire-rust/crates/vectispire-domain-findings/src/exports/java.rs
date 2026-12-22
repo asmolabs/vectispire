@@ -30,7 +30,7 @@ const MIN_TREEIFY_CAPACITY: usize = 64;
 
 /// `HashMap.hash`: the high half folded into the low one.
 fn spread(hash: i32) -> usize {
-    let h = hash as u32;
+    let h = hash.cast_unsigned();
     (h ^ (h >> 16)) as usize
 }
 
@@ -141,7 +141,6 @@ pub fn is_cve(identifier: Option<&str>) -> bool {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
 

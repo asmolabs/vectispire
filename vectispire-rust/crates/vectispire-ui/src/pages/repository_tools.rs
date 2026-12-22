@@ -346,7 +346,7 @@ fn percent(covered: i64, total: i64) -> String {
     if total <= 0 {
         return "—".to_owned();
     }
-    #[allow(clippy::cast_precision_loss)]
+    #[expect(clippy::cast_precision_loss)]
     let share = covered as f64 * 100.0 / total as f64;
     format!("{share:.1} %")
 }

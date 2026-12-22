@@ -9,7 +9,7 @@
 //! — the fingerprint is the one the finding has without the comment — and its answer on the API carries
 //! `suppressedInSource`.
 
-#![allow(clippy::expect_used, clippy::too_many_lines)]
+#![expect(clippy::expect_used)]
 
 use axum::Router;
 use axum::body::Body;

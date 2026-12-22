@@ -3,7 +3,7 @@
 //! such, the weekly record with a reconstructed week marked, a model's report placed as text — its markup
 //! never interpreted — and a model's advice said to be one's.
 
-#![allow(clippy::expect_used)]
+#![expect(clippy::expect_used)]
 
 use dioxus::prelude::*;
 use std::collections::BTreeMap;

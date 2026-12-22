@@ -517,7 +517,7 @@ impl Run {
     }
 
     /// The benchmark's truth, read and checked.
-    #[allow(clippy::type_complexity)] // three shapes of one answer, used once
+    #[expect(clippy::type_complexity)] // three shapes of one answer, used once
     fn truth(
         &self,
         benchmark: &Benchmark,

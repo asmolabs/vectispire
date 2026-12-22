@@ -9,7 +9,7 @@
 //! - The duplicate guard: `parity/Targets.java`, vectispire-common's `RepositoryIdentity.of` and `guard`. The
 //!   migration carries Java's guards, and the guard of a new filing is compared with them.
 
-#![allow(clippy::expect_used)]
+#![expect(clippy::expect_used)]
 
 use vectispire_domain::cron::CronSchedule;
 use vectispire_domain::schedule::{Schedulable, Scheduled, latest_slot, slot_offset};

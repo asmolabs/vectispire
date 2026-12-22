@@ -1036,7 +1036,6 @@ fn ChapterNav(
 /// The rows of the chapter shown, by objective, as the filter keeps them; the current one marked, and given
 /// the focus when the reader moved to it in the lines.
 #[component]
-#[allow(clippy::too_many_arguments)]
 fn ChapterRows(
     lang: Lang,
     chapter: (String, Objectives),

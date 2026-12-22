@@ -6,7 +6,7 @@
 //!
 //! `--features agent-docker-tests` (database and Docker): fails without either, never skips.
 
-#![allow(clippy::expect_used)]
+#![expect(clippy::expect_used)]
 
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};

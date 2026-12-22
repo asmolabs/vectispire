@@ -207,7 +207,7 @@ impl Layout {
         Ok(())
     }
 
-    #[allow(clippy::cast_precision_loss)]
+    #[expect(clippy::cast_precision_loss)]
     fn table_row(
         &mut self,
         left: &str,
@@ -241,7 +241,7 @@ impl Layout {
         Ok(())
     }
 
-    #[allow(clippy::cast_precision_loss)]
+    #[expect(clippy::cast_precision_loss)]
     fn callout(
         &mut self,
         text: &str,

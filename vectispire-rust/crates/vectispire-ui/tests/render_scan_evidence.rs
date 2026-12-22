@@ -2,7 +2,7 @@
 //! `pages::EvidenceDownload`): what was cloned or pulled, each scanner's run, a scan whose executor reported
 //! nothing said as such — never as "no scanner ran" — and the download's states, the server's refusal shown.
 
-#![allow(clippy::expect_used)]
+#![expect(clippy::expect_used)]
 
 use dioxus::prelude::*;
 use serde_json::json;
@@ -45,7 +45,7 @@ struct CardProps {
     provenance: ScanProvenance,
 }
 
-#[allow(non_snake_case)]
+#[expect(non_snake_case)]
 fn Card(props: CardProps) -> Element {
     rsx! { ProvenanceCard { lang: props.lang, provenance: props.provenance } }
 }
@@ -62,7 +62,7 @@ struct DownloadProps {
     save: EvidenceSave,
 }
 
-#[allow(non_snake_case)]
+#[expect(non_snake_case)]
 fn Download(props: DownloadProps) -> Element {
     rsx! { EvidenceDownload { lang: props.lang, save: props.save, on_take: move |()| {} } }
 }
@@ -228,7 +228,7 @@ struct IssueRawProps {
     fetch: RawOutputState,
 }
 
-#[allow(non_snake_case)]
+#[expect(non_snake_case)]
 fn IssueRawHost(props: IssueRawProps) -> Element {
     rsx! {
         IssueRawOutputCard {

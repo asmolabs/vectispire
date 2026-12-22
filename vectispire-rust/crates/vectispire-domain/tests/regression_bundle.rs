@@ -6,7 +6,7 @@
 //! mapper (Jackson 2.22, `JavaTimeModule`, `INDENT_OUTPUT`, dates as text). A client verifying a bundle
 //! reads this manifest: every entry's size and SHA-256, the chain's status, the sections withheld.
 
-#![allow(clippy::expect_used)]
+#![expect(clippy::expect_used)]
 
 use vectispire_domain::evidence_bundle::{
     AuditLine, EvidenceBundleManifest, EvidenceFileEntry, WithheldSection, audit_lines,

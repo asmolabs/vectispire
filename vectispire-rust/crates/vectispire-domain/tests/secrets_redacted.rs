@@ -5,7 +5,7 @@
 //! A new type holding a password, a token, a key or a code belongs here: its field is a `Secret`, and this list
 //! is where a forgotten one is found.
 
-#![allow(clippy::expect_used)]
+#![expect(clippy::expect_used)]
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;

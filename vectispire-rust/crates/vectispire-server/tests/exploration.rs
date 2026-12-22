@@ -5,7 +5,7 @@
 //! by case where they decide something a client sees. Each refusal on the guard it names: the fixture
 //! satisfies every other condition. Fails without the URL.
 
-#![allow(clippy::expect_used, clippy::too_many_lines)]
+#![expect(clippy::expect_used, clippy::too_many_lines)]
 
 mod common;
 

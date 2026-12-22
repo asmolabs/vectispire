@@ -5,7 +5,7 @@
 //! the composition `main` starts. Fails without the URL: a suite that skips itself reports green having
 //! checked nothing.
 
-#![allow(clippy::panic, clippy::expect_used)]
+#![expect(clippy::panic, clippy::expect_used)]
 
 use serde_json::Value;
 use vectispire_kernel::instant::{Duration, Instant};

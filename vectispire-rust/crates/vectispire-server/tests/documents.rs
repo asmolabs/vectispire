@@ -2,7 +2,7 @@
 //! PostgreSQL): the in-toto statement of a scan (Java's `AttestationRoutesTest`, carried). Fails without the
 //! URL: a suite that skips itself reports green having checked nothing.
 
-#![allow(clippy::expect_used, clippy::too_many_lines, clippy::indexing_slicing)]
+#![expect(clippy::expect_used, clippy::too_many_lines, clippy::indexing_slicing)]
 
 mod doc_app;
 

@@ -2,7 +2,7 @@
 //! holds when two run at once — which no HTTP test reaches — and what the figures count. Fails without the
 //! URL: a suite that skips itself reports green having checked nothing.
 
-#![allow(clippy::expect_used)]
+#![expect(clippy::expect_used)]
 
 use vectispire_domain::solutions::{Level, NewNode, NodeName, TreeRefusal};
 use vectispire_domain::target::ScanTarget;

@@ -391,7 +391,6 @@ const HELD_COLUMNS: &str =
     triage_requested_status, triage_expires_at, last_seen_scan_id, triage_rule_id, triage_requested_by,
     triage_requested_at";
 
-#[allow(clippy::too_many_arguments)]
 async fn decide_in(
     tx: &mut InTransaction<'_, '_>,
     ids: &[i64],

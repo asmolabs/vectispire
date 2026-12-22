@@ -12,7 +12,7 @@
 //! outside WinAnsi; ours draws what Liberation Sans holds (see `the_face_draws_beyond_winansi`, and
 //! ARCHITECTURE.md's differences). The fixtures keep to WinAnsi — accents, `€`, `—`, `«»`, `·` included.
 
-#![allow(clippy::expect_used, clippy::too_many_lines)]
+#![expect(clippy::expect_used, clippy::too_many_lines)]
 
 use vectispire_domain::compliance::framework::FrameworkExt;
 mod pdf_reader;

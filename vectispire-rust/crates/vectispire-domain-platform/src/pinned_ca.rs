@@ -553,7 +553,6 @@ fn string_of(value: &Any) -> Option<String> {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
 

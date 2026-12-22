@@ -4,7 +4,7 @@
 //! tagging, the week, the report's stored input and identifiers, its blocks, and the advisor's prompt.
 //! Nothing here is derived from the Rust formula.
 
-#![allow(clippy::expect_used, clippy::too_many_lines, clippy::type_complexity)]
+#![expect(clippy::expect_used, clippy::type_complexity)]
 
 use sha2::{Digest as _, Sha256};
 use std::collections::{BTreeMap, BTreeSet};

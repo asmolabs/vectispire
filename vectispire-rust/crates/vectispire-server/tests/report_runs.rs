@@ -6,7 +6,7 @@
 //! real one runs in `report_docker_e2e.rs`. Every refusal fails on the guard it names. Fails without the URL,
 //! never skips.
 
-#![allow(clippy::expect_used, clippy::too_many_lines, clippy::indexing_slicing)]
+#![expect(clippy::expect_used, clippy::too_many_lines, clippy::indexing_slicing)]
 
 use vectispire_domain::report_plugins::ReportPluginManifestExt;
 mod doc_app;

@@ -3,7 +3,7 @@
 
 // The issue fixture is one `json!` of fifty members.
 #![recursion_limit = "256"]
-#![allow(clippy::expect_used)]
+#![expect(clippy::expect_used)]
 
 use dioxus::prelude::*;
 use vectispire_domain::api::UserSummary;
@@ -20,7 +20,7 @@ struct HostProps {
     screen: &'static str,
 }
 
-#[allow(non_snake_case)]
+#[expect(non_snake_case)]
 fn Host(props: HostProps) -> Element {
     let session = props.signed_in.then(|| Session {
         token: "t".into(),
@@ -219,7 +219,7 @@ fn the_agent_table_reads_the_fleet_in_both_languages() {
         rows: Vec<AgentSummary>,
     }
     // Inside a component: an event handler is made in a Dioxus runtime.
-    #[allow(non_snake_case)]
+    #[expect(non_snake_case)]
     fn Fleet(props: FleetProps) -> Element {
         rsx! { AgentTable { lang: props.lang, rows: props.rows, on_action: move |_| {} } }
     }
@@ -311,7 +311,7 @@ struct BacklogProps {
     can_approve: bool,
 }
 
-#[allow(non_snake_case)]
+#[expect(non_snake_case)]
 fn Backlog(props: BacklogProps) -> Element {
     use vectispire_ui::pages::IssueTable;
     rsx! {
@@ -415,7 +415,7 @@ struct PreviewProps {
     can_triage: bool,
 }
 
-#[allow(non_snake_case)]
+#[expect(non_snake_case)]
 fn Preview(props: PreviewProps) -> Element {
     use vectispire_ui::pages::IssuePreview;
     let entry = backlog_rows().remove(0);
@@ -517,7 +517,7 @@ struct FormProps {
     can_approve: bool,
 }
 
-#[allow(non_snake_case)]
+#[expect(non_snake_case)]
 fn Form(props: FormProps) -> Element {
     use vectispire_ui::pages::TriageForm;
     rsx! {
@@ -729,7 +729,7 @@ fn a_scan_reads_what_it_observed_in_both_languages() {
         lang: Lang,
         rows: Vec<ScanSummary>,
     }
-    #[allow(non_snake_case)]
+    #[expect(non_snake_case)]
     fn History(props: HistoryProps) -> Element {
         rsx! { ScanTable { lang: props.lang, rows: props.rows, on_open: move |_| {} } }
     }
@@ -826,11 +826,11 @@ fn the_accounts_offer_only_what_the_caller_may_do() {
     use vectispire_domain::role::Role;
     use vectispire_ui::pages::AccountTable;
 
-    #[allow(non_snake_case)]
+    #[expect(non_snake_case)]
     fn AsAdmin(props: LangProps) -> Element {
         rsx! { AccountTable { lang: props.lang, listing: accounts_listing(), caller: Some(Role::Admin), on_action: move |_| {} } }
     }
-    #[allow(non_snake_case)]
+    #[expect(non_snake_case)]
     fn AsGovernor(props: LangProps) -> Element {
         rsx! { AccountTable { lang: props.lang, listing: accounts_listing(), caller: Some(Role::Superuser), on_action: move |_| {} } }
     }
@@ -912,7 +912,7 @@ fn team() -> vectispire_domain::team::TeamSummary {
 fn the_teams_read_in_both_languages_and_a_deletion_says_what_it_takes() {
     use vectispire_ui::pages::{TeamTable, deletion_consequence};
 
-    #[allow(non_snake_case)]
+    #[expect(non_snake_case)]
     fn Table(props: LangProps) -> Element {
         let mut idle = team();
         idle.id = 5;
@@ -970,7 +970,7 @@ fn keys() -> Vec<vectispire_domain::api_key_admin::ApiKeySummary> {
 fn the_keys_read_in_both_languages_with_no_secret_anywhere() {
     use vectispire_ui::pages::ApiKeyTable;
 
-    #[allow(non_snake_case)]
+    #[expect(non_snake_case)]
     fn Table(props: LangProps) -> Element {
         rsx! { ApiKeyTable { lang: props.lang, rows: keys(), on_revoke: move |_| {} } }
     }
@@ -1004,7 +1004,7 @@ fn the_issue_form_never_offers_the_agent_scope_and_starts_on_the_defaults() {
     use vectispire_domain::api_key_admin::{KeyTargetOption, KeyTargets};
     use vectispire_ui::pages::IssueKeyForm;
 
-    #[allow(non_snake_case)]
+    #[expect(non_snake_case)]
     fn Form(props: LangProps) -> Element {
         let targets = KeyTargets {
             repositories: vec![KeyTargetOption {
@@ -1047,7 +1047,7 @@ fn the_issue_form_never_offers_the_agent_scope_and_starts_on_the_defaults() {
 fn a_secret_is_shown_once_behind_its_warning() {
     use vectispire_ui::pages::SecretOnce;
 
-    #[allow(non_snake_case)]
+    #[expect(non_snake_case)]
     fn Shown(props: LangProps) -> Element {
         rsx! { SecretOnce { lang: props.lang, title: "API Key Created".to_owned(),
         warning: "Save this token now.".to_owned(), secret: "vsk_ab12.secret".into(), on_dismiss: move |()| {} } }
@@ -1086,7 +1086,7 @@ fn the_sources_offer_their_actions_to_the_governor_alone() {
             lang: Lang,
             governs: bool,
         }
-        #[allow(non_snake_case)]
+        #[expect(non_snake_case)]
         fn T(props: P) -> Element {
             let names = BTreeMap::from([(4, "payments".to_owned())]);
             rsx! { SourceTable { lang: props.lang, rows: sources(), repositories: names, governs: props.governs, on_action: move |_| {} } }
@@ -1162,7 +1162,7 @@ fn the_grant_editor_keeps_what_no_list_names() {
     use vectispire_domain::grants::{Grant, GrantKind, TargetGrant};
     use vectispire_ui::pages::GrantEditor;
 
-    #[allow(non_snake_case)]
+    #[expect(non_snake_case)]
     fn Editor(props: LangProps) -> Element {
         let options = KeyTargets {
             repositories: vec![
@@ -1227,7 +1227,7 @@ fn the_grant_editor_offers_every_project_by_name() {
     use vectispire_domain::target_admin::ProjectChoice;
     use vectispire_ui::pages::GrantEditor;
 
-    #[allow(non_snake_case)]
+    #[expect(non_snake_case)]
     fn Editor(props: LangProps) -> Element {
         let projects = vec![
             ProjectChoice {
@@ -1299,7 +1299,7 @@ struct RepositoriesProps {
     administers: bool,
 }
 
-#[allow(non_snake_case)]
+#[expect(non_snake_case)]
 fn RepositoriesHost(props: RepositoriesProps) -> Element {
     use vectispire_ui::pages::RepositoryTable;
     rsx! { RepositoryTable { lang: props.lang, rows: repository_rows(), choices: credential_choices(), administers: props.administers, on_action: move |_| {} } }
@@ -1363,7 +1363,7 @@ struct RepositoryFormProps {
     draft: vectispire_ui::pages::RepositoryDraft,
 }
 
-#[allow(non_snake_case)]
+#[expect(non_snake_case)]
 fn RepositoryFormHost(props: RepositoryFormProps) -> Element {
     use vectispire_ui::pages::RepositoryForm;
     rsx! { RepositoryForm { lang: props.lang, draft: props.draft, choices: credential_choices(), editing: true,
@@ -1430,7 +1430,7 @@ fn the_image_table_reads_in_both_languages() {
         rows: Vec<ContainerSummary>,
         administers: bool,
     }
-    #[allow(non_snake_case)]
+    #[expect(non_snake_case)]
     fn Images(props: ImagesProps) -> Element {
         rsx! { ContainerTable { lang: props.lang, rows: props.rows, administers: props.administers, on_action: move |_| {} } }
     }
@@ -1558,7 +1558,7 @@ fn git_tokens() -> Vec<vectispire_domain::credentials::GitTokenSummary> {
 fn the_credentials_read_in_both_languages_and_offer_deletion_only_when_unused() {
     use vectispire_ui::pages::{GitTokenTable, SshKeyTable};
 
-    #[allow(non_snake_case)]
+    #[expect(non_snake_case)]
     fn Tables(props: LangProps) -> Element {
         rsx! {
             SshKeyTable { lang: props.lang, rows: ssh_keys(), on_delete: move |_| {} }
@@ -1598,7 +1598,7 @@ fn the_credentials_read_in_both_languages_and_offer_deletion_only_when_unused() 
 fn a_credential_is_typed_once_in_its_form() {
     use vectispire_ui::pages::{AddGitTokenForm, AddSshKeyForm};
 
-    #[allow(non_snake_case)]
+    #[expect(non_snake_case)]
     fn Forms(props: LangProps) -> Element {
         rsx! {
             AddSshKeyForm { lang: props.lang, on_add: move |_| {} }
@@ -1641,13 +1641,13 @@ fn filing_says_where_the_target_is_and_offers_the_other_projects() {
             },
         ]
     }
-    #[allow(non_snake_case)]
+    #[expect(non_snake_case)]
     fn Filed(props: LangProps) -> Element {
         rsx! { ProjectFiling { lang: props.lang, name: "org/app".to_owned(), current: Some(1),
         current_name: Some("Payments / API".to_owned()), projects: projects(),
         on_file: move |_| {}, on_remove: move |_| {}, on_cancel: move |()| {} } }
     }
-    #[allow(non_snake_case)]
+    #[expect(non_snake_case)]
     fn Unfiled(props: LangProps) -> Element {
         rsx! { ProjectFiling { lang: props.lang, name: "org/app".to_owned(), current: None,
         current_name: None, projects: Vec::new(),

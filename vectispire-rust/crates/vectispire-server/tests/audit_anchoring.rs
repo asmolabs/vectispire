@@ -7,7 +7,7 @@
 //! serves the anchors to the audit log's readers. The offline verifier then holds an exported log against them:
 //! intact, it verifies; with its newest entry deleted in the database, the anchor says so.
 
-#![allow(clippy::expect_used, clippy::unwrap_used, clippy::too_many_lines)]
+#![expect(clippy::expect_used)]
 
 use axum::body::Body;
 use axum::extract::connect_info::MockConnectInfo;

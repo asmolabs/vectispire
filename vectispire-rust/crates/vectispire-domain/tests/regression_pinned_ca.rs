@@ -4,7 +4,7 @@
 //! the SIEM's collector) by `read`, `parse` and `parsePasted` at 2026-12-08T10:00:00Z. Regenerate with the
 //! command in that file and paste its whole output; never edit a value by hand.
 
-#![allow(clippy::unwrap_used, dead_code)]
+#![expect(clippy::unwrap_used, dead_code)]
 
 use vectispire_domain::pinned_ca::{PinnedCa, Subject};
 use vectispire_kernel::instant::Instant;

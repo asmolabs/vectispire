@@ -120,7 +120,7 @@ pub fn java_uuid(text: &str) -> Option<uuid::Uuid> {
     let read = |group: &str| java_parse_long(group, 16);
     let most = ((read(a)? & 0xffff_ffff) << 32) | ((read(b)? & 0xffff) << 16) | (read(c)? & 0xffff);
     let least = ((read(d)? & 0xffff) << 48) | (read(e)? & 0xffff_ffff_ffff);
-    #[allow(clippy::cast_sign_loss)]
+    #[expect(clippy::cast_sign_loss)]
     let bits = (u128::from(most as u64) << 64) | u128::from(least as u64);
     Some(uuid::Uuid::from_u128(bits))
 }
@@ -220,7 +220,6 @@ impl RegisteredVerdictExt for RegisteredVerdict {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
 

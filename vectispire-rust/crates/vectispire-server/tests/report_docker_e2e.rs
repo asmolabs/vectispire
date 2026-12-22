@@ -8,7 +8,7 @@
 //! program a shell script in its arguments. Java's demonstration image (`vectispire-report-demo`) is built by
 //! Jib in CI and is not used here.
 
-#![allow(clippy::expect_used, clippy::indexing_slicing)]
+#![expect(clippy::expect_used, clippy::indexing_slicing)]
 
 use vectispire_domain::report_plugins::ReportPluginManifestExt;
 mod doc_app;

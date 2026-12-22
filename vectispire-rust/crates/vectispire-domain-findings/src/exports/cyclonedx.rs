@@ -813,7 +813,7 @@ impl ConsolidatedInventory {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, clippy::indexing_slicing)]
+#[expect(clippy::indexing_slicing)]
 mod tests {
     use super::*;
     use crate::visibility::Visibility;

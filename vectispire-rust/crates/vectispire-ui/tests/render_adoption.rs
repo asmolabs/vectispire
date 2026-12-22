@@ -1,7 +1,7 @@
 //! "Is this being used?" renders in both languages with no browser (`dioxus-ssr`): counts by role, the roles
 //! nobody holds left out, whom the checklists wait on, and no claim about which screens are opened.
 
-#![allow(clippy::expect_used)]
+#![expect(clippy::expect_used)]
 
 use dioxus::prelude::*;
 use serde_json::json;
@@ -28,7 +28,7 @@ struct HostProps {
     adoption: Adoption,
 }
 
-#[allow(non_snake_case)]
+#[expect(non_snake_case)]
 fn Host(props: HostProps) -> Element {
     rsx! { AdoptionView { lang: props.lang, adoption: props.adoption } }
 }

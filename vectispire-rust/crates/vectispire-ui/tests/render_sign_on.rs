@@ -3,8 +3,6 @@
 //! provider's redirect back says, the page to return to held to the server's rule, and a refusal said in the
 //! screen's own words for its code. The navigation and the exchange are the browser build's.
 
-#![allow(clippy::expect_used)]
-
 use dioxus::prelude::*;
 use vectispire_domain::api::SignInMethods;
 use vectispire_domain::oidc::Refusal;
@@ -32,7 +30,7 @@ struct Shown {
     methods: Option<SignInMethods>,
 }
 
-#[allow(non_snake_case)]
+#[expect(non_snake_case)]
 fn Host(props: Shown) -> Element {
     let start = provider_start(ReturnPath::parse("/issues?severity=HIGH").as_ref());
     rsx! { ProviderChoice { lang: props.lang, methods: props.methods, start } }

@@ -4,7 +4,7 @@
 //! otherwise convertible. Fails without the URL: a suite that skips itself reports green having checked
 //! nothing. MySQL ↔ PostgreSQL: `tests/java_migration_cross.rs`.
 
-#![allow(clippy::panic, clippy::expect_used, clippy::too_many_lines)]
+#![expect(clippy::panic, clippy::expect_used)]
 
 mod switch;
 

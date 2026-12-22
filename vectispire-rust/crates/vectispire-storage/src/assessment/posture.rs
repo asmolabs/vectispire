@@ -381,7 +381,7 @@ pub async fn resolutions(db: &Database, visible: &Visibility) -> Result<Vec<Targ
     Ok(rows
         .into_iter()
         .filter_map(|(repository, container, n, measured, sum)| {
-            #[allow(clippy::cast_precision_loss)]
+            #[expect(clippy::cast_precision_loss)]
             let average = (measured > 0).then(|| sum as f64 / measured as f64);
             Some(TargetResolutions {
                 target: ScanTarget::of_columns(repository, container)?,

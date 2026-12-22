@@ -89,7 +89,7 @@ fn writable(request: &ContainerRun, limits: &Limits) -> u64 {
 }
 
 /// The pod's manifest.
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments)]
 #[must_use]
 pub fn pod(
     name: &str,

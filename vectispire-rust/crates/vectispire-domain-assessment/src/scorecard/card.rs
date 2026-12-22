@@ -142,7 +142,7 @@ impl Coverage {
         if self.observed >= self.total {
             return score;
         }
-        #[allow(clippy::cast_precision_loss)]
+        #[expect(clippy::cast_precision_loss)]
         let share = round_float((self.observed as f32 / self.total as f32) * 100.0);
         score.min(i64::from(share))
     }

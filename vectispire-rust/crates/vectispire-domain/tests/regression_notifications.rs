@@ -8,7 +8,7 @@
 //! Java's own `Map.of` iterates in an order salted per run, so the members of a chat body have no order a
 //! receiver could depend on; the program and this crate both write them in the order the source lists them.
 
-#![allow(clippy::expect_used, clippy::unwrap_used)]
+#![expect(clippy::expect_used)]
 
 use vectispire_domain::issue::{FindingType, Severity};
 use vectispire_domain::notifications::{

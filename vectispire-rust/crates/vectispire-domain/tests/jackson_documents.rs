@@ -6,7 +6,7 @@
 //! The bytes are those the hand-written writers produced before the documents moved to derived structs
 //! (compared on 3,000 generated inputs per document, identical), and those writers were proven against
 //! Jackson 2.22.4 (`parity/AgentWire.java`, `parity/Checklists.java`, `parity/ApiInventory.java`).
-#![allow(clippy::unwrap_used, clippy::expect_used, missing_docs)]
+#![expect(clippy::unwrap_used)]
 
 use serde_json::json;
 use vectispire_domain::api_inventory::{StoredEndpoint, openapi_document};

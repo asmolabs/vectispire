@@ -528,7 +528,7 @@ impl ScheduleDraft {
     ///
     /// # Errors
     /// An interval that is not a whole number of minutes.
-    #[allow(clippy::type_complexity)]
+    #[expect(clippy::type_complexity)]
     fn request(&self, editing: bool) -> Result<(Option<bool>, Option<i32>, Option<String>), Text> {
         if self.manual_only {
             return Ok((Some(true), editing.then_some(0), Some(String::new())));

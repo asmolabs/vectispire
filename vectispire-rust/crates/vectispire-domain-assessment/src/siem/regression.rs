@@ -12,7 +12,7 @@ use crate::issue::Severity;
 use vectispire_kernel::instant::Instant;
 
 #[rustfmt::skip]
-#[allow(clippy::all)]
+#[expect(clippy::all)]
 mod golden {
     /// `(case, device version, hostname, CEF line, syslog message, octet-counted frame)`.
     pub(super) const RENDERED: &[(&str, Option<&str>, Option<&str>, &str, &str, &str)] = &[

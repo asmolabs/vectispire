@@ -149,7 +149,7 @@ struct HostProps {
 }
 
 /// The application as `App` mounts it, but signed in, in a language, at an address, and against `base`.
-#[allow(non_snake_case)]
+#[expect(non_snake_case)]
 fn Host(props: HostProps) -> Element {
     let role = props.role;
     use_context_provider::<SessionSignal>(|| {

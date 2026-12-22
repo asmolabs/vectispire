@@ -17,7 +17,7 @@
 //! [`ALLOWED`] lists the cycles accepted, each with its reason. It is empty, and should stay so: cut a new
 //! cycle by moving the shared type down, never by adding a line there.
 
-#![allow(clippy::expect_used, clippy::panic)]
+#![expect(clippy::expect_used)]
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};

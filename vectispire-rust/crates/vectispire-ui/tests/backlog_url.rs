@@ -3,7 +3,7 @@
 //! the router's decoding of the query is part of what is checked —, and what a link may not ask dropped without
 //! breaking the screen.
 
-#![allow(clippy::panic, clippy::unwrap_used)]
+#![expect(clippy::panic, clippy::unwrap_used)]
 #![recursion_limit = "256"]
 
 use std::str::FromStr;

@@ -3,7 +3,7 @@
 //! the server does; "My project in one page" says whether each target can be released and **nothing more** — no
 //! finding, count or reason reaches a reader who does not fix — how far each profile is, and which proof lapses.
 
-#![allow(clippy::expect_used)]
+#![expect(clippy::expect_used)]
 #![recursion_limit = "256"]
 
 use dioxus::prelude::*;
@@ -186,7 +186,7 @@ struct CardProps {
     comment: String,
 }
 
-#[allow(non_snake_case)]
+#[expect(non_snake_case)]
 fn Card(props: CardProps) -> Element {
     rsx! {
         QuestionCard { lang: props.lang, line: props.line, view: mixed(), at: 1, total: 5, comment: props.comment,
@@ -272,7 +272,7 @@ struct StateProps {
     remaining: usize,
 }
 
-#[allow(non_snake_case)]
+#[expect(non_snake_case)]
 fn State(props: StateProps) -> Element {
     rsx! { QuestionsState { lang: Lang::En, open: props.open, asked: props.asked, cards: props.cards, remaining: props.remaining, on_restart: |()| {} } }
 }
@@ -360,7 +360,7 @@ struct ReleaseProps {
     links: bool,
 }
 
-#[allow(non_snake_case)]
+#[expect(non_snake_case)]
 fn Release(props: ReleaseProps) -> Element {
     let verdicts = vec![
         target("repository", 1, true, "ok"),
@@ -426,7 +426,7 @@ struct ChecklistProps {
     status: &'static str,
 }
 
-#[allow(non_snake_case)]
+#[expect(non_snake_case)]
 fn Checklist(props: ChecklistProps) -> Element {
     let mut view = mixed();
     view.checklist = revision(props.status);
@@ -507,7 +507,7 @@ struct DueProps {
     due: Vec<Due>,
 }
 
-#[allow(non_snake_case)]
+#[expect(non_snake_case)]
 fn DueHost(props: DueProps) -> Element {
     rsx! { DueCard { lang: props.lang, due: props.due } }
 }

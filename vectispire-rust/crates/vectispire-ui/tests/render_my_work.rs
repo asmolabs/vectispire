@@ -4,7 +4,7 @@
 //! waiting — someone else's never counted —, a glossary term that opens in place, and whom to ask with a
 //! sentence for each part left empty, a person without a name shown said as such and never as an address.
 
-#![allow(clippy::expect_used)]
+#![expect(clippy::expect_used)]
 #![recursion_limit = "256"]
 
 use dioxus::prelude::*;
@@ -86,7 +86,7 @@ struct HostProps {
     screen: &'static str,
 }
 
-#[allow(non_snake_case)]
+#[expect(non_snake_case)]
 fn Host(props: HostProps) -> Element {
     let l = props.lang;
     match props.screen {
