@@ -584,6 +584,23 @@ impl TryFrom<&PolicyRequest> for GatePolicy {
     }
 }
 
+/// The longest note a stored policy carries — `BoundedText.TEXT_MAX`, in UTF-16 units as Java counts them.
+pub const NOTE_MAX: usize = 16_000;
+
+/// A note longer than [`NOTE_MAX`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("The note is longer than {NOTE_MAX} characters.")]
+pub struct NoteTooLong;
+
+/// Refuses the note left with a stored policy when it is longer than the column Java bounded it to. Counted
+/// in UTF-16 units: a note of astral characters reaches the bound at half as many of them.
+pub fn bounded_note(note: Option<&str>) -> Result<(), NoteTooLong> {
+    if note.is_some_and(|n| n.encode_utf16().count() > NOTE_MAX) {
+        return Err(NoteTooLong);
+    }
+    Ok(())
+}
+
 /// A pipeline's question: one target, and what it asks of the policy.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VerdictQuery {
@@ -707,6 +724,26 @@ impl GateResponse {
 mod tests {
     use super::*;
     use crate::scan::ScanStatus;
+
+    #[test]
+    fn a_policy_s_note_is_bounded_in_utf16_units() {
+        assert_eq!(bounded_note(None), Ok(()));
+        assert_eq!(bounded_note(Some(&"n".repeat(NOTE_MAX))), Ok(()));
+        assert_eq!(
+            bounded_note(Some(&"n".repeat(NOTE_MAX + 1))),
+            Err(NoteTooLong)
+        );
+        // An astral character is two units, as Java's `String.length()` counts it.
+        assert_eq!(bounded_note(Some(&"😀".repeat(NOTE_MAX / 2))), Ok(()));
+        assert_eq!(
+            bounded_note(Some(&"😀".repeat(NOTE_MAX / 2 + 1))),
+            Err(NoteTooLong)
+        );
+        assert_eq!(
+            NoteTooLong.to_string(),
+            "The note is longer than 16000 characters."
+        );
+    }
 
     fn issue(id: i64, severity: Severity) -> GateIssue {
         GateIssue {
