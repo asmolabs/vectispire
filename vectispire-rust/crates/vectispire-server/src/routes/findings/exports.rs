@@ -11,7 +11,7 @@
 //! number. A target or a scan the caller may not see is refused exactly as an absent one (404); an
 //! aggregate is read through the caller's visibility, never filtered after the read.
 
-use crate::auth::{Admission, AnyAccount, Caller, ExportScope, Scoped};
+use crate::auth::{AnyAccount, ExportScope, Scoped};
 use crate::error::{ApiError, ApiResult};
 use crate::exports_service as service;
 use crate::extract::Params;
@@ -78,7 +78,7 @@ fn json<T: Serialize>(document: &T) -> ApiResult<Vec<u8>> {
 
 /// The target a path names, refused in Java's order: the id, then the kind. The visibility and the
 /// existence come next, in the service.
-fn target_of(kind: &str, id: &str) -> ApiResult<ScanTarget> {
+pub(in crate::routes) fn target_of(kind: &str, id: &str) -> ApiResult<ScanTarget> {
     let id = query_param::path_id(id)?;
     let kind = TargetKind::from_wire(kind).ok_or_else(|| {
         ApiError::bad_request(format!(
@@ -86,21 +86,6 @@ fn target_of(kind: &str, id: &str) -> ApiResult<ScanTarget> {
         ))
     })?;
     Ok(ScanTarget::of(kind, id))
-}
-
-/// A target the caller may see, with its name, for a handler that still takes a bare `Caller`
-/// (`routes::issue_reports`, in `HANDS_ITS_CALLER_ON`): the path's refusals, the caller's allowance resolved
-/// here, then `exports_service::target_name`. It goes when that module takes `Scoped` and calls the service.
-pub(in crate::routes) async fn visible_target<A: Admission>(
-    state: &AppState,
-    caller: &Caller<AnyAccount, A>,
-    kind: &str,
-    id: &str,
-) -> ApiResult<(ScanTarget, String)> {
-    let target = target_of(kind, id)?;
-    let allowance = caller.allowance(state).await?;
-    let name = service::target_name(state, &allowance, target).await?;
-    Ok((target, name))
 }
 
 /// The file names of the per-target documents: `vectispire-<kind>-<id>.<extension>`.

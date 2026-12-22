@@ -17,6 +17,7 @@ use vectispire_domain::role::Role;
 use vectispire_domain::solution_tree::Reader;
 use vectispire_domain::target::ScanTarget;
 use vectispire_storage::checklists as store;
+use vectispire_storage::visibility::Allowance;
 
 /// Which of these accounts may fill the project's checklist in: a role that fills checklists in, and the whole
 /// project visible to it — every allowance read together, in a few statements whatever their number.
@@ -190,11 +191,14 @@ pub async fn contacts(
 ///
 /// # Errors
 /// The storage's failure.
-pub async fn lines_for(ctx: &Context<'_>, actor: &Actor) -> Outcome<Vec<ChecklistLinesForYou>> {
+pub async fn lines_for(
+    ctx: &Context<'_>,
+    actor: &Actor,
+    allowance: &Allowance,
+) -> Outcome<Vec<ChecklistLinesForYou>> {
     if !actor.role.can_fill_checklists() {
         return Ok(Vec::new());
     }
-    let allowance = actor.allowance(ctx.db).await?;
     let reader = Reader {
         visibility: &allowance.visibility,
         granted_projects: &allowance.granted_projects,

@@ -12,11 +12,15 @@
 //! repositories takes minutes and spends the forge's rate limit, and a GET that did so would be the cheapest
 //! way to exhaust it. A forge whose latest listing failed, or that was never listed, is `unknown`, its missing
 //! repositories absent rather than empty; the listing's date stands beside what it says.
+//!
+//! The reads are `scan_coverage_service`'s; a handler judges its filters (400) and hands them on with the
+//! allowance its request was admitted with.
 
-use crate::auth::{Caller, CoverageReader, EstateInventoryReader, Requirement};
+use crate::auth::{Actor, Caller, CoverageReader, EstateInventoryReader, Scoped};
 use crate::error::{ApiError, ApiResult};
 use crate::extract::Params;
 use crate::routes::exports::attachment;
+use crate::scan_coverage_service::{self as service, Asked};
 use crate::segment;
 use crate::state::AppState;
 use axum::Json;
@@ -29,9 +33,6 @@ use vectispire_domain::scan_coverage::{
     self as coverage, CoverageReport, ForgeInventoryReport, StateFilter, TargetCoverage,
 };
 use vectispire_domain::target::{ScanTarget, TargetKind};
-use vectispire_domain::visibility::Visibility;
-use vectispire_kernel::instant::Duration;
-use vectispire_storage::scan_coverage as store;
 
 /// The report's filters.
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -61,14 +62,6 @@ pub(in crate::routes) struct ExportQuery {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(in crate::routes) struct WindowQuery {
     stale_after_days: Option<i64>,
-}
-
-/// What the caller sees: its grants, or every target for the audit reader, whose grants are none.
-async fn visible<R: Requirement>(state: &AppState, caller: &Caller<R>) -> ApiResult<Visibility> {
-    if caller.account.role.is_confined_to_audit_log() {
-        return Ok(Visibility::Everything);
-    }
-    Ok(caller.allowance(state).await?.visibility)
 }
 
 fn window_days(requested: Option<i64>) -> ApiResult<i64> {
@@ -103,63 +96,46 @@ fn kind_filter(requested: Option<&str>) -> ApiResult<Option<TargetKind>> {
         .transpose()
 }
 
-/// Every visible target's coverage, of one kind or both.
-async fn covered(
-    state: &AppState,
-    visible: &Visibility,
-    kind: Option<TargetKind>,
-    days: i64,
-) -> ApiResult<Vec<TargetCoverage>> {
-    let mut targets = store::targets(&state.db, visible).await?;
-    if let Some(kind) = kind {
-        targets.retain(|named| named.target.kind() == kind);
-    }
-    let sightings = store::sightings(&state.db, visible).await?;
-    Ok(coverage::coverage(
-        &targets,
-        &sightings,
-        state.clock.now(),
-        days,
-    ))
-}
-
 /// `GET /api/v1/scan-coverage`: for every target the caller sees, when each scanner last succeeded and last
 /// failed, its standing against the window, and the target's flags — the counts over all of them, then one
 /// page of those the filter admits (100 by default).
 pub(in crate::routes) async fn report(
     State(state): State<AppState>,
-    caller: Caller<CoverageReader>,
+    Scoped { caller, allowance }: Scoped<CoverageReader>,
     Params(query): Params<ReportQuery>,
 ) -> ApiResult<Json<CoverageReport>> {
     let days = window_days(query.stale_after_days)?;
     let filter = state_filter(query.state.as_deref())?;
     let kind = kind_filter(query.kind.as_deref())?;
     let window = ListWindow::with_default(query.limit, query.offset, 100)?;
-    let visible = visible(&state, &caller).await?;
-    let covered = covered(&state, &visible, kind, days).await?;
-    Ok(Json(coverage::report(
-        covered,
-        filter,
-        window,
-        state.clock.now(),
-        days,
-    )))
+    Ok(Json(
+        service::report(
+            &state,
+            &Actor::from(&caller),
+            &allowance,
+            Asked { kind, filter, days },
+            window,
+        )
+        .await?,
+    ))
 }
 
 /// `GET /api/v1/scan-coverage.csv`: the same, every target the filter admits, a row per target and scanner.
 pub(in crate::routes) async fn report_csv(
     State(state): State<AppState>,
-    caller: Caller<CoverageReader>,
+    Scoped { caller, allowance }: Scoped<CoverageReader>,
     Params(query): Params<ExportQuery>,
 ) -> ApiResult<Response> {
     let days = window_days(query.stale_after_days)?;
     let filter = state_filter(query.state.as_deref())?;
     let kind = kind_filter(query.kind.as_deref())?;
-    let visible = visible(&state, &caller).await?;
-    let mut covered = covered(&state, &visible, kind, days).await?;
-    if let Some(filter) = filter {
-        covered.retain(|t| filter.admits(&t.flags));
-    }
+    let covered = service::targets(
+        &state,
+        &Actor::from(&caller),
+        &allowance,
+        Asked { kind, filter, days },
+    )
+    .await?;
     attachment(
         coverage::targets_csv(&covered).into_bytes(),
         "text/csv;charset=utf-8",
@@ -171,43 +147,23 @@ pub(in crate::routes) async fn report_csv(
 /// one that does not exist.
 pub(in crate::routes) async fn target(
     State(state): State<AppState>,
-    caller: Caller<CoverageReader>,
+    Scoped { caller, allowance }: Scoped<CoverageReader>,
     Path((kind, id)): Path<(String, segment::Id)>,
     Params(query): Params<WindowQuery>,
 ) -> ApiResult<Json<TargetCoverage>> {
     let id = query_param::path_id(&id)?;
     let kind = kind_filter(Some(&kind))?.ok_or_else(|| ApiError::bad_request("A target kind."))?;
     let days = window_days(query.stale_after_days)?;
-    let target = ScanTarget::of(kind, id);
-    visible(&state, &caller).await?.require(target)?;
-    let only = Visibility::only([target]);
-    let named = store::targets(&state.db, &only)
-        .await?
-        .into_iter()
-        .next()
-        .ok_or_else(|| ApiError::not_found("Target not found."))?;
-    let sightings = store::sightings(&state.db, &only).await?;
-    let window_start = state.clock.now() - Duration::days(days);
-    Ok(Json(coverage::target_coverage(
-        &named,
-        sightings.get(&target),
-        window_start,
-    )))
-}
-
-async fn inventory(state: &AppState, days: i64) -> ApiResult<ForgeInventoryReport> {
-    let now = state.clock.now();
-    let window_start = now - Duration::days(days);
-    let forges = store::forge_listings(&state.db)
-        .await?
-        .into_iter()
-        .map(|listing| coverage::inventory(listing, window_start))
-        .collect();
-    Ok(ForgeInventoryReport {
-        generated_at: now,
-        stale_after_days: days,
-        forges,
-    })
+    Ok(Json(
+        service::target(
+            &state,
+            &Actor::from(&caller),
+            &allowance,
+            ScanTarget::of(kind, id),
+            days,
+        )
+        .await?,
+    ))
 }
 
 /// `GET /api/v1/scan-coverage/forges`: each forge connection's latest listing against the targets — the
@@ -218,7 +174,7 @@ pub(in crate::routes) async fn forges(
     Params(query): Params<WindowQuery>,
 ) -> ApiResult<Json<ForgeInventoryReport>> {
     let days = window_days(query.stale_after_days)?;
-    Ok(Json(inventory(&state, days).await?))
+    Ok(Json(service::forges(&state, days).await?))
 }
 
 /// `GET /api/v1/scan-coverage/forges.csv`: the same, a row per missing repository and one per forge with none
@@ -229,7 +185,7 @@ pub(in crate::routes) async fn forges_csv(
     Params(query): Params<WindowQuery>,
 ) -> ApiResult<Response> {
     let days = window_days(query.stale_after_days)?;
-    let report = inventory(&state, days).await?;
+    let report = service::forges(&state, days).await?;
     attachment(
         coverage::forges_csv(&report).into_bytes(),
         "text/csv;charset=utf-8",

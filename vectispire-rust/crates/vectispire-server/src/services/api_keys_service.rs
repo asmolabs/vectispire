@@ -23,7 +23,8 @@ use vectispire_domain::target_names::TargetNames;
 use vectispire_kernel::instant::Instant;
 use vectispire_kernel::lenient::Lenient;
 use vectispire_storage::api_key_admin::{self as store, AdministeredKey, NewKey};
-use vectispire_storage::{grants as grant_store, targets, visibility};
+use vectispire_storage::visibility::Allowance;
+use vectispire_storage::{grants as grant_store, targets};
 
 impl From<KeyRequestError> for ApiError {
     fn from(error: KeyRequestError) -> Self {
@@ -92,16 +93,14 @@ pub(crate) async fn list(
 pub(crate) async fn issue(
     state: &AppState,
     actor: &Actor,
+    allowance: &Allowance,
     request: KeyIssue,
 ) -> ApiResult<IssuedKey> {
     if let Some(target) = request.restriction {
         // Not a hole otherwise — the account's visibility is intersected with the restriction at each
         // use — but a key restricted to nothing its account can reach would pass and then list nothing.
         // Absent and hidden get one answer, or issuing a key would probe which ids exist.
-        let seen = visibility::allowance(&state.db, actor.id, actor.role)
-            .await?
-            .visibility
-            .permits(target);
+        let seen = allowance.visibility.permits(target);
         let (kind, id) = match target {
             ScanTarget::Repository(id) => (TargetKind::Repository, id.0),
             ScanTarget::Container(id) => (TargetKind::Container, id.0),

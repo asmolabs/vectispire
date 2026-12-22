@@ -6,7 +6,7 @@
 //! outcome to an HTTP status and JSON body.
 
 use crate::accounts_service::{self as service, AccountOutcome};
-use crate::auth::{Administrator, Caller};
+use crate::auth::{Administrator, Caller, Scoped};
 use crate::error::{ApiError, ApiResult};
 use crate::extract::{Body, Params};
 use crate::segment;
@@ -175,12 +175,12 @@ pub(in crate::routes) async fn grants(
 /// `PUT /api/v1/users/{id}/targets`: replaces the grants wholesale.
 pub(in crate::routes) async fn replace_grants(
     State(state): State<AppState>,
-    caller: Caller<Administrator>,
+    Scoped { caller, allowance }: Scoped<Administrator>,
     Path(raw): Path<segment::Id>,
     Body(body): Body<Vec<Option<GrantRequest>>>,
 ) -> ApiResult<Json<Vec<TargetGrant>>> {
     let id = path_id(&raw, "account")?;
     Ok(Json(
-        service::replace_grants(&state, &caller, id, body).await?,
+        service::replace_grants(&state, &caller, &allowance, id, body).await?,
     ))
 }

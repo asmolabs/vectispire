@@ -38,6 +38,14 @@ pub const COVERAGE_NOTE: &str = "Each target's last scan and last completed scan
 
 pub use vectispire_contracts::audit_dossier::{Period, file_name};
 
+/// Whether a standing rule was alive at some moment of the period: proposed before it ended, and not ended
+/// before it began. A rule ended on the period's first instant was still alive in it; one proposed on the
+/// instant after its last day was not — the dossier's `triage_rules.json` holds exactly these.
+#[must_use]
+pub fn rule_alive_in(proposed_at: Instant, ended_at: Option<Instant>, period: &Period) -> bool {
+    proposed_at < period.until() && ended_at.is_none_or(|ended| ended >= period.start())
+}
+
 /// One triage decision of the period, as the issue's history recorded it — a person's, an approval, an
 /// expiry, a review, a reopening, a standing rule's.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -282,6 +290,24 @@ dossier was taken; audit_log.json holds the period's entries, each with its hash
 mod tests {
     #![allow(clippy::expect_used)]
     use super::*;
+
+    #[test]
+    fn a_rule_is_alive_in_a_period_it_overlaps() {
+        let period = Period::parse(Some("2026-03-01"), Some("2026-03-31")).expect("period");
+        let at = |month, day| Instant::utc(2026, month, day, 0, 0, 0).expect("instant");
+        // Standing, proposed before or inside the period.
+        assert!(rule_alive_in(at(1, 10), None, &period));
+        assert!(rule_alive_in(at(3, 31), None, &period));
+        // Proposed once the period was over: its first instant after the last day is outside.
+        assert!(!rule_alive_in(period.until(), None, &period));
+        assert!(!rule_alive_in(at(4, 2), None, &period));
+        // Ended before the period began — and on its first instant, which still counts.
+        assert!(!rule_alive_in(at(1, 10), Some(at(2, 28)), &period));
+        assert!(rule_alive_in(at(1, 10), Some(period.start()), &period));
+        // Proposed and ended inside it; ended after it.
+        assert!(rule_alive_in(at(3, 5), Some(at(3, 6)), &period));
+        assert!(rule_alive_in(at(1, 10), Some(at(6, 1)), &period));
+    }
 
     #[test]
     fn a_period_is_two_dates_in_order_and_bounded() {

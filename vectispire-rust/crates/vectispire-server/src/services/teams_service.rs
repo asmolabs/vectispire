@@ -23,6 +23,7 @@ use vectispire_domain::team::{
 };
 use vectispire_kernel::text::java_trim;
 use vectispire_storage::teams::ChannelWrite;
+use vectispire_storage::visibility::Allowance;
 use vectispire_storage::{grants as grant_store, notifications as notification_store, teams};
 
 impl From<TeamInputError> for ApiError {
@@ -208,14 +209,14 @@ pub(crate) async fn grants(
 pub(crate) async fn replace_grants(
     state: &AppState,
     actor: &Actor,
+    granter: &Allowance,
     id: i64,
     body: &[Option<GrantRequest>],
 ) -> ApiResult<Vec<TargetGrant>> {
     let held = team(state, id).await?;
     let owned = teams::grants(&state.db, held.id).await?;
     let wanted = grants::requested(body)?;
-    let granter = actor.allowance(&state.db).await?.visibility;
-    require_grantable(state, &wanted, &owned, &granter).await?;
+    require_grantable(state, &wanted, &owned, &granter.visibility).await?;
     teams::replace_grants(&state.db, held.id, &wanted).await?;
     state
         .audit(actor.record(

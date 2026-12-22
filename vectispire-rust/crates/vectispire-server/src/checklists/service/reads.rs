@@ -22,6 +22,7 @@ use vectispire_domain::paging::ListWindow;
 use vectispire_domain::target::ScanTarget;
 use vectispire_kernel::ids::RepositoryId;
 use vectispire_storage::checklists as store;
+use vectispire_storage::visibility::Allowance;
 
 /// A page of the project's revisions, newest first: the page cut by the statement, the versions and the
 /// revisions they superseded read for the page in a few statements — not two per revision.
@@ -253,6 +254,7 @@ fn newest(rows: Vec<MeasurementRow>) -> BTreeMap<i64, MeasurementRow> {
 pub async fn measurements(
     ctx: &Context<'_>,
     actor: &Actor,
+    allowance: &Allowance,
     project: &Project,
     number: &str,
 ) -> Outcome<MeasurementsView> {
@@ -283,7 +285,6 @@ pub async fn measurements(
     }
     // What was stored carries the repositories of its day: one taken out of the project since handed its
     // figures to a reader never shown it. Such a reader is told the revision is absent.
-    let allowance = actor.allowance(ctx.db).await?;
     let cited = at_submission
         .values()
         .chain(stored.values())

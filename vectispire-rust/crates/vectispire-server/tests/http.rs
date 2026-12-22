@@ -5558,46 +5558,11 @@ const INSTALLATION_WIDE: &[(&str, &str)] = &[
 /// as they did before [`vectispire_server::auth::Scoped`] existed. **This list only shrinks**: a handler
 /// added here is a route whose visibility no type proves, and one moved to `Scoped` must leave it (a stale
 /// line fails). Until then each is held to the reading below — its caller handed on as an argument.
-const HANDS_ITS_CALLER_ON: &[&str] = &[
-    "issue_reports::csv",
-    "issue_reports::pdf",
-    "issue_tickets::attach",
-    "issue_tickets::link",
-    "issue_tickets::list",
-    "project_checklists::answer",
-    "project_checklists::answer_as_measured",
-    "project_checklists::attach_file",
-    "project_checklists::attach_link",
-    "project_checklists::bundle",
-    "project_checklists::confirm",
-    "project_checklists::contact_candidates",
-    "project_checklists::contacts",
-    "project_checklists::context",
-    "project_checklists::dismiss_suggestion",
-    "project_checklists::download",
-    "project_checklists::excerpts",
-    "project_checklists::history",
-    "project_checklists::link_contact",
-    "project_checklists::list",
-    "project_checklists::measurements",
-    "project_checklists::offered",
-    "project_checklists::open",
-    "project_checklists::progress",
-    "project_checklists::read",
-    "project_checklists::reopen",
-    "project_checklists::request_suggestions",
-    "project_checklists::return_to_authors",
-    "project_checklists::set_excerpts",
-    "project_checklists::sign_off",
-    "project_checklists::submit",
-    "project_checklists::suggestion_exchange",
-    "project_checklists::suggestions_of",
-    "project_checklists::unlink_contact",
-    "project_checklists::withdraw",
-    "scan_coverage::report",
-    "scan_coverage::report_csv",
-    "scan_coverage::target",
-];
+///
+/// **Empty since the delivery routes moved**: every route that names something to a restrictable caller takes
+/// `Scoped`, or is in [`INSTALLATION_WIDE`] with its reason. The list stays, empty, so that the test below
+/// keeps refusing a handler nobody listed — and so that adding one here is a diff somebody reads.
+const HANDS_ITS_CALLER_ON: &[&str] = &[];
 
 /// **The "404, never 403" guarantee, read from the router's types** (A-6). Every route whose signature takes
 /// a path parameter or a query from a caller that may not see every target — a role without the global

@@ -36,6 +36,10 @@ use vectispire_storage::audit::Record;
 use vectispire_storage::users::Account;
 use vectispire_storage::{agents, sessions, users, visibility};
 
+/// What a caller may see, as [`Scoped`] hands it to a handler: named here so that a route's helper can take
+/// the allowance its extractor resolved without reaching for the storage crate (`tests/layering.rs`).
+pub use vectispire_storage::visibility::Allowance;
+
 pub(crate) const UNAUTHENTICATED: &str =
     "Authentication required: sign in, or send a valid credential as a bearer token.";
 pub(crate) const FORBIDDEN: &str = "This credential is not allowed to call this route.";
