@@ -77,7 +77,7 @@ pub fn PluginTable(
         if rows.is_empty() {
             p { {Words::PluginsNone.get(l)} }
         } else {
-            table {
+            table { class: "plugin-list",
                 thead { tr {
                     SortHeader { table, column: "id", label: Words::PluginsColId.get(l) }
                     SortHeader { table, column: "image", label: Words::PluginsColImage.get(l) }
