@@ -3,7 +3,7 @@
 //! offered both gestures, a reader who neither asked nor approves is offered nothing, and an acceptance from
 //! before 2.1 says it has no second person rather than passing for a four-eyes one (lot I §4).
 
-#![allow(clippy::expect_used)]
+#![expect(clippy::expect_used)]
 #![recursion_limit = "256"]
 
 use dioxus::prelude::*;
@@ -64,7 +64,7 @@ struct QueueProps {
     endorsed_by: Option<String>,
 }
 
-#[allow(non_snake_case)]
+#[expect(non_snake_case)]
 fn QueueHost(props: QueueProps) -> Element {
     let mut issue = excepted("pending_approval", Some("alice"), None);
     issue.endorsed_by = props.endorsed_by.clone();

@@ -252,7 +252,7 @@ pub fn DistributionTable(lang: Lang, distribution: RemediationDistribution) -> E
                             } else {
                                 {
                                     let total = row.within_sla + row.late;
-                                    #[allow(clippy::cast_precision_loss)]
+                                    #[expect(clippy::cast_precision_loss)]
                                     let within = row.within_sla as f64 * 100.0 / total as f64;
                                     rsx! {
                                         span { class: "resolved",

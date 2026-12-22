@@ -3,7 +3,7 @@
 //! shares; and a factor's replacement, written only over the factor that was proved. Fails without the URL: a
 //! suite that skips itself reports green having checked nothing.
 
-#![allow(clippy::expect_used)]
+#![expect(clippy::expect_used)]
 
 use vectispire_domain::mfa::CHALLENGES_PER_ACCOUNT;
 use vectispire_domain::role::Role;

@@ -3,7 +3,7 @@
 //! forged or edited. Each alteration has to change the verdict — a verifier that says "valid" to a tampered
 //! file is worse than none.
 
-#![allow(clippy::expect_used, clippy::unwrap_used, clippy::too_many_lines)]
+#![expect(clippy::expect_used, clippy::unwrap_used)]
 
 use base64::Engine as _;
 use sha2::{Digest, Sha256};
@@ -617,7 +617,9 @@ fn chain(count: u128) -> Vec<VerifiableEntry> {
             entry_hash: None,
             entry: Entry {
                 previous_hash: None,
-                timestamp: Instant::from_unix_millis(1_765_000_000_000 + (n as i64) * 1000),
+                timestamp: Instant::from_unix_millis(
+                    1_765_000_000_000 + i64::try_from(n).expect("a small count") * 1000,
+                ),
                 operation_type: "LOGIN_SUCCESS".into(),
                 resource_id: Some(format!("account-{n}")),
                 user_id: Some("alice@example.test".into()),

@@ -1,7 +1,7 @@
 //! The agent's binary, started: a configuration it refuses stops it before anything is reached, with a
 //! message an operator reads in the log — the variable, the reason and the remedy, not a `Debug` dump.
 
-#![allow(clippy::expect_used)]
+#![expect(clippy::expect_used)]
 
 use std::process::{Command, Output};
 

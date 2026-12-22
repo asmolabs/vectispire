@@ -555,7 +555,7 @@ pub fn target_scores(
         return (scores, 0, Status::NoData);
     }
     let sum: i64 = scores.values().map(|&s| i64::from(s)).sum();
-    #[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation)]
+    #[expect(clippy::cast_precision_loss, clippy::cast_possible_truncation)]
     let average = (sum as f64 / scores.len() as f64 + 0.5).floor() as i32;
     let status = if average == 100 {
         Status::Compliant

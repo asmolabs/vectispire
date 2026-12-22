@@ -29,7 +29,7 @@ pub fn compress(content: &[u8]) -> Vec<u8> {
     out.extend_from_slice(&deflate);
     out.extend_from_slice(&crc32fast::hash(content).to_le_bytes());
     // ISIZE is the size modulo 2³²: RFC 1952's own definition.
-    #[allow(clippy::cast_possible_truncation)]
+    #[expect(clippy::cast_possible_truncation)]
     out.extend_from_slice(&(content.len() as u32).to_le_bytes());
     out
 }
@@ -107,7 +107,7 @@ pub fn inflate(
     let crc32 = crc.finalize();
     let declared_crc = u32::from_le_bytes([trailer[0], trailer[1], trailer[2], trailer[3]]);
     let declared_size = u32::from_le_bytes([trailer[4], trailer[5], trailer[6], trailer[7]]);
-    #[allow(clippy::cast_possible_truncation)]
+    #[expect(clippy::cast_possible_truncation)]
     if declared_crc != crc32 || declared_size != total as u32 {
         return Err(NotGzip::Trailer);
     }

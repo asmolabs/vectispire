@@ -3,7 +3,7 @@
 //! `AiVulnerabilityAdvice.percent` copied as they stand), its output pasted below unedited. The inputs here are
 //! the same as there, built through the domain's own types.
 
-#![allow(
+#![expect(
     clippy::expect_used,
     clippy::too_many_lines,
     clippy::unreadable_literal

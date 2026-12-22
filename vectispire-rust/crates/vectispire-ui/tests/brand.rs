@@ -16,7 +16,7 @@ struct Named {
     name: String,
 }
 
-#[allow(non_snake_case)]
+#[expect(non_snake_case)]
 fn Host(props: Named) -> Element {
     rsx! { BrandName { name: props.name } }
 }

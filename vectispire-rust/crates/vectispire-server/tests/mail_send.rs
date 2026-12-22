@@ -2,7 +2,7 @@
 //! socket. STARTTLS required and verified against the pinned CA alone, the password never sent in clear, the
 //! subject on one line whatever it was given, and every failure a failure.
 
-#![allow(clippy::expect_used, clippy::unwrap_used)]
+#![expect(clippy::expect_used)]
 
 mod common;
 mod fake_smtp;

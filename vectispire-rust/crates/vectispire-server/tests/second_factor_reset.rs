@@ -4,7 +4,7 @@
 //! past it; and every refusal changing nothing. Fails without the URL: a suite that skips itself checks
 //! nothing.
 
-#![allow(clippy::expect_used)]
+#![expect(clippy::expect_used)]
 
 use std::path::PathBuf;
 use std::process::{Command, Output};

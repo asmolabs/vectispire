@@ -539,7 +539,7 @@ async fn read_branches(run: &mut Run<'_>, api: &str, kind: ForgeKind) -> Result<
 }
 
 /// Carries out the run `owner` claimed, to its end — or to the moment it learns the run is no longer its.
-#[allow(clippy::too_many_lines)]
+#[expect(clippy::too_many_lines)]
 pub async fn execute(state: &AppState, id: i64, owner: &str) {
     let Ok(Some(stored)) = store::discovery_by_id(&state.db, id).await else {
         return;

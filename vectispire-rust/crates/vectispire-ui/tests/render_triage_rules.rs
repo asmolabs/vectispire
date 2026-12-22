@@ -3,7 +3,7 @@
 //! nobody's decision, the matches capped and said so, the proposal read from what was typed, and the
 //! exceptions register naming the rule where it would name a person (decision 0050).
 
-#![allow(clippy::expect_used, clippy::too_many_lines)]
+#![expect(clippy::expect_used)]
 #![recursion_limit = "256"]
 
 use dioxus::prelude::*;
@@ -84,7 +84,7 @@ struct SheetProps {
 }
 
 /// A handler needs a runtime: the sheet is rendered in a `VirtualDom` of its own.
-#[allow(non_snake_case)]
+#[expect(non_snake_case)]
 fn SheetHost(props: SheetProps) -> Element {
     rsx! {
         RuleSheet { lang: props.lang, rule: props.rule, matches: props.matches, gestures: props.gestures,
@@ -119,7 +119,7 @@ struct RegisterProps {
     register: Register,
 }
 
-#[allow(non_snake_case)]
+#[expect(non_snake_case)]
 fn RegisterHost(props: RegisterProps) -> Element {
     rsx! { ExceptionTable { lang: props.lang, register: props.register, reviews: false, on_review: |_| {} } }
 }

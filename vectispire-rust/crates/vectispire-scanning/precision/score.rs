@@ -182,7 +182,7 @@ pub(crate) fn benchmark(cases: &[BenchmarkCase], findings: &[Finding]) -> Benchm
         .collect();
     let scores: Vec<f64> = categories.iter().filter_map(|c| c.counts.score()).collect();
     let average_score = (!scores.is_empty()).then(|| {
-        #[allow(clippy::cast_precision_loss)] // a handful of categories
+        #[expect(clippy::cast_precision_loss)] // a handful of categories
         let count = scores.len() as f64;
         scores.iter().sum::<f64>() / count
     });

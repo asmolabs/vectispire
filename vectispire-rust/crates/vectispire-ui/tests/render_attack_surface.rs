@@ -1,6 +1,6 @@
 //! The estate's attack surface: its counts as figures, a repository by its name opening its API surface, the
 //! method, the auth and the visibility as tags.
-#![allow(clippy::expect_used)]
+#![expect(clippy::expect_used)]
 
 use dioxus::prelude::*;
 use vectispire_contracts::api_inventory::{

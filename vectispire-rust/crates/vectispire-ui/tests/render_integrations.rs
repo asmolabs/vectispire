@@ -3,7 +3,7 @@
 //! token flagged, a suspended one said so —, the selection table, the import's preview, an issue's links, a
 //! repository's endpoints and the repositories filed twice. Events and requests are the browser build's.
 
-#![allow(clippy::expect_used)]
+#![expect(clippy::expect_used)]
 
 use dioxus::prelude::*;
 use vectispire_domain::api_inventory::{EndpointView, ShadowStatus};
@@ -125,7 +125,7 @@ struct HostProps {
     governs: bool,
 }
 
-#[allow(non_snake_case)]
+#[expect(non_snake_case)]
 fn Host(props: HostProps) -> Element {
     let lang = props.lang;
     match props.screen {

@@ -5,7 +5,7 @@
 //! the password. The operator's breached list (`VECTISPIRE_BREACHED_PASSWORDS_FILE`, V6.2.12) at the same four
 //! doors. Fails without the URL: a suite that skips itself reports green having checked nothing.
 
-#![allow(clippy::expect_used)]
+#![expect(clippy::expect_used)]
 
 use axum::Router;
 use axum::body::Body;

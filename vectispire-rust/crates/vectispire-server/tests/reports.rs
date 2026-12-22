@@ -5,7 +5,7 @@
 //! refused and in which words, the headers, what is audited, and that the figures are the caller's.
 //! Every refusal fails on the guard it names. Fails without the URL, never skips.
 
-#![allow(clippy::expect_used, clippy::too_many_lines)]
+#![expect(clippy::expect_used, clippy::too_many_lines)]
 
 mod pdf_reader;
 

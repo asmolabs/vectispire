@@ -81,7 +81,7 @@ impl Counts {
     #[must_use]
     pub fn risk_points(self, weights: Weights) -> f64 {
         // Counts are far below 2⁵³: the conversion is exact.
-        #[allow(clippy::cast_precision_loss)]
+        #[expect(clippy::cast_precision_loss)]
         let n = |count: u64| count as f64;
         n(self.exploited) * weights.exploited
             + n(self.critical) * weights.critical
@@ -104,7 +104,7 @@ impl Counts {
     pub fn score(self, weights: Weights) -> i64 {
         let exact = self.exact(weights);
         // In (0, 100]: `Math.round` and `f64::round` agree on a positive value, and it fits.
-        #[allow(clippy::cast_possible_truncation)]
+        #[expect(clippy::cast_possible_truncation)]
         let rounded = exact.round() as i64;
         let score = rounded.max(1);
         if self.exploited > 0 {

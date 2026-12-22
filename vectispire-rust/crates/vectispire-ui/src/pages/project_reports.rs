@@ -136,7 +136,6 @@ pub fn size_words(lang: Lang, bytes: Option<i64>) -> String {
     let Some(bytes) = bytes else {
         return "—".to_owned();
     };
-    #[allow(clippy::cast_precision_loss)]
     let decimal = |value: f64| {
         let text = format!("{value:.1}");
         match lang {
@@ -150,11 +149,11 @@ pub fn size_words(lang: Lang, bytes: Option<i64>) -> String {
             &[("n", &bytes.to_string())],
         )
     } else if bytes < 1024 * 1024 {
-        #[allow(clippy::cast_precision_loss)]
+        #[expect(clippy::cast_precision_loss)]
         let n = decimal(bytes as f64 / 1024.0);
         fill(ProjectWords::SizeKib.get(lang), &[("n", &n)])
     } else {
-        #[allow(clippy::cast_precision_loss)]
+        #[expect(clippy::cast_precision_loss)]
         let n = decimal(bytes as f64 / (1024.0 * 1024.0));
         fill(ProjectWords::SizeMib.get(lang), &[("n", &n)])
     }
@@ -673,7 +672,6 @@ fn ExportCard(
 /// The report plugins active on the project — a run requested of one, one switched off — and, for a security
 /// lead, one of the registry's switched on.
 #[component]
-#[allow(clippy::too_many_arguments)]
 fn PluginsCard(
     lang: Lang,
     project: i64,

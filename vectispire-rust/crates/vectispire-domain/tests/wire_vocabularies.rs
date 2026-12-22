@@ -5,7 +5,7 @@
 //! The CI/CD API reads them; a byte that moves is a broken client. The issue's five acceptance fields of 2.1
 //! (`triageRequestedBy` … `triageApproval`, lot I §4) are additive: appended, the bytes before them unchanged.
 
-#![allow(clippy::expect_used)]
+#![expect(clippy::expect_used)]
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;

@@ -5,8 +5,6 @@
 //! The TLS server is the server crate's test one (its leaf for 127.0.0.1, issued by its test authority), taken
 //! as it is rather than copied: one set of throwaway keys for the whole workspace.
 
-#![allow(clippy::expect_used)]
-
 #[path = "../../vectispire-server/tests/common/mod.rs"]
 mod common;
 

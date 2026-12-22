@@ -210,7 +210,7 @@ fn wrapped_int(text: &str) -> i32 {
 /// `(int) double`: toward zero, saturated, `NaN` as 0.
 fn saturated_int(value: f64) -> i32 {
     // `as` from a float saturates and maps NaN to 0, which is Java's narrowing conversion.
-    #[allow(clippy::cast_possible_truncation)]
+    #[expect(clippy::cast_possible_truncation)]
     let cut = value as i32;
     cut
 }

@@ -7,7 +7,7 @@
 //!
 //! The executor is `Scripted`, the agent's test executor: the scanners are not ported yet.
 
-#![allow(clippy::expect_used)]
+#![expect(clippy::expect_used)]
 
 use std::net::SocketAddr;
 use std::time::Duration as StdDuration;

@@ -5,7 +5,7 @@
 //! `ScorecardRoutesTest` and `SecurityHeadersRoutesTest`'s badge case, carried. Fails without the URL:
 //! a suite that skips itself reports green having checked nothing.
 
-#![allow(clippy::expect_used, clippy::too_many_lines)]
+#![expect(clippy::expect_used)]
 
 use axum::Router;
 use axum::body::Body;

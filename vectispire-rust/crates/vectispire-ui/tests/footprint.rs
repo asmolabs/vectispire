@@ -2,8 +2,6 @@
 //! `vectispire-kernel`, never `vectispire-domain` or `sqlx`. (`vectispire-domain` is in `dev-dependencies`
 //! for host-side screen tests only; `--edges normal,build` excludes dev-dependencies.)
 
-#![allow(clippy::expect_used)]
-
 use std::process::Command;
 
 #[test]

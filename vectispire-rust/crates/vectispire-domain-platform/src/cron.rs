@@ -425,7 +425,7 @@ impl Bits {
     /// `nextSetBit`: Java's `MASK << fromIndex` shifts by the index modulo 64, and so does
     /// `wrapping_shl` — which matters for the nanosecond field, whose index runs to 999,999,999.
     fn next_set_bit(self, from: i64) -> Option<i64> {
-        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
         let shift = from as u32;
         let result = self.bits & u64::MAX.wrapping_shl(shift);
         (result != 0).then(|| i64::from(result.trailing_zeros()))

@@ -74,7 +74,6 @@ impl Used {
         let mut name: Vec<u8> = (0..6)
             .map(|i| {
                 // `% 26` keeps it within a byte.
-                #[allow(clippy::cast_possible_truncation)]
                 let letter = ((hash >> (i * 8)) % 26) as u8;
                 b'A' + letter
             })
@@ -157,7 +156,7 @@ pub(super) fn write(pages: &[Vec<Op>]) -> Result<Vec<u8>, RenderError> {
 
     let page_ids: Vec<(Ref, Ref)> = pages.iter().map(|_| (ids.bump(), ids.bump())).collect();
     let font_ids = [(ids.bump(), &regular), (ids.bump(), &bold)];
-    #[allow(clippy::cast_possible_truncation, clippy::cast_possible_wrap)]
+    #[expect(clippy::cast_possible_truncation, clippy::cast_possible_wrap)]
     pdf.pages(tree)
         .kids(page_ids.iter().map(|(page, _)| *page))
         .count(page_ids.len() as i32);

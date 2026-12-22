@@ -32,7 +32,7 @@ pub fn refusal_rate(rows: &[Verdict]) -> Option<f64> {
         return None;
     }
     let refused = rows.iter().filter(|row| !row.passed).count();
-    #[allow(clippy::cast_precision_loss)]
+    #[expect(clippy::cast_precision_loss)]
     let rate = refused as f64 * 100.0 / rows.len() as f64;
     Some((rate * 10.0).round() / 10.0)
 }

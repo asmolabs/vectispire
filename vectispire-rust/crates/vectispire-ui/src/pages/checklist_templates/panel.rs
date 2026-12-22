@@ -313,7 +313,6 @@ fn LayoutSection(
 /// The items with the proof each asks and the rule that measures it; the rule of one edited in place; the
 /// evidence and the rules changed, saved each in one write.
 #[component]
-#[allow(clippy::too_many_arguments)]
 fn ItemsSection(
     lang: Lang,
     view: VersionView,

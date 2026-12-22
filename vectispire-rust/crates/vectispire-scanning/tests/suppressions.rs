@@ -19,7 +19,7 @@
 //! gitleaks' form is proven on the real binary by `tests/docker.rs` (`--features docker-tests`): a fixture
 //! of its report would hold a key, and the repository's own secret scan reads this tree.
 
-#![allow(clippy::expect_used)]
+#![expect(clippy::expect_used)]
 
 use std::path::{Path, PathBuf};
 use vectispire_domain::json_tree::JsonNode;

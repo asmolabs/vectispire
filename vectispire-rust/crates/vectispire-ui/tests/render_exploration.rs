@@ -4,7 +4,7 @@
 //! with a lapsed exemption marked, the feeds' states, the ranking's tiers, an explanation rebuilt from its
 //! values with unknown said as such, the queue's reasons for waiting, and the review offered only when asked.
 
-#![allow(clippy::expect_used, clippy::too_many_lines)]
+#![expect(clippy::expect_used, clippy::too_many_lines)]
 
 use dioxus::prelude::*;
 use vectispire_domain::advisor::AdviceExt;
@@ -62,7 +62,7 @@ struct HostProps {
     screen: &'static str,
 }
 
-#[allow(non_snake_case)]
+#[expect(non_snake_case)]
 fn Host(props: HostProps) -> Element {
     let l = props.lang;
     match props.screen {

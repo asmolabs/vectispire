@@ -2,7 +2,7 @@
 //! never as a success, a scanner an image is not examined by said so — and the forges' inventory, an unknown
 //! forge drawing no list. The rows are read from the JSON the server writes, by the interface's own types.
 
-#![allow(clippy::expect_used)]
+#![expect(clippy::expect_used)]
 
 use dioxus::prelude::*;
 use serde_json::json;
@@ -43,7 +43,7 @@ struct TableProps {
     items: Vec<TargetCoverage>,
 }
 
-#[allow(non_snake_case)]
+#[expect(non_snake_case)]
 fn Table(props: TableProps) -> Element {
     rsx! { CoverageTable { lang: props.lang, items: props.items } }
 }
@@ -91,7 +91,7 @@ struct InventoryProps {
     report: ForgeInventoryReport,
 }
 
-#[allow(non_snake_case)]
+#[expect(non_snake_case)]
 fn Inventory(props: InventoryProps) -> Element {
     rsx! { ForgeInventoryView { lang: props.lang, report: props.report } }
 }

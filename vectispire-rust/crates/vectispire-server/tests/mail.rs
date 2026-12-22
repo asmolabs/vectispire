@@ -5,7 +5,7 @@
 //! `MailNotificationChannel`, `TokenAlertChannelsTest`, `NotificationTestService` and `PostureDigestServiceTest`,
 //! carried. No real mail is sent. Fails without the URL.
 
-#![allow(clippy::expect_used, clippy::unwrap_used, clippy::too_many_lines)]
+#![expect(clippy::expect_used, clippy::unwrap_used, clippy::too_many_lines)]
 
 mod common;
 mod fake_smtp;

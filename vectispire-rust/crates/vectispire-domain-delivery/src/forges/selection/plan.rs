@@ -160,7 +160,7 @@ struct Choice {
 ///
 /// # Errors
 /// [`FormRefusal`] in Java's words.
-#[allow(clippy::too_many_lines)]
+#[expect(clippy::too_many_lines)]
 pub fn plan(inputs: &PlanInputs<'_>, request: &ImportRequest) -> Result<Plan, FormRefusal> {
     let wanted = forge_ids(request.forge_ids.as_deref(), MAX_IMPORT, "An import")?;
     if wanted.is_empty() {

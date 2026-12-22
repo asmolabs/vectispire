@@ -7,7 +7,7 @@
 //! fixed one — ECDSA is randomized on the JVM — so the envelope carries the statement's base64 and a fixed
 //! signature; the zip around the entries is not compared (zlib and miniz_oxide deflate differently).
 
-#![allow(clippy::expect_used)]
+#![expect(clippy::expect_used)]
 
 use vectispire_domain::checklists::document_zip;
 use vectispire_domain::report_package::{

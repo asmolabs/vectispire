@@ -320,5 +320,5 @@ fn block(document: &mut Document, complete: &CompleteIssue, l: AdviceLanguage) {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, clippy::indexing_slicing)]
+#[expect(clippy::indexing_slicing)]
 mod tests;

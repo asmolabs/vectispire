@@ -14,7 +14,7 @@
 //! single ecosystem is compared byte for byte; several, as the same members in the sentence Java writes
 //! around them, Rust's being the sorted order — one of those the JVM writes.
 
-#![allow(clippy::expect_used)]
+#![expect(clippy::expect_used)]
 
 mod golden;
 

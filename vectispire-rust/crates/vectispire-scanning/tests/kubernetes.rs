@@ -11,7 +11,7 @@
 //! writing; every other takes it for reading.
 
 #![cfg(feature = "k8s-tests")]
-#![allow(clippy::panic, clippy::expect_used, clippy::unwrap_used)]
+#![expect(clippy::panic, clippy::expect_used)]
 
 use serde_json::{Map, Value, json};
 use std::path::PathBuf;
@@ -354,7 +354,7 @@ async fn a_tree_goes_in_over_standard_input_and_comes_back_over_standard_output(
     let cluster = cluster();
     let target = Target::start(&cluster).await;
     // Larger than one chunk and one WebSocket frame, so both directions are fragmented.
-    let content: Vec<u8> = (0..300 * 1024).map(|i| b'a' + (i % 26) as u8).collect();
+    let content: Vec<u8> = (0..300 * 1024_u32).map(|i| b'a' + (i % 26) as u8).collect();
     let tree = directory("tree");
     std::fs::create_dir_all(tree.join("tree")).expect("dir");
     std::fs::write(tree.join("tree/file.txt"), &content).expect("file");

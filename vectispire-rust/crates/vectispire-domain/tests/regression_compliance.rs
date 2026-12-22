@@ -21,8 +21,6 @@
 //! compared after those two sentences are put back as the JVM wrote them ([`as_the_jvm_wrote`]), so every
 //! other byte of it is still the JVM's — and the cases where that happened are counted, the count pinned.
 
-#![allow(clippy::expect_used, clippy::float_cmp)]
-
 use vectispire_domain::compliance::framework::FrameworkExt;
 mod golden;
 

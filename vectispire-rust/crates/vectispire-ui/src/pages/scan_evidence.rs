@@ -173,7 +173,7 @@ pub fn RunTimeline(lang: Lang, tools: Vec<ToolProvenance>) -> Element {
     let total = runs.iter().map(|(_, end)| *end).fold(0.0_f64, f64::max);
     let (label, plot, row) = (104.0_f64, 440.0_f64, 30.0_f64);
     let bars = charts::timeline(&runs, plot);
-    #[allow(clippy::cast_precision_loss)]
+    #[expect(clippy::cast_precision_loss)]
     let height = tools.len() as f64 * row + 22.0;
     let said: Vec<String> = tools
         .iter()
@@ -203,7 +203,7 @@ pub fn RunTimeline(lang: Lang, tools: Vec<ToolProvenance>) -> Element {
             svg { view_box: format!("0 0 640 {height:.0}"), role: "img", "aria-label": name,
                 for (index, ((tool, (start, end)), (x, w))) in tools.iter().zip(&runs).zip(&bars).enumerate() {
                     {
-                        #[allow(clippy::cast_precision_loss)]
+                        #[expect(clippy::cast_precision_loss)]
                         let y = index as f64 * row;
                         let (class, _) = exit_of(l, tool);
                         rsx! {

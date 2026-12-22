@@ -3,7 +3,7 @@
 //! call of `fill` the source spells out gives every name its template quotes. What they cannot read — a template
 //! chosen at run time — `fill`'s debug assertion stops in every rendering test.
 
-#![allow(clippy::unwrap_used)]
+#![expect(clippy::unwrap_used)]
 
 use std::collections::{BTreeMap, BTreeSet};
 use vectispire_domain::settings::Setting;

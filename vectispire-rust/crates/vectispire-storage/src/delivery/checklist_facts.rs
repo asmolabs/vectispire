@@ -559,7 +559,7 @@ async fn reviews(
     }
     let mut recorded = BTreeMap::new();
     for batch in batches(repositories) {
-        #[allow(clippy::type_complexity)]
+        #[expect(clippy::type_complexity)]
         let rows: Vec<(
             i64,
             i64,

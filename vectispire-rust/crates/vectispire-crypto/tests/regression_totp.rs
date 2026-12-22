@@ -3,7 +3,7 @@
 //! HmacSHA1, Java's lenient Base32, `URLEncoder` for the otpauth URI; and `SecretCipher.encrypt` as
 //! `TotpService` calls it. Nothing here is computed from the Rust formula.
 
-#![allow(clippy::expect_used)]
+#![expect(clippy::expect_used)]
 
 use vectispire_crypto::totp::{
     ISSUER, base32_decode, base32_encode, code_at, matching_step, otpauth_uri,

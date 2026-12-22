@@ -175,14 +175,14 @@ pub fn KeyFigures(
         }
         _ => None,
     };
-    #[allow(clippy::cast_precision_loss)]
+    #[expect(clippy::cast_precision_loss)]
     let failing_share = if c.total_count == 0 {
         0.0
     } else {
         c.failing_count as f64 / c.total_count as f64
     };
     let overdue = u64::try_from(overview.posture.overdue_count).unwrap_or(0);
-    #[allow(clippy::cast_precision_loss)]
+    #[expect(clippy::cast_precision_loss)]
     let overdue_share = if open == 0 {
         0.0
     } else {
@@ -600,7 +600,7 @@ pub fn GradeDistribution(lang: Lang, portfolio: PortfolioScorecard) -> Element {
         .iter()
         .filter(|g| g.targets > 0 && total > 0)
         .map(|g| {
-            #[allow(clippy::cast_precision_loss)]
+            #[expect(clippy::cast_precision_loss)]
             let width = g.targets as f64 * 100.0 / total as f64;
             let at = x;
             x += width;

@@ -806,12 +806,12 @@ pub async fn deliver(state: &AppState, message_id: &str, payload: &str) -> Resul
             value
                 .as_f64()
                 .filter(|f| {
-                    #[allow(clippy::cast_precision_loss)]
+                    #[expect(clippy::cast_precision_loss)]
                     let (low, high) = (i64::MIN as f64, i64::MAX as f64);
                     (low..=high).contains(f)
                 })
                 .map(|f| {
-                    #[allow(clippy::cast_possible_truncation)]
+                    #[expect(clippy::cast_possible_truncation)]
                     let n = f as i64;
                     n
                 })

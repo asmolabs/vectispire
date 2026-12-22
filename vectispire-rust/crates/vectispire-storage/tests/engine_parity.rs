@@ -16,7 +16,7 @@
 //! What is *not* compared, because each engine writes it in its own words: the expression of a generated
 //! column and of a check constraint (their presence is), and the names of indexes and foreign keys.
 
-#![allow(clippy::expect_used)]
+#![expect(clippy::expect_used)]
 
 use std::collections::{BTreeMap, BTreeSet};
 

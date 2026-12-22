@@ -585,7 +585,7 @@ fn in_hash_map_order(products: Vec<FullProductName>) -> Vec<FullProductName> {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, clippy::indexing_slicing)]
+#[expect(clippy::indexing_slicing)]
 mod tests {
     use super::*;
     use crate::issue::{FindingType, Severity, TriageStatus};

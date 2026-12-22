@@ -4,7 +4,7 @@
 //! against OWASP's own flat export of the standard (`security/asvs/asvs-5.0.0.en.json`) — never against
 //! the workbook itself, so a requirement dropped, reworded or put at the wrong level fails here.
 
-#![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
+#![expect(clippy::expect_used, clippy::panic)]
 
 use serde_json::Value;
 use std::collections::BTreeMap;

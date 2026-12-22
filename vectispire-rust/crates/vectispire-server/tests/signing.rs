@@ -3,7 +3,7 @@
 //! read back; the key a Java control plane stored, opened; rotation, revocation and the record's refusals.
 //! Fails without the URL: a suite that skips itself reports green having checked nothing.
 
-#![allow(clippy::expect_used, clippy::too_many_lines, clippy::indexing_slicing)]
+#![expect(clippy::expect_used, clippy::indexing_slicing)]
 
 mod doc_app;
 

@@ -12,7 +12,6 @@ fn peers(count: i64) -> String {
     format!("{count} {}", if count == 1 { "peer" } else { "peers" })
 }
 
-#[allow(clippy::too_many_lines)]
 pub(super) fn change_review(
     minimum_approvals: i64,
     window_days: i64,
@@ -103,7 +102,7 @@ pub(super) fn change_review(
     collector.outcome(Vec::new(), Vec::new(), &what, true)
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments)]
 fn reviewed(
     minimum_approvals: i64,
     window_days: i64,

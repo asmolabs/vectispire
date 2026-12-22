@@ -45,7 +45,10 @@ use vectispire_contracts::view::ViewMode;
 #[rustfmt::skip]
 // The backlog's filter makes its variant the largest: a route is one value per navigation, never a collection, and
 // boxing it would make every link spell `Box::new`.
-#[allow(clippy::large_enum_variant)]
+#[cfg_attr(
+    not(target_arch = "wasm32"),
+    expect(clippy::large_enum_variant, reason = "small enough where a pointer is four bytes")
+)]
 pub enum Route {
     #[layout(Shell)]
         #[route("/")]

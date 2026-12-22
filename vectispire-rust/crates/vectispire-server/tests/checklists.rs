@@ -7,7 +7,7 @@
 //!
 //! The workbooks are the JVM's (`parity/Checklists.java`): the same bytes `Workbook.read` measured.
 
-#![allow(clippy::expect_used, clippy::too_many_lines)]
+#![expect(clippy::expect_used, clippy::too_many_lines)]
 
 use axum::Router;
 use axum::body::Body;

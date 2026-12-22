@@ -43,7 +43,7 @@ pub fn round_days(days: f64) -> f64 {
 }
 
 fn average(values: &[f64]) -> Option<f64> {
-    #[allow(clippy::cast_precision_loss)]
+    #[expect(clippy::cast_precision_loss)]
     (!values.is_empty()).then(|| round_days(values.iter().sum::<f64>() / values.len() as f64))
 }
 
@@ -54,7 +54,7 @@ pub fn window_start(window: WindowDays, now: Instant) -> Instant {
 }
 
 fn days_between(from: Instant, to: Instant) -> f64 {
-    #[allow(clippy::cast_precision_loss)]
+    #[expect(clippy::cast_precision_loss)]
     let seconds = (to - from).whole_seconds() as f64;
     seconds / 86_400.0
 }
@@ -91,7 +91,7 @@ pub fn calculate(
         }
     }
     let resolved = u64::try_from(all.len()).unwrap_or(u64::MAX);
-    #[allow(clippy::cast_precision_loss)]
+    #[expect(clippy::cast_precision_loss)]
     let rate = if opened > 0 {
         resolved as f64 / opened as f64 * 100.0
     } else if resolved > 0 {

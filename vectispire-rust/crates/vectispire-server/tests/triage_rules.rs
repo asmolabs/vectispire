@@ -6,7 +6,7 @@
 //! Java's `TriageRuleServiceTest`, `TriageRulesRoutesTest` and `IssueSyncTriageRuleTest`, carried. Fails
 //! without the URL: a suite that skips itself checks nothing.
 
-#![allow(clippy::expect_used, clippy::too_many_lines)]
+#![expect(clippy::expect_used, clippy::too_many_lines)]
 
 use axum::Router;
 use axum::body::Body;

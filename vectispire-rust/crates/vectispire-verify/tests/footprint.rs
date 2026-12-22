@@ -3,7 +3,7 @@
 //! or the network would ask the auditor to trust more than the files and a key; one that grew into the server's
 //! graph would also stop being small enough to read.
 
-#![allow(clippy::expect_used)]
+#![expect(clippy::expect_used)]
 
 use std::process::Command;
 

@@ -6,7 +6,7 @@
 //! that are recorded and signalled, the token sealed and never answered, the run's ends, the next page held to
 //! the forge's origin, the snapshot's comparison, and the import's one transaction. Fails without the URL.
 
-#![allow(clippy::expect_used, clippy::too_many_lines)]
+#![expect(clippy::expect_used, clippy::too_many_lines)]
 
 mod common;
 
@@ -1136,7 +1136,7 @@ fn branch_requests(forge: &FakeServer) -> Vec<String> {
 }
 
 #[tokio::test]
-#[allow(clippy::too_many_lines)]
+#[expect(clippy::too_many_lines)]
 async fn a_discovery_reads_the_tracked_branches_and_an_import_makes_one_target_per_branch() {
     let app = App::new("branches").await;
     let forge = FakeServer::start_tls(gitlab_with_branches).await;

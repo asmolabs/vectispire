@@ -1,7 +1,7 @@
 //! The identifiers of the remediation plan and of a blast radius open their issues, matched exactly — `search`
 //! would bring those of `CVE-2021-44228` with `CVE-2021-4428` —, and the blast radius's on the target it names.
 
-#![allow(clippy::unwrap_used)]
+#![expect(clippy::unwrap_used)]
 
 use dioxus::prelude::*;
 use vectispire_domain::blast_radius::BlastRadiusReport;

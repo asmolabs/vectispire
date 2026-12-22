@@ -107,7 +107,7 @@ pub trait AttackPathGraphExt: Sized {
 }
 
 impl AttackPathGraphExt for AttackPathGraph {
-    #[allow(clippy::too_many_lines)]
+    #[expect(clippy::too_many_lines)]
     fn of(
         repository_id: i64,
         name: String,

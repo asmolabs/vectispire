@@ -631,7 +631,6 @@ pub async fn epss_count(db: &Database, generation: i64) -> Result<i64> {
 
 /// Puts `generation` in use, `current` becoming the previous — only under this claim; `false` when the claim
 /// ran out.
-#[allow(clippy::too_many_arguments)]
 pub async fn epss_apply(
     db: &Database,
     generation: i64,

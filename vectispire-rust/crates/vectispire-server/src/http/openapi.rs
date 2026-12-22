@@ -821,7 +821,6 @@ fn operations(routes: &Routes) -> impl Iterator<Item = (&'static str, &Entry)> {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
 

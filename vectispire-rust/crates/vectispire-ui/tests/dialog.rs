@@ -67,7 +67,7 @@ fn the_focusable_selector_leaves_out_what_tab_skips() {
     assert!(FOCUSABLE.contains("a[href]") && !FOCUSABLE.split(", ").any(|s| s.trim() == "a"));
 }
 
-#[allow(non_snake_case)]
+#[expect(non_snake_case)]
 fn Asked() -> Element {
     rsx! {
         Confirm {

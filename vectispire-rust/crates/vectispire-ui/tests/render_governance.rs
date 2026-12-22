@@ -3,7 +3,7 @@
 //! log's filters, the SIEM form and state, the trackers' webhook addresses and CA, an agent's concurrency, and
 //! the export schema's download. The requests themselves are checked on the wire (`api::governance::tests`).
 
-#![allow(clippy::expect_used, clippy::unwrap_used)]
+#![expect(clippy::expect_used)]
 
 use dioxus::prelude::*;
 use vectispire_domain::api::{GatePolicyView, PolicyKind};

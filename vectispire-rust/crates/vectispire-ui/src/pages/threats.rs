@@ -871,6 +871,8 @@ pub fn ActivityView(
     });
     let quiet_unroutable = unroutable.is_empty();
     let quiet_unserved = unserved.scans == 0;
+    #[expect(clippy::cast_precision_loss, reason = "seconds, far below 2^52")]
+    let average = crate::charts::duration(s.average_duration_seconds as f64);
     rsx! {
         div { class: "kpis queue-kpis",
             div { class: "card kpi", span { class: "kpi-label", {Words::QueueKpiAgents.get(l)} }
@@ -882,7 +884,7 @@ pub fn ActivityView(
                 span { class: if s.pending_scans > 0 { "kpi-value warning-ink" } else { "kpi-value" }, "{s.pending_scans}" } }
             div { class: "card kpi", span { class: "kpi-label", {Words::QueueKpiDone.get(l)} }
                 span { class: "kpi-value", "{s.completed_last_24h}" }
-                span { class: "kpi-note", {fill(Words::QueueKpiAverage.get(l), &[("average", &crate::charts::duration(s.average_duration_seconds as f64))])} } }
+                span { class: "kpi-note", {fill(Words::QueueKpiAverage.get(l), &[("average", &average)])} } }
         }
         p { class: "visually-hidden", {fill(Words::QueueFigures.get(l), &[
             ("online", &s.online_agents.to_string()), ("total", &s.total_agents.to_string()),
@@ -969,7 +971,7 @@ pub fn ActivityView(
 fn waited(lang: Lang, seconds: i64) -> String {
     let seconds = seconds.max(0);
     if seconds < 3600 {
-        #[allow(clippy::cast_precision_loss)]
+        #[expect(clippy::cast_precision_loss)]
         return crate::charts::duration(seconds as f64);
     }
     let (days, hours, minutes) = (

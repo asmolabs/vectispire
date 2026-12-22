@@ -263,7 +263,7 @@ pub fn now() -> Option<vectispire_kernel::instant::Instant> {
     #[cfg(target_arch = "wasm32")]
     {
         // Milliseconds since 1970 as a float: whole, and far inside an i64, for any date a person reads.
-        #[allow(clippy::cast_possible_truncation)]
+        #[expect(clippy::cast_possible_truncation)]
         let millis = wasm_bindgen_futures::js_sys::Date::now() as i64;
         vectispire_kernel::instant::Instant::from_unix_millis(millis)
     }

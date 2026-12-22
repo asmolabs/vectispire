@@ -140,15 +140,20 @@ pub fn oid(dotted: &str) -> Vec<u8> {
 pub fn tlv(tag: u8, content: &[u8]) -> Vec<u8> {
     let mut out = vec![tag];
     let length = content.len();
-    if length < 0x80 {
-        out.push(length as u8);
+    if let Ok(short @ 0..0x80) = u8::try_from(length) {
+        out.push(short);
     } else {
         let bytes: Vec<u8> = length
             .to_be_bytes()
             .into_iter()
             .skip_while(|byte| *byte == 0)
             .collect();
-        out.push(0x80 | bytes.len() as u8);
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "a `usize` has eight bytes at most"
+        )]
+        let count = bytes.len() as u8;
+        out.push(0x80 | count);
         out.extend(bytes);
     }
     out.extend_from_slice(content);

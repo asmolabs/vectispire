@@ -10,7 +10,7 @@
 //! parent still holds it with its command); the bodies it wrote are what Java's ingestion is then run on, for
 //! the fingerprints (`vectispire-domain/tests/golden/drivers/IngestRules.java`).
 
-#![allow(clippy::expect_used, clippy::panic)]
+#![expect(clippy::expect_used, clippy::panic)]
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};

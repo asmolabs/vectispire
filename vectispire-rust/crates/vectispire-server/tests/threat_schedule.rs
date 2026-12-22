@@ -4,7 +4,7 @@
 //! retry interval and not by every turn, audited as the schedule's — and started by the composition the
 //! binary starts, against a feed server on this machine.
 
-#![allow(clippy::expect_used, clippy::unwrap_used)]
+#![expect(clippy::expect_used)]
 
 mod common;
 

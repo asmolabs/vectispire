@@ -44,7 +44,6 @@ pub async fn copy(text: String) -> bool {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-#[allow(clippy::unused_async)]
 pub async fn copy(_text: String) -> bool {
     false
 }

@@ -307,7 +307,7 @@ pub fn mostly_failed(payload: &JsonNode) -> bool {
     if errors == 0 {
         return false;
     }
-    #[allow(clippy::cast_precision_loss)]
+    #[expect(clippy::cast_precision_loss)]
     let ratio = errors as f64 / (errors + scanned) as f64;
     ratio > MAX_ERROR_RATIO
 }

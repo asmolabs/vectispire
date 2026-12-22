@@ -166,7 +166,7 @@ async fn named_in(
     Ok(row)
 }
 
-#[allow(clippy::too_many_lines)]
+#[expect(clippy::too_many_lines)]
 async fn import_in(
     tx: &mut InTransaction<'_, '_>,
     connection: Uuid,

@@ -5,7 +5,7 @@
 //! of 127.0.0.1 written by hand ([`common::FakeServer`]); no provider is ever called. The rule itself is
 //! proven against the JVM in `vectispire-domain/tests/java_parity_owasp.rs`. Fails without the URL.
 
-#![allow(clippy::expect_used, clippy::too_many_lines)]
+#![expect(clippy::expect_used, clippy::too_many_lines)]
 
 mod common;
 

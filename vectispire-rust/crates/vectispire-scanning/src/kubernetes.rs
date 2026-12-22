@@ -98,7 +98,7 @@ impl KubernetesSettings {
     /// # Errors
     /// A placement setting anything but where the pod goes, an unreadable own user, a probe target that
     /// is not an address and a port.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(clippy::too_many_arguments)]
     pub fn new(
         namespace: &str,
         agent: &str,

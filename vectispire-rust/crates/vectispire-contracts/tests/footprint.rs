@@ -5,7 +5,7 @@
 //! graph holds must already be in the kernel's, which `vectispire-kernel/tests/light.rs` holds to an allow-list
 //! — a new dependency here is a decision made there first, with its reason.
 
-#![allow(clippy::expect_used)]
+#![expect(clippy::expect_used)]
 
 use std::collections::BTreeSet;
 use std::process::Command;

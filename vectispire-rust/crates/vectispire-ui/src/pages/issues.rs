@@ -63,7 +63,7 @@ pub fn deadline_share(entry: &BacklogEntry) -> Option<f64> {
     if window <= 0 || left < 0 {
         return Some(1.0);
     }
-    #[allow(clippy::cast_precision_loss)]
+    #[expect(clippy::cast_precision_loss)]
     let share = (window - left) as f64 / window as f64;
     Some(share.clamp(0.0, 1.0))
 }

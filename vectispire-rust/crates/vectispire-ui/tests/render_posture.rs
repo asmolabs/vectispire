@@ -3,7 +3,7 @@
 //! hundred —, its recommendations in the reader's language and the card's order, the security table, the
 //! remediation views and the compliance progression with what moved each month.
 
-#![allow(clippy::expect_used)]
+#![expect(clippy::expect_used)]
 
 use dioxus::prelude::*;
 use std::collections::BTreeMap;
@@ -74,7 +74,7 @@ struct HostProps {
     screen: &'static str,
 }
 
-#[allow(non_snake_case)]
+#[expect(non_snake_case)]
 fn Host(props: HostProps) -> Element {
     let l = props.lang;
     match props.screen {

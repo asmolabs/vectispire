@@ -6,8 +6,6 @@
 //! Byte-identical bodies and signatures are what "the JVM verifier accepts the Rust agent" means here:
 //! Ed25519 is deterministic, so the JVM's own signature over the same bytes is the one it verifies.
 
-#![allow(clippy::expect_used, clippy::unwrap_used)]
-
 use vectispire_crypto::attestation::{self, Report};
 use vectispire_domain::api::FailureReportRequest;
 use vectispire_domain::scan_artifacts::{ScanArtifacts, ScanDuration};

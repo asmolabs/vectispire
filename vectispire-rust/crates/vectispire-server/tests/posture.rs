@@ -4,7 +4,7 @@
 //! and its capture, started by the maintenance the binary starts. Every refusal fails on the guard it
 //! names: the fixture satisfies every other condition. Fails without the URL, never skips.
 
-#![allow(clippy::expect_used, clippy::too_many_lines)]
+#![expect(clippy::expect_used, clippy::too_many_lines)]
 
 use axum::Router;
 use axum::body::Body;

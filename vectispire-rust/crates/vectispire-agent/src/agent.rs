@@ -771,6 +771,11 @@ mod tests {
         );
         // A long outage does not overflow.
         assert_eq!(backoff(first, u32::MAX, 0.0), RETRY_BACKOFF_CEILING);
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "a jitter is from 0 to 1"
+        )]
         let spread: std::collections::BTreeSet<u64> =
             (0..32).map(|_| (jitter() * 1e6) as u64).collect();
         assert!(spread.len() > 16, "the jitter varies: {spread:?}");

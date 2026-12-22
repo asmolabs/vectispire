@@ -2,7 +2,7 @@
 //! **never a failure shown as an empty list** (decision 0007, on the screen). `Loaded` is the only place that
 //! decides; the source scan below keeps the pages from deciding again by hand.
 
-#![allow(clippy::expect_used, clippy::unwrap_used)]
+#![expect(clippy::unwrap_used)]
 
 use dioxus::prelude::*;
 use std::time::Duration;
@@ -17,7 +17,7 @@ struct HostProps {
 }
 
 /// A list read from the server: three names, or a 503.
-#[allow(non_snake_case)]
+#[expect(non_snake_case)]
 fn Host(props: HostProps) -> Element {
     let fails = props.fails;
     let names = use_resource(move || async move {
@@ -95,7 +95,7 @@ fn a_failed_load_is_said_with_a_retry_never_shown_empty() {
 #[test]
 fn the_failure_and_the_wait_are_pure_components() {
     // The handler is made inside a component: an `EventHandler` needs the runtime.
-    #[allow(non_snake_case)]
+    #[expect(non_snake_case)]
     fn Failed() -> Element {
         rsx! { LoadFailed { lang: Lang::Fr, message: "Échec.".to_owned(), on_retry: |()| {} } }
     }

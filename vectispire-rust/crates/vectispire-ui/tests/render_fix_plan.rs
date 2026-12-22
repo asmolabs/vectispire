@@ -2,7 +2,7 @@
 //! the actions that clear a release blocker first and marked as the gate names them — never by guess —, an action
 //! with no fixed version said as such, and what no update can clear pointed to.
 
-#![allow(clippy::expect_used)]
+#![expect(clippy::expect_used)]
 #![recursion_limit = "256"]
 
 use dioxus::prelude::*;
@@ -84,7 +84,7 @@ struct HostProps {
     beyond: i64,
 }
 
-#[allow(non_snake_case)]
+#[expect(non_snake_case)]
 fn Host(props: HostProps) -> Element {
     rsx! { FixPlanView { lang: props.lang, actions: props.actions, coverage: coverage(41, props.beyond) } }
 }

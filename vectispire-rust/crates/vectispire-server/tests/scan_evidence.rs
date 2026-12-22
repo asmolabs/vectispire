@@ -7,7 +7,7 @@
 //! one. An agent older than the record posts none and is served as before, its scan marked as carrying none. The
 //! retention purge drops the outputs and says when, the provenance stays.
 
-#![allow(clippy::expect_used, clippy::too_many_lines)]
+#![expect(clippy::expect_used, clippy::too_many_lines)]
 
 use axum::Router;
 use axum::body::Body;

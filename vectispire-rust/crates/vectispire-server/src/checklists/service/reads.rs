@@ -250,7 +250,7 @@ fn newest(rows: Vec<MeasurementRow>) -> BTreeMap<i64, MeasurementRow> {
 ///
 /// # Errors
 /// As [`read`]; a defect for a status this version does not know.
-#[allow(clippy::too_many_lines)]
+#[expect(clippy::too_many_lines)]
 pub async fn measurements(
     ctx: &Context<'_>,
     actor: &Actor,

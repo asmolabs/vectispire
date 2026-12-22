@@ -12,7 +12,7 @@
 //! The settings' half (`prepare::prepare` reading `eol_detection_enabled`, `eol_warn_days` and
 //! `license_blocklist`) runs against a real database under `--features db-tests`.
 
-#![allow(clippy::panic, clippy::expect_used, clippy::unwrap_used)]
+#![expect(clippy::panic, clippy::expect_used, clippy::unwrap_used)]
 
 use std::collections::HashMap;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};

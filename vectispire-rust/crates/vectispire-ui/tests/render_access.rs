@@ -2,7 +2,7 @@
 //! sign-in's second step, the second factor's enrolment and removal, the account requests waiting, a
 //! team's channel button. Events, requests and routing are the browser build's.
 
-#![allow(clippy::expect_used)]
+#![expect(clippy::expect_used)]
 
 use dioxus::prelude::*;
 use vectispire_domain::account_requests::AccountRequestView;
@@ -46,7 +46,7 @@ fn sessions() -> Vec<SessionView> {
     .expect("sessions")
 }
 
-#[allow(non_snake_case)]
+#[expect(non_snake_case)]
 fn Host(props: Shown) -> Element {
     let l = props.lang;
     let setup = MfaSetup {

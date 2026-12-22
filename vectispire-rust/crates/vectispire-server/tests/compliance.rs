@@ -4,7 +4,7 @@
 //! owes. The assessment itself is proven against the JVM in `vectispire-domain/tests/java_parity_compliance.rs`.
 //! Fails without the URL: a suite that skips itself reports green having checked nothing.
 
-#![allow(clippy::expect_used, clippy::too_many_lines)]
+#![expect(clippy::expect_used, clippy::too_many_lines)]
 
 use axum::Router;
 use axum::body::Body;
@@ -181,7 +181,7 @@ impl App {
         .await;
     }
 
-    #[allow(clippy::too_many_arguments)]
+    #[expect(clippy::too_many_arguments)]
     async fn issue_in(
         &self,
         repository: i64,

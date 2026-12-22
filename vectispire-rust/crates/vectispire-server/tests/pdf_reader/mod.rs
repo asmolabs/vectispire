@@ -63,6 +63,10 @@ impl Read {
     }
 }
 
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "a page coordinate, far below 2^52"
+)]
 fn number(object: &Object) -> f64 {
     match object {
         Object::Integer(i) => *i as f64,

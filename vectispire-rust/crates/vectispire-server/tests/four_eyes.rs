@@ -4,7 +4,7 @@
 //! the extension a second person's too; and the signed dossier of a period, served to the governance readers
 //! and the audit reader only. Each refusal on the guard it names. Fails without the URL.
 
-#![allow(clippy::expect_used, clippy::too_many_lines)]
+#![expect(clippy::expect_used, clippy::too_many_lines)]
 
 use axum::Router;
 use axum::body::Body;

@@ -3,7 +3,7 @@
 //! (`DownloadsView`) and an image's latest SBOM (`SbomSource`). And the register's rows as the server writes them,
 //! read back by the interface's own type — the two cannot drift apart unseen.
 
-#![allow(clippy::expect_used)]
+#![expect(clippy::expect_used)]
 
 use dioxus::prelude::*;
 use serde_json::json;
@@ -39,7 +39,7 @@ fn scope(declared: i64, in_scope: usize, fresh: usize, statement: &str) -> Scope
     serde_json::from_value(json!({
         "statement": statement,
         "coverage": {"declaredAssets": declared, "inScope": in_scope, "scannedRecently": fresh,
-                     "stale": 1, "neverScanned": 2, "unaccountedFor": (declared - in_scope as i64).max(0)},
+                     "stale": 1, "neverScanned": 2, "unaccountedFor": (declared - i64::try_from(in_scope).expect("a small count")).max(0)},
         "targets": [{"kind": "REPOSITORY", "id": 3}],
     }))
     .expect("scope")
@@ -51,7 +51,7 @@ struct SummaryProps {
     scope: ScopeView,
 }
 
-#[allow(non_snake_case)]
+#[expect(non_snake_case)]
 fn Summary(props: SummaryProps) -> Element {
     rsx! { ScopeSummary { lang: props.lang, scope: props.scope } }
 }
@@ -96,7 +96,7 @@ struct ChoicesProps {
     editable: bool,
 }
 
-#[allow(non_snake_case)]
+#[expect(non_snake_case)]
 fn Choices(props: ChoicesProps) -> Element {
     let candidates = vec![
         Candidate {
@@ -165,7 +165,7 @@ struct TableProps {
     refusals_only: bool,
 }
 
-#[allow(non_snake_case)]
+#[expect(non_snake_case)]
 fn Table(props: TableProps) -> Element {
     rsx! {
         VerdictFigures { lang: Lang::En, rows: props.rows.clone() }
@@ -246,7 +246,7 @@ fn verdict(valid: bool, ours: bool) -> String {
     struct P {
         answer: VerifyResponse,
     }
-    #[allow(non_snake_case)]
+    #[expect(non_snake_case)]
     fn Host(props: P) -> Element {
         rsx! { VerificationAnswer { lang: Lang::En, answer: props.answer } }
     }
@@ -283,7 +283,7 @@ struct RowProps {
     fetch: Fetch,
 }
 
-#[allow(non_snake_case)]
+#[expect(non_snake_case)]
 fn Row(props: RowProps) -> Element {
     let offers = vec![
         Offer::new(

@@ -2,7 +2,7 @@
 //! (`/api/v1/asvs` and `/api/v1/projects/{id}/asvs…`) against a real MySQL or PostgreSQL server
 //! (`VECTISPIRE_TEST_DB_URL`). Fails without the URL.
 
-#![allow(clippy::expect_used, clippy::too_many_lines)]
+#![expect(clippy::expect_used, clippy::too_many_lines)]
 
 use axum::Router;
 use axum::body::Body;

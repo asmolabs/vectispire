@@ -5,7 +5,7 @@
 //! Java's `VaultKmsProviderTest` answered for Vault with a stub; here Vault answers. Each test makes its own
 //! Transit key, so the tests share the server and nothing else.
 
-#![allow(clippy::expect_used, clippy::unwrap_used)]
+#![expect(clippy::expect_used)]
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;

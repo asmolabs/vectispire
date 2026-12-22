@@ -4,7 +4,7 @@
 //! with what nothing verifies, a badge only whoever triages may publish, a week's figures and a reconstructed
 //! week marked, a filter matching nothing said rather than shown empty, and the critical paths kept alone.
 
-#![allow(clippy::expect_used)]
+#![expect(clippy::expect_used)]
 
 use dioxus::prelude::*;
 use serde_json::json;

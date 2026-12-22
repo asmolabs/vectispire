@@ -1,7 +1,7 @@
 //! Pure SSR rendering tests for the dedicated OWASP ASVS 5.0 screens (`/asvs` and `/projects/:id/asvs`)
 //! in both English and French.
 
-#![allow(clippy::expect_used)]
+#![expect(clippy::expect_used)]
 
 use dioxus::prelude::*;
 use vectispire_contracts::asvs::{

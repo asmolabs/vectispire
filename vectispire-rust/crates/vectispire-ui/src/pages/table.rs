@@ -302,7 +302,7 @@ pub fn ServerPager(
                         if let Ok(n) = e.value().parse::<u32>() { crate::theme::keep_page_size(n as usize); on_size.call(n); }
                     },
                     for n in PAGE_SIZES.iter().copied() {
-                        option { key: "{n}", value: "{n}", selected: n as u32 == size,
+                        option { key: "{n}", value: "{n}", selected: n == size as usize,
                             {fill(Text::CommonPerPage.get(l), &[("count", &n.to_string())])} }
                     }
                 }

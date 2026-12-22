@@ -2,8 +2,6 @@
 //! installation, the scan's flow, each scanner by digest, how every container is closed, how to check a signature,
 //! and the vulnerability database the newest scan read.
 
-#![allow(clippy::expect_used)]
-
 use dioxus::prelude::*;
 use vectispire_domain::api::{
     BuildIdentity, DatabaseIdentity, Guarantees, OwnComponent, OwnSbom, ProtocolRange, SbomFile,
@@ -74,7 +72,7 @@ struct HostProps {
     facts: Transparency,
 }
 
-#[allow(non_snake_case)]
+#[expect(non_snake_case)]
 fn Host(props: HostProps) -> Element {
     rsx! { TransparencyView { lang: props.lang, facts: props.facts } }
 }

@@ -2,7 +2,7 @@
 //! own condition holds — the revision or edition its writer read, the template's row lock, the project's
 //! keys — when another write came first, which no HTTP test reaches. Fails without the URL.
 
-#![allow(clippy::expect_used)]
+#![expect(clippy::expect_used)]
 
 use vectispire_domain::checklists::answers::{ProofKind, TemplateVersionStatus};
 use vectispire_kernel::instant::Instant;

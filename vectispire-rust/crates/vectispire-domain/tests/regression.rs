@@ -11,7 +11,7 @@
 //! Java's own sources as git holds them (d0d24f642) — `FingerprintRules.java` for `fingerprint_rules.jsonl`,
 //! `IngestRules.java` for `ingest_rules.jsonl` and `sarif_reports.jsonl`.
 
-#![allow(clippy::panic)]
+#![expect(clippy::panic)]
 
 use vectispire_domain::plugins::PluginManifestExt;
 mod golden;

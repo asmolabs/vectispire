@@ -106,7 +106,7 @@ pub fn debt(rows: &[SeverityTypeCount], fixes: Vec<HighImpactFix>) -> SecurityDe
             Severity::Medium => medium += n,
             Severity::Low | Severity::Negligible | Severity::Unknown => low += n,
         }
-        #[allow(clippy::cast_precision_loss)]
+        #[expect(clippy::cast_precision_loss)]
         let count = n as f64;
         let (bucket, each) = match kind {
             FindingType::Vulnerability => (
@@ -149,13 +149,13 @@ pub fn debt(rows: &[SeverityTypeCount], fixes: Vec<HighImpactFix>) -> SecurityDe
     }
 }
 
-#[allow(clippy::cast_precision_loss)]
+#[expect(clippy::cast_precision_loss)]
 fn effort_of(weight: &PackageWeight) -> f64 {
     round(1.0 + weight.distinct_identifiers as f64 * 0.1)
 }
 
 /// What the upgrade buys over what it costs. Severe CVEs weigh more than their number.
-#[allow(clippy::cast_precision_loss)]
+#[expect(clippy::cast_precision_loss)]
 fn leverage_of(weight: &PackageWeight) -> f64 {
     round(
         (weight.distinct_identifiers as f64 * 2.0
@@ -315,14 +315,14 @@ fn percentile(sorted: &[i64], percentile: u32) -> Option<f64> {
     if sorted.is_empty() {
         return None;
     }
-    #[allow(
+    #[expect(
         clippy::cast_precision_loss,
         clippy::cast_possible_truncation,
         clippy::cast_sign_loss
     )]
     let rank = ((f64::from(percentile) / 100.0) * sorted.len() as f64).ceil() as usize;
     let index = rank.saturating_sub(1).min(sorted.len() - 1);
-    #[allow(clippy::cast_precision_loss)]
+    #[expect(clippy::cast_precision_loss)]
     Some(round(sorted[index] as f64 / 86_400.0))
 }
 
@@ -355,7 +355,7 @@ pub fn distribution(
             .unwrap_or(i64::MAX);
             let within = i64::try_from(seconds.len()).unwrap_or(i64::MAX) - late;
             let backlog = open.iter().find(|o| o.severity == *severity);
-            #[allow(clippy::cast_precision_loss)]
+            #[expect(clippy::cast_precision_loss)]
             let percentage = (deadline != 0 && !seconds.is_empty())
                 .then(|| round(100.0 * within as f64 / seconds.len() as f64));
             BySeverity {

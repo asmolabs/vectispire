@@ -5,7 +5,7 @@
 //! `NotificationChannelSwitchRoutesTest`. Fails without the URL: a suite that skips itself reports green
 //! having checked nothing.
 
-#![allow(clippy::expect_used, clippy::unwrap_used)]
+#![expect(clippy::expect_used, clippy::unwrap_used)]
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::future::Future;

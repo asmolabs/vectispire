@@ -3,7 +3,7 @@
 //! `java -cp jackson-databind-2.22.0.jar:jackson-core-2.22.0.jar:jackson-annotations-2.22.jar
 //! parity/ApiInventory.java` (the jars of Gradle 9.7's distribution). Never derived from the Rust writer.
 
-#![allow(clippy::unwrap_used)]
+#![expect(clippy::unwrap_used)]
 
 use vectispire_domain::api_inventory::{StoredEndpoint, openapi_document};
 use vectispire_kernel::instant::Instant;

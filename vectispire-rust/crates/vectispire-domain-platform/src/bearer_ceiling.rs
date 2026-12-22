@@ -58,8 +58,12 @@ impl FailureCeiling {
     }
 
     #[must_use]
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "built from a `u32`"
+    )]
     pub fn capacity(&self) -> u32 {
-        // Built from a `u32`.
         self.capacity as u32
     }
 
@@ -100,7 +104,13 @@ impl FailureCeiling {
         (bucket.tokens < 1.0).then(|| {
             // `nanosToWaitForRefill / 1e9`, truncated, then at least one.
             let wait = ((1.0 - bucket.tokens) / per_second).floor();
-            if wait >= 1.0 { wait as u64 } else { 1 }
+            #[expect(
+                clippy::cast_possible_truncation,
+                clippy::cast_sign_loss,
+                reason = "a floored wait, never negative; past `u64` it saturates"
+            )]
+            let seconds = wait as u64;
+            seconds.max(1)
         })
     }
 

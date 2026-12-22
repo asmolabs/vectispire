@@ -281,7 +281,7 @@ pub trait ActivityExt: Sized {
 }
 
 impl ActivityExt for Activity {
-    #[allow(clippy::cast_possible_truncation)]
+    #[expect(clippy::cast_possible_truncation)]
     fn of(
         agents: &[AgentRow],
         worker: Option<&BuiltInTaker>,

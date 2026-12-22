@@ -4,8 +4,6 @@
 //! Security 7.1's `IpAddressMatcher` — the copied matcher checked against the real jar on the same inputs.
 //! Pasted, never derived from the Rust.
 
-#![allow(clippy::expect_used)]
-
 use vectispire_domain::client_address::{TrustedProxies, address_literal};
 use vectispire_domain::login_throttle::{self, ClientId};
 use vectispire_domain::tickets::client_bucket;

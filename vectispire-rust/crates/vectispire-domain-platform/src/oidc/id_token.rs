@@ -214,6 +214,10 @@ fn truthy(value: &Value) -> bool {
 }
 
 /// A NumericDate, read as Nimbus reads one: whole seconds, a fraction dropped.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "bounded below `i64::MAX` before the cast"
+)]
 fn time(value: Option<&Value>) -> Option<Instant> {
     let seconds = match value? {
         Value::Number(n) => n

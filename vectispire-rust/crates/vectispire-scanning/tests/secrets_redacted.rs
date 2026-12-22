@@ -1,8 +1,6 @@
 //! Every secret-bearing type minted by `vectispire-crypto`, formatted with `{:?}`: the secret plaintext never
 //! appears and `<redacted>` marks where it stood.
 
-#![allow(clippy::expect_used)]
-
 use std::fmt::Debug;
 use vectispire_crypto::oidc::AuthorizationSecrets;
 use vectispire_crypto::{API_KEY_PREFIX_LENGTH, issue_api_key, issue_session_token};

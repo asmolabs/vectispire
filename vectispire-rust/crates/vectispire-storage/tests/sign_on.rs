@@ -3,7 +3,7 @@
 //! first sign-ons at once are decided under the account's lock. Fails without the URL: a suite that skips
 //! itself reports green having checked nothing.
 
-#![allow(clippy::expect_used)]
+#![expect(clippy::expect_used)]
 
 use vectispire_domain::oidc::{Claimed, LinkClaim, LinkRules, SignOnRefused, Subject};
 use vectispire_domain::role::Role;

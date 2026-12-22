@@ -5,8 +5,6 @@
 //! `ScimUsersController` compute on the same input — `String.trim` against `String.isBlank`,
 //! `toLowerCase(Locale.ROOT)`, Java's `\s`, `(?i)` and `.`, `Long.parseLong`, `replaceAll("^\"|\"$", "")`.
 
-#![allow(clippy::expect_used, clippy::too_many_lines)]
-
 use vectispire_domain::account::Username;
 use vectispire_domain::role::Role;
 use vectispire_domain::scim::{

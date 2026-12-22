@@ -576,7 +576,6 @@ pub fn java_one_decimal(value: f64) -> String {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
 

@@ -10,8 +10,6 @@
 //! `GET /api/v1/projects/{id}/compliance` and `GET /api/v1/solutions/{id}/compliance`, CI/CD contracts: compared
 //! to the byte as Jackson writes it.
 
-#![allow(clippy::expect_used)]
-
 mod golden;
 
 use serde::Deserialize;

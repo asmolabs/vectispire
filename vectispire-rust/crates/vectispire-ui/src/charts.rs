@@ -14,14 +14,14 @@ pub fn line(values: &[u64], width: f64, height: f64, pad: f64, top: u64) -> Stri
         return String::new();
     }
     let top = values.iter().copied().max().unwrap_or(0).max(top).max(1);
-    #[allow(clippy::cast_precision_loss)]
+    #[expect(clippy::cast_precision_loss)]
     let step = 2.0f64.mul_add(-pad, width) / (values.len() - 1) as f64;
     let inner = 2.0f64.mul_add(-pad, height);
     values
         .iter()
         .enumerate()
         .map(|(i, v)| {
-            #[allow(clippy::cast_precision_loss)]
+            #[expect(clippy::cast_precision_loss)]
             let (x, y) = (
                 (i as f64).mul_add(step, pad),
                 pad + inner - (*v as f64 / top as f64) * inner,
@@ -61,7 +61,7 @@ pub fn last_point(
     }
     let top = values.iter().copied().max().unwrap_or(0).max(top).max(1);
     let inner = 2.0f64.mul_add(-pad, height);
-    #[allow(clippy::cast_precision_loss)]
+    #[expect(clippy::cast_precision_loss)]
     let y = pad + inner - (last as f64 / top as f64) * inner;
     Some((width - pad, y))
 }
@@ -123,14 +123,14 @@ pub fn ring(counts: &[u64], circumference: f64, gap: f64) -> Vec<Arc> {
         return Vec::new();
     }
     let shown = counts.iter().filter(|c| **c > 0).count();
-    #[allow(clippy::cast_precision_loss)]
+    #[expect(clippy::cast_precision_loss)]
     let gaps = if shown > 1 { gap * shown as f64 } else { 0.0 };
     let usable = circumference - gaps;
     let mut offset = 0.0;
     counts
         .iter()
         .map(|count| {
-            #[allow(clippy::cast_precision_loss)]
+            #[expect(clippy::cast_precision_loss)]
             let length = if *count == 0 {
                 0.0
             } else {
@@ -172,7 +172,7 @@ pub fn duration(seconds: f64) -> String {
     if seconds < 1.0 {
         return "< 1 s".to_owned();
     }
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     let whole = seconds.round() as u64;
     match (whole / 60, whole % 60) {
         (0, s) => format!("{s} s"),
@@ -199,23 +199,23 @@ pub struct FlowBar {
 pub fn flows(weeks: &[(u64, u64, u64)], width: f64, height: f64) -> (Vec<FlowBar>, f64, u64, u64) {
     let top = nice_top(weeks.iter().map(|(o, r, _)| o + r).max().unwrap_or(0));
     let bottom = nice_top(weeks.iter().map(|(_, _, d)| *d).max().unwrap_or(0));
-    #[allow(clippy::cast_precision_loss)]
+    #[expect(clippy::cast_precision_loss)]
     let unit = height / (top + bottom) as f64;
-    #[allow(clippy::cast_precision_loss)]
+    #[expect(clippy::cast_precision_loss)]
     let zero = top as f64 * unit;
-    #[allow(clippy::cast_precision_loss)]
+    #[expect(clippy::cast_precision_loss)]
     let slot = width / weeks.len().max(1) as f64;
     let bars = weeks
         .iter()
         .enumerate()
         .map(|(i, (opened, reopened, resolved))| {
-            #[allow(clippy::cast_precision_loss)]
+            #[expect(clippy::cast_precision_loss)]
             let (o, r, d) = (
                 *opened as f64 * unit,
                 *reopened as f64 * unit,
                 *resolved as f64 * unit,
             );
-            #[allow(clippy::cast_precision_loss)]
+            #[expect(clippy::cast_precision_loss)]
             let x = (i as f64).mul_add(slot, slot * 0.15);
             FlowBar {
                 x,
