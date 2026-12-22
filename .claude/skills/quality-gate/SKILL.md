@@ -67,7 +67,7 @@ passes `--dependency-verification=strict` and fails when the metadata file is mi
 ```bash
 cd vectispire-rust
 cargo fmt --all --check
-cargo clippy --workspace --all-targets --locked --features vectispire-server/db-tests -- -D warnings
+cargo clippy --workspace --all-targets --locked --features vectispire-server/db-tests,vectispire-server/vault-tests,vectispire-server/clamav-tests,vectispire-server/agent-docker-tests,vectispire-scanning/docker-tests,vectispire-scanning/k8s-tests -- -D warnings
 cargo test --workspace --locked                      # no database: domain (JVM values), contracts list, agent isolation, renders
 "$(security/install-tools.sh --bin)/cargo-deny" check  # after security/install-tools.sh cargo-deny
 scripts/test-databases.sh mysql                      # each server: starts it, migrates flyway_oracle with Flyway, runs the suites
@@ -87,6 +87,33 @@ accepted, and `sqlx` anywhere but in `vectispire-storage`: an accepted advisory 
 needs the wasm32 target and the Dioxus CLI; where they are missing, report that only the host build and
 the `dioxus-ssr` renders ran. A change to an external contract (`contracts/external-routes.txt`) answers
 what Java answers; a change to a screen route records its difference with Java in `ARCHITECTURE.md`.
+
+Clippy takes **every feature CI passes** (the line above, copied from `rust.yml`): with `db-tests` alone the
+Vault, ClamAV and Docker suites are not linted, and a `type_complexity` in a test file failed CI's `checks`
+after a green local run (21/12/2026).
+
+**MySQL error 1615 under two campaigns at once is the test server, not the change.** The servers hold a
+thousand schemas and a table-definition cache smaller than that; `storage::eviction` retries, and two
+campaigns sharing one server can outlast the retries. Rerun the suite alone before reading it as a defect;
+if it fails alone, it is one.
+
+**Parallel lanes are cut by files, not by findings.** Two branches touching one file — one line of
+`narrowing.rs`, a row of the STRIDE model — cost a rebase and a second CI to whichever merges second. Before
+splitting work, list the files each lane will touch and give a shared file to one lane.
+
+### Before a `v2.*` tag
+
+- The workspace version **is** the tag, suffix included (`2.0.0-rc.1` for `v2.0.0-rc.1`): a candidate that
+  says "2.0.0" in its logs, its agent announcement and its signed dossier cannot be told from the release
+  (A-1). `release-rust.yml` compares the whole string, and checks that `docker-compose.yml` runs this
+  version's two images.
+- Every shipped deployment follows the line: the compose images, the Helm chart's version, `appVersion` and
+  images, its schema job (S-4: the chart still deployed the Java line's images).
+- The contract is typed before the tag freezes it: `scripts/api-compat.sh` compares with the newest `v2.*`
+  tag, candidates included (A-2).
+- No working notes in the public tree — hand-off notes, prompts, to-do lists go to the attic or away (A-15).
+- The screenshots, the architecture and security documents and the release notes are regenerated last,
+  after the last change that moves a screen or a mechanism.
 
 ## 3. Front end — on Node 24
 
