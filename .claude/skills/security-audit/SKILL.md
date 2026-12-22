@@ -37,6 +37,14 @@ For `vectispire-rust/`, tell each agent to also read `.claude/skills/owasp-asvs/
 report, for its area, which ASVS lines hold (mechanism and test) and which are open — the rewrite is
 held to ASVS 5.0 level 2, and an open line is a finding even where the Java side is sound.
 
+Ask each area two more questions, the ones the RC 1 review (20/12/2026) answered late:
+- **Against the register**: does each `done` entry of the area hold in the deployments the project ships
+  (compose, Helm, `Config`'s defaults), and does its proof name a test? Seven entries were wider than the
+  code.
+- **Against the shipped files**: the chart, the compose file and the release workflow are part of the area
+  (an antivirus off by default, a port on every interface, the previous line's images), and so is the
+  offline verifier for every document the product signs.
+
 Continue other work while they run; do not predict their results.
 
 ## 3. Verify

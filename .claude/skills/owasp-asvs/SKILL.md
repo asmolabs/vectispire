@@ -20,7 +20,12 @@ not apply. The table in `vectispire-rust/ARCHITECTURE.md` is the reference; this
       caller's page holds only visible rows and `total` counts only those.
 - [ ] A role's capability is read from `Role`'s methods (server and interface alike), never from a role
       name compared as a string.
-- [ ] An action Java refused to its own author under four-eyes is refused here too.
+- [ ] An action Java refused to its own author under four-eyes is refused here too — and to an account the
+      approver created, reset or changed the role of: one person with two accounts is one pair of eyes.
+- [ ] A gesture that lowers an account's trust (role, deactivation, second factor reset) revokes its sessions
+      **and** its API keys in the same transaction. Test: the key answers 401 after the gesture.
+- [ ] What a USER can read is asked of every new screen and setting: no internal host, exact version,
+      recipient or account name an attacker would use.
 
 ## Injection and input — A05, ASVS V1/V2/V5
 
@@ -56,12 +61,20 @@ not apply. The table in `vectispire-rust/ARCHITECTURE.md` is the reference; this
       log line, an error, a problem's `detail` or an audit description.
 - [ ] Comparisons of secrets with `secret_equals` (constant time).
 - [ ] Randomness from `OsRng` only.
+- [ ] Every TLS client verifies the server's identity — the database and Vault included — and a plain
+      `http://` to a secret store is refused at start, not warned about.
+- [ ] A signed document is known to `vectispire-verify`, which checks every byte of it (both indexes of a
+      zip, nothing trailing), with a tampering test per alteration; what it signs is read from evidence,
+      never a constant.
 
 ## Configuration and errors — A02, ASVS V13/V14
 
 - [ ] The security headers layer covers the new responses (Java's CSP plus `'wasm-unsafe-eval'` and
       nothing else, `frame-ancestors 'none'`, `nosniff`, `Referrer-Policy: no-referrer`, COOP/COEP/CORP,
-      `Cache-Control: no-store` on the API). Test: the header is present on a 200 and on a 4xx. **No HSTS**,
+      `Cache-Control: no-store` on every prefix that answers data — `/api/`, `/scim/`, `/actuator/`). Test:
+      the header is present on a 200 and on a 4xx, for each prefix.
+- [ ] The shipped deployments (compose, Helm) bind to loopback unless told otherwise, run this line's images,
+      and leave no control the register calls done switched off by default. **No HSTS**,
       deliberately, as in Java: an internal plain-HTTP origin must stay reachable; the TLS proxy sets it.
 - [ ] A failure answers a problem with its `code`; a 500 carries a `correlationId` and nothing internal.
 - [ ] A value that is surely a mistake in configuration stops the start, naming the setting.
@@ -96,6 +109,14 @@ python3 vectispire-rust/security/asvs/register.py && python3 vectispire-rust/sec
 `--check` fails on an unassessed requirement, a proof naming a missing file or test, or a stale register.
 Never mark a requirement `done` on a reading alone when a test could prove it; `review` is for what no
 test can show.
+
+**`done` means done in the configuration the project ships** — the compose file, the Helm chart, the
+defaults of `Config` — not in the best configuration the code allows. The RC 1 review found seven entries
+wider than the code: "every server certificate is validated" while the database connection was not
+(V12.3.2), the antivirus marked done and disabled by the chart's default (V5.4.3), `no-store` true under
+`/api/` only (V14.2.2), two database accounts the chart never created (V13.2.2), the roles owing a second
+factor listed without DEVELOPER (V6.3.3). A proof names the test, not only its file. When a default leaves
+a control off, the entry is `partial` and says which deployment holds it.
 
 ## Report
 

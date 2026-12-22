@@ -224,6 +224,12 @@ corrected rather than reproduced. **Record each deliberate difference** in `ARCH
 - **Time is UTC**; the domain takes its `Instant` as a parameter; the server reads it from its `Clock`.
 - **The audit append** takes `t_audit_chain_head`'s row lock before reading the head, dates the entry
   after it, retries on a lock timeout, and never fails the action it describes.
+- **A governance gesture commits its audit entry with itself** — a triage, an exception, a standing rule, an
+  account or its requests, an API key: the entry is held in the gesture's own transaction (`t_audit_held`,
+  V19) and chained right after the commit, or within a minute by the `audit-held` job. Written after the
+  commit, a failure between the two left an approval the log said nothing of, and the write's error was
+  logged and swallowed (A-4). A new gesture of that kind holds its entry; an entry appended after the fact
+  is only for what decides nothing.
 - **A `?` inside an `on!` body returns from the enclosing function**, not from the block: a retry loop
   written around an inline `on!` never loops. Put one attempt in a function of its own and loop around
   the call (`results::record`, `backlog::fold`).
@@ -312,6 +318,35 @@ corrected rather than reproduced. **Record each deliberate difference** in `ARCH
   computed before the visibility comes back short, and the gap is itself a leak (404, not 403). `cut` stays
   only for a list bounded by the organisation or one parent, or computed whole before it can be cut — say why
   beside it.
+- **The published contract is typed before a `v2.*` tag freezes it.** `scripts/api-compat.sh` compares
+  `contracts/openapi.json` with the newest `v2.*` tag, candidates included, so whatever the first tag publishes
+  is a promise: an identifier in a path is read by an extractor that publishes an integer and still refuses
+  with a 404, a field whose values an enum lists is that enum (`Lenient<T>` where the column may hold another
+  spelling) — never a `String` compared with `wire_name()` — and a response is a type, not
+  `x-vectispire-untyped`. Before 2.0.0, 155 `Path<String>` and 27 vocabulary fields in `String` were one tag
+  away from being frozen as strings (A-2, A-5).
+- **Four-eyes independence is read both ways.** The approver must not have administered the requester, and
+  the requester must not be an account the approver created, reset or changed the role of within the window:
+  an administrator who creates a DEVELOPER, requests under it and approves under their own name accepts a
+  risk alone with two names on it (S-2). Every gesture that makes one person two goes into the check.
+- **A gesture that withdraws trust revokes every credential it covers, in its transaction** — a role change,
+  a deactivation, a second factor reset: the sessions *and* the API keys, each revocation audited. Keys
+  survived all three while only the sessions closed, and incident response left a long-lived credential
+  active (S-5).
+- **What is signed is derived from evidence, never a constant.** The transparency dossier signed "no
+  network" for scans run by agents whose settings the control plane never reads (S-3): a signed sentence is
+  read from what the installation recorded (the last scans' evidence), or its scope is named in the document
+  itself. A new signed document is known to `vectispire-verify` in the same change, with tampering tests
+  (S-14).
+- **An archive is checked whole: local headers, central directory, end record, and nothing after.** The
+  verifier read the local headers only; an archive whose central directory listed other files was "valid"
+  while `unzip` and every desktop extractor took the added ones (S-1). Any reader of a format with two
+  indexes (zip, tar with PAX headers, PDF incremental updates) holds them equal or refuses.
+- **A body that may be large is read as a stream**, under its ceiling, into a file or a digest — never whole
+  into memory: a 256 MiB agent result was one `Bytes` (S-14). `http::extract::SpooledBody` is the shape.
+- **`pub(crate)` unless another crate names it.** The server's items are its own: 703 `pub` against 105
+  `pub(crate)` (A-12) hid what the crate offers and kept dead code alive. A `pub` in `vectispire-server` is
+  read by `main.rs` or a test, and says so by being used there.
 - **State comes from `FromRef` sub-states built once.** `AppState` is the core (database, audit, clock, keys)
   and `Access`, `Egress`, `Work`, `Documents`; a handler that needs one extracts `State<Arc<Work>>`. It is made
   by `state::Builder`, every setting in any order — never `Arc::get_mut` on a state that may already be shared
@@ -353,11 +388,36 @@ corrected rather than reproduced. **Record each deliberate difference** in `ARCH
 - No `dangerous_inner_html` with anything from the API.
 - A pure component (`PolicyTable`) is tested by `dioxus-ssr`; say when the browser build (`dx`, wasm32)
   did not run.
+- **A screen is measured at 1280 px and at 375 px before it is done** — no horizontal scroll of the page, no
+  table scrolling both ways inside its card, no name cut without its whole text on hover. The review of 67
+  screens found an exceptions register broken word by word over seven columns, a top bar 29 px wider than a
+  phone on every screen, and target names cut while four columns of zeros took half the width (E-1 to E-5,
+  E-7, E-9). Past five columns, the secondary facts go on a second line and the rarer actions into a row menu;
+  the first column of a matrix stays on screen.
+- **A number not computed is a dash, never `0`**: a failed scan counted nothing, and "0 findings" reads as
+  "clean". Identical failures in a row are one line with their count.
+- **A page longer than three screens folds** (`pages::Fold`), and an explanation is one sentence with the rest
+  behind "Learn more" (`pages::Explained`) — 5 000 px checklists and three paragraphs above the data (E-10,
+  E-11).
+- **What the server records in English is translated where it is shown** — the audit log's descriptions
+  stayed English in a French screen (E-6): the stored text is data and stays as it is, the screen translates
+  the known sentences and keeps the data inside them.
+- **The tab title names what the heading shows** (`page::use_subject`), and every screen outside the menu
+  has one (E-8, WCAG 2.4.2).
+- **A component past about 300 lines or a dozen signals is split** into the parts a reader names (A-13), a
+  class nothing renders leaves the stylesheet (A-14), and a dependency of the interface is declared in the
+  workspace unless a comment says why not (A-16).
 
 ## Verification
 
 - `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`,
   `cargo deny check` (`$(security/install-tools.sh --bin)/cargo-deny`).
+- **Clippy with CI's features**, or the integration suites are not linted: `--features
+  vectispire-server/db-tests,vectispire-server/vault-tests,vectispire-server/clamav-tests,vectispire-server/agent-docker-tests,vectispire-scanning/docker-tests,vectispire-scanning/k8s-tests`.
+  A `type_complexity` in a new `tests/triage_rules.rs` passed the plain run and failed `checks` (21/12/2026).
+- **A lint is silenced with `#[expect(lint, reason = "…")]`, never `#[allow]`**: a hundred `#[allow]`s named
+  cast lints the workspace never enabled, so they silenced nothing and said otherwise (A-7). `expect` fails
+  the build once the lint stops firing.
 - The database suites on **every server**: MySQL 9.4 (`vectispire-rust-test-mysql`, port 3317),
   PostgreSQL 17.6 (`vectispire-rust-test-postgres`, 5437) and 19.0 (`vectispire-rust-test-postgres19`,
   5438), each with its `flyway_oracle` — `VECTISPIRE_TEST_DB_URL=… cargo test -p vectispire-storage

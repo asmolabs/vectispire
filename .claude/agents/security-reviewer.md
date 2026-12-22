@@ -107,6 +107,34 @@ topology property only after checking it from a container, not from reading the 
 in a cluster: a NetworkPolicy is not in force when a pod starts (kube-router lets a new pod through for
 its first fraction of a second), so an isolation claim is checked from the pod, after it is observed.
 
+**Found by the 2.0.0 RC 1 review (20/12/2026), each fixed and each a question for the next change.**
+- **A verifier that reads half a format.** The offline verifier checked a zip's local headers and never its
+  central directory, so an archive kept its original entries first and listed added files in a directory of
+  its own: "valid" for the verifier, the added files for `unzip` and every desktop extractor. Where a format
+  has two indexes, ask whether the checker reads the one the consumer reads, and whether trailing bytes are
+  refused. Ask the same of every signed document: is it known to the verifier at all?
+- **Four-eyes walked around by one person with two accounts.** Independence was asked one way (the requester
+  administered the approver); an administrator created a DEVELOPER, which owed no second factor, requested
+  under it and approved under their own name. List every gesture that lets one person act as another —
+  creating, resetting, changing a role, binding an identity — and check the four-eyes rule refuses each.
+- **A gesture that withdraws trust and leaves a credential.** Role change, deactivation and second-factor
+  reset closed sessions and left API keys working. For every gesture of incident response, list the
+  credentials of the account (sessions, keys, agent keys, SSO bindings) and check each is revoked.
+- **A signed constant.** The transparency dossier signed properties of agents the control plane never reads.
+  A signature proves who said it, not that it is true: ask where each signed value comes from.
+- **Certificates verified everywhere but one place.** The database connection encrypted without checking the
+  server's identity, and fell back to "if offered" for a dotless host — a Kubernetes service name. Every TLS
+  client counts: the database, Vault, the SIEM, the model endpoint.
+- **What the least-privileged account reads.** The exact database version, the mirror's registry, the model's
+  URL, alert recipients and the tracker account were readable by any account. Ask of each screen and setting
+  what a USER learns that helps an attacker, and whether a signed document can be asked for in a loop.
+- **A default that disables a control the register calls done.** The antivirus was off under the Helm chart,
+  Vault over `http://` only warned, the compose port listened on every interface, `/scim/` and `/actuator/`
+  had no `Cache-Control: no-store`, and the chart still deployed the previous line's images. A control holds
+  in the configuration the project ships, or the register says where it does not.
+- **A register entry wider than its proof.** Seven ASVS entries claimed more than the code did, and two cited
+  a test file without naming the test. Read the proof the register gives, not the sentence beside it.
+
 ## Reviewing a diff
 
 A diff is reviewed for what it removes as much as for what it adds. **Look for silent reverts

@@ -118,6 +118,10 @@ image, which sets no locale, writes `2.3`. And compare as JSON values, not bytes
 - Role-dependent actions through `Role`'s methods. Strings in English **and** French (`i18n::Text`).
 - A pure component tested with `dioxus-ssr`; nothing from the API through `dangerous_inner_html`.
 - `cargo check -p vectispire-ui`; the browser build where the wasm32 target and `dx` exist — say which ran.
+- Looked at in the browser at **1280 px and 375 px**, in both languages: no horizontal scroll of the page, no
+  table scrolling inside its card, no name cut without its whole text on hover, a dash where nothing was
+  computed, the tab title naming the heading. The `rust-rewriter` agent's interface rules say why (E-1 to
+  E-12).
 
 ## 8. Close
 
