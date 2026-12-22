@@ -507,15 +507,19 @@ async fn delete_once(db: &Database, target: ScanTarget) -> Result<Option<Deleted
         .await?;
         let mut keys = Vec::with_capacity(restricted.len());
         for (key, name) in restricted {
-            // Trimmed before the delete: `t_api_key.id` is `char(36)`, blank-padded on PostgreSQL, and
-            // binding the padded `String` as `$1` (`text`) would match zero rows.
+            // Trimmed before it is read: `t_api_key.id` is `char(36)`, blank-padded on PostgreSQL.
             let trimmed = key.trim();
-            sqlx::query(&engine.sql("delete from t_api_key where id = ?"))
-                .bind(trimmed)
-                .execute(&mut *tx)
-                .await?;
+            let literal = crate::eviction::stored_key_literal(&key)?;
             let parsed = Uuid::try_parse(trimmed)
                 .map_err(|_| StorageError::Corrupt(format!("an API key id: {key:?}")))?;
+            sqlx::Executor::execute(
+                &mut *tx,
+                sqlx::raw_sql(&engine.sql(&text!(
+                    "delete from t_api_key where id = {literal}",
+                    literal
+                ))),
+            )
+            .await?;
             keys.push((parsed, name));
         }
 

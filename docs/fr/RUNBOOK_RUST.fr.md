@@ -399,8 +399,10 @@ travail — un serveur partagé entre beaucoup de schémas, ou une écriture qui
 
 **Ce que fait le code.** Toute écriture qui peut la rencontrer est rejouée, **six tentatives en tout**, en transaction entière, avec une pause qui double de 25 ms à 400 ms entre elles,
 tirée au hasard entre la moitié et la totalité de son pas pour que des écritures qui ont rencontré la même rafale ne reviennent pas ensemble (`rerun_on_eviction`, `ATTEMPTS = 6`,
-`FIRST_PAUSE` ; rien de la requête n'a tourné quand 1615 est levée). La suppression d'une cible envoie ses requêtes en texte plutôt que préparées, pour
-l'éviter (`target_admin.rs`). Un 1615 occasionnel est donc absorbé ; un 500 qui atteint l'utilisateur veut dire que les six tentatives, étalées sur presque une seconde, l'ont toutes rencontrée.
+`FIRST_PAUSE` ; rien de la requête n'a tourné quand 1615 est levée). Rejouer n'aide pas une forme de requête, la
+**suppression préparée dans une table que d'autres référencent** (un compte, une clé d'API, une équipe, un projet, un identifiant de dépôt, une cible) : dès que les
+tables ouvertes remplissent à elles seules le cache de définitions — `table_open_cache` vaut 4000 par défaut, `table_definition_cache` 2000 —, elle échoue à chaque
+tentative. Ces suppressions sont envoyées en texte plutôt que préparées, ce que MySQL ne refuse pas par 1615 ; un test de `eviction.rs` y veille. Un 1615 occasionnel est donc absorbé ; un 500 qui atteint l'utilisateur veut dire que les six tentatives, étalées sur presque une seconde, l'ont toutes rencontrée.
 
 **Confirmer.**
 

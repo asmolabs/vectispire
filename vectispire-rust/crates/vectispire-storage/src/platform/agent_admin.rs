@@ -244,10 +244,12 @@ async fn remove_once(db: &Database, id: AgentId, key: Option<&str>) -> Result<()
             .execute(&mut *transaction)
             .await?;
         if let Some(key) = key {
-            sqlx::query(&engine.sql("delete from t_api_key where id = ?"))
-                .bind(key)
-                .execute(&mut *transaction)
-                .await?;
+            let key = crate::eviction::stored_key_literal(key)?;
+            sqlx::Executor::execute(
+                &mut *transaction,
+                sqlx::raw_sql(&engine.sql(&text!("delete from t_api_key where id = {key}", key))),
+            )
+            .await?;
         }
         transaction.commit().await?;
         Ok(())

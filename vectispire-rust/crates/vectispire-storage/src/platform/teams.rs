@@ -167,10 +167,11 @@ pub async fn delete(db: &Database, id: i64) -> Result<()> {
                     .execute(&mut *transaction)
                     .await?;
             }
-            sqlx::query(&engine.sql("delete from t_team where id = ?"))
-                .bind(id)
-                .execute(&mut *transaction)
-                .await?;
+            sqlx::Executor::execute(
+                &mut *transaction,
+                sqlx::raw_sql(&engine.sql(&text!("delete from t_team where id = {id}", id))),
+            )
+            .await?;
             transaction.commit().await?;
             Ok(())
         })

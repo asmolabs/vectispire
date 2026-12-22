@@ -220,10 +220,11 @@ pub async fn delete(db: &Database, kind: CredentialKind, id: Uuid) -> Result<Rem
         if used > 0 {
             return Ok(Removal::InUse(used));
         }
-        sqlx::query(&engine.sql(&text!("delete from {table} where id = ?", table)))
-            .bind(id.to_string())
-            .execute(&mut *tx)
-            .await?;
+        sqlx::Executor::execute(
+            &mut *tx,
+            sqlx::raw_sql(&engine.sql(&text!("delete from {table} where id = '{id}'", table, id))),
+        )
+        .await?;
         tx.commit().await?;
         Ok(Removal::Deleted { name })
     })

@@ -5,8 +5,8 @@
 //! carried it to the server. Here the rule is a type:
 //!
 //! - a statement is a `&'static str` — text the compiler placed in the binary — or a [`SqlText`];
-//! - a [`SqlText`] is composed of [`Fragment`]s only, and the trait is sealed: `&'static str`, an integer, the
-//!   engine's spellings ([`Engine::as_bigint`], [`Engine::flag`]), placeholders ([`crate::marks`]), another
+//! - a [`SqlText`] is composed of [`Fragment`]s only, and the trait is sealed: `&'static str`, an integer, a
+//!   `Uuid`, the engine's spellings ([`Engine::as_bigint`], [`Engine::flag`]), placeholders ([`crate::marks`]), another
 //!   [`SqlText`]. **A `String`, or a `&str` borrowed from one, is not a fragment**: it does not compile;
 //! - [`text!`](crate::text!) is `format!` for statements, each argument a fragment, and it refuses at compile
 //!   time a `{name}` that was not handed to it — `format!` would capture that name from the scope without
@@ -96,6 +96,23 @@ macro_rules! integer_fragments {
     };
 }
 integer_fragments!(i32, i64, u16, u32, u64, usize);
+
+/// Like a number: a parsed identifier spells hexadecimal digits and hyphens, and nothing else — never a quote.
+/// For the deletions sent as text ([`crate::eviction`]), whose key is one.
+impl sealed::Sealed for uuid::Uuid {}
+impl Fragment for uuid::Uuid {
+    fn spell(&self, out: &mut dyn fmt::Write) -> fmt::Result {
+        write!(out, "{}", self.hyphenated())
+    }
+}
+
+/// The same digits without the hyphens: the other form a stored `char(36)` id may have.
+impl sealed::Sealed for uuid::fmt::Simple {}
+impl Fragment for uuid::fmt::Simple {
+    fn spell(&self, out: &mut dyn fmt::Write) -> fmt::Result {
+        write!(out, "{self}")
+    }
+}
 
 impl<F: Fragment> sealed::Sealed for &F {}
 impl<F: Fragment> Fragment for &F {
@@ -552,6 +569,11 @@ mod tests {
         built.push(None::<&'static str>);
         built.push(SqlText::joined([3_i64, 5], ", "));
         assert_eq!(built.as_str(), "select 1 from t where a = ? and b = ?3, 5");
+        let key = uuid::Uuid::from_u128(0x0123_4567_89ab_cdef_0123_4567_89ab_cdef);
+        assert_eq!(
+            text!("delete from t where id = '{key}'", key).as_str(),
+            "delete from t where id = '01234567-89ab-cdef-0123-456789abcdef'"
+        );
         // `{{` is a brace of the text, not an argument.
         assert_eq!(text!("select '{{}}'").as_str(), "select '{}'");
     }
