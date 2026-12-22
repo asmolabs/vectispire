@@ -12,8 +12,8 @@
 //! issues they describe, or none does.
 
 use crate::audit::{Audited, Record};
-use crate::{SqlText, text};
 use crate::{Database, InTransaction, Result, StorageError, on, within};
+use crate::{SqlText, text};
 use std::collections::{BTreeSet, HashMap};
 use time::OffsetDateTime;
 use vectispire_domain::account_admin::AccountGesture;
