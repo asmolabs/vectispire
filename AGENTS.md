@@ -89,11 +89,11 @@ rules are in [`vectispire-rust/ARCHITECTURE.md`](vectispire-rust/ARCHITECTURE.md
   verified by `previous-agent.sh` against the newest `v2.*` release.
 - **Role extractors are not object authorization**: every target-scoped route resolves its caller's
   `Visibility` and answers **404, never 403**. A new one takes its caller as `Scoped<R>` (the visibility
-  resolved by the extractor); `every_target_route_resolves_visibility` reads that from the router's types and
-  keeps the handlers not yet moved in a list that only shrinks.
+  resolved by the extractor); `every_target_route_resolves_visibility` reads that from the router's types:
+  every such route takes `Scoped`, or is named in `INSTALLATION_WIDE` with its reason — there is no other list.
 - **A route does not reach the storage**: a handler is extract → service → map, the decision in the domain
-  with its unit tests. `tests/layering.rs` refuses `vectispire_storage` in `src/routes/` outside the list of
-  files not yet moved, which only shrinks.
+  with its unit tests. `tests/layering.rs` refuses `vectispire_storage` in `src/routes/`; one file is
+  still excused, `platform/agent.rs` (the agent protocol), and the list takes no other.
 - **Anything entering `Issue::fingerprint` is a data contract**: changing a rule id or path normalization
   silently recreates issues and loses triage across every target.
 - **An analyzer that fails returns `None`, never `[]`** ([0007](docs/architecture/en/decisions/0007-none-is-not-an-empty-list.md)).
