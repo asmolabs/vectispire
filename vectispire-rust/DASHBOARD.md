@@ -46,7 +46,7 @@ cette liste ne garde que ce qui reste._
 
 1. **Étiqueter `v2.0.0-rc.1`** : l'espace de travail est en `2.0.0-rc.1`, la composition et le chart aussi. La
    revue de la RC 1 (20/12/2026) est close : ses 42 constats (A-1 à A-16, S-1 à S-14, E-1 à E-12) sont fusionnés.
-   Restent les captures d'écran, à refaire sur l'état final, puis le tag. Tant qu'aucun tag `v2.*` n'existe,
+   Documentation, notes de version et captures d'écran sont reprises sur l'état final ; reste le tag. Tant qu'aucun tag `v2.*` n'existe,
    `previous-agent.sh`, l'exercice de montée de version et `api-compat.sh` passent en le disant, sans rien comparer.
 2. **La bascule réelle** d'une installation Java 1.0 (V106) : rien de connu ne manque côté code
    (`vectispire migrate`, guide `docs/*/SWITCH_TO_RUST*`) ; elle reste à faire sur une vraie installation.
