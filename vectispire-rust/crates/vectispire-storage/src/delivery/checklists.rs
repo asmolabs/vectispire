@@ -66,7 +66,7 @@ pub use revisions::{
     template_of_checklist, templates_of_project,
 };
 pub use templates::{
-    DraftEdit, Drafted, ItemsEdit, LineEdit, NewImport, derive, edit_draft, import, item, items,
-    not_independent, publish, published_versions, retire, source, template, template_by_id,
-    templates, version, version_by_id, versions, versions_with_templates,
+    DraftEdit, Drafted, Installed, ItemsEdit, LineEdit, NewImport, derive, edit_draft, import,
+    install, item, items, not_independent, publish, published_versions, retire, source, template,
+    template_by_id, templates, version, version_by_id, versions, versions_with_templates,
 };

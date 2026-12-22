@@ -27,6 +27,66 @@ records why it works the way it does.
 
 The auditor sees every screen described below without a single control that changes anything.
 
+## Installing a checklist package
+
+A **checklist package** is one JSON file that carries the workbook *and* everything sections 1, 2
+and 4 and the measured lines below would have you state by hand: the layout, the proof some lines
+ask for, the rule each measured line is bound to. It is written once, beside the workbook, by
+whoever owns the checklist, and installed from the templates screen — **Install a checklist package**, at
+the top — or in one call:
+
+```bash
+curl -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+     --data-binary @release-1.1.checklist.json "$VECTISPIRE/api/v1/checklist-packages"
+```
+
+```json
+{
+  "schemaVersion": "1.0",
+  "slug": "release-checklist",
+  "name": "Release checklist",
+  "label": "1.1",
+  "workbook": {"fileName": "release.xlsx", "sha256": "…", "base64": "UEsDB…"},
+  "layout": {
+    "sheet": "Checklist",
+    "columns": {"id": "A", "control": "D", "contact": "E", "kpi": "F", "answer": "G", "comment": "H"},
+    "firstItemRow": 6, "lastItemRow": 32,
+    "header": {"date": {"label": "B3", "value": "C3"}, "product": {"label": "G3", "value": "H3"}},
+    "answers": {"yes": "yes", "no": "no"}
+  },
+  "evidence": [{"itemKey": "id:SEC-13", "evidenceKind": "file", "evidenceValidityMonths": 12}],
+  "rules": [
+    {"itemKey": "id:SEC-09", "rule": {"kind": "dependency_analysis", "maxAgeDays": 8, "requireSchedule": true}}
+  ]
+}
+```
+
+- **The workbook is inside**, in standard base64, at most 10 MB once decoded — held to every guard
+  of section 1, and screened by the antivirus when one is configured. When `sha256` is stated, a
+  package whose workbook is another file is refused: the layout and the rules were written against
+  one file.
+- **`layout`, `evidence` and `rules`** are what the layout, evidence and rules routes take, with the
+  same refusals. A line is named by its key as a version shows it: `id:…` when the layout names an
+  identifier column, `text:…` otherwise. A package with an identifier column is the one that stays
+  readable.
+- **All or nothing.** The package is read whole before anything is written. A rule or a proof on a
+  line the workbook does not have under that layout refuses the package, and no draft is left
+  behind. The draft, its layout and its lines are then written in one transaction: a failure
+  part-way leaves no draft either, and the package can simply be installed again.
+- **The result is a draft**, with nothing left to fill in: every line of `rules` is measured and
+  answered by Vectispire in each project's checklist. **It is not published**: publishing stays
+  section 5's gesture — with four-eyes on, by somebody other than the account that installed it.
+- **One draft at a time**, as for an import: installing over an existing draft is refused (409
+  `checklist-template-has-draft`). A package installed on an existing slug is that template's next
+  version; its lines keep their answers by key.
+- The audit log holds the same four entries as the gestures made by hand — imported, layout
+  confirmed, evidence set, rules bound — under the installer's name.
+
+**One rule for every project's imports.** A declared source's slug is unique across the installation,
+so a scope naming one (`import:<source>/<tool>`) measures one product. A package meant for every
+project names the tool alone, with a star for the source: `import:*/sonarqube` reads that tool's
+imports and findings on the project's own repositories, whichever source deposited them.
+
 ## 1. Import a workbook
 
 Give the template a **slug** — 1 to 64 lowercase letters, digits and inner hyphens, such as
@@ -140,7 +200,7 @@ high" against a rule that allows five is the disagreement this layout is there t
 kind, state its parameters, and **Keep this rule**; **Preset: secrets at zero** fills the rule
 decision 0032 names (the secret step, critical and high at zero open, evidence at most seven days
 old). A findings rule's built-in steps are ticked; a plugin (`plugin:<id>`) or a tool a SARIF source
-declares (`import:<source>/<tool>`) is typed, and the field suggests the plugins registered and the
+declares (`import:<source>/<tool>`, or `import:*/<tool>` for that tool whichever source deposited it) is typed, and the field suggests the plugins registered and the
 tools of the SARIF sources declared. The form refuses, in words and before sending, what the server
 would refuse. Choosing **No rule** and **Measure by no rule** unbinds the line.
 

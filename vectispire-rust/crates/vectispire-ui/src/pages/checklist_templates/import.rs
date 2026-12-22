@@ -63,6 +63,11 @@ pub(super) fn ImportDialog(
     };
     let import = move |event: FormEvent| {
         event.prevent_default();
+        // Refused here rather than by disabling the button: a button disabled under the focus drops it on the page
+        // behind, and Escape no longer reaches the dialog.
+        if busy() {
+            return;
+        }
         let Ok(parsed) = Slug::parse(&slug()) else {
             error.set(Some(Words::TSlugNewHint.get(l).to_owned()));
             return;
@@ -110,7 +115,7 @@ pub(super) fn ImportDialog(
                     input { r#type: "file", accept: ".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", onchange: read_workbook } }
                 small { {Words::TFileHint.get(l)} }
                 if let Some(error) = error() { p { class: "error", role: "alert", "{error}" } }
-                button { r#type: "submit", disabled: busy() || workbook().is_none() || slug().trim().is_empty(), {Words::TImportBtn.get(l)} }
+                button { r#type: "submit", aria_busy: busy(), disabled: workbook().is_none() || slug().trim().is_empty(), {Words::TImportBtn.get(l)} }
                 button { r#type: "button", class: "secondary", onclick: move |_| on_cancel.call(()), {crate::i18n::Text::CommonCancel.get(l)} }
             }
         }

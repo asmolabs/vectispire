@@ -67,12 +67,14 @@ pub enum UploadKind {
     VexDocument,
     RuleSet,
     ChecklistWorkbook,
+    /// A checklist package's workbook, decoded: what is scanned is the file, not the JSON around it.
+    ChecklistPackage,
     ChecklistProof,
 }
 
 impl UploadKind {
     /// Every upload route — each one scanned.
-    pub(crate) const ALL: [Self; 8] = [
+    pub(crate) const ALL: [Self; 9] = [
         Self::SarifReport,
         Self::CoverageReport,
         Self::TestReport,
@@ -80,6 +82,7 @@ impl UploadKind {
         Self::VexDocument,
         Self::RuleSet,
         Self::ChecklistWorkbook,
+        Self::ChecklistPackage,
         Self::ChecklistProof,
     ];
 
@@ -93,6 +96,7 @@ impl UploadKind {
             Self::VexDocument => "POST /api/v1/vex/ingest",
             Self::RuleSet => "POST /api/v1/rule-sets",
             Self::ChecklistWorkbook => "POST /api/v1/checklist-templates/{slug}/versions",
+            Self::ChecklistPackage => "POST /api/v1/checklist-packages",
             Self::ChecklistProof => {
                 "POST /api/v1/projects/{id}/checklists/{revision}/items/{item}/evidence/files"
             }
@@ -111,7 +115,9 @@ impl UploadKind {
             Self::BuildSbom => ceilings::SBOM,
             Self::VexDocument => vectispire_domain::vex_ingest::BODY_LIMIT,
             Self::RuleSet => vectispire_domain::rule_set::MAX_FILE_BYTES,
-            Self::ChecklistWorkbook => vectispire_domain::checklists::template::WORKBOOK_LIMIT,
+            Self::ChecklistWorkbook | Self::ChecklistPackage => {
+                vectispire_domain::checklists::template::WORKBOOK_LIMIT
+            }
             Self::ChecklistProof => crate::routes::project_checklists::EVIDENCE_LIMIT,
         }
     }
@@ -127,6 +133,7 @@ impl UploadKind {
             Self::VexDocument => "VEX document",
             Self::RuleSet => "rule set",
             Self::ChecklistWorkbook => "checklist workbook",
+            Self::ChecklistPackage => "checklist package's workbook",
             Self::ChecklistProof => "checklist proof",
         }
     }

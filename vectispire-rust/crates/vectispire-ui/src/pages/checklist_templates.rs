@@ -15,6 +15,7 @@
 
 mod editor;
 mod import;
+mod install;
 mod panel;
 mod rules;
 mod versions;
@@ -214,7 +215,7 @@ struct Shown {
     ordinal: i64,
 }
 
-/// The page: the templates, the import dialog, and the version open under them (`panel::VersionPanel`, keyed by
+/// The page: the templates, the import and package dialogs, and the version open under them (`panel::VersionPanel`, keyed by
 /// each opening so a version opened again starts from nothing).
 #[component]
 pub fn ChecklistTemplates() -> Element {
@@ -229,6 +230,7 @@ pub fn ChecklistTemplates() -> Element {
     let notice = use_signal(|| None::<String>);
     // The import dialog, open with the slug it was opened for (empty for a new template).
     let mut importing = use_signal(|| None::<String>);
+    let mut installing = use_signal(|| false);
 
     let open_version = move |slug: String, ordinal: i64| {
         let (mut shown, mut openings, mut notice) = (shown, openings, notice);
@@ -255,6 +257,11 @@ pub fn ChecklistTemplates() -> Element {
                         on_cancel: move |()| importing.set(None),
                         on_imported: move |answer: (VersionView, String)| { importing.set(None); adopt(answer); } }
                 }
+                if installing() {
+                    install::InstallDialog { lang: l,
+                        on_cancel: move |()| installing.set(false),
+                        on_installed: move |answer: (VersionView, String)| { installing.set(false); adopt(answer); } }
+                }
             }
         }
     });
@@ -268,6 +275,8 @@ pub fn ChecklistTemplates() -> Element {
                 }
                 if writes {
                     div { class: "head-actions",
+                        button { r#type: "button", class: "secondary", onclick: move |_| installing.set(true),
+                            {Words::TPackageTitle.get(l)} }
                         button { r#type: "button", onclick: move |_| importing.set(Some(String::new())),
                             {Words::TImportTitle.get(l)} }
                     }

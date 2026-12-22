@@ -29,6 +29,69 @@ consigne pourquoi il fonctionne ainsi.
 
 L'auditeur voit chaque écran décrit ci-dessous sans une seule commande qui modifie quoi que ce soit.
 
+## Installer un paquet de checklist
+
+Un **paquet de checklist** est un seul fichier JSON qui porte le classeur *et* tout ce que les
+sections 1, 2 et 4 et les lignes mesurées ci-dessous vous feraient saisir à la main : la
+disposition, la preuve que certaines lignes demandent, la règle liée à chaque ligne mesurée. Il est
+écrit une fois, à côté du classeur, par le propriétaire de la checklist, et installé depuis l'écran des
+modèles — **Installer un paquet de checklist**, en haut — ou en un appel :
+
+```bash
+curl -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+     --data-binary @livraison-1.1.checklist.json "$VECTISPIRE/api/v1/checklist-packages"
+```
+
+```json
+{
+  "schemaVersion": "1.0",
+  "slug": "checklist-livraison",
+  "name": "Checklist de livraison",
+  "label": "1.1",
+  "workbook": {"fileName": "livraison.xlsx", "sha256": "…", "base64": "UEsDB…"},
+  "layout": {
+    "sheet": "Checklist",
+    "columns": {"id": "A", "control": "D", "contact": "E", "kpi": "F", "answer": "G", "comment": "H"},
+    "firstItemRow": 6, "lastItemRow": 32,
+    "header": {"date": {"label": "B3", "value": "C3"}, "product": {"label": "G3", "value": "H3"}},
+    "answers": {"yes": "oui", "no": "non"}
+  },
+  "evidence": [{"itemKey": "id:SEC-13", "evidenceKind": "file", "evidenceValidityMonths": 12}],
+  "rules": [
+    {"itemKey": "id:SEC-09", "rule": {"kind": "dependency_analysis", "maxAgeDays": 8, "requireSchedule": true}}
+  ]
+}
+```
+
+- **Le classeur est dedans**, en base64 standard, 10 Mo au plus une fois décodé — soumis à tous les
+  gardes de la section 1, et passé à l'antivirus quand il y en a un. Quand `sha256` est indiqué, un
+  paquet dont le classeur est un autre fichier est refusé : la disposition et les règles ont été
+  écrites pour un fichier précis.
+- **`layout`, `evidence` et `rules`** sont ce que prennent les routes de disposition, de preuve et
+  de règles, avec les mêmes refus. Une ligne est nommée par sa clé telle qu'une version la montre :
+  `id:…` quand la disposition nomme une colonne d'identifiant, `text:…` sinon. Un paquet avec une
+  colonne d'identifiant est celui qui reste lisible.
+- **Tout ou rien.** Le paquet est lu en entier avant toute écriture. Une règle ou une preuve sur
+  une ligne que le classeur n'a pas sous cette disposition refuse le paquet, et aucun brouillon
+  n'est laissé. Le brouillon, sa disposition et ses lignes sont ensuite écrits en une seule
+  transaction : une panne en cours de route ne laisse pas de brouillon non plus, et le paquet se
+  réinstalle simplement.
+- **Le résultat est un brouillon**, sans rien à remplir : chaque ligne de `rules` est mesurée, et
+  Vectispire y répond dans la checklist de chaque projet. **Il n'est pas publié** : publier reste le
+  geste de la section 5 — double validation active, par quelqu'un d'autre que le compte qui l'a
+  installé.
+- **Un brouillon à la fois**, comme pour un import : installer par-dessus un brouillon existant est
+  refusé (409 `checklist-template-has-draft`). Un paquet installé sur un identifiant existant est la
+  version suivante de ce modèle ; ses lignes gardent leurs réponses par clé.
+- Le journal d'audit porte les quatre mêmes entrées que les gestes faits à la main — importé,
+  disposition confirmée, preuves définies, règles liées — au nom de l'installateur.
+
+**Une règle pour les imports de tous les projets.** L'identifiant d'une source déclarée est unique
+dans toute l'installation : une portée qui en nomme une (`import:<source>/<outil>`) mesure un seul
+produit. Un paquet destiné à tous les projets nomme l'outil seul, avec une étoile pour la source :
+`import:*/sonarqube` lit les imports et les constats de cet outil sur les dépôts du projet, quelle
+que soit la source qui les a déposés.
+
 ## 1. Importer un classeur
 
 Donnez au modèle un **identifiant** — de 1 à 64 minuscules, chiffres et tirets intérieurs, comme
@@ -149,7 +212,7 @@ permet cinq est le désaccord que cette disposition doit montrer. Choisissez le 
 paramètres, puis **Garder cette règle** ; **Préréglage : secrets à zéro** remplit la règle que nomme la
 décision 0032 (l'étape secrets, critique et élevée à zéro ouvert, preuves d'au plus sept jours). Les
 étapes intégrées d'une règle de constats se cochent ; un plugin (`plugin:<id>`) ou un outil que
-déclare une source SARIF (`import:<source>/<outil>`) se saisit, et le champ suggère les plugins
+déclare une source SARIF (`import:<source>/<outil>`, ou `import:*/<outil>` pour cet outil quelle que soit la source) se saisit, et le champ suggère les plugins
 enregistrés et les outils des sources SARIF déclarées. Le formulaire refuse, en mots et avant l'envoi,
 ce que le serveur refuserait. Choisir **Aucune règle** puis **Mesurer sans règle** délie la ligne.
 

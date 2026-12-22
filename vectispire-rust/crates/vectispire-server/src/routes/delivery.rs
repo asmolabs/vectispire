@@ -43,6 +43,12 @@ fn checklist_templates_routes() -> Routes {
             get(checklist_templates::list),
         )
         .route(
+            "/api/v1/checklist-packages",
+            imports::bounded::<{ vectispire_domain::checklists::template::PACKAGE_LIMIT }>(post(
+                checklist_templates::install_package,
+            )),
+        )
+        .route(
             "/api/v1/checklist-templates/{slug}",
             get(checklist_templates::get_one),
         )

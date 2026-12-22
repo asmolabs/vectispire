@@ -43,6 +43,16 @@ words! {
         TImportBtn => "Import as a draft", "Importer en brouillon";
         /// `checklist_templates.imported_notice`
         TImportedNotice => "Version {{ordinal}} of \"{{slug}}\" imported as a draft. Confirm its layout below.", "Version {{ordinal}} de « {{slug}} » importée en brouillon. Confirmez sa disposition ci-dessous.";
+        /// (new) the package form's title
+        TPackageTitle => "Install a checklist package", "Installer un paquet de checklist";
+        /// (new)
+        TPackageExplain => "A package is one .json file that carries the workbook with its layout, the proofs its lines ask for and the rules that measure them. It becomes the template's next version, as a draft with nothing left to fill in; publishing it stays a separate step.", "Un paquet est un seul fichier .json qui porte le classeur avec sa disposition, les preuves que ses lignes demandent et les règles qui les mesurent. Il devient la version suivante du modèle, en brouillon sans rien à remplir ; le publier reste une étape à part.";
+        /// (new)
+        TPackageFile => "Package (.json)", "Paquet (.json)";
+        /// (new)
+        TPackageBtn => "Install as a draft", "Installer en brouillon";
+        /// (new)
+        TPackageInstalledNotice => "Version {{ordinal}} of \"{{slug}}\" installed as a draft, its layout confirmed and {{rules}} of its lines measured. Review it below, then have it published.", "Version {{ordinal}} de « {{slug}} » installée en brouillon, sa disposition confirmée et {{rules}} de ses lignes mesurées. Relisez-la ci-dessous, puis faites-la publier.";
         /// `checklist_templates.list_title`
         TListTitle => "Templates", "Modèles";
         /// `checklist_templates.none`
@@ -400,7 +410,7 @@ words! {
         /// `checklist_templates.rule_scope_other`
         TRuleScopeOther => "A plugin or an imported tool", "Un plugin ou un outil importé";
         /// `checklist_templates.rule_scope_other_placeholder`
-        TRuleScopeOtherPlaceholder => "plugin:<id> or import:<source>/<tool>", "plugin:<id> ou import:<source>/<outil>";
+        TRuleScopeOtherPlaceholder => "plugin:<id>, import:<source>/<tool> or import:*/<tool>", "plugin:<id>, import:<source>/<outil> ou import:*/<outil>";
         /// `checklist_templates.rule_scope_add_btn`
         TRuleScopeAddBtn => "Add", "Ajouter";
         /// `checklist_templates.rule_scope_hint`

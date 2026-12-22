@@ -33,6 +33,7 @@ pub mod items;
 pub mod layout;
 pub mod maven;
 pub mod measurement;
+pub mod package;
 pub mod pairing;
 pub mod progress;
 pub mod reminder;
