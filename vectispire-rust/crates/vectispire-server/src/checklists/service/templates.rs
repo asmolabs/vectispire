@@ -13,6 +13,7 @@ use vectispire_domain::checklists::items::{
     ChecklistItem, EvidenceRequirement, ItemKey, read_items,
 };
 use vectispire_domain::checklists::layout::{HeaderCell, HeaderField, Layout, Proposal};
+use vectispire_domain::checklists::package::Package;
 use vectispire_domain::checklists::pairing::{Change, ManualPair, pair};
 use vectispire_domain::checklists::rule::Rule;
 use vectispire_domain::checklists::stored::{self, DraftAuthor};
@@ -28,7 +29,7 @@ use vectispire_domain::checklists::{Cause, Conflict, Invalid, Refusal};
 use vectispire_domain::paging::ListWindow;
 use vectispire_domain::siem::SecurityEventType;
 use vectispire_storage::checklists::{
-    self as store, DraftEdit, Drafted, ItemsEdit, LineEdit, NewImport,
+    self as store, DraftEdit, Drafted, Installed, ItemsEdit, LineEdit, NewImport,
 };
 
 fn editor(actor: &Actor) -> Editor {
@@ -430,21 +431,192 @@ pub(crate) async fn import(
     let template = require_template(ctx, slug.as_str()).await?;
     let view = version_view(ctx, &template, version_id).await?;
     let ordinal = view.version.ordinal;
-    let lead = if created {
-        format!("Checklist template \"{}\" created; its ", slug.as_str())
-    } else {
-        format!("Checklist template \"{}\": ", slug.as_str())
-    };
     ctx.record(actor.record(
         AuditOperation::ChecklistTemplateImported,
         format!("{}/{ordinal}", slug.as_str()),
-        format!(
-            "{lead}version {ordinal} imported as a draft from a workbook of {body_len} bytes, sha256 {}.",
-            workbook.sha256
-        ),
+        imported(slug.as_str(), ordinal, created, body_len, &workbook.sha256),
     ))
     .await;
     Ok(view)
+}
+
+/// Install a checklist package: its workbook as the template's next draft, its layout confirmed, its
+/// evidence requirements set and its rules bound — the four gestures a person makes on the template
+/// screen, each audited as its own, written in **one transaction**.
+///
+/// The draft exists whole or not at all. Written as four edits, a failure after the first left a
+/// draft with no line, and a template takes one draft at a time: the package could not be installed
+/// again until somebody set that draft aside. So the lines are worked out here, before any write —
+/// read by the package's layout, each given the proof and the rule the package names for it — and
+/// handed to the store with the workbook.
+///
+/// A line the package says nothing about keeps what the previous published version's line of the same
+/// key had, as it does when a person confirms a layout. That version is read before the transaction;
+/// the store compares it under the template's lock and writes nothing if one was published meanwhile.
+pub(crate) async fn install(
+    ctx: &Context<'_>,
+    actor: &Actor,
+    package: Package,
+) -> Result<VersionView, Failure> {
+    let for_read = package.workbook.clone();
+    let workbook = tokio::task::spawn_blocking(move || {
+        Workbook::read(&for_read, rules::WORKBOOK_LIMIT as u64)
+    })
+    .await
+    .map_err(Failure::defect)?
+    .map_err(Refusal::from)?;
+    let read = read_items(&workbook, &package.layout).map_err(Refusal::from)?;
+    package.require_lines(&read).map_err(Refusal::from)?;
+    let Package {
+        slug,
+        name,
+        label,
+        workbook: body,
+        layout,
+        evidence,
+        rules: bound,
+    } = package;
+
+    let follows = match store::template(ctx.db, slug.as_str()).await? {
+        Some(template) => store::versions(ctx.db, template.id)
+            .await?
+            .into_iter()
+            .filter(|version| version.published_at.is_some())
+            .max_by_key(|version| version.ordinal)
+            .map(|version| version.id),
+        None => None,
+    };
+    let previous = match follows {
+        Some(id) => domain_items(&store::items(ctx.db, id).await?)?,
+        None => Vec::new(),
+    };
+    let mut lines = keeping_evidence(read, &previous, &[]);
+    let mut proofs = Vec::new();
+    for (key, requirement) in &evidence {
+        // `require_lines` found every key: a line missing here is one this function lost.
+        if let Some(line) = lines.iter_mut().find(|line| line.key.as_str() == key) {
+            line.evidence = *requirement;
+            proofs.push(line_described(line, &requirement.described()));
+        }
+    }
+    let mut measured = Vec::new();
+    for (key, rule) in &bound {
+        if let Some(line) = lines.iter_mut().find(|line| line.key.as_str() == key) {
+            line.bound_rule = Some(rule.canonical());
+            measured.push(line_described(line, &rule.described()));
+        }
+    }
+
+    let me = editor(actor);
+    let authors = stored::write_authors(&[DraftAuthor {
+        account_id: me.account_id,
+        username: me.username.clone(),
+    }]);
+    let layout_json = stored::write_layout(&layout);
+    let drafted = store::install(
+        ctx.db,
+        &NewImport {
+            slug: slug.as_str(),
+            name: name.as_deref(),
+            label: label.as_deref(),
+            bytes: &body,
+            sha256: &workbook.sha256,
+            authors: &authors,
+            by: &me.username,
+            now: ctx.now(),
+        },
+        &Installed {
+            layout: &layout_json,
+            offers_not_applicable: layout.offers_not_applicable(),
+            items: &lines,
+            follows,
+        },
+    )
+    .await?;
+    let (version_id, created) = match drafted {
+        Drafted::Made {
+            version_id,
+            created,
+        } => (version_id, created),
+        Drafted::HasDraft => return Err(Refusal::from(rules::has_draft(slug.as_str())).into()),
+        Drafted::Moved => {
+            return Err(Refusal::from(rules::published_meanwhile(slug.as_str())).into());
+        }
+    };
+
+    let template = require_template(ctx, slug.as_str()).await?;
+    let view = version_view(ctx, &template, version_id).await?;
+    let ordinal = view.version.ordinal;
+    let entity = format!("{}/{ordinal}", slug.as_str());
+    ctx.record(actor.record(
+        AuditOperation::ChecklistTemplateImported,
+        entity.clone(),
+        imported(
+            slug.as_str(),
+            ordinal,
+            created,
+            body.len(),
+            &workbook.sha256,
+        ),
+    ))
+    .await;
+    ctx.record(actor.record(
+        AuditOperation::ChecklistTemplateLayoutConfirmed,
+        entity.clone(),
+        rules::layout_confirmed(slug.as_str(), ordinal, &layout, lines.len()),
+    ))
+    .await;
+    if !proofs.is_empty() {
+        ctx.record(actor.record(
+            AuditOperation::ChecklistTemplateEvidenceSet,
+            entity.clone(),
+            evidence_set(slug.as_str(), ordinal, &proofs),
+        ))
+        .await;
+    }
+    if !measured.is_empty() {
+        ctx.record(actor.record(
+            AuditOperation::ChecklistTemplateRulesBound,
+            entity,
+            rules_set(slug.as_str(), ordinal, &measured),
+        ))
+        .await;
+    }
+    Ok(view)
+}
+
+// The audit sentences of the four gestures, said once: a package records the same ones a person's
+// edits do, and whoever reads the trail must not have to tell the two apart by their wording.
+
+fn imported(slug: &str, ordinal: i64, created: bool, size: usize, sha256: &str) -> String {
+    let lead = if created {
+        format!("Checklist template \"{slug}\" created; its ")
+    } else {
+        format!("Checklist template \"{slug}\": ")
+    };
+    format!(
+        "{lead}version {ordinal} imported as a draft from a workbook of {size} bytes, sha256 {sha256}."
+    )
+}
+
+fn line_described(line: &ChecklistItem, what: &str) -> String {
+    format!("line {} (row {}) {what}", line.position, line.row)
+}
+
+fn evidence_set(slug: &str, ordinal: i64, described: &[String]) -> String {
+    format!(
+        "Checklist template \"{slug}\" version {ordinal}: evidence requirement set on {}{}.",
+        rules::line_count(described.len()),
+        rules::lines_described(described)
+    )
+}
+
+fn rules_set(slug: &str, ordinal: i64, described: &[String]) -> String {
+    format!(
+        "Checklist template \"{slug}\" version {ordinal}: rules set on {}{}.",
+        rules::line_count(described.len()),
+        rules::lines_described(described)
+    )
 }
 
 /// Confirm a draft's layout and answer words, and read its items by it.
@@ -638,13 +810,7 @@ pub(crate) async fn set_evidence(
     ctx.record(actor.record(
         AuditOperation::ChecklistTemplateEvidenceSet,
         format!("{}/{}", template.slug, version.ordinal),
-        format!(
-            "Checklist template \"{}\" version {}: evidence requirement set on {}{}.",
-            template.slug,
-            version.ordinal,
-            rules::line_count(lines.len()),
-            rules::lines_described(&described)
-        ),
+        evidence_set(&template.slug, version.ordinal, &described),
     ))
     .await;
     version_view(ctx, &template, version.id).await
@@ -710,13 +876,7 @@ pub(crate) async fn bind_rules(
     ctx.record(actor.record(
         AuditOperation::ChecklistTemplateRulesBound,
         format!("{}/{}", template.slug, version.ordinal),
-        format!(
-            "Checklist template \"{}\" version {}: rules set on {}{}.",
-            template.slug,
-            version.ordinal,
-            rules::line_count(lines.len()),
-            rules::lines_described(&described)
-        ),
+        rules_set(&template.slug, version.ordinal, &described),
     ))
     .await;
     version_view(ctx, &template, version.id).await

@@ -3710,3 +3710,177 @@ async fn adoption_counts_sign_ins_views_and_who_the_checklists_wait_on_without_n
         StatusCode::UNAUTHORIZED
     );
 }
+
+/// A package of the JVM's workbook: its layout, a proof asked of its first line and a rule on its second.
+fn package(first: &str, second: &str) -> Value {
+    let workbook = book(jvm::WORKBOOK_BASE64);
+    json!({
+        "schemaVersion": "1.0",
+        "slug": "packaged",
+        "name": "Packaged checklist",
+        "label": "1.1",
+        "workbook": {
+            "fileName": "packaged.xlsx",
+            "sha256": vectispire_kernel::digest::sha256_hex(&workbook),
+            "base64": jvm::WORKBOOK_BASE64,
+        },
+        "layout": App::layout(),
+        "evidence": [{"itemKey": first, "evidenceKind": "file", "evidenceValidityMonths": 12}],
+        "rules": [{"itemKey": second, "rule": {"kind": "dependency_analysis", "maxAgeDays": 8, "requireSchedule": true}}]
+    })
+}
+
+#[tokio::test]
+async fn a_package_installs_a_draft_with_its_layout_proofs_and_rules_or_nothing_at_all() {
+    let app = App::new("packages").await;
+    let path = "/api/v1/checklist-packages";
+    // The keys the layout reads, taken from a template imported by hand: a package names lines as a
+    // version shows them.
+    let by_hand = app.published("by-hand").await;
+    let first = by_hand["items"][0]["itemKey"].as_str().expect("key");
+    let second = by_hand["items"][1]["itemKey"].as_str().expect("key");
+
+    // Who may: what the template's own writes ask.
+    let anonymous = app
+        .send(
+            Method::POST,
+            path,
+            None,
+            Some((
+                "application/json",
+                package(first, second).to_string().into_bytes(),
+            )),
+        )
+        .await;
+    assert_eq!(anonymous.status, StatusCode::UNAUTHORIZED);
+    for token in [&app.user, &app.auditor] {
+        let refused = app
+            .call(Method::POST, path, token, Some(package(first, second)))
+            .await;
+        assert_eq!(refused.status, StatusCode::FORBIDDEN);
+    }
+
+    // Refused whole: a rule on a line the workbook does not have, a workbook that is not the one
+    // stated, a layout that reads another sheet — and no draft is left behind by any of them.
+    let unknown = app
+        .call(
+            Method::POST,
+            path,
+            &app.lead,
+            Some(package(first, "text:nope")),
+        )
+        .await;
+    assert_eq!(unknown.status, StatusCode::BAD_REQUEST, "{}", unknown.body);
+    assert!(
+        unknown
+            .detail()
+            .contains("\"rules\" name the line \"text:nope\""),
+        "{}",
+        unknown.detail()
+    );
+    let mut other_file = package(first, second);
+    other_file["workbook"]["sha256"] = json!("0".repeat(64));
+    let mismatch = app
+        .call(Method::POST, path, &app.lead, Some(other_file))
+        .await;
+    assert_eq!(mismatch.status, StatusCode::BAD_REQUEST);
+    assert!(
+        mismatch.detail().contains("written for another file"),
+        "{}",
+        mismatch.detail()
+    );
+    let mut other_sheet = package(first, second);
+    other_sheet["layout"]["sheet"] = json!("Values");
+    let unread = app
+        .call(Method::POST, path, &app.lead, Some(other_sheet))
+        .await;
+    assert_eq!(unread.status, StatusCode::BAD_REQUEST, "{}", unread.body);
+    let absent = app
+        .call(
+            Method::GET,
+            "/api/v1/checklist-templates/packaged",
+            &app.auditor,
+            None,
+        )
+        .await;
+    assert_eq!(absent.status, StatusCode::NOT_FOUND, "{}", absent.body);
+    let typed = app
+        .send(
+            Method::POST,
+            path,
+            Some(&app.lead),
+            Some((
+                "text/plain",
+                package(first, second).to_string().into_bytes(),
+            )),
+        )
+        .await;
+    assert_eq!(typed.status, StatusCode::UNSUPPORTED_MEDIA_TYPE);
+
+    // Installed: one call, and nothing left to state by hand.
+    let imported = app.audited("CHECKLIST_TEMPLATE_IMPORTED").await;
+    let installed = app
+        .call(Method::POST, path, &app.lead, Some(package(first, second)))
+        .await;
+    assert_eq!(installed.status, StatusCode::CREATED, "{}", installed.body);
+    let version = &installed.body["version"];
+    assert_eq!(installed.body["templateName"], "Packaged checklist");
+    assert_eq!(version["status"], "draft");
+    assert_eq!(version["label"], "1.1");
+    assert_eq!(version["hasLayout"], true);
+    assert_eq!(version["itemCount"], 5);
+    // One write, not four edits: the draft was never there without its lines.
+    assert_eq!(version["revision"], 1);
+    let items = installed.body["items"].as_array().expect("items");
+    assert_eq!(
+        (
+            &items[0]["evidenceKind"],
+            &items[0]["evidenceValidityMonths"]
+        ),
+        (&json!("file"), &json!(12))
+    );
+    assert_eq!(items[0]["boundRule"], Value::Null);
+    assert_eq!(items[1]["boundRule"]["kind"], "dependency_analysis");
+    assert_eq!(items[1]["evidenceKind"], "none");
+    // The same four entries a person's four gestures leave: an auditor reads one history, not two.
+    assert_eq!(
+        app.audited("CHECKLIST_TEMPLATE_IMPORTED").await,
+        imported + 1
+    );
+    assert_eq!(app.audited("CHECKLIST_TEMPLATE_EVIDENCE_SET").await, 1);
+    assert_eq!(app.audited("CHECKLIST_TEMPLATE_RULES_BOUND").await, 1);
+
+    // One draft at a time, as an upload.
+    let again = app
+        .call(Method::POST, path, &app.lead, Some(package(first, second)))
+        .await;
+    assert_eq!(
+        (again.status, again.code()),
+        (StatusCode::CONFLICT, "checklist-template-has-draft")
+    );
+
+    // It publishes nothing: four-eyes still stands between the installer and the projects.
+    let publish = "/api/v1/checklist-templates/packaged/versions/1/publish";
+    let own = app
+        .call(
+            Method::POST,
+            publish,
+            &app.lead,
+            Some(json!({"revision": 1})),
+        )
+        .await;
+    assert_eq!(
+        (own.status, own.code()),
+        (StatusCode::CONFLICT, "checklist-four-eyes")
+    );
+    let published = app
+        .call(
+            Method::POST,
+            publish,
+            &app.ciso,
+            Some(json!({"revision": 1})),
+        )
+        .await;
+    assert_eq!(published.status, StatusCode::OK, "{}", published.body);
+    assert_eq!(published.body["version"]["status"], "published");
+}

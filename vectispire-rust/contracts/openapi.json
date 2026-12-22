@@ -2730,6 +2730,52 @@
         "x-vectispire-requirement": "AnyAccount"
       }
     },
+    "/api/v1/checklist-packages": {
+      "post": {
+        "operationId": "checklist_templates_install_package",
+        "tags": [
+          "checklist_templates"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PackageRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VersionView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "A refusal, as an RFC 9457 problem carrying its code.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-vectispire-requirement": "SecurityLead"
+      }
+    },
     "/api/v1/checklist-templates": {
       "get": {
         "operationId": "checklist_templates_list",
@@ -34099,6 +34145,119 @@
           "components"
         ],
         "description": "Vectispire's own components, read from the CycloneDX SBOMs the image was built with (`cargo cyclonedx`, from\n`Cargo.lock`): what the code is made of, which an image scan cannot see in a Rust binary."
+      },
+      "PackageRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "schemaVersion": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "slug": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          },
+          "label": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          },
+          "workbook": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PackageWorkbook"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "layout": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LayoutForm.Input"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "evidence": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/EvidenceLine"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "description": "The lines that ask for a proof; every other line asks for none.",
+            "default": []
+          },
+          "rules": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/RuleLine"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "description": "The lines Vectispire measures, each with its rule.",
+            "default": []
+          }
+        },
+        "description": "`POST /api/v1/checklist-packages`: a checklist as one file — the organisation's workbook and\neverything a person would otherwise state about it by hand: where its lines are, what proof some\nask for, which rule measures which."
+      },
+      "PackageWorkbook": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "fileName": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The file's name where the package was built; told back in a refusal, never opened.",
+            "default": null
+          },
+          "sha256": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The file's SHA-256, lowercase hex. When stated, a package whose bytes differ is refused: the\nlayout and the rules beside it were written against one file, not against whichever is inside.",
+            "default": null
+          },
+          "base64": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The `.xlsx` as it is, in standard base64."
+          }
+        },
+        "description": "The workbook a package carries, whole: the template travels with what is said about it, so the two\ncannot be told apart at the moment they are installed."
       },
       "Page": {
         "type": "object",

@@ -27,8 +27,8 @@ pub const MAX_KEY: usize = 255;
 /// The lines an evidence or rules entry of the audit log names one by one.
 pub const AUDITED_LINES: usize = 20;
 pub use vectispire_contracts::checklists::template::{
-    DeriveRequest, EvidenceLine, EvidenceRequest, PairsRequest, PublishRequest, RuleLine,
-    RulesRequest, Slug, WORKBOOK_LIMIT,
+    DeriveRequest, EvidenceLine, EvidenceRequest, PACKAGE_LIMIT, PACKAGE_SCHEMA, PackageRequest,
+    PackageWorkbook, PairsRequest, PublishRequest, RuleLine, RulesRequest, Slug, WORKBOOK_LIMIT,
 };
 
 /// `"No checklist template \"x\"."`, for a slug no template has.
@@ -332,6 +332,18 @@ pub fn changed_meanwhile(ordinal: i64) -> Conflict {
         Cause::TemplateChanged,
         format!(
             "Version {ordinal} changed while this was being done — edited, published or retired by somebody else. Read it again."
+        ),
+    )
+}
+
+/// A package's lines take the proof and rule of the previous version's line of the same key; a version
+/// published while it was being installed changes which those are.
+#[must_use]
+pub fn published_meanwhile(slug: &str) -> Conflict {
+    Conflict::new(
+        Cause::TemplateChanged,
+        format!(
+            "Checklist template \"{slug}\" had a version published while this package was being installed; nothing was written. Install it again."
         ),
     )
 }

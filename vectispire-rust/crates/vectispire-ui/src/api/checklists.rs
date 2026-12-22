@@ -34,6 +34,8 @@ use vectispire_contracts::checklists::{Cause, IncompleteLine, MeasuredLine, Unre
 
 /// The ceiling on a template's workbook, as the import route holds it (10 MB).
 pub const WORKBOOK_LIMIT: usize = vectispire_contracts::checklists::template::WORKBOOK_LIMIT;
+/// The same for a checklist package, which carries its workbook in base64.
+pub const PACKAGE_LIMIT: usize = vectispire_contracts::checklists::template::PACKAGE_LIMIT;
 /// The ceiling on a proof's file, as the route holds it (25 MB).
 pub const EVIDENCE_LIMIT: usize = 25 * 1024 * 1024;
 /// What a workbook is sent as.
@@ -245,6 +247,19 @@ impl Api {
         let query = sheet.map_or_else(String::new, |s| format!("?sheet={}", encoded(s)));
         self.read(
             &version_path(slug, ordinal, &format!("/preview{query}")),
+            token,
+        )
+        .await
+    }
+
+    /// A checklist package as its author wrote it — the file's bytes, never re-serialised here: what the
+    /// server reads is what was reviewed.
+    pub async fn install_package(&self, token: &Bearer, package: Vec<u8>) -> Checked<VersionView> {
+        self.checked(
+            self.http
+                .post(self.url("/api/v1/checklist-packages"))
+                .header(reqwest::header::CONTENT_TYPE, "application/json")
+                .body(package),
             token,
         )
         .await
