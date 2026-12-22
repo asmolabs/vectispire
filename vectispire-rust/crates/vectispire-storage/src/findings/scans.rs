@@ -82,106 +82,46 @@ const fn has_sbom(engine: Engine) -> &'static str {
     }
 }
 
-/// What the scan history can be read in order of — each a column of `t_scan`, the target's name being another
-/// table's. Unasked, the newest first.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ScanSort {
-    Created,
-    Status,
-    Duration,
-    Findings,
-    NewIssues,
-}
+pub use vectispire_domain::scan_history::{ScanOrder, ScanSort};
 
-impl ScanSort {
-    pub const ALL: [Self; 5] = [
-        Self::Created,
-        Self::Status,
-        Self::Duration,
-        Self::Findings,
-        Self::NewIssues,
-    ];
-
-    #[must_use]
-    pub const fn wire_name(self) -> &'static str {
-        match self {
-            Self::Created => "created",
-            Self::Status => "status",
-            Self::Duration => "duration",
-            Self::Findings => "findings",
-            Self::NewIssues => "new_issues",
-        }
-    }
-
-    const fn column(self) -> &'static str {
-        match self {
-            Self::Created => "s.created_at",
-            Self::Status => "s.status",
-            Self::Duration => "s.duration_ms",
-            Self::Findings => "s.findings_count",
-            Self::NewIssues => "s.new_issues_count",
-        }
+/// The column of `t_scan` an order names — written here, where the statement is, from the domain's closed list.
+const fn column(by: ScanSort) -> &'static str {
+    match by {
+        ScanSort::Created => "s.created_at",
+        ScanSort::Status => "s.status",
+        ScanSort::Duration => "s.duration_ms",
+        ScanSort::Findings => "s.findings_count",
+        ScanSort::NewIssues => "s.new_issues_count",
     }
 }
 
-/// The column and the direction.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ScanOrder {
-    pub by: ScanSort,
-    pub descending: bool,
-}
-
-impl Default for ScanOrder {
-    fn default() -> Self {
-        Self {
-            by: ScanSort::Created,
-            descending: true,
-        }
+/// Only ever built from the enumeration — never the request's text. An empty value goes last both ways (a
+/// scan still running has no duration), the id settling ties so that a page boundary stays put.
+///
+/// **The creation date takes no such guard**: it is never empty, and an expression leading the `order by`
+/// keeps `idx_scan_created` out of it — the default order, which the dashboard and the latest SBOM read
+/// too, then sorted every visible scan to return twenty.
+fn clause(order: ScanOrder) -> SqlText {
+    let column = column(order.by);
+    let direction = if order.descending { "desc" } else { "asc" };
+    if order.by == ScanSort::Created {
+        return text!("{column} {direction}, s.id {direction}", column, direction);
     }
-}
-
-impl ScanOrder {
-    /// `created`, `-created`, …: a wire name, a leading `-` for descending. `None` for anything else.
-    #[must_use]
-    pub fn parse(raw: &str) -> Option<Self> {
-        let raw = raw.trim();
-        let (descending, name) = raw
-            .strip_prefix('-')
-            .map_or((false, raw), |rest| (true, rest));
-        ScanSort::ALL
-            .into_iter()
-            .find(|s| s.wire_name() == name.to_lowercase())
-            .map(|by| Self { by, descending })
-    }
-
-    /// Only ever built from the enumeration — never the request's text. An empty value goes last both ways (a
-    /// scan still running has no duration), the id settling ties so that a page boundary stays put.
-    ///
-    /// **The creation date takes no such guard**: it is never empty, and an expression leading the `order by`
-    /// keeps `idx_scan_created` out of it — the default order, which the dashboard and the latest SBOM read
-    /// too, then sorted every visible scan to return twenty.
-    fn clause(self) -> SqlText {
-        let column = self.by.column();
-        let direction = if self.descending { "desc" } else { "asc" };
-        if self.by == ScanSort::Created {
-            return text!("{column} {direction}, s.id {direction}", column, direction);
-        }
-        text!(
-            "case when {column} is null then 1 else 0 end asc, {column} {direction}, s.id {direction}",
-            column,
-            direction
-        )
-    }
+    text!(
+        "case when {column} is null then 1 else 0 end asc, {column} {direction}, s.id {direction}",
+        column,
+        direction
+    )
 }
 
 #[cfg(test)]
 mod order_tests {
-    use super::{ScanOrder, ScanSort};
+    use super::{ScanOrder, ScanSort, clause};
 
     #[test]
     fn the_default_order_is_the_index_s_own_and_only_a_nullable_column_is_guarded() {
         assert_eq!(
-            ScanOrder::default().clause(),
+            clause(ScanOrder::default()).as_str(),
             "s.created_at desc, s.id desc"
         );
         let by_duration = ScanOrder {
@@ -189,12 +129,11 @@ mod order_tests {
             descending: false,
         };
         assert!(
-            by_duration
-                .clause()
+            clause(by_duration)
                 .as_str()
                 .starts_with("case when s.duration_ms is null"),
             "{}",
-            by_duration.clause()
+            clause(by_duration)
         );
     }
 }
@@ -273,7 +212,7 @@ pub async fn history(
             "select {SCAN_COLUMNS}, {} as has_sbom from t_scan s {filter}
               order by {} limit ? offset ?",
             has_sbom(engine),
-            order.clause(),
+            clause(order),
             SCAN_COLUMNS,
             filter
         );

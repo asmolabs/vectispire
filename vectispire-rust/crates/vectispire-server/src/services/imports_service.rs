@@ -1,7 +1,7 @@
 //! SARIF, coverage, test-report and CycloneDX build-SBOM import orchestration — what `routes::imports` calls.
 
 use crate::antivirus::{self, File, Upload, UploadKind};
-use crate::auth::{Admission, AnyAccount, Caller, Credential, ReadScope, Writer};
+use crate::auth::{Admission, Caller, Credential, Writer};
 use crate::error::{ApiError, ApiResult};
 use crate::state::AppState;
 use axum::body::Bytes;
@@ -29,6 +29,7 @@ use vectispire_domain::target::ScanTarget;
 use vectispire_kernel::digest::sha256_hex;
 use vectispire_kernel::ids::RepositoryId;
 use vectispire_storage::imports::{self as stored, Provenance, SarifFigures};
+use vectispire_storage::visibility::Allowance;
 
 impl From<InvalidSarif> for ApiError {
     fn from(error: InvalidSarif) -> Self {
@@ -68,6 +69,14 @@ impl From<vectispire_storage::backlog::FoldError> for ApiError {
     }
 }
 
+/// The pipeline's word about what it built — the commit and the branch — as the query string sent them:
+/// read ([`Stated::parse`]) after the source is admitted and the document screened, in each import's order.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Said<'a> {
+    pub commit: Option<&'a str>,
+    pub branch: Option<&'a str>,
+}
+
 fn repository_of(path: &str) -> ApiResult<RepositoryId> {
     query_param::long("repositoryId", Some(path))?
         .map(RepositoryId)
@@ -78,12 +87,15 @@ fn repository_of(path: &str) -> ApiResult<RepositoryId> {
         .map_err(ApiError::from)
 }
 
-async fn visible_repository<R: crate::auth::Requirement, A: Admission>(
+/// The repository's project, if the repository is filed and within `allowance` — the caller's, resolved as
+/// the request was admitted (`auth::Scoped`) and handed down, never resolved again here. Absent and hidden
+/// answer alike.
+async fn visible_repository(
     state: &AppState,
-    caller: &Caller<R, A>,
+    allowance: &Allowance,
     repository: RepositoryId,
 ) -> ApiResult<Option<i64>> {
-    let visible = caller.allowance(state).await?.visibility;
+    let visible = &allowance.visibility;
     let project = stored::repository_project(&state.db, repository).await?;
     match project {
         Some(project) if visible.permits(ScanTarget::Repository(repository)) => Ok(project),
@@ -128,6 +140,7 @@ async fn refuse<R: crate::auth::Requirement, A: Admission>(
 async fn admit<R: crate::auth::Requirement, A: Admission<Credential = Credential>>(
     state: &AppState,
     caller: &Caller<R, A>,
+    allowance: &Allowance,
     family: Family,
     kind: SourceKind,
     repository: RepositoryId,
@@ -146,7 +159,7 @@ async fn admit<R: crate::auth::Requirement, A: Admission<Credential = Credential
         let refusal = source::undeclared_kind(&declared, kind);
         return Err(refuse(state, caller, family, repository, refusal).await);
     }
-    let project = visible_repository(state, caller, repository).await?;
+    let project = visible_repository(state, allowance, repository).await?;
     if !declared.scope.covers(repository, project) {
         let refusal = source::out_of_scope(&declared, repository);
         return Err(refuse(state, caller, family, repository, refusal).await);
@@ -181,7 +194,7 @@ fn provenance<'a>(
 
 async fn history_window(
     state: &AppState,
-    caller: &Caller<AnyAccount, ReadScope>,
+    allowance: &Allowance,
     repository: &str,
     limit: Option<&str>,
     offset: Option<&str>,
@@ -189,7 +202,7 @@ async fn history_window(
     let repository = repository_of(repository)?;
     let limit = query_param::integer("limit", limit)?;
     let offset = query_param::integer("offset", offset)?;
-    visible_repository(state, caller, repository).await?;
+    visible_repository(state, allowance, repository).await?;
     let window = ListWindow::requested(limit.map(i64::from), offset.map(i64::from))?;
     Ok((repository, window))
 }
@@ -197,12 +210,20 @@ async fn history_window(
 pub(crate) async fn import_sarif<A: Admission<Credential = Credential>>(
     state: &AppState,
     caller: &Caller<Writer, A>,
+    allowance: &Allowance,
     repository: &str,
     document: Bytes,
 ) -> ApiResult<SarifImportView> {
     let repository = repository_of(repository)?;
-    let (declared, key_id) =
-        admit(state, caller, Family::Sarif, SourceKind::Sarif, repository).await?;
+    let (declared, key_id) = admit(
+        state,
+        caller,
+        allowance,
+        Family::Sarif,
+        SourceKind::Sarif,
+        repository,
+    )
+    .await?;
     if document.len() > ceilings::SARIF {
         return Err(TooLarge::sarif(ceilings::SARIF).into());
     }
@@ -260,16 +281,17 @@ pub(crate) async fn import_sarif<A: Admission<Credential = Credential>>(
 pub(crate) async fn import_coverage<A: Admission<Credential = Credential>>(
     state: &AppState,
     caller: &Caller<Writer, A>,
+    allowance: &Allowance,
     repository: &str,
     format: Option<&str>,
-    commit: Option<&str>,
-    branch: Option<&str>,
+    said: Said<'_>,
     document: Bytes,
 ) -> ApiResult<CoverageImportView> {
     let repository = repository_of(repository)?;
     let (declared, key_id) = admit(
         state,
         caller,
+        allowance,
         Family::Report,
         SourceKind::Coverage,
         repository,
@@ -283,7 +305,7 @@ pub(crate) async fn import_coverage<A: Admission<Credential = Credential>>(
         &[File::new(&document)],
     )
     .await?;
-    let stated = Stated::parse(commit, branch)?;
+    let stated = Stated::parse(said.commit, said.branch)?;
     let format = CoverageFormat::parse(format)?;
     let doc = document.clone();
     let report =
@@ -307,16 +329,17 @@ pub(crate) async fn import_coverage<A: Admission<Credential = Credential>>(
 pub(crate) async fn import_test_report<A: Admission<Credential = Credential>>(
     state: &AppState,
     caller: &Caller<Writer, A>,
+    allowance: &Allowance,
     repository: &str,
     media_type: Option<&str>,
-    commit: Option<&str>,
-    branch: Option<&str>,
+    said: Said<'_>,
     document: Bytes,
 ) -> ApiResult<TestReportImportView> {
     let repository = repository_of(repository)?;
     let (declared, key_id) = admit(
         state,
         caller,
+        allowance,
         Family::Report,
         SourceKind::TestReport,
         repository,
@@ -330,7 +353,7 @@ pub(crate) async fn import_test_report<A: Admission<Credential = Credential>>(
         &[File::new(&document)],
     )
     .await?;
-    let stated = Stated::parse(commit, branch)?;
+    let stated = Stated::parse(said.commit, said.branch)?;
     let format = TestReportFormat::of_media_type(media_type)?;
     let doc = document.clone();
     let report =
@@ -354,14 +377,21 @@ pub(crate) async fn import_test_report<A: Admission<Credential = Credential>>(
 pub(crate) async fn import_build_sbom<A: Admission<Credential = Credential>>(
     state: &AppState,
     caller: &Caller<Writer, A>,
+    allowance: &Allowance,
     repository: &str,
-    commit: Option<&str>,
-    branch: Option<&str>,
+    said: Said<'_>,
     document: Bytes,
 ) -> ApiResult<BuildSbomView> {
     let repository = repository_of(repository)?;
-    let (declared, key_id) =
-        admit(state, caller, Family::Report, SourceKind::Sbom, repository).await?;
+    let (declared, key_id) = admit(
+        state,
+        caller,
+        allowance,
+        Family::Report,
+        SourceKind::Sbom,
+        repository,
+    )
+    .await?;
     within(&document, ceilings::SBOM, "SBOM")?;
     antivirus::screen(
         state,
@@ -370,7 +400,7 @@ pub(crate) async fn import_build_sbom<A: Admission<Credential = Credential>>(
         &[File::new(&document)],
     )
     .await?;
-    let stated = Stated::parse(commit, branch)?;
+    let stated = Stated::parse(said.commit, said.branch)?;
     let doc = document.clone();
     let sbom = tokio::task::spawn_blocking(move || BuildSbom::read(&doc, ceilings::SBOM))
         .await
@@ -391,44 +421,44 @@ pub(crate) async fn import_build_sbom<A: Admission<Credential = Credential>>(
 
 pub(crate) async fn sarif_history(
     state: &AppState,
-    caller: &Caller<AnyAccount, ReadScope>,
+    allowance: &Allowance,
     repository: &str,
     limit: Option<&str>,
     offset: Option<&str>,
 ) -> ApiResult<Vec<SarifImportView>> {
-    let (repository, window) = history_window(state, caller, repository, limit, offset).await?;
+    let (repository, window) = history_window(state, allowance, repository, limit, offset).await?;
     Ok(stored::sarif_history(&state.db, repository, window).await?)
 }
 
 pub(crate) async fn coverage_history(
     state: &AppState,
-    caller: &Caller<AnyAccount, ReadScope>,
+    allowance: &Allowance,
     repository: &str,
     limit: Option<&str>,
     offset: Option<&str>,
 ) -> ApiResult<Vec<CoverageImportView>> {
-    let (repository, window) = history_window(state, caller, repository, limit, offset).await?;
+    let (repository, window) = history_window(state, allowance, repository, limit, offset).await?;
     Ok(stored::coverage_history(&state.db, repository, window).await?)
 }
 
 pub(crate) async fn test_report_history(
     state: &AppState,
-    caller: &Caller<AnyAccount, ReadScope>,
+    allowance: &Allowance,
     repository: &str,
     limit: Option<&str>,
     offset: Option<&str>,
 ) -> ApiResult<Vec<TestReportImportView>> {
-    let (repository, window) = history_window(state, caller, repository, limit, offset).await?;
+    let (repository, window) = history_window(state, allowance, repository, limit, offset).await?;
     Ok(stored::test_report_history(&state.db, repository, window).await?)
 }
 
 pub(crate) async fn build_sbom_history(
     state: &AppState,
-    caller: &Caller<AnyAccount, ReadScope>,
+    allowance: &Allowance,
     repository: &str,
     limit: Option<&str>,
     offset: Option<&str>,
 ) -> ApiResult<Vec<BuildSbomView>> {
-    let (repository, window) = history_window(state, caller, repository, limit, offset).await?;
+    let (repository, window) = history_window(state, allowance, repository, limit, offset).await?;
     Ok(stored::build_sbom_history(&state.db, repository, window).await?)
 }
