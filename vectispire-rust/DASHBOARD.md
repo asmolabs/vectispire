@@ -12,7 +12,7 @@ python3 vectispire-rust/scripts/dashboard.py --record   # et ajoute le commit co
 ## En bref _(généré)_
 
 <!-- generated:overview -->
-État au 21/12/2026, `abda4ba2b` sur `fix/rc1-small` + 1 fichier(s) non commités.
+État au 22/12/2026, `caa2215cb` sur `docs/rc1-last` + 1 fichier(s) non commités.
 
 | Indicateur | Valeur | Progression |
 |---|---|---|
@@ -20,8 +20,8 @@ python3 vectispire-rust/scripts/dashboard.py --record   # et ajoute le commit co
 | Contrats externes (agent, CI/CD, entrants) | 70 / 70 | ████████████████████ 100 % |
 | Exigences ASVS niveau 2 implémentées | 177 / 201 applicables | ██████████████████░░ 88 % |
 | Exigences ASVS partielles / à faire | 17 / 0 | |
-| Tests (déclarés) | 3043 | |
-| Lignes de Rust (`src/`) | 310258 | |
+| Tests (déclarés) | 3093 | |
+| Lignes de Rust (`src/`) | 317752 | |
 <!-- /generated:overview -->
 
 ## Décisions en attente
@@ -272,20 +272,20 @@ Le registre complet: [`ASVS_RUST.fr.md`](../docs/architecture/security/fr/ASVS_R
 <!-- generated:tests -->
 | Crate | Tests | Lignes (`src/`) |
 |---|---|---|
-| `agent` | 48 | 2711 |
+| `agent` | 48 | 2716 |
 | `contracts` | 40 | 17497 |
-| `crypto` | 73 | 5134 |
+| `crypto` | 74 | 5185 |
 | `domain` | 139 | 47 |
-| `domain-assessment` | 223 | 22455 |
-| `domain-delivery` | 169 | 27654 |
-| `domain-findings` | 433 | 34370 |
-| `domain-platform` | 265 | 20925 |
-| `kernel` | 19 | 1533 |
+| `domain-assessment` | 243 | 23600 |
+| `domain-delivery` | 171 | 27706 |
+| `domain-findings` | 438 | 34636 |
+| `domain-platform` | 265 | 20938 |
+| `kernel` | 19 | 1530 |
 | `scanning` | 165 | 15065 |
-| `server` | 847 | 62599 |
-| `storage` | 163 | 43055 |
-| `ui` | 438 | 55974 |
-| `verify` | 21 | 1239 |
+| `server` | 854 | 66843 |
+| `storage` | 169 | 43923 |
+| `ui` | 441 | 56669 |
+| `verify` | 27 | 1397 |
 
 _Déclarés, pas exécutés: les suites base de données tournent par `scripts/test-databases.sh` sur MySQL 9.4, PostgreSQL 17.6 et 19.0._
 <!-- /generated:tests -->
@@ -374,6 +374,7 @@ Un relevé par commit, ajouté par `--record`; l'écart avec le relevé précéd
 | 2026-12-20 | `1ff116aaa+` | 385 (+0) | 70 (+0) | 178 / 16 / 0 | 3034 (+3) | 308753 (+231) |
 | 2026-12-21 | `179e84cd5+` | 385 (+0) | 70 (+0) | 177 / 17 / 0 | 3037 (+3) | 309501 (+748) |
 | 2026-12-21 | `abda4ba2b` | 385 (+0) | 70 (+0) | 177 / 17 / 0 | 3043 (+6) | 310258 (+757) |
+| 2026-12-22 | `caa2215cb` | 385 (+0) | 70 (+0) | 177 / 17 / 0 | 3093 (+50) | 317752 (+7494) |
 <!-- /generated:history -->
 
 ## Commits _(généré)_
@@ -381,34 +382,34 @@ Un relevé par commit, ajouté par `--record`; l'écart avec le relevé précéd
 <!-- generated:commits -->
 | Date | Commit | Sujet |
 |---|---|---|
-| 2026-12-21 | `abda4ba2b` | chore(rc1): the composition runs 2.0.0-rc.1, the C4 images are pinned, stale working notes leave (A-15) |
-| 2026-12-21 | `7eefbf5d3` | fix(transparency): PostgreSQL's version names the product first, and its major is the first number |
-| 2026-12-21 | `73c96cd97` | fix(security): developers owe a second factor, and transparency keeps two details to its auditors (S-7, S-8) |
-| 2026-12-21 | `69d75d5a9` | fix(security): five low findings of the RC 1 review (S-9 to S-13) |
-| 2026-12-21 | `c16031843` | fix(ui): the account tools close on Escape from their toggle, and the browser suite measures sign-out |
-| 2026-12-21 | `58fedcb1c` | fix(ui): five screens the RC 1 review found cramped, cut or repeated (E-1 to E-5) |
-| 2026-12-21 | `70ccd6499` | fix(transparency): the screen and the signed dossier say they describe the control plane, not the agents |
-| 2026-12-21 | `51ece6ada` | feat(helm): the chart is 2.0.0 — Vectispire 2's images, the schema upgraded under its owner, rendered in CI |
-| 2026-12-21 | `e9f667009` | fix(ui): the chosen line's answers wrap as buttons, never word by word |
-| 2026-12-21 | `f78916075` | fix(ui): the chosen line's question at the size of the rows |
-| 2026-12-21 | `df81f7c78` | fix(ui): the focus stays on the row a click chose, and a row shows two lines of its question |
-| 2026-12-21 | `b3fee8e45` | feat(ui): the project checklist in three zones — chapters, compact rows, the line in full |
-| 2026-12-21 | `fba51375d` | fix(audit): a governance action and its audit entry commit together |
-| 2026-12-21 | `d94bc1c9a` | fix(database): a root certificate given verifies the server's identity, and an unverified connection is said at every start |
-| 2026-12-20 | `f64ce9dbf` | docs: the tag carries the workspace's suffix; path identifiers, stored vocabularies and the untyped answers, in both languages |
-| 2026-12-20 | `cc0fe5634` | fix(contract): identifiers, the agent's claim and stored vocabularies typed before the first v2 tag freezes them |
-| 2026-12-20 | `0abc35a06` | fix(release): a candidate reports its suffix — the workspace is 2.0.0-rc.1 and the tag is compared whole |
-| 2026-12-20 | `1ff116aaa` | test(end-of-life): the outage test keeps its port instead of freeing it for a neighbour |
-| 2026-12-20 | `e25b89eef` | docs: the verifier's directory check, independence both ways and keys revoked with sessions, in both languages |
-| 2026-12-20 | `fca038179` | fix(accounts): a role change or a deactivation revokes the account's API keys with its sessions |
-| 2026-12-20 | `79caebeda` | fix(triage): an approver who made the requester's account does not approve its request |
-| 2026-12-20 | `7b9dcb4e4` | fix(verify): an archive whose central directory names other bytes than the entries verified is invalid |
-| 2026-12-20 | `632e0cecb` | fix(ui): the transparency screen's guarantees wrap instead of cutting the signing algorithm |
-| 2026-12-20 | `783d4abf7` | feat: the transparency screen lists what Vectispire is built from and hands an auditor one signed dossier |
-| 2026-12-20 | `3e53126cf` | fix(ui): a project's menu no longer covers its description, and a target's stays beside its name |
-| 2026-12-20 | `aa7b915bc` | docs(dashboard): the hand-written sections say what is left, not what was |
-| 2026-12-20 | `da3e0e309` | test(e2e): the demo seed records the Grype database as the agent does, under database.status.built |
-| 2026-12-20 | `5a6726a94` | feat: a transparency screen says what the installation runs, how its scanners are isolated and how to check what it signs |
-| 2026-12-20 | `1a55b4b56` | fix(ui): four screens no longer spill: the compliance history's months, the quality rankings' count, the posture's risk points and the settings' contents |
-| 2026-12-18 | `f55ef0523` | feat(ui): a checklist line reads as a question and is answered on its card; a chapter shows its progress |
+| 2026-12-22 | `caa2215cb` | docs(rc1): the notes and the architecture say what the review's last lots changed |
+| 2026-12-22 | `54c4c5da2` | refactor(server): pub is what main.rs and the suites use, the rest is pub(crate) (A-12) |
+| 2026-12-22 | `3733dd48a` | chore(lints): the cast lints are on, and an exception is an #[expect] (A-7) |
+| 2026-12-22 | `a95cac643` | docs(agents): the RC 1 review's defect classes taught to the agents and skills that should have caught them |
+| 2026-12-22 | `216359695` | refactor(server): the agent protocol calls a service, and no route file is excused (A-3) |
+| 2026-12-22 | `8a82c8c82` | test(security): every target route takes Scoped, and no list excuses one (A-3, A-6) |
+| 2026-12-22 | `ad5aaed92` | refactor(server): the delivery routes call services, none reaches the storage (A-3, A-6) |
+| 2026-12-22 | `bec7024ee` | refactor(server): the assessment routes call services, none reaches the storage (A-3, A-6) |
+| 2026-12-22 | `5bcc84c66` | refactor(server): the findings routes call services, none reaches the storage (A-3, A-6) |
+| 2026-12-21 | `3c593f1c7` | refactor(server): the platform routes call services, none reaches the storage (A-3) |
+| 2026-12-22 | `5d206de8f` | style(storage): the triage rules' imports in rustfmt's order after the rebase on the A-9 list |
+| 2026-12-21 | `67caeb8f2` | fix(agent): a result is written to a file as it arrives, never held whole (S-14) |
+| 2026-12-21 | `c540a9490` | feat(verify): the offline verifier knows the audit and transparency dossiers (S-14) |
+| 2026-12-21 | `e4a86aa0e` | refactor(storage): statement text is a type, and a storage error names its operation (A-10, A-11) |
+| 2026-12-21 | `b5ed08c37` | test(triage-rules): the readers' table names its row type, as clippy's type_complexity asks |
+| 2026-12-21 | `9db5aed61` | refactor(server): the scan trigger, the inventory lists, the gate register and adoption leave the routes (A-3) |
+| 2026-12-21 | `f57304682` | fix(security): the 404-never-403 guarantee is read from the router's types (A-6) |
+| 2026-12-21 | `09553f2df` | refactor(server): triage rules and exceptions decide in the domain, act in services, list in SQL (A-3, A-9) |
+| 2026-12-21 | `c970b37ec` | refactor(server): the router is one function per module, merged by area (A-8) |
+| 2026-12-21 | `1d6768203` | style(ui): the stylesheet's dead classes removed, its sections numbered with a table of contents (A-14) |
+| 2026-12-21 | `647daf103` | build(ui): the interface's dependencies declared in the workspace, reqwest's exception said (A-16) |
+| 2026-12-21 | `8db664e0d` | refactor(ui): a project's reports split into the export, the plugins and the package cards (A-13) |
+| 2026-12-21 | `7314cf302` | refactor(ui): a checklist's lines split into the tools, the chapters, the rows and the line in full (A-13) |
+| 2026-12-21 | `32bcc1c8f` | refactor(ui): the checklist templates page split into focused parts, long pages folded (A-13, E-10) |
+| 2026-12-21 | `bfecf5b27` | fix(ui): a long explanation says one sentence and folds the rest (E-11) |
+| 2026-12-21 | `1629d19e5` | fix(ui): the dashboard's backlog card puts its link under its title (E-12) |
+| 2026-12-21 | `354117349` | fix(ui): a name the posture screens cut says itself whole on hover (E-9) |
+| 2026-12-21 | `6ead7b1ff` | fix(ui): the tab names what the heading shows, and every screen has a title (E-8) |
+| 2026-12-21 | `dafd7a29a` | fix(ui): the compliance matrix keeps the target's name on screen as it scrolls (E-7) |
+| 2026-12-21 | `033083eb7` | fix(ui): the audit log's descriptions read in French, their data as recorded (E-6) |
 <!-- /generated:commits -->
