@@ -57,6 +57,30 @@ async function snap(page: Page, lang: 'en' | 'fr', filename: string): Promise<vo
     const dir = `${OUT_ROOT}/${lang}`;
     mkdirSync(dir, { recursive: true });
     await page.screenshot({ path: `${dir}/${filename}`, fullPage: false });
+    await measureWidth(page, `${lang}/${filename}`);
+}
+
+// Every screen wider than its window, or whose list runs out of its frame, at the two laptop widths: collected, and
+// refused together at the end. The French audit log ran past the right edge in every picture taken of it, and nobody
+// looking at the pictures one by one had said so.
+const tooWide: string[] = [];
+
+async function measureWidth(page: Page, name: string): Promise<void> {
+    for (const width of [1280, 1440]) {
+        await page.setViewportSize({ width, height: 900 });
+        const found = await page.evaluate(() => {
+            const root = document.documentElement;
+            const out: string[] = [];
+            if (root.scrollWidth > root.clientWidth) out.push(`the page by ${root.scrollWidth - root.clientWidth} px`);
+            for (const frame of document.querySelectorAll('main .table-scroll')) {
+                const table = frame.querySelector(':scope > table');
+                const past = table ? Math.round(table.getBoundingClientRect().right - frame.getBoundingClientRect().right) : 0;
+                if (past > 1 && getComputedStyle(frame).overflowX === 'visible') out.push(`a list by ${past} px`);
+            }
+            return out;
+        });
+        for (const what of found) tooWide.push(`${name} at ${width} px: ${what}`);
+    }
 }
 
 async function gotoAndScrollTop(page: Page, path: string): Promise<void> {
@@ -423,4 +447,6 @@ test('capture all Rust UI screenshots in EN and FR', async ({ browser }) => {
         await snap(leadPage, lang, 'checklist-contacts.png');
     }
     await leadCtx.close();
+
+    expect(tooWide, 'screens wider than their window').toEqual([]);
 });

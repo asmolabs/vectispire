@@ -46,6 +46,7 @@
  *   23. Screens (5): settings, inventory, licences, compliance history, the statement of applicability
  *   24. Paged lists
  *   25. Screens (6): the simplified view, transparency, the scan's steps, Vectispire's own components
+ *   26. Lists that fit a laptop
  */
 
 /* ========================================================================
@@ -3342,6 +3343,11 @@ details.explain.more {
   margin: calc(-1 * var(--space-2)) 0 var(--space-3);
 }
 
+/* In a page's head the first sentence has no margin under it to take back: the fold was drawn over its text. */
+.page-head details.explain.more {
+  margin: var(--space-1) 0 0;
+}
+
 p.examined {
   display: flex;
   flex-wrap: wrap;
@@ -5043,20 +5049,23 @@ main .search-bar.search-bar > .help-line {
   margin: 0;
 }
 
+/* The state, its mark beside it when the latest attempt failed, the day under both. The mark was laid 4.5 rem from
+   the cell's edge, whatever the state's width: in a narrow column it landed on the next scanner's. */
 table.compact-coverage .scanner-cell {
-  display: inline-flex;
-  flex-direction: column;
-  align-items: flex-start;
+  position: relative;
+  display: inline-grid;
+  grid-template-columns: auto auto;
+  justify-content: start;
+  justify-items: start;
   gap: 2px;
 }
 
-table.compact-coverage .failed-mark {
-  position: absolute;
-  margin-left: 4.5rem;
+table.compact-coverage .scanner-cell > .tag {
+  grid-column: 1;
 }
 
-table.compact-coverage .scanner-cell {
-  position: relative;
+table.compact-coverage .scanner-cell > small {
+  grid-column: 1 / -1;
 }
 
 table.compact-coverage small.location {
@@ -5086,11 +5095,6 @@ div.notice.soa-overdue ul {
 
 table.soa td .tag {
   white-space: normal;
-}
-
-/* The audit log: an operation a tag on one line. */
-main td.operation {
-  white-space: nowrap;
 }
 
 main .search-bar.search-bar > label.narrow > input[type="date"] {
@@ -9744,4 +9748,71 @@ section.transparency-verify .actions {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
+}
+
+/* ========================================================================
+ * 26. Lists that fit a laptop
+ * ======================================================================== */
+
+/* From a laptop's width up a list has no frame of its own to scroll (section 24): a cell that refuses to wrap then
+   pushes the whole page sideways. At 1280 px seven screens did, French more than English — a digest, a signer's
+   address, a label kept on one line. What is long wraps here; `e2e/screenshots/capture.spec.ts` measures it. */
+.repositories-page td .tag,
+.containers-page td .tag,
+.scan-coverage td .tag,
+.audit-page td .tag {
+  white-space: normal;
+}
+
+.audit-page td.operation {
+  min-width: 11.5rem;
+}
+
+/* A quoted name, a path or a delivery number breaks where it must; the column keeps room for a sentence. */
+.audit-page td.operation + td + td {
+  min-width: 18rem;
+  overflow-wrap: anywhere;
+}
+
+.containers-page td.image-name,
+.scan-coverage table.coverage tbody tr > :first-child {
+  min-width: 11rem;
+  overflow-wrap: anywhere;
+}
+
+.scan-coverage table.compact-coverage small.location {
+  max-width: 12rem;
+}
+
+.scan-coverage .scanner-cell > small {
+  white-space: nowrap;
+}
+
+/* Eight columns: a little less air between them is what a laptop has to give. */
+.repositories-page table.repositories th,
+.repositories-page table.repositories td {
+  padding-inline: var(--space-2);
+}
+
+table.plugin-list td {
+  overflow-wrap: anywhere;
+}
+
+table.plugin-list td:nth-child(3) {
+  overflow-wrap: normal;
+}
+
+table.plugin-list td:first-child {
+  min-width: 9rem;
+}
+
+table.plugin-list td.image,
+table.plugin-list td:nth-child(4) {
+  min-width: 8rem;
+}
+
+/* An issue's tickets, in the narrow column beside it. */
+.issue-side table.ticket-links th,
+.issue-side table.ticket-links td {
+  padding-inline: var(--space-1);
 }

@@ -46,6 +46,26 @@ cleanup() {
 }
 trap cleanup EXIT INT TERM
 
+# The suite's containers reach the control plane on this machine's loopback. On Linux they share its network. On a
+# Mac `--network host` is the network of Docker's virtual machine, where nothing listens on the port (ECONNREFUSED):
+# a relay in the container answers on its own loopback instead. The address stays `localhost`, which a browser treats
+# as a secure context; `host.docker.internal` in its place would not be one.
+if [ "$(uname -s)" = Darwin ]; then
+  network="-e RELAY_PORT=$port"
+  relay='node -e "
+    const net = require(\"net\"), port = process.env.RELAY_PORT;
+    net.createServer((near) => {
+      const far = net.connect(port, \"host.docker.internal\");
+      near.pipe(far).pipe(near);
+      near.on(\"error\", () => far.destroy());
+      far.on(\"error\", () => near.destroy());
+    }).listen(port);
+  " & sleep 1; '
+else
+  network="--network host"
+  relay=
+fi
+
 fail() {
   echo "screenshots.sh: $*" >&2
   exit 1
@@ -134,22 +154,22 @@ docker run --rm --user "$(id -u):$(id -g)" -v "$work:/seed-state" "$playwright" 
 
 # Phase 1: start under old_key to create a previous-key SSH deploy key, then rotate to new_key.
 start_server "$old_key"
-docker run --rm --name "$suite" --network host \
+docker run --rm --name "$suite" $network \
   --user "$(id -u):$(id -g)" -e HOME=/tmp \
   -e VECTISPIRE_BASE_URL="http://127.0.0.1:$port" \
   -e VECTISPIRE_E2E_USERNAME=admin -e VECTISPIRE_E2E_PASSWORD="$password" \
   -v "$here/e2e:/work" -v "$work:/seed-state" -w /work \
-  "$playwright" node screenshots/seed.mjs --phase=pre
+  "$playwright" sh -c "${relay}node screenshots/seed.mjs --phase=pre"
 stop_server
 
 # Phase 2: start under new_key + VECTISPIRE_PREVIOUS_ENCRYPTION_KEYS=old_key and seed via API.
 start_server "$new_key" "$old_key"
-docker run --rm --name "$suite" --network host \
+docker run --rm --name "$suite" $network \
   --user "$(id -u):$(id -g)" -e HOME=/tmp \
   -e VECTISPIRE_BASE_URL="http://127.0.0.1:$port" \
   -e VECTISPIRE_DEMO_CA_FILE="/seed-state/demo-ca.pem" \
   -v "$here/e2e:/work" -v "$work:/seed-state" -v "$repo_root/docs-site/assets/asvs:/asvs:ro" -w /work \
-  "$playwright" node screenshots/seed.mjs --phase=api
+  "$playwright" sh -c "${relay}node screenshots/seed.mjs --phase=api"
 
 # Phase 3: generate and execute SQL fixtures for scans, findings, issues, threat intel, forges, plugins, snapshots.
 docker run --rm --name "$suite" \
@@ -163,11 +183,11 @@ docker exec -i -e MYSQL_PWD=rust-screenshots-test "$db" mysql -uvectispire -h127
 echo "screenshots.sh: demo database seeded"
 
 # Phase 4: run Playwright screenshot capture inside the pinned image.
-docker run --rm --name "$suite" --network host --ipc host \
+docker run --rm --name "$suite" $network --ipc host \
   --user "$(id -u):$(id -g)" -e HOME=/tmp -e CI="${CI:-}" \
   -e VECTISPIRE_BASE_URL="http://localhost:$port" \
   -v "$here/e2e:/work" -v "$work:/seed-state" -v "$repo_root/docs-site:/docs-site" -w /work \
-  "$playwright" sh -c 'npm ci --no-audit --no-fund --ignore-scripts && npx playwright test --config=screenshots/playwright.config.ts'
+  "$playwright" sh -c "${relay}npm ci --no-audit --no-fund --ignore-scripts && npx playwright test --config=screenshots/playwright.config.ts"
 
 # Phase 5: optimize PNGs losslessly (drop unused alpha channel, max zlib compression).
 if command -v oxipng >/dev/null 2>&1; then
