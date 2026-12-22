@@ -4,12 +4,16 @@
 //! problems, content types, attachment names and bytes — the PDF's words and layout, not its bytes
 //! (`report::posture`); no ETag and no audit entry, as in Java.
 //!
+//! The reads are `exports_service`'s; a handler names the target or the scan, asks for what the document
+//! is built from, builds it and attaches it.
+//!
 //! **An export is the widest read in the API** — a whole backlog in one file, reached by guessing a
 //! number. A target or a scan the caller may not see is refused exactly as an absent one (404); an
 //! aggregate is read through the caller's visibility, never filtered after the read.
 
-use crate::auth::{AnyAccount, Caller, ExportScope, Scoped};
+use crate::auth::{Admission, AnyAccount, Caller, ExportScope, Scoped};
 use crate::error::{ApiError, ApiResult};
+use crate::exports_service as service;
 use crate::extract::Params;
 use crate::segment;
 use crate::state::AppState;
@@ -18,20 +22,15 @@ use axum::http::{HeaderValue, header};
 use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
 use vectispire_domain::exports::csaf::{CsafDocument, CsafOptions};
-use vectispire_domain::exports::cyclonedx::{
-    ConsolidatedInventory, CycloneDxDocument, Produced, ProjectNotFound, VisibleScope,
-};
-use vectispire_domain::exports::exportable::{ExportableIssue, SettledByRule};
+use vectispire_domain::exports::csv;
+use vectispire_domain::exports::cyclonedx::{CycloneDxDocument, Produced};
 use vectispire_domain::exports::java::present;
 use vectispire_domain::exports::openvex::{OpenVexDocument, OpenVexOptions};
 use vectispire_domain::exports::sarif::{SarifLog, SarifOptions};
-use vectispire_domain::exports::{FindingRecord, csv};
 use vectispire_domain::query_param::{self, Unconvertible};
 use vectispire_domain::report::posture;
-use vectispire_domain::scan_view::ScanRecord;
 use vectispire_domain::target::{ScanTarget, TargetKind};
 use vectispire_kernel::jackson_json::to_jackson_vec;
-use vectispire_storage::{exports as store, scans, targets};
 
 /// The version every document states about its producer: this build's.
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -44,12 +43,6 @@ pub(in crate::routes) struct AuthorQuery {
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub(in crate::routes) struct StateQuery {
     state: Option<String>,
-}
-
-impl From<ProjectNotFound> for ApiError {
-    fn from(refusal: ProjectNotFound) -> Self {
-        Self::not_found(refusal.to_string())
-    }
 }
 
 /// A `long` path variable, refused in Spring's words under its own name.
@@ -83,62 +76,31 @@ fn json<T: Serialize>(document: &T) -> ApiResult<Vec<u8>> {
     to_jackson_vec(document).map_err(|e| ApiError::internal(&e))
 }
 
-/// A target the caller may see, with its name — refused in Java's order: the id, the kind, the
-/// visibility (404 "Target not found.", whether absent or hidden), then existence for a caller who
-/// sees everything ("No repository with id 7.").
-pub(in crate::routes) async fn visible_target(
-    state: &AppState,
-    caller: &Caller<AnyAccount, ExportScope>,
-    kind: &str,
-    id: &str,
-) -> ApiResult<(ScanTarget, String)> {
+/// The target a path names, refused in Java's order: the id, then the kind. The visibility and the
+/// existence come next, in the service.
+fn target_of(kind: &str, id: &str) -> ApiResult<ScanTarget> {
     let id = query_param::path_id(id)?;
     let kind = TargetKind::from_wire(kind).ok_or_else(|| {
         ApiError::bad_request(format!(
             "Unknown target kind: {kind}. Expected \"repository\" or \"container\"."
         ))
     })?;
-    let target = ScanTarget::of(kind, id);
-    caller.allowance(state).await?.visibility.require(target)?;
-    let names = targets::names(&state.db).await?;
-    let name = match target {
-        ScanTarget::Repository(_) => names.repositories.get(&id),
-        ScanTarget::Container(_) => names.containers.get(&id),
-    };
-    let name = name
-        .cloned()
-        .ok_or_else(|| ApiError::not_found(format!("No {} with id {id}.", kind.wire_name())))?;
-    Ok((target, name))
+    Ok(ScanTarget::of(kind, id))
 }
 
-async fn exportable(
+/// A target the caller may see, with its name, for a handler that still takes a bare `Caller`
+/// (`routes::issue_reports`, in `HANDS_ITS_CALLER_ON`): the path's refusals, the caller's allowance resolved
+/// here, then `exports_service::target_name`. It goes when that module takes `Scoped` and calls the service.
+pub(in crate::routes) async fn visible_target<A: Admission>(
     state: &AppState,
-    target: ScanTarget,
-    state_filter: Option<&str>,
-) -> ApiResult<Vec<ExportableIssue>> {
-    let records = store::target_issues(&state.db, target, state_filter).await?;
-    let ids: Vec<i64> = records
-        .iter()
-        .filter_map(|record| record.triage_rule_id)
-        .collect::<std::collections::BTreeSet<_>>()
-        .into_iter()
-        .collect();
-    let rules = vectispire_storage::triage_rules::by_ids(&state.db, &ids).await?;
-    Ok(records
-        .iter()
-        .map(|record| ExportableIssue {
-            // The rule and its approver where a person would be named (decision 0050 §4).
-            settled_by_rule: record
-                .triage_rule_id
-                .and_then(|id| rules.get(&id))
-                .map(|rule| SettledByRule {
-                    rule_id: rule.view.id,
-                    approved_by: rule.view.approved_by.clone(),
-                    approved_at: rule.view.approved_at,
-                }),
-            ..ExportableIssue::from(record)
-        })
-        .collect())
+    caller: &Caller<AnyAccount, A>,
+    kind: &str,
+    id: &str,
+) -> ApiResult<(ScanTarget, String)> {
+    let target = target_of(kind, id)?;
+    let allowance = caller.allowance(state).await?;
+    let name = service::target_name(state, &allowance, target).await?;
+    Ok((target, name))
 }
 
 /// The file names of the per-target documents: `vectispire-<kind>-<id>.<extension>`.
@@ -153,11 +115,11 @@ pub(in crate::routes) fn target_file(target: ScanTarget, extension: &str) -> Str
 /// `GET /api/v1/targets/{kind}/{id}/issues.sarif`: the open backlog, triaged issues as suppressions.
 pub(in crate::routes) async fn target_sarif(
     State(state): State<AppState>,
-    caller: Caller<AnyAccount, ExportScope>,
+    Scoped { allowance, .. }: Scoped<AnyAccount, ExportScope>,
     Path((kind, id)): Path<(String, segment::Id)>,
 ) -> ApiResult<Response> {
-    let (target, name) = visible_target(&state, &caller, &kind, &id).await?;
-    let issues = exportable(&state, target, None).await?;
+    let target = target_of(&kind, &id)?;
+    let (name, issues) = service::backlog(&state, &allowance, target, None).await?;
     let log = SarifLog::build(
         &issues,
         SarifOptions {
@@ -177,12 +139,12 @@ pub(in crate::routes) async fn target_sarif(
 pub(in crate::routes) async fn target_vex(
     State(state): State<AppState>,
     State(documents): State<std::sync::Arc<crate::state::Documents>>,
-    caller: Caller<AnyAccount, ExportScope>,
+    Scoped { allowance, .. }: Scoped<AnyAccount, ExportScope>,
     Path((kind, id)): Path<(String, segment::Id)>,
     Params(query): Params<AuthorQuery>,
 ) -> ApiResult<Response> {
-    let (target, name) = visible_target(&state, &caller, &kind, &id).await?;
-    let issues = exportable(&state, target, None).await?;
+    let target = target_of(&kind, &id)?;
+    let (name, issues) = service::backlog(&state, &allowance, target, None).await?;
     let document_id = format!(
         "{}/vex/{}/{}",
         state
@@ -214,12 +176,12 @@ pub(in crate::routes) async fn target_vex(
 pub(in crate::routes) async fn target_csaf(
     State(state): State<AppState>,
     State(documents): State<std::sync::Arc<crate::state::Documents>>,
-    caller: Caller<AnyAccount, ExportScope>,
+    Scoped { allowance, .. }: Scoped<AnyAccount, ExportScope>,
     Path((kind, id)): Path<(String, segment::Id)>,
     Params(query): Params<AuthorQuery>,
 ) -> ApiResult<Response> {
-    let (target, name) = visible_target(&state, &caller, &kind, &id).await?;
-    let issues = exportable(&state, target, None).await?;
+    let target = target_of(&kind, &id)?;
+    let (name, issues) = service::backlog(&state, &allowance, target, None).await?;
     let document = CsafDocument::for_target(
         &issues,
         CsafOptions {
@@ -242,14 +204,14 @@ pub(in crate::routes) async fn target_csaf(
 /// each, formulas neutralised.
 pub(in crate::routes) async fn target_csv(
     State(state): State<AppState>,
-    caller: Caller<AnyAccount, ExportScope>,
+    Scoped { allowance, .. }: Scoped<AnyAccount, ExportScope>,
     Path((kind, id)): Path<(String, segment::Id)>,
     Params(query): Params<StateQuery>,
 ) -> ApiResult<Response> {
-    let (target, _) = visible_target(&state, &caller, &kind, &id).await?;
+    let target = target_of(&kind, &id)?;
     // `all`, blank or absent: every state; anything else compared as the column compares.
     let filter = present(query.state.as_deref()).filter(|s| *s != "all");
-    let issues = exportable(&state, target, filter).await?;
+    let (_, issues) = service::backlog(&state, &allowance, target, filter).await?;
     attachment(
         csv::build(&issues).into_bytes(),
         "text/csv;charset=utf-8",
@@ -263,76 +225,33 @@ pub(in crate::routes) async fn target_csv(
 /// would let the document and the screen disagree.
 pub(in crate::routes) async fn target_posture_pdf(
     State(state): State<AppState>,
-    caller: Caller<AnyAccount, ExportScope>,
+    Scoped { allowance, .. }: Scoped<AnyAccount, ExportScope>,
     Path((kind, id)): Path<(String, segment::Id)>,
     Params(query): Params<StateQuery>,
 ) -> ApiResult<Response> {
-    let (target, name) = visible_target(&state, &caller, &kind, &id).await?;
+    let target = target_of(&kind, &id)?;
     let now = state.clock.now();
-    let sla = vectispire_storage::issues::remediation_sla(&state.db).await?;
-    let overview = vectispire_storage::compliance::overview(
-        &state.db,
-        &vectispire_domain::visibility::Visibility::only([target]),
-    )
-    .await?;
-    let posture = vectispire_domain::compliance::summary::overview(&overview)?
-        .into_iter()
-        .find(|posture| posture.target == target)
-        .ok_or_else(|| {
-            ApiError::not_found(format!(
-                "No {} with id {}.",
-                target.kind().wire_name(),
-                target.id()
-            ))
-        })?;
     let filter = present(query.state.as_deref()).filter(|s| *s != "all");
-    let issues = exportable(&state, target, filter).await?;
+    let read = service::posture(&state, &allowance, target, filter).await?;
     let document = posture::document(
         &posture::Subject {
-            target_name: &name,
+            target_name: &read.name,
             target_kind: target.kind(),
-            passing: posture.passed,
-            observation: posture.observation,
-            policy: posture.policy.describe_source(),
-            last_scan_at: posture.last_scan.map(|scan| scan.created_at),
+            passing: read.posture.passed,
+            observation: read.posture.observation,
+            policy: read.posture.policy.describe_source(),
+            last_scan_at: read.posture.last_scan.map(|scan| scan.created_at),
             generated_at: now,
             brand: &state.documents.brand,
         },
-        &issues,
-        &sla,
+        &read.issues,
+        &read.sla,
     );
     attachment(
         crate::pdf::render_blocking(document).await?,
         "application/pdf",
         &target_file(target, "pdf"),
     )
-}
-
-/// A scan and its findings, or "Scan not found." — absent and hidden alike: ids are sequential, and two
-/// wordings would let a restricted reader enumerate every scan.
-async fn visible_scan(
-    state: &AppState,
-    caller: &Caller<AnyAccount, ExportScope>,
-    scan_id: &str,
-) -> ApiResult<(ScanRecord, Vec<FindingRecord>)> {
-    let id = path_long("scanId", scan_id)?;
-    let visible = caller.allowance(state).await?.visibility;
-    let scan = scans::find(&state.db, vectispire_kernel::ids::ScanId(id))
-        .await?
-        .filter(|scan| visible.permits_row(scan.target()))
-        .ok_or_else(|| ApiError::not_found("Scan not found."))?;
-    let findings = store::scan_findings(&state.db, id).await?;
-    Ok((scan, findings))
-}
-
-/// The estate's CVE issues within what the caller may see — narrowed in the statement, before anything
-/// is built.
-async fn visible_cves(
-    state: &AppState,
-    caller: &Caller<AnyAccount, ExportScope>,
-) -> ApiResult<Vec<vectispire_domain::exports::exportable::IssueRecord>> {
-    let visible = caller.allowance(state).await?.visibility;
-    Ok(store::cve_issues(&state.db, &visible).await?)
 }
 
 fn produced(state: &AppState) -> Produced<'static> {
@@ -346,10 +265,11 @@ fn produced(state: &AppState) -> Produced<'static> {
 /// `GET /api/v1/csaf/scans/{scanId}/csaf.json`.
 pub(in crate::routes) async fn scan_csaf(
     State(state): State<AppState>,
-    caller: Caller<AnyAccount, ExportScope>,
+    Scoped { allowance, .. }: Scoped<AnyAccount, ExportScope>,
     Path(scan_id): Path<segment::Id>,
 ) -> ApiResult<Response> {
-    let (scan, findings) = visible_scan(&state, &caller, &scan_id).await?;
+    let id = path_long("scanId", &scan_id)?;
+    let (scan, findings) = service::scan(&state, &allowance, id).await?;
     let document = CsafDocument::for_scan(&scan, &findings, Some(VERSION));
     attachment(
         json(&document)?,
@@ -361,9 +281,9 @@ pub(in crate::routes) async fn scan_csaf(
 /// `GET /api/v1/csaf/aggregate.json`.
 pub(in crate::routes) async fn aggregate_csaf(
     State(state): State<AppState>,
-    caller: Caller<AnyAccount, ExportScope>,
+    Scoped { allowance, .. }: Scoped<AnyAccount, ExportScope>,
 ) -> ApiResult<Response> {
-    let issues = visible_cves(&state, &caller).await?;
+    let issues = service::cves(&state, &allowance).await?;
     let document = CsafDocument::aggregate(&issues, state.clock.now(), Some(VERSION));
     attachment(
         json(&document)?,
@@ -375,10 +295,11 @@ pub(in crate::routes) async fn aggregate_csaf(
 /// `GET /api/v1/vex/scans/{scanId}/openvex.json`.
 pub(in crate::routes) async fn scan_openvex(
     State(state): State<AppState>,
-    caller: Caller<AnyAccount, ExportScope>,
+    Scoped { allowance, .. }: Scoped<AnyAccount, ExportScope>,
     Path(scan_id): Path<segment::Id>,
 ) -> ApiResult<Response> {
-    let (scan, findings) = visible_scan(&state, &caller, &scan_id).await?;
+    let id = path_long("scanId", &scan_id)?;
+    let (scan, findings) = service::scan(&state, &allowance, id).await?;
     let document = OpenVexDocument::for_scan(&scan, &findings);
     attachment(
         json(&document)?,
@@ -390,9 +311,9 @@ pub(in crate::routes) async fn scan_openvex(
 /// `GET /api/v1/vex/aggregate.json`.
 pub(in crate::routes) async fn aggregate_openvex(
     State(state): State<AppState>,
-    caller: Caller<AnyAccount, ExportScope>,
+    Scoped { allowance, .. }: Scoped<AnyAccount, ExportScope>,
 ) -> ApiResult<Response> {
-    let issues = visible_cves(&state, &caller).await?;
+    let issues = service::cves(&state, &allowance).await?;
     let document = OpenVexDocument::aggregate(&issues, state.clock.now());
     attachment(
         json(&document)?,
@@ -405,29 +326,11 @@ pub(in crate::routes) async fn aggregate_openvex(
 /// scan's target that carries its identifier.
 pub(in crate::routes) async fn scan_cyclonedx(
     State(state): State<AppState>,
-    caller: Caller<AnyAccount, ExportScope>,
+    Scoped { allowance, .. }: Scoped<AnyAccount, ExportScope>,
     Path(scan_id): Path<segment::Id>,
 ) -> ApiResult<Response> {
-    let (scan, findings) = visible_scan(&state, &caller, &scan_id).await?;
-    // One lookup per identifier, as Java asks per finding; the scan's target bounds what it may find.
-    let mut analyses = std::collections::HashMap::new();
-    for finding in &findings {
-        let Some(identifier) = finding.identifier.as_deref() else {
-            continue;
-        };
-        if !vectispire_domain::exports::java::is_cve(Some(identifier))
-            || analyses.contains_key(identifier)
-        {
-            continue;
-        }
-        let issue =
-            store::issue_of_scan_target(&state.db, identifier, scan.repo_id, scan.container_id)
-                .await?;
-        analyses.insert(
-            identifier,
-            issue.as_ref().map(CycloneDxDocument::analysis_of),
-        );
-    }
+    let id = path_long("scanId", &scan_id)?;
+    let (scan, findings, analyses) = service::scan_analysed(&state, &allowance, id).await?;
     let document = CycloneDxDocument::for_scan(
         &scan,
         &findings,
@@ -444,9 +347,9 @@ pub(in crate::routes) async fn scan_cyclonedx(
 /// `GET /api/v1/cyclonedx/aggregate.json`.
 pub(in crate::routes) async fn aggregate_cyclonedx(
     State(state): State<AppState>,
-    caller: Caller<AnyAccount, ExportScope>,
+    Scoped { allowance, .. }: Scoped<AnyAccount, ExportScope>,
 ) -> ApiResult<Response> {
-    let issues = visible_cves(&state, &caller).await?;
+    let issues = service::cves(&state, &allowance).await?;
     let document = CycloneDxDocument::aggregate(&issues, produced(&state));
     attachment(
         json(&document)?,
@@ -464,22 +367,7 @@ pub(in crate::routes) async fn project_cyclonedx(
     Path(project_id): Path<segment::Id>,
 ) -> ApiResult<Response> {
     let id = path_long("projectId", &project_id)?;
-    let (name, filed) = match store::project(&state.db, id).await? {
-        Some((name, filed)) => (Some(name), filed),
-        None => (None, std::collections::BTreeSet::new()),
-    };
-    let scope = VisibleScope::require(
-        id,
-        name,
-        &filed,
-        &allowance.visibility,
-        allowance.granted_projects.contains(&id),
-    )?;
-    let newest = store::newest_completed(&state.db, &scope.targets).await?;
-    let scans: Vec<i64> = newest.values().map(|scan| scan.scan_id).collect();
-    let listed = store::components_of(&state.db, &scans).await?;
-    let inventory = ConsolidatedInventory::of(&scope, &newest, &listed);
-    let issues = store::cve_issues(&state.db, &scope.visibility()).await?;
+    let (scope, inventory, issues) = service::project(&state, &allowance, id).await?;
     let document = CycloneDxDocument::for_project(&scope, &inventory, &issues, produced(&state));
     attachment(
         json(&document)?,

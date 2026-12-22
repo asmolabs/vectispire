@@ -3,10 +3,11 @@
 //! Java's paths, records, statuses and sentences (`SarifImportsController`, `ReportImportsController`).
 //!
 //! Each handler enforces content-type and body-size limits, extracts path/query/body, delegates to
-//! [`crate::imports_service`], and maps the outcome to an HTTP status and JSON body.
+//! [`crate::imports_service`] — handing it the allowance resolved as the caller was admitted (`Scoped`) — and
+//! maps the outcome to an HTTP status and JSON body.
 
 use crate::auth::{
-    Admission, AnyAccount, Caller, Credential, IntegrationKey, ReadScope, Session, Writer,
+    Admission, AnyAccount, Credential, IntegrationKey, ReadScope, Scoped, Session, Writer,
 };
 use crate::error::{ApiError, ApiResult};
 use crate::extract::{Params, RawBody};
@@ -185,7 +186,7 @@ const SBOM_TYPES: &str =
 /// `POST …/sarif-imports`: a declared source's SARIF, folded into the repository's backlog.
 pub(in crate::routes) async fn import_sarif(
     State(state): State<AppState>,
-    caller: Caller<Writer, SarifImportScope>,
+    Scoped { caller, allowance }: Scoped<Writer, SarifImportScope>,
     Path(repository): Path<segment::Id>,
     headers: HeaderMap,
     RawBody(document): RawBody<SARIF_LIMIT>,
@@ -193,7 +194,7 @@ pub(in crate::routes) async fn import_sarif(
     consumes(&headers, SARIF_TYPES)?;
     Ok((
         StatusCode::CREATED,
-        Json(service::import_sarif(&state, &caller, &repository, document).await?),
+        Json(service::import_sarif(&state, &caller, &allowance, &repository, document).await?),
     ))
 }
 
@@ -207,14 +208,14 @@ pub(in crate::routes) struct HistoryQuery {
 /// `GET …/sarif-imports`: the latest fifty, or the page asked for.
 pub(in crate::routes) async fn sarif_history(
     State(state): State<AppState>,
-    caller: Caller<AnyAccount, ReadScope>,
+    Scoped { allowance, .. }: Scoped<AnyAccount, ReadScope>,
     Path(repository): Path<segment::Id>,
     Params(query): Params<HistoryQuery>,
 ) -> ApiResult<Json<Vec<SarifImportView>>> {
     Ok(Json(
         service::sarif_history(
             &state,
-            &caller,
+            &allowance,
             &repository,
             query.limit.as_deref(),
             query.offset.as_deref(),
@@ -231,10 +232,19 @@ pub(in crate::routes) struct ReportQuery {
     branch: Option<String>,
 }
 
+impl ReportQuery {
+    fn said(&self) -> service::Said<'_> {
+        service::Said {
+            commit: self.commit.as_deref(),
+            branch: self.branch.as_deref(),
+        }
+    }
+}
+
 /// `POST …/coverage-imports`: a coverage report's figures, in the format the pipeline declares.
 pub(in crate::routes) async fn import_coverage(
     State(state): State<AppState>,
-    caller: Caller<Writer, ReportImportScope>,
+    Scoped { caller, allowance }: Scoped<Writer, ReportImportScope>,
     Path(repository): Path<segment::Id>,
     Params(query): Params<ReportQuery>,
     headers: HeaderMap,
@@ -247,10 +257,10 @@ pub(in crate::routes) async fn import_coverage(
             service::import_coverage(
                 &state,
                 &caller,
+                &allowance,
                 &repository,
                 query.format.as_deref(),
-                query.commit.as_deref(),
-                query.branch.as_deref(),
+                query.said(),
                 document,
             )
             .await?,
@@ -261,7 +271,7 @@ pub(in crate::routes) async fn import_coverage(
 /// `POST …/test-report-imports`: one JUnit document or a zip of them, as the media type declares.
 pub(in crate::routes) async fn import_test_report(
     State(state): State<AppState>,
-    caller: Caller<Writer, ReportImportScope>,
+    Scoped { caller, allowance }: Scoped<Writer, ReportImportScope>,
     Path(repository): Path<segment::Id>,
     Params(query): Params<ReportQuery>,
     headers: HeaderMap,
@@ -274,10 +284,10 @@ pub(in crate::routes) async fn import_test_report(
             service::import_test_report(
                 &state,
                 &caller,
+                &allowance,
                 &repository,
                 media_type.as_deref(),
-                query.commit.as_deref(),
-                query.branch.as_deref(),
+                query.said(),
                 document,
             )
             .await?,
@@ -288,7 +298,7 @@ pub(in crate::routes) async fn import_test_report(
 /// `POST …/build-sbom-imports`: a build's CycloneDX SBOM, kept, completing the newest scan.
 pub(in crate::routes) async fn import_build_sbom(
     State(state): State<AppState>,
-    caller: Caller<Writer, ReportImportScope>,
+    Scoped { caller, allowance }: Scoped<Writer, ReportImportScope>,
     Path(repository): Path<segment::Id>,
     Params(query): Params<ReportQuery>,
     headers: HeaderMap,
@@ -301,9 +311,9 @@ pub(in crate::routes) async fn import_build_sbom(
             service::import_build_sbom(
                 &state,
                 &caller,
+                &allowance,
                 &repository,
-                query.commit.as_deref(),
-                query.branch.as_deref(),
+                query.said(),
                 document,
             )
             .await?,
@@ -314,14 +324,14 @@ pub(in crate::routes) async fn import_build_sbom(
 /// `GET …/coverage-imports`.
 pub(in crate::routes) async fn coverage_history(
     State(state): State<AppState>,
-    caller: Caller<AnyAccount, ReadScope>,
+    Scoped { allowance, .. }: Scoped<AnyAccount, ReadScope>,
     Path(repository): Path<segment::Id>,
     Params(query): Params<HistoryQuery>,
 ) -> ApiResult<Json<Vec<CoverageImportView>>> {
     Ok(Json(
         service::coverage_history(
             &state,
-            &caller,
+            &allowance,
             &repository,
             query.limit.as_deref(),
             query.offset.as_deref(),
@@ -333,14 +343,14 @@ pub(in crate::routes) async fn coverage_history(
 /// `GET …/test-report-imports`.
 pub(in crate::routes) async fn test_report_history(
     State(state): State<AppState>,
-    caller: Caller<AnyAccount, ReadScope>,
+    Scoped { allowance, .. }: Scoped<AnyAccount, ReadScope>,
     Path(repository): Path<segment::Id>,
     Params(query): Params<HistoryQuery>,
 ) -> ApiResult<Json<Vec<TestReportImportView>>> {
     Ok(Json(
         service::test_report_history(
             &state,
-            &caller,
+            &allowance,
             &repository,
             query.limit.as_deref(),
             query.offset.as_deref(),
@@ -352,14 +362,14 @@ pub(in crate::routes) async fn test_report_history(
 /// `GET …/build-sbom-imports`.
 pub(in crate::routes) async fn build_sbom_history(
     State(state): State<AppState>,
-    caller: Caller<AnyAccount, ReadScope>,
+    Scoped { allowance, .. }: Scoped<AnyAccount, ReadScope>,
     Path(repository): Path<segment::Id>,
     Params(query): Params<HistoryQuery>,
 ) -> ApiResult<Json<Vec<BuildSbomView>>> {
     Ok(Json(
         service::build_sbom_history(
             &state,
-            &caller,
+            &allowance,
             &repository,
             query.limit.as_deref(),
             query.offset.as_deref(),
