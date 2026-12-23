@@ -546,8 +546,8 @@ fn plugin_tint(plugin: &PluginOutcome) -> &'static str {
 }
 
 /// One scan — a pure component. Its number and state, its target, branch and version, when and how long; its
-/// three counts as figures; then what it found beside what it examined and what each plugin did. `side` goes
-/// under those, `after` under the findings, `before` across the page between the figures and the findings.
+/// three counts as figures; then what it found, and under it a row of cards: what it examined, what each plugin
+/// did, `side`. `before` goes between the figures and the findings, `after` last.
 #[component]
 pub fn ScanSheet(
     lang: Lang,
@@ -596,18 +596,17 @@ pub fn ScanSheet(
                 p { class: "kpi-value", {duration(scan.duration_ms)} } }
         }
         {before}
-        div { class: "issue-grid scan-grid",
-            div { class: "issue-main",
-                section { class: "card",
-                    div { class: "card-head", h2 { {Text::ScansFindingsTitle.get(l)} } }
-                    if detail.findings_truncated {
-                        p { class: "notice", {fill(Text::ScansFindingsTruncated.get(l), &[("total", &detail.findings_total.to_string()), ("shown", &detail.findings.len().to_string())])} }
-                    }
-                    FindingTable { lang: l, rows: detail.findings.clone() }
+        // The whole width, one block under another: beside the occurrences, a shorter column of cards left half the
+        // page empty under it.
+        div { class: "issue-main scan-body",
+            section { class: "card",
+                div { class: "card-head", h2 { {Text::ScansFindingsTitle.get(l)} } }
+                if detail.findings_truncated {
+                    p { class: "notice", {fill(Text::ScansFindingsTruncated.get(l), &[("total", &detail.findings_total.to_string()), ("shown", &detail.findings.len().to_string())])} }
                 }
-                {after}
+                FindingTable { lang: l, rows: detail.findings.clone() }
             }
-            aside { class: "issue-side",
+            div { class: "scan-cards",
                 section { class: "card",
                     h2 { {Text::ScansExaminedTitle.get(l)} }
                     match &detail.examined_types {
@@ -634,6 +633,7 @@ pub fn ScanSheet(
                 }
                 {side}
             }
+            {after}
         }
     }
 }

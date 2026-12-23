@@ -61,7 +61,7 @@ lines is one issue and fifteen occurrences, and a scan reading *28 issues · 56 
 a list of 56 rows has lost nothing and duplicated nothing. The history and the dashboard's recent
 scans show the issue count.
 
-![A scan: summary counts, examined security types, plugins state (one produced, one not applicable) and findings.](../assets/screens/en/scan-detail.png)
+![A scan: summary counts, the evidence to download, then the occurrences over the whole width.](../assets/screens/en/scan-detail.png)
 
 ![Scan detail in dark mode.](../assets/screens/en/scan-detail-dark.png)
 
@@ -75,7 +75,7 @@ or for an image the digest that was pulled. A scanner that did not run has no li
 an agent older than 1.0.0-rc.3 says nothing was reported rather than showing empty lines.
 Each scanner's **Details** open every recorded value, whole.
 
-![Provenance: the runs on one line of time, then each scanner with its version, exit code, image and output.](../assets/screens/en/scan-provenance.png)
+![Provenance: the runs on one line of time, then each scanner with its version, exit code, image and output, a card each.](../assets/screens/en/scan-provenance.png)
 
 The raw outputs are kept beside the normalised findings — the SBOM as the cataloguer produced it, and
 the JSON of Grype, Semgrep, Gitleaks and Checkov — and leave together as the scan's signed

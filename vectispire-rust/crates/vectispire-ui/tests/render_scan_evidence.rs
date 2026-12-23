@@ -89,20 +89,21 @@ fn each_scanner_run_is_shown_with_what_it_ran_on() {
         "2026-12-01 10:00:05",
         "2026-12-01 10:00:41",
         "exit 1",
-        "output kept, 18.0 KiB",
+        "<dd>kept, 18.0 KiB</dd>",
         "<dt>Vulnerability database</dt><dd><code>5.2026-12-01</code></dd>",
         "<dt>Database generation</dt><dd><code>5</code></dd>",
         "ab12",
         "gitleaks",
         "zricethezav/gitleaks:v8.21.2",
         "stopped before it exited",
-        "output not kept: removed by retention on 2026-12-10",
+        "not kept: removed by retention on 2026-12-10",
     ] {
         assert!(en.contains(expected), "{expected} missing from {en}");
     }
     // What the runtime did not say is said missing, once for each of gitleaks' absent digest and version.
     assert!(
-        en.contains("version not reported") && en.contains("image digest not reported"),
+        en.contains("<dt>Version</dt><dd>not reported</dd>")
+            && en.contains("<dt>Image digest</dt><dd><code>not reported</code></dd>"),
         "{en}"
     );
     assert!(!en.contains("reported no evidence"), "{en}");
@@ -114,7 +115,7 @@ fn each_scanner_run_is_shown_with_what_it_ran_on() {
     for expected in [
         "Commit cloné",
         "sortie 1",
-        "sortie gardée, 18,0 Kio",
+        "<dd>gardée, 18,0 Kio</dd>",
         "Base de vulnérabilités",
     ] {
         assert!(fr.contains(expected), "{expected} missing from {fr}");
@@ -141,10 +142,10 @@ fn a_real_record_is_read_as_words_not_as_json() {
         provenance("repository", true, &[syft.clone(), grype.clone()]),
     );
     for expected in [
-        "output kept as the scan’s SBOM",
-        "Vulnerability database of 2026-12-21",
-        "<code>anchore/grype</code>",
-        &format!(r#"<code title="{digest}">sha256:1288ea4c8b38…</code>"#),
+        "<dd>kept as the scan’s SBOM</dd>",
+        "<dt>Vulnerability database</dt><dd>2026-12-21</dd>",
+        "<dt>Image</dt><dd>anchore/grype</dd>",
+        &format!("<dt>Image digest</dt><dd><code>{digest}</code></dd>"),
         "<dt>Vulnerability database › providers › alma</dt><dd><code>captured: 2026-12-21T00:21:08Z, input: xxh64:f135</code></dd>",
     ] {
         assert!(html.contains(expected), "{expected} missing from {html}");
@@ -153,8 +154,8 @@ fn a_real_record_is_read_as_words_not_as_json() {
     assert!(!html.contains("{&#34;") && !html.contains("{\""), "{html}");
     let fr = card(Lang::Fr, provenance("repository", true, &[syft, grype]));
     assert!(
-        fr.contains("sortie gardée comme SBOM du scan")
-            && fr.contains("Base de vulnérabilités du 2026-12-21"),
+        fr.contains("<dd>gardée comme SBOM du scan</dd>")
+            && fr.contains("<dt>Base de vulnérabilités</dt><dd>2026-12-21</dd>"),
         "{fr}"
     );
 }
