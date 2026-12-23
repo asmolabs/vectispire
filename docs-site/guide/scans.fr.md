@@ -66,7 +66,7 @@ fichier sur quinze lignes fait une issue et quinze occurrences, et un scan qui a
 56 occurrences* au-dessus d'une liste de 56 lignes n'a rien perdu ni rien dupliqué. L'historique et
 les dernières analyses de la vue d'ensemble montrent le nombre d'issues.
 
-![Un scan : compteurs de synthèse, types examinés, état des plugins (un produit, un non applicable) et occurrences.](../assets/screens/fr/scan-detail.png)
+![Un scan : compteurs de synthèse, les preuves à télécharger, puis les occurrences sur toute la largeur.](../assets/screens/fr/scan-detail.png)
 
 ![Détail d'un scan en thème sombre.](../assets/screens/fr/scan-detail-dark.png)
 
@@ -81,7 +81,7 @@ tourné n'a pas de ligne, et un scan fait par un agent antérieur à 1.0.0-rc.3 
 rapporté plutôt que de montrer des lignes vides.
 Les **Détails** de chaque scanner ouvrent toutes les valeurs consignées, entières.
 
-![Provenance : les exécutions sur une même ligne de temps, puis chaque scanner avec sa version, son code de sortie, son image et sa sortie.](../assets/screens/fr/scan-provenance.png)
+![Provenance : les exécutions sur une même ligne de temps, puis une carte par scanner : version, code de sortie, image et sortie.](../assets/screens/fr/scan-provenance.png)
 
 Les sorties brutes sont conservées à côté des constats normalisés — le SBOM tel que le catalogueur l'a
 produit, et le JSON de Grype, Semgrep, Gitleaks et Checkov — et sortent ensemble dans le

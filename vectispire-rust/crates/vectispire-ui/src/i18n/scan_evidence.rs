@@ -16,17 +16,16 @@ words! {
             "L’exécutant a rapporté ses preuves et aucune exécution de scanner : aucun scanner n’a tourné dans ce scan.";
         ColTool => "Scanner", "Scanner";
         ColVersion => "Version", "Version";
+        ColStarted => "Started", "Début";
+        ColEnded => "Ended", "Fin";
         ColExit => "Exit code", "Code de sortie";
         ColRaw => "Raw output", "Sortie brute";
         ColImage => "Image", "Image";
         ColDigest => "Image digest", "Empreinte de l’image";
         Stopped => "stopped before it exited", "arrêté avant sa sortie";
-        RawKept => "output kept, {{size}}", "sortie gardée, {{size}}";
-        RawIsSbom => "output kept as the scan’s SBOM", "sortie gardée comme SBOM du scan";
+        RawKept => "kept, {{size}}", "gardée, {{size}}";
+        RawIsSbom => "kept as the scan’s SBOM", "gardée comme SBOM du scan";
         RunDetails => "Details", "Détails";
-        VersionMissing => "version {{missing}}", "version : {{missing}}";
-        DigestMissing => "image digest {{missing}}", "empreinte de l’image : {{missing}}";
-        ReadDatabaseOf => "Vulnerability database of {{date}}", "Base de vulnérabilités du {{date}}";
         RawSum => "SHA-256 of the output", "SHA-256 de la sortie";
         ReadDatabase => "Vulnerability database", "Base de vulnérabilités";
         ReadGeneration => "Database generation", "Génération de la base";
@@ -35,9 +34,9 @@ words! {
         ReadRuleFiles => "Rule files", "Fichiers de règles";
         ReadConfig => "Configuration’s SHA-256", "SHA-256 de la configuration";
         ReadRedacted => "Fields redacted", "Champs caviardés";
-        RawKeptUnsized => "output kept", "sortie gardée";
-        RawNotKept => "output not kept: {{reason}}", "sortie non gardée : {{reason}}";
-        RawNotKeptNoReason => "output not kept", "sortie non gardée";
+        RawKeptUnsized => "kept", "gardée";
+        RawNotKept => "not kept: {{reason}}", "non gardée : {{reason}}";
+        RawNotKeptNoReason => "not kept", "non gardée";
         LoadFailed => "Could not load this scan’s provenance.", "Impossible de charger la provenance de ce scan.";
         Download => "Download evidence", "Télécharger les preuves";
         DownloadHint => "A zip signed by the platform’s key: the scan’s provenance, its SBOM and each scanner’s kept output, never a secret’s value. VERIFY.txt inside says how to check the signature.",

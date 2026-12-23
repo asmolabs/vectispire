@@ -7929,11 +7929,18 @@ figure.timeline .track {
   fill: var(--surface-2);
 }
 
+/* On half the card's width the figure is drawn smaller than its size: its words larger, to come out readable. */
+.provenance .timeline .lane,
+.provenance .timeline .took,
+.provenance .timeline .axis {
+  font-size: 16px;
+}
+
 /* A phone draws the figure at half its size: the words twice as large, to be read at all. */
 @media (max-width: 560px) {
-  figure.timeline .lane,
-  figure.timeline .took,
-  figure.timeline .axis {
+  .provenance .timeline .lane,
+  .provenance .timeline .took,
+  .provenance .timeline .axis {
     font-size: 20px;
   }
 }
@@ -7954,57 +7961,89 @@ figure.timeline .exit-stopped {
   fill: var(--mark-critical);
 }
 
-/* A scan's scanners: a run each, on short lines; everything recorded, whole, in its fold. */
+/* A scan's page: one block under another over the whole width, its smaller cards in a row that fills it. */
+.scan-body {
+  margin-top: var(--space-4);
+}
+
+.scan-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(18rem, 100%), 1fr));
+  gap: var(--space-4);
+}
+
+/* What was scanned beside the runs' line of time; then a card for each scanner, everything recorded in its fold. */
+.provenance {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(24rem, 100%), 1fr));
+  gap: var(--space-4);
+}
+
+.provenance figure.timeline {
+  margin: 0;
+}
+
 ul.runs {
-  margin: var(--space-3) 0 0;
+  /* Not a grid: five cards by three would leave a hole; the last row's cards grow to fill it. */
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  margin: var(--space-4) 0 0;
   padding: 0;
   list-style: none;
 }
 
 ul.runs > li {
-  padding: var(--space-3) 0;
-  border-top: 1px solid var(--border);
-}
-
-ul.runs > li > p {
+  flex: 1 1 min(18rem, 100%);
+  min-width: 0;
   margin: 0;
-  font-size: var(--text-sm);
-  overflow-wrap: anywhere;
+  padding: var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
 }
 
-ul.runs > li > p.run-head {
+ul.runs .run-head {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
+  justify-content: space-between;
   gap: var(--space-2);
-  margin-bottom: var(--space-1);
-  font-size: inherit;
+  margin-bottom: var(--space-3);
 }
 
-ul.runs > li > details {
-  margin-bottom: 0;
+ul.runs .run-head h3 {
+  margin: 0;
+  font-size: var(--text-lg);
 }
 
 ul.runs dl.facts {
   display: grid;
-  grid-template-columns: 14rem minmax(0, 1fr);
-  gap: var(--space-1) var(--space-3);
+  grid-template-columns: 6.5rem minmax(0, 1fr);
+  gap: var(--space-2) var(--space-3);
+  margin: 0;
+  font-size: var(--text-sm);
+}
+
+ul.runs dl.whole {
   margin: var(--space-2) 0 0;
   font-size: var(--text-sm);
 }
 
-ul.runs dl.facts dt {
+ul.runs dt {
   color: var(--text-muted);
+  font-weight: 400;
 }
 
-ul.runs dl.facts dd {
-  margin: 0 0 var(--space-1);
+ul.runs dd {
+  margin: 0;
+  overflow-wrap: anywhere;
 }
 
-@media (max-width: 860px) {
-  ul.runs dl.facts {
-    grid-template-columns: minmax(0, 1fr);
-  }
+ul.runs dl.whole dd {
+  margin-bottom: var(--space-2);
+}
+
+ul.runs > li > details {
+  margin: var(--space-3) 0 0;
 }
 
 /* Between the figures and the occurrences: what it is on the left, the button on the right, so the occurrences stay

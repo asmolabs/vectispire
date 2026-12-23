@@ -97,16 +97,23 @@ pub fn ProvenanceCard(lang: Lang, provenance: ScanProvenance) -> Element {
     let l = lang;
     let missing = Words::Missing.get(l);
     rsx! {
-        crate::pages::Explained { lang: l, class: "muted", text: Words::Explain.get(l).to_owned() }
-        dl { class: "facts",
-            // The target's kind decides which of the two is the fact: a repository has no image digest, and
-            // saying "not reported" for it would suggest one was expected.
-            if provenance.target_kind == "container" {
-                dt { {Words::ImageDigest.get(l)} }
-                dd { code { {provenance.image_digest.clone().unwrap_or_else(|| missing.to_owned())} } }
-            } else {
-                dt { {Words::Commit.get(l)} }
-                dd { code { {provenance.scanned_commit.clone().unwrap_or_else(|| missing.to_owned())} } }
+        div { class: "provenance",
+            div {
+                crate::pages::Explained { lang: l, class: "muted", text: Words::Explain.get(l).to_owned() }
+                dl { class: "facts",
+                    // The target's kind decides which of the two is the fact: a repository has no image digest, and
+                    // saying "not reported" for it would suggest one was expected.
+                    if provenance.target_kind == "container" {
+                        dt { {Words::ImageDigest.get(l)} }
+                        dd { code { {provenance.image_digest.clone().unwrap_or_else(|| missing.to_owned())} } }
+                    } else {
+                        dt { {Words::Commit.get(l)} }
+                        dd { code { {provenance.scanned_commit.clone().unwrap_or_else(|| missing.to_owned())} } }
+                    }
+                }
+            }
+            if provenance.reported && !provenance.tools.is_empty() {
+                RunTimeline { lang: l, tools: provenance.tools.clone() }
             }
         }
         if !provenance.reported {
@@ -114,7 +121,6 @@ pub fn ProvenanceCard(lang: Lang, provenance: ScanProvenance) -> Element {
         } else if provenance.tools.is_empty() {
             p { class: "notice", {Words::NoTool.get(l)} }
         } else {
-            RunTimeline { lang: l, tools: provenance.tools.clone() }
             ul { class: "runs", aria_label: Words::Title.get(l),
                 for (index, tool) in provenance.tools.iter().enumerate() {
                     ToolRun { key: "{index}", lang: l, tool: tool.clone() }
@@ -124,47 +130,47 @@ pub fn ProvenanceCard(lang: Lang, provenance: ScanProvenance) -> Element {
     }
 }
 
-/// One scanner's run: what a reader looks for on four short lines — the scanner and its exit, its image, its
-/// times and output, the age of the database it read — and every recorded value whole in a fold. A table of
-/// eight columns held it before: it scrolled sideways in its card, and Grype's database was a paragraph of JSON.
+/// One scanner's run, a card: its name and exit, then what a reader looks for, each under its name — and every
+/// recorded value whole in a fold. A table of eight columns held the runs before: it scrolled sideways, and Grype's
+/// database was a paragraph of JSON.
 #[component]
 fn ToolRun(lang: Lang, tool: ToolProvenance) -> Element {
     let l = lang;
     let missing = Words::Missing.get(l);
-    let (name, _) = tool
-        .image_ref
-        .split_once('@')
-        .unwrap_or((&tool.image_ref, ""));
+    let name = tool.image_ref.split('@').next().unwrap_or_default();
     let exit = match tool.exit_code {
         Some(_) => "tag",
         None => "tag verdict-failing",
     };
+    let took = charts::duration((tool.ended_at - tool.started_at).as_seconds_f64());
     rsx! {
         li {
-            p { class: "run-head",
-                strong { "{tool.tool}" }
-                span { class: "version", {tool.tool_version.clone().unwrap_or_else(|| fill(Words::VersionMissing.get(l), &[("missing", missing)]))} }
+            div { class: "run-head",
+                h3 { "{tool.tool}" }
                 span { class: "{exit}", {exit_of(l, &tool).1} }
             }
-            p { class: "muted",
-                code { "{name}" }
-                " \u{b7} "
-                match &tool.image_digest {
-                    Some(digest) => rsx! { code { title: "{digest}", {short_digest(digest)} } },
-                    None => rsx! { {fill(Words::DigestMissing.get(l), &[("missing", missing)])} },
+            dl { class: "facts",
+                dt { {Words::ColVersion.get(l)} }
+                dd { {tool.tool_version.clone().unwrap_or_else(|| missing.to_owned())} }
+                dt { {Text::ScansDuration.get(l)} }
+                dd { "{took}" }
+                // To the second: a scanner's run is often shorter than a minute.
+                dt { {Words::ColStarted.get(l)} }
+                dd { {tool.started_at.display_seconds()} }
+                dt { {Words::ColRaw.get(l)} }
+                dd { {raw_line(l, &tool)} }
+                if let Some(built) = database_built(&tool.details) {
+                    dt { {Words::ReadDatabase.get(l)} }
+                    dd { "{built}" }
                 }
-            }
-            // To the second: a scanner's run is often shorter than a minute.
-            p { class: "muted",
-                {tool.started_at.display_seconds()} " \u{2192} " {tool.ended_at.display_seconds()}
-                " \u{b7} " {raw_line(l, &tool)}
-            }
-            if let Some(built) = database_built(&tool.details) {
-                p { class: "muted", {fill(Words::ReadDatabaseOf.get(l), &[("date", &built)])} }
+                dt { {Words::ColImage.get(l)} }
+                dd { "{name}" }
             }
             details { class: "explain",
                 summary { {Words::RunDetails.get(l)} span { class: "visually-hidden", " \u{b7} {tool.tool}" } }
-                dl { class: "facts",
+                dl { class: "whole",
+                    dt { {Words::ColEnded.get(l)} }
+                    dd { {tool.ended_at.display_seconds()} }
                     dt { {Words::ColImage.get(l)} }
                     dd { code { "{tool.image_ref}" } }
                     dt { {Words::ColDigest.get(l)} }
@@ -180,17 +186,6 @@ fn ToolRun(lang: Lang, tool: ToolProvenance) -> Element {
                 }
             }
         }
-    }
-}
-
-/// A digest's first twelve digits, the length a registry shows; the whole is on hover and in the fold.
-fn short_digest(digest: &str) -> String {
-    match digest.split_once(':') {
-        Some((algorithm, sum)) if sum.chars().count() > 12 => {
-            let head: String = sum.chars().take(12).collect();
-            format!("{algorithm}:{head}\u{2026}")
-        }
-        _ => digest.to_owned(),
     }
 }
 
