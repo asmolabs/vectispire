@@ -80,6 +80,14 @@ un scan actif qui a atteint son budget ; une session de scan qui n'a pas survéc
 autre, ou qui la distingue d'une cible absente. Une règle que ZAP a interrompue à sa propre limite de temps est un
 avertissement qui la nomme.
 
+**Lire ses alertes faibles.** Elles sont affichées et publiées, jamais bloquantes. Le rapport d'une version porte
+d'ordinaire « Cross Site Scripting Weakness (Persistent in JSON Response) » sur quelques lectures — `/projects`,
+`/audit-log`, `/asvs` : ZAP a enregistré `<script>alert(1);</script>` comme nom et l'a relu tel quel. C'est la réponse
+voulue. L'API rend ce qui a été saisi, en JSON, avec `nosniff` et une `Content-Security-Policy` qui n'exécute aucun
+script en ligne ; l'échappement revient à qui l'affiche. L'interface le place comme du texte et n'utilise
+`dangerous_inner_html` nulle part, ce que tient `tests/render_integrations.rs` de `vectispire-ui`. La même alerte en
+moyen ou élevé voudrait dire une réponse HTML, et ferait échouer l'exécution.
+
 **Laissé de côté, exprès, et ce qui le tient à la place.** Les opérations qui mettraient fin à la session du scan
 — déconnexion, changement de mot de passe, enrôlement du second facteur, révocation des sessions, réinitialisation
 du second facteur d'un compte — sont retirées du contrat avant l'import (l'import de ZAP ne respecte pas ses

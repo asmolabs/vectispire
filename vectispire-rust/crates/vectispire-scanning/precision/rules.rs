@@ -16,7 +16,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::sync::LazyLock;
 use vectispire_domain::rule_catalogue::{self, Contents, Entry, Filters};
-use vectispire_domain::rules::StoredFile;
+use vectispire_domain::rules::{StoredFile, languages_read};
 
 /// A rule configuration.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
@@ -149,6 +149,26 @@ fn bundled(into: &mut BTreeMap<String, BTreeSet<u32>>) -> usize {
         .sum()
 }
 
+/// Why source analysis with the bundled rules alone examines nothing in a project of these `languages` — `None`
+/// when a bundled rule reads one of them. **Only the first is an expected absence**: on a project the rules do
+/// read, a step that came back absent is a scanner that failed, and it fails the run like any other.
+pub(crate) fn bundled_reads_none_of(languages: &BTreeSet<String>) -> Option<String> {
+    let read = languages_read(&[]);
+    if languages
+        .iter()
+        .any(|language| read.iter().any(|r| r.wire_name() == language))
+    {
+        return None;
+    }
+    let names = |all: Vec<&str>| all.join(", ");
+    Some(format!(
+        "expected: the rules Vectispire ships read only {}, and this project was measured for {}. A scan with an \
+         imported catalogue, below, is what an operator runs on it",
+        names(read.iter().map(|r| r.wire_name()).collect()),
+        names(languages.iter().map(String::as_str).collect()),
+    ))
+}
+
 /// One configuration for a project's `languages`.
 ///
 /// # Errors
@@ -236,6 +256,20 @@ mod tests {
         assert_eq!(placed.hash, None);
         assert!(placed.rules >= 1);
         assert!(!placed.cwes.contains_key("sqli"));
+    }
+
+    #[test]
+    fn only_a_project_no_bundled_rule_reads_may_come_back_unexamined() {
+        let of = |names: &[&str]| {
+            bundled_reads_none_of(&names.iter().map(|n| (*n).to_owned()).collect())
+        };
+        let reason = of(&["javascript", "typescript"]).expect("no bundled rule reads them");
+        assert!(
+            reason.contains("read only python") && reason.contains("javascript, typescript"),
+            "{reason}"
+        );
+        // A scanner that failed on a project the rules do read is not "nothing to examine".
+        assert_eq!(of(&["java", "python"]), None);
     }
 
     #[test]
