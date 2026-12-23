@@ -7,7 +7,7 @@ use super::table::{
     Direction, ServerPager, ServerSortHeader, SortHeader, SortKey, TablePager, use_table,
 };
 use super::words::{finding_type, minute, scan_status, severity};
-use super::{Downloads, Loaded, LoadedValue, Offer, ScanEvidence, use_api};
+use super::{Downloads, Loaded, LoadedValue, Offer, ScanEvidence, ScanMade, use_api};
 use crate::api::ScanExport;
 use crate::api::{BacklogFilter, ScanFilter};
 use crate::app::{Route, use_lang};
@@ -547,12 +547,13 @@ fn plugin_tint(plugin: &PluginOutcome) -> &'static str {
 
 /// One scan — a pure component. Its number and state, its target, branch and version, when and how long; its
 /// three counts as figures; then what it found beside what it examined and what each plugin did. `side` goes
-/// under those, `after` under the findings.
+/// under those, `after` under the findings, `before` across the page between the figures and the findings.
 #[component]
 pub fn ScanSheet(
     lang: Lang,
     detail: ScanDetailView,
     #[props(default)] side: Option<Element>,
+    #[props(default)] before: Option<Element>,
     #[props(default)] after: Option<Element>,
 ) -> Element {
     let l = lang;
@@ -594,6 +595,7 @@ pub fn ScanSheet(
                 p { class: "kpi-label", {Text::ScansDuration.get(l)} }
                 p { class: "kpi-value", {duration(scan.duration_ms)} } }
         }
+        {before}
         div { class: "issue-grid scan-grid",
             div { class: "issue-main",
                 section { class: "card",
@@ -686,7 +688,8 @@ pub fn ScanDetail(id: i64) -> Element {
                     // 404, and a second refusal under the first would say nothing new. Keyed by the scan, so a zip
                     // prepared for one scan is never offered on the next one's page.
                     let evidence = rsx! { ScanEvidence { key: "{found.scan.id}", lang: l, scan: found.scan.id } };
-                    rsx! { ScanSheet { lang: l, detail: found.clone(), side: documents, after: evidence } }
+                    let made = rsx! { ScanMade { key: "{found.scan.id}", lang: l, scan: found.scan.id } };
+                    rsx! { ScanSheet { lang: l, detail: found.clone(), side: documents, before: evidence, after: made } }
                 })}
         }
     }

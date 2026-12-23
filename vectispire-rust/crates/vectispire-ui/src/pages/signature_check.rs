@@ -100,7 +100,7 @@ pub fn SignatureCheck(lang: Lang, on_close: EventHandler<()>) -> Element {
     let ready = !payload().trim().is_empty() && !signature().trim().is_empty();
     let running = checking() == Checking::Running;
     rsx! {
-        Dialog { label: Words::VerifierTitle.get(l).to_owned(), on_cancel: on_close,
+        Dialog { label: Words::VerifierTitle.get(l).to_owned(), close: crate::i18n::Text::CommonClose.get(l), on_cancel: on_close,
             h2 { {Words::VerifierTitle.get(l)} }
             p { class: "muted", {Words::VerifyHelp.get(l)} }
             form { class: "signature-check", onsubmit: check,
@@ -124,8 +124,6 @@ pub fn SignatureCheck(lang: Lang, on_close: EventHandler<()>) -> Element {
                     // outside the dialog, where Escape and Tab's containment no longer reach it.
                     button { r#type: "submit", disabled: !ready, aria_disabled: running,
                         {if running { Words::Verifying.get(l) } else { Words::VerifySubmit.get(l) }} }
-                    button { r#type: "button", class: "link", onclick: move |_| on_close.call(()),
-                        {crate::i18n::Text::CommonClose.get(l)} }
                 }
             }
             div { aria_live: "polite",

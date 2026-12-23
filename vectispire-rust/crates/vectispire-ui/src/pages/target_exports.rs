@@ -67,7 +67,7 @@ pub fn TargetExports(
     rsx! {
         // A dialog, as the SBOM's: inserted over the table, the panel pushed the list down and stayed open
         // beside whatever was opened next.
-        super::Dialog { label: fill(Text::ExportsTitle.get(l), &[("name", &name)]), class: "form-dialog", on_cancel: on_close,
+        super::Dialog { label: fill(Text::ExportsTitle.get(l), &[("name", &name)]), class: "form-dialog", close: Text::CommonClose.get(l), on_cancel: on_close,
             h2 { {fill(Text::ExportsTitle.get(l), &[("name", &name)])} }
             p { class: "muted", {Text::ExportsHint.get(l)} }
             div { class: "filters",
@@ -88,7 +88,6 @@ pub fn TargetExports(
             div { class: "actions",
                 button { r#type: "button", disabled: preparing, onclick: { let mut ask = ask.clone(); move |_| ask(TargetExport::CompleteCsv) }, {Text::ExportsCsv.get(l)} }
                 button { r#type: "button", disabled: preparing, onclick: { let mut ask = ask.clone(); move |_| ask(TargetExport::Report) }, {Text::ExportsPdf.get(l)} }
-                button { r#type: "button", class: "link", onclick: move |_| on_close.call(()), {Text::ExportsClose.get(l)} }
             }
             match export() {
                 Export::Idle => rsx! {},

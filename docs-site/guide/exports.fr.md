@@ -197,7 +197,7 @@ n'a pas de provenance, et le dit.
 scan dont il voit la cible. Toute autre personne s'entend dire que le scan n'existe pas (404). Chaque
 téléchargement est audité (`SCAN_EVIDENCE_EXPORTED`) et envoyé au SIEM comme `VECTI-SEC-041`. La
 provenance seule — sans fichier brut — est montrée sur la page du scan à quiconque voit le scan, dans sa
-carte **Provenance** ; **Télécharger les preuves** n'apparaît dessous que pour les rôles ci-dessus. Un scan
+carte **Provenance** ; **Télécharger les preuves** est dans une carte **Preuves** au-dessus des occurrences, et seulement pour les rôles ci-dessus. Un scan
 dont l'exécutant n'a rien rapporté le dit là, au lieu de ne lister aucun scanner.
 
 ## Des documents écrits pour des gens

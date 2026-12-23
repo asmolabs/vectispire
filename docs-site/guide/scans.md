@@ -73,6 +73,9 @@ when it started and ended and its exit code, and what it read: Grype's vulnerabi
 it was built, Semgrep's rule set, the Gitleaks configuration. It also names the commit that was cloned,
 or for an image the digest that was pulled. A scanner that did not run has no line, and a scan made by
 an agent older than 1.0.0-rc.3 says nothing was reported rather than showing empty lines.
+Each scanner's **Details** open every recorded value, whole.
+
+![Provenance: the runs on one line of time, then each scanner with its version, exit code, image and output.](../assets/screens/en/scan-provenance.png)
 
 The raw outputs are kept beside the normalised findings — the SBOM as the cataloguer produced it, and
 the JSON of Grype, Semgrep, Gitleaks and Checkov — and leave together as the scan's signed

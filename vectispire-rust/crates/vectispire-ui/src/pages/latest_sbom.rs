@@ -124,7 +124,7 @@ pub fn LatestSbomDialog(
     let header = fill(Text::SbomHeader.get(l), &[("name", &name)]);
     let busy = matches!(save, SbomSave::Preparing(_));
     rsx! {
-        Dialog { label: header.clone(), on_cancel: on_close,
+        Dialog { label: header.clone(), close: Text::CommonClose.get(l), on_cancel: on_close,
             h2 { "{header}" }
             // Live, so a screen reader hears which scan was found, or why none, once the answer arrives.
             div { aria_live: "polite", {children} }
@@ -139,7 +139,6 @@ pub fn LatestSbomDialog(
                         }.get(l)}
                     }
                 }
-                button { r#type: "button", class: "link", onclick: move |_| on_close.call(()), {Text::CommonClose.get(l)} }
             }
             match save {
                 SbomSave::Idle => rsx! {},

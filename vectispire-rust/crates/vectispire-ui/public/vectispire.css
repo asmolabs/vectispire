@@ -2604,7 +2604,8 @@ button.link-button {
 }
 
 .issue-main h2,
-.issue-side h2 {
+.issue-side h2,
+.scan-detail > .card.evidence h2 {
   margin-top: 0;
   font-size: var(--text-sm);
   font-weight: 650;
@@ -7928,6 +7929,15 @@ figure.timeline .track {
   fill: var(--surface-2);
 }
 
+/* A phone draws the figure at half its size: the words twice as large, to be read at all. */
+@media (max-width: 560px) {
+  figure.timeline .lane,
+  figure.timeline .took,
+  figure.timeline .axis {
+    font-size: 20px;
+  }
+}
+
 figure.timeline .run {
   transform-box: fill-box;
 }
@@ -7942,6 +7952,85 @@ figure.timeline .exit-other {
 
 figure.timeline .exit-stopped {
   fill: var(--mark-critical);
+}
+
+/* A scan's scanners: a run each, on short lines; everything recorded, whole, in its fold. */
+ul.runs {
+  margin: var(--space-3) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+ul.runs > li {
+  padding: var(--space-3) 0;
+  border-top: 1px solid var(--border);
+}
+
+ul.runs > li > p {
+  margin: 0;
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+ul.runs > li > p.run-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-1);
+  font-size: inherit;
+}
+
+ul.runs > li > details {
+  margin-bottom: 0;
+}
+
+ul.runs dl.facts {
+  display: grid;
+  grid-template-columns: 14rem minmax(0, 1fr);
+  gap: var(--space-1) var(--space-3);
+  margin: var(--space-2) 0 0;
+  font-size: var(--text-sm);
+}
+
+ul.runs dl.facts dt {
+  color: var(--text-muted);
+}
+
+ul.runs dl.facts dd {
+  margin: 0 0 var(--space-1);
+}
+
+@media (max-width: 860px) {
+  ul.runs dl.facts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Between the figures and the occurrences: what it is on the left, the button on the right, so the occurrences stay
+   in the first screen. */
+.scan-detail > .card.evidence {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: var(--space-4);
+  margin-top: var(--space-4);
+}
+
+.scan-detail > .card.evidence > * {
+  grid-column: 1;
+}
+
+.scan-detail > .card.evidence > .actions {
+  grid-column: 2;
+  grid-row: 1 / span 3;
+  align-self: center;
+}
+
+@media (max-width: 860px) {
+  .scan-detail > .card.evidence > .actions {
+    grid-column: 1;
+    grid-row: auto;
+  }
 }
 
 .card.evidence h2 {
@@ -8001,6 +8090,23 @@ figure.timeline .exit-stopped {
 
 .confirm:focus-visible {
   outline: 3px solid var(--focus);
+}
+
+/* The cross of a dialog that asks nothing: in the corner, whatever the content; the title leaves it its place. */
+.confirm:has(> .dialog-close) {
+  position: relative;
+}
+
+.confirm > .dialog-close {
+  position: absolute;
+  top: var(--space-3);
+  right: var(--space-3);
+  font-size: 1.25rem;
+  line-height: 1;
+}
+
+.confirm > .dialog-close + h2 {
+  padding-right: 2.5rem;
 }
 
 .confirm > h2 {

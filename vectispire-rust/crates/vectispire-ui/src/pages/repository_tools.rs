@@ -607,7 +607,7 @@ pub fn BadgePanel(
     };
     let title = fill(ProjectWords::BadgeTitleOf.get(l), &[("name", &name)]);
     rsx! {
-        super::Dialog { label: title.clone(), on_cancel: on_close,
+        super::Dialog { label: title.clone(), close: crate::i18n::Text::CommonClose.get(l), on_cancel: on_close,
             h2 { "{title}" }
             if let Some(message) = error() { p { class: "error", role: "alert", "{message}" } }
             {Loaded::of(l, badge).show(|state| rsx! {
@@ -636,9 +636,6 @@ pub fn BadgePanel(
                     },
                 }
             })}
-            div { class: "actions",
-                button { r#type: "button", class: "link", onclick: move |_| on_close.call(()), {ProjectWords::Close.get(l)} }
-            }
         }
     }
 }

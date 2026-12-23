@@ -200,7 +200,6 @@ words! {
         Copy => "Copy", "Copier";
         Copied => "Copied", "Copié";
         CopyRefused => "The browser refused the copy: select the snippet and copy it.", "Le navigateur a refusé la copie : sélectionnez l'extrait et copiez-le.";
-        Close => "Close", "Fermer";
         ConfigRequired => "Required configuration:", "Configuration requise :";
         CreateMaskedVariable => "Create a masked pipeline variable named", "Créez une variable de pipeline masquée nommée";
         PipelineVariableHelp => "in your CI/CD settings. A dedicated API key can be issued from", "dans les paramètres de votre dépôt CI/CD. Vous pouvez générer une clé API dédiée dans la section";

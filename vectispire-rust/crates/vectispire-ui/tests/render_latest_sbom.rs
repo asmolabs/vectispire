@@ -209,3 +209,20 @@ fn a_document_is_saved_under_the_clis_name() {
         "/api/v1/cyclonedx/scans/42/cyclonedx-vex.json"
     );
 }
+
+/// The way out is a cross in the corner, first in the dialog: a "Close" link beside the document buttons was not
+/// seen as one.
+#[test]
+fn the_dialog_is_left_by_a_cross_in_its_corner() {
+    for (lang, name) in [(Lang::En, "Close"), (Lang::Fr, "Fermer")] {
+        let html = render(lang, Shown::Looking, SbomSave::Idle);
+        let first = html.split("<button").nth(1).expect("a button");
+        assert!(first.contains("dialog-close"), "{first}");
+        assert!(first.contains(&format!("aria-label=\"{name}\"")), "{first}");
+        assert_eq!(
+            html.matches(name).count(),
+            2,
+            "said once, by the cross: {html}"
+        );
+    }
+}

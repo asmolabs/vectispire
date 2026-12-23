@@ -88,18 +88,23 @@ fn each_scanner_run_is_shown_with_what_it_ran_on() {
         "0.87.0",
         "2026-12-01 10:00:05",
         "2026-12-01 10:00:41",
-        "<td>1</td>",
-        "kept — 18432 bytes",
-        "Read: database: 5.2026-12-01, databaseGeneration: 5",
+        "exit 1",
+        "output kept, 18.0 KiB",
+        "<dt>Vulnerability database</dt><dd><code>5.2026-12-01</code></dd>",
+        "<dt>Database generation</dt><dd><code>5</code></dd>",
+        "ab12",
         "gitleaks",
         "zricethezav/gitleaks:v8.21.2",
         "stopped before it exited",
-        "not kept — removed by retention on 2026-12-10",
+        "output not kept: removed by retention on 2026-12-10",
     ] {
         assert!(en.contains(expected), "{expected} missing from {en}");
     }
     // What the runtime did not say is said missing, once for each of gitleaks' absent digest and version.
-    assert_eq!(en.matches("not reported").count(), 2, "{en}");
+    assert!(
+        en.contains("version not reported") && en.contains("image digest not reported"),
+        "{en}"
+    );
     assert!(!en.contains("reported no evidence"), "{en}");
     assert!(
         !en.contains("Image digest pulled"),
@@ -108,12 +113,50 @@ fn each_scanner_run_is_shown_with_what_it_ran_on() {
     let fr = card(Lang::Fr, provenance("repository", true, &[grype()]));
     for expected in [
         "Commit cloné",
-        "Code de sortie",
-        "gardée — 18432 octets",
-        "Lu : database",
+        "sortie 1",
+        "sortie gardée, 18,0 Kio",
+        "Base de vulnérabilités",
     ] {
         assert!(fr.contains(expected), "{expected} missing from {fr}");
     }
+}
+
+/// What a real executor records: Grype describes its database as nested objects, Syft's output is the scan's SBOM
+/// and the image is named by its digest.
+#[test]
+fn a_real_record_is_read_as_words_not_as_json() {
+    let digest = format!("sha256:{}", "1288ea4c8b38".repeat(5) + "abcd");
+    let mut grype = grype();
+    grype["imageRef"] = json!(format!("anchore/grype@{digest}"));
+    grype["imageDigest"] = json!(digest);
+    grype["details"] = json!({"database": {
+        "status": {"schemaVersion": "v6.1.11", "built": "2026-12-21T06:26:26Z", "valid": true},
+        "providers": {"alma": {"captured": "2026-12-21T00:21:08Z", "input": "xxh64:f135"}}}});
+    let mut syft = gitleaks();
+    syft["tool"] = json!("syft");
+    syft["exitCode"] = json!(0);
+    syft["rawAbsentReason"] = json!("Kept as the scan's SBOM, not stored twice.");
+    let html = card(
+        Lang::En,
+        provenance("repository", true, &[syft.clone(), grype.clone()]),
+    );
+    for expected in [
+        "output kept as the scan’s SBOM",
+        "Vulnerability database of 2026-12-21",
+        "<code>anchore/grype</code>",
+        &format!(r#"<code title="{digest}">sha256:1288ea4c8b38…</code>"#),
+        "<dt>Vulnerability database › providers › alma</dt><dd><code>captured: 2026-12-21T00:21:08Z, input: xxh64:f135</code></dd>",
+    ] {
+        assert!(html.contains(expected), "{expected} missing from {html}");
+    }
+    assert!(!html.contains("not kept"), "the SBOM is kept: {html}");
+    assert!(!html.contains("{&#34;") && !html.contains("{\""), "{html}");
+    let fr = card(Lang::Fr, provenance("repository", true, &[syft, grype]));
+    assert!(
+        fr.contains("sortie gardée comme SBOM du scan")
+            && fr.contains("Base de vulnérabilités du 2026-12-21"),
+        "{fr}"
+    );
 }
 
 #[test]
@@ -162,10 +205,7 @@ fn an_executor_that_reported_nothing_is_not_a_scan_where_nothing_ran() {
         "{en}"
     );
     assert!(!en.contains("none of the scanners ran"), "{en}");
-    assert!(
-        !en.contains("<table"),
-        "no empty table to read as no run: {en}"
-    );
+    assert!(!en.contains("<ul"), "no empty list to read as no run: {en}");
     let fr = card(Lang::Fr, provenance("repository", false, &[]));
     assert!(
         fr.contains("n’a rapporté aucune preuve") && !fr.contains("aucun scanner n’a tourné"),
