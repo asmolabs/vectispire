@@ -466,11 +466,15 @@ impl Run {
                 .await
                 .map_err(|e| format!("{id}: {e}"))?;
             for kind in kinds {
-                let not_run =
-                    kind == Kind::Sast && choice == Choice::Bundled && artifacts.sast.is_none();
+                // The scan's own words are "did not run, or covered too few files", which in a published report
+                // reads as a failure nobody explained: the reason says why nothing was there to examine.
+                let unexamined =
+                    (kind == Kind::Sast && choice == Choice::Bundled && artifacts.sast.is_none())
+                        .then(|| rules::bundled_reads_none_of(&languages))
+                        .flatten();
                 let outcome = match (kind, &cases, &curated) {
-                    _ if not_run => Outcome::NotRun {
-                        reason: absent(&artifacts, "SAST"),
+                    _ if unexamined.is_some() => Outcome::NotRun {
+                        reason: unexamined.unwrap_or_default(),
                     },
                     (Kind::Sast, Some(cases), _) => Outcome::ExpectedResults(score::benchmark(
                         cases,
