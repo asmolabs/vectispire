@@ -137,7 +137,7 @@ pub fn IssueRawOutputCard(
             dd { {record.exit_code.map_or_else(|| ScanWords::Stopped.get(l).to_owned(), |code| code.to_string())} }
             if let Some(bytes) = record.raw_bytes {
                 dt { {ScanWords::ColRaw.get(l)} }
-                dd { {fill(ScanWords::RawKept.get(l), &[("bytes", &bytes.to_string())])} }
+                dd { {crate::pages::project_reports::size_words(l, Some(bytes))} }
             }
             if let Some(sha) = &record.raw_sha256 {
                 dt { "SHA-256" }

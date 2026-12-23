@@ -79,6 +79,9 @@ vulnérabilités de Grype et sa date de construction, le jeu de règles de Semgr
 Gitleaks. Elle nomme aussi le commit cloné, ou pour une image l'empreinte tirée. Un scanner qui n'a pas
 tourné n'a pas de ligne, et un scan fait par un agent antérieur à 1.0.0-rc.3 dit que rien n'a été
 rapporté plutôt que de montrer des lignes vides.
+Les **Détails** de chaque scanner ouvrent toutes les valeurs consignées, entières.
+
+![Provenance : les exécutions sur une même ligne de temps, puis chaque scanner avec sa version, son code de sortie, son image et sa sortie.](../assets/screens/fr/scan-provenance.png)
 
 Les sorties brutes sont conservées à côté des constats normalisés — le SBOM tel que le catalogueur l'a
 produit, et le JSON de Grype, Semgrep, Gitleaks et Checkov — et sortent ensemble dans le

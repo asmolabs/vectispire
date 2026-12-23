@@ -42,14 +42,28 @@ pub enum EvidenceSave {
     Failed(String),
 }
 
-/// The card and, for a role that may take it, the download — the provenance read as the page opens.
+/// How the scan was made, read as the page opens — under what it found: the detail of every scanner's run.
+#[component]
+pub fn ScanMade(lang: Lang, scan: i64) -> Element {
+    let l = lang;
+    let provenance =
+        use_api(move |api, token| async move { api.scan_provenance(&token, scan).await });
+    rsx! {
+        section { class: "card", aria_labelledby: "scan-provenance",
+            h2 { id: "scan-provenance", {Words::Title.get(l)} }
+            {Loaded::of(l, provenance).lead(Words::LoadFailed.get(l))
+                .show(|found| rsx! { ProvenanceCard { lang: l, provenance: found.clone() } })}
+        }
+    }
+}
+
+/// The evidence's download, for a role that may take it; nothing for another. Above the occurrences: under them
+/// and the provenance, it was past two screens of scrolling.
 #[component]
 pub fn ScanEvidence(lang: Lang, scan: i64) -> Element {
     let l = lang;
     let session = use_session();
     let api = use_context::<Api>();
-    let provenance =
-        use_api(move |api, token| async move { api.scan_provenance(&token, scan).await });
     let mut save = use_signal(|| EvidenceSave::Idle);
     let offered = offers_evidence(session().map(|s| s.role()));
     let take = move |()| {
@@ -67,11 +81,6 @@ pub fn ScanEvidence(lang: Lang, scan: i64) -> Element {
         });
     };
     rsx! {
-        section { class: "card", aria_labelledby: "scan-provenance",
-            h2 { id: "scan-provenance", {Words::Title.get(l)} }
-            {Loaded::of(l, provenance).lead(Words::LoadFailed.get(l))
-                .show(|found| rsx! { ProvenanceCard { lang: l, provenance: found.clone() } })}
-        }
         if offered {
             section { class: "card evidence", aria_labelledby: "scan-evidence",
                 h2 { id: "scan-evidence", Icon { glyph: Glyph::Shield } {Words::EvidenceTitle.get(l)} }
@@ -106,42 +115,93 @@ pub fn ProvenanceCard(lang: Lang, provenance: ScanProvenance) -> Element {
             p { class: "notice", {Words::NoTool.get(l)} }
         } else {
             RunTimeline { lang: l, tools: provenance.tools.clone() }
-            div { class: "table-scroll", tabindex: "0", role: "region", aria_label: Words::Title.get(l),
-            table {
-                thead { tr {
-                    th { {Words::ColTool.get(l)} }
-                    th { {Words::ColImage.get(l)} }
-                    th { {Words::ColDigest.get(l)} }
-                    th { {Words::ColVersion.get(l)} }
-                    th { {Words::ColStarted.get(l)} }
-                    th { {Words::ColEnded.get(l)} }
-                    th { {Words::ColExit.get(l)} }
-                    th { {Words::ColRaw.get(l)} }
-                } }
-                tbody {
-                    for (index, tool) in provenance.tools.iter().enumerate() {
-                        tr { key: "{index}",
-                            td {
-                                "{tool.tool}"
-                                if let Some(read) = depends_on(&tool.details) {
-                                    div { class: "muted", {fill(Words::DependsOn.get(l), &[("what", &read)])} }
-                                }
-                            }
-                            td { code { "{tool.image_ref}" } }
-                            td { code { {tool.image_digest.clone().unwrap_or_else(|| missing.to_owned())} } }
-                            td { {tool.tool_version.clone().unwrap_or_else(|| missing.to_owned())} }
-                            // To the second: a scanner's run is often shorter than a minute.
-                            td { {tool.started_at.display_seconds()} }
-                            td { {tool.ended_at.display_seconds()} }
-                            td { {tool.exit_code.map_or_else(|| Words::Stopped.get(l).to_owned(), |code| code.to_string())} }
-                            td { {raw_line(l, tool)} }
-                        }
-                    }
+            ul { class: "runs", aria_label: Words::Title.get(l),
+                for (index, tool) in provenance.tools.iter().enumerate() {
+                    ToolRun { key: "{index}", lang: l, tool: tool.clone() }
                 }
-            }
             }
         }
     }
+}
+
+/// One scanner's run: what a reader looks for on four short lines — the scanner and its exit, its image, its
+/// times and output, the age of the database it read — and every recorded value whole in a fold. A table of
+/// eight columns held it before: it scrolled sideways in its card, and Grype's database was a paragraph of JSON.
+#[component]
+fn ToolRun(lang: Lang, tool: ToolProvenance) -> Element {
+    let l = lang;
+    let missing = Words::Missing.get(l);
+    let (name, _) = tool
+        .image_ref
+        .split_once('@')
+        .unwrap_or((&tool.image_ref, ""));
+    let exit = match tool.exit_code {
+        Some(_) => "tag",
+        None => "tag verdict-failing",
+    };
+    rsx! {
+        li {
+            p { class: "run-head",
+                strong { "{tool.tool}" }
+                span { class: "version", {tool.tool_version.clone().unwrap_or_else(|| fill(Words::VersionMissing.get(l), &[("missing", missing)]))} }
+                span { class: "{exit}", {exit_of(l, &tool).1} }
+            }
+            p { class: "muted",
+                code { "{name}" }
+                " \u{b7} "
+                match &tool.image_digest {
+                    Some(digest) => rsx! { code { title: "{digest}", {short_digest(digest)} } },
+                    None => rsx! { {fill(Words::DigestMissing.get(l), &[("missing", missing)])} },
+                }
+            }
+            // To the second: a scanner's run is often shorter than a minute.
+            p { class: "muted",
+                {tool.started_at.display_seconds()} " \u{2192} " {tool.ended_at.display_seconds()}
+                " \u{b7} " {raw_line(l, &tool)}
+            }
+            if let Some(built) = database_built(&tool.details) {
+                p { class: "muted", {fill(Words::ReadDatabaseOf.get(l), &[("date", &built)])} }
+            }
+            details { class: "explain",
+                summary { {Words::RunDetails.get(l)} span { class: "visually-hidden", " \u{b7} {tool.tool}" } }
+                dl { class: "facts",
+                    dt { {Words::ColImage.get(l)} }
+                    dd { code { "{tool.image_ref}" } }
+                    dt { {Words::ColDigest.get(l)} }
+                    dd { code { {tool.image_digest.clone().unwrap_or_else(|| missing.to_owned())} } }
+                    if let Some(sum) = &tool.raw_sha256 {
+                        dt { {Words::RawSum.get(l)} }
+                        dd { code { "{sum}" } }
+                    }
+                    for (index, (name, value)) in read_by(l, &tool.details).into_iter().enumerate() {
+                        dt { key: "{index}", "{name}" }
+                        dd { code { "{value}" } }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// A digest's first twelve digits, the length a registry shows; the whole is on hover and in the fold.
+fn short_digest(digest: &str) -> String {
+    match digest.split_once(':') {
+        Some((algorithm, sum)) if sum.chars().count() > 12 => {
+            let head: String = sum.chars().take(12).collect();
+            format!("{algorithm}:{head}\u{2026}")
+        }
+        _ => digest.to_owned(),
+    }
+}
+
+/// The day Grype's vulnerability database was built, where its description says it — the first thing asked of a
+/// scan that found nothing.
+fn database_built(details: &serde_json::Map<String, Value>) -> Option<String> {
+    let built = details
+        .get("database")?
+        .pointer("/status/built")?
+        .as_str()?;
+    Some(built.get(..10).unwrap_or(built).to_owned())
 }
 
 /// A run's exit as a bar's class and its words: zero, another code, or stopped before it exited.
@@ -158,7 +218,7 @@ fn exit_of(l: Lang, tool: &ToolProvenance) -> (&'static str, String) {
 
 /// The scanners' runs on one line of time each, from the scan's first start to its last end — drawn from the
 /// recorded times alone. The figure's name says every run, its duration and its exit, for a reader who does not
-/// see the bars; the table below gives the times to the second.
+/// see the bars; the runs below give the times to the second.
 #[component]
 pub fn RunTimeline(lang: Lang, tools: Vec<ToolProvenance>) -> Element {
     let l = lang;
@@ -249,27 +309,68 @@ pub fn EvidenceDownload(lang: Lang, save: EvidenceSave, on_take: EventHandler<()
     }
 }
 
-/// Whether the output is kept, its size, or why not.
+/// Whether the output is kept, its size, or why not. The SBOM is kept, elsewhere: "not kept — kept as the scan's
+/// SBOM" contradicted itself.
 fn raw_line(l: Lang, tool: &ToolProvenance) -> String {
     match (tool.raw_kept, tool.raw_bytes, &tool.raw_absent_reason) {
-        (true, Some(bytes), _) => fill(Words::RawKept.get(l), &[("bytes", &bytes.to_string())]),
+        (true, Some(bytes), _) => fill(
+            Words::RawKept.get(l),
+            &[("size", &super::project_reports::size_words(l, Some(bytes)))],
+        ),
         (true, None, _) => Words::RawKeptUnsized.get(l).to_owned(),
+        (false, _, Some(reason)) if reason == KEPT_AS_SBOM => Words::RawIsSbom.get(l).to_owned(),
         (false, _, Some(reason)) => fill(Words::RawNotKept.get(l), &[("reason", reason)]),
         (false, _, None) => Words::RawNotKeptNoReason.get(l).to_owned(),
     }
 }
 
-/// What else the run read — Grype's database, Semgrep's rules, Gitleaks' configuration — as `name: value`,
-/// in the record's order; `None` when it states nothing.
-fn depends_on(details: &serde_json::Map<String, Value>) -> Option<String> {
-    let read: Vec<String> = details
-        .iter()
-        .map(|(name, value)| match value {
-            Value::String(text) => format!("{name}: {text}"),
-            other => format!("{name}: {other}"),
-        })
-        .collect();
-    (!read.is_empty()).then(|| read.join(", "))
+/// The reason the server records for Syft's output (`vectispire-domain-findings`, `scan_evidence`).
+const KEPT_AS_SBOM: &str = "Kept as the scan's SBOM, not stored twice.";
+
+/// What else the run read — Grype's database, Semgrep's rules, Gitleaks' configuration — a line each, in the
+/// record's order. What holds other objects is opened, down to a line for each of the innermost.
+fn read_by(l: Lang, details: &serde_json::Map<String, Value>) -> Vec<(String, String)> {
+    let mut lines = Vec::new();
+    for (name, value) in details {
+        let label = match name.as_str() {
+            "database" => Words::ReadDatabase.get(l),
+            "databaseGeneration" => Words::ReadGeneration.get(l),
+            "rulesHash" => Words::ReadRules.get(l),
+            "ruleTreeSha256" => Words::ReadRuleTree.get(l),
+            "ruleTreeFiles" => Words::ReadRuleFiles.get(l),
+            "configSha256" => Words::ReadConfig.get(l),
+            "redactedFields" => Words::ReadRedacted.get(l),
+            other => other,
+        };
+        open(label.to_owned(), value, &mut lines);
+    }
+    lines
+}
+
+fn open(name: String, value: &Value, lines: &mut Vec<(String, String)>) {
+    match value {
+        Value::Object(fields) if fields.values().any(Value::is_object) => {
+            for (inner, value) in fields {
+                open(format!("{name} \u{203a} {inner}"), value, lines);
+            }
+        }
+        Value::Object(fields) => {
+            let said: Vec<String> = fields
+                .iter()
+                .map(|(inner, value)| format!("{inner}: {}", plain(value)))
+                .collect();
+            lines.push((name, said.join(", ")));
+        }
+        other => lines.push((name, plain(other))),
+    }
+}
+
+fn plain(value: &Value) -> String {
+    match value {
+        Value::String(text) => text.clone(),
+        Value::Array(items) => items.iter().map(plain).collect::<Vec<_>>().join(", "),
+        other => other.to_string(),
+    }
 }
 
 #[cfg(test)]

@@ -15,23 +15,33 @@ words! {
         NoTool => "The executor reported its evidence and no scanner run: none of the scanners ran in this scan.",
             "L’exécutant a rapporté ses preuves et aucune exécution de scanner : aucun scanner n’a tourné dans ce scan.";
         ColTool => "Scanner", "Scanner";
-        ColImage => "Image", "Image";
-        ColDigest => "Image digest", "Empreinte de l’image";
         ColVersion => "Version", "Version";
-        ColStarted => "Started", "Début";
-        ColEnded => "Ended", "Fin";
         ColExit => "Exit code", "Code de sortie";
         ColRaw => "Raw output", "Sortie brute";
+        ColImage => "Image", "Image";
+        ColDigest => "Image digest", "Empreinte de l’image";
         Stopped => "stopped before it exited", "arrêté avant sa sortie";
-        RawKept => "kept — {{bytes}} bytes", "gardée — {{bytes}} octets";
-        RawKeptUnsized => "kept", "gardée";
-        RawNotKept => "not kept — {{reason}}", "non gardée — {{reason}}";
-        RawNotKeptNoReason => "not kept", "non gardée";
-        DependsOn => "Read: {{what}}", "Lu : {{what}}";
+        RawKept => "output kept, {{size}}", "sortie gardée, {{size}}";
+        RawIsSbom => "output kept as the scan’s SBOM", "sortie gardée comme SBOM du scan";
+        RunDetails => "Details", "Détails";
+        VersionMissing => "version {{missing}}", "version : {{missing}}";
+        DigestMissing => "image digest {{missing}}", "empreinte de l’image : {{missing}}";
+        ReadDatabaseOf => "Vulnerability database of {{date}}", "Base de vulnérabilités du {{date}}";
+        RawSum => "SHA-256 of the output", "SHA-256 de la sortie";
+        ReadDatabase => "Vulnerability database", "Base de vulnérabilités";
+        ReadGeneration => "Database generation", "Génération de la base";
+        ReadRules => "Rules hash", "Empreinte des règles";
+        ReadRuleTree => "Rule files’ SHA-256", "SHA-256 des fichiers de règles";
+        ReadRuleFiles => "Rule files", "Fichiers de règles";
+        ReadConfig => "Configuration’s SHA-256", "SHA-256 de la configuration";
+        ReadRedacted => "Fields redacted", "Champs caviardés";
+        RawKeptUnsized => "output kept", "sortie gardée";
+        RawNotKept => "output not kept: {{reason}}", "sortie non gardée : {{reason}}";
+        RawNotKeptNoReason => "output not kept", "sortie non gardée";
         LoadFailed => "Could not load this scan’s provenance.", "Impossible de charger la provenance de ce scan.";
         Download => "Download evidence", "Télécharger les preuves";
-        DownloadHint => "A zip signed by the platform’s key: this provenance, the scan’s SBOM and each scanner’s kept output, never a secret’s value. VERIFY.txt inside says how to check the signature.",
-            "Un zip signé par la clé de la plateforme : cette provenance, le SBOM du scan et la sortie gardée de chaque scanner, jamais la valeur d’un secret. Le VERIFY.txt qu’il contient dit comment vérifier la signature.";
+        DownloadHint => "A zip signed by the platform’s key: the scan’s provenance, its SBOM and each scanner’s kept output, never a secret’s value. VERIFY.txt inside says how to check the signature.",
+            "Un zip signé par la clé de la plateforme : la provenance du scan, son SBOM et la sortie gardée de chaque scanner, jamais la valeur d’un secret. Le VERIFY.txt qu’il contient dit comment vérifier la signature.";
         Timeline => "Each scanner's run, from the scan's first start", "L’exécution de chaque scanner, depuis le premier départ du scan";
         TimelineLabel => "{{count}} scanner run(s) over {{total}}: {{runs}}", "{{count}} exécution(s) de scanner en {{total}} : {{runs}}";
         TimelineRun => "{{tool}} {{duration}}, {{exit}}", "{{tool}} {{duration}}, {{exit}}";

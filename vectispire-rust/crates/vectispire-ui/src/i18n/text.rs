@@ -716,7 +716,6 @@ words! {
         ExportsPreparing => "Preparing…", "Préparation…";
         ExportsSave => "Save {{file}}", "Enregistrer {{file}}";
         ExportsFailed => "The export failed:", "L'export a échoué :";
-        ExportsClose => "Close", "Fermer";
         /// `repositories.sbom_*`: a repository's latest SBOM, from its row.
         SbomOpen => "SBOM", "SBOM";
         SbomAria => "Latest SBOM of {{name}}", "Dernier SBOM de {{name}}";

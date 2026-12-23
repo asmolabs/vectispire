@@ -258,14 +258,6 @@ test('capture all Rust UI screenshots in EN and FR', async ({ browser }) => {
         await gotoAndScrollTop(page, '/scans');
         await snap(page, lang, 'scans.png');
 
-        await gotoAndScrollTop(page, `/scans/${mainScan}`);
-        await snap(page, lang, 'scan-detail.png');
-        await setTheme(page, 'dark');
-        await snap(page, lang, 'scan-detail-dark.png');
-        await setTheme(page, 'light');
-        await scrollToHeading(page, /Occurrences in this scan|Occurrences dans ce scan/i);
-        await snap(page, lang, 'scan-detail-occurrences.png');
-
         // Inventory search + SBOM comparison
         await gotoAndScrollTop(page, '/inventory');
         const invForm = page.locator('main#content form').first();
@@ -429,6 +421,17 @@ test('capture all Rust UI screenshots in EN and FR', async ({ browser }) => {
         await setTheme(leadPage, 'dark');
         await snap(leadPage, lang, 'issue-detail-dark.png');
         await setTheme(leadPage, 'light');
+
+        // The administrator's own account governs the platform and is refused the evidence: its page has no such card.
+        await gotoAndScrollTop(leadPage, `/scans/${mainScan}`);
+        await snap(leadPage, lang, 'scan-detail.png');
+        await setTheme(leadPage, 'dark');
+        await snap(leadPage, lang, 'scan-detail-dark.png');
+        await setTheme(leadPage, 'light');
+        await scrollToHeading(leadPage, /Occurrences in this scan|Occurrences dans ce scan/i);
+        await snap(leadPage, lang, 'scan-detail-occurrences.png');
+        await scrollToHeading(leadPage, /^(Provenance)$/);
+        await snap(leadPage, lang, 'scan-provenance.png');
 
         await gotoAndScrollTop(leadPage, '/approvals');
         await snap(leadPage, lang, 'approvals.png');

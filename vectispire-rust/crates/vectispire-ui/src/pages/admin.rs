@@ -77,6 +77,10 @@ pub fn Dialog(
     /// A form rather than a question: `form-dialog` widens it and drops the danger edge.
     #[props(default)]
     class: Option<&'static str>,
+    /// The name of a cross in the corner, for a dialog which asks nothing — it is read, or acted from, then left. A
+    /// question has its Cancel instead. The way out was a link beside the export buttons, and was not seen.
+    #[props(default)]
+    close: Option<&'static str>,
     children: Element,
 ) -> Element {
     let class = class.map_or_else(|| "confirm".to_owned(), |more| format!("confirm {more}"));
@@ -108,6 +112,10 @@ pub fn Dialog(
                         let _ = mounted.set_focus(true).await;
                     }
                 },
+                if let Some(name) = close {
+                    button { r#type: "button", class: "secondary icon-only dialog-close", aria_label: name, title: name,
+                        onclick: move |_| on_cancel.call(()), "\u{00D7}" }
+                }
                 {children}
             }
         }

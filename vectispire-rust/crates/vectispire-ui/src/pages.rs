@@ -226,7 +226,7 @@ pub use scan_coverage::{
     reads_forge_inventory, window_of,
 };
 pub use scan_evidence::{
-    EvidenceDownload, EvidenceSave, ProvenanceCard, ScanEvidence, offers_evidence,
+    EvidenceDownload, EvidenceSave, ProvenanceCard, ScanEvidence, ScanMade, offers_evidence,
 };
 pub use scans::{
     FindingTable, ScanDetail, ScanDocuments, ScanFilters, ScanSheet, ScanTable, Scans,
