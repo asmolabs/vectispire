@@ -75,6 +75,14 @@ fewer alerts, which reads as better; an active scan that reached its budget; a s
 survive; one account reading another's target, or telling it from an absent one. A rule ZAP cut short at its own
 time limit is a warning naming it.
 
+**Reading its low alerts.** They are printed and published, never gated. The release's report usually carries
+"Cross Site Scripting Weakness (Persistent in JSON Response)" on a few reads — `/projects`, `/audit-log`, `/asvs`:
+ZAP stored `<script>alert(1);</script>` as a name and read it back unchanged. That is the intended answer. The API
+returns what was typed, as JSON, with `nosniff` and a `Content-Security-Policy` that runs no inline script; escaping
+belongs to whoever displays it. The interface places it as text and uses `dangerous_inner_html` nowhere, which
+`vectispire-ui`'s `tests/render_integrations.rs` holds. The same alert at medium or high would mean an HTML answer,
+and would fail the run.
+
 **Left out, on purpose, and what holds it instead.** The operations that would end the scan's own session — sign
 out, password change, second-factor enrolment, session revocation, an account's second factor reset — are taken out
 of the contract before the import (ZAP's import does not honour its own exclusions); the Rust suite holds them
