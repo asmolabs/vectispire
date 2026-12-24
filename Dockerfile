@@ -31,7 +31,7 @@
 # --- The interface -----------------------------------------------------------------------
 # Its own stage so the JDK image never needs Node. The alternative — one image with both —
 # installs a toolchain into the build layer of something that has no other use for it.
-FROM node:24-alpine@sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5 AS ui
+FROM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS ui
 
 WORKDIR /src
 # Manifests first: the install layer is rebuilt only when dependencies change, not on every
