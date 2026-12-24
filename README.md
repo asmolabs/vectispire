@@ -546,6 +546,13 @@ what it has to carry, and everyone taking part follows the [Code of Conduct](COD
 **A vulnerability is reported privately**, as [SECURITY.md](SECURITY.md) describes, never in a
 public issue.
 
+## AI assistance
+
+Parts of this project — code, tests, documentation, reviews and security audits — are developed with
+the assistance of **Claude** (Anthropic) and **Gemini** (Google). Their output is not treated as
+trusted on its own: changes go through the repository's compile-time checks, automated test suites,
+CI security gates and maintainer review before merge.
+
 ## License
 
 Vectispire is licensed under the [Apache License 2.0](LICENSE) — patent grant included, and
