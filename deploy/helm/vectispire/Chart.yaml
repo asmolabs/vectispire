@@ -7,8 +7,8 @@ description: >-
 type: application
 # The chart's own version, moved when the chart changes. The application's is appVersion, and the
 # image is pinned by digest in values.yaml rather than inferred from it.
-version: 2.0.0-rc.1
-appVersion: "2.0.0-rc.1"
+version: 2.0.0-rc.2
+appVersion: "2.0.0-rc.2"
 # 1.29: the agents' Docker daemon is a native sidecar (an init container with `restartPolicy: Always`), on by
 # default from 1.29 and GA in 1.33, so that it outlives the agent's drain. An older API server drops the field.
 kubeVersion: ">=1.29.0-0"

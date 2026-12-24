@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Vectispire Control Plane REST API",
-    "version": "2.0.0-rc.1",
+    "version": "2.0.0-rc.2",
     "license": {
       "name": "Apache-2.0",
       "identifier": "Apache-2.0"
