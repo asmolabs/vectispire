@@ -57,6 +57,9 @@ pub enum Kind {
     EvidenceBundle,
     TransparencyDossier,
     AuditDossier,
+    ChecklistBundle,
+    ChecklistSuggestions,
+    ChecklistDocument,
     AuditLog,
     Unknown,
 }
@@ -70,6 +73,9 @@ impl Kind {
             Self::EvidenceBundle => "evidence-bundle",
             Self::TransparencyDossier => "transparency-dossier",
             Self::AuditDossier => "audit-dossier",
+            Self::ChecklistBundle => "checklist-bundle",
+            Self::ChecklistSuggestions => "checklist-suggestions",
+            Self::ChecklistDocument => "checklist-document",
             Self::AuditLog => "audit-log",
             Self::Unknown => "unknown",
         }
@@ -84,6 +90,9 @@ impl Kind {
             Self::EvidenceBundle,
             Self::TransparencyDossier,
             Self::AuditDossier,
+            Self::ChecklistBundle,
+            Self::ChecklistSuggestions,
+            Self::ChecklistDocument,
             Self::AuditLog,
         ]
         .into_iter()

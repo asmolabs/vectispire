@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+#
+# Vectispire commit-msg hook: refuses Co-authored-by trailers for AI assistants.
+# AI assistance (Claude, Gemini) is disclosed in README.md, README.fr.md and CONTRIBUTING.md,
+# not in commit trailers.
+#
+
+set -e
+
+msg_file="${1:?usage: commit-msg <message-file>}"
+
+if grep -Eiq '^co-authored-by:.*\b(claude|gemini|anthropic)\b' "$msg_file"; then
+    echo "❌ [commit-msg] Do not add AI Co-authored-by trailers (Claude/Gemini are disclosed in README and CONTRIBUTING)." >&2
+    exit 1
+fi
+
+exit 0

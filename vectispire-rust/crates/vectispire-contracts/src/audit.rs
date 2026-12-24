@@ -170,5 +170,7 @@ wire_enum! {
         /// A detached change stopped at its bound (`vectispire_server::pipeline::Cut`): it may be partly applied,
         /// and its own entry may be missing — this one says so.
         RequestCut => "REQUEST_CUT",
+        /// Discovered API endpoints and contracts were purged (for one repository or the whole platform).
+        AttackSurfaceCleared => "ATTACK_SURFACE_CLEARED",
     }
 }

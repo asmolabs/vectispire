@@ -40,14 +40,25 @@ pub(crate) async fn overview(
     Ok(RepositoryApis::of(repository.0, &endpoints, contracts))
 }
 
-/// The endpoints and contracts purged; the next scan whose discovery runs writes them again.
+/// The endpoints and contracts purged, audited; the next scan whose discovery runs writes them again.
 pub(crate) async fn clear(
     state: &AppState,
+    actor: &crate::auth::Actor,
     allowance: &Allowance,
     repository: RepositoryId,
 ) -> ApiResult<()> {
     require_visible(state, allowance, repository).await?;
     store::clear(&state.db, repository).await?;
+    state
+        .audit(actor.record(
+            vectispire_domain::audit::AuditOperation::AttackSurfaceCleared,
+            repository.0.to_string(),
+            format!(
+                "Discovered API inventory cleared for repository {}.",
+                repository.0
+            ),
+        ))
+        .await;
     Ok(())
 }
 

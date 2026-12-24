@@ -178,9 +178,9 @@ pub(in crate::routes) async fn attack_surface(
 /// lead's, the next scan whose discovery runs writing them again.
 pub(in crate::routes) async fn clear_attack_surface(
     State(state): State<AppState>,
-    _caller: Caller<SecurityLead>,
+    caller: Caller<SecurityLead>,
 ) -> ApiResult<StatusCode> {
-    service::clear_attack_surface(&state).await?;
+    service::clear_attack_surface(&state, &crate::auth::Actor::from(&caller)).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

@@ -236,7 +236,7 @@ fn health_routes() -> Routes {
 fn mfa_routes() -> Routes {
     Routes::new()
         .route("/api/v1/auth/mfa/setup", post(mfa::setup))
-        .route("/api/v1/auth/mfa/enable", post(mfa::enable))
+        .route("/api/v1/auth/mfa/enable", post(mfa::enable).bucketed())
         .route("/api/v1/auth/mfa/disable", post(mfa::disable).bucketed())
         // One's own factor replaced on proof of the current one: a code is checked here, so bucketed.
         .route("/api/v1/auth/mfa/replace", post(mfa::replace).bucketed())

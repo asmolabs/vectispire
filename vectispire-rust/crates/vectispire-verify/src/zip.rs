@@ -113,7 +113,7 @@ pub(crate) fn entries(bytes: &[u8]) -> Result<Vec<Entry>, Failure> {
         listed.push(Listed {
             name: header.name.clone(),
             offset,
-            stored: header.is_stored(),
+            method: header.method(),
             read,
         });
         entries.push(Entry {
@@ -134,7 +134,7 @@ pub(crate) fn entries(bytes: &[u8]) -> Result<Vec<Entry>, Failure> {
 struct Listed {
     name: String,
     offset: usize,
-    stored: bool,
+    method: u16,
     read: Read,
 }
 
@@ -203,7 +203,7 @@ fn directory(bytes: &[u8], start: usize, listed: &[Listed]) -> Result<(), String
             && u64::from(compressed) == entry.read.compressed
             && u64::from(size) == entry.read.size
             && crc == entry.read.crc
-            && (method == 0) == entry.stored
+            && method == entry.method
             && disk == 0;
         if !describes {
             return Err(format!(

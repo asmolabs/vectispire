@@ -165,3 +165,8 @@ anything.
 roles, VEX/CSAF formats, triage workflows, or API contracts evolve, update both `docs/fr/` and
 `docs/en/` simultaneously. A feature without documentation is invisible to auditors and teams.
 
+**No AI `Co-authored-by:` trailers.** The use of Claude and Gemini is disclosed once in `README.md`,
+`README.fr.md` and `CONTRIBUTING.md`, not in commit trailers. Do not rewrite published history to
+strip earlier trailers (`.gitleaksignore` pins commit SHAs and `v2.0.0-rc.1` is signed against its
+SHA). `.githooks/commit-msg` refuses new AI `Co-authored-by:` trailers.
+

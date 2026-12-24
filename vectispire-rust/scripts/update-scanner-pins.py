@@ -48,6 +48,7 @@ K8S_REGRESSION_RS = (
 )
 
 DIGEST_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
+VERSION_LABEL_RE = re.compile(r"^v?[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.]+)?$")
 PINNED_CONST_RE = re.compile(
     r'pub const (?P<name>SYFT|GRYPE|GITLEAKS|CHECKOV|SEMGREP|COSIGN): &str =\s*"(?P<repo>[^"@]+)@(?P<digest>sha256:[0-9a-f]{64})";'
 )
@@ -160,23 +161,10 @@ def replace_digest_everywhere(repo: str, old_digest: str, new_digest: str, paths
             path.write_text(updated, encoding="utf-8")
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser()
-    mode = parser.add_mutually_exclusive_group(required=True)
-    mode.add_argument("--check", action="store_true", help="Verify all files share identical pins")
-    mode.add_argument("--apply", action="store_true", help="Resolve latest digests and update files")
-    args = parser.parse_args()
-
-    current = read_current_pins()
-    problems = verify_sync(current)
-    if args.check:
-        if problems:
-            for problem in problems:
-                print(f"ERROR: {problem}", file=sys.stderr)
-            return 1
-        print(f"OK: {len(current)} scanner image pins are synchronized across CI, scripts, and parity tests.")
-        return 0
-
+def apply_updates(
+    current: dict[str, tuple[str, str]],
+    resolved: dict[str, tuple[str, str]],
+) -> int:
     all_targets = [
         IMAGES_RS,
         RUST_YML,
@@ -188,7 +176,7 @@ def main() -> int:
     changed = 0
     for spec in SCANNERS:
         repo, old_digest = current[spec.const_name]
-        version_label, new_digest = resolve_latest(spec)
+        version_label, new_digest = resolved[spec.const_name]
         if new_digest == old_digest:
             print(f"{spec.const_name}: up to date ({version_label} -> {old_digest})")
             continue
@@ -205,10 +193,67 @@ def main() -> int:
                 )
                 path.write_text(updated, encoding="utf-8")
         changed += 1
-
     if changed == 0:
         print("No scanner digest changes.")
     return 0
+
+
+def validate_resolved_json(data: object) -> dict[str, tuple[str, str]]:
+    if not isinstance(data, dict):
+        raise SystemExit("ERROR: resolved pins JSON must be an object")
+    expected = {spec.const_name for spec in SCANNERS}
+    if set(data.keys()) != expected:
+        raise SystemExit(
+            f"ERROR: resolved pins JSON keys mismatch: expected {sorted(expected)}, got {sorted(data.keys())}"
+        )
+    out: dict[str, tuple[str, str]] = {}
+    for spec in SCANNERS:
+        entry = data[spec.const_name]
+        if not isinstance(entry, dict):
+            raise SystemExit(f"ERROR: {spec.const_name} entry must be an object")
+        version_label = entry.get("version")
+        digest = entry.get("digest")
+        if not isinstance(version_label, str) or not VERSION_LABEL_RE.match(version_label):
+            raise SystemExit(f"ERROR: {spec.const_name} has invalid version label: {version_label!r}")
+        if not isinstance(digest, str) or not DIGEST_RE.match(digest):
+            raise SystemExit(f"ERROR: {spec.const_name} has invalid digest: {digest!r}")
+        out[spec.const_name] = (version_label, digest)
+    return out
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--check", action="store_true", help="Verify all files share identical pins")
+    mode.add_argument("--apply", action="store_true", help="Resolve latest digests and update files")
+    mode.add_argument("--emit-json", metavar="PATH", help="Resolve latest digests to a JSON file without modifying the tree")
+    mode.add_argument("--apply-json", metavar="PATH", help="Validate and apply digests from a JSON file without network access")
+    args = parser.parse_args()
+
+    current = read_current_pins()
+    problems = verify_sync(current)
+    if args.check:
+        if problems:
+            for problem in problems:
+                print(f"ERROR: {problem}", file=sys.stderr)
+            return 1
+        print(f"OK: {len(current)} scanner image pins are synchronized across CI, scripts, and parity tests.")
+        return 0
+
+    if args.emit_json:
+        payload = {}
+        for spec in SCANNERS:
+            version_label, new_digest = resolve_latest(spec)
+            payload[spec.const_name] = {"version": version_label, "digest": new_digest}
+        Path(args.emit_json).write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        return 0
+
+    if args.apply_json:
+        raw = json.loads(Path(args.apply_json).read_text(encoding="utf-8"))
+        return apply_updates(current, validate_resolved_json(raw))
+
+    resolved = {spec.const_name: resolve_latest(spec) for spec in SCANNERS}
+    return apply_updates(current, resolved)
 
 
 if __name__ == "__main__":

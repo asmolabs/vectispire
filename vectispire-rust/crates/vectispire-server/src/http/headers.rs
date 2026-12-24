@@ -38,7 +38,7 @@ pub(crate) const PERMISSIONS_POLICY: &str = "accelerometer=(), camera=(), displa
 /// says how the keys are set. Only `/api/` was covered: a shared proxy could keep a SCIM listing of every
 /// account (RC 1 review, S-12; ASVS V14.2.2, V14.3.2). The interface's files are not here: they are cached
 /// by their own route, fingerprinted for good or revalidated on every load.
-const PRIVATE_PREFIXES: [&str; 3] = ["/api/", "/scim/", "/actuator/"];
+const PRIVATE_PREFIXES: [&str; 4] = ["/api/", "/scim/", "/actuator/", "/v3/api-docs"];
 
 /// Whether the answer to `path` must never be kept by a cache.
 pub(crate) fn private(path: &str) -> bool {

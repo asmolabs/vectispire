@@ -60,14 +60,23 @@ jobs:
             echo "::error::$TAG is tagged on a tree whose workspace version is $version."
             exit 1
           fi
-          # The shipped composition pulls these images by tag: one naming another version than the release would
-          # pull an image that does not exist yet (2.0.0 at rc.1, the RC 1 review found) or an older one.
+          # The shipped composition and Helm chart pull these images by tag: one naming another version than
+          # the release would pull an image that does not exist yet (2.0.0 at rc.1, the RC 1 review found) or an older one.
           for image in vectispire vectispire-agent; do
             if ! grep -q "ghcr.io/asmolabs/$image:$version\$" docker-compose.yml; then
               echo "::error::docker-compose.yml does not run ghcr.io/asmolabs/$image:$version."
               exit 1
             fi
           done
+          if ! grep -q "^version: $version\$" deploy/helm/vectispire/Chart.yaml \
+            || ! grep -q "^appVersion: \"$version\"\$" deploy/helm/vectispire/Chart.yaml; then
+            echo "::error::deploy/helm/vectispire/Chart.yaml does not match $version."
+            exit 1
+          fi
+          if [ "$(grep -c "tag: \"$version\"\$" deploy/helm/vectispire/values.yaml)" -lt 2 ]; then
+            echo "::error::deploy/helm/vectispire/values.yaml image tags do not match $version."
+            exit 1
+          fi
           for notes in "vectispire-rust/release-notes/$numbers.en.md" "vectispire-rust/release-notes/$numbers.fr.md"; do
             [ -s "$notes" ] || { echo "::error::$notes is missing: a release says what it changes, in both languages."; exit 1; }
           done

@@ -120,7 +120,10 @@ pub(crate) async fn build(
     let template = store::template_by_id(&state.db, version.template_id)
         .await?
         .ok_or_else(|| Failure::defect("The revision's template is gone."))?;
+    let key_id = ctx.signing.key_id(ctx.signing_store()).await?;
     let manifest = json(&serde_json::json!({
+        "schema": vectispire_domain::checklists::document::BUNDLE_SCHEMA,
+        "signingKeyId": key_id,
         "project": project.id,
         "revision": checklist.revision,
         "status": checklist.status.as_str(),

@@ -409,6 +409,7 @@ async fn the_notification_test_mails_the_recipients_and_says_only_whether_it_was
     assert_eq!(tested["success"], false);
 
     app.set("notification_mail_to", "soc@example.org").await;
+    let admin = app.token("admin", Role::Admin).await;
     let (_, channels) = app
         .call(
             Method::GET,
@@ -422,9 +423,23 @@ async fn the_notification_test_mails_the_recipients_and_says_only_whether_it_was
             .as_array()
             .expect("channels")
             .iter()
-            .any(|c| c["kind"] == "mail"
-                && c["configured"] == true
-                && c["destination"] == "soc@example.org"),
+            .any(|c| c["kind"] == "mail" && c["configured"] == true && c["destination"] == ""),
+        "{channels}"
+    );
+    let (_, channels) = app
+        .call(
+            Method::GET,
+            "/api/v1/notifications/channels",
+            Some(&admin),
+            None,
+        )
+        .await;
+    assert!(
+        channels
+            .as_array()
+            .expect("channels")
+            .iter()
+            .any(|c| c["kind"] == "mail" && c["configured"] == true && c["destination"] == "***"),
         "{channels}"
     );
     let (status, tested) = app

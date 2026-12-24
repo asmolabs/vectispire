@@ -926,7 +926,7 @@ async fn a_held_audit_entry_commits_with_its_action_and_is_chained_once() {
     assert_eq!(count("t_audit_held").await, 0);
 
     // Committed with the reset, not chained yet.
-    let held = accounts::reset_second_factor(&db, bob, now, &[record("reset")])
+    let held = accounts::reset_second_factor(&db, bob, None, now, &[record("reset")])
         .await
         .expect("reset");
     assert_eq!(held.len(), 1);
@@ -953,9 +953,10 @@ async fn a_held_audit_entry_commits_with_its_action_and_is_chained_once() {
     assert_eq!(writers[0].chain_held(&db, held[0], now).await, None);
 
     // A process stopped after its commit: the job leaves the entry to its request for the grace, then takes it.
-    let left = accounts::reset_second_factor(&db, bob, now, &[record("left by a stopped process")])
-        .await
-        .expect("reset");
+    let left =
+        accounts::reset_second_factor(&db, bob, None, now, &[record("left by a stopped process")])
+            .await
+            .expect("reset");
     let grace = Duration::seconds(30);
     assert_eq!(
         writers[1]
@@ -1002,7 +1003,7 @@ async fn an_erasure_rewrites_the_held_entries_that_name_the_person() {
         "Account alice: second factor reset",
     )
     .by("alice");
-    let held = accounts::reset_second_factor(&db, alice, now, &[record])
+    let held = accounts::reset_second_factor(&db, alice, None, now, &[record])
         .await
         .expect("reset");
     let deleted = match accounts::delete(

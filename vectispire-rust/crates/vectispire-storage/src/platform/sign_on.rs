@@ -206,6 +206,41 @@ async fn sign_on_once(
                     .bind(row.id)
                     .execute(&mut *transaction)
                     .await?;
+                    // Sessions, half-done challenges and API keys opened under the local password do not
+                    // outlive the move to the identity provider.
+                    sqlx::query(&engine.sql("delete from t_session where user_id = ?"))
+                        .bind(row.id)
+                        .execute(&mut *transaction)
+                        .await?;
+                    sqlx::query(&engine.sql("delete from t_mfa_challenge where user_id = ?"))
+                        .bind(row.id)
+                        .execute(&mut *transaction)
+                        .await?;
+                    let revoked = {
+                        let mut tx = crate::InTransaction::from(&mut transaction);
+                        crate::accounts::revoke_keys(&mut tx, row.id).await?
+                    };
+                    if !revoked.is_empty() {
+                        let records: Vec<crate::audit::Record> = revoked
+                            .into_iter()
+                            .map(|key| {
+                                crate::audit::Record::new(
+                                    vectispire_domain::audit::AuditOperation::ApiKeyDeleted,
+                                    key.id,
+                                    format!(
+                                        "API key revoked with its account's identity-provider binding: {} (account {})",
+                                        key.name, row.username
+                                    ),
+                                )
+                            })
+                            .collect();
+                        crate::audit::hold_all(
+                            &mut (&mut transaction).into(),
+                            &records,
+                            request.handoff.opened_at,
+                        )
+                        .await?;
+                    }
                 }
             }
             row

@@ -23,7 +23,7 @@
 
 image:
   repository: ghcr.io/asmolabs/vectispire
-  tag: "2.0.0-rc.1"
+  tag: "2.0.0-rc.2"
   # **By digest.** A tag can be moved; what was reviewed and what runs are then two images. The chart
   # refuses to render without one. Empty until the release has pushed the images: its notes name the digest,
   # and so does `docker buildx imagetools inspect ghcr.io/asmolabs/vectispire:<tag>`.
@@ -307,7 +307,7 @@ agents:
 
   image:
     repository: ghcr.io/asmolabs/vectispire-agent
-    tag: "2.0.0-rc.1"
+    tag: "2.0.0-rc.2"
     # Empty until the release has pushed the image, as `image.digest`.
     digest: ""
     pullPolicy: IfNotPresent

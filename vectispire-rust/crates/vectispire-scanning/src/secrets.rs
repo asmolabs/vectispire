@@ -25,6 +25,7 @@ use vectispire_domain::json_tree::JsonNode;
 use vectispire_domain::scan_artifacts::SecretFinding;
 
 const REPORT_FILENAME: &str = "vectispire-gitleaks-report.json";
+const REPORT_MOUNT: &str = "/vectispire-out";
 
 /// What gitleaks looks for on a finding's lines to drop it — and the mark such a finding carries.
 pub const ALLOW_SIGNATURE: &str = "gitleaks:allow";
@@ -33,6 +34,14 @@ pub const ALLOW_SIGNATURE: &str = "gitleaks:allow";
 /// only unmarked.
 const MAX_MARKED_BYTES: u64 = 64 * 1024 * 1024;
 const LABEL: &str = "gitleaks (secret detection)";
+
+struct RemovedDir(std::path::PathBuf);
+
+impl Drop for RemovedDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
 
 /// The secrets found; `Ok(None)` when the report could not be read back; a failure for anything the
 /// tool did that is not a report.
@@ -45,6 +54,15 @@ pub async fn scan(
     workspace: &Workspace,
     sub_path: &str,
 ) -> Result<Option<Vec<SecretFinding>>, StepFailure> {
+    let output = super::workspace::private_directory(workspace.root(), "gitleaks-out-").map_err(
+        |failed| {
+            StepFailure::of(
+                LABEL,
+                format!("Its output directory could not be created: {failed}"),
+            )
+        },
+    )?;
+    let _output = RemovedDir(output.clone());
     let request = ContainerRun::of(
         image,
         vec![
@@ -57,22 +75,26 @@ pub async fn scan(
             // Cloned at depth 1: replaying history would find almost nothing.
             "--no-git".to_owned(),
             "--report-format=json".to_owned(),
-            format!("--report-path={}/{REPORT_FILENAME}", paths::MOUNT),
+            format!("--report-path={REPORT_MOUNT}/{REPORT_FILENAME}"),
             // It exits 1 when it finds secrets — the expected result; any other code is a failure.
             "--exit-code=0".to_owned(),
             // A `gitleaks:allow` in the target's source is its author's word, not a triage: the finding
             // is reported, and marked below.
             "--ignore-gitleaks-allow".to_owned(),
         ],
-        // Writable: the container deposits its report there.
-        vec![Mount::writable(workspace.root(), paths::MOUNT)],
+        // Workspace read-only so gitleaks cannot alter rules/semgrep/, source/ or sbom.json; only its
+        // dedicated output directory is mounted writable.
+        vec![
+            Mount::read_only(workspace.root(), paths::MOUNT),
+            Mount::writable(&output, REPORT_MOUNT),
+        ],
         LABEL,
     )
     .running_as_owner_of(workspace.root())
     .with_entrypoint(GITLEAKS_ENTRYPOINT)
     .recorded_as(vectispire_domain::scan_evidence::EvidenceTool::Gitleaks);
 
-    let report = workspace.root().join(REPORT_FILENAME);
+    let report = output.join(REPORT_FILENAME);
     // Deleted whatever happens below: a file of plaintext secrets lives exactly as long as it must.
     let _report = Shredded(&report);
     let result = containers.run(request).await?;
