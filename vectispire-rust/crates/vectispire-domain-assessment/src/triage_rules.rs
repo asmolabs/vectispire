@@ -580,6 +580,7 @@ fn done(gesture: AccountGesture) -> &'static str {
         AccountGesture::Created => "created your account",
         AccountGesture::PasswordReset => "reset the password of your account",
         AccountGesture::RoleChanged => "changed the role of your account",
+        AccountGesture::SecondFactorReset => "reset the second factor of your account",
     }
 }
 
@@ -588,6 +589,7 @@ fn done_to(gesture: AccountGesture, account: &str) -> String {
         AccountGesture::Created => format!("created the account of {account}"),
         AccountGesture::PasswordReset => format!("reset the password of {account}"),
         AccountGesture::RoleChanged => format!("changed the role of {account}"),
+        AccountGesture::SecondFactorReset => format!("reset the second factor of {account}"),
     }
 }
 
