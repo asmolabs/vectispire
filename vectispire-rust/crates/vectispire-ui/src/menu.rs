@@ -62,7 +62,7 @@ pub const fn entry_glyph(route: &Route) -> Glyph {
         Route::Issues { .. } => Glyph::Bug,
         Route::Exceptions { .. } => Glyph::Exempt,
         Route::Approvals { .. } => Glyph::Checklist,
-        Route::IsThisUsed { .. } => Glyph::Users,
+        Route::IsThisUsed { .. } => Glyph::BarChart,
         Route::TriageRules { .. } => Glyph::Funnel,
         Route::TriageHistory { .. } => Glyph::History,
         Route::ThreatIntel { .. } => Glyph::Flame,
@@ -83,7 +83,7 @@ pub const fn entry_glyph(route: &Route) -> Glyph {
         Route::CertifiedScope { .. } => Glyph::Seal,
         Route::GateVerdicts { .. } => Glyph::Scale,
         Route::StatementOfApplicability { .. } => Glyph::Document,
-        Route::ComplianceHistory { .. } => Glyph::History,
+        Route::ComplianceHistory { .. } => Glyph::Timeline,
         Route::GatePolicies { .. } => Glyph::Gate,
         Route::ChecklistTemplates { .. } => Glyph::Copy,
         Route::AuditLog { .. } => Glyph::Ledger,
@@ -91,7 +91,7 @@ pub const fn entry_glyph(route: &Route) -> Glyph {
         Route::Integrations { .. } => Glyph::Plug,
         Route::Plugins { .. } => Glyph::Puzzle,
         Route::Licenses { .. } => Glyph::Certificate,
-        Route::RuleSets { .. } => Glyph::Funnel,
+        Route::RuleSets { .. } => Glyph::FileCode,
         Route::SarifSources { .. } => Glyph::Upload,
         Route::Siem { .. } => Glyph::Pulse,
         Route::Accounts { .. } => Glyph::User,
@@ -102,7 +102,7 @@ pub const fn entry_glyph(route: &Route) -> Glyph {
         Route::ForgeConnections { .. } => Glyph::Link,
         Route::Glossary { .. } => Glyph::Book,
         Route::MyFindings { .. } => Glyph::Check,
-        Route::WhoToAsk { .. } => Glyph::Users,
+        Route::WhoToAsk { .. } => Glyph::HelpCircle,
         Route::Transparency { .. } => Glyph::Eye,
         _ => Glyph::Chevron,
     }
@@ -178,14 +178,24 @@ pub fn menu(lang: Lang, role: Option<Role>) -> Vec<MenuGroup> {
     let groups = [
         MenuGroup {
             heading: Words::GroupOverview,
-            entries: vec![
-                (Route::Dashboard {}, Text::MenuDashboard.get(l)),
-                (Route::Security {}, PostureWords::MenuSecurity.get(l)),
-                (Route::Quality {}, PostureWords::MenuQuality.get(l)),
-                (Route::Remediation {}, PostureWords::MenuRemediation.get(l)),
-                (Route::PostureAnalytics {}, PostureWords::MenuPosture.get(l)),
-                (Route::Scorecards {}, PostureWords::MenuScorecards.get(l)),
-            ],
+            entries: [
+                vec![
+                    (Route::Dashboard {}, Text::MenuDashboard.get(l)),
+                    (Route::Security {}, PostureWords::MenuSecurity.get(l)),
+                    (Route::Quality {}, PostureWords::MenuQuality.get(l)),
+                    (Route::Remediation {}, PostureWords::MenuRemediation.get(l)),
+                    (Route::PostureAnalytics {}, PostureWords::MenuPosture.get(l)),
+                    (Route::Scorecards {}, PostureWords::MenuScorecards.get(l)),
+                ],
+                only(
+                    governance,
+                    vec![(
+                        Route::IsThisUsed {},
+                        crate::i18n::adoption::Words::Menu.get(l),
+                    )],
+                ),
+            ]
+            .concat(),
         },
         MenuGroup {
             heading: Words::GroupFindings,
@@ -227,36 +237,26 @@ pub fn menu(lang: Lang, role: Option<Role>) -> Vec<MenuGroup> {
                         Route::AttackPaths {},
                         ExplorationWords::MenuAttackPaths.get(l),
                     ),
-                    (
-                        Route::NotificationCenter {},
-                        ExplorationWords::MenuNotifications.get(l),
-                    ),
                 ],
             ]
             .concat(),
         },
         MenuGroup {
             heading: Words::GroupEstate,
-            entries: [
-                vec![
-                    (Route::Repositories {}, Text::MenuRepositories.get(l)),
-                    (Route::Containers {}, Text::MenuContainers.get(l)),
-                    (Route::Solutions {}, Text::MenuSolutions.get(l)),
-                    (
-                        Route::scans(crate::api::ScanFilter::default()),
-                        Text::HistoryScans.get(l),
-                    ),
-                    (
-                        Route::ComponentInventory {},
-                        ExplorationWords::MenuInventory.get(l),
-                    ),
-                ],
-                only(
-                    administers,
-                    vec![(Route::ScanQueue {}, ExplorationWords::MenuQueue.get(l))],
+            entries: vec![
+                (Route::Repositories {}, Text::MenuRepositories.get(l)),
+                (Route::Containers {}, Text::MenuContainers.get(l)),
+                (Route::Solutions {}, Text::MenuSolutions.get(l)),
+                (
+                    Route::scans(crate::api::ScanFilter::default()),
+                    Text::HistoryScans.get(l),
                 ),
-            ]
-            .concat(),
+                (
+                    Route::ComponentInventory {},
+                    ExplorationWords::MenuInventory.get(l),
+                ),
+                (Route::Licenses {}, ConfigurationWords::MenuLicenses.get(l)),
+            ],
         },
         MenuGroup {
             heading: Words::GroupCompliance,
@@ -293,10 +293,6 @@ pub fn menu(lang: Lang, role: Option<Role>) -> Vec<MenuGroup> {
                             Route::ChecklistTemplates {},
                             ChecklistWords::MenuChecklistTemplates.get(l),
                         ),
-                        (
-                            Route::IsThisUsed {},
-                            crate::i18n::adoption::Words::Menu.get(l),
-                        ),
                         (Route::AuditLog {}, Text::MenuAuditLog.get(l)),
                     ],
                 ),
@@ -317,8 +313,11 @@ pub fn menu(lang: Lang, role: Option<Role>) -> Vec<MenuGroup> {
                         Route::Integrations {},
                         IntegrationWords::MenuIntegrations.get(l),
                     ),
+                    (
+                        Route::NotificationCenter {},
+                        ExplorationWords::MenuNotifications.get(l),
+                    ),
                     (Route::Plugins {}, ConfigurationWords::MenuPlugins.get(l)),
-                    (Route::Licenses {}, ConfigurationWords::MenuLicenses.get(l)),
                 ],
                 only(
                     governance,
@@ -343,6 +342,7 @@ pub fn menu(lang: Lang, role: Option<Role>) -> Vec<MenuGroup> {
                     (Route::Teams {}, Text::MenuTeams.get(l)),
                     (Route::ApiKeys {}, Text::MenuApiKeys.get(l)),
                     (Route::Agents {}, Text::MenuAgents.get(l)),
+                    (Route::ScanQueue {}, ExplorationWords::MenuQueue.get(l)),
                     (Route::Credentials {}, Text::MenuCredentials.get(l)),
                     (
                         Route::ForgeConnections {},
@@ -398,7 +398,7 @@ fn kept_when_simplified(route: &Route, role: Option<Role>) -> bool {
 /// The menu a role is offered, in the view the account reads the interface in.
 ///
 /// **The simplified menu is the full one with entries taken out, never a list of its own**: so it cannot offer
-/// a screen the role's full menu does not, whatever is added to either later — and the audit reader's two
+/// a screen the role's full menu does not, whatever is added to either later — and the audit reader's three
 /// screens, already the shortest menu there is, are left as they are.
 #[must_use]
 pub fn menu_in(lang: Lang, role: Option<Role>, view: ViewMode) -> Vec<MenuGroup> {
@@ -454,6 +454,31 @@ mod glyph_tests {
             for group in menu(Lang::En, Some(role)) {
                 for (route, name) in group.entries {
                     assert_ne!(entry_glyph(&route), Glyph::Chevron, "{name}");
+                }
+            }
+        }
+    }
+
+    /// In the folded menu icons stand alone: no two entries shown to a role may share one.
+    #[test]
+    fn no_two_entries_in_a_menu_share_an_icon() {
+        for role in [
+            Role::Superuser,
+            Role::Admin,
+            Role::Ciso,
+            Role::SecurityChampion,
+            Role::Auditor,
+            Role::Developer,
+            Role::User,
+            Role::AuditReader,
+        ] {
+            let mut seen = std::collections::HashMap::new();
+            for group in menu(Lang::En, Some(role)) {
+                for (route, name) in group.entries {
+                    let glyph = entry_glyph(&route);
+                    if let Some(other) = seen.insert(glyph, name) {
+                        panic!("{role:?}: {other:?} and {name:?} both use {glyph:?}");
+                    }
                 }
             }
         }

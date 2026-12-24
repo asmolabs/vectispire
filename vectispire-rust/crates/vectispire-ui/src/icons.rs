@@ -9,7 +9,7 @@
 use dioxus::prelude::*;
 
 /// What an icon shows.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Glyph {
     Dashboard,
     Shield,
@@ -72,6 +72,10 @@ pub enum Glyph {
     /// An open book: the glossary, and the help it heads.
     Book,
     Eye,
+    BarChart,
+    HelpCircle,
+    FileCode,
+    Timeline,
 }
 
 impl Glyph {
@@ -241,6 +245,16 @@ impl Glyph {
                 "M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z",
                 "M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z",
             ],
+            Self::BarChart => &["M6 20v-6M12 20V6M18 20v-10"],
+            Self::HelpCircle => &[
+                "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z",
+                "M9.5 9.5a2.5 2.5 0 0 1 4.9.7c0 1.6-2.4 2-2.4 3.3M12 17h.01",
+            ],
+            Self::FileCode => &[
+                "M7 3h7l5 5v13a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z",
+                "M10 13l-2 2 2 2M14 13l2 2-2 2",
+            ],
+            Self::Timeline => &["M4 19h16", "M6 15l4-5 4 3 4-6"],
         }
     }
 }
