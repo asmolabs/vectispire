@@ -5580,6 +5580,25 @@ const INSTALLATION_WIDE: &[(&str, &str)] = &[
         "transparency::sbom",
         "the product's own bill of materials, the same for every account",
     ),
+    (
+        "auth::change_password",
+        "the caller's own password; the body names no target or other account",
+    ),
+    (
+        "auth::choose_language",
+        "the caller's own interface language preference",
+    ),
+    (
+        "auth::choose_view",
+        "the caller's own interface view preference",
+    ),
+    (
+        "crypto::verify",
+        "verifies a signature against the installation's public keys; names no target",
+    ),
+    ("mfa::disable", "removes the caller's own second factor"),
+    ("mfa::enable", "enrols the caller's own second factor"),
+    ("mfa::replace", "replaces the caller's own second factor"),
 ];
 
 /// **The "404, never 403" guarantee, read from the router's types** (A-6). Every route whose signature takes

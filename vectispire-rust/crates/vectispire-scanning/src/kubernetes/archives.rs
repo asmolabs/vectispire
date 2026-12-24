@@ -190,8 +190,13 @@ pub fn extract_written(
             continue;
         }
         let name = long_name.take().unwrap_or_else(|| ustar_name(&header));
-        if kind == b'5' || name.ends_with('/') {
+        if kind == b'5' {
             continue;
+        }
+        if name.ends_with('/') {
+            return Err(io::Error::other(format!(
+                "It wrote {name} as a non-directory entry ending with '/', which is not brought back."
+            )));
         }
         if kind == b'S' {
             return Err(io::Error::other(format!(

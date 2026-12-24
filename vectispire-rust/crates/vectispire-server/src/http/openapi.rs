@@ -561,12 +561,14 @@ impl<T: JsonSchema> Extracts for crate::extract::ListParams<T> {
 impl<T: JsonSchema> Extracts for crate::extract::Body<T> {
     fn describe(operation: &mut Operation, schemas: &mut Generators) {
         operation.body("application/json", schemas.read::<T>(), true);
+        operation.scope.names_something = true;
     }
 }
 
 impl<T: JsonSchema> Extracts for crate::extract::OptionalBody<T> {
     fn describe(operation: &mut Operation, schemas: &mut Generators) {
         operation.body("application/json", schemas.read::<T>(), false);
+        operation.scope.names_something = true;
     }
 }
 
@@ -603,10 +605,20 @@ impl<S> Extracts for axum::extract::State<S> {
     fn describe(_: &mut Operation, _: &mut Generators) {}
 }
 
+impl Extracts for axum::extract::Request {
+    fn describe(operation: &mut Operation, _: &mut Generators) {
+        operation.scope.names_something = true;
+    }
+}
+
+impl Extracts for axum::extract::RawQuery {
+    fn describe(operation: &mut Operation, _: &mut Generators) {
+        operation.scope.names_something = true;
+    }
+}
+
 silent!(
     axum::http::HeaderMap,
-    axum::extract::Request,
-    axum::extract::RawQuery,
     crate::auth::Client,
     // The load permit the shedding hands a waiting poll: the pipeline's, not the client's.
     Option<axum::Extension<crate::pipeline::Hold>>,

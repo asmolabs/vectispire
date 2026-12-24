@@ -356,6 +356,9 @@ pub const fn words(operation: AuditOperation) -> (&'static str, &'static str) {
             "Change stopped at its time limit",
             "Modification interrompue à sa limite de temps",
         ),
+        AuditOperation::AttackSurfaceCleared => {
+            ("Attack surface cleared", "Surface d'attaque effacée")
+        }
     }
 }
 
