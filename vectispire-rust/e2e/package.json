@@ -1,0 +1,17 @@
+{
+    "name": "vectispire-rust-e2e",
+    "private": true,
+    "description": "The Rust interface in a browser: axe-core on the main screens and the keyboard's paths (rust.yml, `browser`; scripts/test-browser.sh).",
+    "license": "Apache-2.0",
+    "type": "module",
+    "scripts": {
+        "test": "playwright test"
+    },
+    "devDependencies": {
+        "@axe-core/playwright": "4.14.0",
+        "@playwright/test": "1.64.1"
+    },
+    "overrides": {
+        "playwright-core": "1.64.1"
+    }
+}

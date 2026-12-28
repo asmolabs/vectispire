@@ -1,0 +1,10 @@
+# The context of `docker build -f vectispire-rust/Dockerfile.agent .`: Dockerfile.dockerignore's list, copied — BuildKit
+# reads the list beside each Dockerfile, not one shared. The repository's root narrowed to the Rust tree, the licence
+# and the notice; without it the Java and Angular trees and `vectispire-rust/target/` are sent to the builder.
+*
+!LICENSE
+!NOTICE
+!vectispire-rust/
+vectispire-rust/target/
+vectispire-rust/**/node_modules/
+vectispire-rust/status/

@@ -1,0 +1,6 @@
+{"id":"keep-10-for-90-days","now":"2026-12-08T12:00:00Z","keepPerTarget":10,"maxAgeDays":90,"prunable":[85,83,82]}
+{"id":"keep-0-for-90-days","now":"2026-12-08T12:00:00Z","keepPerTarget":0,"maxAgeDays":90,"prunable":[86,85,84,83,82,81,1]}
+{"id":"keep-3-for-0-days","now":"2026-12-08T12:00:00Z","keepPerTarget":3,"maxAgeDays":0,"prunable":[95,94,92,91,90,89,88,87,86,85,84,83,82,81]}
+{"id":"keep-0-for-0-days","now":"2026-12-08T12:00:00Z","keepPerTarget":0,"maxAgeDays":0,"prunable":[]}
+{"id":"keep-2-for-30-days","now":"2026-12-08T12:00:00Z","keepPerTarget":2,"maxAgeDays":30,"prunable":[95,94,93,92,91,90,89,88,87,86,85,84,83,82,81]}
+{"id":"keep-100-for-1-days","now":"2026-12-08T12:00:00Z","keepPerTarget":100,"maxAgeDays":1,"prunable":[]}

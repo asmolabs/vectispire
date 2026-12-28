@@ -37,6 +37,11 @@ La distinction compte plus qu'il n'y paraît : zéro actif manquant et une couve
 produisent le même chiffre, et les distinguer est toute la valeur de cet écran. Un périmètre non
 déclaré ne rapporte aucun écart pour la même raison qu'une pièce vide ne rapporte aucun bruit.
 
+**Tout compte lit le périmètre ; un responsable sécurité le trace** — le superutilisateur, un
+administrateur ou le RSSI coche un dépôt ou une image dans les deux listes de l'écran, et le changement est
+enregistré aussitôt et annoncé à un lecteur d'écran. Les autres voient les cases telles qu'elles sont,
+désactivées, avec une ligne disant qu'un responsable sécurité trace le périmètre.
+
 Mettre un dépôt ou une image dans le périmètre, ou l'en retirer, est inscrit au
 [journal d'audit](../administration/audit-log.fr.md) sous `CERTIFIED_SCOPE_CHANGED`, avec son
 auteur. Retirer une cible est la façon la plus discrète d'améliorer le chiffre de couverture : c'est

@@ -193,9 +193,32 @@ $$\text{Statut Contrôle} = \begin{cases}
 \end{cases}$$
 
 ### Sans donnée (`NO_DATA`)
-Tant qu'aucune cible n'a été analysée avec succès, chaque contrôle des catégories ① à ⑥ vaut
-**`NO_DATA`**, score 0 — pas une mesure, et non un zéro mesuré : chacun est noté sur le parc, et un parc
-que personne n'a regardé n'a aucun constat à compter. ⑦ lit la chaîne de cette instance et reste
+Tant qu'aucune cible n'est observée, chaque contrôle des catégories ① à ⑥ vaut **`NO_DATA`**, score 0 —
+pas une mesure, et non un zéro mesuré : chacun est noté sur le parc, et un parc que personne n'a regardé
+n'a aucun constat à compter. Le détail dit de quel cas il s'agit : aucune cible n'a jamais été analysée
+avec succès, ou aucune n'a d'analyse réussie dans la fenêtre de fraîcheur.
+
+### Ce que « observée » veut dire
+Une cible est **observée à partir de sa dernière analyse réussie dans la fenêtre de fraîcheur** (le
+réglage `compliance_freshness_days`, 30 par défaut ; 0 désactive la fenêtre, et toute réussite compte,
+quel que soit son âge).
+
+- **Une analyse échouée ou encore en cours après cette réussite ne l'efface pas.** Le backlog est celui
+  de la dernière réussite — une analyse échouée ne rapproche rien — et la cible reste mesurée dessus.
+  Juger sur la seule analyse la plus récente vidait toute la ligne d'une cible dès qu'une analyse
+  échouait, alors que ses problèmes ouverts restaient lisibles par tous.
+- **La tentative suivante est montrée, pas cachée.** Chaque ligne de la matrice dit sur quelle analyse
+  elle est mesurée et, à côté, que la dernière tentative a échoué ou n'est pas terminée
+  (`lastSuccessAt`, `lastScanStatus` et `lastScanAt` sur `GET /api/v1/compliance/summary`).
+- **Aucune réussite dans la fenêtre, c'est « non observée ».** Chaque référentiel de la ligne de cette
+  cible vaut `NO_DATA`, qu'elle n'ait jamais été analysée avec succès ou que sa dernière réussite soit
+  trop ancienne : une réussite de l'an dernier ne prouve rien du code tel qu'il est.
+
+La synthèse compte les deux : `observedTargets` est le nombre de cibles analysées avec succès au moins
+une fois, `freshTargets` celui des cibles observées — une réussite dans la fenêtre — et
+`passingGateTargets` celui des cibles observées dont le backlog tient sous leur politique de porte. La
+porte elle-même ne change pas : `POST /gate` refuse toujours un verdict sur une cible dont la dernière
+analyse a échoué, et la colonne de la porte dans la matrice le dit toujours. ⑦ lit la chaîne de cette instance et reste
 mesuré. Un référentiel dont un contrôle est `NO_DATA` vaut lui-même `NO_DATA`, score 0 : noté sur ⑦
 seul, il présenterait la politique de connexion de la plateforme comme la posture du parc. La
 déclaration d'applicabilité confronte une déclaration prouvée ici à un `NO_DATA` comme `UNEVIDENCED`,
@@ -208,15 +231,15 @@ est observée, chacun de leurs contrôles, dans chaque référentiel qui en port
 A.5.15, A.8.28 et A.8.9, et les contrôles de mêmes catégories de NIS 2, DORA, PCI DSS, CRA et SOC 2), est
 plafonné par la couverture :
 
-- **une cible jamais analysée** rend le contrôle **`NON_COMPLIANT`** ;
-- **une cible analysée pour la dernière fois hors de la fenêtre de fraîcheur**
-  (le réglage `compliance_freshness_days`, 0 pour la désactiver) le limite à **`PARTIAL`** ;
-- le score vaut au plus la part des cibles observées dans la fenêtre, et le détail le dit dans les mêmes
-  mots pour chaque contrôle plafonné : *« Assessment covers 1/10 target(s) observed within 30 days — 9
-  target(s) have never been scanned. »*
+- **une cible jamais analysée avec succès** rend le contrôle **`NON_COMPLIANT`** ;
+- **une cible dont la dernière analyse réussie est hors de la fenêtre de fraîcheur** le limite à
+  **`PARTIAL`** ;
+- le score vaut au plus la part des cibles observées, et le détail le dit dans les mêmes mots pour
+  chaque contrôle plafonné : *« Assessment covers 1/10 target(s) observed within 30 days — 9 target(s)
+  have never been scanned. »*
 
 Un plafond, pas une pénalité : une cible non observée n'est pas évaluée, elle n'est pas moins conforme.
-« Observée » signifie que la cible a une analyse réussie, non qu'une étape donnée y a produit — le
+« Observée » signifie que la cible a une analyse réussie dans la fenêtre, non qu'une étape donnée y a produit — le
 relevé par étape (`examined_types`) n'est tenu que pour les dépôts et manque à toute analyse qui lui est
 antérieure, si bien que compter sur lui lirait les conteneurs et les analyses anciennes comme non
 examinés. Les checklists de sécurité mesurent par étape. ② et ⑥ sont des ratios sur toutes les cibles :
@@ -246,7 +269,7 @@ détail nomme le réglage à changer. Plusieurs plafonds sur un même contrôle 
 | Aucun fournisseur d'identité (`VECTISPIRE_OIDC_ISSUER`), et un compte actif doté d'un mot de passe local n'a pas de second facteur TOTP : le nom porté par une entrée d'audit ne vaut que ce mot de passe. Le détail les compte | 65 | ⑦ audit : les trois mêmes contrôles |
 | Aucun fournisseur d'identité, et chaque compte actif doté d'un mot de passe local a enrôlé un TOTP : chaque compte le choisit, rien ne l'exige donc du compte suivant ni n'empêche un compte de le retirer | 85 | ⑦ audit : les trois mêmes contrôles |
 | Un fournisseur d'identité est configuré et la connexion par mot de passe local reste ouverte à côté (`VECTISPIRE_PASSWORD_LOGIN` différent de `false`) : le second facteur du royaume peut être contourné | 85 | ⑦ audit : les trois mêmes contrôles |
-| Approbation à quatre yeux désactivée (`triage_four_eyes_required`) : qui demande une dérogation peut l'accorder | 75 | ⑥ gouvernance : `NIS2-ART21-GOV` |
+| Approbation à quatre yeux désactivée (`triage_four_eyes_required`) : qui marque une vulnérabilité `fixed` la règle seul, jusqu'à ce qu'une analyse le contredise. Une dérogation exige toujours une seconde personne (§7) | 75 | ⑥ gouvernance : `NIS2-ART21-GOV` |
 
 Le fait que la garde des clés soit externe (Vault Transit) est relevé mais ne plafonne rien.
 
@@ -387,15 +410,20 @@ d'investigation. CycloneDX reçoit son propre vocabulaire de justification (`cod
 ## 7. Approbation des dérogations à quatre yeux
 
 Les dérogations et acceptations de risque — la partie de DORA (art. 9/13), NIS 2 et ISO 27001 (A.8.8)
-que ce circuit concerne — suivent une règle à quatre yeux tant que `triage_four_eyes_required` est
-activé (le défaut) :
+que ce circuit concerne — exigent **toujours** deux personnes : `not_affected` et `will_not_fix`
+attendent une seconde personne quel que soit le demandeur, approbateur compris, et quels que soient les
+réglages. `triage_four_eyes_required` (activé par défaut) ne régit que `fixed` : activé, le `fixed` d'un
+développeur attend un approbateur ; désactivé, toute personne autorisée à trier le règle.
 
 1. **Rôle `SECURITY_CHAMPION`** :
    - Délégué sécurité au sein des équipes de développement (`administrative = false`, `globalSecurityScope = false`).
    - Habilité à valider et approuver les dérogations techniques (`canApproveTriage = true`).
 
+   - Les rôles en dessous : `DEVELOPER` trie et n'approuve rien, chacune de ses décisions qui règlent attend donc ;
+     `USER` lit et n'écrit que les checklists de projet — un compte qui ne fait que lire ne dépose aucune demande.
+
 2. **Statut `PENDING_APPROVAL` (En attente d'approbation)** :
-      - Toute demande d'un statut qui règle le problème — `not_affected` (une levée), `will_not_fix` (un risque accepté, qui exige une date de réexamen et ne porte aucune justification VEX) ou `fixed` — formulée par quelqu'un qui ne peut pas approuver bascule automatiquement en `PENDING_APPROVAL`. De même pour toute décision venue du webhook d'un traqueur, quel que soit le réglage : un traqueur n'est pas un approbateur.
+      - Toute demande d'un statut qui règle le problème — `not_affected` (une levée), `will_not_fix` (un risque accepté, qui exige une date de réexamen et ne porte aucune justification VEX) ou `fixed` — formulée par quelqu'un qui ne peut pas approuver bascule automatiquement en `PENDING_APPROVAL` ; une dérogation y bascule même quand un approbateur la pose. De même pour toute décision venue du webhook d'un traqueur, quel que soit le réglage : un traqueur n'est pas un approbateur.
    - **Tant que la demande n'est pas approuvée, la Gate de déploiement CI/CD reste bloquante** (`isSettled() == false`), et les documents VEX déclarent le problème en cours d'investigation.
    - La demande garde le statut qu'elle demande (`triageRequestedStatus`), et une approbation accorde **ce** statut ou est refusée (409 `triage-approval-differs`) : un risque accepté ne peut pas être approuvé comme une levée. Un approbateur en désaccord refuse la demande et décide sous son propre nom.
 
@@ -404,6 +432,17 @@ activé (le défaut) :
 
 4. **Double Validation & Piste d'Audit** :
    - L'approbation par un `SECURITY_CHAMPION`, `CISO` ou `ADMIN` consigne une entrée d'audit avec l'origine `"approval"`.
+
+5. **Ce qu'un champion sécurité peut approuver** (`four_eyes_champion_approves`, Réglages › Triage, réservé au gouverneur de la plateforme) :
+   - `any_request` — la valeur par défaut, conservée par une mise à niveau : un champion approuve toute demande sauf la sienne. Une organisation sans RSSI n'est jamais bloquée, et deux champions peuvent approuver les dérogations l'un de l'autre.
+   - `developers_only` : un champion n'approuve qu'une demande dont le demandeur détient le rôle développeur (`DEVELOPER`). Une demande déposée par un champion, un RSSI ou un administrateur attend alors un **RSSI ou un administrateur** — l'approbation entre pairs champions est fermée. L'approbation est refusée par un **409 `approver-out-of-scope`**, rien n'est enregistré ; l'écran des approbations en attente le dit à la place du bouton.
+   - `developers_endorsed` — **développeur → champion → RSSI ou administrateur** : comme `developers_only`, et l'approbation par un champion d'une **dérogation** d'un développeur (`not_affected`, `will_not_fix`) ne fait que la **viser**. La demande reste en attente, l'historique consigne une entrée d'origine `endorsement` nommant le champion (de `pending_approval` à `pending_approval`), et un RSSI ou un administrateur l'accorde — ou l'accorde sans visa. Un second visa est refusé par un **409 `exception-already-endorsed`**. Le `fixed` d'un développeur reste tranché par le champion (la prochaine analyse contredit une correction qui n'en était pas une), et **les règles de triage permanentes ne sont approuvées que par un RSSI ou un administrateur** : une règle est une dérogation accordée d'avance pour toutes les vulnérabilités qu'elle rencontrera. L'écran des approbations en attente propose **Viser** au lieu d'**Approuver**, nomme l'auteur du visa et dit quand une demande est déjà visée.
+   - **Un demandeur inconnu est refusé à un champion** (fermé par défaut) : une demande dont l'historique ne nomme personne, un compte supprimé depuis, le webhook d'un traqueur (`JIRA_webhook`…) — aucun compte n'atteste qu'un développeur a demandé.
+   - **Le rôle du demandeur est celui qu'il détient au moment de l'approbation**, non celui du dépôt de la demande : rien n'enregistrait ce dernier, et toute demande plus ancienne serait donc inconnue ; un développeur promu depuis est refusé (la lecture la plus étroite), et un champion redevenu développeur depuis l'a été par un administrateur — qui aurait pu approuver la demande lui-même, et dont le geste figure au journal d'audit.
+   - La règle vaut de la même façon pour les demandes en attente sur une vulnérabilité (`not_affected`, `will_not_fix`, `fixed`) et pour les règles de triage permanentes qui attendent leur seconde personne, y compris quand `triage_four_eyes_required` est désactivé.
+   - Elle ne limite que les approbations. Un champion peut toujours **refuser** une demande, et règle toujours un `fixed` de sa propre décision, comme tout rôle qui approuve — pour `fixed` la portée est une question de cohérence, le contrôle porte sur les dérogations.
+   - Une valeur enregistrée que le catalogue ne propose pas est lue comme `developers_endorsed`, la plus étroite.
+   - Le passage à `developers_only` ou à `developers_endorsed` est refusé tant qu'aucun compte administrateur ou RSSI n'est actif — et tant que l'une de ces valeurs s'applique, **le dernier administrateur ou RSSI actif ne peut être ni rétrogradé, ni désactivé, ni supprimé**, depuis les écrans des comptes, par une demande de compte ou par l'annuaire SCIM : **409 `last-senior-approver`**, rien n'est écrit. Donnez d'abord le rôle à un autre compte, ou remettez la portée à `any_request`. Avec un seul, les dérogations de cette personne n'ont personne au-dessus pour les approuver : elle demande à un champion ou à un développeur de déposer la demande.
 
 ---
 

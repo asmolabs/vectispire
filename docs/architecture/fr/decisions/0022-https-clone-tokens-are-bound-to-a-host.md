@@ -53,3 +53,26 @@ part vers l'agent qui réclame l'analyse, quoi que promette son mode d'identifia
   contexte n'arrêterait qu'une main sur la base de données, qui peut aussi bien créer un administrateur
   ou réécrire l'URL d'un dépôt, et coûterait un rechiffrement de chaque jeton stocké. Une route qui
   modifie l'hôte d'un jeton rouvre la question : l'hôte entre d'abord dans le contexte.
+
+## Amendement — le chiffré est lié à l'hôte aussi (17/12/2026, Vectispire 2)
+
+**La dernière conséquence ci-dessus est renversée : un jeton est scellé pour sa ligne *et* son hôte**
+(`git_token:<id>:<hôte>:token`). La revue de la 1.0 jugeait qu'une main sur la base de données pouvait
+de toute façon faire pire. Elle ne peut pas lire un secret : elle n'a pas la clé. Renommer l'hôte d'un
+jeton et y pointer un dépôt était son seul moyen de se faire *envoyer* un jeton en clair — toutes les
+autres règles de cette décision ne présentent le jeton qu'à son hôte, et l'hôte était la seule chose à
+laquelle ces règles se fiaient sans la vérifier. Avec l'hôte dans la donnée associée, une ligne dont
+l'hôte a été réécrit n'ouvre rien.
+
+- **Les jetons scellés pour leur seule ligne ne sont pas utilisés tels quels** : ceux d'une base
+  convertie depuis Vectispire 1, dont les octets sont ceux de la JVM. Un contexte accepté là où un jeton
+  est utilisé laisserait l'hôte aussi libre qu'avant. Le démarrage dit combien il y en a ; un scan qui en
+  a besoin échoue en disant que le jeton ne peut pas être déchiffré.
+- **Ils sont repris par une passe demandée par son nom**, `vectispire reseal-secrets
+  --bind-git-token-hosts`, une fois, après avoir regardé les hôtes sur l'écran des jetons : elle scelle
+  chacun pour l'hôte que sa ligne nomme ce jour-là. Un rescellement de routine ne le fait pas, et dit
+  quoi lancer. Sinon, un chiffré gardé d'avant pourrait être remis à côté d'un hôte choisi et y être lié
+  par la rotation de clé suivante. Rien de ce qui est stocké en base ne peut tenir lieu de la parole de
+  l'opérateur : c'est donc une option de ligne de commande.
+- Le coût que la revue nommait est payé une fois : une commande à la bascule, exécutée par le drill de
+  mise à niveau.

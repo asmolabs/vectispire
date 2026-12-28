@@ -1,0 +1,128 @@
+{"id":"allowlist-00/probe-00","setting":"","url":"https://gitlab.corp.example/team/a.git","permits":true,"refusal":null}
+{"id":"allowlist-00/probe-01","setting":"","url":"git@gitlab.corp.example:team/a.git","permits":true,"refusal":null}
+{"id":"allowlist-00/probe-02","setting":"","url":"ssh://git@gitlab.corp.example:2222/team/a.git","permits":true,"refusal":null}
+{"id":"allowlist-00/probe-03","setting":"","url":"https://eu.forge.example/a.git","permits":true,"refusal":null}
+{"id":"allowlist-00/probe-04","setting":"","url":"https://forge.example/a.git","permits":true,"refusal":null}
+{"id":"allowlist-00/probe-05","setting":"","url":"https://gitlab.corp.example.evil.net/a.git","permits":true,"refusal":null}
+{"id":"allowlist-00/probe-06","setting":"","url":"https://evilforge.example/a.git","permits":true,"refusal":null}
+{"id":"allowlist-00/probe-07","setting":"","url":"https://github.com/a/b.git","permits":true,"refusal":null}
+{"id":"allowlist-00/probe-08","setting":"","url":"https://GitHub.com./a/b.git","permits":true,"refusal":null}
+{"id":"allowlist-00/probe-09","setting":"","url":"https://10.0.0.5/x","permits":true,"refusal":null}
+{"id":"allowlist-00/probe-10","setting":"","url":"https://gitlab.corp.example#@evil.example/a.git","permits":true,"refusal":null}
+{"id":"allowlist-00/probe-11","setting":"","url":"https://gitlab.corp.example?@evil.example/a.git","permits":true,"refusal":null}
+{"id":"allowlist-00/probe-12","setting":"","url":"https://a.b.example.org/x","permits":true,"refusal":null}
+{"id":"allowlist-00/probe-13","setting":"","url":"https://[::1]/x","permits":true,"refusal":null}
+{"id":"allowlist-00/probe-14","setting":"","url":"not a url","permits":true,"refusal":null}
+{"id":"allowlist-00/probe-15","setting":"","url":"","permits":true,"refusal":null}
+{"id":"allowlist-01/probe-00","setting":"  ","url":"https://gitlab.corp.example/team/a.git","permits":true,"refusal":null}
+{"id":"allowlist-01/probe-01","setting":"  ","url":"git@gitlab.corp.example:team/a.git","permits":true,"refusal":null}
+{"id":"allowlist-01/probe-02","setting":"  ","url":"ssh://git@gitlab.corp.example:2222/team/a.git","permits":true,"refusal":null}
+{"id":"allowlist-01/probe-03","setting":"  ","url":"https://eu.forge.example/a.git","permits":true,"refusal":null}
+{"id":"allowlist-01/probe-04","setting":"  ","url":"https://forge.example/a.git","permits":true,"refusal":null}
+{"id":"allowlist-01/probe-05","setting":"  ","url":"https://gitlab.corp.example.evil.net/a.git","permits":true,"refusal":null}
+{"id":"allowlist-01/probe-06","setting":"  ","url":"https://evilforge.example/a.git","permits":true,"refusal":null}
+{"id":"allowlist-01/probe-07","setting":"  ","url":"https://github.com/a/b.git","permits":true,"refusal":null}
+{"id":"allowlist-01/probe-08","setting":"  ","url":"https://GitHub.com./a/b.git","permits":true,"refusal":null}
+{"id":"allowlist-01/probe-09","setting":"  ","url":"https://10.0.0.5/x","permits":true,"refusal":null}
+{"id":"allowlist-01/probe-10","setting":"  ","url":"https://gitlab.corp.example#@evil.example/a.git","permits":true,"refusal":null}
+{"id":"allowlist-01/probe-11","setting":"  ","url":"https://gitlab.corp.example?@evil.example/a.git","permits":true,"refusal":null}
+{"id":"allowlist-01/probe-12","setting":"  ","url":"https://a.b.example.org/x","permits":true,"refusal":null}
+{"id":"allowlist-01/probe-13","setting":"  ","url":"https://[::1]/x","permits":true,"refusal":null}
+{"id":"allowlist-01/probe-14","setting":"  ","url":"not a url","permits":true,"refusal":null}
+{"id":"allowlist-01/probe-15","setting":"  ","url":"","permits":true,"refusal":null}
+{"id":"allowlist-02/probe-00","setting":"GitLab.Corp.Example, *.forge.example","url":"https://gitlab.corp.example/team/a.git","permits":true,"refusal":null}
+{"id":"allowlist-02/probe-01","setting":"GitLab.Corp.Example, *.forge.example","url":"git@gitlab.corp.example:team/a.git","permits":true,"refusal":null}
+{"id":"allowlist-02/probe-02","setting":"GitLab.Corp.Example, *.forge.example","url":"ssh://git@gitlab.corp.example:2222/team/a.git","permits":true,"refusal":null}
+{"id":"allowlist-02/probe-03","setting":"GitLab.Corp.Example, *.forge.example","url":"https://eu.forge.example/a.git","permits":true,"refusal":null}
+{"id":"allowlist-02/probe-04","setting":"GitLab.Corp.Example, *.forge.example","url":"https://forge.example/a.git","permits":false,"refusal":"Cloning from forge.example is not allowed on this instance; allowed hosts: gitlab.corp.example, *.forge.example."}
+{"id":"allowlist-02/probe-05","setting":"GitLab.Corp.Example, *.forge.example","url":"https://gitlab.corp.example.evil.net/a.git","permits":false,"refusal":"Cloning from gitlab.corp.example.evil.net is not allowed on this instance; allowed hosts: gitlab.corp.example, *.forge.example."}
+{"id":"allowlist-02/probe-06","setting":"GitLab.Corp.Example, *.forge.example","url":"https://evilforge.example/a.git","permits":false,"refusal":"Cloning from evilforge.example is not allowed on this instance; allowed hosts: gitlab.corp.example, *.forge.example."}
+{"id":"allowlist-02/probe-07","setting":"GitLab.Corp.Example, *.forge.example","url":"https://github.com/a/b.git","permits":false,"refusal":"Cloning from github.com is not allowed on this instance; allowed hosts: gitlab.corp.example, *.forge.example."}
+{"id":"allowlist-02/probe-08","setting":"GitLab.Corp.Example, *.forge.example","url":"https://GitHub.com./a/b.git","permits":false,"refusal":"Cloning from GitHub.com. is not allowed on this instance; allowed hosts: gitlab.corp.example, *.forge.example."}
+{"id":"allowlist-02/probe-09","setting":"GitLab.Corp.Example, *.forge.example","url":"https://10.0.0.5/x","permits":false,"refusal":"Cloning from 10.0.0.5 is not allowed on this instance; allowed hosts: gitlab.corp.example, *.forge.example."}
+{"id":"allowlist-02/probe-10","setting":"GitLab.Corp.Example, *.forge.example","url":"https://gitlab.corp.example#@evil.example/a.git","permits":false,"refusal":"Cloning from this host is not allowed on this instance; allowed hosts: gitlab.corp.example, *.forge.example."}
+{"id":"allowlist-02/probe-11","setting":"GitLab.Corp.Example, *.forge.example","url":"https://gitlab.corp.example?@evil.example/a.git","permits":false,"refusal":"Cloning from this host is not allowed on this instance; allowed hosts: gitlab.corp.example, *.forge.example."}
+{"id":"allowlist-02/probe-12","setting":"GitLab.Corp.Example, *.forge.example","url":"https://a.b.example.org/x","permits":false,"refusal":"Cloning from a.b.example.org is not allowed on this instance; allowed hosts: gitlab.corp.example, *.forge.example."}
+{"id":"allowlist-02/probe-13","setting":"GitLab.Corp.Example, *.forge.example","url":"https://[::1]/x","permits":false,"refusal":"Cloning from [::1] is not allowed on this instance; allowed hosts: gitlab.corp.example, *.forge.example."}
+{"id":"allowlist-02/probe-14","setting":"GitLab.Corp.Example, *.forge.example","url":"not a url","permits":false,"refusal":"Cloning from this host is not allowed on this instance; allowed hosts: gitlab.corp.example, *.forge.example."}
+{"id":"allowlist-02/probe-15","setting":"GitLab.Corp.Example, *.forge.example","url":"","permits":false,"refusal":"Cloning from this host is not allowed on this instance; allowed hosts: gitlab.corp.example, *.forge.example."}
+{"id":"allowlist-03/probe-00","setting":"gitlab.corp.example","url":"https://gitlab.corp.example/team/a.git","permits":true,"refusal":null}
+{"id":"allowlist-03/probe-01","setting":"gitlab.corp.example","url":"git@gitlab.corp.example:team/a.git","permits":true,"refusal":null}
+{"id":"allowlist-03/probe-02","setting":"gitlab.corp.example","url":"ssh://git@gitlab.corp.example:2222/team/a.git","permits":true,"refusal":null}
+{"id":"allowlist-03/probe-03","setting":"gitlab.corp.example","url":"https://eu.forge.example/a.git","permits":false,"refusal":"Cloning from eu.forge.example is not allowed on this instance; allowed hosts: gitlab.corp.example."}
+{"id":"allowlist-03/probe-04","setting":"gitlab.corp.example","url":"https://forge.example/a.git","permits":false,"refusal":"Cloning from forge.example is not allowed on this instance; allowed hosts: gitlab.corp.example."}
+{"id":"allowlist-03/probe-05","setting":"gitlab.corp.example","url":"https://gitlab.corp.example.evil.net/a.git","permits":false,"refusal":"Cloning from gitlab.corp.example.evil.net is not allowed on this instance; allowed hosts: gitlab.corp.example."}
+{"id":"allowlist-03/probe-06","setting":"gitlab.corp.example","url":"https://evilforge.example/a.git","permits":false,"refusal":"Cloning from evilforge.example is not allowed on this instance; allowed hosts: gitlab.corp.example."}
+{"id":"allowlist-03/probe-07","setting":"gitlab.corp.example","url":"https://github.com/a/b.git","permits":false,"refusal":"Cloning from github.com is not allowed on this instance; allowed hosts: gitlab.corp.example."}
+{"id":"allowlist-03/probe-08","setting":"gitlab.corp.example","url":"https://GitHub.com./a/b.git","permits":false,"refusal":"Cloning from GitHub.com. is not allowed on this instance; allowed hosts: gitlab.corp.example."}
+{"id":"allowlist-03/probe-09","setting":"gitlab.corp.example","url":"https://10.0.0.5/x","permits":false,"refusal":"Cloning from 10.0.0.5 is not allowed on this instance; allowed hosts: gitlab.corp.example."}
+{"id":"allowlist-03/probe-10","setting":"gitlab.corp.example","url":"https://gitlab.corp.example#@evil.example/a.git","permits":false,"refusal":"Cloning from this host is not allowed on this instance; allowed hosts: gitlab.corp.example."}
+{"id":"allowlist-03/probe-11","setting":"gitlab.corp.example","url":"https://gitlab.corp.example?@evil.example/a.git","permits":false,"refusal":"Cloning from this host is not allowed on this instance; allowed hosts: gitlab.corp.example."}
+{"id":"allowlist-03/probe-12","setting":"gitlab.corp.example","url":"https://a.b.example.org/x","permits":false,"refusal":"Cloning from a.b.example.org is not allowed on this instance; allowed hosts: gitlab.corp.example."}
+{"id":"allowlist-03/probe-13","setting":"gitlab.corp.example","url":"https://[::1]/x","permits":false,"refusal":"Cloning from [::1] is not allowed on this instance; allowed hosts: gitlab.corp.example."}
+{"id":"allowlist-03/probe-14","setting":"gitlab.corp.example","url":"not a url","permits":false,"refusal":"Cloning from this host is not allowed on this instance; allowed hosts: gitlab.corp.example."}
+{"id":"allowlist-03/probe-15","setting":"gitlab.corp.example","url":"","permits":false,"refusal":"Cloning from this host is not allowed on this instance; allowed hosts: gitlab.corp.example."}
+{"id":"allowlist-04/probe-00","setting":"10.0.0.5","url":"https://gitlab.corp.example/team/a.git","permits":false,"refusal":"Cloning from gitlab.corp.example is not allowed on this instance; allowed hosts: 10.0.0.5."}
+{"id":"allowlist-04/probe-01","setting":"10.0.0.5","url":"git@gitlab.corp.example:team/a.git","permits":false,"refusal":"Cloning from gitlab.corp.example is not allowed on this instance; allowed hosts: 10.0.0.5."}
+{"id":"allowlist-04/probe-02","setting":"10.0.0.5","url":"ssh://git@gitlab.corp.example:2222/team/a.git","permits":false,"refusal":"Cloning from gitlab.corp.example is not allowed on this instance; allowed hosts: 10.0.0.5."}
+{"id":"allowlist-04/probe-03","setting":"10.0.0.5","url":"https://eu.forge.example/a.git","permits":false,"refusal":"Cloning from eu.forge.example is not allowed on this instance; allowed hosts: 10.0.0.5."}
+{"id":"allowlist-04/probe-04","setting":"10.0.0.5","url":"https://forge.example/a.git","permits":false,"refusal":"Cloning from forge.example is not allowed on this instance; allowed hosts: 10.0.0.5."}
+{"id":"allowlist-04/probe-05","setting":"10.0.0.5","url":"https://gitlab.corp.example.evil.net/a.git","permits":false,"refusal":"Cloning from gitlab.corp.example.evil.net is not allowed on this instance; allowed hosts: 10.0.0.5."}
+{"id":"allowlist-04/probe-06","setting":"10.0.0.5","url":"https://evilforge.example/a.git","permits":false,"refusal":"Cloning from evilforge.example is not allowed on this instance; allowed hosts: 10.0.0.5."}
+{"id":"allowlist-04/probe-07","setting":"10.0.0.5","url":"https://github.com/a/b.git","permits":false,"refusal":"Cloning from github.com is not allowed on this instance; allowed hosts: 10.0.0.5."}
+{"id":"allowlist-04/probe-08","setting":"10.0.0.5","url":"https://GitHub.com./a/b.git","permits":false,"refusal":"Cloning from GitHub.com. is not allowed on this instance; allowed hosts: 10.0.0.5."}
+{"id":"allowlist-04/probe-09","setting":"10.0.0.5","url":"https://10.0.0.5/x","permits":true,"refusal":null}
+{"id":"allowlist-04/probe-10","setting":"10.0.0.5","url":"https://gitlab.corp.example#@evil.example/a.git","permits":false,"refusal":"Cloning from this host is not allowed on this instance; allowed hosts: 10.0.0.5."}
+{"id":"allowlist-04/probe-11","setting":"10.0.0.5","url":"https://gitlab.corp.example?@evil.example/a.git","permits":false,"refusal":"Cloning from this host is not allowed on this instance; allowed hosts: 10.0.0.5."}
+{"id":"allowlist-04/probe-12","setting":"10.0.0.5","url":"https://a.b.example.org/x","permits":false,"refusal":"Cloning from a.b.example.org is not allowed on this instance; allowed hosts: 10.0.0.5."}
+{"id":"allowlist-04/probe-13","setting":"10.0.0.5","url":"https://[::1]/x","permits":false,"refusal":"Cloning from [::1] is not allowed on this instance; allowed hosts: 10.0.0.5."}
+{"id":"allowlist-04/probe-14","setting":"10.0.0.5","url":"not a url","permits":false,"refusal":"Cloning from this host is not allowed on this instance; allowed hosts: 10.0.0.5."}
+{"id":"allowlist-04/probe-15","setting":"10.0.0.5","url":"","permits":false,"refusal":"Cloning from this host is not allowed on this instance; allowed hosts: 10.0.0.5."}
+{"id":"allowlist-05/probe-00","setting":"github.com.,GITHUB.com","url":"https://gitlab.corp.example/team/a.git","permits":false,"refusal":"Cloning from gitlab.corp.example is not allowed on this instance; allowed hosts: github.com."}
+{"id":"allowlist-05/probe-01","setting":"github.com.,GITHUB.com","url":"git@gitlab.corp.example:team/a.git","permits":false,"refusal":"Cloning from gitlab.corp.example is not allowed on this instance; allowed hosts: github.com."}
+{"id":"allowlist-05/probe-02","setting":"github.com.,GITHUB.com","url":"ssh://git@gitlab.corp.example:2222/team/a.git","permits":false,"refusal":"Cloning from gitlab.corp.example is not allowed on this instance; allowed hosts: github.com."}
+{"id":"allowlist-05/probe-03","setting":"github.com.,GITHUB.com","url":"https://eu.forge.example/a.git","permits":false,"refusal":"Cloning from eu.forge.example is not allowed on this instance; allowed hosts: github.com."}
+{"id":"allowlist-05/probe-04","setting":"github.com.,GITHUB.com","url":"https://forge.example/a.git","permits":false,"refusal":"Cloning from forge.example is not allowed on this instance; allowed hosts: github.com."}
+{"id":"allowlist-05/probe-05","setting":"github.com.,GITHUB.com","url":"https://gitlab.corp.example.evil.net/a.git","permits":false,"refusal":"Cloning from gitlab.corp.example.evil.net is not allowed on this instance; allowed hosts: github.com."}
+{"id":"allowlist-05/probe-06","setting":"github.com.,GITHUB.com","url":"https://evilforge.example/a.git","permits":false,"refusal":"Cloning from evilforge.example is not allowed on this instance; allowed hosts: github.com."}
+{"id":"allowlist-05/probe-07","setting":"github.com.,GITHUB.com","url":"https://github.com/a/b.git","permits":true,"refusal":null}
+{"id":"allowlist-05/probe-08","setting":"github.com.,GITHUB.com","url":"https://GitHub.com./a/b.git","permits":true,"refusal":null}
+{"id":"allowlist-05/probe-09","setting":"github.com.,GITHUB.com","url":"https://10.0.0.5/x","permits":false,"refusal":"Cloning from 10.0.0.5 is not allowed on this instance; allowed hosts: github.com."}
+{"id":"allowlist-05/probe-10","setting":"github.com.,GITHUB.com","url":"https://gitlab.corp.example#@evil.example/a.git","permits":false,"refusal":"Cloning from this host is not allowed on this instance; allowed hosts: github.com."}
+{"id":"allowlist-05/probe-11","setting":"github.com.,GITHUB.com","url":"https://gitlab.corp.example?@evil.example/a.git","permits":false,"refusal":"Cloning from this host is not allowed on this instance; allowed hosts: github.com."}
+{"id":"allowlist-05/probe-12","setting":"github.com.,GITHUB.com","url":"https://a.b.example.org/x","permits":false,"refusal":"Cloning from a.b.example.org is not allowed on this instance; allowed hosts: github.com."}
+{"id":"allowlist-05/probe-13","setting":"github.com.,GITHUB.com","url":"https://[::1]/x","permits":false,"refusal":"Cloning from [::1] is not allowed on this instance; allowed hosts: github.com."}
+{"id":"allowlist-05/probe-14","setting":"github.com.,GITHUB.com","url":"not a url","permits":false,"refusal":"Cloning from this host is not allowed on this instance; allowed hosts: github.com."}
+{"id":"allowlist-05/probe-15","setting":"github.com.,GITHUB.com","url":"","permits":false,"refusal":"Cloning from this host is not allowed on this instance; allowed hosts: github.com."}
+{"id":"allowlist-06/probe-00","setting":"*.example.org","url":"https://gitlab.corp.example/team/a.git","permits":false,"refusal":"Cloning from gitlab.corp.example is not allowed on this instance; allowed hosts: *.example.org."}
+{"id":"allowlist-06/probe-01","setting":"*.example.org","url":"git@gitlab.corp.example:team/a.git","permits":false,"refusal":"Cloning from gitlab.corp.example is not allowed on this instance; allowed hosts: *.example.org."}
+{"id":"allowlist-06/probe-02","setting":"*.example.org","url":"ssh://git@gitlab.corp.example:2222/team/a.git","permits":false,"refusal":"Cloning from gitlab.corp.example is not allowed on this instance; allowed hosts: *.example.org."}
+{"id":"allowlist-06/probe-03","setting":"*.example.org","url":"https://eu.forge.example/a.git","permits":false,"refusal":"Cloning from eu.forge.example is not allowed on this instance; allowed hosts: *.example.org."}
+{"id":"allowlist-06/probe-04","setting":"*.example.org","url":"https://forge.example/a.git","permits":false,"refusal":"Cloning from forge.example is not allowed on this instance; allowed hosts: *.example.org."}
+{"id":"allowlist-06/probe-05","setting":"*.example.org","url":"https://gitlab.corp.example.evil.net/a.git","permits":false,"refusal":"Cloning from gitlab.corp.example.evil.net is not allowed on this instance; allowed hosts: *.example.org."}
+{"id":"allowlist-06/probe-06","setting":"*.example.org","url":"https://evilforge.example/a.git","permits":false,"refusal":"Cloning from evilforge.example is not allowed on this instance; allowed hosts: *.example.org."}
+{"id":"allowlist-06/probe-07","setting":"*.example.org","url":"https://github.com/a/b.git","permits":false,"refusal":"Cloning from github.com is not allowed on this instance; allowed hosts: *.example.org."}
+{"id":"allowlist-06/probe-08","setting":"*.example.org","url":"https://GitHub.com./a/b.git","permits":false,"refusal":"Cloning from GitHub.com. is not allowed on this instance; allowed hosts: *.example.org."}
+{"id":"allowlist-06/probe-09","setting":"*.example.org","url":"https://10.0.0.5/x","permits":false,"refusal":"Cloning from 10.0.0.5 is not allowed on this instance; allowed hosts: *.example.org."}
+{"id":"allowlist-06/probe-10","setting":"*.example.org","url":"https://gitlab.corp.example#@evil.example/a.git","permits":false,"refusal":"Cloning from this host is not allowed on this instance; allowed hosts: *.example.org."}
+{"id":"allowlist-06/probe-11","setting":"*.example.org","url":"https://gitlab.corp.example?@evil.example/a.git","permits":false,"refusal":"Cloning from this host is not allowed on this instance; allowed hosts: *.example.org."}
+{"id":"allowlist-06/probe-12","setting":"*.example.org","url":"https://a.b.example.org/x","permits":true,"refusal":null}
+{"id":"allowlist-06/probe-13","setting":"*.example.org","url":"https://[::1]/x","permits":false,"refusal":"Cloning from [::1] is not allowed on this instance; allowed hosts: *.example.org."}
+{"id":"allowlist-06/probe-14","setting":"*.example.org","url":"not a url","permits":false,"refusal":"Cloning from this host is not allowed on this instance; allowed hosts: *.example.org."}
+{"id":"allowlist-06/probe-15","setting":"*.example.org","url":"","permits":false,"refusal":"Cloning from this host is not allowed on this instance; allowed hosts: *.example.org."}
+{"id":"allowlist-13/probe-00","setting":"a,,b","url":"https://gitlab.corp.example/team/a.git","permits":false,"refusal":"Cloning from gitlab.corp.example is not allowed on this instance; allowed hosts: a, b."}
+{"id":"allowlist-13/probe-01","setting":"a,,b","url":"git@gitlab.corp.example:team/a.git","permits":false,"refusal":"Cloning from gitlab.corp.example is not allowed on this instance; allowed hosts: a, b."}
+{"id":"allowlist-13/probe-02","setting":"a,,b","url":"ssh://git@gitlab.corp.example:2222/team/a.git","permits":false,"refusal":"Cloning from gitlab.corp.example is not allowed on this instance; allowed hosts: a, b."}
+{"id":"allowlist-13/probe-03","setting":"a,,b","url":"https://eu.forge.example/a.git","permits":false,"refusal":"Cloning from eu.forge.example is not allowed on this instance; allowed hosts: a, b."}
+{"id":"allowlist-13/probe-04","setting":"a,,b","url":"https://forge.example/a.git","permits":false,"refusal":"Cloning from forge.example is not allowed on this instance; allowed hosts: a, b."}
+{"id":"allowlist-13/probe-05","setting":"a,,b","url":"https://gitlab.corp.example.evil.net/a.git","permits":false,"refusal":"Cloning from gitlab.corp.example.evil.net is not allowed on this instance; allowed hosts: a, b."}
+{"id":"allowlist-13/probe-06","setting":"a,,b","url":"https://evilforge.example/a.git","permits":false,"refusal":"Cloning from evilforge.example is not allowed on this instance; allowed hosts: a, b."}
+{"id":"allowlist-13/probe-07","setting":"a,,b","url":"https://github.com/a/b.git","permits":false,"refusal":"Cloning from github.com is not allowed on this instance; allowed hosts: a, b."}
+{"id":"allowlist-13/probe-08","setting":"a,,b","url":"https://GitHub.com./a/b.git","permits":false,"refusal":"Cloning from GitHub.com. is not allowed on this instance; allowed hosts: a, b."}
+{"id":"allowlist-13/probe-09","setting":"a,,b","url":"https://10.0.0.5/x","permits":false,"refusal":"Cloning from 10.0.0.5 is not allowed on this instance; allowed hosts: a, b."}
+{"id":"allowlist-13/probe-10","setting":"a,,b","url":"https://gitlab.corp.example#@evil.example/a.git","permits":false,"refusal":"Cloning from this host is not allowed on this instance; allowed hosts: a, b."}
+{"id":"allowlist-13/probe-11","setting":"a,,b","url":"https://gitlab.corp.example?@evil.example/a.git","permits":false,"refusal":"Cloning from this host is not allowed on this instance; allowed hosts: a, b."}
+{"id":"allowlist-13/probe-12","setting":"a,,b","url":"https://a.b.example.org/x","permits":false,"refusal":"Cloning from a.b.example.org is not allowed on this instance; allowed hosts: a, b."}
+{"id":"allowlist-13/probe-13","setting":"a,,b","url":"https://[::1]/x","permits":false,"refusal":"Cloning from [::1] is not allowed on this instance; allowed hosts: a, b."}
+{"id":"allowlist-13/probe-14","setting":"a,,b","url":"not a url","permits":false,"refusal":"Cloning from this host is not allowed on this instance; allowed hosts: a, b."}
+{"id":"allowlist-13/probe-15","setting":"a,,b","url":"","permits":false,"refusal":"Cloning from this host is not allowed on this instance; allowed hosts: a, b."}

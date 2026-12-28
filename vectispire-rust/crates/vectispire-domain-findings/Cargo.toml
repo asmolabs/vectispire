@@ -1,0 +1,34 @@
+[package]
+name = "vectispire-domain-findings"
+description = "Vectispire's domain, its second layer: targets and their scans, the evidence, the issues and the inventory, the imports and the exports. Pure: no I/O."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+schema = ["dep:schemars", "vectispire-kernel/schema", "vectispire-contracts/schema", "vectispire-domain-platform/schema"]
+# The fixtures the crates above test with (`exports::complete::fixture`, `imports::zip::build`); never in a build.
+test-support = []
+
+[dependencies]
+schemars = { workspace = true, optional = true }
+base64.workspace = true
+time.workspace = true
+crc32fast.workspace = true
+miniz_oxide.workspace = true
+quick-xml.workspace = true
+hex.workspace = true
+regex.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+uuid = { workspace = true, features = ["serde"] }
+vectispire-contracts.workspace = true
+vectispire-kernel.workspace = true
+vectispire-domain-platform.workspace = true
+
+[lints]
+workspace = true

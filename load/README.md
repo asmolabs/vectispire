@@ -11,13 +11,12 @@ smoke version proposed for the nightly.
 
 ## What it needs
 
-Docker, a JDK 25 and Python 3.9 or later (standard library only). The control plane runs from its boot
-jar on the host; MySQL and the load generator run in containers.
+Docker, Rust (for the `vectispire` binary) and Python 3.9 or later (standard library only). The control plane runs on the host; MySQL and the load generator run in containers.
 
 | | |
 |---|---|
 | Database | `mysql:9.4` or `mysql:8.4` by digest (`env.sh`), in a container and a volume of its own |
-| Control plane | the boot jar of the checkout, `-Xmx1536m` (the Helm chart's default limit), Hikari's default pool of 10 |
+| Control plane | the release binary (`vectispire-rust/target/release/vectispire`), pool of 16 connections by default |
 | Load generator | `grafana/k6:1.3.0` by digest (`run.sh`) |
 
 **k6 rather than Gatling**: a single static binary in a pinned image, scenarios in a script short enough to
@@ -39,7 +38,7 @@ would need a JVM build of its own beside the one under test.
 From the repository root:
 
 ```bash
-(cd vectispire-java && ./gradlew :vectispire-core:bootJar -x test)
+(cd vectispire-rust && cargo build --release --locked -p vectispire-server --bin vectispire)
 load/env.sh up                                       # MySQL, then the control plane on :3190
 python3 load/seed/seed.py --governor-password "$(cat load/.state/bootstrap_password)"
 load/env.sh snapshot                                 # the seeded rows, kept aside
@@ -52,8 +51,7 @@ load/env.sh down                                     # container, volumes and st
 `load/env.sh restore` puts the snapshot back, so a second campaign — after a change — starts from the
 same rows: a run triages issues and rescans targets.
 
-`LOAD_ENGINE=mysql84` runs the same on MySQL 8.4; `LOAD_HEAP` and `LOAD_POOL_SIZE` change the JVM heap
-and the connection pool, to measure their effect.
+`LOAD_ENGINE=mysql84` runs the same on MySQL 8.4; `LOAD_POOL_SIZE` changes the connection pool to measure its effect. See [`docs/en/LOAD_TEST_RUST.md`](../docs/en/LOAD_TEST_RUST.md) for the Rust 2.0 load benchmark.
 
 ## The dataset (`seed/seed.py`)
 

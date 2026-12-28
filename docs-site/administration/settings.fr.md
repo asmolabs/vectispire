@@ -10,6 +10,8 @@ Cette règle empêche l'écran de devenir un musée d'options qui ne font rien.
 Seul ce qui est nécessaire pour atteindre cet écran est une variable d'environnement. Voir
 [Configuration](../reference/configuration.md).
 
+![Réglages : catalogue d'exécution par section couvrant accès, triage, enrichissement, rétention, notifications, licences, tracker et revue par modèle.](../assets/screens/fr/settings.png)
+
 ## Qui peut changer quoi
 
 Un CISO écrit l'essentiel de cette page, mais **pas la destination d'un identifiant**. Le jeton du
@@ -51,6 +53,18 @@ Un réglage texte contient jusqu'à 16 000 caractères, et un identifiant — le
 secrets de webhook, la clé OpenAI — jusqu'à 8 192. Au-delà, le formulaire refuse avec un message.
 Les vrais jetons sont bien plus courts : avant cette limite, un identifiant de plus de 160 caractères
 environ ne pouvait pas être enregistré du tout.
+
+## Analyse du code source {#source-code-analysis}
+
+**Vectispire 2.0 n'a aucun réglage pour elle : Semgrep tourne à chaque analyse de dépôt.** En 1.x,
+*Activer l'analyse statique du code (Semgrep)* (`sast_enabled`) était désactivé par défaut : la plupart
+des installations ne lisaient jamais le code propre de leurs dépôts, et une ligne de checklist sur
+l'analyse de code pouvait passer sur ce silence. En 2.0, la clé n'est pas servie, et un enregistrement
+qui la nomme — pour l'activer ou la désactiver — est refusé en `400` *Semgrep runs on every scan; it
+cannot be switched off.*, sans rien écrire de l'enregistrement ; le refus figure au journal d'audit sous
+`SETTING_REFUSED`, comme tout enregistrement refusé. Une valeur reprise de la 1.x par
+`vectispire migrate` est retirée par la migration V8 du schéma. Ce que Semgrep lit relève du jeu de
+règles : voir [Jeux de règles Semgrep](rule-sets.md).
 
 ## Intervalle de réanalyse par défaut {#default-rescan-interval}
 
@@ -109,6 +123,19 @@ non un paramètre, **seul un gouverneur de plateforme le change**, et un changem
 signalé au SIEM comme paramètre de sécurité. Désactivé, plus rien n'est répondu automatiquement ; les
 réponses déjà écrites restent jusqu'à ce que quelqu'un y réponde par-dessus, et la réponse « comme
 mesuré » en un clic demeure.
+
+**Laisser un modèle suggérer des réponses aux checklists** (`checklist_ai_suggestions`, **désactivé
+par défaut**) permet à une personne de demander au [modèle](#revue-par-ia) configuré de
+suggérer des réponses à une checklist ASVS, chapitre par chapitre, à partir d'extraits du code source
+du projet. Il envoie du code source au fournisseur configuré plus bas — lisez ce que cette section dit
+d'OpenAI avant de l'activer. Une suggestion n'est jamais une réponse : voir
+[Les suggestions d'un modèle](../guide/security-checklists.fr.md#les-suggestions-dun-modele).
+L'intégration du fournisseur doit aussi être activée ; désactivé, aucune demande n'est envoyée et les
+suggestions déjà faites restent lisibles. **Garder un échange avec le modèle sur lequel aucune réponse
+ne repose (jours)** (`checklist_suggestion_retention_days`, 90) est la durée pendant laquelle le code
+envoyé et la réponse brute du modèle sont gardés quand aucune réponse d'une révision approuvée n'en a
+été écrite ; zéro les garde. Ce sont deux paramètres de sécurité : seul un gouverneur de plateforme
+les change.
 
 ## Rétention
 
@@ -226,6 +253,15 @@ ollama pull gemma4:e4b-it-qat   # ~6,1 Go, plus léger et plus rapide, revue de 
     Docker Desktop n'a ni passage GPU ni Metal sur Apple Silicon : un Ollama en conteneur y
     tourne uniquement sur processeur et l'inférence est nettement plus lente. Installez-le en
     natif sur ces machines.
+
+## Interface
+
+*Langue par défaut de l'interface* (`default_language`, `en` ou `fr`, anglais par défaut) est la langue
+dans laquelle s'ouvrent la page de connexion et l'interface de tout compte qui n'en a jamais choisi.
+Elle revient à un administrateur : tous ces comptes la lisent. Une personne qui choisit **FR** ou **EN**
+dans la barre du haut garde ce choix avec son compte, depuis n'importe quel navigateur ; changer la
+langue par défaut ne le remplace pas. Les rapports et exports gardent la langue demandée au moment de
+les produire.
 
 ## Personnalisation
 

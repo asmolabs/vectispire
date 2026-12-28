@@ -1,0 +1,1 @@
+{"swagger": "2.0", "info": {"title": null}, "security": [{"k": []}], "paths": {"/v2/things": {"put": {"security": [{"k": []}]}}}}

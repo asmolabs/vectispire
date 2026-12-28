@@ -58,6 +58,10 @@ give the control plane read credentials for that registry, the way an executor g
 plugins ([registry credentials](../guide/containers.md#registry-credentials)). Vectispire stores no
 registry credential.
 
+The schema of the document a plugin is handed is downloaded from the **Plugins** screen, *Export schema
+(JSON)* — `GET /api/v1/schemas/project-export/{major}`, saved as
+`vectispire-project-export-v1.schema.json`; any signed-in account may read it.
+
 ## Registering, approving, switching on
 
 | Gesture | Who | Route |
@@ -383,11 +387,10 @@ above. The image is public on GHCR: the control plane needs to reach `ghcr.io` a
 transparency log, and no registry credential. An installation that mirrors its plugins
 (`VECTISPIRE_PLUGIN_REGISTRY`) copies the image **with its signature**.
 
-**Writing your own from it.** The source is
-[`vectispire-java/vectispire-report-demo`](https://github.com/asmolabs/vectispire/tree/main/vectispire-java/vectispire-report-demo):
-a Java program depending on nothing of Vectispire — a plugin knows the export's
-[schema](../guide/exports.md#project-export), not the platform — built into a distroless image by Jib. What
-to keep from it whatever you write yours in: read the export as a tree and ignore what you do not know;
+**Writing your own from the contract.** The project export schema is
+[`v1.schema.json`](https://github.com/asmolabs/vectispire/blob/main/vectispire-rust/crates/vectispire-domain-delivery/assets/schemas/project-export/v1.schema.json):
+a plugin knows only the export's [schema](../guide/exports.md#project-export), not the platform. What
+to keep from it whatever language you write yours in: read the export as a tree and ignore what you do not know;
 refuse another major rather than guess; never render an absent part as an empty one; write the file once,
 whole; take no instant from the clock.
 

@@ -40,12 +40,10 @@ AGENT_IMAGE="${AGENT_IMAGE:-}"
 # A Kubernetes its upstream still supports, as 0045 requires of a target; the one the executor's tests run.
 K3S_IMAGE=rancher/k3s:v1.34.12-k3s1@sha256:4ea0adb6b0ffedab0c58ffe5c99a49f2f7be871f38636c8baa2692899648d8c5
 HELM_IMAGE=alpine/helm:3.22.0@sha256:70ed3f7b02ab2eee12aa520ad6870305db8a82516b07aff62f5656c657a26e2a
-# The JDK's keytool, for the agent's truststore: the base the agent's own image is built on.
-JDK_IMAGE="$(sed -n 's/^FROM \(eclipse-temurin[^ ]*\) AS build$/\1/p' "$root/Dockerfile.agent")"
 MYSQL_IMAGE="$(sed -n 's/^ *image: \(mysql:[^ ]*\)$/\1/p' "$root/docker-compose.yml" | head -1)"
 fixture_dir="$root/scripts/composition-scan-fixture"
 GRYPE_IMAGE="$(grep -o 'anchore/grype@sha256:[0-9a-f]\{64\}' \
-  "$root/vectispire-java/vectispire-common/src/main/java/com/asmolabs/vectispire/common/scanning/scanners/ScannerImages.java")"
+  "$root/vectispire-rust/crates/vectispire-scanning/src/images.rs")"
 BASE_IMAGE="$(sed -n 's/^FROM //p' "$fixture_dir/Dockerfile")"
 # The control plane is reached at the name its Ingress answers to, which the agent resolves inside the
 # cluster: the ingress controller's own Service. Kubernetes' DNS knows it; nothing has to be faked.
@@ -98,12 +96,12 @@ trap cleanup EXIT
 if [ -z "$AGENT_IMAGE" ]; then
   echo "── building the agent's image"
   AGENT_IMAGE=vectispire-agent:k8s-check
-  docker build -q -f "$root/Dockerfile.agent" -t "$AGENT_IMAGE" "$root" > /dev/null
+  docker build -q -f "$root/vectispire-rust/Dockerfile.agent" -t "$AGENT_IMAGE" "$root" > /dev/null
 fi
 if [ -z "$CONTROL_PLANE_IMAGE" ]; then
   echo "── building the control plane's image"
   CONTROL_PLANE_IMAGE=vectispire:k8s-check
-  docker build -q -f "$root/Dockerfile" -t "$CONTROL_PLANE_IMAGE" "$root" > /dev/null
+  docker build -q -f "$root/vectispire-rust/Dockerfile" -t "$CONTROL_PLANE_IMAGE" "$root" > /dev/null
 fi
 
 # ── The fixture repository: one commit, one thing for each scanner to find, baked into an image of the
@@ -144,19 +142,14 @@ docker run --rm --network none -u 1000:1000 -v "$work/db:/db" --entrypoint sh "$
   head -c 1073741824 /dev/zero > "generations/$1/filler"
   tar -C /db -cf /db/matcher.tar vectispire-vulnerability-db' sh "$generation"
 
-# ── TLS for the Ingress, from an authority made for the run, and the agent's truststore holding it alone.
+# ── TLS for the Ingress, from an authority made for the run (`VECTISPIRE_TLS_CA_BUNDLE`).
 openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=vectispire-k8s-check-ca \
   -keyout "$work/ca.key" -out "$work/ca.crt" 2> /dev/null
 openssl req -newkey rsa:2048 -nodes -subj "/CN=$HOST" -keyout "$work/tls.key" -out "$work/tls.csr" 2> /dev/null
 printf 'subjectAltName=DNS:%s\nextendedKeyUsage=serverAuth\n' "$HOST" > "$work/tls.ext"
 openssl x509 -req -in "$work/tls.csr" -CA "$work/ca.crt" -CAkey "$work/ca.key" -CAcreateserial -days 2 \
   -extfile "$work/tls.ext" -out "$work/tls.crt" 2> /dev/null
-truststore_password="$(openssl rand -hex 12)"
-# As the runner's user: run as the image's root, keytool left a file the runner could not chmod on Linux, where a
-# container's files keep their owner (Docker Desktop hands them back, which is why the run passed on a laptop).
-docker run --rm --network none -u "$(id -u):$(id -g)" -v "$work:/w" "$JDK_IMAGE" keytool -importcert -noprompt -alias check-ca \
-  -file /w/ca.crt -keystore /w/truststore.p12 -storetype PKCS12 -storepass "$truststore_password" > /dev/null 2>&1
-chmod 644 "$work"/*.crt "$work"/*.key "$work/truststore.p12"
+chmod 644 "$work"/*.crt "$work"/*.key
 
 # ── The cluster: two nodes, as the chart requires of an installation with agents. The control plane, the
 # database and the ingress controller on the server; the agent and its scan pods on a node of their own,
@@ -215,11 +208,17 @@ docker exec "$AGENTS_NODE" ctr -n k8s.io images tag "$agent_ref" "${agent_ref%:*
 # every scan pod is excluded from (agents.kubernetes.apiServer.cidrs).
 api_endpoint="$(k get endpoints kubernetes -n default -o jsonpath='{.subsets[0].addresses[0].ip}')"
 
-# ── The database: MySQL at the composition's digest, in the release's namespace.
+# ── The database: MySQL at the composition's digest, in the release's namespace, with the chart's two accounts —
+# the schema's owner, which the init container migrates under, and the application's, rows only (ASVS V13.2.2).
 echo "── the database"
-db_password="$(openssl rand -hex 16)"
 k create namespace vectispire > /dev/null
-k create secret generic vectispire-database -n vectispire --from-literal=password="$db_password" > /dev/null
+k create secret generic vectispire-database -n vectispire --from-literal=password="$(openssl rand -hex 16)" > /dev/null
+k create secret generic vectispire-database-owner -n vectispire --from-literal=password="$(openssl rand -hex 16)" > /dev/null
+# Sourced by the image's entrypoint after it created the owner (MYSQL_USER): `docker_process_sql` runs as root.
+k create configmap mysql-accounts -n vectispire --from-literal=app.sh='docker_process_sql --database=mysql <<SQL
+create user '"'"'vectispire_app'"'"'@'"'"'%'"'"' identified by '"'"'$APP_PASSWORD'"'"';
+grant select, insert, update, delete on vectispire.* to '"'"'vectispire_app'"'"'@'"'"'%'"'"';
+SQL' > /dev/null
 k create secret generic vectispire-keys -n vectispire \
   --from-literal=encryption-key="$(openssl rand -base64 32)" \
   --from-literal=bootstrap-password="Check-$(openssl rand -hex 12)!" > /dev/null
@@ -240,11 +239,14 @@ spec:
         env:
         - {name: MYSQL_RANDOM_ROOT_PASSWORD, value: "yes"}
         - {name: MYSQL_DATABASE, value: vectispire}
-        - {name: MYSQL_USER, value: vectispire}
-        - {name: MYSQL_PASSWORD, valueFrom: {secretKeyRef: {name: vectispire-database, key: password}}}
+        - {name: MYSQL_USER, value: vectispire_owner}
+        - {name: MYSQL_PASSWORD, valueFrom: {secretKeyRef: {name: vectispire-database-owner, key: password}}}
+        - {name: APP_PASSWORD, valueFrom: {secretKeyRef: {name: vectispire-database, key: password}}}
         ports: [{containerPort: 3306}]
+        volumeMounts: [{name: accounts, mountPath: /docker-entrypoint-initdb.d, readOnly: true}]
         readinessProbe: {exec: {command: [sh, -c, "mysqladmin ping -h 127.0.0.1 --silent"]}, periodSeconds: 3}
         resources: {requests: {memory: 512Mi, cpu: 100m}, limits: {memory: 1Gi}}
+      volumes: [{name: accounts, configMap: {name: mysql-accounts}}]
 ---
 apiVersion: v1
 kind: Service
@@ -285,7 +287,11 @@ image:
   digest: "$cp_digest"
 database:
   url: jdbc:mysql://mysql.vectispire.svc.cluster.local:3306/vectispire
+  user: vectispire_app
   password: {secretName: vectispire-database}
+  owner:
+    user: vectispire_owner
+    password: {secretName: vectispire-database-owner}
 secrets:
   encryptionKey: {secretName: vectispire-keys}
   bootstrapPassword: {secretName: vectispire-keys}
@@ -303,6 +309,8 @@ resources:
   requests: {cpu: 250m, memory: 768Mi}
   limits: {memory: 2Gi}
 auditMirror: {enabled: false}
+# What this check proves is a scan, not an upload: no clamd, and the chart told so (S-11).
+clamav: {acknowledgeUnscanned: true}
 agents:
   enabled: true
   executor: kubernetes
@@ -313,9 +321,7 @@ agents:
   controlPlaneUrl: https://$HOST
   token: {secretName: vectispire-agent}
   signingKey: {secretName: vectispire-agent}
-  trustStore: {secretName: vectispire-agent-trust}
-  extraEnv:
-    - {name: JAVA_TOOL_OPTIONS, value: "-Djavax.net.ssl.trustStorePassword=$truststore_password"}
+  trustBundle: {secretName: vectispire-agent-trust, caKey: ca.pem}
   resources:
     requests: {cpu: 100m, memory: 384Mi}
     limits: {memory: 1Gi}
@@ -362,30 +368,51 @@ login() {
     | curl_ -f -K - -X POST -H 'Content-Type: application/json' "$base/api/v1/auth/login" | json 'd["token"]'
 }
 password="$(k get secret vectispire-keys -n vectispire -o jsonpath='{.data.bootstrap-password}' | base64 -d)"
+totp() {
+  python3 -c '
+import base64, hashlib, hmac, struct, sys
+secret = sys.argv[1].strip().replace(" ", "").upper()
+key = base64.b32decode(secret + "=" * (-len(secret) % 8))
+digest = hmac.new(key, struct.pack(">Q", int(sys.argv[2])), hashlib.sha1).digest()
+offset = digest[-1] & 15
+print("%06d" % ((struct.unpack(">I", digest[offset:offset + 4])[0] & 0x7FFFFFFF) % 1000000))' "$1" "$2"
+}
+step() { echo $(( $(date +%s) / 30 )); }
 rotated="Rotated-$(openssl rand -hex 12)!"
 first="$(login "$password")"
-{ bearer "$first"; body "{\"current_password\":\"$password\",\"new_password\":\"$rotated\"}"; } \
+{ bearer "$first"; body "{\"currentPassword\":\"$password\",\"newPassword\":\"$rotated\"}"; } \
   | curl_ -f -K - -o /dev/null -X POST -H 'Content-Type: application/json' "$base/api/v1/auth/change-password"
 session="$(login "$rotated")"
+mfa_secret="$(bearer "$session" | curl_ -f -K - -X POST "$base/api/v1/auth/mfa/setup" | json 'd["secret"]')"
+enrolled_at="$(step)"
+enrolled="$({ bearer "$session"; body "{\"password\":\"$rotated\",\"secret\":\"$mfa_secret\",\"code\":\"$(totp "$mfa_secret" "$enrolled_at")\"}"; } \
+  | curl_ -s -K - -X POST -H 'Content-Type: application/json' "$base/api/v1/auth/mfa/enable")"
+[ "$(printf '%s' "$enrolled" | json 'd["success"] and d["signInAgain"]' 2>/dev/null)" = True ] \
+  || fail "the administrator's second factor could not be enrolled: $enrolled"
+until [ "$(step)" -gt "$enrolled_at" ]; do sleep 1; done
+challenge="$(body "{\"username\":\"admin\",\"password\":\"$rotated\"}" \
+  | curl_ -f -K - -X POST -H 'Content-Type: application/json' "$base/api/v1/auth/login" | json 'd["mfa_token"]')"
+session="$(body "{\"mfa_token\":\"$challenge\",\"code\":\"$(totp "$mfa_secret" "$(step)")\"}" \
+  | curl_ -f -K - -X POST -H 'Content-Type: application/json' "$base/api/v1/auth/mfa/verify" | json 'd["token"]')"
 sast="$({ bearer "$session"; body '{"sast_enabled":"true"}'; } \
   | curl_ -K - -X PUT -H 'Content-Type: application/json' "$base/api/v1/settings")"
 [ "$(printf '%s' "$sast" | json 'd["updated"]' 2>/dev/null)" = 1 ] || fail "SAST could not be switched on: $sast"
 
 echo "── declaring the agent and handing it its key"
-declared="$({ bearer "$session"; body '{"name":"k8s-check","credentials_mode":"delegated"}'; } \
+declared="$({ bearer "$session"; body '{"name":"k8s-check","credentialsMode":"delegated"}'; } \
   | curl_ -f -K - -X POST -H 'Content-Type: application/json' "$base/api/v1/admin/agents")"
 agent_id="$(printf '%s' "$declared" | json 'd["id"]')"
-signing="$({ bearer "$session"; body '{"public_key":"generate"}'; } \
+signing="$({ bearer "$session"; body '{"publicKey":"generate"}'; } \
   | curl_ -f -K - -X PUT -H 'Content-Type: application/json' "$base/api/v1/admin/agents/$agent_id/signing-key" \
   | json 'd["privateKey"]')"
 printf '%s' "$declared" | json 'd["secret"]' | tr -d '\n' > "$work/agent-token"
 printf '%s' "$signing" > "$work/agent-signing-key"
 docker cp "$work/agent-token" "$NAME:/tmp/agent-token" && docker cp "$work/agent-signing-key" "$NAME:/tmp/agent-signing-key"
-docker cp "$work/truststore.p12" "$NAME:/tmp/truststore.p12"
+docker cp "$work/ca.crt" "$NAME:/tmp/ca.pem"
 k create secret generic vectispire-agent -n vectispire-agents \
   --from-file=token=/tmp/agent-token --from-file=signing-key=/tmp/agent-signing-key > /dev/null
-k create secret generic vectispire-agent-trust -n vectispire-agents --from-file=truststore.p12=/tmp/truststore.p12 > /dev/null
-docker exec "$NAME" rm -f /tmp/agent-token /tmp/agent-signing-key /tmp/tls.key
+k create secret generic vectispire-agent-trust -n vectispire-agents --from-file=ca.pem=/tmp/ca.pem > /dev/null
+docker exec "$NAME" rm -f /tmp/agent-token /tmp/agent-signing-key /tmp/tls.key /tmp/ca.pem
 
 # The agent starts once its secrets exist; its start-up probe must pass under the chart's policies.
 k rollout status deployment/vs-vectispire-agent -n vectispire-agents --timeout=600s > /dev/null \

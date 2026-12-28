@@ -15,7 +15,8 @@ database credentials.
 4. **Secrets** with gitleaks, under Vectispire's own configuration rather than one the target
    ships. The file, the line and the rule are kept — never the value.
 5. **IaC** with checkov, for Terraform and Kubernetes.
-6. **Source code** with Semgrep, if enabled — see [Semgrep rule sets](../administration/rule-sets.md).
+6. **Source code** with Semgrep — on every repository scan in Vectispire 2.0, where nothing turns it off;
+   in 1.x only once switched on. See [Semgrep rule sets](../administration/rule-sets.md).
 7. **Normalise** everything into `Finding` rows, enrich with EPSS and KEV, evaluate the
    license blocklist, check end-of-life, and reconcile against existing issues.
 
@@ -46,6 +47,8 @@ leaves your network, and with the AI review off or kept on it, no finding does e
 
 ## Reading a scan
 
+![The scans list: completed, failed and queued executions across targets with dates, branches and issue counts.](../assets/screens/en/scans.png)
+
 The scan detail shows what was found and, more usefully, what **changed**: issues that are
 new, issues that are now resolved. On a repository scanned nightly the standing total
 barely moves, and the delta is the entire news.
@@ -58,9 +61,11 @@ lines is one issue and fifteen occurrences, and a scan reading *28 issues · 56 
 a list of 56 rows has lost nothing and duplicated nothing. The history and the dashboard's recent
 scans show the issue count.
 
-![A scan: seven issues and, beneath them, ten occurrences; what it examined; one plugin produced, one not applicable.](../assets/screens/en/scan-detail.png)
+![A scan: summary counts, the evidence to download, then the occurrences over the whole width.](../assets/screens/en/scan-detail.png)
 
-![Occurrences in this scan: the same token on two lines and the same rule on three, one row each.](../assets/screens/en/scan-detail-occurrences.png)
+![Scan detail in dark mode.](../assets/screens/en/scan-detail-dark.png)
+
+![Occurrences in this scan: per-location rows reported by each scanner.](../assets/screens/en/scan-detail-occurrences.png)
 
 **How the scan was made.** A **Provenance** card lists, for each scanner that ran — Syft, Grype,
 Gitleaks, Semgrep, Checkov — the image it ran and the digest the runtime resolved, the tool's version,
@@ -68,6 +73,9 @@ when it started and ended and its exit code, and what it read: Grype's vulnerabi
 it was built, Semgrep's rule set, the Gitleaks configuration. It also names the commit that was cloned,
 or for an image the digest that was pulled. A scanner that did not run has no line, and a scan made by
 an agent older than 1.0.0-rc.3 says nothing was reported rather than showing empty lines.
+Each scanner's **Details** open every recorded value, whole.
+
+![Provenance: the runs on one line of time, then each scanner with its version, exit code, image and output, a card each.](../assets/screens/en/scan-provenance.png)
 
 The raw outputs are kept beside the normalised findings — the SBOM as the cataloguer produced it, and
 the JSON of Grype, Semgrep, Gitleaks and Checkov — and leave together as the scan's signed
@@ -90,6 +98,8 @@ applicable** (grey — none of its languages is in the tree; not a failure) and 
 with the reason). Only the last is somebody's problem.
 
 ## A scan that could not run
+
+![The scan queue: pending, running and retryable jobs with executor assignment and backlog status.](../assets/screens/en/scan-queue.png)
 
 A scan that stops before any result exists — the clone refused, the task's credential unusable, the
 network down — is not retried blindly. **A failure that another attempt would meet again fails the

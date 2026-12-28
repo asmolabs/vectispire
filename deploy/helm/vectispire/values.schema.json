@@ -125,18 +125,22 @@
       "additionalProperties": false,
       "required": ["url", "user", "password"],
       "properties": {
-        "url": { "type": "string", "pattern": "^jdbc:" },
+        "url": { "type": "string", "pattern": "^jdbc:(mysql|postgresql)://" },
         "user": { "type": "string", "minLength": 1 },
+        "poolSize": { "type": "integer", "minimum": 1, "maximum": 1000 },
         "password": { "$ref": "#/definitions/requiredSecretRef" },
-        "trustStore": {
+        "owner": {
+          "$comment": "The schema's owner, under which the init container runs upgrade-schema. Its secretName is required unless acknowledgeSingleAccount, a guard _helpers.tpl holds since it weighs two values.",
           "type": "object",
           "additionalProperties": false,
+          "required": ["user", "password"],
           "properties": {
-            "secretName": { "$ref": "#/definitions/secretName" },
-            "key": { "$ref": "#/definitions/secretKey" },
-            "mountPath": { "$ref": "#/definitions/absolutePath" }
+            "user": { "type": "string", "minLength": 1 },
+            "password": { "$ref": "#/definitions/secretRef" }
           }
-        }
+        },
+        "acknowledgeSingleAccount": { "type": "boolean" },
+        "caCert": { "$ref": "#/definitions/secretRef" }
       }
     },
     "secrets": {
@@ -175,6 +179,16 @@
         "starttls": { "type": "boolean" }
       }
     },
+    "clamav": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "address": { "type": "string" },
+        "acknowledgeUnscanned": { "type": "boolean" },
+        "connectTimeout": { "type": "string" },
+        "scanTimeout": { "type": "string" }
+      }
+    },
     "trustedProxies": { "type": "string" },
     "trustedProxiesWithoutNetworkPolicy": { "type": "boolean" },
     "extraEnv": { "$ref": "#/definitions/env" },
@@ -186,6 +200,22 @@
         "size": { "$ref": "#/definitions/quantity" },
         "storageClassName": { "type": "string" },
         "accessMode": { "type": "string", "enum": ["ReadWriteOnce", "ReadWriteOncePod", "ReadWriteMany"] }
+      }
+    },
+    "metrics": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "serviceMonitor": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "interval": { "type": "string", "pattern": "^[0-9]+(ms|s|m|h)$" },
+            "scrapeTimeout": { "type": "string", "pattern": "^[0-9]+(ms|s|m|h)$" },
+            "labels": { "type": "object", "additionalProperties": { "type": "string" } }
+          }
+        }
       }
     },
     "service": {
@@ -224,6 +254,7 @@
         "readiness": { "$ref": "#/definitions/probe" }
       }
     },
+    "terminationGracePeriodSeconds": { "type": "integer", "minimum": 75, "maximum": 7200 },
     "nodeSelector": { "$ref": "#/definitions/stringMap" },
     "tolerations": { "$ref": "#/definitions/objectList" },
     "affinity": { "$ref": "#/definitions/freeObject" },
@@ -249,12 +280,21 @@
         "controlPlaneUrl": { "type": "string" },
         "token": { "$ref": "#/definitions/secretRef" },
         "signingKey": { "$ref": "#/definitions/secretRef" },
-        "trustStore": { "$ref": "#/definitions/secretRef" },
+        "caBundle": { "$ref": "#/definitions/secretRef" },
         "knownHosts": { "type": "string" },
         "pluginRegistry": { "type": "string" },
         "pluginSignatureRequired": { "type": "boolean" },
         "extraEnv": { "$ref": "#/definitions/env" },
         "resources": { "$ref": "#/definitions/freeObject" },
+        "shutdown": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["drainTimeoutSeconds", "marginSeconds"],
+          "properties": {
+            "drainTimeoutSeconds": { "type": "integer", "minimum": 1, "maximum": 1800 },
+            "marginSeconds": { "type": "integer", "minimum": 15, "maximum": 600 }
+          }
+        },
         "executor": { "type": "string", "enum": ["dind", "kubernetes"] },
         "kubernetes": {
           "type": "object",

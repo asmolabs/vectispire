@@ -48,6 +48,33 @@ scope and **no database access** — that is a security property rather than a d
 agent with a database connection would also need `ENCRYPTION_KEY`, which is the ability to
 decrypt every deploy key Vectispire holds.
 
+**The control plane is reached over HTTPS.** The agent sends its key on every poll and returns the
+results that resolve a target's backlog; over plain HTTP, anyone on the path reads the one and
+rewrites the other. Vectispire 2.0's (Rust) agent **refuses to start** on an `http://` address
+unless it names the agent's own machine (`localhost`, `127.0.0.0/8`, `[::1]`), and no setting
+lifts the refusal: put the control plane behind a TLS proxy and give the agent its `https://`
+address — with `VECTISPIRE_TLS_CA_BUNDLE` set to the CA's PEM file when the certificate comes from
+a private CA.
+
+**The composition's `with-agent` profile does exactly that, on one host.** Its agent dials
+`https://agent-tls:8443`, a Caddy proxy (`agent-tls`) that terminates TLS and forwards the agent's
+routes (`/api/v1/agent/*`) to the control plane, answering 404 to every other path. The certificate
+comes from a private CA that a one-shot service (`agent-tls-init`, OpenSSL) makes at the first
+`up` and keeps in a volume nothing else mounts; the proxy's certificate is issued again when it nears
+its end. The agent mounts only what it trusts, read-only, under `/etc/vectispire-tls/`:
+
+| Agent | What it reads |
+|---|---|
+| Vectispire 2 (Rust) | `VECTISPIRE_TLS_CA_BUNDLE=/etc/vectispire-tls/ca.pem` — the private CA, in place of the public roots, for this link alone |
+| 1.x (Java) | `-Djavax.net.ssl.trustStore=/etc/vectispire-tls/truststore.p12` in `JDK_JAVA_OPTIONS` — the private CA *and* the public roots, since the JVM uses one store for this link and for its HTTPS clones |
+
+The control plane is no longer on the agent's network: plain HTTP to it stays between the proxy and
+the control plane, on an internal network of their own. The proxy is not published; an agent on another
+host dials that installation's own TLS address, with a certificate for the name it uses. To use your
+organisation's CA instead, write `server.pem`, `server.key` and `ca.pem` into the volumes (the
+composition's comment on `agent-tls-init` says which and how); a certificate the service can verify and
+that is not near its end is kept.
+
 In the shipped composition the agent reaches only the API and a daemon proxy of its own; the
 database and the control plane's proxy are on networks it is not attached to. That keeps it from
 *asking* for the key — it does not make one host two: both proxies reach the same daemon, and
@@ -117,6 +144,10 @@ time out together, 15 minutes per scanner. Stay below the machine; more capacity
 it, and nothing running is interrupted. The agent learns the new value from the answer to its next
 poll — raised or lowered, without a restart.
 
+In Vectispire 2.0 (Rust) the row's **⇉** button, *Change how many scans … runs at once*, opens a
+dialog on the current limit; a value outside 1–16, or not a whole number, is refused there before it
+is sent, and the row shows the new limit once the server has stored it.
+
 **Stopping an agent waits for its scans.** On `SIGTERM` — `docker stop`, a rolling update — it stops
 claiming and waits for the scans in progress to be handed back. Abandoning them would cost more
 than waiting: the protocol has no call to give a scan back unrun — `failure` says the scan could
@@ -184,9 +215,10 @@ whenever the answer changes (`PUT /api/v1/agent/executors`):
 | Executor | Asked how | Scans |
 |---|---|---|
 | `docker` | a ping of the daemon it reaches | repositories and images |
-| `kubernetes` | the pods of the scans' namespace listed, and a pod's creation tried as a dry run — refused only when the Role lacks `create` | repositories and images (each image copied by crane in a pod of its own, decision 0045 §8) |
+| `kubernetes` | the pods of the scans' namespace listed, and a pod's creation tried as a dry run — refused only when the Role lacks `create` | repositories (images need the copy step of decision 0045 §8) |
 
-An agent whose executor does not answer claims nothing, and keeps polling, so it still reads as online. The scan waits for a worker that can run it, with no
+An agent whose executor does not answer claims nothing, and keeps polling, so it still reads as online;
+a Kubernetes agent is never handed an image scan. The scan waits for a worker that can run it, with no
 attempt spent — where it used to be claimed, fail at its first container and spend an attempt per claim
 until it failed for good, for a fault that was the worker's. **The built-in worker asks its Docker daemon
 the same way before each round**, and claims nothing while it does not answer.
@@ -323,6 +355,48 @@ credential without it — see [Before delegating credentials](#before-delegating
 
 The row says which state each agent is in — *Results attested* or *Results unsigned* — because an
 operator who believes their fleet is attested has no other way to find out it is not.
+
+## What an agent reports of how it scanned {#scan-evidence}
+
+Vectispire 2.0's agent, and the built-in worker, report with every result how the scan was made
+(decision 0049): the commit the clone checked out or the digest an image target's pull resolved, and for
+each run of syft, grype, gitleaks, semgrep and checkov the image it was configured to start and the digest
+the runtime resolved (Docker's inspect, or the pod's `imageID` on Kubernetes), the tool's version, when it
+started and ended, its exit code — absent when the run was stopped before it exited — its details (grype's
+database and generation, semgrep's rule set, the gitleaks configuration's digest) and its raw output.
+
+It is the result's optional `evidence` member:
+
+```json
+"evidence": {
+  "scannedCommit": "<40 or 64 hexadecimal characters>" | null,
+  "imageDigest": "sha256:…" | null,
+  "tools": [{
+    "tool": "grype", "imageRef": "anchore/grype@sha256:…", "imageDigest": "sha256:…" | null,
+    "toolVersion": "0.87.0" | null, "startedAt": "2026-12-01T10:00:00.123456Z", "endedAt": "…",
+    "exitCode": 0 | null, "details": { … },
+    "raw": "<base64 of a gzip member>" | null, "rawSha256": "<64 hex>" | null, "rawBytes": 42 | null,
+    "rawAbsentReason": "…" | null
+  }]
+}
+```
+
+**No secret value leaves the agent.** Before the output is compressed, gitleaks' report is reduced to the
+fields that locate a finding, semgrep's loses the source it quotes and its metavariables, checkov's its code
+blocks; the run's `details.redactedFields` lists what was removed. syft's output is the scan's SBOM and is
+not sent twice. An output larger than `VECTISPIRE_EVIDENCE_RAW_MAX_BYTES` compressed (16 MiB) is not sent:
+its SHA-256 and size are, with the reason.
+
+**The control plane believes none of it on its word.** It keeps an output only when it decompresses,
+bounded, to the SHA-256 and size the agent declared, and within its own cap; a tool it does not know, a time
+no column holds or a digest of the wrong shape is left out, record by record, never the result. A member of
+the wrong type is refused with the rest of the body.
+
+**An agent that reports none is served as before** — an agent from before the record, or another program
+speaking the protocol. The member is optional, so the contract number does not move; the scan is marked as
+carrying no evidence, and its provenance says so rather than listing no scanner. Each result written again
+replaces the evidence of the first. See [Scan evidence](../guide/exports.md#scan-evidence) for what is
+served from it.
 
 ## Disabling the built-in agent
 

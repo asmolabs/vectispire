@@ -10,6 +10,16 @@ sécurité.
 
 ![Le flux vers un SIEM en syslog TLS, l'AC du collecteur épinglée.](../assets/screens/fr/settings-siem.png)
 
+!!! note "Vectispire 2.0 (Rust)"
+    L'export a son propre écran, **Configuration → Export SIEM**, lu par les lecteurs de la gouvernance
+    (administrateurs, RSSI, Auditeur), modifié et testé par un responsable sécurité. Une carte **État
+    actuel** dit si la diffusion est active, le protocole, le collecteur, la sévérité minimale, si un
+    en-tête d'autorisation est enregistré — jamais l'en-tête lui-même —, la CA du collecteur épinglée
+    avec son expiration, ou qu'une CA enregistrée ne se lit plus, et la date du dernier enregistrement.
+    Le formulaire refuse un export activé sans point d'arrivée, et un point d'arrivée de plus de 1 024
+    caractères, avant le serveur ; **Tester la connexion** teste ce que contient le formulaire,
+    enregistré ou non.
+
 ## Protocoles et points d'arrivée
 
 Le protocole choisit le transport, et chaque protocole lit **un seul** format de point d'arrivée :
@@ -250,6 +260,7 @@ changera pas de sens. Son préfixe a changé une fois, de `ZAN-SEC-` à `VECTI-S
 | `VECTI-SEC-041` | Scan evidence left the platform | 4 | le paquet de preuves signé d'un scan — provenance et sortie brute de chaque scanner, valeurs des secrets retirées — a été téléchargé ([Exports](../guide/exports.md#scan-evidence)) |
 | `VECTI-SEC-042` | Standing triage rule activated | 6 | une règle de triage permanente est devenue active — approuvée par une deuxième personne, ou proposée par quelqu'un qui peut trancher seul — et tranche désormais les nouvelles issues qu'elle couvre |
 | `VECTI-SEC-043` | Standing triage rule retired or revoked | 4 | une règle de triage permanente a cessé de trancher les nouvelles issues ; sur une révocation, les issues qu'elle avait tranchées sont repassées en revue |
+| `VECTI-SEC-044` | Fichier téléversé refusé : l'antivirus a détecté un logiciel malveillant | 8 | issue `detected`, Vectispire 2.0 : ClamAV a trouvé un logiciel malveillant dans un fichier téléversé — une preuve ou un classeur de checklist, un import SARIF, de couverture, de rapport de tests ou de SBOM, un document VEX, un fichier d'un jeu de règles ([Antivirus](../reference/configuration.fr.md#antivirus)). Le téléversement a été refusé et rien n'a été enregistré ; l'entrée nomme la signature, le nom, la taille et le SHA-256 du fichier, et qui l'a téléversé |
 | `VECTI-SEC-999` | SIEM connector health check | 1 | le test de connexion |
 
 Les noms d'événements restent en anglais : ce sont ceux que reçoit le SIEM.

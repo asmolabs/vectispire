@@ -1,0 +1,13 @@
+{
+  "schema_version": "1.0",
+  "id": "vectispire-rust-rustsec",
+  "name": "RustSec Advisory Audit (Offline)",
+  "image": "ghcr.io/asmolabs/vectispire-plugin-rust-rustsec@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+  "languages": ["rust"],
+  "arguments": [],
+  "output": "results.sarif",
+  "exit_codes": [0],
+  "network": false,
+  "network_justification": null,
+  "timeout_seconds": 180
+}

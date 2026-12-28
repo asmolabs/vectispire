@@ -1,0 +1,42 @@
+{
+  "catalogue": {
+    "url": "https://github.com/opengrep/opengrep-rules",
+    "commit": "f1d2b562b414783763fd02a6ed2736eaed622efa"
+  },
+  "benchmarks": [
+    {
+      "id": "owasp-benchmark",
+      "name": "OWASP Benchmark for Java",
+      "release": "1.2",
+      "url": "https://github.com/OWASP-Benchmark/BenchmarkJava",
+      "commit": "1357c9b0250a5d39558e1ded1dac609d63b18318",
+      "truth": {
+        "kind": "expectedResults",
+        "file": "expectedresults-1.2.csv",
+        "sha256": "1809f6a690c6cf7dd6685df6ebe2eef8fe3ca93d19a7ca0ce45987ca4f5d78e1"
+      },
+      "languages": ["java"],
+      "measured": ["sast"]
+    },
+    {
+      "id": "juice-shop",
+      "name": "OWASP Juice Shop",
+      "release": "v20.5.0",
+      "url": "https://github.com/juice-shop/juice-shop",
+      "commit": "ab1f9935be5aaaaab0e9f9cfe5daf6f237764f23",
+      "truth": { "kind": "curated", "file": "truth/juice-shop.json" },
+      "languages": ["javascript", "typescript"],
+      "measured": ["sast", "secrets", "dependencies"]
+    },
+    {
+      "id": "webgoat",
+      "name": "OWASP WebGoat",
+      "release": "v2026.5",
+      "url": "https://github.com/WebGoat/WebGoat",
+      "commit": "7e198f39189f33e1912f7cbb60e24e42635ca06a",
+      "truth": { "kind": "curated", "file": "truth/webgoat.json" },
+      "languages": ["java"],
+      "measured": ["sast", "secrets", "dependencies"]
+    }
+  ]
+}

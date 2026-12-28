@@ -14,6 +14,8 @@ Per repository, every scan, with:
 
 ![A repository's history: each scan with its issues, new and resolved, and the triage decisions on each issue.](../assets/screens/en/history.png)
 
+![The estate-wide triage history: chronological log of triage decisions across every visible repository and image.](../assets/screens/en/triage-history.png)
+
 ## Reopenings
 
 When a scan (or an import) finds a resolved issue again, the issue reopens, and the history
@@ -40,6 +42,10 @@ Both **PDF** and **CSV**.
 
 The PDF is written for a person: an auditor, a customer's security team, an insurer. The
 CSV is for the analysis somebody wants to run themselves.
+
+A repository's dossier offers both above its scans; the PDF is drawn by the server only when asked. Beside
+each **completed** scan, **OpenVEX** saves what that scan's findings say in VEX
+(`scan-<id>-openvex.json`) — a pending or failed scan has nothing to state.
 
 ## Requests awaiting approval
 

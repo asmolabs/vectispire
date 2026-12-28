@@ -21,164 +21,26 @@ figure avec sa raison dans `ci/openapi/accepted-breaks.txt`. La règle
 couvre les appels de l'interface elle-même : ils passent par la même API. Avant la 1.0, une mineure peut
 encore rompre, et le dit sous *Avant la mise à jour*.
 
-## 1.0.0-rc.4 — 12 décembre 2026
+## 2.0.0-rc.1
 
-Ce qui suit se compare à 1.0.0-rc.3.
+La première candidate de Vectispire 2 : le plan de contrôle, son agent et son interface réécrits en Rust, qui
+convertit une fois, hors ligne, une base Vectispire 1.0 finale. Les notes complètes — ce qui change par rapport
+à la 1.0 et chaque nouvel écran — sont jointes à la version et tenues dans
+[`vectispire-rust/release-notes/2.0.0.fr.md`](https://github.com/asmolabs/vectispire/blob/rust-2/vectispire-rust/release-notes/2.0.0.fr.md).
 
-### Avant la mise à jour {#avant-la-mise-a-jour-100-rc4}
+### Avant la mise à jour {#before-you-upgrade-200-rc1}
 
-- **Une migration.** V106 crée `t_triage_rule` et ajoute une colonne facultative `triage_rule_id` à `t_issue`
-  et `rule_id` à `t_issue_triage_event`, chacune avec sa clé étrangère. Elle ne réécrit aucune ligne.
-- **Le contrat des agents ne change pas** : un agent rc.3 est servi comme avant.
-
-### Changements visibles par une intégration {#changements-visibles-par-une-integration-100-rc4}
-
-Tous additifs.
-
-- **`/api/v1/triage-rules`** : liste (`?state=`), proposition, lecture, `/{id}/matches`, et `approve`,
-  `refuse`, `retire`, `revoke`. Comptes connectés seulement ; une clé d'API ne peut pas proposer de règle.
-- **Une issue porte `triageRuleId`**, nul sauf si une règle permanente l'a réglée ; une décision de
-  l'historique porte `ruleId` et l'origine `rule`, et le CSV de l'historique se termine par une colonne
-  `decision_rule_id`.
-- **Le registre des exceptions** donne à chaque entrée un `rule_id`, et à sa première page une liste `rules`.
-- **Deux événements SIEM** : `VECTI-SEC-042` quand une règle permanente devient active, `VECTI-SEC-043` quand
-  elle est retirée ou révoquée. Sept opérations d'audit `TRIAGE_RULE_*`.
-- **SARIF** : une issue réglée par une règle le dit dans sa suppression, avec la règle et son approbateur.
-- **`GET /api/v1/build`** : la `version` du build en service et le `commit` complet dont il est issu, pour
-  tout compte connecté et jamais en anonyme. `META-INF/build-info.properties` porte `build.commit`.
-
-### Nouveautés {#nouveautes-100-rc4}
-
-- **Règles de triage permanentes** ([Issues et triage](../guide/issues.md#standing-triage-rules),
-  [décision 0050](https://github.com/asmolabs/vectispire/blob/main/docs/architecture/fr/decisions/0050-a-standing-triage-rule-decides-new-issues-it-never-hides-a-finding.md)).
-  Une décision prise une fois pour un dépôt ou un projet — un type, un identifiant, un motif de chemin, un
-  statut et sa justification, jusqu'à une date de réexamen — règle chaque issue correspondante que crée un
-  scan. Elle ne filtre jamais un constat : l'issue est créée, réglée et enregistrée *par la règle permanente
-  n° N*. Une règle est approuvée comme la décision qu'elle répète, et une règle sur des secrets nomme un id
-  de règle exact et un répertoire, dure 90 jours au plus et demande toujours deux personnes. Révoquer une
-  règle renvoie ses issues en examen ; la retirer les laisse réglées. Les issues qui existent déjà relèvent
-  d'un triage en masse, depuis le backlog vers lequel renvoie la page de la règle. Les revues de règle et la
-  portée solution viendront dans une mineure.
-- **Le pied de page nomme le build** : la version et les douze premiers caractères du commit, le commit
-  complet dans son infobulle. La version seule ne distingue pas deux builds — chaque build de `develop` après
-  un tag annonce la version de ce tag. Une image construite depuis un Dockerfile, dont le contexte ne porte
-  pas de `.git`, montre la version seule.
-- **Les cibles image sur l'exécuteur Kubernetes** ([Installation](../getting-started/installation.md#agents-without-docker),
-  décision 0045 §8). Un agent qui lance ses outils en pods analyse désormais aussi les images : crane, épinglé,
-  copie l'image pour la plateforme demandée dans un pod à elle, avec le réseau et l'entrée de
-  `agents.kubernetes.registryCredentials` pour son registre, et l'outil d'inventaire et le comparateur lisent
-  l'archive hors ligne. Une archive d'une autre plateforme fait échouer l'étape au lieu d'être analysée. Un tel agent
-  annonce désormais les cibles image, et le plan de contrôle lui confie les analyses d'image qu'il réservait à un
-  agent Docker. `VECTISPIRE_KUBERNETES_COPY_IMAGE` désigne un miroir de l'image de copie.
-- **OWASP ASVS 5.0.0 en trois classeurs de checklist**, un par niveau (L1 70 exigences, L2 253, L3 345)
-  ([Modèles de checklist](../administration/checklist-templates.md#owasp-asvs),
-  [décision 0051](https://github.com/asmolabs/vectispire/blob/main/docs/architecture/fr/decisions/0051-asvs-is-a-checklist-template-a-model-suggests-a-person-answers.md) §1).
-  Générés depuis le CSV d'OWASP, épinglé par son empreinte, et joints à chaque version à côté de `SHA256SUMS` ; ils
-  s'importent par l'importateur de checklists existant. Distribués sous CC BY-SA 4.0, en tant qu'adaptation de
-  l'ASVS.
-
-### Corrigé {#corrige-100-rc4}
-
-- **Les projets autorisés d'un utilisateur se choisissent de nouveau.** Dans la fenêtre *Visibilité* de l'écran des
-  utilisateurs, et dans celle d'une équipe, la liste s'ouvrait à l'intérieur de la fenêtre, rognée en une bande où
-  rien ne se cochait ; elle s'ouvre désormais par-dessus la page. Sept autres listes déroulantes dans des fenêtres
-  (agents, clés d'API, politiques de gate, dépôts) avaient le même défaut.
-- **Un agent remplace une copie de la base du comparateur que celui-ci ne sait plus lire.** La vérification
-  horaire demandait seulement si une base plus récente était publiée, jamais si la copie sur disque se lisait
-  encore : une copie dont la somme de contrôle ne correspondait plus passait pour à jour, une copie tronquée pour
-  périmée et était gardée à chaque téléchargement manqué, et chaque étape des dépendances échouait sur elle jusqu'à
-  la publication de la base suivante ou la suppression du cache à la main. La copie est désormais relue hors ligne
-  d'abord ; refusée, elle est remplacée par un téléchargement, et tant qu'aucun n'aboutit l'étape échoue plutôt que
-  d'apparier contre elle.
-- **Une image est analysée pour la plateforme demandée, et pour elle seule.** L'export tirait l'image pour sa
-  plateforme et la sauvegardait sans : sur le magasin d'images containerd (Docker Desktop, et Docker Engine 29 par
-  défaut), un hôte arm64 faisait échouer l'étape pour une image multi-architecture, ou en analysait la variante
-  arm64 sans rien dire. La sauvegarde nomme désormais la plateforme, et quel que soit le démon l'archive est
-  vérifiée : une image d'une autre plateforme, ou une archive illisible, fait échouer l'étape au lieu d'être
-  analysée. Une plateforme qui n'est pas `os/architecture[/variante]` est refusée avant le tirage.
-
-## 1.0.0-rc.3 — 2 décembre 2026
-
-Ce qui suit se compare à 1.0.0-rc.2.
-
-### Avant la mise à jour {#avant-la-mise-a-jour-100-rc3}
-
-- **Trois migrations.** V103 ajoute trois colonnes facultatives à `t_forge_repository`, la lecture des branches de
-  chaque dépôt découvert ; V104 retire la clé unique qui ne permettait qu'un lien d'import par dépôt de la forge,
-  pour qu'un dépôt puisse être importé sur plusieurs branches ; V105 crée `t_scan_evidence` et ajoute trois colonnes à
-  `t_scan` (`scanned_commit`, `scanned_image_digest`, `evidence_reported`, cette dernière à `false` sur les lignes
-  existantes). Aucune ne réécrit de ligne.
-- **Mettez à jour les agents après le plan de contrôle, comme toujours.** Un agent rc.2 reste servi et ne rapporte
-  aucune provenance : ses scans le disent, et leur paquet de preuves ne porte que le SBOM.
-- **Une revue des changements qui ne nomme pas de branche lit désormais la branche que la cible analyse**, et la
-  branche par défaut de la forge seulement pour une cible qui n'en nomme aucune. Une cible ajoutée à la main est
-  clonée sur `main` quand aucune branche n'a été saisie : sa lecture passe aussi sur `main` — ce qui est analysé.
-- **Un import depuis le catalogue de règles amont laisse désormais de côté ses règles `audit` et de confiance
-  `LOW`**, règle par règle. Un jeu déjà stocké ne change pas ; le prochain import est plus petit, et son activation
-  est gardée par le nombre d'issues ouvertes que ses règles manquantes fermeraient. Cochez les nouvelles cases pour
-  les garder.
-
-### Changements visibles par une intégration {#changements-visibles-par-une-integration-100-rc3}
-
-- **L'import accepte `branches`** (`default` et des noms suivis), et son aperçu comme son résultat disent par
-  branche ce qui a été créé ou écarté : `ForgeImportedTarget.branch`, `ForgeSkippedImport.branch`, et les raisons
-  `branch_absent` et `branch_unknown`.
-- **L'import accepte `schedule`** (`default`, `daily`, `weekly`, `monthly`), et son aperçu indique
-  `scheduleIntervalMinutes`, null pour le défaut de l'installation.
-- **La sélection filtre sur `branches`** (l'un ou l'autre des noms) ; `unjudged` peut compter `branch`.
-- **Un dépôt découvert porte `trackedBranches`** (null quand la forge ne l'a pas dit), un candidat
-  `importedTargets`, et la page des candidats les `trackedBranches` configurées.
-- **`POST /api/v1/rule-sets/catalogue` accepte `includeAuditRules` et `includeLowConfidenceRules`**, `false` en
-  leur absence, et l'aperçu répond `auditRules` et `lowConfidenceRules`, des règles comptées par langage
-  ([jeux de règles](../administration/rule-sets.md#depuis-le-catalogue-amont)).
-- **Une ligne de checklist porte `profiles`**, les profils que nomme sa cellule de contact, par les clés de la route
-  des contacts (`PO`, `ARCH` ; aucun pour `AUTO`), et **un contact porte `mine`**, si le compte qui lui est lié
-  est celui de l'appelant.
-
-### Nouveautés {#nouveautes-100-rc3}
-
-- **Une cible par branche depuis un import de forge.** La découverte lit lesquelles de `main`, `master` et
-  `develop` chaque dépôt porte (`VECTISPIRE_FORGES_DISCOVERY_TRACKEDBRANCHES` en nomme d'autres), la sélection les
-  montre et filtre dessus, et l'import crée une cible sur chaque branche choisie — `acme/api` et
-  `acme/api (develop)`, chacune avec ses propres constats. Voir
-  [Connexions de forge](../administration/forge-connections.fr.md#selectionner-et-importer).
-- **Moins de faux positifs venant du catalogue de règles.** Ses règles `audit` signalent une construction à
-  examiner plutôt qu'une faille confirmée, et ses règles de confiance `LOW` une correspondance que leurs auteurs
-  disent souvent fausse : 1 059 de ses 2 007 règles à `f1d2b562b414`. L'import les laisse de côté par défaut, en
-  coupant un fichier à ses règles et en gardant les autres, sans renommer aucune règle ; une règle qui ne déclare ni
-  l'un ni l'autre est gardée. Voir [Jeux de règles](../administration/rule-sets.md#depuis-le-catalogue-amont).
-- **Les lignes d'une checklist se filtrent selon à qui elles sont demandées.** Choisissez un ou plusieurs
-  profils de la colonne de contact — *PO*, *BA*, *Arch* — ou **Mes lignes**, les profils liés à votre compte
-  dans la carte Contacts, et cochez **À remplir seulement**. L'en-tête et la soumission pèsent toujours toutes
-  les lignes. Voir [Checklists de sécurité](../guide/security-checklists.md#filtrer-les-lignes).
-- **Le dernier SBOM d'un dépôt depuis sa carte.** **SBOM** sur la carte d'un dépôt nomme l'analyse d'où
-  viennent les documents et enregistre son SBOM Syft ou son document CycloneDX avec VEX — le choix d'analyse de
-  la CLI, sans nouvelle route. Voir [Exports](../guide/exports.md#sbom).
-- **Chaque scan garde comment il a été fait, et ce que ses scanners ont dit.** Une carte **Provenance** sur la
-  page du scan nomme l'empreinte d'image, la version, le début, la fin et le code de sortie de chaque scanner, la
-  base de Grype, le jeu de règles de Semgrep, la configuration de Gitleaks et le commit analysé ; **Télécharger les
-  preuves** enregistre un zip signé par la clé de la plateforme avec le JSON brut de Syft, Grype, Semgrep,
-  Gitleaks et Checkov — valeurs des secrets retirées sur l'agent avant qu'elles n'en sortent. Pour les comptes en
-  écriture et les auditeurs ; audité et envoyé au SIEM comme `VECTI-SEC-041`. Voir
-  [Preuves d'un scan](../guide/exports.md#scan-evidence) et
-  [la décision 0049](https://github.com/asmolabs/vectispire/blob/main/docs/architecture/fr/decisions/0049-each-scan-keeps-its-evidence.md).
-
-- **Un import de forge choisit la planification de ses cibles** : le défaut de l'installation, quotidienne,
-  hebdomadaire ou mensuelle (tous les 30 jours), un seul choix pour tout l'import. Chaque cible compte son
-  intervalle depuis sa propre première analyse, ou depuis sa place répartie sur le premier intervalle quand aucune
-  n'est demandée, pour que les cibles d'un import ne soient pas dues ensemble. Voir
-  [Connexions de forge](../administration/forge-connections.fr.md#selectionner-et-importer).
-
-### Corrigé {#corrige-100-rc3}
-
-- **Le plan de contrôle tourne sur Tomcat 11.0.29**, et non sur le 11.0.27 que gère Spring Boot 4.1 : huit avis
-  élevés ou critiques publiés contre 11.0.27 (CVE-2026-106012, -116561, -116600, -116830, -117517, -118028,
-  -118233, -118436) y sont corrigés.
-- **L'en-tête affiche le nom de l'instance avec sa casse** : `CloudSecElection`, et non plus `CLOUDSECELECTION`.
-- **Une ligne de checklist répondue automatiquement ne se lit plus *Déclaré, non mesuré* quand sa mesure
-  périme.** Le badge est daté (*Automatique — mesuré par Vectispire le …, sans données depuis*) et la mesure se
-  lit *Mesuré auparavant, sans données aujourd’hui*. Les libellés de la ligne gardent leur espace : *Réponse : Non*,
-  *Preuves : aucune jointe*, et *Mesurée par* devant sa règle.
+- **La bascule est une conversion**, `vectispire migrate`, vers une nouvelle base vide ; la base Java est
+  seulement lue. Suivez le guide de bascule pas à pas. L'agent Java n'est pas servi : remplacez-le par l'agent
+  Rust.
+- **Le `USER` de Java triait ; celui de Vectispire 2 lit.** `DEVELOPER` trie, `USER` lit et remplit les
+  checklists. Les comptes convertis gardent leur rôle : promouvez ceux qui triaient.
+- **Tout compte sauf un simple `USER` se connecte avec un second facteur**, développeurs compris : chacun enrôle
+  une application d'authentification à sa prochaine connexion.
+- **Docker Compose ne publie que sur `127.0.0.1`** : un proxy TLS devant, ou `VECTISPIRE_PUBLISH_ADDRESS`.
+- **Le chart Helm passe en 2.0.0** et refuse de se rendre sans `clamav.address` ou `clamav.acknowledgeUnscanned`.
+- **Un Vault en HTTP simple est refusé**, sauf sur cette machine.
+- **L'image n'est étiquetée que `2.0.0-rc.1`**, comme pré-version ; `latest`, `2` et `2.0` ne bougent pas.
 
 ## 1.0.0-rc.2 — 12 novembre 2026
 

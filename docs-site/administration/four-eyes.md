@@ -2,9 +2,14 @@
 
 A control that makes a triage decision take two people: one to propose it, another to approve it.
 
-Switch it on in **Settings → VEX triage and approval**. With it off, a triage decision by anyone
-who may triage settles immediately. With it on, the same decision enters an approval queue and
-only an approver settles it.
+Switch it on in **Settings → VEX triage and approval**. With it off, a `fixed` by anyone who may
+triage settles immediately. With it on, the same decision enters an approval queue and only an
+approver settles it.
+
+**An accepted risk always takes two people, switch or no switch** (2.1). `not_affected` and
+`will_not_fix` — the two statuses that make an issue an [exception](../guide/exceptions.md) — wait for
+somebody other than whoever asked, whatever their role, an administrator included: see
+[Accepted risks: always four eyes](#accepted-risks-always-four-eyes).
 
 ## What it is for
 
@@ -19,6 +24,44 @@ builds until its review date, which is a decision of the same weight as a cleara
 ([decision 0041](https://github.com/asmolabs/vectispire/blob/main/docs/architecture/en/decisions/0041-will-not-fix-is-not-not-affected.md)). Under the rule, a request by somebody who may not approve is queued as
 `pending_approval`, still counts against the gate, and reads *under investigation* in every VEX
 format until it is granted.
+
+## Accepted risks: always four eyes {#accepted-risks-always-four-eyes}
+
+From 2.1 on, every accepted risk names **two people**: the one who asked for it and the one who approved
+it, never the same — compared trimmed and case aside, as the server compares names. It holds:
+
+- **whoever asks** — an administrator, a CISO or a security champion asking for `not_affected` or
+  `will_not_fix` queues the request like anybody else; deciding the issue again with the same status is
+  refused to its author (`400`, *Four-eyes approval*), whichever route they take;
+- **whatever the switch says** — the setting now governs `fixed` alone;
+- **for the standing triage rules** — a rule is a standing acceptance, so a proposal always waits for a
+  second person, an administrator's too;
+- **for an extension** — a new review date is a new term for the risk: its author does not grant it alone
+  ([exceptions register](../guide/exceptions.md#extending-needs-a-date));
+- **for a VEX document imported** — the document's clearances are requests, approved one by one.
+
+**Pending hides nothing.** A request stays in the open backlog, in the dashboard's counts, in the gate's
+verdict and in every SLA, and reads *under investigation* in VEX, until it is approved. **The approval is
+the exception**: the issue records the requester and the request's date, the approver and the approval's
+date, and the review date. At that date the exception lapses — the maintenance tick returns the issue under
+review, the approval cleared, and writes `ISSUE_TRIAGE_EXPIRED` to the audit log — and the issue counts again.
+
+The queue is **Findings → Pending approvals** (`GET /api/v1/exceptions/pending`): each waiting exception on the
+issues the reader sees, and each standing rule waiting for its second person. An approver approves
+(`POST /api/v1/exceptions/{issueId}/approve` — granted as asked: the status, the justification, the comment
+and the review date of the request) or turns it down (`POST /api/v1/exceptions/{issueId}/refuse`, with an
+optional reason kept in the history); the author may withdraw their own request through the same route.
+Anybody else is refused (`403`), an issue the reader does not see answers `404`, one waiting for nothing
+`409` (`exception-not-pending`). Every step is in the audit log.
+
+**Who approves**: the roles that approve triage — an administrator, a CISO or a security champion — as for
+every other four-eyes gesture here. The platform governor, the auditor and the audit reader approve nothing.
+
+**Exceptions from before 2.1.** The upgrade keeps every accepted risk and marks it **legacy**: approved
+under the old rule, with no second person recorded. The screens say so (*approved before 2.1, no second
+person recorded*), the register and the [audit dossier](audit-log.md#the-audit-dossier-of-a-period) count
+them apart, and none is ever read as a four-eyes approval. A request still waiting at the upgrade keeps its
+author as the requester. Each legacy exception is re-approved as its review comes, or revoked.
 
 ## Granted as asked, or turned down
 
@@ -136,9 +179,9 @@ recorded, and signalled as `VECTI-SEC-037` when it contradicts the decision
 ## Standing triage rules {#standing-triage-rules}
 
 A [standing triage rule](../guide/issues.md#standing-triage-rules) repeats a decision on every issue it
-matches, so it is approved like that decision: with four-eyes on it waits for an approver independent of
-its proposer, who may also refuse it — and the proposer may withdraw it meanwhile. A rule about
-**secrets always takes two people**, four-eyes on or off. Activation is sent to the SIEM as
+matches, so it is approved like that decision: it always waits for an approver other than its proposer —
+four-eyes on or off, whatever the proposer's role (2.1) — independent of them when four-eyes is on, who may
+also refuse it; the proposer may withdraw it meanwhile. A rule approved before 2.1 is marked legacy. Activation is sent to the SIEM as
 `VECTI-SEC-042`, retirement and revocation as `VECTI-SEC-043`, and every gesture is in the audit log.
 
 ## Related

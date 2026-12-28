@@ -191,9 +191,31 @@ $$\text{Control Status} = \begin{cases}
 \end{cases}$$
 
 ### No data (`NO_DATA`)
-While no target has been scanned successfully, every control of categories ① to ⑥ reads **`NO_DATA`**,
-score 0 — no measurement, not a measured zero: each is scored on the estate, and an estate nobody
-looked at has no findings to count. ⑦ reads this instance's own chain and is measured. A framework with
+While no target is observed, every control of categories ① to ⑥ reads **`NO_DATA`**, score 0 — no
+measurement, not a measured zero: each is scored on the estate, and an estate nobody looked at has no
+findings to count. The detail says which it is: no target was ever scanned successfully, or none has a
+successful scan within the freshness window.
+
+### What "observed" means
+A target is **observed from its last successful scan within the freshness window** (the
+`compliance_freshness_days` setting, 30 by default; 0 switches the window off, and any success counts
+however old).
+
+- **A failed or still-running scan after that success does not erase it.** The backlog is the last
+  success's — a failed scan reconciles nothing — so the target stays measured on it. Judging by the
+  newest scan alone blanked a target's whole row the moment one scan failed, against the open issues
+  everybody could still read.
+- **The later attempt is shown, not hidden.** Each row of the matrix says which scan it is measured on
+  and, beside it, that the latest attempt failed or has not finished (`lastSuccessAt`, `lastScanStatus`
+  and `lastScanAt` on `GET /api/v1/compliance/summary`).
+- **No success within the window is "not observed".** Every framework of that target's row reads
+  `NO_DATA`, whether it was never scanned successfully or its last success is too old: a success from
+  last year is not evidence of the code as it is.
+
+The summary counts both: `observedTargets` is the targets scanned successfully at least once,
+`freshTargets` those observed — a success within the window — and `passingGateTargets` the observed
+targets whose backlog holds under their gate policy. The gate itself is unchanged: `POST /gate` still
+refuses a verdict on a target whose last scan failed, and the matrix's gate column still says so. ⑦ reads this instance's own chain and is measured. A framework with
 any `NO_DATA` control reads `NO_DATA` itself, score 0: scored on ⑦ alone it would present the
 platform's sign-in policy as the estate's posture. The statement of applicability sets a declaration
 evidenced here against `NO_DATA` as `UNEVIDENCED`, never `CONSISTENT`.
@@ -204,15 +226,15 @@ and ⑤ IaC — and a target nobody looked at has no findings. Once part of the 
 their controls, in every framework that maps one (ISO 27001 A.8.8, A.5.15, A.8.28 and A.8.9, and the
 controls of the same categories in NIS 2, DORA, PCI DSS, CRA and SOC 2), is capped by coverage:
 
-- **a target never scanned** makes the control **`NON_COMPLIANT`**;
-- **a target last scanned outside the freshness window** (the `compliance_freshness_days` setting, 0
-  to switch it off) makes it at best **`PARTIAL`**;
-- the score is at most the share of targets observed inside the window, and the detail says so in the
-  same words for every capped control: *"Assessment covers 1/10 target(s) observed within 30 days — 9
-  target(s) have never been scanned."*
+- **a target never scanned successfully** makes the control **`NON_COMPLIANT`**;
+- **a target whose last successful scan is outside the freshness window** makes it at best
+  **`PARTIAL`**;
+- the score is at most the share of targets observed, and the detail says so in the same words for
+  every capped control: *"Assessment covers 1/10 target(s) observed within 30 days — 9 target(s) have
+  never been scanned."*
 
 A cap, not a penalty: an unobserved target is unassessed, not less compliant. "Observed" means the
-target has a successful scan, not that a given step produced in it — the per-step record
+target has a successful scan within the window, not that a given step produced in it — the per-step record
 (`examined_types`) is kept for repositories only and is absent from every scan older than it, so
 counting on it would read containers and older scans as unexamined. The security checklists measure
 per step. ② and ⑥ are ratios over every target, so a never-scanned one already counts against them.
@@ -241,7 +263,7 @@ setting to change. Several caps on one control keep the lowest ceiling.
 | No identity provider (`VECTISPIRE_OIDC_ISSUER`), and an active account holding a local password has no TOTP second factor: the name on an audit entry is only as good as that password. The detail counts them | 65 | ⑦ audit: same three controls |
 | No identity provider, and every active account holding a local password has enrolled TOTP: each account chooses it, so nothing requires it of the next account or keeps one from switching it off | 85 | ⑦ audit: same three controls |
 | An identity provider is configured and local password sign-in is still open beside it (`VECTISPIRE_PASSWORD_LOGIN` not `false`): the realm's second factor can be walked around | 85 | ⑦ audit: same three controls |
-| Four-eyes approval off (`triage_four_eyes_required`): whoever raises an exemption can grant it | 75 | ⑥ governance: `NIS2-ART21-GOV` |
+| Four-eyes approval off (`triage_four_eyes_required`): whoever marks an issue `fixed` settles it alone, until a scan contradicts it. An exemption still takes a second person (§7) | 75 | ⑥ governance: `NIS2-ART21-GOV` |
 
 Whether key custody is external (Vault Transit) is recorded but caps nothing.
 
@@ -375,14 +397,20 @@ receives its own justification vocabulary (`code_not_present`, `code_not_reachab
 ## 7. Four-eyes approval of exemptions
 
 Exemptions and risk acceptances — the part of DORA (Art. 9/13), NIS 2 and ISO 27001 (A.8.8) this
-workflow bears on — follow a four-eyes rule while `triage_four_eyes_required` is on (the default):
+workflow bears on — **always** take two people: `not_affected` and `will_not_fix` wait for a second
+person whoever asks, an approver included, and whatever the settings say. `triage_four_eyes_required`
+(on by default) governs `fixed` alone: on, a developer's `fixed` waits for an approver; off, whoever may
+triage settles it.
 
 1. **`SECURITY_CHAMPION` role**:
    - A security delegate inside the development teams (`administrative = false`, `globalSecurityScope = false`).
    - Entitled to review and approve technical exemptions (`canApproveTriage = true`).
 
+   - The roles under it: `DEVELOPER` triages and approves nothing, so each of its settling decisions waits;
+     `USER` reads, and writes nothing but project checklists — an account that only reads raises no request.
+
 2. **`PENDING_APPROVAL` status**:
-   - Any request for a settling status — `not_affected` (a clearance), `will_not_fix` (a risk accepted, which requires a review date and carries no VEX justification) or `fixed` — raised by somebody who may not approve moves automatically to `PENDING_APPROVAL`. So does every decision arriving from a tracker's webhook, whatever the setting: a tracker is not an approver.
+   - Any request for a settling status — `not_affected` (a clearance), `will_not_fix` (a risk accepted, which requires a review date and carries no VEX justification) or `fixed` — raised by somebody who may not approve moves automatically to `PENDING_APPROVAL`; an exemption does so even when an approver raises it. So does every decision arriving from a tracker's webhook, whatever the setting: a tracker is not an approver.
    - **Until the request is approved, the CI/CD deployment gate keeps failing** (`isSettled() == false`), and the VEX documents state the issue as under investigation.
    - The request keeps the status it asks for (`triageRequestedStatus`), and an approval grants **that** status or is refused (409 `triage-approval-differs`): an accepted risk cannot be approved as a clearance. An approver who disagrees turns the request down and decides under their own name.
 
@@ -391,6 +419,17 @@ workflow bears on — follow a four-eyes rule while `triage_four_eyes_required` 
 
 4. **Dual authorisation & audit trail**:
    - Approval by a `SECURITY_CHAMPION`, `CISO` or `ADMIN` records an audit entry with origin `"approval"`.
+
+5. **What a security champion may approve** (`four_eyes_champion_approves`, Settings › Triage, the platform governor's):
+   - `any_request` — the default, and what an upgrade keeps: a champion approves any request but their own. An organisation with no CISO is never blocked, and two champions can approve each other's exemptions.
+   - `developers_only`: a champion approves only a request whose requester holds the developer role (`DEVELOPER`). A request raised by a champion, a CISO or an administrator then waits for a **CISO or an administrator** — peer approval between champions is closed. The approval is refused **409 `approver-out-of-scope`**, nothing recorded; the pending approvals screen says so in place of the button.
+   - `developers_endorsed` — **developer → champion → CISO or administrator**: as `developers_only`, and a champion's approval of a developer's **exemption** (`not_affected`, `will_not_fix`) only **endorses** it. The request keeps waiting, the history records an entry of origin `endorsement` naming the champion (from and to `pending_approval`), and a CISO or an administrator grants it — or grants it without an endorsement. A second endorsement is refused **409 `exception-already-endorsed`**. A developer's `fixed` is still settled by the champion (the next scan contradicts a fix that was not one), and **standing triage rules are approved by a CISO or an administrator only**: a rule is an exemption granted ahead for every issue it will meet. The pending approvals screen offers **Endorse** instead of **Approve**, names the endorser, and says when a request is endorsed already.
+   - **An unknown requester is refused to a champion** (fail closed): a request whose history names nobody, an account deleted since, a tracker's webhook (`JIRA_webhook`…) — no account vouches that a developer asked.
+   - **The requester's role is the one held when the approval is given**, not when the request was raised: nothing recorded the earlier one, so every older request would be unknown; a developer promoted since is refused (the narrower reading), and a champion demoted to developer since was demoted by an administrator — who could have approved the request in person, and whose gesture is in the audit log.
+   - It applies alike to the requests waiting on an issue (`not_affected`, `will_not_fix`, `fixed`) and to the standing triage rules waiting for their second person, and with `triage_four_eyes_required` off too.
+   - It limits approvals only. A champion may still **turn down** any request, and still settles a `fixed` on their own decision as every approving role does — for `fixed` the scope is consistency, the control is on exemptions.
+   - A stored value the catalogue does not offer is read as `developers_endorsed`, the narrowest.
+   - Switching to `developers_only` or `developers_endorsed` is refused while no administrator or CISO account is active — and while either holds, **the last active administrator or CISO cannot be demoted, deactivated or deleted**, from the account screens, through an account request or by the SCIM directory: **409 `last-senior-approver`**, nothing written. Give the role to another account first, or set the scope back to `any_request`. With a single one, that person's own exemptions have nobody above to approve them: they ask a champion or a developer to raise the request.
 
 ---
 

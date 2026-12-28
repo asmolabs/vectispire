@@ -49,6 +49,33 @@ Un agent **interroge en HTTP**, il n'a donc besoin d'aucun port entrant. Sa clé
 détail. Un agent disposant d'une connexion à la base aurait aussi besoin d'`ENCRYPTION_KEY`,
 c'est-à-dire de la capacité à déchiffrer toutes les clés de déploiement que Vectispire détient.
 
+**Le plan de contrôle est joint en HTTPS.** L'agent envoie sa clé à chaque interrogation et rend les
+résultats qui résolvent le backlog d'une cible ; en HTTP clair, quiconque se trouve sur le chemin lit
+l'une et réécrit les autres. L'agent de Vectispire 2.0 (Rust) **refuse de démarrer** sur une adresse
+`http://` qui ne désigne pas sa propre machine (`localhost`, `127.0.0.0/8`, `[::1]`), et aucun
+réglage ne lève ce refus : placez le plan de contrôle derrière un proxy TLS et donnez à l'agent son
+adresse `https://` — avec `VECTISPIRE_TLS_CA_BUNDLE` réglé sur le fichier PEM de l'AC quand le
+certificat vient d'une AC privée.
+
+**Le profil `with-agent` de la composition fait exactement cela, sur un seul hôte.** Son agent joint
+`https://agent-tls:8443`, un proxy Caddy (`agent-tls`) qui termine TLS et transmet les routes de l'agent
+(`/api/v1/agent/*`) au plan de contrôle, en répondant 404 à tout autre chemin. Le certificat vient d'une AC
+privée qu'un service ponctuel (`agent-tls-init`, OpenSSL) crée au premier `up` et garde dans un volume
+que rien d'autre ne monte ; le certificat du proxy est réémis quand il approche de son terme. L'agent ne
+monte que ce à quoi il se fie, en lecture seule, sous `/etc/vectispire-tls/` :
+
+| Agent | Ce qu'il lit |
+|---|---|
+| Vectispire 2 (Rust) | `VECTISPIRE_TLS_CA_BUNDLE=/etc/vectispire-tls/ca.pem` — l'AC privée, à la place des racines publiques, pour ce seul lien |
+| 1.x (Java) | `-Djavax.net.ssl.trustStore=/etc/vectispire-tls/truststore.p12` dans `JDK_JAVA_OPTIONS` — l'AC privée *et* les racines publiques, car la JVM n'a qu'un magasin pour ce lien et pour ses clonages HTTPS |
+
+Le plan de contrôle n'est plus sur le réseau de l'agent : le HTTP clair vers lui reste entre le proxy et
+le plan de contrôle, sur un réseau interne qui leur est propre. Le proxy n'est pas publié ; un agent sur un
+autre hôte joint l'adresse TLS de l'installation, avec un certificat pour le nom qu'il utilise. Pour
+employer l'AC de votre organisation, écrivez `server.pem`, `server.key` et `ca.pem` dans les volumes (le
+commentaire de la composition sur `agent-tls-init` dit lesquels et comment) ; un certificat que le service
+peut vérifier et qui n'approche pas de son terme est conservé.
+
 Dans la composition fournie, l'agent n'atteint que l'API et un proxy du démon qui lui est propre ;
 la base et le proxy du plan de contrôle sont sur des réseaux auxquels il n'est pas rattaché. Cela
 l'empêche de *demander* la clé — cela ne fait pas deux hôtes d'un seul : les deux proxys atteignent
@@ -120,6 +147,11 @@ de capacité, c'est un autre agent.
 démarre tant que celles en cours ne sont pas repassées sous la limite, et rien de ce qui tourne n'est
 interrompu. L'agent apprend la nouvelle valeur dans la réponse à sa prochaine interrogation —
 relevée ou abaissée, sans redémarrage.
+
+Dans Vectispire 2.0 (Rust), le bouton **⇉** de la ligne, *Modifier le nombre d'analyses que … mène
+en parallèle*, ouvre une boîte de dialogue sur la limite actuelle ; une valeur hors de 1–16, ou qui
+n'est pas un entier, y est refusée avant d'être envoyée, et la ligne affiche la nouvelle limite une
+fois que le serveur l'a enregistrée.
 
 **Arrêter un agent attend ses analyses.** Sur `SIGTERM` — `docker stop`, une mise à jour progressive
 — il cesse de prendre du travail et attend que les analyses en cours soient rendues. Les abandonner
@@ -194,9 +226,10 @@ plan de contrôle dans son `hello`, puis à chaque changement de réponse (`PUT 
 | Exécuteur | Interrogé comment | Analyses |
 |---|---|---|
 | `docker` | un ping du démon qu'il atteint | dépôts et images |
-| `kubernetes` | les pods de l'espace de noms des analyses listés, et la création d'un pod essayée à blanc — refusée seulement quand le Role n'a pas `create` | dépôts et images (chaque image copiée par crane dans un pod à elle, décision 0045 §8) |
+| `kubernetes` | les pods de l'espace de noms des analyses listés, et la création d'un pod essayée à blanc — refusée seulement quand le Role n'a pas `create` | dépôts (les images demandent l'étape de copie de la décision 0045 §8) |
 
-Un agent dont l'exécuteur ne répond pas ne prend rien, et continue de demander : il reste en ligne. L'analyse attend un worker capable de la lancer,
+Un agent dont l'exécuteur ne répond pas ne prend rien, et continue de demander : il reste en ligne ; un
+agent Kubernetes ne reçoit jamais d'analyse d'image. L'analyse attend un worker capable de la lancer,
 sans tentative consommée — là où elle était prise, échouait à son premier conteneur et consommait une
 tentative à chaque prise jusqu'à échouer définitivement, pour une panne qui était celle du worker. **Le
 worker intégré interroge son démon Docker de la même façon avant chaque tour**, et ne prend rien tant
@@ -345,6 +378,49 @@ La même clé se porte garante de la clé de scellement de l'agent : c'est pourq
 
 La ligne dit dans quel état est chaque agent — *Results attested* ou *Results unsigned* — parce
 qu'un opérateur qui croit son parc attesté n'a aucun autre moyen d'apprendre qu'il ne l'est pas.
+
+## Ce qu'un agent rapporte de la façon dont il a analysé {#scan-evidence}
+
+L'agent de Vectispire 2.0, et le worker intégré, rapportent avec chaque résultat comment le scan a été fait
+(décision 0049) : le commit que le clone a extrait ou l'empreinte qu'a résolue le tirage d'une cible image, et
+pour chaque exécution de syft, grype, gitleaks, semgrep et checkov l'image qu'il devait démarrer et
+l'empreinte que le runtime a résolue (l'inspection de Docker, ou l'`imageID` du pod sous Kubernetes), la
+version de l'outil, son début et sa fin, son code de sortie — absent quand l'exécution a été arrêtée avant de
+se terminer —, ses détails (la base de grype et sa génération, le jeu de règles de semgrep, l'empreinte de la
+configuration de gitleaks) et sa sortie brute.
+
+C'est le membre facultatif `evidence` du résultat :
+
+```json
+"evidence": {
+  "scannedCommit": "<40 ou 64 caractères hexadécimaux>" | null,
+  "imageDigest": "sha256:…" | null,
+  "tools": [{
+    "tool": "grype", "imageRef": "anchore/grype@sha256:…", "imageDigest": "sha256:…" | null,
+    "toolVersion": "0.87.0" | null, "startedAt": "2026-12-01T10:00:00.123456Z", "endedAt": "…",
+    "exitCode": 0 | null, "details": { … },
+    "raw": "<base64 d'un membre gzip>" | null, "rawSha256": "<64 hex>" | null, "rawBytes": 42 | null,
+    "rawAbsentReason": "…" | null
+  }]
+}
+```
+
+**Aucune valeur de secret ne quitte l'agent.** Avant compression, le rapport de gitleaks est réduit aux champs
+qui situent un constat, celui de semgrep perd la source qu'il cite et ses métavariables, celui de checkov ses
+blocs de code ; `details.redactedFields` de l'exécution liste ce qui a été retiré. La sortie de syft est le
+SBOM du scan et n'est pas envoyée deux fois. Une sortie de plus de `VECTISPIRE_EVIDENCE_RAW_MAX_BYTES`
+compressés (16 Mio) n'est pas envoyée : son SHA-256 et sa taille le sont, avec la raison.
+
+**Le plan de contrôle n'en croit rien sur parole.** Il ne garde une sortie que si elle se décompresse, bornée,
+au SHA-256 et à la taille que l'agent a déclarés, et dans sa propre borne ; un outil qu'il ne connaît pas, une
+heure qu'aucune colonne ne tient ou une empreinte mal formée est écarté, enregistrement par enregistrement,
+jamais le résultat. Un membre du mauvais type est refusé avec le reste du corps.
+
+**Un agent qui n'en rapporte aucune est servi comme avant** — un agent d'avant l'enregistrement, ou un autre
+programme qui parle le protocole. Le membre est facultatif, le numéro de contrat ne bouge donc pas ; le scan
+est marqué comme ne portant aucune preuve, et sa provenance le dit plutôt que de ne lister aucun scanner. Un
+résultat écrit de nouveau remplace les preuves du premier. Voir [Preuves d'un scan](../guide/exports.fr.md#scan-evidence)
+pour ce qui en est servi.
 
 ## Désactiver l'agent intégré
 

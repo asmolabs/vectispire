@@ -27,6 +27,10 @@ one. Treat the export as evidence for the technical controls, filed alongside ev
 | **Cyber Resilience Act (EU CRA)** | Product security obligations |
 | **SOC 2** | Trust services criteria — a SOC 2 report is an auditor's; Vectispire supplies evidence for it |
 
+![Regulatory compliance and security posture: framework scores, MTTR, overdue findings, gate compliance rate and exports.](../assets/screens/en/compliance.png)
+
+![OWASP Top 10:2021 coverage matrix: category posture, weekly heatmap and repository AI review report.](../assets/screens/en/owasp-coverage.png)
+
 ![Compliance progress: a nineteen-point fall attributed to a wider estate rather than to a regression, and a series marked not comparable.](../assets/screens/en/compliance-progress.png)
 
 Each control is scored by its category — vulnerabilities, supply chain (the share of targets with
@@ -63,11 +67,15 @@ framework with nothing measured.
 
 Once part of the estate is observed, coverage caps every control scored on the absence of findings —
 vulnerabilities, secrets, secure coding and IaC (ISO 27001 A.8.8, A.5.15, A.8.28, A.8.9, and their
-counterparts in the other frameworks): a target never scanned makes the control *non-compliant*, one
-scanned outside the freshness window makes it *partial* at best, and the detail says how many targets
+counterparts in the other frameworks): a target never scanned successfully makes the control *non-compliant*, one
+whose last successful scan is outside the freshness window makes it *partial* at best, and the detail says how many targets
 the assessment covers. Ten targets with one scanned clean is not a clean estate; it is one clean target
-and nine nobody looked at. A target counts as observed once it has a successful scan — whichever steps
-produced in it; the security checklists are where a step is measured on its own.
+and nine nobody looked at. A target counts as observed from its **last successful scan within the
+freshness window** — whichever steps produced in it; the security checklists are where a step is
+measured on its own. A scan that failed or has not finished after that success does not erase it: the
+row stays measured, and the matrix says which scan it is measured on and that the latest attempt failed
+or is still running. With no successful scan inside the window the target is not observed and its row
+reads no data — a success from last year is not evidence of the code as it is.
 
 ## Per project and per solution
 
@@ -106,6 +114,26 @@ reads *No data* throughout — the frameworks and the score alike show a dash. T
 scorecard's own `NO_DATA`: the scorecard starts at a hundred and subtracts what it finds, and answered
 100, A+, for a scope nobody had looked at until it learned to say it had nothing to grade.
 
+## Exports and signatures
+
+The compliance screen's **Exports and signatures** card gathers what an assessor takes away:
+
+- **Export Audit Report (PDF)** — the executive report of the summary shown: the whole estate, or the target
+  chosen in the scope selector above (`vectispire-compliance-report.pdf`, or `vectispire-compliance-repo-12.pdf`).
+- **OpenVEX advisory**, **CSAF 2.0**, **CycloneDX VEX** — the estate's CVE issues you can see, with their triage,
+  in each format (`vectispire-aggregate-openvex.json`, `-csaf.json`, `-cyclonedx-vex.json`).
+- **Download the evidence bundle (ZIP)** — below; offered to the governance readers only.
+- **Cosign key (.pub)** — the platform's active public key, `/api/v1/crypto/public-key.pub`. Anybody may fetch
+  it, signed in or not, so it is a plain link.
+- **Verify the signature** — a dialog: paste or read from files the signed document and its Base64 signature,
+  and optionally a PEM public key. The server checks it (`POST /api/v1/crypto/verify`) and answers in one of
+  **three** ways: *valid — signed by this platform's key*; *valid under the key you supplied*, which proves the
+  document matches that key and **not** that this platform signed it; or *not valid*. The dialog also shows
+  the equivalent `cosign` command, to check the same signature without Vectispire.
+
+Every account but the audit reader is offered this card. A download is read with your session and offered to
+save; a refusal is said in place ([Exports](exports.md#downloading-from-the-screens)).
+
 ## The evidence bundle
 
 One click exports a **signed evidence bundle**:
@@ -127,6 +155,11 @@ bundle carries: whoever alters a bundle replaces that file too. Fetch the key fr
 `/api/v1/crypto/public-key.pub` or keep a copy pinned from before. The attestation inside is a DSSE
 envelope signed over the specification's pre-authentication encoding, so `cosign verify-attestation`
 and in-toto verifiers check it as they would any other.
+
+**The whole bundle is verified in one command, offline**: `vectispire-verify` checks the manifest's
+signature, every section, the detached signatures, then the audit log's chain (section 02) against its
+anchors at a time-stamping authority (section 16, `16_audit_chain_anchors.json`) —
+[Auditor's guide](auditors.md).
 
 **Pin the predicate type, and read the counts in findings.** A scan's statement — in the bundle's
 `04_attestations/`, or from `GET /api/v1/attestations/scans/{scanId}` — carries the predicate type
@@ -168,3 +201,27 @@ pipeline or a report matching on a category of the 2021 edition keeps working.
 A rule tagged with the 2025 edition alone places no finding until then, and is not dropped in silence: the
 rule sets screen counts it among the untagged rules, with that reason
 ([Semgrep rule sets](../administration/rule-sets.md#owasp-categories)).
+
+## OWASP ASVS 5.0 (deterministic, per project) {#owasp-asvs-5}
+
+Under **Compliance → OWASP ASVS 5.0** (`/asvs` and `/projects/:id/asvs`), Vectispire ships the official
+**OWASP ASVS 5.0.0** catalogue in English and French (345 requirements: 70 at L1, 253 at L2, 345 at L3),
+kept separate from **Checklist templates** (`/checklist-templates`, which tracks your organisation's own
+guidelines).
+
+For every project wholly visible to the caller (any other answers `404`), the assessment combines live
+deterministic signals without AI:
+
+- **Open, unsettled findings**: explicit `asvs` tags (Semgrep rules / SARIF) and a curated **CWE → ASVS 5.0**
+  mapping, plus open secrets (`V13.3.1`) and critical/high CVEs (`V15.2.1`) → measured *Fail by findings* and
+  a supported *Non-compliant* suggestion linked directly to the issues.
+- **Imported JUnit suites**: a suite carrying an ASVS ID (`V8.2.2` or `V8_2_2`) measures *Pass by tests*
+  (≥ 1 executed test, 0 failures) or *Fail by tests*.
+- **Multi-repository applicability**: only when every repository in the project has a recorded SBOM and
+  language census, absent technology blocks (V17 WebRTC, V10 OAuth/OIDC, V4.3 GraphQL, V4.4 WebSocket,
+  V3 web frontend) suggest *Not applicable* (**never one-click** — human justification is mandatory).
+- **Code pointers**: per-chapter source excerpts (`asvs_excerpts`) and unauthenticated endpoints from static
+  API discovery (`api_discovery`) are shown under each chapter to guide human review.
+- **Divergence & exports**: declaring a requirement *Compliant* while contradicting open findings or failing
+  tests exist raises a **Contradicted** badge. The project report exports as **CSV** (formula-injection
+  neutralised) and **JSON** (`/api/v1/projects/{id}/asvs/export.csv` and `.json`).

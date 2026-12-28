@@ -1,0 +1,1020 @@
+{
+  "format": 1,
+  "vectispireVersion": "2.0.0",
+  "measuredOn": "2026-12-14",
+  "platform": "linux/arm64",
+  "scanners": [
+    {
+      "tool": "gitleaks",
+      "version": "v8.30.1",
+      "image": "zricethezav/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f",
+      "imageDigest": "sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f"
+    },
+    {
+      "tool": "grype",
+      "version": "0.116.1",
+      "image": "anchore/grype@sha256:1e71065c0a4cff3e6bd3b8add525ffac4343eb4971694eb90a31cf6d4d3e85db",
+      "imageDigest": "sha256:1e71065c0a4cff3e6bd3b8add525ffac4343eb4971694eb90a31cf6d4d3e85db"
+    },
+    {
+      "tool": "semgrep",
+      "version": "1.171.0",
+      "image": "semgrep/semgrep@sha256:bdf7013b2c3634a487671158da77c554f531742326b543a9464d2adf6c433ac8",
+      "imageDigest": "sha256:bdf7013b2c3634a487671158da77c554f531742326b543a9464d2adf6c433ac8"
+    },
+    {
+      "tool": "syft",
+      "version": "1.50.0",
+      "image": "anchore/syft@sha256:1288ea4c8b38767b4e620c1e312c8cb26b6e887a99b4f07ab6cd19fc6f225026",
+      "imageDigest": "sha256:1288ea4c8b38767b4e620c1e312c8cb26b6e887a99b4f07ab6cd19fc6f225026"
+    }
+  ],
+  "catalogue": {
+    "url": "https://github.com/opengrep/opengrep-rules",
+    "commit": "f1d2b562b414783763fd02a6ed2736eaed622efa"
+  },
+  "benchmarks": [
+    {
+      "id": "owasp-benchmark",
+      "name": "OWASP Benchmark for Java",
+      "release": "1.2",
+      "source": {
+        "url": "https://github.com/OWASP-Benchmark/BenchmarkJava",
+        "commit": "1357c9b0250a5d39558e1ded1dac609d63b18318"
+      },
+      "truth": {
+        "file": "expectedresults-1.2.csv",
+        "sha256": "1809f6a690c6cf7dd6685df6ebe2eef8fe3ca93d19a7ca0ce45987ca4f5d78e1",
+        "cases": 2740,
+        "covers": "every test case of the Benchmark: 1415 real vulnerabilities and 1325 cases built to look like one, in 11 categories, each with its CWE — the only truth here with negatives, so the only one where false positives are counted.",
+        "doesNotCover": "anything but source analysis of Java servlets: the Benchmark holds no secret, no vulnerable dependency worth scoring and no infrastructure code; its cases are synthetic, small and of eleven kinds, so a score here says little about a framework the rules do not model."
+      },
+      "results": [
+        {
+          "kind": "sast",
+          "scanner": "semgrep",
+          "rules": "bundled",
+          "ruleCount": 1,
+          "outcome": {
+            "against": "notRun",
+            "reason": "the SAST step came back absent (SAST: the source analysis did not run, or covered too few files to be worth reading.)"
+          }
+        },
+        {
+          "kind": "sast",
+          "scanner": "semgrep",
+          "rules": "catalogue",
+          "ruleCount": 71,
+          "outcome": {
+            "against": "expectedResults",
+            "categories": [
+              {
+                "category": "cmdi",
+                "cwe": 78,
+                "counts": {
+                  "truePositives": 112,
+                  "falseNegatives": 14,
+                  "falsePositives": 96,
+                  "trueNegatives": 29
+                }
+              },
+              {
+                "category": "crypto",
+                "cwe": 327,
+                "counts": {
+                  "truePositives": 130,
+                  "falseNegatives": 0,
+                  "falsePositives": 0,
+                  "trueNegatives": 116
+                }
+              },
+              {
+                "category": "hash",
+                "cwe": 328,
+                "counts": {
+                  "truePositives": 89,
+                  "falseNegatives": 40,
+                  "falsePositives": 0,
+                  "trueNegatives": 107
+                }
+              },
+              {
+                "category": "ldapi",
+                "cwe": 90,
+                "counts": {
+                  "truePositives": 26,
+                  "falseNegatives": 1,
+                  "falsePositives": 28,
+                  "trueNegatives": 4
+                }
+              },
+              {
+                "category": "pathtraver",
+                "cwe": 22,
+                "counts": {
+                  "truePositives": 120,
+                  "falseNegatives": 13,
+                  "falsePositives": 106,
+                  "trueNegatives": 29
+                }
+              },
+              {
+                "category": "securecookie",
+                "cwe": 614,
+                "counts": {
+                  "truePositives": 0,
+                  "falseNegatives": 36,
+                  "falsePositives": 0,
+                  "trueNegatives": 31
+                }
+              },
+              {
+                "category": "sqli",
+                "cwe": 89,
+                "counts": {
+                  "truePositives": 234,
+                  "falseNegatives": 38,
+                  "falsePositives": 143,
+                  "trueNegatives": 89
+                }
+              },
+              {
+                "category": "trustbound",
+                "cwe": 501,
+                "counts": {
+                  "truePositives": 43,
+                  "falseNegatives": 40,
+                  "falsePositives": 18,
+                  "trueNegatives": 25
+                }
+              },
+              {
+                "category": "weakrand",
+                "cwe": 330,
+                "counts": {
+                  "truePositives": 0,
+                  "falseNegatives": 218,
+                  "falsePositives": 0,
+                  "trueNegatives": 275
+                }
+              },
+              {
+                "category": "xpathi",
+                "cwe": 643,
+                "counts": {
+                  "truePositives": 14,
+                  "falseNegatives": 1,
+                  "falsePositives": 13,
+                  "trueNegatives": 7
+                }
+              },
+              {
+                "category": "xss",
+                "cwe": 79,
+                "counts": {
+                  "truePositives": 202,
+                  "falseNegatives": 44,
+                  "falsePositives": 108,
+                  "trueNegatives": 101
+                }
+              }
+            ],
+            "total": {
+              "truePositives": 970,
+              "falseNegatives": 445,
+              "falsePositives": 512,
+              "trueNegatives": 813
+            },
+            "averageScore": 0.2679047604466206,
+            "findings": 2070,
+            "findingsInTestCases": 2070
+          }
+        },
+        {
+          "kind": "sast",
+          "scanner": "semgrep",
+          "rules": "catalogue-all",
+          "ruleCount": 128,
+          "outcome": {
+            "against": "expectedResults",
+            "categories": [
+              {
+                "category": "cmdi",
+                "cwe": 78,
+                "counts": {
+                  "truePositives": 117,
+                  "falseNegatives": 9,
+                  "falsePositives": 109,
+                  "trueNegatives": 16
+                }
+              },
+              {
+                "category": "crypto",
+                "cwe": 327,
+                "counts": {
+                  "truePositives": 130,
+                  "falseNegatives": 0,
+                  "falsePositives": 0,
+                  "trueNegatives": 116
+                }
+              },
+              {
+                "category": "hash",
+                "cwe": 328,
+                "counts": {
+                  "truePositives": 89,
+                  "falseNegatives": 40,
+                  "falsePositives": 0,
+                  "trueNegatives": 107
+                }
+              },
+              {
+                "category": "ldapi",
+                "cwe": 90,
+                "counts": {
+                  "truePositives": 26,
+                  "falseNegatives": 1,
+                  "falsePositives": 28,
+                  "trueNegatives": 4
+                }
+              },
+              {
+                "category": "pathtraver",
+                "cwe": 22,
+                "counts": {
+                  "truePositives": 120,
+                  "falseNegatives": 13,
+                  "falsePositives": 106,
+                  "trueNegatives": 29
+                }
+              },
+              {
+                "category": "securecookie",
+                "cwe": 614,
+                "counts": {
+                  "truePositives": 36,
+                  "falseNegatives": 0,
+                  "falsePositives": 0,
+                  "trueNegatives": 31
+                }
+              },
+              {
+                "category": "sqli",
+                "cwe": 89,
+                "counts": {
+                  "truePositives": 253,
+                  "falseNegatives": 19,
+                  "falsePositives": 170,
+                  "trueNegatives": 62
+                }
+              },
+              {
+                "category": "trustbound",
+                "cwe": 501,
+                "counts": {
+                  "truePositives": 43,
+                  "falseNegatives": 40,
+                  "falsePositives": 18,
+                  "trueNegatives": 25
+                }
+              },
+              {
+                "category": "weakrand",
+                "cwe": 330,
+                "counts": {
+                  "truePositives": 218,
+                  "falseNegatives": 0,
+                  "falsePositives": 0,
+                  "trueNegatives": 275
+                }
+              },
+              {
+                "category": "xpathi",
+                "cwe": 643,
+                "counts": {
+                  "truePositives": 14,
+                  "falseNegatives": 1,
+                  "falsePositives": 13,
+                  "trueNegatives": 7
+                }
+              },
+              {
+                "category": "xss",
+                "cwe": 79,
+                "counts": {
+                  "truePositives": 202,
+                  "falseNegatives": 44,
+                  "falsePositives": 108,
+                  "trueNegatives": 101
+                }
+              }
+            ],
+            "total": {
+              "truePositives": 1248,
+              "falseNegatives": 167,
+              "falsePositives": 552,
+              "trueNegatives": 773
+            },
+            "averageScore": 0.4396462304933644,
+            "findings": 2570,
+            "findingsInTestCases": 2565
+          }
+        }
+      ]
+    },
+    {
+      "id": "juice-shop",
+      "name": "OWASP Juice Shop",
+      "release": "v20.5.0",
+      "source": {
+        "url": "https://github.com/juice-shop/juice-shop",
+        "commit": "ab1f9935be5aaaaab0e9f9cfe5daf6f237764f23"
+      },
+      "truth": {
+        "file": "vectispire-rust/precision/truth/juice-shop.json",
+        "sha256": "0c98e4bdbdb43a59d0e8ceca5ad33f6c33cb74bcabe7ce302a5ff2da52b54597",
+        "cases": 20,
+        "covers": "Thirteen flaws a source analyser can see in the code (SQL and NoSQL injection, eval and vm code injection, XXE, SSRF, open redirect, a weak password hash, DOM sanitiser bypasses, path traversal), four committed secrets, and the three deliberately vulnerable npm packages the challenges rely on.",
+        "doesNotCover": "Most of Juice Shop's 100+ challenges: broken access control, business logic, authentication flows, client-side tampering, the chatbot, Web3 contracts and the security questions have no line a scanner could flag. The vulnerable mongo image of infrastructure/docker-compose.yml is an image, not a repository finding. Findings outside this list are not judged — Juice Shop holds many more flaws than are listed here, so they are reported as outside the truth, never as false positives."
+      },
+      "results": [
+        {
+          "kind": "sast",
+          "scanner": "semgrep",
+          "rules": "bundled",
+          "ruleCount": 1,
+          "outcome": {
+            "against": "notRun",
+            "reason": "the SAST step came back absent (SAST: the source analysis did not run, or covered too few files to be worth reading.)"
+          }
+        },
+        {
+          "kind": "sast",
+          "scanner": "semgrep",
+          "rules": "catalogue",
+          "ruleCount": 97,
+          "outcome": {
+            "against": "curated",
+            "entries": [
+              {
+                "id": "sqli-login",
+                "reference": "loginAdminChallenge",
+                "detected": true,
+                "by": [
+                  "express-sequelize-injection",
+                  "tainted-sql-string"
+                ]
+              },
+              {
+                "id": "sqli-search",
+                "reference": "unionSqlInjectionChallenge",
+                "detected": true,
+                "by": [
+                  "express-sequelize-injection",
+                  "tainted-sql-string"
+                ]
+              },
+              {
+                "id": "nosqli-reviews",
+                "reference": "noSqlCommandChallenge",
+                "detected": false,
+                "by": []
+              },
+              {
+                "id": "nosqli-orders",
+                "reference": "noSqlOrdersChallenge",
+                "detected": false,
+                "by": []
+              },
+              {
+                "id": "eval-user-profile",
+                "reference": "sstiChallenge",
+                "detected": true,
+                "by": [
+                  "code-string-concat"
+                ]
+              },
+              {
+                "id": "vm-b2b-order",
+                "reference": "rceChallenge",
+                "detected": false,
+                "by": []
+              },
+              {
+                "id": "xxe-upload",
+                "reference": "xxeFileDisclosureChallenge",
+                "detected": false,
+                "by": []
+              },
+              {
+                "id": "ssrf-image-url",
+                "reference": "ssrfChallenge",
+                "detected": false,
+                "by": []
+              },
+              {
+                "id": "open-redirect",
+                "reference": "redirectChallenge",
+                "detected": true,
+                "by": [
+                  "express-open-redirect"
+                ]
+              },
+              {
+                "id": "md5-password-hash",
+                "reference": "weakPasswordChallenge",
+                "detected": false,
+                "by": []
+              },
+              {
+                "id": "xss-search-query",
+                "reference": "localXssChallenge",
+                "detected": false,
+                "by": []
+              },
+              {
+                "id": "xss-product-description",
+                "reference": "restfulXssChallenge",
+                "detected": false,
+                "by": []
+              },
+              {
+                "id": "path-traversal-layout",
+                "reference": "lfrChallenge",
+                "detected": false,
+                "by": []
+              }
+            ],
+            "detected": 4,
+            "missed": 9,
+            "recall": 0.3076923076923077,
+            "findings": 88,
+            "outsideTruth": 82
+          }
+        },
+        {
+          "kind": "sast",
+          "scanner": "semgrep",
+          "rules": "catalogue-all",
+          "ruleCount": 213,
+          "outcome": {
+            "against": "curated",
+            "entries": [
+              {
+                "id": "sqli-login",
+                "reference": "loginAdminChallenge",
+                "detected": true,
+                "by": [
+                  "express-sequelize-injection",
+                  "sequelize-raw-query",
+                  "tainted-sql-string"
+                ]
+              },
+              {
+                "id": "sqli-search",
+                "reference": "unionSqlInjectionChallenge",
+                "detected": true,
+                "by": [
+                  "express-sequelize-injection",
+                  "sequelize-raw-query",
+                  "tainted-sql-string"
+                ]
+              },
+              {
+                "id": "nosqli-reviews",
+                "reference": "noSqlCommandChallenge",
+                "detected": false,
+                "by": []
+              },
+              {
+                "id": "nosqli-orders",
+                "reference": "noSqlOrdersChallenge",
+                "detected": false,
+                "by": []
+              },
+              {
+                "id": "eval-user-profile",
+                "reference": "sstiChallenge",
+                "detected": true,
+                "by": [
+                  "code-string-concat",
+                  "eval-detected"
+                ]
+              },
+              {
+                "id": "vm-b2b-order",
+                "reference": "rceChallenge",
+                "detected": false,
+                "by": []
+              },
+              {
+                "id": "xxe-upload",
+                "reference": "xxeFileDisclosureChallenge",
+                "detected": false,
+                "by": []
+              },
+              {
+                "id": "ssrf-image-url",
+                "reference": "ssrfChallenge",
+                "detected": false,
+                "by": []
+              },
+              {
+                "id": "open-redirect",
+                "reference": "redirectChallenge",
+                "detected": true,
+                "by": [
+                  "express-open-redirect",
+                  "unknown-value-in-redirect"
+                ]
+              },
+              {
+                "id": "md5-password-hash",
+                "reference": "weakPasswordChallenge",
+                "detected": false,
+                "by": []
+              },
+              {
+                "id": "xss-search-query",
+                "reference": "localXssChallenge",
+                "detected": false,
+                "by": []
+              },
+              {
+                "id": "xss-product-description",
+                "reference": "restfulXssChallenge",
+                "detected": false,
+                "by": []
+              },
+              {
+                "id": "path-traversal-layout",
+                "reference": "lfrChallenge",
+                "detected": false,
+                "by": []
+              }
+            ],
+            "detected": 4,
+            "missed": 9,
+            "recall": 0.3076923076923077,
+            "findings": 139,
+            "outsideTruth": 129
+          }
+        },
+        {
+          "kind": "secrets",
+          "scanner": "gitleaks",
+          "rules": null,
+          "ruleCount": null,
+          "outcome": {
+            "against": "curated",
+            "entries": [
+              {
+                "id": "jwt-signing-key",
+                "reference": "jwtForgedChallenge (the RSA private key tokens are signed with)",
+                "detected": true,
+                "by": [
+                  "private-key"
+                ]
+              },
+              {
+                "id": "hmac-key",
+                "reference": "lib/insecurity.ts hmac(): the HMAC key, hard-coded",
+                "detected": false,
+                "by": []
+              },
+              {
+                "id": "terraform-private-key",
+                "reference": "iacLeakedKeyChallenge",
+                "detected": true,
+                "by": [
+                  "private-key"
+                ]
+              },
+              {
+                "id": "terraform-private-key-copy",
+                "reference": "iacLeakedKeyChallenge (the same key, second copy)",
+                "detected": true,
+                "by": [
+                  "private-key"
+                ]
+              }
+            ],
+            "detected": 3,
+            "missed": 1,
+            "recall": 0.75,
+            "findings": 75,
+            "outsideTruth": 72
+          }
+        },
+        {
+          "kind": "dependencies",
+          "scanner": "syft + grype",
+          "rules": null,
+          "ruleCount": null,
+          "outcome": {
+            "against": "curated",
+            "entries": [
+              {
+                "id": "sanitize-html",
+                "reference": "knownVulnerableComponentChallenge",
+                "detected": true,
+                "by": [
+                  "GHSA-3j7m-hmh3-9jmp",
+                  "GHSA-cgfm-xwp7-2cvr",
+                  "GHSA-cv27-6wvh-8x7j",
+                  "GHSA-jxwj-j7wr-gfrw",
+                  "GHSA-mjxr-4v3x-q3m4",
+                  "GHSA-qhxp-v273-g94h",
+                  "GHSA-rjqq-98f6-6j3r",
+                  "GHSA-rm97-x556-q36h",
+                  "GHSA-x3q4-9hxx-gx8m",
+                  "GHSA-xc6g-ggrc-qq4r"
+                ]
+              },
+              {
+                "id": "express-jwt",
+                "reference": "knownVulnerableComponentChallenge",
+                "detected": true,
+                "by": [
+                  "GHSA-6g6m-m6h5-w9gf"
+                ]
+              },
+              {
+                "id": "jsonwebtoken",
+                "reference": "jwtUnsignedChallenge (relies on jsonwebtoken 0.4.0 accepting alg none)",
+                "detected": true,
+                "by": [
+                  "GHSA-8cf7-32gw-wr33",
+                  "GHSA-c7hr-j4mj-j2w6",
+                  "GHSA-hjrf-2m68-5959",
+                  "GHSA-qwph-4952-7xr6"
+                ]
+              }
+            ],
+            "detected": 3,
+            "missed": 0,
+            "recall": 1.0,
+            "findings": 129,
+            "outsideTruth": 114
+          }
+        }
+      ]
+    },
+    {
+      "id": "webgoat",
+      "name": "OWASP WebGoat",
+      "release": "v2026.5",
+      "source": {
+        "url": "https://github.com/WebGoat/WebGoat",
+        "commit": "7e198f39189f33e1912f7cbb60e24e42635ca06a"
+      },
+      "truth": {
+        "file": "vectispire-rust/precision/truth/webgoat.json",
+        "sha256": "5f0a57ff0f92c0e1e7b54252de0ffbba1d855df4108d3106b7b23e6c3b5a843d",
+        "cases": 17,
+        "covers": "Fifteen flaws WebGoat's lessons exist to teach and that sit on a line of Java: SQL injection (six assignments), command injection, XXE, insecure deserialisation (Java and XStream), SSRF through a JWT header, path traversal and zip slip, open redirect, MD5; one hard-coded JWT signing secret; one deliberately vulnerable library.",
+        "doesNotCover": "The lessons whose flaw lives in the browser, in configuration or in the protocol (client-side filtering, HTML tampering, CSRF, session hijacking, spoofed cookies, IDOR, missing access control, password reset logic); the JavaScript of the lessons; WebWolf. Assignments that execute the SQL a learner types (SqlInjectionLesson2 to 4) are left out: the input is the query, by design. Findings outside this list are not judged and are not called false positives."
+      },
+      "results": [
+        {
+          "kind": "sast",
+          "scanner": "semgrep",
+          "rules": "bundled",
+          "ruleCount": 1,
+          "outcome": {
+            "against": "notRun",
+            "reason": "the SAST step came back absent (SAST: the source analysis did not run, or covered too few files to be worth reading.)"
+          }
+        },
+        {
+          "kind": "sast",
+          "scanner": "semgrep",
+          "rules": "catalogue",
+          "ruleCount": 71,
+          "outcome": {
+            "against": "curated",
+            "entries": [
+              {
+                "id": "sqli-5a",
+                "reference": "SQL Injection (intro), assignment 5a",
+                "detected": true,
+                "by": [
+                  "formatted-sql-string"
+                ]
+              },
+              {
+                "id": "sqli-9",
+                "reference": "SQL Injection (intro), assignment 9",
+                "detected": true,
+                "by": [
+                  "formatted-sql-string"
+                ]
+              },
+              {
+                "id": "sqli-10",
+                "reference": "SQL Injection (intro), assignment 10",
+                "detected": true,
+                "by": [
+                  "formatted-sql-string"
+                ]
+              },
+              {
+                "id": "sqli-6a",
+                "reference": "SQL Injection (advanced), assignment 6a",
+                "detected": false,
+                "by": []
+              },
+              {
+                "id": "sqli-challenge",
+                "reference": "SQL Injection (advanced), the challenge",
+                "detected": true,
+                "by": [
+                  "formatted-sql-string"
+                ]
+              },
+              {
+                "id": "sqli-jwt-kid",
+                "reference": "JWT, claim misuse: the kid header",
+                "detected": false,
+                "by": []
+              },
+              {
+                "id": "command-injection",
+                "reference": "Command Injection: the shell every task runs through",
+                "detected": false,
+                "by": []
+              },
+              {
+                "id": "xxe-comments",
+                "reference": "XXE, every assignment",
+                "detected": false,
+                "by": []
+              },
+              {
+                "id": "java-deserialisation",
+                "reference": "Insecure Deserialization, assignment 5",
+                "detected": false,
+                "by": []
+              },
+              {
+                "id": "xstream-deserialisation",
+                "reference": "Vulnerable Components, assignment 12",
+                "detected": false,
+                "by": []
+              },
+              {
+                "id": "ssrf-jwt-jku",
+                "reference": "JWT, claim misuse: the jku header",
+                "detected": true,
+                "by": [
+                  "tainted-url-host"
+                ]
+              },
+              {
+                "id": "path-traversal-upload",
+                "reference": "Path Traversal, assignments 2 and 3",
+                "detected": false,
+                "by": []
+              },
+              {
+                "id": "zip-slip",
+                "reference": "Path Traversal, zip slip",
+                "detected": false,
+                "by": []
+              },
+              {
+                "id": "open-redirect",
+                "reference": "Open Redirect",
+                "detected": true,
+                "by": [
+                  "spring-unvalidated-redirect"
+                ]
+              },
+              {
+                "id": "md5",
+                "reference": "Cryptography, hashing assignment",
+                "detected": true,
+                "by": [
+                  "use-of-md5"
+                ]
+              }
+            ],
+            "detected": 7,
+            "missed": 8,
+            "recall": 0.4666666666666667,
+            "findings": 17,
+            "outsideTruth": 10
+          }
+        },
+        {
+          "kind": "sast",
+          "scanner": "semgrep",
+          "rules": "catalogue-all",
+          "ruleCount": 128,
+          "outcome": {
+            "against": "curated",
+            "entries": [
+              {
+                "id": "sqli-5a",
+                "reference": "SQL Injection (intro), assignment 5a",
+                "detected": true,
+                "by": [
+                  "formatted-sql-string"
+                ]
+              },
+              {
+                "id": "sqli-9",
+                "reference": "SQL Injection (intro), assignment 9",
+                "detected": true,
+                "by": [
+                  "formatted-sql-string",
+                  "jdbc-sqli"
+                ]
+              },
+              {
+                "id": "sqli-10",
+                "reference": "SQL Injection (intro), assignment 10",
+                "detected": true,
+                "by": [
+                  "formatted-sql-string",
+                  "jdbc-sqli"
+                ]
+              },
+              {
+                "id": "sqli-6a",
+                "reference": "SQL Injection (advanced), assignment 6a",
+                "detected": false,
+                "by": []
+              },
+              {
+                "id": "sqli-challenge",
+                "reference": "SQL Injection (advanced), the challenge",
+                "detected": true,
+                "by": [
+                  "formatted-sql-string",
+                  "jdbc-sqli"
+                ]
+              },
+              {
+                "id": "sqli-jwt-kid",
+                "reference": "JWT, claim misuse: the kid header",
+                "detected": false,
+                "by": []
+              },
+              {
+                "id": "command-injection",
+                "reference": "Command Injection: the shell every task runs through",
+                "detected": false,
+                "by": []
+              },
+              {
+                "id": "xxe-comments",
+                "reference": "XXE, every assignment",
+                "detected": false,
+                "by": []
+              },
+              {
+                "id": "java-deserialisation",
+                "reference": "Insecure Deserialization, assignment 5",
+                "detected": true,
+                "by": [
+                  "object-deserialization"
+                ]
+              },
+              {
+                "id": "xstream-deserialisation",
+                "reference": "Vulnerable Components, assignment 12",
+                "detected": false,
+                "by": []
+              },
+              {
+                "id": "ssrf-jwt-jku",
+                "reference": "JWT, claim misuse: the jku header",
+                "detected": true,
+                "by": [
+                  "tainted-url-host"
+                ]
+              },
+              {
+                "id": "path-traversal-upload",
+                "reference": "Path Traversal, assignments 2 and 3",
+                "detected": false,
+                "by": []
+              },
+              {
+                "id": "zip-slip",
+                "reference": "Path Traversal, zip slip",
+                "detected": false,
+                "by": []
+              },
+              {
+                "id": "open-redirect",
+                "reference": "Open Redirect",
+                "detected": true,
+                "by": [
+                  "spring-unvalidated-redirect"
+                ]
+              },
+              {
+                "id": "md5",
+                "reference": "Cryptography, hashing assignment",
+                "detected": true,
+                "by": [
+                  "use-of-md5"
+                ]
+              }
+            ],
+            "detected": 8,
+            "missed": 7,
+            "recall": 0.5333333333333333,
+            "findings": 54,
+            "outsideTruth": 43
+          }
+        },
+        {
+          "kind": "secrets",
+          "scanner": "gitleaks",
+          "rules": null,
+          "ruleCount": null,
+          "outcome": {
+            "against": "curated",
+            "entries": [
+              {
+                "id": "jwt-refresh-secret",
+                "reference": "JWT, refresh token assignment: the signing secret, hard-coded",
+                "detected": true,
+                "by": [
+                  "generic-api-key"
+                ]
+              }
+            ],
+            "detected": 1,
+            "missed": 0,
+            "recall": 1.0,
+            "findings": 24,
+            "outsideTruth": 22
+          }
+        },
+        {
+          "kind": "dependencies",
+          "scanner": "syft + grype",
+          "rules": null,
+          "ruleCount": null,
+          "outcome": {
+            "against": "curated",
+            "entries": [
+              {
+                "id": "xstream",
+                "reference": "Vulnerable Components (pom.xml, xstream.version)",
+                "detected": true,
+                "by": [
+                  "GHSA-2p3x-qw9c-25hh",
+                  "GHSA-2q8x-2p7f-574v",
+                  "GHSA-3ccq-5vw3-2p6x",
+                  "GHSA-43gc-mjxg-gvrq",
+                  "GHSA-4cch-wxpw-8p28",
+                  "GHSA-4hrm-m67v-5cxr",
+                  "GHSA-56p8-3fh9-4cvq",
+                  "GHSA-59jw-jqf4-3wq3",
+                  "GHSA-64xx-cq4q-mf44",
+                  "GHSA-6w62-hx7r-mw68",
+                  "GHSA-6wf9-jmg9-vxcc",
+                  "GHSA-74cv-f58x-f9wf",
+                  "GHSA-7chv-rrw6-w6fc",
+                  "GHSA-7hwc-46rm-65jh",
+                  "GHSA-8jrj-525p-826v",
+                  "GHSA-cxfm-5m4g-x7xp",
+                  "GHSA-f554-x222-wgf7",
+                  "GHSA-f6hm-88x3-mfjv",
+                  "GHSA-f8cc-g7j8-xxpm",
+                  "GHSA-g5w6-mrj7-75h2",
+                  "GHSA-h7v4-7xg3-hxcc",
+                  "GHSA-hfq9-hggm-c56q",
+                  "GHSA-hph2-m3g5-xxv4",
+                  "GHSA-hrcp-8f3q-4w2c",
+                  "GHSA-hvv8-336g-rx3m",
+                  "GHSA-hwpc-8xqv-jvj4",
+                  "GHSA-j563-grx4-pjpv",
+                  "GHSA-j9h8-phrw-h4fh",
+                  "GHSA-jfvx-7wrx-43fh",
+                  "GHSA-mw36-7c6c-q4q2",
+                  "GHSA-p8pq-r894-fm8f",
+                  "GHSA-qpfq-ph7r-qv6f",
+                  "GHSA-qrx8-8545-4wg2",
+                  "GHSA-rgh3-987h-wpmw",
+                  "GHSA-rmr5-cpv2-vgjf",
+                  "GHSA-xw4p-crpj-vjx2"
+                ]
+              }
+            ],
+            "detected": 1,
+            "missed": 0,
+            "recall": 1.0,
+            "findings": 36,
+            "outsideTruth": 0
+          }
+        }
+      ]
+    }
+  ]
+}

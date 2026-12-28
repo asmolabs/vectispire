@@ -11,6 +11,9 @@ the application starts, because it is needed to reach that screen.
 | `VECTISPIRE_DB_URL` | `jdbc:mysql://localhost:3306/vectispire` — a **JDBC** URL; MySQL is the default engine, the one `docker-compose.yml` ships. PostgreSQL: `jdbc:postgresql://localhost:5432/vectispire` |
 | `VECTISPIRE_DB_USER` | `vectispire` |
 | `VECTISPIRE_DB_PASSWORD` | empty |
+| `VECTISPIRE_DB_SSL_MODE` | *none* — Vectispire 2.0 (Rust) only. `disabled`, `preferred`, `required`, `verify-ca` or `verify-identity`, beside the URL's own TLS option (the two must agree). With neither, a database that is not on loopback or reached by a one-label (container) name **requires TLS**. Vectispire 2 applies only the URL's TLS options (`sslMode`, `useSSL`, `requireSSL`, `verifyServerCertificate`, `allowPublicKeyRetrieval`; `sslmode`, `ssl`, `sslrootcert`) and refuses any other at start |
+| `VECTISPIRE_DB_SSL_ROOT_CERT` | *none* — Vectispire 2.0 (Rust) only. A PEM file: the CA the database's certificate is checked against, in place of the public roots. Given with no mode, it implies `verify-identity`: the certificate must be signed by it and name the host. With neither, the certificate is not checked and every start logs a warning, unless the database is on this machine. It replaces Connector/J's `trustCertificateKeyStoreUrl`, which Vectispire 2 does not read |
+| `VECTISPIRE_DB_STATEMENT_TIMEOUT` | `VECTISPIRE_REQUEST_TIMEOUT` (`60s`) — Vectispire 2.0 (Rust) only. The longest one statement may run: PostgreSQL's `statement_timeout`, MySQL's `max_execution_time`. **On MySQL it bounds read-only `select`s only**: a write is bounded by `innodb_lock_wait_timeout` for its waits and by nothing for its work. `0` sets none. A statement cut by it answers `503`. Unset, it follows the request deadline, so a request answered `503` does not leave its query running behind it; raise it (up to `VECTISPIRE_LONG_REQUEST_TIMEOUT`) only if one statement of an export legitimately takes longer. The migrations at start run on a connection of their own without it |
 
 The engine is read from the URL. There is no separate dialect setting.
 
@@ -19,8 +22,12 @@ The engine is read from the URL. There is no separate dialect setting.
 | Variable | Default | Notes |
 |---|---|---|
 | `VECTISPIRE_PORT` | `3180` | The HTTP port. The API, the interface and the agent protocol share it. |
+| `VECTISPIRE_PUBLISH_ADDRESS` | `127.0.0.1` | Docker Compose only: the host address the port is published on. The port is plain HTTP, so it stays on the loopback and a TLS proxy on the host reaches it there; `0.0.0.0` publishes it on every interface, passwords, sessions and agent keys in clear. |
 | `VECTISPIRE_TRUSTED_PROXIES` | *none* | Addresses or CIDR ranges, comma-separated, whose `X-Forwarded-For` is believed. Empty means nothing is in front: the header is ignored and the peer's address is what the rate limiters and the audit log record. Behind a load balancer or an ingress, name it — otherwise every request arrives from it and the whole estate shares one rate-limit bucket. The address believed is the rightmost one in `X-Forwarded-For` that the list does not name — every line of the header read, in order, for a proxy that appends its hop as a line of its own — and it is only what that proxy saw: a proxy reached through a translated source (SNAT, a Kubernetes node's on `externalTrafficPolicy: Cluster`) passes that address on — see [Kubernetes](../getting-started/installation.md#kubernetes). Name proxies alone: a caller inside a named range is believed about any address. A port written after an address (`203.0.113.7:51234`, `[2001:db8::7]:51234`) is dropped, so one client is one address whatever its source port; a value that is no address at all (`unknown`, an obfuscated name) stands for the proxy that wrote it, not for a client of its own. |
-| `VECTISPIRE_PUBLIC_URL` | *none* | The base URL people reach this instance at. Named in a SARIF export's information URI and in a VEX document's identifier, so a document handed to somebody else says where it came from, and used for the links of e-mail notifications and project exports. |
+| `VECTISPIRE_PUBLIC_URL` | *none* | The base URL people reach this instance at. Named in a SARIF export's information URI and in a VEX document's identifier, so a document handed to somebody else says where it came from, and used for the links of e-mail notifications and project exports. Vectispire 2.0 (Rust) requires it when `VECTISPIRE_OIDC_ISSUER` is set — `https://`, plain `http://` only on `localhost` —: single sign-on's redirect URI is built on it and its cookies are `Secure`. |
+| `VECTISPIRE_REQUEST_TIMEOUT` | `60s` | Vectispire 2.0 (Rust) only. The longest a request may take, its body included; past it, `503`. It must exceed the agents' 30-second long poll. A change past it is still carried out — read it again before repeating it. |
+| `VECTISPIRE_LONG_REQUEST_TIMEOUT` | `10m` | Vectispire 2.0 (Rust) only. The same for the documents rendered on request (PDFs, exports, the evidence bundle) and the uploads (imports, proofs, rule sets, agent results); at least `VECTISPIRE_REQUEST_TIMEOUT`. A change whose answer was abandoned is stopped at twice its deadline, and the stop recorded in the audit log (`REQUEST_CUT`). |
+| `VECTISPIRE_MAX_CONCURRENT_REQUESTS` | four times `VECTISPIRE_DB_POOL_SIZE` (`64`) | Vectispire 2.0 (Rust) only. Requests served at once by one instance; the next is answered `503` with `Retry-After: 1` at once. Unset, it follows the pool: more requests than a few per connection only wait for one. The health probes and the metrics are never refused; the sign-in has a bound of its own (an eighth of this one, at least 4); an agent's long poll holds no permit while it waits. |
 
 ## Encryption
 
@@ -42,7 +49,10 @@ See [Rotation and purge](../administration/maintenance.md).
 with `VECTISPIRE_ENCRYPTION_VAULT_ENDPOINT`, `VECTISPIRE_ENCRYPTION_VAULT_TOKEN` (or `…_TOKEN_FILE`),
 `VECTISPIRE_ENCRYPTION_VAULT_KEY_NAME` (default `vectispire`) and `VECTISPIRE_ENCRYPTION_VAULT_MOUNT_PATH`
 (default `transit`). Asking for Vault without an endpoint or a token stops the application rather than
-falling back to a local key.
+falling back to a local key. The endpoint is `https://` — a private CA in `VECTISPIRE_ENCRYPTION_VAULT_CA` —:
+since 2.0.0-rc.1, plain `http://` stops the start unless Vault is on this machine (`localhost`, `127.0.0.0/8`,
+`[::1]`), as the agent refuses it for its control plane — the token and every secret would cross the network
+in clear.
 
 **The Transit key must be derived**: `vault write -f transit/keys/vectispire derived=true`. Every secret
 is encrypted with the row it belongs to as its context, so a ciphertext moved to another row does not
@@ -50,12 +60,22 @@ decrypt — and Vault uses that context only on a derived key, ignoring it on an
 reads the key once and **refuses to encrypt under a key that is not derived**; what such a key already
 holds can still be read, with an error in the log, until the secrets are saved again under a derived key.
 
+**Vectispire 2.0 (Rust)** reads the key **at start** and refuses to start when Vault does not answer,
+refuses the token, or has no such key, naming Vault and never the token. A running instance whose Vault stops
+answering stores nothing (`503`) and reads what Vault holds as unreadable; it never falls back to the local key.
+It also refuses a `VECTISPIRE_ENCRYPTION_KMS_TYPE` other than `local` or `vault`, rather than reading a typo as
+`local`, and a key name or mount path that contains anything other than letters, digits, `-`, `_` and `.`.
+`VECTISPIRE_ENCRYPTION_VAULT_CA` (or `…_CA_FILE`) pins a private CA for Vault's certificate, trusted instead of
+the public CAs. `ENCRYPTION_KEY` and `VECTISPIRE_PREVIOUS_ENCRYPTION_KEYS` still open the `v2:` values written
+before Vault held custody. `/actuator/encryption` counts those values as `previousKey` until they are saved again
+(they are then re-sealed by Vault). Plain `http://` is accepted, with a warning at start.
+
 ## First account
 
 | Variable | Notes |
 |---|---|
 | `VECTISPIRE_BOOTSTRAP_USERNAME` | Used only when the user table is empty. |
-| `VECTISPIRE_BOOTSTRAP_PASSWORD` | At least 12 characters. |
+| `VECTISPIRE_BOOTSTRAP_PASSWORD` | At least 12 characters. Vectispire 2.0 (Rust) also refuses a common password and one that is the username, the installation's name or `vectispire` with only digits or symbols added — the start stops, naming the rule. |
 
 Once any account exists, both are ignored.
 
@@ -65,8 +85,9 @@ Once any account exists, both are ignored.
 |---|---|---|
 | `VECTISPIRE_OIDC_ISSUER` | *none* | Enables [single sign-on](../administration/sso.md). |
 | `VECTISPIRE_PASSWORD_LOGIN` | `true` | `false` delegates authentication entirely. **Ignored, loudly, with no issuer set** — it would leave no way in. |
-| `VECTISPIRE_OIDC_LINK_PRIVILEGED_ACCOUNTS` | `false` | Lets a privileged account (any role but USER) be linked on its first sign-on by its username; never one with a local second factor. Only for a realm where nobody chooses their own username. Vectispire warns at start when it is on together with `VECTISPIRE_OIDC_LINK_BY_CLAIM`. |
+| `VECTISPIRE_OIDC_LINK_PRIVILEGED_ACCOUNTS` | `false` | Lets a privileged account (any role but USER and DEVELOPER) be linked on its first sign-on by its username; never one with a local second factor. Only for a realm where nobody chooses their own username. Vectispire warns at start when it is on together with `VECTISPIRE_OIDC_LINK_BY_CLAIM`. |
 | `VECTISPIRE_OIDC_LINK_BY_CLAIM` | `true` | Whether an account is linked on its first sign-on by its username at all. Off, nothing is linked on a claim: accounts are bound by [SCIM](../administration/sso.md#provisioning-from-the-directory-scim), and an identity SCIM did not bind is refused. Turn it off for a realm whose users can choose or edit their username. |
+| `VECTISPIRE_OIDC_REALM_CONTROLS_USERNAMES` | `false` | Vectispire 2.0 (Rust) only. A first sign-on links an account by an email address the provider verified (the account whose username is that address); on, by `preferred_username` first, as 1.x did. Turn it on only for a realm where users can neither register themselves nor edit their username: elsewhere anybody can call themselves `admin`. |
 | `VECTISPIRE_OIDC_REQUIRE_MFA` | `false` | Refuses a single sign-on whose token states no second factor. A federated sign-in skips the local TOTP: the provider owns the second factor. |
 | `VECTISPIRE_OIDC_MFA_AMR` | `mfa,otp,hwk,fido` | The RFC 8176 `amr` values that count as a second factor. |
 | `VECTISPIRE_OIDC_MFA_ACR` | *none* | `acr` levels that count as one, when the provider signals MFA that way. |
@@ -83,6 +104,10 @@ Once any account exists, both are ignored.
 | `VECTISPIRE_API_KEY_REQUESTS_PER_MINUTE` | `600` | Requests per minute per [integration API key](../administration/api-keys.md); beyond it, `429` with `Retry-After`. Sessions and agents are not counted. |
 | `VECTISPIRE_WEBHOOK_REQUESTS_PER_WINDOW` | `300` | Deliveries per window and per address accepted on the inbound [tracker webhook](../integrations/ticketing.md#inbound-webhook); beyond it, `429` with `Retry-After`. Raise it if a tracker behind a shared egress makes bulk transitions larger than that. |
 | `VECTISPIRE_WEBHOOK_REQUEST_WINDOW` | `PT1M` | The window of the setting above, as an ISO-8601 duration. |
+
+In Vectispire 2.0 (Rust), the same figure bounds each instance and the count that all instances share in
+the database. It must be between 1 and 100,000 deliveries, in a window of one second to one hour. A value
+outside that range stops the start and names the variable. Java read `0` or a negative value as `300`.
 | `VECTISPIRE_METRICS_SCRAPE_TOKEN` | *none* | The bearer a Prometheus server reads `/actuator/prometheus` with, at least 32 characters; recognised on that page and nowhere else. Unset, the page answers an administrator's session only — never an anonymous caller. See [Monitoring](../administration/monitoring.md). |
 | `VECTISPIRE_METRICS_SCRAPE_TOKEN_FILE` | *none* | The same token from a file, read again at each scrape; it wins over the variable. **Prefer this in production.** An unreadable file stops the application. |
 
@@ -111,6 +136,36 @@ is never held to the default. Past its limit a route answers `413`, as a problem
 | `VECTISPIRE_MAX_BODY_CHECKLIST_TEMPLATE_IMPORT` | `10MB` | `POST /api/v1/checklist-templates/{slug}/versions` — an organisation's checklist workbook, read whole and bounded again once inflated |
 | `VECTISPIRE_MAX_BODY_SBOM_IMPORT` | `32MB` | `POST /api/v1/repositories/{id}/build-sbom-imports` — a build's CycloneDX SBOM, a few megabytes for a large multi-module build; read again up to 50,000 components — see [Importing a build's SBOM](../administration/plugins.md#importing-a-builds-sbom) |
 
+## Antivirus {#antivirus}
+
+**Vectispire 2.0 (Rust).** ClamAV's `clamd` scans every uploaded file before Vectispire reads or stores
+it: checklist proofs and workbooks, SARIF, coverage, test-report and build-SBOM imports, VEX documents, and
+each file of a rule set. A file it finds malware in is refused with `422` and the problem code
+`upload-infected`, naming the signature; nothing is stored, and the refusal is audited `UPLOAD_INFECTED`
+and sent to the [SIEM](../integrations/siem.md#event-catalogue) as `VECTI-SEC-041`. The agent's own results
+and the tracker webhook's events are not files anybody chose, and are not scanned.
+
+| Variable | Default | Notes |
+|---|---|---|
+| `VECTISPIRE_CLAMAV_ADDRESS` | *none* | clamd's TCP address, `host:port` (`clamav:3310`; the port defaults to 3310, an IPv6 address in brackets). Unset, uploads are stored unscanned and every start logs a warning. A URL, a path or a bad port stops the start. The shipped compose file runs a `clamav` service and sets it; declare it empty in `.env` to run without one. |
+| `VECTISPIRE_CLAMAV_CONNECT_TIMEOUT` | `5s` | How long one connection to clamd is waited for. |
+| `VECTISPIRE_CLAMAV_SCAN_TIMEOUT` | `50s` | How long one file's whole exchange with clamd may take — under the 60-second request deadline, so a slow clamd is reported as the antivirus. |
+
+**It fails closed once set.** At start Vectispire sends clamd `PING`, then a stream as long as the largest
+upload it accepts (32 MiB): it **refuses to start** when clamd does not answer, when clamd's
+`StreamMaxLength` is below that, or — with `AlertExceedsMax yes` — when its `MaxFileSize` or `MaxScanSize`
+is. A running instance whose clamd stops answering, answers an error, or takes longer than the timeout
+refuses each upload with `503` and the problem code `antivirus-unavailable`, and stores nothing; the cause
+is in the log. The health probe does not report clamd: everything but uploads keeps working.
+
+**clamd has no TLS and no authentication**: every file crosses to it in clear, so it belongs on the
+control plane's private network, never published. Its address must resolve to a private or loopback
+address — the outbound guard refuses a public one, and Vectispire's own database and container daemon,
+at start and at every connection. Configure clamd with `AlertExceedsMax yes` (`CLAMD_CONF_AlertExceedsMax`
+in the `clamav/clamav` image) so that a file it would not scan whole is refused rather than passed. A
+document that quotes a signature whole — a SARIF report of a malware-analysis repository, say — is
+refused too: that is the price of scanning every file.
+
 ## Cloning
 
 | Variable | Default | Notes |
@@ -137,10 +192,15 @@ host directory mounted at the **same absolute path**, or every scanner receives 
 
 ## Scanners
 
+In Vectispire 2.0 every repository scan runs all five scanners, Semgrep included: no variable or
+[setting](../administration/settings.md#source-code-analysis) turns one off. In 1.x Semgrep ran only
+once switched on in the settings.
+
 | Variable | Default | Notes |
 |---|---|---|
 | `VECTISPIRE_IMAGE_SYFT`, `VECTISPIRE_IMAGE_GRYPE`, `VECTISPIRE_IMAGE_GITLEAKS`, `VECTISPIRE_IMAGE_CHECKOV`, `VECTISPIRE_IMAGE_SEMGREP` | *the pinned digest* | The image each scanner runs from, one by one. Blank keeps the digest Vectispire ships with — the reviewed one, in `ScannerImages`. Set them to pull from an internal registry, as an air-gapped estate must. Whoever overrides one takes on what the digest was protecting: a tag pulls whatever was pushed under it that morning, into a container that reads code nobody controls — **name a digest**, `registry.corp.example/anchore/syft@sha256:…`. Read by the control plane's built-in worker and, with the same names, by each agent. |
-| `VECTISPIRE_IMAGE_SCAN_PLATFORM` | *none* | The platform pulled for a container image scan, e.g. `linux/amd64`. Empty lets the daemon pick its own architecture, so an arm64 machine would audit a variant nobody deploys. |
+| `VECTISPIRE_IMAGE_SCAN_PLATFORM` | *none* | The platform pulled for a container image scan, e.g. `linux/amd64`. Empty lets the daemon pick its own architecture, so an arm64 machine would audit a variant nobody deploys. **Set it as soon as the agents do not all run on one architecture**: a system package's identity carries the architecture scanned, so an amd64 agent and an arm64 one keep the same image's findings twice, and a triage made on one does not follow to the other. The agents' administration screen and the control plane's log say when this is the case. Setting it later changes the identity of what the agents of the other architecture had found. |
+| `VECTISPIRE_EVIDENCE_RAW_MAX_BYTES` | `16MiB` | Vectispire 2.0: the most a scanner's raw output is kept gzip-compressed as the scan's [evidence](../guide/exports.md#scan-evidence) — `16777216`, `16384KiB` or `16MiB`; 1 byte to `48MiB`. **Never cut short**: a larger output keeps its SHA-256 and size, and its record says why the file is absent. Read by the control plane, which applies it to every executor's report whatever the executor's own, and with the same name by each agent and the built-in worker, which then send no larger output. A value out of range stops the start. Java's was fixed at 16 MiB. |
 
 ## Built-in worker and periodic jobs
 
@@ -170,7 +230,7 @@ The outbox's interval, `VECTISPIRE_RELAY_INTERVAL`, is under [SIEM export](#siem
 | `VECTISPIRE_REPORT_CONCURRENCY` | `2` | How many [report runs](../administration/report-plugins.md#requesting-a-report) this instance of the control plane carries out at once — each a pull, a signature check and a container of up to five minutes. Report plugins run on the control plane's container endpoint, under the built-in worker's switch: with `VECTISPIRE_EMBEDDED_WORKER=false` there is none, and a report request is refused. The plugins' mirror is `VECTISPIRE_PLUGIN_REGISTRY` above. |
 | `VECTISPIRE_REPORT_INTERVAL` | `10s` | How often it looks for waiting report runs, and for runs an executor left behind. |
 | `VECTISPIRE_DISCOVERY_CONCURRENCY` | `2` | How many [forge discoveries](../administration/forge-connections.md#discovering-repositories) this control-plane instance runs at once — each a listing of up to thirty minutes, sleeping on the forge's rate limits. Discoveries run on every instance, whatever `VECTISPIRE_EMBEDDED_WORKER` says, and never on an agent. |
-| `VECTISPIRE_FORGES_DISCOVERY_TRACKEDBRANCHES` | `main,master,develop` | The branches a [forge discovery](../administration/forge-connections.md#discovering-repositories) looks for in each repository, so that the selection can filter on them and an import can make one target per branch. Comma-separated, at most ten names, none blank, with a space or a comma, longer than 255 characters or named `default`: a wrong list stops the start. Changing it has every repository read again at the next discovery. |
+| `VECTISPIRE_FORGES_DISCOVERY_TRACKED_BRANCHES` | `main,master,develop` | The branches a [forge discovery](../administration/forge-connections.md#discovering-repositories) asks each repository about, comma-separated, at most ten. Set and blank asks **none** — not the default list, which only an unset variable gives: [no branch is tracked](../administration/forge-connections.md#discovering-repositories), as in 1.x. A name the forge refuses, or `default` (the import's word for the default branch), stops the start naming the variable. 1.x's `vectispire.forges.discovery.tracked-branches`. |
 | `VECTISPIRE_DISCOVERY_INTERVAL` | `5s` | How often it looks for waiting discoveries, and for runs an instance left behind. |
 
 ## Threat intelligence
@@ -198,6 +258,10 @@ issues' scores are refreshed from it, so the gate, the scorecards and the EPSS r
 | Variable | Notes |
 |---|---|
 | `VECTISPIRE_AUDIT_MIRROR` | A path where each audit entry is appended as one JSON line, outside the database it watches. Off means the log has one copy, and the verification screen says so. |
+| `VECTISPIRE_AUDIT_TSA_URL` | An RFC 3161 time-stamping authority the audit chain's head is sent to, so that deleting the newest entries or rewriting the log is seen offline ([anchoring](../administration/audit-log.md#anchoring)). Off by default. |
+| `VECTISPIRE_AUDIT_TSA_CERT_FILE` | The authority's certificate, or its CA's, in PEM — required with the URL: a token that does not verify against it is not kept. |
+| `VECTISPIRE_AUDIT_TSA_ALLOW_PRIVATE` | `true` lets the authority sit on a private address; `false` by default, as for every other outbound request. |
+| `VECTISPIRE_AUDIT_ANCHOR_INTERVAL` | How often the head is stamped when it has moved: `1h` by default, `1m` at least. |
 
 ## SIEM export
 
@@ -259,7 +323,7 @@ never starts.
 
 | Variable | Notes |
 |---|---|
-| `VECTISPIRE_URL` | The control plane the agent polls. |
+| `VECTISPIRE_URL` | The control plane the agent polls, `https://`. Vectispire 2.0's (Rust) agent also reads it as `VECTISPIRE_AGENT_URL`, and **refuses to start on plain `http://`** unless the host is this machine — `localhost`, `127.0.0.0/8` or `[::1]` —: the key it sends on every poll and the results it returns would cross the network in clear. There is no setting to allow it. A control plane whose certificate comes from a private CA: `VECTISPIRE_TLS_CA_BUNDLE`, the CA's PEM file. A URL with a user name, a password, a query or a fragment is refused as well. |
 | `VECTISPIRE_AGENT_TOKEN` | An API key with the `agent` scope, shown once at creation. |
 | `VECTISPIRE_AGENT_WAIT` | How long one poll waits for work, `30s` by default; the server holds the request, so a queued scan leaves within the second. Between `1s` and `5m`. |
 | `VECTISPIRE_AGENT_RETRY` | How long the agent waits before polling again after a failed poll, `10s`. Between `1s` and `5m`. |
@@ -268,6 +332,7 @@ never starts.
 | `VECTISPIRE_AGENT_SIGNING_KEY` | The private half of the Ed25519 key an administrator pinned for this agent, base64. Blank means results are accepted on the API key alone. Pinning one is what stops a stolen key from declaring a target clean — the empty result that resolves a whole backlog. |
 | `VECTISPIRE_PLUGIN_REGISTRY` | The internal registry plugin images are pulled from on this agent — host relocated, path and digest kept. Blank pulls each from its own registry, which an agent on a closed network cannot reach: the plugin is then absent from the scan and its issues stay as they were. |
 | `VECTISPIRE_PLUGIN_SIGNATURE_REQUIRED` | On by default: this agent runs no plugin whose manifest declares no signer, unless the governor waived the requirement for that plugin — the task carries the waiver. `false` runs every unsigned plugin on this agent's host. A declared signer is verified before the pull either way. |
+| `VECTISPIRE_EVIDENCE_RAW_MAX_BYTES` | The most a scanner's output this agent sends as a scan's evidence, compressed — as for the control plane [above](#scanners), which applies its own on receipt. |
 | `VECTISPIRE_VULNERABILITY_DB_DIR` | Where this agent keeps the vulnerability matcher's database, downloaded once and shared read-only by its scans — as for the control plane above. Blank is a directory in the temporary directory. |
 
 How many scans an agent runs at once is **not** one of its variables: it is set on the agent's row

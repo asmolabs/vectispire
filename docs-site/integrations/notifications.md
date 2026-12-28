@@ -13,6 +13,8 @@ They are **independent, not exclusive**. A team generally wants the card in its 
 *and* the mail on a distribution list, so each destination gets its own outbox row: a mail
 server being down does not make Teams receive the message twice on the retry.
 
+![Notification channels: configured webhook, Microsoft Teams, Slack, Discord and e-mail channels with per-channel test triggers.](../assets/screens/en/notifications.png)
+
 ## Delivery you can rely on
 
 The message is written to an **outbox in the same transaction as the scan's results**, and

@@ -1,11 +1,13 @@
 # Your account and the second factor
 
 Every account can add a time-based second factor (TOTP) to its own sign-in, from **Account** in
-the top bar.
+the top bar — and **an administrator must** (see below). The same page lists your sessions.
 
 This is distinct from the MFA your identity provider enforces. If you sign in through
 [single sign-on](sso.md), the second factor is the realm's business and this page is not where it
 is configured; the factor here protects accounts that sign in with a password.
+
+![My account: identity, role, TOTP second-factor enrolment and factor replacement.](../assets/screens/en/account.png)
 
 ## Enrolment happens in two steps, because that is what makes it safe
 
@@ -24,12 +26,60 @@ no code to remove it with. A wrong password counts against the account as a wron
 past the same ceiling the confirmation answers `429`. An account that signs in only through the
 provider has no password it knows, and no use for this factor.
 
+## Every role but a plain user signs in with a second factor
+
+The password alone of an account that holds a role opens nothing (ASVS V6.3.3). **Every role is concerned
+except User**: the administrators, and also the platform governor, the CISO, the auditor, the audit reader
+the security champion and, since 2.0.0-rc.1, the developer — each holds something a stolen password should
+not open: the gate policy and every target, the record of everyone's actions, approvals that settle, triage
+requests, tickets and repositories registered under its name. Such an account that has no second
+factor yet — the first account the installation created, an account just given a role, one whose factor an
+administrator reset — is taken straight from the sign-in to the enrolment: the secret, the password and
+a first code, the recovery codes. Until then that session may do nothing else; the server refuses every
+other route to it with `403` and the code `second-factor-required`, whatever the screen shows.
+
+**Once the factor is on, you sign in again**, with its code. The session the password opened is ended
+by the enrolment rather than promoted: it proved a password, and a factor enrolled on it proves only
+that whoever held it chose one — the next sign-in proves both, and gets a token of its own.
+
+- Giving an account a role closes its sessions (any role change does): its next sign-in asks for the
+  factor.
+- These accounts do not remove their own factor: the screen does not offer it, and the server refuses
+  it. To change phones, **replace** it (see below) — no administrator is needed. If both the phone
+  and the backup codes are lost, an administrator resets it (see below) and you enrol a new one at
+  your next sign-in. **Keep two administrators**: one alone who lost both has nobody to reset its factor.
+- Such an account that signs on through the provider is held to the provider's second factor instead
+  (see [single sign-on](sso.md#the-second-factor-belongs-to-the-provider)).
+- API keys are not sessions and are not concerned: no administrative route accepts a key.
+
 ## Locked out of your own factor
+
+**If the phone is gone but you still have a recovery code**, you need nobody: sign in with the password
+and a recovery code, then [replace the factor](#changing-phones-replaces-the-factor), proving the current
+one with a second recovery code. That is how a lone administrator gets back in.
 
 If the phone is gone and the recovery codes with it, or a factor you did not enrol is on the account,
 an administrator resets it from the users screen: the factor is removed and your sessions close, and
-you sign in with your password alone until you enrol again. If somebody else may have used the
+you sign in with your password alone until you enrol again — an administrator enrols again at once. If somebody else may have used the
 account, ask for a password reset as well — that is what revokes the API keys.
+
+**Keep two administrators**, and keep each one's recovery codes where the phone is not: an administrator
+who loses both the phone and every recovery code is then reset by the other, from the users screen. The
+bootstrap variables (`VECTISPIRE_BOOTSTRAP_USERNAME`, `_PASSWORD`) are read only while no account exists,
+and no setting or route clears a factor without an administrator.
+
+**When no other administrator can** — a lone administrator who lost everything —, whoever operates the
+server runs, where Vectispire runs and with its database settings (Vectispire 2):
+
+```bash
+vectispire reset-second-factor the-administrator --confirm the-administrator
+```
+
+It does what the screen's reset does — the factor removed, the sessions closed — and writes it to the audit
+log, its mirror and the SIEM under the operating system's user and the host. The name is asked twice. It
+refuses an unknown or deactivated account, and refuses while another active administrator holds a factor,
+since the reset is then theirs to make from the screen; `--force` overrides that last refusal only. The next
+sign-in with the password goes straight to the enrolment. Then promote a second administrator.
 
 ## The recovery codes are shown once
 
@@ -47,15 +97,37 @@ authenticator application accepts — and the `otpauth://` URI stays copyable.
 
 ## Removing the factor needs a code
 
-Current or recovery, and it is the server that requires it. Without that, a workstation left
+Current or recovery, and it is the server that requires it — and never an administrator's own. Without that, a workstation left
 unlocked for a minute would be enough to disarm the factor protecting the account, which would
 empty the protection of its meaning.
 
-## Changing phones goes through removing the factor
+## Changing phones replaces the factor
 
-Enrolling again while a factor is active is refused. Replacing it with no proof of the old one
-would let anybody at an unlocked workstation move the account's second factor onto their own
-phone; removing it asks for a code, so replacing it does too.
+Enrolling again while a factor is active is refused: replacing it with no proof of the old one would let
+anybody at an unlocked workstation move the account's second factor onto their own phone. Instead,
+**Account → Replace my second factor** — open to every account, and the way an account that may not
+remove its own changes phones:
+
+1. The screen shows a new secret; add it to the new app. Nothing changes yet: the current factor keeps
+   working.
+2. Type the code the new app shows, **a code from the current app or a recovery code**, and your password.
+   All three are checked; the new code first, so a typo does not spend a recovery code.
+3. The new secret replaces the old one at once, and **new recovery codes are shown, once** — the old ones,
+   used or not, no longer work.
+
+The replacement is asked from a session that proved the factor — one opened with its code or a recovery
+code. A session the password alone opened (before the factor existed, say) is refused with `403
+second-factor-required`: sign in again with the code first.
+
+**Every other session of the account is ended**, and any sign-in waiting for a code of the old factor
+with it: a phone that changes hands may be the reason for the change, and a session opened with it must
+not outlive it. The session you replaced it from stays — it just proved both factors. API keys are not
+touched: they were never opened with the factor; a password change is what revokes them.
+
+A wrong current code counts against the account's budget of wrong codes, as at sign-in (see below), and a
+wrong password against the password's. The replacement is in the [audit log](audit-log.md) as
+`USER_UPDATED` ("second factor replaced"), signalled to the SIEM as an account change (`VECTI-SEC-010`); a
+recovery code spent to prove it is `VECTI-SEC-006`, as at sign-in.
 
 ## A code opens once
 
@@ -70,6 +142,12 @@ A sign-in challenge dies after three wrong codes, and the account absorbs **five
 fifteen minutes across challenges**. Past that, sign-in answers `429` with `Retry-After` even
 with the right password, and the right code clears the count. Only somebody who knows the
 password can spend it — so if this happens to you and it was not you, change your password.
+
+Wrong codes are also counted **over twenty-four hours: twenty at most**. A right code does not clear
+that count — it empties as its wrong codes age. Five every quarter of an hour, day after day, would
+otherwise leave whoever holds your password a real chance of guessing a code within a month. Past
+twenty, `Retry-After` says when the oldest of them leaves the day; an administrator who
+[resets your second factor](users-and-teams.md) clears the count with it.
 
 Password failures are counted per account, whatever spelling of the username opened it, and per
 caller address as the server resolves it through the trusted proxies (`VECTISPIRE_TRUSTED_PROXIES`, see [installation](../getting-started/installation.md));
@@ -112,6 +190,25 @@ instead. An account that has never signed in — or not in thirty days, or whose
 has no usual place, and without a second factor waits like anyone else while the budget is spent. A
 known address stays known after a password change or reset until its thirty days run out; it is still
 held to its own five.
+
+## Your sessions
+
+![My sessions: active sessions with start time, last activity, expiry, client address and revocation controls.](../assets/screens/en/sessions.png)
+
+**Account → My sessions** lists where your account is signed in now (ASVS V7.5.2): when each session
+began and was last used, when it ends at the latest, the address and the browser it was opened from, and
+which one is this. A session is named there by an id of its own — never by its token, nor by the hash the
+server keeps of it.
+
+- **End** one you do not recognise: its token stops working at once.
+- **End every other session** keeps only this one — what to do after using a shared computer, or when a
+  session you do not know appears.
+- Ending this one is signing out.
+
+Ending another session asks for a recent sign-in: if this session began more than five minutes ago, the
+server answers `403` with `reauthentication-required`, and the screen offers to sign in again — a token
+stolen from this browser cannot shut its owner out of the others. Each ending is in the
+[audit log](audit-log.md) as `SESSION_ENDED`, and signalled to the SIEM as an account change.
 
 ## Related
 

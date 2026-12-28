@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project>
+  <modelVersion>4.0.0</modelVersion>
+  <parent><groupId>com.example</groupId><artifactId>parent</artifactId><version>9.9.9</version></parent>
+  <artifactId>shop</artifactId>
+  <dependencies>
+    <dependency><groupId>x</groupId><artifactId>y</artifactId><version>1.2.3</version></dependency>
+  </dependencies>
+</project>

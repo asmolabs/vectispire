@@ -1,0 +1,16 @@
+swagger: "2.0"
+info:
+  title: 'Legacy API'
+  version: "1.4"
+securityDefinitions:
+  key: {type: apiKey}
+paths:
+  /legacy/items:
+    get:
+      summary: items
+    post:
+      security: []
+  /legacy/items/{id}:
+    delete:
+definitions:
+  Item: {}

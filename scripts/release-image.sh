@@ -29,17 +29,24 @@
 #   scripts/release-image.sh vectispire-agent                   # the newest release's agent
 #   TAG=v0.11.1 scripts/release-image.sh vectispire             # a given release
 #   TAG=v0.11.1 IMAGE=ghcr.io/asmolabs/vectispire@sha256:… scripts/release-image.sh vectispire
+#   TAG=v2.0.0 RELEASE_WORKFLOW=release-rust.yml scripts/release-image.sh vectispire-agent   # a Rust release
+#
+# **`RELEASE_WORKFLOW` names whose signature is required**: `release.yml` (Java, `v0.*` and `v1.*`, the
+# default) or `release-rust.yml` (Vectispire 2, `v2.*`) — the two workflows of this repository that sign,
+# and nothing else: the identity stays this repository's, only which of its two release files is asked.
+# The Rust `previous-agent` job (`.github/workflows/rust.yml`, `vectispire-rust/scripts/previous-agent.sh`)
+# passes the second with its tag.
 set -euo pipefail
 
 cd "$(git rev-parse --show-toplevel)"
 
 NAME="${1:?the name of the image: vectispire, vectispire-agent or vectispire-report-demo}"
 REGISTRY="${REGISTRY:-ghcr.io/asmolabs}"
-# `ImageSignatureVerifier.COSIGN`: v3.1.3, the release workflow's version, by the digest of its
+# `ImageSignatureVerifier.COSIGN`: v3.1.6, the release workflow's version, by the digest of its
 # multi-architecture index — one pin for the verifier the product runs and the one the checks run,
 # native on the runner and on arm64. Not overridable: a verifier the environment chooses verifies
 # whatever the environment wants.
-COSIGN_IMAGE="ghcr.io/sigstore/cosign/cosign@sha256:9e5c2f2edc34351160407ca3416c61855bdf9403c3c5936e0f0be7fc261611b8"
+COSIGN_IMAGE="ghcr.io/sigstore/cosign/cosign@sha256:7d08ec40d6f6fd9ced81a498c367ee6d4dd90d73218f58a791f78661bdbef769"
 
 fail() { printf 'release-image: %s\n' "$*" >&2; exit 1; }
 
@@ -71,7 +78,12 @@ else
   [ -n "$TAG" ] || fail "IMAGE needs TAG: its signature is checked against that tag's release workflow"
 fi
 
-identity="https://github.com/asmolabs/vectispire/.github/workflows/release.yml@refs/tags/$TAG"
+RELEASE_WORKFLOW="${RELEASE_WORKFLOW:-release.yml}"
+case "$RELEASE_WORKFLOW" in
+  release.yml | release-rust.yml) ;;
+  *) fail "RELEASE_WORKFLOW is release.yml or release-rust.yml, not [$RELEASE_WORKFLOW]" ;;
+esac
+identity="https://github.com/asmolabs/vectispire/.github/workflows/$RELEASE_WORKFLOW@refs/tags/$TAG"
 issuer="https://token.actions.githubusercontent.com"
 err="$(mktemp)"
 trap 'rm -f "$err"' EXIT

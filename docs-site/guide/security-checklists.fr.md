@@ -11,6 +11,8 @@ Ouvrez-la depuis **Solutions et projets** : chaque projet que vous voyez en enti
 [0032](https://github.com/asmolabs/vectispire/blob/main/docs/architecture/fr/decisions/0032-security-checklists.md)
 consigne pourquoi elle fonctionne ainsi.
 
+![La checklist de sécurité d'un projet : métadonnées du brouillon, export du classeur non signé, état de soumission et contrôles ligne par ligne.](../assets/screens/fr/project-checklist.png)
+
 !!! info "Le projet entier, ou rien"
     Une checklist parle pour chaque dépôt de son projet. Elle est montrée à un compte dont la
     visibilité est totale, à un compte à qui le projet est accordé comme tel, et à un compte qui voit
@@ -46,14 +48,19 @@ demandez à qui gère les modèles une
 [version corrigée](../administration/checklist-templates.fr.md#une-formule-dans-une-cellule-que-vectispire-ecrit).
 La liste **Passer à une autre version** la signale de la même façon.
 
-Un projet a **une seule révision ouverte à la fois**. Si quelqu'un en a ouvert une après que vous avez
+Un projet a **une révision ouverte par modèle**. Si quelqu'un en a ouvert une après que vous avez
 chargé la page, votre ouverture est refusée et l'écran propose de recharger — vous voyez la sienne
-plutôt que d'en ouvrir une seconde.
+plutôt que d'en ouvrir une seconde. Un autre modèle s'ouvre à côté : voir
+[Plusieurs modèles sur un projet](#plusieurs-modeles).
 
 ## 2. Répondre aux lignes
 
 Les lignes sont groupées comme le modèle les groupe : par domaine, puis par objectif, dans l'ordre de
-la feuille. Chacune montre son contrôle, son contact et son KPI dans les mots du modèle, la preuve
+la feuille. Chaque domaine est un **chapitre** repliable : sa barre dit combien de ses lignes ont leur
+réponse — une réponse reportée encore en attente de confirmation n'est pas comptée — et la page s'ouvre
+sur le premier chapitre où une ligne reste à remplir. Chaque ligne est une carte : son contrôle comme
+question, à qui elle est **demandée** (une étiquette par profil, comme la carte
+[Contacts](#contacts-et-rappels-hebdomadaires) découpe la cellule), sur quoi elle est **jugée** (le KPI du modèle), la preuve
 qu'un « oui » demande, et ce qui l'empêche encore d'être soumise :
 
 | Affiché sur la ligne | Que faire |
@@ -70,6 +77,11 @@ applicable* demande un commentaire** (4 000 caractères au plus) : le lecteur de
 de la raison précisément sur ces lignes-là. L'écran refuse une réponse sans commentaire avant de rien
 envoyer.
 
+Une ligne encore sans réponse se remplit **sur sa carte** : *oui* est envoyé aussitôt, *non* et *non
+applicable* ouvrent le formulaire pour leur commentaire. La carte dit alors **Enregistré**, jusqu'à
+votre prochaine écriture. Une réponse déjà donnée se change derrière **Changer la réponse**, jamais
+d'un clic sur la carte.
+
 Répondre ne réécrit jamais une réponse : cela ajoute une ligne à l'**historique** de la ligne, sous
 votre nom — le compte connecté, jamais un nom saisi quelque part — et la plus récente est la réponse
 de la ligne. **Historique** sur une ligne liste chaque réponse donnée dans cette révision, de la plus
@@ -78,6 +90,38 @@ ancienne à la plus récente, avec qui et quand, et chaque preuve, retirées com
 Une équipe remplit une checklist ensemble. Votre réponse n'est refusée que lorsque **cette ligne-là** a
 changé depuis que vous l'avez chargée — quelqu'un d'autre y a répondu ou y a joint une preuve —
 jamais parce qu'une autre ligne a changé ; l'écran le dit sur la ligne et propose de recharger.
+
+### Une question à la fois (vue simplifiée) {#one-question-at-a-time}
+
+En vue simplifiée, **Répondre** sur « Mon travail » et sur la page du projet ouvre la checklist une question à la
+fois : les questions posées à vos profils qui sont encore sans réponse ou en attente de confirmation — le compte
+même du rappel hebdomadaire — dans l'ordre de la checklist.
+
+- Chaque carte montre la question, son explication, et **Oui**, **Non** et, quand la version le propose, **Non
+  applicable**. Un « non » ou un « non applicable » demande sa raison : les boutons attendent que vous l'ayez
+  écrite.
+- Une réponse reprise de la checklist précédente est montrée avec **Toujours vrai**, qui la confirme telle quelle.
+- Une réponse est enregistrée dès qu'elle est choisie, par la même route que le tableau : la validation, le
+  principe des quatre yeux, l'historique et le document ne changent pas. Un refus est formulé comme dans le
+  tableau.
+- Une question qui demande aussi une preuve le dit ; la preuve s'ajoute depuis la liste complète.
+- Après la dernière carte, les questions passées sont comptées, avec un retour à la première.
+
+**Voir toutes les lignes** ouvre le tableau complet.
+
+### Mon projet en une page (vue simplifiée) {#my-project-in-one-page}
+
+En vue simplifiée, la page d'un projet montre trois cartes :
+
+- **Peut-il être livré ?** — chaque dépôt et chaque image du projet, avec *Peut être livré*, *Pas encore* ou
+  *Pas encore vérifié*. Le verdict seul : aucun constat, aucun compte ni aucune raison n'est montré. Qui corrige
+  les constats a aussi un lien **Pourquoi** vers « Puis-je livrer ? ».
+- **La checklist** — son état, les lignes répondues sur le total, et chaque profil avec la personne qui y est
+  reliée et le nombre de ses lignes restantes ; **Répondre à mes questions** quand certaines sont les vôtres.
+- **Bientôt dû** — les preuves expirées, et celles dont la preuve la plus récente en vigueur expire dans les
+  30 jours.
+
+La page complète du projet, avec ses composants, reste dans la vue normale.
 
 ## 3. Joindre des preuves
 
@@ -394,10 +438,10 @@ cette preuve** — joignez-la, sinon la ligne retient la révision en *preuve re
 côté d'elle, est *répondue par Vectispire*, et son commentaire généré s'affiche comme commentaire de la
 ligne. L'en-tête les compte — **N réponse(s) automatique(s)** — pour que vous voyiez d'un coup d'œil ce
 que les analyses ont rempli, et ce qui vous reste. Quand la mesure n'a plus de données — sa preuve la plus
-récente plus ancienne que la règle ne le permet — le badge est daté, **Automatique — mesuré par Vectispire le
-06/10/2026, sans données depuis**, et la mesure se lit **Mesuré auparavant, sans données aujourd’hui** plutôt
-que *Déclaré, non mesuré* : la réponse repose sur une mesure périmée, non sur la déclaration de quelqu'un.
-Une nouvelle analyse la rétablit. La ligne reste à vous : **Changer la réponse** ouvre
+récente plus ancienne que la règle ne le permet — le badge est daté, **Automatique — mesuré par Vectispire
+le …, sans données depuis** (le jour où elle a été enregistrée), et la mesure se lit **Mesuré auparavant, sans
+données aujourd’hui** plutôt que *Déclaré, non mesuré* : la réponse repose sur une mesure périmée, non sur
+la déclaration de quelqu'un. Une nouvelle analyse la rétablit. La ligne reste à vous : **Changer la réponse** ouvre
 le formulaire avec la réponse et le commentaire de Vectispire, et dit **Répondre remplace la réponse
 automatique : la ligne devient la vôtre.** Dans l'**historique** de la ligne, les entrées de Vectispire
 sont marquées *automatique*, et un retrait se lit **Réponse automatique retirée (plus de données)**.
@@ -444,13 +488,18 @@ dont le relais refuse le message est réessayé l'heure suivante ; les autres ne
 
 ### Filtrer les lignes {#filtrer-les-lignes}
 
-Au-dessus des lignes, **Demandé à** les restreint à un ou plusieurs profils — une ligne *PO / BA* est aux
-deux profils, et une ligne marquée `AUTO` n'est à personne : elle est masquée dès qu'un profil est choisi.
-**Mes lignes** choisit les profils liés à votre compte dans la carte Contacts : les lignes que nomme le
-rappel hebdomadaire. **À remplir seulement** garde les lignes sans réponse ou en attente de confirmation,
-comme la carte les compte. La barre dit combien de lignes elle affiche sur combien ; **Afficher toutes les
-lignes** l'efface. Le filtre est une vue : les compteurs de l'en-tête, la soumission et l'approbation pèsent
-toujours toutes les lignes.
+Au-dessus des lignes, **Demandé à** les restreint à un ou plusieurs profils cochés — une ligne *PO / BA* est
+aux deux profils, et une ligne marquée `AUTO` n'est à personne : elle est masquée dès qu'un profil est coché.
+**Mes lignes** coche les profils liés à votre compte dans la carte Contacts : les lignes que nomme le rappel
+hebdomadaire. **À remplir seulement** garde les lignes sans réponse ou en attente de confirmation, comme la
+carte les compte. La barre dit combien de lignes elle affiche sur combien ; **Afficher toutes les lignes**
+l'efface. Le filtre est une vue : les compteurs de l'en-tête, la soumission et l'approbation pèsent toujours
+toutes les lignes.
+
+Le découpage est celui du serveur : chaque ligne porte `profiles`, les clés des profils que nomme sa cellule
+de contact (`PO`, `ARCH` ; aucune pour `AUTO`), et chaque contact de
+`GET /api/v1/projects/{id}/checklists/contacts` porte `mine`, vrai quand le compte qui lui est lié est celui
+de l'appelant.
 
 ## Le document
 
@@ -547,10 +596,165 @@ comme `VECTI-SEC-025` ; une approbation refusée et un renvoi comme `VECTI-SEC-0
 est consigné comme `CHECKLIST_CONTACT_CHANGED`, et chaque rappel hebdomadaire envoyé comme
 `CHECKLIST_REMINDER_SENT`, qui nomme le compte destinataire — ni l'un ni l'autre n'est signalé au SIEM.
 
+## OWASP ASVS 5.0 : trois classeurs à importer {#owasp-asvs}
+
+L'[OWASP Application Security Verification Standard](https://owasp.org/www-project-application-security-verification-standard/)
+5.0.0 est proposé en trois modèles de checklist prêts à importer, un classeur par niveau. Chacun
+contient toutes les exigences de son niveau et des niveaux inférieurs, puisque les niveaux de l'ASVS
+sont cumulatifs :
+
+| Téléchargement | Exigences |
+|---|---|
+| [`asvs-5.0.0-L1.xlsx`](../assets/asvs/asvs-5.0.0-L1.xlsx) | 70 |
+| [`asvs-5.0.0-L2.xlsx`](../assets/asvs/asvs-5.0.0-L2.xlsx) | 253 |
+| [`asvs-5.0.0-L3.xlsx`](../assets/asvs/asvs-5.0.0-L3.xlsx) | 345 |
+
+Les mêmes fichiers sont joints à chaque version publiée de Vectispire 2, chacun avec un bundle
+Sigstore qui se vérifie comme ceux des binaires. Ils sont générés à partir du CSV d'OWASP, épinglé
+par son SHA-256, et la version publiée joint exactement les fichiers ci-dessus, octet pour octet.
+Vectispire 2 les importe tels quels : un test lit chacun d'eux par l'import et vérifie chaque ligne
+— son identifiant ASVS, son chapitre, sa section, son texte et son niveau — contre l'export
+qu'OWASP publie du standard. La décision
+[0051](https://github.com/asmolabs/vectispire/blob/main/docs/architecture/en/decisions/0051-asvs-is-a-checklist-template-a-model-suggests-a-person-answers.md)
+explique pourquoi l'ASVS est un modèle et pas un module à part.
+
+**Rien n'est importé à votre place.** Que l'ASVS s'applique à votre organisation, et à quel niveau,
+c'est votre décision. Un modèle tiré de l'un de ces classeurs est importé, vérifié et publié comme
+n'importe quel autre, avec la double validation quand elle est active.
+
+**Licence.** Les classeurs sont une adaptation de l'ASVS et sont distribués sous
+[CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/deed.fr), pas sous la licence Apache
+de Vectispire. Leur première feuille, **About**, nomme la source, la version, la licence et
+l'empreinte du CSV. Gardez-la : l'import ne lit que la feuille de la checklist, et un document signé
+à partir du modèle porte toujours l'attribution.
+
+### En importer un
+
+1. [Importez](../administration/checklist-templates.fr.md#1-importer-un-classeur) le classeur sous un
+   identifiant qui nomme le niveau, comme `asvs-5-l2`. Un projet qui change ensuite de niveau ouvre
+   le modèle de l'autre niveau.
+2. Pour [la disposition](../administration/checklist-templates.fr.md#2-confirmer-la-disposition-sur-la-feuille-elle-meme),
+   le lecteur propose la feuille de la checklist (`ASVS 5.0.0 L2`), l'en-tête en ligne 1, les items
+   à partir de la ligne 2, et ces colonnes : **B** domaine (le chapitre, `V8 Authorization`), **C**
+   objectif (la section), **D** contrôle (le texte de l'exigence), **E** réponse, **F** commentaire.
+   **Ajoutez les deux qu'il vous laisse :**
+    - **A** comme **identifiant**. L'identifiant ASVS (`V8.2.1`) devient alors la clé de chaque
+      item. Il est le même dans les trois classeurs, si bien qu'une réponse suit son exigence d'un
+      niveau à l'autre et d'une version du modèle à la suivante.
+    - **G** comme **KPI**. Elle contient `ASVS level 1`, `2` ou `3`, le niveau le plus bas qui exige
+      la ligne. Elle reste du texte, et aucun seuil n'en est lu.
+3. Associez les mots de réponse : **Yes** à oui, **No** à non, et cochez *non applicable* avec
+   **Not applicable**. Certains chapitres ne concernent pas beaucoup d'applications, comme V17 WebRTC
+   ou V10 OAuth and OIDC. Le commentaire qu'exige une réponse non applicable est la justification
+   que lit un évaluateur.
+4. [Dites quelle preuve chaque ligne demande](../administration/checklist-templates.fr.md#4-dire-quelle-preuve-chaque-ligne-demande),
+   puis [publiez](../administration/checklist-templates.fr.md#5-publier).
+
+Le classeur n'a pas de cellules d'en-tête (date, produit, auteur). Laissez-les vides : le document
+signé et `checklist.json` nomment déjà le projet, la révision et qui l'a signée. Les classeurs sont
+en anglais : OWASP ne publie pas encore de traduction de la version 5.0 sous la même forme
+exploitable par une machine.
+
+### Les lignes qu'une règle peut mesurer — des suggestions seulement
+
+L'essentiel de l'ASVS relève de la conception : autorisation, authentification, gestion des
+sessions, journalisation. Aucun scanner ne mesure cela : une personne lit le code. Quelques lignes
+peuvent s'appuyer en partie sur une [mesure](#lignes-mesurees). **Aucune n'est liée dans le
+classeur.** Lier une ligne à une règle est une décision que vous prenez sur le brouillon, comme pour
+tout modèle. Le tableau liste des candidates à examiner, pas des liaisons à recopier.
+
+| Ligne | Niveau | Une règle à envisager | Ce qu'elle montre, et ce qu'elle ne montre pas |
+|---|---|---|---|
+| V15.2.1, composants dans leurs délais de remédiation | 1 | `dependency_analysis`, avec des `thresholds` sur les vulnérabilités ouvertes et `requireSchedule` | Que les dépendances ont été analysées récemment et que les vulnérabilités ouvertes restent sous vos seuils. Les délais eux-mêmes sont ceux de votre documentation, que V15.1.1 demande d'écrire. |
+| V15.1.2, un inventaire (SBOM) des composants tiers | 2 | `dependency_analysis` | Que chaque dépôt a un SBOM récent. Pas que les composants viennent de dépôts de confiance et maintenus. |
+| V13.3.1, des secrets gardés dans une solution de gestion des secrets | 2 | `findings_threshold` sur `builtin:secret`, chaque compteur à zéro | Qu'aucun secret n'est trouvé dans l'arbre. Pas qu'un coffre est utilisé, ni comment les secrets sont créés, renouvelés et détruits. |
+| V1.2.4 et V1.2.5, injection en base de données et de commandes système | 1 | `findings_threshold` sur `builtin:sast` | Que l'analyse statique a lu le code et que ses résultats ouverts respectent vos seuils. Un rapport propre ne prouve pas que chaque requête est paramétrée. |
+
+Une mesure qui passe est une preuve pour une ligne, pas sa réponse. Une personne répond toujours
+*oui*, et là où la règle ne couvre pas toute l'exigence, le commentaire dit ce qui a été vérifié en
+plus.
+
+## Plusieurs modèles sur un projet {#plusieurs-modeles}
+
+Un projet peut répondre à plusieurs modèles côte à côte — un niveau ASVS et votre propre checklist de
+livraison, par exemple. Chaque modèle a **sa propre révision ouverte** ; les révisions restent
+numérotées par projet. Quand plusieurs sont ouvertes, la page les liste sous **Checklists ouvertes**,
+chacune avec **Afficher**. **Ouvrir un autre modèle** propose les versions publiées des modèles que le
+projet ne tient pas encore.
+
+Ouvrir un modèle pour la première fois peut **reprendre les réponses** d'un autre que le projet tient
+(**Reprendre les réponses de**) : en passant du niveau ASVS 1 au niveau 2, les lignes que les deux
+partagent par leur identifiant ASVS arrivent — telles quelles si le texte de l'exigence est le même,
+**à confirmer** s'il a changé — les autres sans réponse.
+La révision de l'autre modèle reste telle qu'elle est, ouverte ou approuvée. Seule la première
+révision d'un modèle s'ouvre ainsi ; les suivantes partent comme avant de la révision précédente de
+leur propre modèle.
+
+## Les suggestions d'un modèle {#les-suggestions-dun-modele}
+
+L'essentiel d'ASVS se lit dans le code, il ne se mesure pas. Un modèle peut lire des extraits du code
+du projet et **suggérer** une réponse, avec les lignes sur lesquelles elle repose. **Une suggestion
+n'est jamais une réponse** : elle est montrée à part, sous sa ligne, marquée *Suggestion d'un modèle —
+pas une réponse* ; elle ne compte pour rien dans la progression, la soumission ou l'approbation tant
+qu'une personne n'en a pas écrit une réponse — et cette réponse est celle de la personne, comme si
+elle l'avait tapée.
+
+C'est **désactivé par défaut**. Un gouverneur de plateforme l'active
+([`checklist_ai_suggestions`](../administration/settings.fr.md#checklists-de-securite)) avec un
+fournisseur de modèle et son intégration. Du code source est envoyé à ce fournisseur.
+
+1. **Lire des extraits du code.** Dans le panneau **Suggestions d'un modèle**, **Lire des extraits du
+   code aux prochains scans** demande aux scans du projet de recueillir, pour chaque chapitre ASVS,
+   de courts extraits des fichiers qui le concernent (bornés : 64 Kio par chapitre, 512 Kio par
+   scan). Ils sont scellés avec le scan ; seuls les plus récents de chaque dépôt sont gardés. Un scan
+   n'échoue jamais à cause d'eux.
+2. **Interroger le modèle** sur les chapitres choisis. Chaque chapitre est une demande au modèle, à
+   température et graine fixes, avec une consigne dont la version (son SHA-256) est consignée. Un
+   chapitre sans extrait n'est pas envoyé. L'exécution continue en arrière-plan ; une seule à la fois
+   par projet.
+3. **Lire chaque suggestion.** Elle dit *oui*, *non*, *non applicable* ou *ne peut pas trancher*,
+   pourquoi, et cite le code : une citation n'est gardée que si elle figure, telle quelle, dans les
+   lignes qu'elle nomme de l'extrait envoyé. Un *oui* ou un *non* dont toutes les citations ont été
+   écartées est **non étayé**, comme tout *non applicable* — une absence ne se cite pas.
+4. **Décider.** **Répondre comme suggéré** écrit la valeur et le motif du modèle comme votre réponse,
+   en un clic — seulement pour un *oui* ou un *non* étayé. **En écrire une réponse** ouvre le
+   formulaire de réponse prérempli ; changez ce que vous voulez. Une suggestion non étayée n'est
+   jamais prise telle quelle : écrivez votre propre motif. **Écarter** la met de côté, à votre nom.
+
+Un modèle qui échoue, ne répond pas à temps ou répond quelque chose d'illisible ne donne **aucune
+suggestion** pour ce chapitre, et la demande dit qu'il a échoué — jamais un chapitre vide.
+**Télécharger ce qui a été envoyé et répondu** donne l'échange, signé, à qui lit le projet entier.
+
+Le document approuvé dit, pour chaque réponse écrite depuis une suggestion, de quel modèle et de
+quelle consigne elle vient, si vous l'avez gardée telle quelle ou modifiée, et l'empreinte de
+l'échange — sur cette ligne seulement. Les échanges derrière une réponse d'une révision approuvée
+sont gardés avec elle ; les autres partent après
+[`checklist_suggestion_retention_days`](../administration/settings.fr.md#checklists-de-securite).
+
+## La progression d'une révision à l'autre {#progression}
+
+**Afficher la progression** liste les révisions du modèle, de la plus ancienne à la plus récente,
+chapitre par chapitre : les lignes, combien sont *oui*, *non* et *non applicable* — chacune répartie
+entre les réponses d'une personne, celles mesurées par Vectispire et celles écrites depuis une
+suggestion —, les lignes sans réponse, et comment les personnes ont reçu les suggestions (gardées,
+reformulées, autrement répondues). Entre deux révisions, elle liste ce qui a changé : une
+**régression** (*oui* devenu *non*), une amélioration, une ligne désormais *non applicable*, et une
+ligne dont le texte a changé d'une version à l'autre — jamais comptée comme régression.
+
+## Le paquet de preuves {#paquet-de-preuves}
+
+**Télécharger le paquet de preuves** donne une archive pour la révision affichée : le document tel
+qu'il a été approuvé (celui du brouillon, non signé, avant), le fichier de chaque preuve sous son
+SHA-256, les liens et les preuves retirées, les mesures de la soumission et de l'approbation, et un
+`manifest.json` qui nomme chaque fichier par taille et SHA-256, signé par la clé de la plateforme
+(`manifest.json.sig`, vérifié comme celui du document). **…avec les échanges avec le modèle** ajoute
+les échanges derrière les suggestions de la révision — du code source : seulement pour qui lit le
+projet entier.
+
 ## À lire aussi
 
 - [Modèles de checklists](../administration/checklist-templates.fr.md) — où un modèle est importé,
-  apparié avec sa version précédente et publié, et les [classeurs OWASP ASVS 5.0](../administration/checklist-templates.fr.md#owasp-asvs)
+  apparié avec sa version précédente et publié, et les [classeurs OWASP ASVS 5.0](#owasp-asvs)
   prêts à importer.
 - [Double validation](../administration/four-eyes.fr.md) — le réglage qui décide qui peut approuver.
 - [Solutions et projets](../administration/solutions-and-projects.fr.md) — les projets auxquels une

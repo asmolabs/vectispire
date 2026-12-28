@@ -3,7 +3,7 @@
 *Version française : [`docs/fr/BACKUP_AND_RESTORE.fr.md`](../fr/BACKUP_AND_RESTORE.fr.md).*
 
 A backup procedure nobody has executed is a belief. This page is the procedure;
-[`scripts/restore-drill.sh`](../../scripts/restore-drill.sh) is the proof, and it runs nightly.
+[`vectispire-rust/scripts/restore-drill.sh`](../../vectispire-rust/scripts/restore-drill.sh) is the proof (see also [`BACKUP_AND_RESTORE_RUST.md`](BACKUP_AND_RESTORE_RUST.md)).
 
 ## 1. The three states, and only one of them is obvious
 
@@ -134,14 +134,14 @@ Both figures above are printed by the drill on every run. They are not illustrat
 ## 6. The drill
 
 ```bash
-scripts/restore-drill.sh
+vectispire-rust/scripts/restore-drill.sh <image> mysql
 ```
 
 It builds nothing of yours and touches no deployment: every container, network and volume it
-creates carries a `drill-` prefix, and it refuses to start otherwise. It stands up a control
+creates carries a `vectispire-rust-restore-drill` prefix, and it refuses to start otherwise. It stands up a control
 plane, takes a dump, performs audited actions *after* the dump, restores into a fresh engine, and
 asserts what §5 describes — including the blind case, which must report `intact: true`. If that
 assertion ever fails, the hazard has changed shape and this page is describing something else.
 
-It runs in [`nightly.yml`](../../.github/workflows/nightly.yml). A restore procedure verified once
+It runs in [`rust.yml`](../../.github/workflows/rust.yml) (`restore` job). A restore procedure verified once
 is a procedure verified on the code of that day.

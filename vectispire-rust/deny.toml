@@ -1,0 +1,97 @@
+# cargo-deny: what the dependency graph may hold. Run by .github/workflows/rust.yml and by hand:
+#   $(security/install-tools.sh --bin)/cargo-deny check
+[graph]
+all-features = false
+targets = [
+    "x86_64-unknown-linux-gnu",   # CI's runner and the images
+    "aarch64-unknown-linux-gnu",
+    "aarch64-apple-darwin",       # a developer's machine
+    "wasm32-unknown-unknown",     # the interface
+]
+
+[advisories]
+yanked = "deny"
+unmaintained = "all"
+# No advisory is ignored. RUSTSEC-2023-0071 (the Marvin attack on `rsa`) was, from 2026-12-05, while sqlx-mysql 0.8
+# held rsa 0.9; sqlx 0.9's `mysql-rsa` is on rsa 0.10, which carries the fix, and the ignore went on 2026-12-10.
+
+[licenses]
+confidence-threshold = 0.9
+unused-allowed-license = "deny"
+allow = [
+    "0BSD",                # quoted_printable (lettre's body encoding): BSD without even the notice to keep
+    "Apache-2.0",
+    "BSD-3-Clause",
+    "BSL-1.0",
+    "CC0-1.0",
+    "CDLA-Permissive-2.0", # webpki-roots: Mozilla's CA list, compiled in
+    "ISC",
+    "MIT",
+    "Unicode-3.0",
+    "Unlicense",
+    "Zlib",
+]
+
+[bans]
+# Two versions of one crate are refused: each is twice the code to audit, and with the RustCrypto crates a second
+# generation is a second implementation of the primitives our data contracts rest on. An exception names the
+# version it lets in and the dependency that holds it there; it goes once that dependency moves.
+multiple-versions = "deny"
+skip = [
+    # The previous RustCrypto generation (digest 0.10 and what it is built on), held by dioxus-router-macro 0.7's
+    # sha2 0.10 — a proc-macro, run by the compiler while building the interface, linked into nothing. Dioxus 0.8
+    # is an alpha. Everything of ours is on the current generation (sha2 0.11, hmac 0.13, aes-gcm 0.11, argon2 0.6).
+    { crate = "sha2@0.10", reason = "dioxus-router-macro 0.7 (a proc-macro, build time only)" },
+    { crate = "digest@0.10", reason = "sha2 0.10, through dioxus-router-macro 0.7" },
+    { crate = "block-buffer@0.10", reason = "digest 0.10, through dioxus-router-macro 0.7" },
+    { crate = "crypto-common@0.1", reason = "digest 0.10, through dioxus-router-macro 0.7" },
+    { crate = "cpufeatures@0.2", reason = "sha2 0.10, through dioxus-router-macro 0.7" },
+    # ring 0.17 — rustls's provider, the latest ring — reads the OS through getrandom 0.2; the RustCrypto crates
+    # and our own `vectispire_crypto::token` through 0.4.
+    { crate = "getrandom@0.2", reason = "ring 0.17 (rustls's crypto provider)" },
+    # base64 0.22 is sqlx-core 0.9's and reqwest 0.12's (and ours, which matches them); lettre's email-encoding
+    # and hyper-util ask for 0.23.
+    { crate = "base64@0.23", reason = "lettre's email-encoding 0.4 and hyper-util 0.1; sqlx-core 0.9 and reqwest 0.12 require 0.22" },
+    # hashlink 0.11, sqlx-core 0.9's statement cache, is built on hashbrown 0.16; indexmap 2 on 0.17.
+    { crate = "hashbrown@0.16", reason = "hashlink 0.11 and sqlx-core 0.9; indexmap 2 is on 0.17" },
+    # Procedural macros only, split between syn 2 and syn 3 as their authors move:
+    # compiler-side code, never in a binary.
+    { crate = "syn@3", reason = "proc-macros split between syn 2 (axum-macros, sqlx-macros, dioxus's, zeroize_derive…) and syn 3 (async-trait, bytemuck_derive, displaydoc…); build time only" },
+]
+wildcards = "deny"
+allow-wildcard-paths = true
+deny = [
+    # Only the storage crate speaks SQL: a handler, the agent or the interface reaching the driver
+    # directly is the layering ArchUnit held on the Java side, held here by the graph.
+    { crate = "sqlx", wrappers = ["vectispire-storage"], reason = "only vectispire-storage speaks SQL" },
+    # Nor reaches past sqlx to its drivers: a crate naming sqlx-mysql itself would hold a connection with no
+    # line above to refuse it.
+    { crate = "sqlx-core", wrappers = ["sqlx", "sqlx-macros", "sqlx-macros-core", "sqlx-mysql", "sqlx-postgres"], reason = "only vectispire-storage speaks SQL, through sqlx" },
+    { crate = "sqlx-mysql", wrappers = ["sqlx", "sqlx-macros-core"], reason = "only vectispire-storage speaks SQL, through sqlx" },
+    { crate = "sqlx-postgres", wrappers = ["sqlx", "sqlx-macros-core"], reason = "only vectispire-storage speaks SQL, through sqlx" },
+    # Only the control plane holds a database connection (decision 0003): the agent and the scanning library it
+    # runs scans with — which the control plane links too — never depend on storage, or an agent would need
+    # `ENCRYPTION_KEY`. This refuses a direct dependency; vectispire-agent's tests/isolation.rs reads both
+    # graphs whole, for a path through another crate.
+    { crate = "vectispire-storage", wrappers = ["vectispire-server"], reason = "only the control plane holds a database connection; the agent and vectispire-scanning cannot (decision 0003)" },
+    # The kernel is below everything, and crypto needs only the kernel: neither reaches the domain, whose 100k lines
+    # bring its XML, zip and certificate readers along. A crate that needs a domain type takes it from here. The
+    # interface takes it for its tests only (a dev-dependency): the browser builds vectispire-contracts.
+    { crate = "vectispire-domain", wrappers = ["vectispire-storage", "vectispire-server", "vectispire-scanning", "vectispire-agent", "vectispire-ui", "vectispire-verify"], reason = "vectispire-kernel and vectispire-crypto sit below the domain" },
+    # The domain's four areas, each taken by the areas above it and by vectispire-domain, which re-exports them under
+    # the paths a module keeps when it changes area. vectispire-domain's tests/area_graph.rs holds the same order,
+    # dev-dependencies included.
+    { crate = "vectispire-domain-platform", wrappers = ["vectispire-domain", "vectispire-domain-findings", "vectispire-domain-assessment", "vectispire-domain-delivery"], reason = "the areas above it and vectispire-domain take an area; any other crate takes vectispire-domain" },
+    { crate = "vectispire-domain-findings", wrappers = ["vectispire-domain", "vectispire-domain-assessment", "vectispire-domain-delivery"], reason = "the areas above it and vectispire-domain take an area; any other crate takes vectispire-domain" },
+    { crate = "vectispire-domain-assessment", wrappers = ["vectispire-domain", "vectispire-domain-delivery"], reason = "the areas above it and vectispire-domain take an area; any other crate takes vectispire-domain" },
+    { crate = "vectispire-domain-delivery", wrappers = ["vectispire-domain"], reason = "vectispire-domain alone takes the top area; any other crate takes vectispire-domain" },
+    { crate = "diesel", reason = "one database layer: sqlx, in vectispire-storage" },
+    { crate = "sqlx-sqlite", reason = "one database layer: sqlx's MySQL and PostgreSQL drivers, in vectispire-storage" },
+    { crate = "tokio-postgres", reason = "one database layer: sqlx, in vectispire-storage" },
+    { crate = "mysql_async", reason = "one database layer: sqlx, in vectispire-storage" },
+]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

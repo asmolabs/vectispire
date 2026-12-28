@@ -1,0 +1,15 @@
+{
+  "openapi": 3.1,
+  "info": {"title": "Shop API", "version": 2},
+  "components": {"securitySchemes": {"bearer": {"type": "http"}}},
+  "paths": {
+    "/pets": {
+      "get": {"summary": "List pets", "operationId": "listPets"},
+      "post": {"operationId": "addPet", "security": []},
+      "Get": {"summary": "mixed case"},
+      "parameters": []
+    },
+    "/pets/{id}": {"delete": null, "HEAD": {"summary": "upper"}},
+    "/health": "not an object"
+  }
+}

@@ -1,0 +1,34 @@
+[package]
+name = "vectispire-domain"
+description = "Vectispire's calculations that decide — fingerprint, gate, audit chain — re-exported from its four area crates under one name. Pure: no I/O."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+# Each wire type's JSON Schema, for the control plane's published API contract (`vectispire_server::openapi`).
+schema = [
+    "vectispire-domain-platform/schema",
+    "vectispire-domain-findings/schema",
+    "vectispire-domain-assessment/schema",
+    "vectispire-domain-delivery/schema",
+]
+
+[dependencies]
+vectispire-domain-platform.workspace = true
+vectispire-domain-findings.workspace = true
+vectispire-domain-assessment.workspace = true
+vectispire-domain-delivery.workspace = true
+
+[dev-dependencies]
+base64.workspace = true
+hex.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+vectispire-kernel.workspace = true
+
+[lints]
+workspace = true

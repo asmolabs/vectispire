@@ -3,7 +3,7 @@
 * **Projet :** Vectispire — ASPM & Plan de Contrôle de Sécurité Logicielle
 * **Date :** 26 août 2026, 16:10
 * **Commit audité :** `f92f192d` (`develop`)
-* **Périmètre :** les cinq axes de [`PROMPT_AUDIT.md`](../../../PROMPT_AUDIT.md)
+* **Périmètre :** les cinq axes de [`PROMPT_AUDIT.md`](../attic/PROMPT_AUDIT.md)
 
 > **Onzième passage, quelques heures après le dixième.** Une partie de ce rapport vérifie donc
 > ma propre remédiation, ce qui est le pire angle possible pour trouver un défaut. J'ai orienté

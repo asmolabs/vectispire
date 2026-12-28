@@ -11,7 +11,7 @@ installation sur une seule machine n'a besoin ni de l'agent ni d'aucune configur
 | **Docker**, démarré et joignable | Chaque scanner s'exécute comme un conteneur éphémère que Vectispire demande à un démon Docker de démarrer — à travers un proxy de socket dans la composition, voir ci-dessous. Ce n'est pas facultatif : il y a un seul moteur de scan, et c'est Docker. |
 | **MySQL 8.4 LTS ou 9.x** | Le moteur supporté, aux deux versions qu'exerce la campagne d'intégration — 8.4, la branche que livre la composition, et 9.x. Une autre version de MySQL peut démarrer ; rien ne la vérifie. Le moteur est lu depuis l'URL JDBC ; il n'y a pas de réglage de dialecte séparé. PostgreSQL démarre encore, mais n'est plus testé et ne fera pas partie de 1.0 ([décision 0043](https://github.com/asmolabs/vectispire/blob/main/docs/architecture/fr/decisions/0043-what-1-0-promises.md) §3). |
 | **Git** | Vectispire clone ce qu'il analyse. |
-| **Node 24 (LTS)**, **JDK 25** | Uniquement si vous construisez depuis les sources plutôt que d'exécuter les images publiées. Node est épinglé par `.nvmrc` ; Angular 22 refuse Node 25. |
+| **Rust / Docker** | Uniquement si vous construisez depuis les sources plutôt que d'exécuter les images publiées (`ghcr.io/asmolabs/vectispire:2.0.0-rc.1`). |
 
 !!! warning "Accès à un démon Docker"
     Vectispire exécute ses scanners en conteneurs, il lui faut donc joindre un démon — mais
@@ -67,6 +67,10 @@ un agent distant dédié :
 ```bash
 docker compose --profile with-agent up -d
 ```
+
+L'agent ne joint le plan de contrôle qu'en TLS, par un proxy du profil (`agent-tls`) dont le
+certificat est émis par une AC privée créée au premier démarrage — voir
+[Agents](../administration/agents.md#en-executer-un).
 
 !!! info "Ce que la composition tient à part"
     - **Les secrets arrivent en fichiers.** `MYSQL_PASSWORD`, `MYSQL_ROOT_PASSWORD`,
@@ -126,12 +130,12 @@ docker compose --profile with-agent up -d
 La composition tire deux images publiées : rien ici ne demande de JDK ni de cache Gradle.
 
 ```
-ghcr.io/asmolabs/vectispire:1.0.0-rc.3
-ghcr.io/asmolabs/vectispire-agent:1.0.0-rc.3
+ghcr.io/asmolabs/vectispire:1.0.0-rc.1
+ghcr.io/asmolabs/vectispire-agent:1.0.0-rc.1
 ```
 
 Elles sont publiques — ni identifiant, ni jeton. Pour en tirer une seule,
-`docker pull ghcr.io/asmolabs/vectispire:1.0.0-rc.3` ; et lisez
+`docker pull ghcr.io/asmolabs/vectispire:1.0.0-rc.1` ; et lisez
 [Vérifier une release](#verifier-une-release) avant de l'exécuter.
 
 ## Avant le premier démarrage
@@ -209,11 +213,14 @@ un compte de toute façon.
 Cette hypothèse est portante, donc autant l'énoncer clairement plutôt que de la laisser déduire
 des valeurs par défaut :
 
-- Le plan de contrôle publie le port `3180` sur **toutes les interfaces** de son hôte. C'est
-  délibéré — il faut bien atteindre l'interface — mais cela signifie qu'un hôte doté d'une
-  adresse publique sert Vectispire à Internet dès qu'il démarre. La base de données, elle, ne
-  publie aucun port — pas même en loopback, que les autres conteneurs de l'hôte joindraient encore ;
-  la différence est volontaire et visible dans `docker-compose.yml`.
+- Le plan de contrôle publie le port `3180` sur la **boucle locale seulement** (`127.0.0.1`) de son
+  hôte, depuis la 2.0.0-rc.1. Le port est en HTTP simple : publié sur toutes les interfaces, il
+  portait en clair mots de passe, sessions et clés des agents à tout le réseau — et un agent sur un
+  autre hôte refuse de toute façon le HTTP simple. Placez un proxy TLS sur l'hôte devant lui ;
+  ne réglez `VECTISPIRE_PUBLISH_ADDRESS=0.0.0.0` que sur un réseau où le clair est acceptable, en
+  sachant qu'un hôte doté d'une adresse publique sert alors Vectispire à Internet dès qu'il démarre.
+  La base de données ne publie aucun port — pas même en loopback, que les autres conteneurs de
+  l'hôte joindraient encore.
 - Un utilisateur connecté capable d'enregistrer un dépôt peut faire cloner au plan de contrôle
   une URL qu'il a choisie. C'est le produit qui fonctionne comme prévu, et c'est aussi pourquoi
   *qui peut se connecter* est la frontière qui compte le plus.
@@ -275,40 +282,45 @@ cluster (recommandé), ou dans le cluster, en pods, sur option.
     distant. Les rapports et exports intégrés ne sont pas concernés : l'application les produit
     elle-même.
 
-### Le serveur MySQL
+### Le serveur de base de données
 
-Installé et sauvegardé à part. La chart pointe vers lui :
+MySQL 8.4 LTS ou 9.x, ou PostgreSQL 17 ou 19, installé et sauvegardé à part. La chart pointe vers lui :
 
-- **Un seul hôte dans l'URL.** `jdbc:mysql://mysql.example.org:3306/vectispire`. Une URL qui liste
-  plusieurs hôtes, ou `mysql+srv`, est refusée au démarrage : Vectispire doit connaître l'adresse de
-  la base pour empêcher les webhooks de l'atteindre.
-- **TLS.** Ajoutez `sslMode=VERIFY_IDENTITY` à l'URL. Si le certificat du serveur vient d'une
-  autorité privée, mettez cette autorité dans un truststore PKCS12, rangé dans un Secret nommé par
-  `database.trustStore`. Ajoutez ensuite
-  `trustCertificateKeyStoreUrl=file:/etc/vectispire/mysql/truststore.p12&trustCertificateKeyStoreType=PKCS12`
-  à l'URL.
-- **`max_allowed_packet` d'au moins `160M`.** Les exports de rapport voyagent en hexadécimal, au double
-  de leur taille.
-- **UTC** : `default_time_zone = '+00:00'`. Certaines colonnes ont `CURRENT_TIMESTAMP` pour défaut, que
-  le serveur évalue dans le fuseau de la session. Ne fixez pas `TZ` sur le pod.
-- **Sauvegardez avant chaque mise à jour.** Les migrations tournent au démarrage et n'ont pas de retour
-  arrière. Revenir en arrière, c'est restaurer la sauvegarde et l'empreinte de l'image précédente.
-  Le passage depuis la version précédente est exécuté chaque nuit sur MySQL, sur une
-  base qui contient des données et qui se relit ensuite à l'identique ; aucune version n'est publiée
-  sur une nuit en échec.
+- **Une URL JDBC, un seul hôte.** `jdbc:mysql://mysql.example.org:3306/vectispire` ou
+  `jdbc:postgresql://…`. Une URL qui liste plusieurs hôtes, ou `mysql+srv`, est refusée au démarrage :
+  Vectispire doit connaître l'adresse de la base pour empêcher les webhooks de l'atteindre. Les mots de
+  passe des comptes viennent de Secrets, appliqués à une URL `jdbc:` seulement ; la chart refuse la forme
+  propre à sqlx (`mysql://utilisateur:motdepasse@…`).
+- **TLS.** Ajoutez `sslMode=VERIFY_IDENTITY` à l'URL. Si le certificat du serveur vient d'une autorité
+  privée, rangez cette autorité en PEM dans un Secret nommé par `database.caCert`.
+- **Deux comptes.** Le propriétaire du schéma, qui peut le modifier, et celui de l'application, qui ne
+  fait que lire et écrire des lignes. Créez-les avec les instructions de
+  [Comptes de base de données et leurs privilèges](https://github.com/asmolabs/vectispire/blob/main/docs/fr/SWITCH_TO_RUST.fr.md).
+  Avant chaque démarrage, un conteneur d'initialisation met le schéma à jour sous le propriétaire, seul à
+  recevoir son mot de passe ; le plan de contrôle sert ensuite sous le compte de l'application.
+- **`max_allowed_packet` d'au moins `160M`** (MySQL). Les exports de rapport voyagent en hexadécimal, au
+  double de leur taille.
+- **UTC** : `default_time_zone = '+00:00'` (MySQL). Certaines colonnes ont `CURRENT_TIMESTAMP` pour défaut,
+  que le serveur évalue dans le fuseau de la session. Ne fixez pas `TZ` sur le pod.
+- **Sauvegardez avant chaque mise à jour.** Les migrations n'ont pas de retour arrière. Revenir en
+  arrière, c'est restaurer la sauvegarde et l'empreinte de l'image précédente. Le passage depuis la
+  version précédente est exécuté à chaque changement, sur une base qui contient des données et qui se
+  relit ensuite à l'identique.
 
 ### Installer
 
 ```bash
 kubectl create namespace vectispire
 kubectl -n vectispire create secret generic vectispire-database \
-  --from-literal=password='<le mot de passe de la base>'   # gitleaks:allow
+  --from-literal=password='<le mot de passe du compte de l'application>'   # gitleaks:allow
+kubectl -n vectispire create secret generic vectispire-database-owner \
+  --from-literal=password='<le mot de passe du propriétaire du schéma>'   # gitleaks:allow
 kubectl -n vectispire create secret generic vectispire-keys \
   --from-literal=encryption-key="$(openssl rand -base64 32)" \
   --from-literal=bootstrap-password="$(openssl rand -base64 24)"   # gitleaks:allow
 kubectl -n vectispire create secret tls vectispire-tls --cert=tls.crt --key=tls.key
 
-cp deploy/helm/vectispire/values.example.yaml mes-valeurs.yaml   # à adapter
+cp deploy/helm/vectispire/values.example.yaml mes-valeurs.yaml   # à adapter, avec les condensats d'images de la version
 helm install vectispire deploy/helm/vectispire -n vectispire -f mes-valeurs.yaml
 ```
 
@@ -508,6 +520,11 @@ Voir [Agents](../administration/agents.fr.md) pour :
 
 Le répertoire de travail est un second `emptyDir`, monté au même chemin dans les deux conteneurs.
 
+Le démon est un **sidecar natif** (un conteneur d'initialisation avec `restartPolicy: Always`), ce qui
+explique que la chart demande **Kubernetes 1.29 ou plus**. L'agent ne démarre qu'une fois que le démon
+répond sur son socket, et à l'arrêt du pod le démon n'est arrêté qu'après la sortie de l'agent : les scans
+que l'agent draine continuent jusqu'à ce qu'il les rende (`agents.shutdown`, [README de la chart](https://github.com/asmolabs/vectispire/blob/main/deploy/helm/vectispire/README.md#stopping-the-grace-periods)).
+
 **Le démon tourne dans un conteneur privilégié, qui est root sur son nœud.** Un scanner qui s'échappe
 de son propre conteneur atteint ce démon, et par lui le nœud. Donnez à ces pods :
 
@@ -619,31 +636,19 @@ valeurs.
 `scripts/kubernetes-scan-check.sh` installe cette forme dans k3s — un serveur et un nœud d'agents — et y
 fait passer un scan de bout en bout ; la CI de nuit l'exécute sur les images de chaque nuit.
 
-**Les cibles image sont copiées, pas tirées par l'outil d'inventaire.** Pour une image, l'agent lance un pod
-de plus, `vs-image-copy-…` : [crane](https://github.com/google/go-containerregistry/tree/main/cmd/crane),
-épinglé par empreinte, récupère l'image pour la plateforme que demande la cible (linux/amd64 sauf mention
-contraire), avec le réseau, dans l'archive qu'écrit `docker save` ; elle revient à l'agent et part vers l'outil
-d'inventaire et le comparateur sans réseau, comme sous Docker. L'archive est vérifiée contre la plateforme
-demandée : une référence à une seule image d'une autre architecture fait échouer l'étape au lieu d'être analysée
-à sa place. Un registre privé est lu avec son entrée de `agents.kubernetes.registryCredentials`, remise à ce seul
-pod pour ce seul passage, comme cosign la reçoit pour un plugin ; sans elle, le registre est lu anonymement. Sur
-un miroir, posez `VECTISPIRE_KUBERNETES_COPY_IMAGE` (par `agents.extraEnv`) sur votre copie de l'image épinglée,
-comme `VECTISPIRE_KUBERNETES_HELPER_IMAGE` pour le busybox. Le pod de copie relève de la politique « en ligne » :
-le registre doit être joignable depuis l'espace de noms des analyses, hors de `agents.networkPolicy.excludeCidrs`.
+!!! warning "Un aperçu : tous les scans ne tournent pas encore"
+    - **Les cibles image** voient leur étape image échouer : l'étape de copie n'est pas construite.
 
 ## Exécuter depuis les sources
 
 ```bash
 git clone https://github.com/asmolabs/vectispire.git
-cd vectispire
-npm ci
-
-cd vectispire-java && ./gradlew :vectispire-core:bootRun --args='--server.port=3180'
-npm --workspace @vectispire/frontend start    # interface sur :4280, /api relayé vers :3180
+cd vectispire/vectispire-rust
+cargo build --locked -p vectispire-server --bin vectispire
 ```
 
-`npm` ne couvre que l'interface. Le plan de contrôle est une construction Gradle dans
-`vectispire-java/` et ne partage rien avec elle que le contrat HTTP.
+Le plan de contrôle Rust 2.0 et l'interface WASM Dioxus 0.7 vivent ensemble dans `vectispire-rust/`
+et partagent les types de contrat via `vectispire-contracts`.
 
 ## Vérifier une release
 
@@ -654,10 +659,10 @@ parole est une contradiction.
 
 ```bash
 cosign verify-blob \
-  --bundle vectispire-1.0.0-rc.3.jar.cosign.bundle \
-  --certificate-identity "https://github.com/asmolabs/vectispire/.github/workflows/release.yml@refs/tags/v1.0.0-rc.3" \
+  --bundle vectispire-1.0.0-rc.1.jar.cosign.bundle \
+  --certificate-identity "https://github.com/asmolabs/vectispire/.github/workflows/release.yml@refs/tags/v1.0.0-rc.1" \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-  vectispire-1.0.0-rc.3.jar
+  vectispire-1.0.0-rc.1.jar
 ```
 
 Chaque option épingle quelque chose, et en retirer une seule rend l'essentiel de ce pour quoi
@@ -677,11 +682,11 @@ empreinte : vérifier le tag puis le tirer de nouveau vérifie une image que vou
 pas tourner. Résolvez le tag une fois, avec la commande qu'utilise le workflow de release lui-même :
 
 ```bash
-DIGEST="$(docker buildx imagetools inspect ghcr.io/asmolabs/vectispire:1.0.0-rc.3 --format '{{.Manifest.Digest}}')"
+DIGEST="$(docker buildx imagetools inspect ghcr.io/asmolabs/vectispire:1.0.0-rc.1 --format '{{.Manifest.Digest}}')"
 echo "$DIGEST"   # sha256:…
 
 cosign verify \
-  --certificate-identity "https://github.com/asmolabs/vectispire/.github/workflows/release.yml@refs/tags/v1.0.0-rc.3" \
+  --certificate-identity "https://github.com/asmolabs/vectispire/.github/workflows/release.yml@refs/tags/v1.0.0-rc.1" \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
   "ghcr.io/asmolabs/vectispire@${DIGEST}"
 ```
@@ -694,7 +699,7 @@ fichier posé à côté d'une image est un fichier que n'importe qui peut rempla
 
 ```bash
 cosign verify-attestation --type cyclonedx \
-  --certificate-identity "https://github.com/asmolabs/vectispire/.github/workflows/release.yml@refs/tags/v1.0.0-rc.3" \
+  --certificate-identity "https://github.com/asmolabs/vectispire/.github/workflows/release.yml@refs/tags/v1.0.0-rc.1" \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
   "ghcr.io/asmolabs/vectispire@${DIGEST}"
 ```

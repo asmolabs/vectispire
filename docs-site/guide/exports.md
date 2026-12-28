@@ -2,6 +2,29 @@
 
 What gets a finding out of the dashboard and in front of the person who can act on it.
 
+## Downloading from the screens
+
+Every document below is a button on the screen it belongs to. **The file is read with your session and
+then offered to save** — a *Save <file name>* link appears under the buttons once it is ready. The session
+travels in a request header, never in the link: a link to the route would carry no session, and a token
+written into an address ends in proxy logs and the browser's history. **A refusal is said where the button
+was**, with the server's reason — a scan with no SBOM has no attestation, a target you may not see is not
+found — so a download never fails in silence.
+
+**A button appears only for a role the route serves:**
+
+| Where | Documents | Offered to |
+|---|---|---|
+| A scan's page, **Documents** | SBOM (when the scan has one), in-toto attestation, CSAF advisory, CycloneDX VEX | every account but the audit reader |
+| **History**, a repository's dossier | the dossier as PDF (beside its CSV), OpenVEX beside each completed scan | every account but the audit reader |
+| **Repositories** and **Images**, **Export** on a row | complete CSV and report, posture (PDF), OpenVEX, CSAF 2.0 | every account but the audit reader |
+| **Repositories** and **Images**, **SBOM** on a row | the latest SBOM and its CycloneDX VEX | every account but the audit reader |
+| **Compliance**, *Exports and signatures* | the audit report (PDF), the OpenVEX, CSAF 2.0 and CycloneDX VEX advisories, the signing key, the signature check | every account but the audit reader |
+| **Compliance**, *Exports and signatures* | the evidence bundle (ZIP) | the governance readers: superuser, administrator, CISO, auditor |
+| A scan's page, **Evidence** | the scan's signed evidence (ZIP) | every account that acts, and the auditor |
+
+The audit reader reaches nothing but the audit trail, so none of these is offered to it.
+
 ## SARIF 2.1.0
 
 For GitHub code scanning, GitLab and Azure DevOps.
@@ -44,6 +67,46 @@ document ([decision 0041](https://github.com/asmolabs/vectispire/blob/main/docs/
 In SARIF, the three settled statuses — not affected, will not fix, fixed — are marked suppressed, so
 a code-scanning view stops showing what was decided.
 
+## Complete exports of a target
+
+For a person or an auditor: every issue of a repository or an image with **the tool that reported it, its
+description, the proposed remediation and its whole triage history**. **Export**, beside the target's name
+on the repositories and images screens, chooses the language (English or French) and the issues (all, open
+or resolved), then saves:
+
+- **Complete CSV** — one row per issue: identifier, severity, CVSS and its vector, EPSS, KEV, OWASP category,
+  tool and its version, component, file and line, description, link, state and dates, the remediation (what
+  to do, the version to reach, the command), the triage (status, justification, comment, who, when, until
+  when) and every decision on one line each, separated by ` | `. The headers are the API's, the same in both
+  languages; the sentences are in the language chosen. A cell a spreadsheet would evaluate is forced to text.
+- **Report (PDF)** — a summary (issues by severity, the tools, how many are triaged), then **one block per
+  issue**, most severe first, grouped by severity: the facts, the description, the remediation on a coloured
+  block, the triage and its five latest decisions. A block that would not fit at the foot of a page starts on
+  the next. Past 1,000 issues, the document details the 1,000 most severe and says the CSV carries them all.
+
+**The remediation is this product's, never a model's**: an export does not ask a model once per issue, and a
+document handed to an auditor says only what was recorded — the component and the fixed version for a
+vulnerability, end of life or licence; revoke and rotate for a secret; the rule or the check, and the place,
+for code and configuration.
+
+On the API — a session or an integration key holding the `export` scope, refused as the other exports (a
+target you may not see is not found):
+
+```bash
+curl -H "X-API-Key: $KEY" -o issues.csv \
+  "https://vectispire.example.org/api/v1/targets/repository/42/issues-complete.csv?language=fr&state=open"
+curl -H "X-API-Key: $KEY" -o issues.pdf \
+  "https://vectispire.example.org/api/v1/targets/repository/42/issues-report.pdf"
+```
+
+`issues.csv` and `posture.pdf`, below, are unchanged: pipelines read them.
+
+The same panel offers, under **Posture and VEX**, the target's **posture (PDF)** — of the issues chosen
+above — and its triage decisions as **OpenVEX** and **CSAF 2.0**. The two VEX documents state every
+decision whatever issues are chosen: a VEX filtered to open issues would say nothing of what it left out.
+They are saved as `vectispire-<kind>-<id>.posture.pdf`, `.openvex.json` and `.csaf.json`, from
+`GET /api/v1/targets/{kind}/{id}/posture.pdf`, `…/vex` and `…/issues.csaf.json`.
+
 ## CSV
 
 Issues as a flat file, for the analysis somebody wants to run in their own tool.
@@ -55,13 +118,26 @@ The SBOM exactly as the cataloguer produced it, unmodified.
 Worth being clear about why it is not reshaped: an SBOM is evidence, and evidence that
 passed through a transformation is evidence about the transformation too.
 
-A scan's page downloads its SBOM. For a repository's latest one, **SBOM** on the repository's card in
+A scan's page downloads its SBOM. For a repository's latest one, **SBOM** on the repository's row in
 **Repositories** opens a dialog that first names the scan the documents come from — the newest
 completed scan that has an SBOM, the rule of `vectispire-cli.sh sbom --repo-id` — and then downloads
 its SBOM (`vectispire-scan-<id>.sbom.json`) or its CycloneDX document with VEX. When the newest
 completed scan has no SBOM, the dialog says the documents come from an older one; when none of the
-five newest completed scans has one, or the repository has no completed scan, it says so and offers
-nothing.
+repository's completed scans among its fifty newest has one, or it has no completed scan, it says so
+and offers nothing. In Vectispire 2 the dialog asks one route,
+`GET /api/v1/repositories/{id}/sbom/latest`, which a pipeline can ask too; Vectispire 1.0's screen read
+the scans one by one and stopped after five.
+
+**SBOM** on an image's row in **Images** opens the same dialog, by the same rule. No route names an
+image's latest SBOM, so the screen reads the image's fifty newest scans and then the completed ones one by
+one, newest first, until one carries an SBOM — five at most. Past five without one, the dialog says that
+none of those five carries one, which stays true.
+
+A scan's page lists its **Documents**: the SBOM when the scan has one (and says so when it has none), the
+in-toto attestation of what produced the result, the findings as a CSAF advisory, and the components in
+CycloneDX with their VEX analysis — saved as `vectispire-scan-<id>.sbom.json`, `.attestation.json`,
+`.csaf.json` and `.cyclonedx-vex.json`. A scan with no SBOM names no artefact to attest: its attestation is
+refused, and the page says why.
 
 ## Scan evidence {#scan-evidence}
 
@@ -99,7 +175,7 @@ metavariable's `abstract_content`, the data-flow trace, the suggested fixes, and
 matched code), since its rules include secret detectors; Checkov's loses its code blocks. `evidence.json`
 lists the fields removed, and an output that cannot be read to be redacted is not kept at all.
 
-**Bounded, never cut short**: a scanner's output above 16 MiB compressed is not kept; `evidence.json`
+**Bounded, never cut short**: a scanner's output above 16 MiB compressed (`VECTISPIRE_EVIDENCE_RAW_MAX_BYTES`, see [Configuration](../reference/configuration.md#scanners)) is not kept; `evidence.json`
 keeps its SHA-256 and size and says so. **Retention** removes the raw files with the scan's SBOM
 ([Maintenance](../administration/maintenance.md)); the provenance stays, and `evidence.json` says when
 the files were removed. A scan made by an agent older than 1.0.0-rc.3 has no provenance, and says so.
@@ -107,7 +183,9 @@ the files were removed. A scan made by an agent older than 1.0.0-rc.3 has no pro
 **Who may take one**: an account that may act (not the platform governor) or an auditor, on a scan whose
 target they see. Anybody else is told the scan does not exist (404). Each download is audited
 (`SCAN_EVIDENCE_EXPORTED`) and sent to the SIEM as `VECTI-SEC-041`. The provenance alone — no raw file —
-is shown on the scan's page to anybody who sees the scan.
+is shown on the scan's page to anybody who sees the scan, in its **Provenance** card; **Download evidence**
+is in an **Evidence** card above the occurrences, only for the roles above. A scan whose executor reported nothing says so there, rather
+than listing no scanner.
 
 ## Documents written for people
 
@@ -162,7 +240,7 @@ incomplete.
 
 **Its schema** is `vectispire-project-export`, versioned `MAJOR.MINOR` and stated in the export's first
 two fields. The installation serves the one it produces at `/api/v1/schemas/project-export/1`; the file
-is [`v1.schema.json`](https://github.com/asmolabs/vectispire/blob/main/vectispire-java/vectispire-common/src/main/resources/schemas/project-export/v1.schema.json)
+is [`v1.schema.json`](https://github.com/asmolabs/vectispire/blob/main/vectispire-rust/crates/vectispire-domain-delivery/assets/schemas/project-export/v1.schema.json)
 in the source. A minor only adds optional fields: a plugin must ignore what it does not know. A major is
 a new file, and the release notes say when one appears and when the previous one stops being produced.
 

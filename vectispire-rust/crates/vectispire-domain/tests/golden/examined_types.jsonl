@@ -1,0 +1,6 @@
+{"id":"examined-0","types":[],"written":""}
+{"id":"examined-1","types":["vulnerability"],"written":"vulnerability"}
+{"id":"examined-2","types":["secret","iac","vulnerability"],"written":"iac,secret,vulnerability"}
+{"id":"examined-3","types":["sast","quality"],"written":"quality,sast"}
+{"id":"examined-4","types":["vulnerability","secret","iac","sast","quality"],"written":"iac,quality,sast,secret,vulnerability"}
+{"id":"examined-5","types":["license","eol","quality","sast","iac","secret","vulnerability"],"written":"eol,iac,license,quality,sast,secret,vulnerability"}

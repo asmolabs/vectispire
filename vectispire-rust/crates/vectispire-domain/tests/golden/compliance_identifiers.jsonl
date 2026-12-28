@@ -1,0 +1,26 @@
+{"id":"identifier-00","value":"NIS2","framework":"NIS_2"}
+{"id":"identifier-01","value":"nis_2","framework":"NIS_2"}
+{"id":"identifier-02","value":"NIS-2","framework":"NIS_2"}
+{"id":"identifier-03","value":" iso-27001 ","framework":"ISO_27001"}
+{"id":"identifier-04","value":"ISO_27001","framework":"ISO_27001"}
+{"id":"identifier-05","value":"iso27001","framework":"ISO_27001"}
+{"id":"identifier-06","value":"eu_cra","framework":"EU_CRA"}
+{"id":"identifier-07","value":"EU-CRA","framework":"EU_CRA"}
+{"id":"identifier-08","value":"dora","framework":"DORA"}
+{"id":"identifier-09","value":"DORA","framework":"DORA"}
+{"id":"identifier-10","value":"pci_dss","framework":"PCI_DSS"}
+{"id":"identifier-11","value":"PCI-DSS","framework":"PCI_DSS"}
+{"id":"identifier-12","value":"pcidss","framework":"PCI_DSS"}
+{"id":"identifier-13","value":"soc-2","framework":"SOC_2"}
+{"id":"identifier-14","value":"SOC_2","framework":"SOC_2"}
+{"id":"identifier-15","value":"soc2","framework":"SOC_2"}
+{"id":"identifier-16","value":"","error":"Unknown framework \"\". Expected one of: NIS_2, ISO_27001, EU_CRA, DORA, PCI_DSS, SOC_2."}
+{"id":"identifier-17","value":" ","error":"Unknown framework \" \". Expected one of: NIS_2, ISO_27001, EU_CRA, DORA, PCI_DSS, SOC_2."}
+{"id":"identifier-18","value":"gdpr","error":"Unknown framework \"gdpr\". Expected one of: NIS_2, ISO_27001, EU_CRA, DORA, PCI_DSS, SOC_2."}
+{"id":"identifier-19","value":"NIS 2","error":"Unknown framework \"NIS 2\". Expected one of: NIS_2, ISO_27001, EU_CRA, DORA, PCI_DSS, SOC_2."}
+{"id":"identifier-20","value":"n-i-s-2","framework":"NIS_2"}
+{"id":"identifier-21","value":"\u00a0dora","error":"Unknown framework \"\u00a0dora\". Expected one of: NIS_2, ISO_27001, EU_CRA, DORA, PCI_DSS, SOC_2."}
+{"id":"identifier-22","value":"dora\t","framework":"DORA"}
+{"id":"identifier-23","value":"ıso27001","framework":"ISO_27001"}
+{"id":"identifier-24","value":"pcİ_dss","error":"Unknown framework \"pcİ_dss\". Expected one of: NIS_2, ISO_27001, EU_CRA, DORA, PCI_DSS, SOC_2."}
+{"id":"identifier-25","value":"nis\u001f2","error":"Unknown framework \"nis\u001f2\". Expected one of: NIS_2, ISO_27001, EU_CRA, DORA, PCI_DSS, SOC_2."}

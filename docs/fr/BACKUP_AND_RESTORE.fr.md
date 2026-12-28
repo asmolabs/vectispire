@@ -3,8 +3,7 @@
 *English version: [`docs/en/BACKUP_AND_RESTORE.md`](../en/BACKUP_AND_RESTORE.md).*
 
 Une procédure de sauvegarde que personne n'a exécutée est une croyance. Cette page est la
-procédure ; [`scripts/restore-drill.sh`](../../scripts/restore-drill.sh) en est la preuve, et il
-tourne toutes les nuits.
+procédure ; [`vectispire-rust/scripts/restore-drill.sh`](../../vectispire-rust/scripts/restore-drill.sh) en est la preuve (voir aussi [`BACKUP_AND_RESTORE_RUST.fr.md`](BACKUP_AND_RESTORE_RUST.fr.md)).
 
 ## 1. Les trois états, dont un seul saute aux yeux
 
@@ -142,15 +141,15 @@ illustrations.
 ## 6. Le tirage
 
 ```bash
-scripts/restore-drill.sh
+vectispire-rust/scripts/restore-drill.sh <image> mysql
 ```
 
 Il ne construit rien de ce qui vous appartient et ne touche aucun déploiement : chaque conteneur,
-réseau et volume qu'il crée porte le préfixe `drill-`, et il refuse de démarrer autrement. Il monte
+réseau et volume qu'il crée porte le préfixe `vectispire-rust-restore-drill`, et il refuse de démarrer autrement. Il monte
 un plan de contrôle, prend un dump, effectue des actions auditées *après* le dump, restaure dans un
 moteur neuf, et vérifie ce que décrit le §5 — y compris le cas aveugle, qui doit rapporter
 `intact: true`. Si cette assertion venait à échouer, le danger a changé de forme et cette page
 décrit autre chose.
 
-Il tourne dans [`nightly.yml`](../../.github/workflows/nightly.yml). Une procédure de restauration
+Il tourne dans [`rust.yml`](../../.github/workflows/rust.yml) (job `restore`). Une procédure de restauration
 vérifiée une fois est une procédure vérifiée sur le code de ce jour-là.

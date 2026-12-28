@@ -10,6 +10,8 @@ Ouvrez-la depuis **Administration → Modèles de checklists**. La décision
 [0032](https://github.com/asmolabs/vectispire/blob/main/docs/architecture/fr/decisions/0032-security-checklists.md)
 consigne pourquoi il fonctionne ainsi.
 
+![Modèles de checklists : versions importées avec disposition, état de publication, nombre de lignes et formulaire d'import de classeur.](../assets/screens/fr/checklist-templates.png)
+
 !!! info "Jamais publié en une étape"
     Un classeur devient un **brouillon**. Quelqu'un confirme où se trouve la checklist dans le
     classeur et ce que veulent dire ses mots de réponse, ses lignes sont appariées avec la version
@@ -26,6 +28,69 @@ consigne pourquoi il fonctionne ainsi.
 | Écarter un brouillon | oui, son auteur compris | non | non |
 
 L'auditeur voit chaque écran décrit ci-dessous sans une seule commande qui modifie quoi que ce soit.
+
+## Installer un paquet de checklist
+
+Un **paquet de checklist** est un seul fichier JSON qui porte le classeur *et* tout ce que les
+sections 1, 2 et 4 et les lignes mesurées ci-dessous vous feraient saisir à la main : la
+disposition, la preuve que certaines lignes demandent, la règle liée à chaque ligne mesurée. Il est
+écrit une fois, à côté du classeur, par le propriétaire de la checklist, et installé depuis l'écran des
+modèles — **Installer un paquet de checklist**, en haut — ou en un appel :
+
+```bash
+curl -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+     --data-binary @livraison-1.1.checklist.json "$VECTISPIRE/api/v1/checklist-packages"
+```
+
+```json
+{
+  "schemaVersion": "1.0",
+  "slug": "checklist-livraison",
+  "name": "Checklist de livraison",
+  "label": "1.1",
+  "workbook": {"fileName": "livraison.xlsx", "sha256": "…", "base64": "UEsDB…"},
+  "layout": {
+    "sheet": "Checklist",
+    "columns": {"id": "A", "control": "D", "contact": "E", "kpi": "F", "answer": "G", "comment": "H"},
+    "firstItemRow": 6, "lastItemRow": 32,
+    "header": {"date": {"label": "B3", "value": "C3"}, "product": {"label": "G3", "value": "H3"}},
+    "answers": {"yes": "oui", "no": "non"}
+  },
+  "evidence": [{"itemKey": "id:SEC-13", "evidenceKind": "file", "evidenceValidityMonths": 12}],
+  "rules": [
+    {"itemKey": "id:SEC-09", "rule": {"kind": "dependency_analysis", "maxAgeDays": 8, "requireSchedule": true}}
+  ]
+}
+```
+
+- **Le classeur est dedans**, en base64 standard, 10 Mo au plus une fois décodé — soumis à tous les
+  gardes de la section 1, et passé à l'antivirus quand il y en a un. Quand `sha256` est indiqué, un
+  paquet dont le classeur est un autre fichier est refusé : la disposition et les règles ont été
+  écrites pour un fichier précis.
+- **`layout`, `evidence` et `rules`** sont ce que prennent les routes de disposition, de preuve et
+  de règles, avec les mêmes refus. Une ligne est nommée par sa clé telle qu'une version la montre :
+  `id:…` quand la disposition nomme une colonne d'identifiant, `text:…` sinon. Un paquet avec une
+  colonne d'identifiant est celui qui reste lisible.
+- **Tout ou rien.** Le paquet est lu en entier avant toute écriture. Une règle ou une preuve sur
+  une ligne que le classeur n'a pas sous cette disposition refuse le paquet, et aucun brouillon
+  n'est laissé. Le brouillon, sa disposition et ses lignes sont ensuite écrits en une seule
+  transaction : une panne en cours de route ne laisse pas de brouillon non plus, et le paquet se
+  réinstalle simplement.
+- **Le résultat est un brouillon**, sans rien à remplir : chaque ligne de `rules` est mesurée, et
+  Vectispire y répond dans la checklist de chaque projet. **Il n'est pas publié** : publier reste le
+  geste de la section 5 — double validation active, par quelqu'un d'autre que le compte qui l'a
+  installé.
+- **Un brouillon à la fois**, comme pour un import : installer par-dessus un brouillon existant est
+  refusé (409 `checklist-template-has-draft`). Un paquet installé sur un identifiant existant est la
+  version suivante de ce modèle ; ses lignes gardent leurs réponses par clé.
+- Le journal d'audit porte les quatre mêmes entrées que les gestes faits à la main — importé,
+  disposition confirmée, preuves définies, règles liées — au nom de l'installateur.
+
+**Une règle pour les imports de tous les projets.** L'identifiant d'une source déclarée est unique
+dans toute l'installation : une portée qui en nomme une (`import:<source>/<outil>`) mesure un seul
+produit. Un paquet destiné à tous les projets nomme l'outil seul, avec une étoile pour la source :
+`import:*/sonarqube` lit les imports et les constats de cet outil sur les dépôts du projet, quelle
+que soit la source qui les a déposés.
 
 ## 1. Importer un classeur
 
@@ -147,7 +212,7 @@ permet cinq est le désaccord que cette disposition doit montrer. Choisissez le 
 paramètres, puis **Garder cette règle** ; **Préréglage : secrets à zéro** remplit la règle que nomme la
 décision 0032 (l'étape secrets, critique et élevée à zéro ouvert, preuves d'au plus sept jours). Les
 étapes intégrées d'une règle de constats se cochent ; un plugin (`plugin:<id>`) ou un outil que
-déclare une source SARIF (`import:<source>/<outil>`) se saisit, et le champ suggère les plugins
+déclare une source SARIF (`import:<source>/<outil>`, ou `import:*/<outil>` pour cet outil quelle que soit la source) se saisit, et le champ suggère les plugins
 enregistrés et les outils des sources SARIF déclarées. Le formulaire refuse, en mots et avant l'envoi,
 ce que le serveur refuserait. Choisir **Aucune règle** puis **Mesurer sans règle** délie la ligne.
 
@@ -477,80 +542,6 @@ publier — voir [double validation](four-eyes.fr.md#lactiver-demande-quune-seco
   quelqu'un qui ne l'a pas écrite.
 - **Écarter le brouillon** quand il ne doit jamais être publié. Cela ne change rien à ce qu'un projet
   atteste, donc cela ne demande personne d'autre, et la version s'affiche comme *retirée*.
-
-## OWASP ASVS 5.0 : trois classeurs à importer {#owasp-asvs}
-
-L'[OWASP Application Security Verification Standard](https://owasp.org/www-project-application-security-verification-standard/)
-5.0.0 est proposé en trois classeurs prêts à importer, un par niveau. Chacun contient toutes les
-exigences de son niveau et des niveaux inférieurs, puisque les niveaux de l'ASVS sont cumulatifs :
-
-| Téléchargement | Exigences |
-|---|---|
-| [`asvs-5.0.0-L1.xlsx`](../assets/asvs/asvs-5.0.0-L1.xlsx) | 70 |
-| [`asvs-5.0.0-L2.xlsx`](../assets/asvs/asvs-5.0.0-L2.xlsx) | 253 |
-| [`asvs-5.0.0-L3.xlsx`](../assets/asvs/asvs-5.0.0-L3.xlsx) | 345 |
-
-Les mêmes fichiers sont joints à chaque version publiée, chacun avec un bundle Sigstore qui se
-vérifie comme celui du jar. Ils sont générés à partir du CSV d'OWASP, épinglé par son SHA-256, et le
-même CSV produit toujours les mêmes octets. La décision
-[0051](https://github.com/asmolabs/vectispire/blob/main/docs/architecture/en/decisions/0051-asvs-is-a-checklist-template-a-model-suggests-a-person-answers.md)
-explique pourquoi l'ASVS est un modèle et pas un module à part.
-
-**Rien n'est importé à votre place.** Que l'ASVS s'applique à votre organisation, et à quel niveau,
-c'est votre décision. Un modèle tiré de l'un de ces classeurs est importé, vérifié et publié comme
-n'importe quel autre, avec la double validation quand elle est active.
-
-**Licence.** Les classeurs sont une adaptation de l'ASVS et sont distribués sous
-[CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/deed.fr), pas sous la licence Apache
-de Vectispire. Leur première feuille, **About**, nomme la source, la version, la licence et
-l'empreinte du CSV. Gardez-la : l'import ne lit que la feuille de la checklist, et un document signé
-à partir du modèle porte toujours l'attribution.
-
-### En importer un
-
-1. [Importez](#1-importer-un-classeur) le classeur sous un identifiant qui nomme le niveau, comme
-   `asvs-5-l2`. Un projet qui change ensuite de niveau ouvre le modèle de l'autre niveau.
-2. Pour [la disposition](#2-confirmer-la-disposition-sur-la-feuille-elle-meme), le lecteur propose
-   la feuille de la checklist (`ASVS 5.0.0 L2`), l'en-tête en ligne 1, les items à partir de la
-   ligne 2, et ces colonnes : **B** domaine (le chapitre, `V8 Authorization`), **C** objectif (la
-   section), **D** contrôle (le texte de l'exigence), **E** réponse, **F** commentaire. **Ajoutez les
-   deux qu'il vous laisse :**
-    - **A** comme **identifiant**. L'identifiant ASVS (`V8.2.1`) devient alors la clé de chaque
-      item. Il est le même dans les trois classeurs, si bien qu'une réponse suit son exigence d'un
-      niveau à l'autre et d'une version du modèle à la suivante.
-    - **G** comme **KPI**. Elle contient `ASVS level 1`, `2` ou `3`, le niveau le plus bas qui exige
-      la ligne. Elle reste du texte, et aucun seuil n'en est lu.
-3. Associez les mots de réponse : **Yes** à oui, **No** à non, et cochez *non applicable* avec
-   **Not applicable**. Certains chapitres ne concernent pas beaucoup d'applications, comme V17 WebRTC
-   ou V10 OAuth and OIDC. Le commentaire qu'exige une réponse non applicable est la justification
-   que lit un évaluateur.
-4. [Dites quelle preuve chaque ligne demande](#4-dire-quelle-preuve-chaque-ligne-demande), puis
-   [publiez](#5-publier).
-
-Le classeur n'a pas de cellules d'en-tête (date, produit, auteur). Laissez-les vides : le document
-signé et `checklist.json` nomment déjà le projet, la révision et qui l'a signée.
-
-Les classeurs sont en anglais : OWASP ne publie pas encore de traduction de la version 5.0 sous la
-même forme exploitable par une machine.
-
-### Les lignes qu'une règle peut mesurer — des suggestions seulement
-
-L'essentiel de l'ASVS relève de la conception : autorisation, authentification, gestion des
-sessions, journalisation. Aucun scanner ne mesure cela : une personne lit le code. Quelques lignes
-peuvent s'appuyer en partie sur une mesure. **Aucune n'est liée dans le classeur.** Lier une ligne
-à une règle est une décision que vous prenez sur le brouillon, comme pour tout modèle. Le tableau
-ci-dessous liste des candidates à examiner, pas des liaisons à recopier.
-
-| Ligne | Niveau | Une règle à envisager | Ce qu'elle montre, et ce qu'elle ne montre pas |
-|---|---|---|---|
-| V15.2.1, composants dans leurs délais de remédiation | 1 | `dependency_analysis`, avec des `thresholds` sur les vulnérabilités ouvertes et `requireSchedule` | Que les dépendances ont été analysées récemment et que les vulnérabilités ouvertes restent sous vos seuils. Les délais eux-mêmes sont ceux de votre documentation, que V15.1.1 demande d'écrire. |
-| V15.1.2, un inventaire (SBOM) des composants tiers | 2 | `dependency_analysis` | Que chaque dépôt a un SBOM récent. Pas que les composants viennent de dépôts de confiance et maintenus. |
-| V13.3.1, des secrets gardés dans une solution de gestion des secrets | 2 | `findings_threshold` sur `builtin:secret`, chaque compteur à zéro | Qu'aucun secret n'est trouvé dans l'arbre. Pas qu'un coffre est utilisé, ni comment les secrets sont créés, renouvelés et détruits. |
-| V1.2.4 et V1.2.5, injection en base de données et de commandes système | 1 | `findings_threshold` sur `builtin:sast` | Que l'analyse statique a lu le code et que ses résultats ouverts respectent vos seuils. Un rapport propre ne prouve pas que chaque requête est paramétrée. |
-
-Une mesure qui passe est une preuve pour une ligne, pas sa réponse. Une personne répond toujours
-*oui*, et là où la règle ne couvre pas toute l'exigence, le commentaire dit ce qui a été vérifié en
-plus.
 
 ## Refus, pour les scripts et les intégrations
 

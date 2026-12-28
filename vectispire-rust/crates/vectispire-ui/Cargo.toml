@@ -1,0 +1,64 @@
+[package]
+name = "vectispire-ui"
+description = "The interface, in Dioxus 0.7: replaces vectispire-angular/."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+default = []
+# The browser build: `dx build --release --features web`. `mounted`: a dialog takes the focus as it opens
+# (`pages::Dialog`). `document`: the router follows the address bar (dioxus-web's `WebHistory`) — without it the
+# router kept its routes in memory, the address stayed `/` whatever the screen, a reload or a shared link opened
+# the dashboard, and the browser's back button left the application.
+web = ["dioxus/web", "dioxus/launch", "dioxus/mounted", "dioxus/document"]
+
+[[bin]]
+name = "vectispire-ui"
+path = "src/main.rs"
+required-features = ["web"]
+
+[dependencies]
+# A proof's file or a checklist's document fallback on host SSR rendering (`download.rs`).
+base64.workspace = true
+dioxus = { workspace = true, features = ["router"] }
+# The enrolment secret drawn as a QR code (`qr.rs`).
+qrcodegen.workspace = true
+# Declared here, not from the workspace: the workspace's reqwest asks for `rustls-tls`, which the server and the
+# agent need and the browser does not — in the browser reqwest is `fetch`, the TLS the browser's own. Features
+# asked at the workspace are every crate's, so this line asks for `json` alone. Same 0.12 as the workspace's:
+# `deny.toml` refuses two versions.
+reqwest = { version = "0.12", default-features = false, features = ["json"] }
+serde.workspace = true
+serde_json.workspace = true
+time.workspace = true
+uuid.workspace = true
+vectispire-contracts.workspace = true
+vectispire-kernel.workspace = true
+
+[dev-dependencies]
+# The screens' tests build their answers with the domain's own constructors (`ExceptionEntry::of`, `sbom_diff::compare`…);
+# the browser build never links it.
+vectispire-domain.workspace = true
+# A whole screen rendered through the router at an address (`tests/screens`): the history the router reads, in memory.
+dioxus-history.workspace = true
+dioxus-ssr.workspace = true
+# Drives the client against a one-answer server in `api::tests` — the session's end, on a real `401`.
+tokio = { workspace = true, features = ["rt", "time"] }
+
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+# `Document`, `Element` and `Storage`: the theme, applied as `data-theme` on `<html>` and remembered (`theme.rs`).
+# `HtmlElement`, `Node`, `NodeList`, `DomRectList` and `MutationObserver*`: a dialog keeps Tab inside it and gives the
+# focus back, to the main content when its opener left the page (`focus.rs`).
+# `Navigator` and `Clipboard`: text copied dynamically without crashing on plain HTTP (`clipboard.rs`).
+# `Blob`, `BlobPropertyBag` and `Url`: downloaded files handed to the browser as Object URLs and revoked on drop (`download.rs`).
+# `VisibilityState`: a project's report runs read again every five seconds while one is under way, paused while
+# the tab is hidden (`timer.rs`, the wait itself a `setTimeout` promise through `wasm-bindgen-futures`' `js_sys`).
+web-sys = { workspace = true, features = ["Window", "Event", "EventTarget", "Location", "Document", "Element", "HtmlElement", "Node", "NodeList", "DomRectList", "MutationObserver", "MutationObserverInit", "Storage", "KeyboardEvent", "Navigator", "Clipboard", "VisibilityState", "Blob", "BlobPropertyBag", "Url"] }
+wasm-bindgen-futures.workspace = true
+
+[lints]
+workspace = true

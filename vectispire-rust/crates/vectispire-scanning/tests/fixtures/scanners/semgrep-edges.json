@@ -1,0 +1,7 @@
+{"results": [
+  {"check_id": "r.one", "path": "/repo/source/infra/app.py", "start": {"line": 4}, "extra": {"severity": "WARNING", "message": "m1", "metadata": {"category": "correctness", "confidence": "LOW", "owasp": "A03:2021 - Injection"}}},
+  {"check_id": "r.two", "path": "/repo/source/infra/x.py", "start": {"line": "7"}, "extra": {"severity": "INFO", "metadata": {"owasp": ["A10:2017 - Old", "A01:2021 - Broken Access Control"], "cwe": ["CWE-89: SQL Injection"]}}},
+  {"check_id": "r.three", "path": "other/y.py", "extra": {"severity": "ERROR", "metadata": {"owasp": 7, "cwe": "CWE-79: XSS"}}},
+  {"path": "/repo/source/infra/z.py", "start": {"line": 2.5}, "extra": {"severity": "error", "message": {"x": 1}, "metadata": {"category": 3, "cwe": ["no cwe", "CWE-0", "CWE-22"]}}},
+  {"check_id": "r.five", "extra": {}}
+], "errors": [], "paths": {"scanned": ["/repo/source/infra/app.py"]}}

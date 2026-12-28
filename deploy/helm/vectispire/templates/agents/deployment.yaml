@@ -43,6 +43,10 @@ spec:
       automountServiceAccountToken: false
       {{- end }}
       enableServiceLinks: false
+      # The drain, the 15 s its failure reports may take, and a margin (`agents.shutdown` in values.yaml):
+      # Kubernetes' default thirty killed the Rust agent mid-drain, before any scan was handed back. With dind,
+      # the daemon (a native sidecar, below) is stopped only after the agent, from what remains of it.
+      terminationGracePeriodSeconds: {{ add .Values.agents.shutdown.drainTimeoutSeconds 15 .Values.agents.shutdown.marginSeconds }}
       {{- with .Values.imagePullSecrets }}
       imagePullSecrets:
         {{- toYaml . | nindent 8 }}
@@ -51,12 +55,14 @@ spec:
         fsGroup: 1000
         seccompProfile:
           type: RuntimeDefault
+      {{- if or .Values.agents.knownHosts (not $pods) }}
+      initContainers:
+      {{- end }}
       {{- if .Values.agents.knownHosts }}
       # **Copied, not mounted, into the home.** A mount there would have the kubelet create the home and
       # its `.ssh` as root, and JGit, writing its own configuration under the home, failed on exactly that
       # once ("Creating directories for /.config/jgit failed"). Copied by the agent's own user, mode 0444:
       # a read-only known_hosts is only matched against, so a changed host key is refused, never recorded.
-      initContainers:
         - name: known-hosts
           image: {{ include "vectispire.image" .Values.agents.image }}
           imagePullPolicy: {{ .Values.agents.image.pullPolicy }}
@@ -79,6 +85,75 @@ spec:
               mountPath: /known-hosts
               readOnly: true
       {{- end }}
+        {{- if not $pods }}
+        # **The daemon is a native sidecar: an init container with `restartPolicy: Always`.** As an ordinary
+        # container beside the agent it received SIGTERM at the same instant, and dockerd stopped the running
+        # scanners at once — the agent's drain, and the grace computed for it, had nothing left to wait for. A
+        # sidecar is stopped only once every main container has exited, so the daemon outlives the agent's
+        # drain and its failure reports, and gets what remains of the grace (at least `marginSeconds` when the
+        # agent stops in time) for its own shutdown. It also starts first: the agent is started only once the
+        # startupProbe below has had an answer from the daemon — before, nothing ordered the two. A `preStop`
+        # hook on an ordinary container, waiting for the agent to exit, was the alternative, rejected: it
+        # cannot see the agent's process without `shareProcessNamespace`, which would put the agent's
+        # process, environment and files in reach of the privileged daemon's container (and the other way
+        # round), so it could only guess from a file the agent leaves; and Kubernetes sends SIGTERM to the
+        # daemon as soon as the hook returns, so a hook that guesses wrong is the same defect again. Native
+        # sidecars are on by default from Kubernetes 1.29 and GA in 1.33, hence the chart's `kubeVersion`:
+        # on an older API server the field is dropped, and the pod waits forever on an init container that
+        # never exits.
+        - name: dind
+          {{- if $rootless }}
+          image: {{ .Values.agents.dind.rootless.image }}
+          {{- else }}
+          image: {{ .Values.agents.dind.privileged.image }}
+          {{- end }}
+          restartPolicy: Always
+          # `dockerd` named first: the entrypoint then adds none of its default listeners — measured, it
+          # otherwise listens on tcp 2375 with no TLS (decision 0038).
+          args:
+            - dockerd
+            - --host=unix://{{ $socketDir }}/docker.sock
+            {{- if not $rootless }}
+            # The socket's group: the agent runs as 1000 and holds no other.
+            - --group=1000
+            {{- end }}
+          # **The agent starts once this succeeds**: a sidecar's startupProbe is what holds back the
+          # containers after it. `docker version` fails until the daemon answers on the socket — the
+          # socket file alone appears before the API does. Generous, because a daemon starting on a kept
+          # image cache (`imageCache`) first walks its layers: three minutes.
+          startupProbe:
+            exec:
+              command:
+                - docker
+                - --host=unix://{{ $socketDir }}/docker.sock
+                - version
+            periodSeconds: 2
+            timeoutSeconds: 5
+            failureThreshold: 90
+          {{- if $rootless }}
+          securityContext:
+            {{- toYaml .Values.agents.dind.rootless.securityContext | nindent 12 }}
+          {{- else }}
+          # **Root on the node.** What a privileged container is; why these pods have nodes and a
+          # namespace of their own.
+          securityContext:
+            privileged: true
+          {{- end }}
+          resources:
+            {{- toYaml .Values.agents.dind.resources | nindent 12 }}
+          volumeMounts:
+            # The same path as in the agent: a scanner's bind is resolved here.
+            - name: work
+              mountPath: {{ $work }}
+            - name: dind-socket
+              mountPath: {{ $socketDir }}
+            - name: docker-data
+              {{- if $rootless }}
+              mountPath: /home/rootless/.local/share/docker
+              {{- else }}
+              mountPath: /var/lib/docker
+              {{- end }}
+        {{- end }}
       containers:
         - name: agent
           image: {{ include "vectispire.image" .Values.agents.image }}
@@ -128,23 +203,31 @@ spec:
             - name: DOCKER_HOST
               value: unix://{{ $socketDir }}/docker.sock
             {{- end }}
-            # The token and the signing key as files, read through a config tree, rather than as variables
+            # The token and the signing key as files, named by their `_FILE` variables, rather than as variables
             # any reader of the pod sees. **Not under /run/secrets**: /var/run is /run in the agent's image,
             # and a read-only volume there leaves the kubelet no place for the service account's token
             # (/var/run/secrets/kubernetes.io/serviceaccount) — the Kubernetes executor's agent never
             # started, "mkdirat …/run/secrets/kubernetes.io: read-only file system" (measured, k3s 1.34).
-            - name: SPRING_CONFIG_IMPORT
-              value: optional:configtree:/etc/vectispire/secrets/
-            # The work directory is where scans live, at the path the daemon sees too; the home under it,
-            # where a keyed clone records the forges' host keys.
-            - name: JDK_JAVA_OPTIONS
-              value: >-
-                -Djava.io.tmpdir={{ $work }}
-                -Duser.home={{ $work }}/home
-                {{- if .Values.agents.trustStore.secretName }}
-                -Djavax.net.ssl.trustStore=/etc/vectispire/trust/{{ .Values.agents.trustStore.key }}
-                -Djavax.net.ssl.trustStoreType=PKCS12
-                {{- end }}
+            # The work directory is where scans live, at the path the daemon sees too: the temporary directory,
+            # and the home under it, where a keyed clone records the forges' host keys.
+            - name: VECTISPIRE_AGENT_TOKEN_FILE
+              value: /etc/vectispire/secrets/VECTISPIRE_AGENT_TOKEN
+            {{- if .Values.agents.signingKey.secretName }}
+            # Only when mounted: a `_FILE` naming a missing file stops the agent rather than run it unsigned.
+            - name: VECTISPIRE_AGENT_SIGNING_KEY_FILE
+              value: /etc/vectispire/secrets/VECTISPIRE_AGENT_SIGNING_KEY
+            {{- end }}
+            - name: TMPDIR
+              value: {{ $work | quote }}
+            - name: HOME
+              value: {{ printf "%s/home" $work | quote }}
+            {{- if .Values.agents.caBundle.secretName }}
+            - name: VECTISPIRE_TLS_CA_BUNDLE
+              value: /etc/vectispire/ca/{{ .Values.agents.caBundle.key }}
+            {{- end }}
+            # The drain, from the value the pod's grace is computed from.
+            - name: VECTISPIRE_AGENT_DRAIN_TIMEOUT
+              value: {{ printf "%ds" (int .Values.agents.shutdown.drainTimeoutSeconds) | quote }}
             - name: VECTISPIRE_PLUGIN_REGISTRY
               value: {{ .Values.agents.pluginRegistry | quote }}
             - name: VECTISPIRE_PLUGIN_SIGNATURE_REQUIRED
@@ -172,9 +255,9 @@ spec:
             - name: secrets
               mountPath: /etc/vectispire/secrets
               readOnly: true
-            {{- if .Values.agents.trustStore.secretName }}
-            - name: trust
-              mountPath: /etc/vectispire/trust
+            {{- if .Values.agents.caBundle.secretName }}
+            - name: ca-bundle
+              mountPath: /etc/vectispire/ca
               readOnly: true
             {{- end }}
             {{- if and $pods .Values.agents.kubernetes.registryCredentials.secretName }}
@@ -182,50 +265,9 @@ spec:
               mountPath: /etc/vectispire/registry
               readOnly: true
             {{- end }}
-            # The JVM's temporary directory is the work directory; this is for whatever writes to /tmp by
-            # name rather than through java.io.tmpdir.
+            # `TMPDIR` is the work directory; this is for whatever writes to /tmp by name rather than through it.
             - name: tmp
               mountPath: /tmp
-        {{- if not $pods }}
-        - name: dind
-          {{- if $rootless }}
-          image: {{ .Values.agents.dind.rootless.image }}
-          {{- else }}
-          image: {{ .Values.agents.dind.privileged.image }}
-          {{- end }}
-          # `dockerd` named first: the entrypoint then adds none of its default listeners — measured, it
-          # otherwise listens on tcp 2375 with no TLS (decision 0038).
-          args:
-            - dockerd
-            - --host=unix://{{ $socketDir }}/docker.sock
-            {{- if not $rootless }}
-            # The socket's group: the agent runs as 1000 and holds no other.
-            - --group=1000
-            {{- end }}
-          {{- if $rootless }}
-          securityContext:
-            {{- toYaml .Values.agents.dind.rootless.securityContext | nindent 12 }}
-          {{- else }}
-          # **Root on the node.** What a privileged container is; why these pods have nodes and a
-          # namespace of their own.
-          securityContext:
-            privileged: true
-          {{- end }}
-          resources:
-            {{- toYaml .Values.agents.dind.resources | nindent 12 }}
-          volumeMounts:
-            # The same path as in the agent: a scanner's bind is resolved here.
-            - name: work
-              mountPath: {{ $work }}
-            - name: dind-socket
-              mountPath: {{ $socketDir }}
-            - name: docker-data
-              {{- if $rootless }}
-              mountPath: /home/rootless/.local/share/docker
-              {{- else }}
-              mountPath: /var/lib/docker
-              {{- end }}
-        {{- end }}
       volumes:
         - name: work
           emptyDir:
@@ -264,14 +306,14 @@ spec:
                       path: VECTISPIRE_AGENT_SIGNING_KEY
               {{- end }}
               {{- end }}
-        {{- if .Values.agents.trustStore.secretName }}
-        - name: trust
+        {{- if .Values.agents.caBundle.secretName }}
+        - name: ca-bundle
           secret:
-            secretName: {{ .Values.agents.trustStore.secretName }}
+            secretName: {{ .Values.agents.caBundle.secretName }}
             defaultMode: 0440
             items:
-              - key: {{ .Values.agents.trustStore.key }}
-                path: {{ .Values.agents.trustStore.key }}
+              - key: {{ .Values.agents.caBundle.key }}
+                path: {{ .Values.agents.caBundle.key }}
         {{- end }}
         {{- if and $pods .Values.agents.kubernetes.registryCredentials.secretName }}
         # A kubernetes.io/dockerconfigjson Secret, in the agents' namespace: read as a Docker configuration.

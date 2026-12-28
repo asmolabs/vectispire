@@ -1,0 +1,13 @@
+{
+  "schema_version": "1.0",
+  "id": "vectispire-csharp-devskim",
+  "name": ".NET Security Linter (Microsoft DevSkim)",
+  "image": "ghcr.io/asmolabs/vectispire-plugin-csharp-devskim@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+  "languages": ["csharp"],
+  "arguments": ["analyze", "-I", "{source}", "-O", "{output}", "-F", "sarif"],
+  "output": "results.sarif",
+  "exit_codes": [0],
+  "network": false,
+  "network_justification": null,
+  "timeout_seconds": 300
+}

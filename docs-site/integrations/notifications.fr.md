@@ -14,6 +14,8 @@ canal *et* le courriel sur une liste de diffusion : chaque destination reçoit d
 ligne de file d'envoi, si bien qu'un serveur de messagerie en panne ne fait pas recevoir deux
 fois le message à Teams lors de la reprise.
 
+![Canaux de notification : webhook générique, Microsoft Teams, Slack, Discord et courriel configurés avec boutons de test par canal.](../assets/screens/fr/notifications.png)
+
 ## Une remise sur laquelle compter
 
 Le message est écrit dans une **file d'envoi, dans la même transaction que les résultats du

@@ -3,7 +3,7 @@
 * **Project:** Vectispire — ASPM & Software Security Control Plane
 * **Date:** 26 August 2026, 18:05
 * **Commit audited:** `a791f53f` (`develop`)
-* **Scope:** the five axes of [`PROMPT_AUDIT.md`](../../../PROMPT_AUDIT.md)
+* **Scope:** the five axes of [`PROMPT_AUDIT.md`](../attic/PROMPT_AUDIT.md)
 
 > **Twelfth pass, the third today.** The two before it probed authorization, cryptography, the cost
 > of reads and the fingerprint contract. This one aims at the single axis twelve passes have named

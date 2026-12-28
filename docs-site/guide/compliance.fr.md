@@ -29,6 +29,10 @@ de tout le reste.
 | **Cyber Resilience Act (EU CRA)** | Obligations de sécurité des produits |
 | **SOC 2** | Trust services criteria — un rapport SOC 2 est celui d'un auditeur ; Vectispire lui fournit des preuves |
 
+![Conformité réglementaire et posture de sécurité : scores par référentiel, MTTR, constats en retard, taux de barrière et exports.](../assets/screens/fr/compliance.png)
+
+![Couverture OWASP Top 10:2021 : grille par catégorie, carte hebdomadaire et rapport d'analyse IA par dépôt.](../assets/screens/fr/owasp-coverage.png)
+
 ![La progression de la conformité : une chute de dix-neuf points attribuée à un parc plus large plutôt qu'à une régression, et une série annoncée non comparable.](../assets/screens/fr/compliance-progress.png)
 
 Chaque contrôle est noté par sa catégorie — vulnérabilités, chaîne d'approvisionnement (la part des
@@ -67,12 +71,17 @@ mensuelle n'enregistre aucun mois pour un référentiel sans rien de mesuré.
 
 Dès qu'une partie du parc est observée, la couverture plafonne chaque contrôle noté sur l'absence de
 constats — vulnérabilités, secrets, développement sécurisé et IaC (ISO 27001 A.8.8, A.5.15, A.8.28,
-A.8.9, et leurs équivalents dans les autres référentiels) : une cible jamais analysée rend le contrôle
-*non conforme*, une cible analysée hors de la fenêtre de fraîcheur le limite à *partiel*, et le détail
+A.8.9, et leurs équivalents dans les autres référentiels) : une cible jamais analysée avec succès rend le contrôle
+*non conforme*, une cible dont la dernière analyse réussie est hors de la fenêtre de fraîcheur le limite
+à *partiel*, et le détail
 dit combien de cibles l'évaluation couvre. Dix cibles dont une analysée sans constat ne font pas un parc
 propre ; elles font une cible propre et neuf que personne n'a regardées. Une cible compte comme observée
-dès qu'elle a une analyse réussie — quelles que soient les étapes qui y ont produit ; les checklists de
-sécurité sont le lieu où une étape se mesure pour elle-même.
+à partir de sa **dernière analyse réussie dans la fenêtre de fraîcheur** — quelles que soient les étapes
+qui y ont produit ; les checklists de sécurité sont le lieu où une étape se mesure pour elle-même. Une
+analyse échouée ou pas encore terminée après cette réussite ne l'efface pas : la ligne reste mesurée, et
+la matrice dit sur quelle analyse elle l'est et que la dernière tentative a échoué ou est encore en
+cours. Sans analyse réussie dans la fenêtre, la cible n'est pas observée et sa ligne n'affiche aucune
+donnée — une réussite de l'an dernier ne prouve rien du code tel qu'il est.
 
 ## Par projet et par solution
 
@@ -114,6 +123,28 @@ affichent un tiret. Le tiret du score est le `NO_DATA` de la fiche elle-même : 
 retranche ce qu'elle trouve, et répondait 100, A+, pour un périmètre que personne n'avait regardé, jusqu'à
 ce qu'elle sache dire qu'elle n'avait rien à noter.
 
+## Exports et signatures
+
+La carte **Exports et signatures** de l'écran de conformité rassemble ce qu'un évaluateur emporte :
+
+- **Exporter le rapport d'audit (PDF)** — le rapport de synthèse affiché : le parc entier, ou la cible choisie
+  dans le sélecteur de périmètre au-dessus (`vectispire-compliance-report.pdf`, ou
+  `vectispire-compliance-repo-12.pdf`).
+- **Avis OpenVEX**, **CSAF 2.0**, **VEX CycloneDX** — les issues CVE du parc que vous voyez, avec leur triage,
+  dans chaque format (`vectispire-aggregate-openvex.json`, `-csaf.json`, `-cyclonedx-vex.json`).
+- **Télécharger le paquet de preuves (ZIP)** — ci-dessous ; proposé aux seuls lecteurs de la gouvernance.
+- **Clé Cosign (.pub)** — la clé publique active de la plateforme, `/api/v1/crypto/public-key.pub`. Chacun peut
+  la lire, connecté ou non : c'est un simple lien.
+- **Vérifier la signature** — une fenêtre : collez ou lisez depuis des fichiers le document signé et sa
+  signature Base64, et facultativement une clé publique PEM. Le serveur vérifie
+  (`POST /api/v1/crypto/verify`) et répond de **trois** façons : *valide — signé par la clé de cette
+  plateforme* ; *valide pour la clé que vous avez fournie*, ce qui prouve que le document correspond à cette
+  clé et **non** que cette plateforme l'a signé ; ou *non valide*. La fenêtre montre aussi la commande `cosign`
+  équivalente, pour vérifier la même signature sans Vectispire.
+
+Cette carte est proposée à tout compte sauf le lecteur d'audit. Un téléchargement est lu avec votre session puis
+proposé à l'enregistrement ; un refus est dit sur place ([Exports](exports.fr.md#downloading-from-the-screens)).
+
 ## Le paquet de preuves
 
 Un clic exporte un **paquet de preuves signé** :
@@ -135,6 +166,11 @@ paquet transporte : qui modifie un paquet remplace aussi ce fichier. Récupérez
 `/api/v1/crypto/public-key.pub` ou gardez-en une copie épinglée d'avant. L'attestation qu'il contient
 est une enveloppe DSSE signée sur l'encodage de pré-authentification de la spécification :
 `cosign verify-attestation` et les vérificateurs in-toto la contrôlent comme n'importe quelle autre.
+
+**Tout le paquet se vérifie d'une commande, hors ligne** : `vectispire-verify` contrôle la signature du
+manifeste, chaque section, les signatures détachées, puis la chaîne du journal d'audit (section 02) contre
+ses ancrages chez une autorité d'horodatage (section 16, `16_audit_chain_anchors.json`) —
+[Guide de l'auditeur](auditors.fr.md).
 
 **Épinglez le type de prédicat, et lisez les comptes en constats.** La déclaration d'un scan — dans
 `04_attestations/` du paquet, ou depuis `GET /api/v1/attestations/scans/{scanId}` — porte le type de
@@ -178,3 +214,28 @@ catégorie de 2021 continue de fonctionner.
 D'ici là, une règle étiquetée avec la seule édition 2025 ne place aucun constat, et n'est pas écartée en
 silence : l'écran des jeux de règles la compte parmi les règles non étiquetées, avec cette raison
 ([Jeux de règles Semgrep](../administration/rule-sets.md#owasp-categories)).
+
+## OWASP ASVS 5.0 (sans IA, par projet) {#owasp-asvs-5}
+
+Sous **Conformité → OWASP ASVS 5.0** (`/asvs` et `/projects/:id/asvs`), Vectispire embarque le catalogue
+officiel **OWASP ASVS 5.0.0** en français et en anglais (345 exigences : 70 en L1, 253 en L2, 345 en L3),
+distinct de **Modèles de checklists** (`/checklist-templates`, réservé aux guidelines internes de votre
+organisation).
+
+Pour chaque projet visible en entier (tout autre répond `404`), l'évaluation combine en direct :
+
+- **Constats ouverts (hors triage réglé)** : correspondances explicites `asvs` (règles Semgrep / SARIF) et
+  table curatée **CWE → ASVS 5.0** + secrets (`V13.3.1`) et CVE critiques/élevées (`V15.2.1`) → statut mesuré
+  *Non atteint* et suggestion *Non conforme* étayée, avec lien vers chaque constat.
+- **Suites de tests JUnit importées** : une suite portant un identifiant ASVS (`V8.2.2` ou `V8_2_2`) passe
+  l'exigence en *Vérifié par tests* (0 échec et ≥ 1 test exécuté) ou *Tests en échec*.
+- **Applicabilité multi-dépôts** : uniquement lorsque tous les dépôts du projet disposent d'un SBOM et d'un
+  recensement des langages, les blocs technologiques absents (V17 WebRTC, V10 OAuth/OIDC, V4.3 GraphQL,
+  V4.4 WebSocket, V3 frontend web) proposent *Non applicable* (**jamais en un clic** — une justification
+  humaine reste obligatoire).
+- **Pointeurs de code** : les extraits collectés par chapitre (`asvs_excerpts`) et les endpoints non
+  authentifiés découverts (`api_discovery`) sont consultables directement sous chaque chapitre pour accélérer
+  la revue humaine.
+- **Divergences et exports** : une exigence déclarée *Conforme* malgré un constat ouvert ou un test en échec
+  est signalée **Contredite**. Le rapport du projet s'exporte en **CSV** (protégé contre l'injection de
+  formules) et en **JSON** (`/api/v1/projects/{id}/asvs/export.csv` et `.json`).

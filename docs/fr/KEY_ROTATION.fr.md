@@ -2,6 +2,9 @@
 
 *English version: [`docs/en/KEY_ROTATION.md`](../en/KEY_ROTATION.md).*
 
+*Ceci est la procédure du plan de contrôle Java. Vectispire 2 (Rust) rescelle lui-même chaque valeur : voir
+[`KEY_ROTATION_RUST.fr.md`](KEY_ROTATION_RUST.fr.md).*
+
 `ENCRYPTION_KEY` déchiffre tout ce que Vectispire garde scellé : les clés de déploiement attachées
 aux dépôts, les identifiants de registres de conteneurs, les jetons de ticketing, les enveloppes
 scellées qu'un agent ouvre. La faire tourner est donc une opération sur des données vivantes, et
@@ -21,7 +24,7 @@ lectures qui n'ont pas encore migré.
 ```bash
 ENCRYPTION_KEY="<nouvelle clé>" \
 VECTISPIRE_PREVIOUS_ENCRYPTION_KEYS="<ancienne clé>" \
-cd vectispire-java && ./gradlew :vectispire-core:bootRun
+vectispire reseal-secrets
 ```
 
 L'ancienne clé sert **au déchiffrement uniquement** — toute écriture passe sous la nouvelle.

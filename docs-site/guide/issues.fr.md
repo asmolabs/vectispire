@@ -3,7 +3,9 @@
 Une issue est un problème, suivi d'un scan à l'autre. C'est là que le travail se fait
 réellement.
 
-![La liste des constats : trois vulnérabilités avec leur gravité, leur paquet et leur cible, au-dessus d'un retard de quatre cents.](../assets/screens/fr/issues.png)
+![La liste des constats : vulnérabilités ouvertes et secrets exposés avec gravité, badge KEV, composant, échéance de remédiation et état de triage.](../assets/screens/fr/issues.png)
+
+![La liste des constats en thème sombre.](../assets/screens/fr/issues-dark.png)
 
 ## Ce qui identifie une issue
 
@@ -34,10 +36,20 @@ vous survivre : « non atteignable dans notre configuration », « non livré en
 
 `not affected`, `will not fix` et `fixed` **règlent** l'issue : elle cesse de faire échouer la
 barrière et sort des chiffres du backlog. Sous la [double validation](../administration/four-eyes.md),
-quelqu'un qui ne peut pas approuver ne fait que les demander — l'issue attend en `pending approval`,
-toujours comptée, jusqu'à ce qu'un approbateur l'accorde. La ligne dit ce qui a été demandé, et un
+quelqu'un qui ne peut pas approuver ne fait que demander `fixed` — l'issue attend en `pending approval`,
+toujours comptée, jusqu'à ce qu'un approbateur l'accorde. **`not affected` et `will not fix` attendent
+toujours une seconde personne**, quel que soit le demandeur — administrateur compris — et quel que soit le
+réglage (2.1) : la fenêtre dit *demander* plutôt qu'*enregistrer*, la page de l'issue montre qui a demandé
+et, une fois approuvée, qui a approuvé, et la demande s'approuve depuis l'issue ou depuis
+**Constats → Approbations en attente** ([Risques acceptés : toujours quatre yeux](../administration/four-eyes.fr.md#accepted-risks-always-four-eyes)). La ligne dit ce qui a été demandé, et un
 approbateur qui l'ouvre trouve ce statut et la date de réexamen proposée déjà choisis : la demande est
 accordée telle quelle ou refusée, jamais accordée comme autre chose.
+
+![Détail d'une issue : description CVE, scores CVSS et EPSS, statut CISA KEV, ticket lié, occurrences par scan et historique des décisions.](../assets/screens/fr/issue-detail.png)
+
+![Détail d'une issue en thème sombre.](../assets/screens/fr/issue-detail-dark.png)
+
+![Approbations en attente : exceptions sur issues et règles de triage permanentes en attente d'une seconde personne.](../assets/screens/fr/approvals.png)
 
 Une décision n'est jamais écrite par-dessus ce qui a changé depuis que vous avez ouvert l'issue. Si un
 scan l'a reprise, ou si quelqu'un d'autre a décidé, entre votre lecture et votre enregistrement, la
@@ -102,8 +114,10 @@ justification et un commentaire — avec une **date de réexamen**, à un an au 
 règle prend cette date.
 
 **Approuvée comme la décision qu'elle répète.** Une règle passe en approbation exactement là où la
-décision y passerait : sous le [principe des quatre yeux](../administration/four-eyes.md#standing-triage-rules)
-elle attend une seconde personne, indépendante de celle qui la propose. Proposer demande l'accès en écriture
+décision y passerait — et une règle est une acceptation permanente : elle attend donc toujours une seconde
+personne, quel que soit l'auteur et quel que soit le réglage (2.1) ; sous le
+[principe des quatre yeux](../administration/four-eyes.md#standing-triage-rules) cette personne doit en
+plus être indépendante de celle qui la propose. Proposer demande l'accès en écriture
 et la vue sur chaque dépôt que couvre la portée ; une règle absente ou invisible répond comme introuvable.
 Une clé d'API ne peut pas en proposer.
 
@@ -114,6 +128,8 @@ valeur fictive d'une vraie clé — seul l'agent voit la valeur — : elle dit o
 secrets ne sont pas réels, et l'événement de fuite est toujours émis pour chacun.
 
 **Sa vie.** *Règles de triage permanentes*, sous **Issues**, les liste par état :
+
+![Règles de triage permanentes : règles actives, en attente d'approbation, expirées et retirées avec portée, motif et décision.](../assets/screens/fr/triage-rules.png)
 
 | État | Sens |
 |---|---|
@@ -126,14 +142,17 @@ secrets ne sont pas réels, et l'événement de fuite est toujours émis pour ch
 
 Une règle ne se modifie jamais : pour en changer, retirez-la et proposez-en une autre.
 
-**Les issues qui existent déjà** ne sont pas touchées par une règle. Sa page liste les issues ouvertes
-qu'elle reconnaît et renvoie au backlog filtré de la même façon ; réglez-les par un
-[triage en masse](#triage-en-masse). Le backlog ne filtre pas par motif de chemin : cette liste peut être
-plus large que la règle — ne cochez que les issues que montre la page de la règle. Depuis le backlog,
-**Proposer une règle permanente** ouvre le formulaire rempli d'après les filtres en cours.
+**Les issues qui existent déjà** ne sont pas touchées par une règle. Sa page liste les issues ouvertes en
+revue qu'elle reconnaît — 500 au plus, la page dit quand il y en a davantage —, chacune liée à sa propre
+page ; réglez-les par un [triage en masse](#triage-en-masse), en ne cochant que celles-là : le backlog ne
+filtre pas par motif de chemin. Le formulaire de proposition est sur l'écran des règles, **Nouvelle règle**.
 
 ## Filtres à connaître
 
+- **Outil** — l'outil qui a signalé l'issue : le nom qu'un plugin donne à son outil, sinon le scanner
+  (`grype`, `semgrep`, `gitleaks`, `checkov`) ou la source de l'import. La liste ne propose que les outils
+  des issues que vous voyez (`GET /api/v1/issues/tools`) ; dans l'API, `tool` sur `GET /api/v1/issues`,
+  comparé exactement, sans tenir compte de la casse. Le tableau montre l'outil dans sa propre colonne.
 - **Type** — comprend **Plugin (analysé par Vectispire)** et **Importé (déclaré par la CI)**, les deux
   sortes de constats produits par un autre outil (voir [Plugins et imports SARIF](../administration/plugins.md)).
   La ligne dit quel plugin ou quelle source, et la page de l'issue a une carte **Provenance**.
@@ -152,27 +171,55 @@ plus large que la règle — ne cochez que les issues que montre la page de la r
   liste vide, exactement comme un projet qui n'existe pas. Les pastilles de l'arborescence comptent
   sans le triage réglé ; ajoutez `unsettled=true` pour que la liste s'accorde avec elles.
 
-  L'écran n'a pas de sélecteur pour ce filtre : une étiquette de sévérité sur une solution ou un projet
-  dans **Solutions et projets** ouvre cette liste avec le périmètre, cette sévérité et **Masquer le
-  triage réglé** déjà positionnés (voir [Solutions et projets](../administration/solutions-and-projects.md)).
-  Le périmètre s'affiche au-dessus de la liste en pastille — **Projet : Payments / Ledger**,
-  **Solution : Payments** — et sa croix le retire en laissant les autres filtres tels quels. Un projet
-  que l'arborescence ne vous montre pas est nommé par le numéro du lien, au-dessus de la liste vide
-  ordinaire. Chaque filtre de cette page est gardé dans l'adresse : une liste filtrée se met en favori
-  ou s'envoie, et **Précédent** revient à la page d'où elle a été ouverte.
+  À l'écran, la liste **Projet ou solution** propose les solutions et les projets de l'arborescence que
+  vous voyez, et **Tous les projets** retire le périmètre en laissant les autres filtres tels quels. Un
+  chiffre par sévérité sur une solution ou un projet dans **Solutions et projets**, et sur la page d'un
+  projet, ouvre cette liste avec le périmètre, cette sévérité et **Masquer le triage réglé** déjà
+  positionnés (voir [Solutions et projets](../administration/solutions-and-projects.md)) ; la page du
+  projet mène aussi à toutes ses issues non réglées. Un projet que l'arborescence ne vous montre pas est
+  nommé par le numéro du lien, au-dessus de la liste vide ordinaire.
+- **Cible** — un dépôt ou une image (`repository_id` / `container_id`), proposés parmi les dépôts et
+  les images que vous voyez ; un dépôt et une image à la fois ne correspondraient à rien, la liste en
+  prend un. Le chiffre *n en cours* des écrans des dépôts et des images, une cible de l'arborescence des
+  solutions et **Issues de cette cible** sur la page d'un projet ouvrent la liste restreinte à elle.
+- **Catégorie OWASP** — `owasp_category` : les issues que la [grille OWASP](risk-analysis.md#surface-dattaque-et-owasp)
+  place en `A01`…`A10`, ou dans l'une quelconque des dix. Le chiffre d'une catégorie sur la grille, dans
+  une semaine de la vue hebdomadaire ou dans le rapport OWASP d'un dépôt ouvre cette liste avec la
+  catégorie, le même périmètre et **Masquer le triage réglé**, de sorte que la liste et le chiffre
+  s'accordent.
+- **Dates de la vie d'une issue** — repliées sous les filtres : *ouverte au* jour donné, *apparue*,
+  *résolue* ou *rouverte* entre deux jours (`open_at`, `first_seen_from`/`_to`, `resolved_from`/`_to`,
+  `reopened_from`/`_to`), en UTC, bornes incluses. Avec une date et sans état choisi, tous les états sont
+  listés : une issue ouverte un jour passé est souvent résolue depuis. Le chiffre d'une semaine dans la
+  vue OWASP hebdomadaire ouvre la liste avec elles.
 - **Recherche, et un identifiant** — le champ de recherche trouve une partie d'un identifiant, d'un
   paquet ou d'un chemin : `CVE-2021-4428` trouve aussi `CVE-2021-44228`. Il accepte jusqu'à 500
   caractères, la plus longue de ces colonnes, et le dit sous le champ une fois qu'il est plein. Un lien qui désigne un
   identifiant — une CVE du [plan de remédiation](remediation.md), un identifiant que plusieurs problèmes
   partagent dans un rapport OWASP — ouvre la liste avec `identifier` à la place, qui correspond
-  **exactement** (sans tenir compte de la casse) : la liste tient cet identifiant et aucun voisin. Il
-  s'affiche au-dessus de la liste en pastille — **Identifiant : CVE-2021-44228** — dont la croix le
-  retire ; le champ de recherche reste libre et garde, à côté, sa recherche par sous-chaîne. Comme tout
-  filtre, il est restreint à ce que vous pouvez voir.
+  **exactement** (sans tenir compte de la casse) : la liste tient cet identifiant et aucun voisin ; de
+  même pour un identifiant du [rayon d'impact](risk-analysis.md#rayon-dimpact), sur la cible qui le porte.
+  Il s'affiche dans le champ **Identifiant exact**, où il se tape ou s'efface ; le champ de recherche reste
+  libre et garde, à côté, sa recherche par sous-chaîne. Comme tout filtre, il est restreint à ce que vous
+  pouvez voir.
 - **Masquer le triage réglé** — écarte ce qui a été jugé non affecté, accepté comme ne sera pas
   corrigé ou marqué corrigé. C'est la
   règle selon laquelle comptent les chiffres par gravité du tableau de bord, et les liens depuis ces
   chiffres l'activent.
+
+## L'adresse est le filtre
+
+Chaque filtre de la liste est gardé dans son adresse — `/issues?severity=high&unsettled=true` — : une
+liste filtrée se met en favori ou s'envoie et se rouvre telle quelle, et une issue ouverte depuis elle y
+revient. Changer un filtre réécrit l'adresse au lieu d'ajouter à l'historique du navigateur :
+**Précédent** revient à la page d'où la liste a été ouverte, et non à travers chaque filtre essayé en
+chemin. Les vues (**Ouvertes**, **Exploitées**…) gardent la cible, le projet ou la solution choisis.
+
+Un lien que la liste ne comprend pas — une sévérité inconnue, un identifiant qui n'est pas un nombre, une
+date qui n'est pas un jour, une plage dont la fin précède le début — voit cette partie écartée et le reste
+appliqué, plutôt que d'échouer : l'écran ne montre jamais d'erreur pour un mauvais lien. Les chiffres du
+tableau de bord — une sévérité, les issues critiques, les vulnérabilités exploitées, celles hors délai —
+ouvrent chacun la liste qu'ils comptent.
 
 ## Un ordre qui fonctionne
 
@@ -184,6 +231,30 @@ plus large que la règle — ne cochez que les issues que montre la page de la r
 Un classement par gravité d'abord place une critique inexploitable dans une dépendance
 transitive devant une élevée activement exploitée dans un paquet que vous avez déclaré. Ce
 n'est pas le bon après-midi de travail.
+
+## La page d'une issue {#an-issues-page}
+
+Outre ce qu'est l'issue, où elle a été vue et ce qui a été décidé, la page dit **qui l'a détectée** —
+l'outil, sa version quand l'outil la déclare, et les scans qui l'ont vue en premier et en dernier.
+
+- **Remédiation proposée**, pour qui peut décider de l'issue : demandée quand vous appuyez sur le bouton,
+  jamais à l'ouverture de la page. Revue par modèle active, l'avis du modèle, présenté comme tel ; sinon
+  celui du produit — la version à atteindre, la commande de mise à jour quand l'écosystème du composant en a
+  une sûre à coller, l'inscription au catalogue CISA KEV et la probabilité EPSS. **Reprendre cette
+  suggestion dans le triage** remplit le formulaire de triage avec le statut VEX suggéré, sa
+  justification quand le statut en prend une, et son énoncé marqué *[Suggestion IA]* ; rien n'est décidé
+  avant l'envoi du formulaire. Une suggestion *under investigation*, qui n'est pas un statut de triage,
+  devient *en examen*.
+- **Toutes les données (JSON)**, repliées : tout ce que le serveur a répondu sur l'issue, en texte, avec
+  **Copier le JSON** pour le placer dans le presse-papiers (refus ou restriction du navigateur signalés),
+  pour qui en a besoin en entier — pour la citer dans un ticket ou la comparer au rapport du scanner.
+- **Sortie brute du scanner**, quand l'issue vient d'un scanner intégré (`syft`, `grype`, `gitleaks`, `semgrep`,
+  `checkov`) : la provenance consignée pour le dernier scan qui l'a vue et — pour les comptes en écriture et
+  les auditeurs (ou tout lecteur pour le SBOM Syft) — **Afficher la sortie brute** (dans la page jusqu'à
+  512 Kio) et **Télécharger la sortie brute** (`GET /api/v1/scans/{id}/evidence/{tool}`, caviardée sur
+  l'exécutant pour Gitleaks, Semgrep et Checkov). Si l'exécutant n'a rien rapporté, si ce scanner n'a pas
+  tourné dans ce scan ou si la rétention a retiré la sortie, la page en donne la raison plutôt que de montrer
+  un bloc vide. Le gouverneur de plateforme ne lit que la provenance.
 
 ## Historique
 

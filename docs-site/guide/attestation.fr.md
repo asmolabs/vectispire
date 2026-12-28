@@ -2,9 +2,15 @@
 
 À quoi ressemblait le parc, à une heure donnée, preuve jointe.
 
-![L'attestation : la chaîne d'audit vérifiée d'abord, les entrées antérieures au chaînage comptées à part.](../assets/screens/fr/attestation.png)
+Dans Vectispire 2.0 (Rust), les deux volets inspectés par un auditeur vivent côte à côte sur
+[Conformité](compliance.fr.md) (export du bundle de preuves signé et vérification de signature) et dans le
+[Journal d'audit](../administration/audit-log.fr.md) (vérification de la chaîne d'empreintes et dossier d'audit daté).
 
-## Pourquoi une page et non un cinquième lien
+![Exports et signatures sur l'écran de conformité : rapport d'audit PDF, OpenVEX, CSAF 2.0, CycloneDX VEX, paquet de preuves signé et clé publique.](../assets/screens/fr/compliance.png)
+
+![Le journal d'audit et la vérification de chaîne : état intact de la chaîne au-dessus du dossier d'audit daté et des événements filtrables.](../assets/screens/fr/audit-log.png)
+
+## Pourquoi un contrôle horodaté par le serveur compte
 
 Les quatre écrans dont un auditeur a besoin existent déjà — le journal d'audit et sa vérification de
 chaîne, le résumé de conformité, la politique de barrière, le bundle de preuves — et **aucun ne

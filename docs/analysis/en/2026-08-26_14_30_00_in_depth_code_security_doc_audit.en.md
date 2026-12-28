@@ -3,7 +3,7 @@
 * **Project:** Vectispire — ASPM & Software Security Control Plane
 * **Date:** 26 August 2026, 14:30
 * **Commit audited:** `8e122447` (`develop`)
-* **Scope:** the five axes of [`PROMPT_AUDIT.md`](../../../PROMPT_AUDIT.md)
+* **Scope:** the five axes of [`PROMPT_AUDIT.md`](../attic/PROMPT_AUDIT.md)
 
 > **This audit was carried out without reading the previous ones.** That was the request. The
 > scores below are therefore **not comparable** to the eight earlier reports: a rise or a fall

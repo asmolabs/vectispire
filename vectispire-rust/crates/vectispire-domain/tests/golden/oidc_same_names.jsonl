@@ -1,0 +1,11 @@
+{"id":"name-00","found":"alice","sought":"alice","same":true}
+{"id":"name-01","found":"Alice","sought":"alice","same":true}
+{"id":"name-02","found":"ALICE","sought":"alice","same":true}
+{"id":"name-03","found":"álice","sought":"alice","same":false}
+{"id":"name-04","found":"alice","sought":"álice","same":false}
+{"id":"name-05","found":"KELVIN","sought":"kelvin","same":true}
+{"id":"name-06","found":"Kelvin","sought":"kelvin","same":true}
+{"id":"name-07","found":"İstanbul","sought":"i̇stanbul","same":true}
+{"id":"name-08","found":"İstanbul","sought":"istanbul","same":false}
+{"id":"name-09","found":"alice@example.com","sought":"alice@example.com","same":true}
+{"id":"name-10","found":"Alice.Martin","sought":"alice.martin","same":true}

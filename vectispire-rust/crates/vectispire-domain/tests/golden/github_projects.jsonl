@@ -1,0 +1,10 @@
+{"id":"project-0","project":"acme/api","path":"acme/api"}
+{"id":"project-1","project":" acme/api.v2 ","path":"acme/api.v2"}
+{"id":"project-2","project":"acme/..","path":null}
+{"id":"project-3","project":"acme/.","path":null}
+{"id":"project-4","project":"acme/...","path":"acme/..."}
+{"id":"project-5","project":"acme/api/issues/12/comments#","path":null}
+{"id":"project-6","project":"ac_me/api","path":null}
+{"id":"project-7","project":"-/x","path":"-/x"}
+{"id":"project-8","project":"acme/ap i","path":null}
+{"id":"project-9","project":"acmé/api","path":null}

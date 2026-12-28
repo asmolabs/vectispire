@@ -8,6 +8,8 @@ components you run, in which versions, in how many places.
 It answers the question that arrives on the morning a new CVE is published — *do we use
 this, and where?* — without re-scanning anything, because the SBOMs are already stored.
 
+![The inventory search: matching components by name or package URL across repositories and container images.](../assets/screens/en/inventory.png)
+
 ### What the scanner cannot see, and the build can
 
 The scanner reads the source tree. For Maven it reads the poms, so a version a parent or a BOM
@@ -24,6 +26,8 @@ the library. The project's consolidated inventory and its exports say the same p
 completed rows.
 
 ## Licenses
+
+![License compliance: summary by risk category, policy allow/block lists, copyleft conflicts and compatibility matrix.](../assets/screens/en/licenses.png)
 
 License compliance is evaluated against a **configurable blocklist**, using data already
 present in the SBOM. No separate scan, no separate tool.
@@ -44,6 +48,11 @@ policy can be set to fail a build on it.
 Licenses are resolved through a copyleft matrix rather than matched as strings, so a
 permissive dependency that acquired a copyleft transitive is visible as such rather than
 as a name nobody recognised.
+
+The conflicts are judged for a **proprietary or commercial product** by default. In Vectispire 2.0
+(Rust) a switch above them judges them for a release under an open licence instead
+(`GET /api/v1/licenses/conflicts?proprietary=false`): a strong copyleft is then reciprocal rather than
+forbidden.
 
 ## SBOM drift and diff
 

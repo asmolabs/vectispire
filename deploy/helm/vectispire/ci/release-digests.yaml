@@ -1,0 +1,9 @@
+# Given before every value set CI renders, refused ones included: the chart's own images carry no digest until
+# the release has pushed them (values.yaml, `image.digest`), and the schema refuses an image without one — every
+# render would fail for that reason alone, and a refusal under ci/refused/ would prove nothing. Placeholders,
+# well formed: a render pulls nothing.
+image:
+  digest: "sha256:0000000000000000000000000000000000000000000000000000000000000001"
+agents:
+  image:
+    digest: "sha256:0000000000000000000000000000000000000000000000000000000000000002"

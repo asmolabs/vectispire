@@ -3,7 +3,7 @@
 * **Projet :** Vectispire — Control Plane ASPM & Sécurité Logicielle
 * **Date d'analyse :** 25 août 2026 (quatrième passe)
 * **Évaluateur :** Claude (Anthropic) — audit automatisé du code, de la sécurité et de la documentation
-* **Périmètre :** Les quatre axes de [`PROMPT_AUDIT.md`](../../../PROMPT_AUDIT.md)
+* **Périmètre :** Les quatre axes de [`PROMPT_AUDIT.md`](../attic/PROMPT_AUDIT.md)
 * **Rapports antérieurs :** [Approfondi](2026-08-25_audit_approfondi_code_securite_doc.fr.md) (7,9) → [Post-Remédiation](2026-08-25_audit_post_remediation.fr.md) (8,9) → [Quatre Axes](2026-08-25_audit_approfondi_4_axes.fr.md) (8,7)
 
 > **Ce que cette passe apporte, et pourquoi c'est la bonne chose à faire.** Treize commits ont été

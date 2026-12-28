@@ -1,0 +1,326 @@
+[package]
+name = "vectispire-server"
+description = "The control plane: HTTP API, authentication, authorization, and the interface's files."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+# The HTTP suite, against the server `VECTISPIRE_TEST_DB_URL` names (MySQL or PostgreSQL) — fails
+# without it, never skips.
+db-tests = ["vectispire-storage/db-tests"]
+# A real scan end to end (tests/agent_docker_e2e.rs): the database, and a Docker daemon running the pinned
+# scanner images — fails without either, never skips.
+agent-docker-tests = ["db-tests"]
+# `tests/java_migration_cross.rs`: a conversion from one engine to the other, on two servers
+# (`scripts/test-databases.sh cross`).
+cross-engine-tests = ["db-tests"]
+# `tests/vault.rs`: key custody in Vault Transit, against the Vault `VECTISPIRE_TEST_VAULT_ADDR` names
+# (`scripts/test-vault.sh`) — fails without it, never skips. No database.
+vault-tests = []
+# `tests/clamav.rs`: the antivirus on uploads against the clamd `VECTISPIRE_TEST_CLAMAV_ADDRESS` names and the database
+# `VECTISPIRE_TEST_DB_URL` names (`scripts/test-clamav.sh`) — fails without either, never skips.
+clamav-tests = ["db-tests"]
+
+[[test]]
+name = "vault"
+required-features = ["vault-tests"]
+
+[[test]]
+name = "clamav"
+required-features = ["clamav-tests"]
+
+[[test]]
+name = "http"
+required-features = ["db-tests"]
+
+[[test]]
+name = "java_migration"
+required-features = ["db-tests"]
+
+[[test]]
+name = "java_migration_cross"
+required-features = ["cross-engine-tests"]
+
+[[test]]
+name = "password_policy"
+required-features = ["db-tests"]
+
+[[test]]
+name = "exploration"
+required-features = ["db-tests"]
+
+[[test]]
+name = "upgrade_schema"
+required-features = ["db-tests"]
+
+[[test]]
+name = "second_factor_reset"
+required-features = ["db-tests"]
+
+[[test]]
+name = "key_rotation"
+required-features = ["db-tests"]
+
+[[test]]
+name = "threat_schedule"
+required-features = ["db-tests"]
+
+[[test]]
+name = "checklists"
+required-features = ["db-tests"]
+
+[[test]]
+name = "asvs_assessment"
+required-features = ["db-tests"]
+
+[[test]]
+name = "asvs_workbooks"
+required-features = ["db-tests"]
+
+[[test]]
+name = "checklist_suggestions"
+required-features = ["db-tests"]
+
+[[test]]
+name = "plugins"
+required-features = ["db-tests"]
+
+[[test]]
+name = "notifications"
+required-features = ["db-tests"]
+
+[[test]]
+name = "ci_api"
+required-features = ["db-tests"]
+
+[[test]]
+name = "siem"
+required-features = ["db-tests"]
+
+[[test]]
+name = "exports"
+required-features = ["db-tests"]
+
+[[test]]
+name = "imports"
+required-features = ["db-tests"]
+
+[[test]]
+name = "triage"
+required-features = ["db-tests"]
+
+[[test]]
+name = "four_eyes"
+required-features = ["db-tests"]
+
+[[test]]
+name = "triage_rules"
+required-features = ["db-tests"]
+
+[[test]]
+name = "source_suppressions"
+required-features = ["db-tests"]
+
+[[test]]
+name = "scan_evidence"
+required-features = ["db-tests"]
+
+[[test]]
+name = "audit_anchoring"
+required-features = ["db-tests"]
+
+[[test]]
+name = "housekeeping"
+required-features = ["db-tests"]
+
+[[test]]
+name = "posture"
+required-features = ["db-tests"]
+
+[[test]]
+name = "inbound"
+required-features = ["db-tests"]
+
+[[test]]
+name = "administration"
+required-features = ["db-tests"]
+
+[[test]]
+name = "access"
+required-features = ["db-tests"]
+
+[[test]]
+name = "sessions"
+required-features = ["db-tests"]
+
+[[test]]
+name = "deployment_controls"
+required-features = ["db-tests"]
+
+[[test]]
+name = "targets"
+required-features = ["db-tests"]
+
+[[test]]
+name = "configuration"
+required-features = ["db-tests"]
+
+[[test]]
+name = "credentials"
+required-features = ["db-tests"]
+
+[[test]]
+name = "scheduler"
+required-features = ["db-tests"]
+
+[[test]]
+name = "scim"
+required-features = ["db-tests"]
+
+[[test]]
+name = "single_sign_on"
+required-features = ["db-tests"]
+
+[[test]]
+name = "compliance"
+required-features = ["db-tests"]
+
+[[test]]
+name = "solutions"
+required-features = ["db-tests"]
+
+[[test]]
+name = "trackers"
+required-features = ["db-tests"]
+
+[[test]]
+name = "repository_apis"
+required-features = ["db-tests"]
+
+[[test]]
+name = "forges"
+required-features = ["db-tests"]
+
+[[test]]
+name = "scan_coverage"
+required-features = ["db-tests"]
+
+[[test]]
+name = "signing"
+required-features = ["db-tests"]
+
+[[test]]
+name = "documents"
+required-features = ["db-tests"]
+
+[[test]]
+name = "owasp"
+required-features = ["db-tests"]
+
+[[test]]
+name = "reports"
+required-features = ["db-tests"]
+
+[[test]]
+name = "report_runs"
+required-features = ["db-tests"]
+
+[[test]]
+name = "agent_docker_e2e"
+required-features = ["agent-docker-tests"]
+
+[[test]]
+name = "report_docker_e2e"
+required-features = ["agent-docker-tests"]
+
+[[test]]
+name = "built_in_worker_docker"
+required-features = ["agent-docker-tests"]
+
+[[test]]
+name = "agent_e2e"
+required-features = ["db-tests"]
+
+[[test]]
+name = "built_in_worker"
+required-features = ["db-tests"]
+
+[[test]]
+name = "change_reviews"
+required-features = ["db-tests"]
+
+[[test]]
+name = "mail"
+required-features = ["db-tests"]
+
+[[bin]]
+name = "vectispire"
+path = "src/main.rs"
+
+[dependencies]
+axum.workspace = true
+crc32fast.workspace = true
+base64.workspace = true
+miniz_oxide.workspace = true
+pdf-writer.workspace = true
+skrifa.workspace = true
+subsetter.workspace = true
+time.workspace = true
+http.workspace = true
+http-body.workspace = true
+lettre.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+# The published API contract (`openapi`): the wire types' schemas, derived in the libraries under `schema`.
+schemars.workspace = true
+serde_json.workspace = true
+# The breached-password list (`breached_passwords`): Have I Been Pwned's SHA-1 lines.
+hex.workspace = true
+sha1.workspace = true
+# The API keys' verification cache (`key_cache`): the presented token's digest, never the token.
+sha2.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time", "sync", "net", "io-util", "signal"] }
+tokio-rustls.workspace = true
+tokio-util = { workspace = true, features = ["io"] }
+tower.workspace = true
+tower-http.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+uuid = { workspace = true, features = ["v4"] }
+# The built-in worker (`worker`) and the report plugins' executor (`reports`): the executors, the scanners and the
+# renderer, Java's vectispire-common. Not the agent: its protocol client is no part of the control plane. The
+# dependency points this way only — the scanning library has no path to storage (vectispire-agent's
+# tests/isolation.rs, deny.toml's wrappers).
+vectispire-scanning.workspace = true
+vectispire-crypto.workspace = true
+vectispire-domain = { workspace = true, features = ["schema"] }
+vectispire-kernel = { workspace = true, features = ["schema"] }
+vectispire-storage.workspace = true
+# The offline verifier, run by `vectispire verify` — the same code as the standalone `vectispire-verify`.
+vectispire-verify.workspace = true
+webpki-roots.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+http-body-util = "0.1"
+# A time-stamping authority made in the test (tests/audit_anchoring.rs): nothing in the binary can mint a token.
+vectispire-crypto = { workspace = true, features = ["test-authority"] }
+# The real agent against this control plane, end to end (tests/agent_e2e.rs, tests/agent_docker_e2e.rs): a test
+# dependency only — the binary links the scanning library, never the agent.
+vectispire-agent.workspace = true
+# Reads the PDFs back in tests (tests/regression_pdf.rs, tests/reports.rs): golden PDFs against ours,
+# with an embedded font and its ToUnicode map — one independent reader for both, so a comparison is not our
+# writer checked by our own parser. A test dependency only, without its default features (chrono, which the
+# workspace dropped, and rayon).
+lopdf = { version = "0.48", default-features = false }
+# Signs the fake identity provider's ID tokens (tests/single_sign_on.rs) with the throwaway RSA keys:
+# already in the graph through rustls.
+ring.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

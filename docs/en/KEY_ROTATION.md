@@ -2,6 +2,9 @@
 
 *Version française : [`docs/fr/KEY_ROTATION.fr.md`](../fr/KEY_ROTATION.fr.md).*
 
+*This is the Java control plane's procedure. Vectispire 2 (Rust) re-seals every value itself: see
+[`KEY_ROTATION_RUST.md`](KEY_ROTATION_RUST.md).*
+
 `ENCRYPTION_KEY` decrypts everything Vectispire keeps sealed: the deployment keys attached to
 repositories, the credentials for container registries, ticketing tokens, the sealed envelopes an
 agent opens. Rotating it is therefore an operation on live data, and this page is the procedure.
@@ -20,7 +23,7 @@ migrated yet.
 ```bash
 ENCRYPTION_KEY="<new key>" \
 VECTISPIRE_PREVIOUS_ENCRYPTION_KEYS="<old key>" \
-cd vectispire-java && ./gradlew :vectispire-core:bootRun
+vectispire reseal-secrets
 ```
 
 The old key is used **for decryption only** — every write goes under the new one. **The old key

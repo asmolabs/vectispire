@@ -1,0 +1,15 @@
+-- One spelling per severity in `t_issue`: the wire name, lower case, as every write path of this control plane
+-- binds it (`Severity::wire_name`).
+--
+-- Java read the column leniently (`Severity.of`: trimmed, case-folded), so a Java database can carry a `High` or a
+-- ` critical` it showed like any other — and `vectispire migrate` copies rows as they are. Rust compares the column
+-- exactly: the dashboard's grouped count dropped such an issue while MySQL's case-insensitive collation still let the
+-- list find it, and on PostgreSQL every `severity = ?` filter, the deadlines, the SLA breaches and `severity_rank`
+-- (V7, which sorted it after `unknown`) missed it as well. Folding the data once, after the copy, is what makes the
+-- exact comparisons right everywhere; correcting each reader would leave the next one to forget.
+--
+-- Only case and surrounding spaces change. A value no severity reads stays as it was — Java showed it as unknown and
+-- counted it nowhere, and so does this control plane. No `where` on a difference: under MySQL's collation `'High' <>
+-- 'high'` is false, so the update names every row that has a severity, and the engines rewrite only those it changes.
+-- `severity_rank` is generated and follows.
+update t_issue set severity = lower(trim(severity)) where severity is not null;

@@ -1,0 +1,63 @@
+[package]
+name = "vectispire-storage"
+description = "The only crate that speaks SQL: MySQL through sqlx, on the schema Flyway's migrations own."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+build = "build.rs"
+
+[features]
+# Runs the suite against the server `VECTISPIRE_TEST_DB_URL` names — `mysql://…` or `postgres://…`,
+# the same tests on either. Without the feature the tests are not compiled at all, and with it a
+# missing URL is a failure, never a skip. It also compiles `fixtures`, the tests' row writers.
+db-tests = []
+
+[dependencies]
+time.workspace = true
+crc32fast.workspace = true
+serde_json.workspace = true
+sqlx.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["rt", "time", "sync"] }
+tokio-util.workspace = true
+tracing.workspace = true
+uuid = { workspace = true, features = ["v4"] }
+vectispire-domain.workspace = true
+vectispire-kernel.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+tokio = { workspace = true, features = ["macros", "rt"] }
+
+[[test]]
+name = "database"
+required-features = ["db-tests"]
+
+[[test]]
+name = "backlog"
+required-features = ["db-tests"]
+
+[[test]]
+name = "inventory"
+required-features = ["db-tests"]
+
+[[test]]
+name = "solutions"
+required-features = ["db-tests"]
+
+[[test]]
+name = "checklists"
+required-features = ["db-tests"]
+
+[[test]]
+name = "sign_on"
+required-features = ["db-tests"]
+
+[[test]]
+name = "mfa_challenges"
+required-features = ["db-tests"]
+
+[lints]
+workspace = true

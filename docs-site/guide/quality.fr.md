@@ -30,7 +30,12 @@ Classée de trois façons, parce que la question utile diffère selon qui la pos
 
 ## L'activer
 
-Semgrep est **désactivé par défaut** et analyse le code source directement — une requête SQL
+**Vectispire 2.0 exécute Semgrep à chaque analyse de dépôt**, par un agent ou par le worker intégré, et
+n'a aucun réglage pour l'arrêter : un interrupteur laissé éteint voulait dire que le code d'un dépôt
+n'était jamais lu, alors que le backlog et une ligne de checklist sur l'analyse de code se lisaient
+comme s'il l'avait été. En 1.x, il est **désactivé par défaut** et s'active dans les réglages.
+
+Semgrep analyse le code source directement — une requête SQL
 concaténée, une commande passée à un shell, un certificat TLS non vérifié. Aucun autre scanner
 ici ne voit quoi que ce soit de tout cela. Il s'exécute réseau désactivé, comme tous les
 autres.

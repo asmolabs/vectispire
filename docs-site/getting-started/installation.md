@@ -11,7 +11,7 @@ install needs neither the agent nor any agent configuration.
 | **Docker**, running and reachable | Every scanner runs as an ephemeral container that Vectispire asks a Docker daemon to start — through a socket proxy in the composition, see below. This is not optional: there is one scan backend and it is Docker. |
 | **MySQL 8.4 LTS or 9.x** | The supported engine, at the two versions the integration campaign runs — 8.4, the line the composition ships, and 9.x. Another MySQL version may start; nothing checks it. The engine is read from the JDBC URL; there is no separate dialect setting. PostgreSQL still starts, but is no longer tested and will not be part of 1.0 ([decision 0043](https://github.com/asmolabs/vectispire/blob/main/docs/architecture/en/decisions/0043-what-1-0-promises.md) §3). |
 | **Git** | Vectispire clones what it scans. |
-| **Node 24 (LTS)**, **JDK 25** | Only if you build from source rather than running the published images. Node is pinned by `.nvmrc`; Angular 22 refuses Node 25. |
+| **Rust / Docker** | Only if you build from source rather than running the published images (`ghcr.io/asmolabs/vectispire:2.0.0-rc.1`). |
 
 !!! warning "Access to a Docker daemon"
     Vectispire runs its scanners as containers, so it needs to reach a daemon — but **it does
@@ -65,6 +65,10 @@ dedicated remote agent:
 ```bash
 docker compose --profile with-agent up -d
 ```
+
+The agent reaches the control plane over TLS only, through a proxy of the profile (`agent-tls`) whose
+certificate a private CA, made at the first start, issues — see
+[Agents](../administration/agents.md#running-one).
 
 !!! info "What the composition keeps apart"
     - **Secrets arrive as files.** `MYSQL_PASSWORD`, `MYSQL_ROOT_PASSWORD`, `ENCRYPTION_KEY`,
@@ -122,12 +126,12 @@ docker compose --profile with-agent up -d
 The composition pulls two published images, so nothing here needs a JDK or a Gradle cache:
 
 ```
-ghcr.io/asmolabs/vectispire:1.0.0-rc.3
-ghcr.io/asmolabs/vectispire-agent:1.0.0-rc.3
+ghcr.io/asmolabs/vectispire:1.0.0-rc.1
+ghcr.io/asmolabs/vectispire-agent:1.0.0-rc.1
 ```
 
 They are public — no login, no token. Pull one on its own with
-`docker pull ghcr.io/asmolabs/vectispire:1.0.0-rc.3`, and see
+`docker pull ghcr.io/asmolabs/vectispire:1.0.0-rc.1`, and see
 [Verifying a release](#verifying-a-release) before you run it.
 
 ## Before the first start
@@ -202,11 +206,13 @@ to anyway.
 That assumption is load-bearing, so it is worth stating plainly rather than leaving it to be
 inferred from the defaults:
 
-- The control plane publishes port `3180` on **every interface** of its host. That is
-  deliberate — you have to reach the interface — but it means a host with a public address
-  serves Vectispire to the internet the moment it starts. The database, by contrast, publishes
-  no port at all — not even on loopback, which other containers on the host would still reach;
-  the difference is intentional and visible in `docker-compose.yml`.
+- The control plane publishes port `3180` on the host's **loopback only** (`127.0.0.1`), since
+  2.0.0-rc.1. The port is plain HTTP: on every interface, it carried passwords, sessions and the
+  agents' keys in clear to anyone on the network — and an agent on another host refuses plain HTTP
+  anyway. Put a TLS proxy on the host in front of it; set `VECTISPIRE_PUBLISH_ADDRESS=0.0.0.0` only
+  on a network where clear text is acceptable, knowing a host with a public address then serves
+  Vectispire to the internet the moment it starts. The database publishes no port at all — not
+  even on loopback, which other containers on the host would still reach.
 - A signed-in user who can register a repository can make the control plane clone a URL they
   chose. That is the product working as intended, and it is also why *who can sign in* is the
   boundary that matters most.
@@ -264,37 +270,42 @@ in the cluster as opt-in pods.
     version can reach a remote daemon. Built-in reports and exports are not affected: they are
     rendered by the application itself.
 
-### The MySQL server
+### The database server
 
-Installed and backed up separately. The chart points at it:
+MySQL 8.4 LTS or 9.x, or PostgreSQL 17 or 19, installed and backed up separately. The chart points at it:
 
-- **One host in the URL.** `jdbc:mysql://mysql.example.org:3306/vectispire`. A URL listing several
-  hosts, or `mysql+srv`, is refused at startup: Vectispire must know the database's address to keep
-  webhooks from reaching it.
+- **A JDBC URL, one host.** `jdbc:mysql://mysql.example.org:3306/vectispire` or
+  `jdbc:postgresql://…`. A URL listing several hosts, or `mysql+srv`, is refused at startup: Vectispire
+  must know the database's address to keep webhooks from reaching it. The accounts' passwords come from
+  Secrets, applied to a `jdbc:` URL only; the chart refuses sqlx's own form (`mysql://user:password@…`).
 - **TLS.** Add `sslMode=VERIFY_IDENTITY` to the URL. If the server's certificate is from a private CA,
-  put that CA in a PKCS12 truststore and store it in a Secret named by `database.trustStore`. Then
-  add `trustCertificateKeyStoreUrl=file:/etc/vectispire/mysql/truststore.p12&trustCertificateKeyStoreType=PKCS12`
-  to the URL.
-- **`max_allowed_packet` at least `160M`.** Report exports travel hex-encoded at twice their size.
-- **UTC**: `default_time_zone = '+00:00'`. Some columns default to `CURRENT_TIMESTAMP`, which the
+  store that CA as PEM in a Secret named by `database.caCert`.
+- **Two accounts.** The schema's owner, which may change the schema, and the application's, which reads
+  and writes rows only. Create them with the statements of
+  [Database accounts and their privileges](https://github.com/asmolabs/vectispire/blob/main/docs/en/SWITCH_TO_RUST.md#database-accounts-and-their-privileges).
+  Before each start, an init container brings the schema up to date under the owner, whose password it
+  alone receives; the control plane then serves under the application's account.
+- **`max_allowed_packet` at least `160M`** (MySQL). Report exports travel hex-encoded at twice their size.
+- **UTC**: `default_time_zone = '+00:00'` (MySQL). Some columns default to `CURRENT_TIMESTAMP`, which the
   server evaluates in the session's time zone. Do not set `TZ` on the pod.
-- **Back up before every upgrade.** Migrations run at startup and have no way back. Rolling back
-  means restoring the backup and the previous image digest. The step from the previous release is
-  executed every night on MySQL over a database holding data, which then reads
-  back unchanged; a release is not cut on a night that failed.
+- **Back up before every upgrade.** Migrations have no way back. Rolling back means restoring the backup
+  and the previous image digest. The step from the previous release is executed on every change over a
+  database holding data, which then reads back unchanged.
 
 ### Installing
 
 ```bash
 kubectl create namespace vectispire
 kubectl -n vectispire create secret generic vectispire-database \
-  --from-literal=password='<the database password>'   # gitleaks:allow
+  --from-literal=password='<the application account's password>'   # gitleaks:allow
+kubectl -n vectispire create secret generic vectispire-database-owner \
+  --from-literal=password='<the schema owner's password>'   # gitleaks:allow
 kubectl -n vectispire create secret generic vectispire-keys \
   --from-literal=encryption-key="$(openssl rand -base64 32)" \
   --from-literal=bootstrap-password="$(openssl rand -base64 24)"   # gitleaks:allow
 kubectl -n vectispire create secret tls vectispire-tls --cert=tls.crt --key=tls.key
 
-cp deploy/helm/vectispire/values.example.yaml my-values.yaml   # edit it
+cp deploy/helm/vectispire/values.example.yaml my-values.yaml   # edit it, with the release's image digests
 helm install vectispire deploy/helm/vectispire -n vectispire -f my-values.yaml
 ```
 
@@ -485,6 +496,11 @@ See [Agents](../administration/agents.md) for:
 
 The work directory is a second `emptyDir`, mounted at the same path in both containers.
 
+The daemon is a **native sidecar** (an init container with `restartPolicy: Always`), which is why the chart
+needs **Kubernetes 1.29 or later**. The agent starts only once the daemon answers on its socket, and when
+the pod stops the daemon is stopped only after the agent has exited: the scans the agent drains keep
+running until it hands them back (`agents.shutdown`, [chart README](https://github.com/asmolabs/vectispire/blob/main/deploy/helm/vectispire/README.md#stopping-the-grace-periods)).
+
 **The daemon runs in a privileged container, which is root on its node.** A scanner that escapes its
 own container reaches that daemon, and through it the node. Give these pods:
 
@@ -586,31 +602,18 @@ and limit: size the agents' node pool for the agent's concurrency times these.
 `scripts/kubernetes-scan-check.sh` installs this shape in k3s — a server and an agents' node — and runs a
 scan through it end to end; the nightly runs it on every night's images.
 
-**Image targets are copied, not pulled by the cataloguer.** For an image, the agent starts one more pod,
-`vs-image-copy-…`: [crane](https://github.com/google/go-containerregistry/tree/main/cmd/crane), pinned by
-digest, fetches the image for the platform the target asks (linux/amd64 unless set), online, into the archive
-`docker save` writes, which comes back to the agent and goes to the cataloguer and the matcher offline, as on
-Docker. The archive is checked against the platform asked: a reference to one image of another architecture
-fails the step rather than being scanned in its place. A private registry is read with the entry for it in
-`agents.kubernetes.registryCredentials`, handed to that pod alone for that run, as cosign gets it for a plugin;
-without one the registry is read anonymously. On a mirror, set `VECTISPIRE_KUBERNETES_COPY_IMAGE` (through
-`agents.extraEnv`) to your copy of the pinned image, as `VECTISPIRE_KUBERNETES_HELPER_IMAGE` for the busybox. The
-copy pod is under the online policy: the registry must be reachable from the scans' namespace and outside
-`agents.networkPolicy.excludeCidrs`.
+!!! warning "A preview: not every scan runs yet"
+    - **Image targets** fail their image step: the copy step is not built.
 
 ## Running from source
 
 ```bash
 git clone https://github.com/asmolabs/vectispire.git
-cd vectispire
-npm ci
-
-cd vectispire-java && ./gradlew :vectispire-core:bootRun --args='--server.port=3180'
-npm --workspace @vectispire/frontend start    # UI on :4280, proxies /api to :3180
+cd vectispire/vectispire-rust
+cargo build --locked -p vectispire-server --bin vectispire
 ```
 
-`npm` covers the interface alone. The control plane is a Gradle build in `vectispire-java/`
-and shares nothing with it but the HTTP contract.
+The Rust 2.0 control plane and Dioxus 0.7 WASM interface live together in `vectispire-rust/` and share wire types via `vectispire-contracts`.
 
 ## Verifying a release
 
@@ -620,10 +623,10 @@ as the jar is below. Verify before running anything — a security tool you took
 
 ```bash
 cosign verify-blob \
-  --bundle vectispire-1.0.0-rc.3.jar.cosign.bundle \
-  --certificate-identity "https://github.com/asmolabs/vectispire/.github/workflows/release.yml@refs/tags/v1.0.0-rc.3" \
+  --bundle vectispire-1.0.0-rc.1.jar.cosign.bundle \
+  --certificate-identity "https://github.com/asmolabs/vectispire/.github/workflows/release.yml@refs/tags/v1.0.0-rc.1" \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-  vectispire-1.0.0-rc.3.jar
+  vectispire-1.0.0-rc.1.jar
 ```
 
 Each flag pins something, and dropping any one of them gives back most of what signing was
@@ -642,11 +645,11 @@ the tag and then pulling it again checks an image you may not be running. Resolv
 with the command the release workflow uses itself:
 
 ```bash
-DIGEST="$(docker buildx imagetools inspect ghcr.io/asmolabs/vectispire:1.0.0-rc.3 --format '{{.Manifest.Digest}}')"
+DIGEST="$(docker buildx imagetools inspect ghcr.io/asmolabs/vectispire:1.0.0-rc.1 --format '{{.Manifest.Digest}}')"
 echo "$DIGEST"   # sha256:…
 
 cosign verify \
-  --certificate-identity "https://github.com/asmolabs/vectispire/.github/workflows/release.yml@refs/tags/v1.0.0-rc.3" \
+  --certificate-identity "https://github.com/asmolabs/vectispire/.github/workflows/release.yml@refs/tags/v1.0.0-rc.1" \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
   "ghcr.io/asmolabs/vectispire@${DIGEST}"
 ```
@@ -659,7 +662,7 @@ file beside an image is one anybody can swap:
 
 ```bash
 cosign verify-attestation --type cyclonedx \
-  --certificate-identity "https://github.com/asmolabs/vectispire/.github/workflows/release.yml@refs/tags/v1.0.0-rc.3" \
+  --certificate-identity "https://github.com/asmolabs/vectispire/.github/workflows/release.yml@refs/tags/v1.0.0-rc.1" \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
   "ghcr.io/asmolabs/vectispire@${DIGEST}"
 ```

@@ -1,0 +1,3 @@
+<?xml version="1.0"?>
+<!DOCTYPE project [<!ENTITY x SYSTEM "file:///etc/passwd">]>
+<project><version>&x;</version></project>

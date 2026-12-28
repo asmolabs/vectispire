@@ -15,8 +15,8 @@ distant qui ne détient aucun identifiant de base de données.
 4. **Secrets** avec gitleaks, sous la configuration de Vectispire plutôt que sous une configuration
    fournie par la cible. Le fichier, la ligne et la règle sont conservés — jamais la valeur.
 5. **IaC** avec checkov, pour Terraform et Kubernetes.
-6. **Code source** avec Semgrep, si activé — voir
-   [Jeux de règles Semgrep](../administration/rule-sets.md).
+6. **Code source** avec Semgrep — à chaque analyse de dépôt dans Vectispire 2.0, où rien ne le désactive ;
+   en 1.x seulement une fois activé. Voir [Jeux de règles Semgrep](../administration/rule-sets.md).
 7. **Normaliser** l'ensemble en lignes `Finding`, enrichir avec EPSS et KEV, évaluer la liste
    de blocage de licences, contrôler la fin de support, et réconcilier avec les issues
    existantes.
@@ -52,6 +52,8 @@ constat non plus.
 
 ## Lire un scan
 
+![La liste des scans : exécutions terminées, échouées et en attente par cible avec dates, branches et nombre d'issues.](../assets/screens/fr/scans.png)
+
 Le détail d'un scan montre ce qui a été trouvé et, plus utile, ce qui a **changé** : les issues
 nouvelles, les issues désormais résolues. Sur un dépôt analysé chaque nuit, le total courant
 bouge à peine, et le delta est toute la nouvelle.
@@ -64,9 +66,11 @@ fichier sur quinze lignes fait une issue et quinze occurrences, et un scan qui a
 56 occurrences* au-dessus d'une liste de 56 lignes n'a rien perdu ni rien dupliqué. L'historique et
 les dernières analyses de la vue d'ensemble montrent le nombre d'issues.
 
-![Un scan : sept issues et, en dessous, dix occurrences ; ce qu'il a examiné ; un plugin produit, un non applicable.](../assets/screens/fr/scan-detail.png)
+![Un scan : compteurs de synthèse, les preuves à télécharger, puis les occurrences sur toute la largeur.](../assets/screens/fr/scan-detail.png)
 
-![Les occurrences de ce scan : le même jeton sur deux lignes et la même règle sur trois, une ligne chacune.](../assets/screens/fr/scan-detail-occurrences.png)
+![Détail d'un scan en thème sombre.](../assets/screens/fr/scan-detail-dark.png)
+
+![Les occurrences de ce scan : une ligne par emplacement signalé par chaque analyseur.](../assets/screens/fr/scan-detail-occurrences.png)
 
 **Comment le scan a été fait.** Une carte **Provenance** liste, pour chaque scanner qui a tourné —
 Syft, Grype, Gitleaks, Semgrep, Checkov — l'image lancée et l'empreinte résolue par le moteur
@@ -75,6 +79,9 @@ vulnérabilités de Grype et sa date de construction, le jeu de règles de Semgr
 Gitleaks. Elle nomme aussi le commit cloné, ou pour une image l'empreinte tirée. Un scanner qui n'a pas
 tourné n'a pas de ligne, et un scan fait par un agent antérieur à 1.0.0-rc.3 dit que rien n'a été
 rapporté plutôt que de montrer des lignes vides.
+Les **Détails** de chaque scanner ouvrent toutes les valeurs consignées, entières.
+
+![Provenance : les exécutions sur une même ligne de temps, puis une carte par scanner : version, code de sortie, image et sortie.](../assets/screens/fr/scan-provenance.png)
 
 Les sorties brutes sont conservées à côté des constats normalisés — le SBOM tel que le catalogueur l'a
 produit, et le JSON de Grype, Semgrep, Gitleaks et Checkov — et sortent ensemble dans le
@@ -98,6 +105,8 @@ rapport), **non applicable** (gris — aucun de ses langages n'est dans l'arbre 
 **absent — échec** (rouge, avec la raison). Seul le dernier est le problème de quelqu'un.
 
 ## Un scan qui n'a pas pu s'exécuter
+
+![La file des scans : tâches en attente, en cours et en réessai avec affectation d'exécuteur et état du backlog.](../assets/screens/fr/scan-queue.png)
 
 Un scan qui s'arrête avant qu'un résultat existe — le clonage refusé, l'identifiant de la tâche
 inutilisable, le réseau coupé — n'est pas retenté à l'aveugle. **Un échec qu'une autre tentative

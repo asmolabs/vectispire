@@ -2,9 +2,15 @@
 
 What the estate looked like, at an hour, with the proof attached.
 
-![The attestation: the audit chain verified first, with the entries that predate chaining counted separately.](../assets/screens/en/attestation.png)
+In Vectispire 2.0 (Rust), the two halves of what an auditor inspects live side by side on
+[Compliance](compliance.md) (signed evidence bundle export and signature verification) and the
+[Audit log](../administration/audit-log.md) (hash-chain verification and the dated audit dossier).
 
-## Why a page rather than a fifth link
+![The compliance matrix exports and signature checks: PDF audit report, OpenVEX, CSAF 2.0, CycloneDX VEX, signed evidence bundle and public verification key.](../assets/screens/en/compliance.png)
+
+![The audit log and chain verification: unbroken chain status above the dated audit dossier and filterable events.](../assets/screens/en/audit-log.png)
+
+## Why a server-stamped check matters
 
 The four screens an auditor needs already exist — the audit log and its chain check, the
 compliance summary, the gate policy, the evidence bundle — and **not one of them carries a time**.

@@ -2,7 +2,9 @@
 
 An issue is one problem, tracked across scans. It is where the work actually happens.
 
-![The findings list: three vulnerabilities with their severity, package and target, above a backlog of four hundred.](../assets/screens/en/issues.png)
+![The findings list: open vulnerabilities and exposed secrets with severity, KEV badge, component, remediation deadline and triage state.](../assets/screens/en/issues.png)
+
+![The findings list in dark mode.](../assets/screens/en/issues-dark.png)
 
 ## What identifies an issue
 
@@ -33,9 +35,19 @@ execute".
 
 `not affected`, `will not fix` and `fixed` **settle** the issue: it stops failing the gate and leaves
 the backlog's figures. Under [four-eyes](../administration/four-eyes.md), somebody who may not approve
-only requests them — the issue waits in `pending approval`, still counted, until an approver grants it.
+only requests `fixed` — the issue waits in `pending approval`, still counted, until an approver grants it.
+**`not affected` and `will not fix` always wait for a second person**, whoever asks — an administrator
+too — and whatever the setting (2.1): the dialog says *request* rather than *save*, the issue page shows
+who asked and, once approved, who approved, and the request is approved from the issue or from
+**Findings → Pending approvals** ([Accepted risks: always four eyes](../administration/four-eyes.md#accepted-risks-always-four-eyes)).
 The row says what was asked for, and an approver opening it finds that status and the proposed review
 date already chosen: the request is granted as asked or turned down, never granted as something else.
+
+![Issue detail: CVE description, CVSS and EPSS scores, CISA KEV status, linked ticket, occurrences across scans and decision history.](../assets/screens/en/issue-detail.png)
+
+![Issue detail in dark mode.](../assets/screens/en/issue-detail-dark.png)
+
+![Pending approvals: issue exceptions and standing triage rules awaiting a second person to approve or turn down.](../assets/screens/en/approvals.png)
 
 A decision is never written over what changed since you opened the issue. If a scan folded the issue, or
 somebody else decided, between your reading and your saving, the decision is refused with *the issue
@@ -92,9 +104,10 @@ a CVE…), a path pattern (`*` within a directory, `**` across them; brackets an
 tool for plugin and imported findings, and the decision itself — the status, its justification and a
 comment — with a **review date**, at most a year away. Each issue it settles takes that date.
 
-**Approved like the decision it repeats.** A rule goes to approval exactly where the decision would:
-under [four-eyes](../administration/four-eyes.md#standing-triage-rules) it waits for a second person,
-who must be independent of the proposer. Proposing needs write access and sight of every repository the
+**Approved like the decision it repeats.** A rule is a standing acceptance, so it always waits for a
+second person, whoever proposes it and whatever the four-eyes setting (2.1); under
+[four-eyes](../administration/four-eyes.md#standing-triage-rules) that person must also be independent of
+the proposer. Proposing needs write access and sight of every repository the
 scope covers; an absent or invisible rule answers as not found. An API key cannot propose one.
 
 **Secrets are allowed, narrowly.** A rule about secrets names the **exact rule id**, a path that names a
@@ -104,6 +117,8 @@ sees the value — so it states where the team decided secrets are not real, and
 raised for every one.
 
 **Its life.** *Standing triage rules*, under **Issues**, lists them by state:
+
+![Standing triage rules: active, awaiting approval, lapsed and retired rules with scope, pattern and decision.](../assets/screens/en/triage-rules.png)
 
 | State | Meaning |
 |---|---|
@@ -116,13 +131,17 @@ raised for every one.
 
 A rule is never edited: to change one, retire it and propose another.
 
-**Issues that already exist** are not touched by a rule. Its page lists the open issues it matches and
-links to the backlog filtered the same way; settle them with a [bulk triage](#bulk-triage). The backlog
-cannot filter by path pattern, so that list can be wider than the rule — tick only the issues the rule
-page shows. From the backlog, **Propose a standing rule** opens the form filled from the current filters.
+**Issues that already exist** are not touched by a rule. Its page lists the open issues under review it
+matches — at most 500, and the page says when there are more —, each linked to its own page; settle them
+with a [bulk triage](#bulk-triage), ticking only those: the backlog cannot filter by path pattern. The
+proposal form is on the rules screen, **New rule**.
 
 ## Filters worth knowing
 
+- **Tool** — the tool that reported the issue: a plugin's own name for its tool, else the scanner
+  (`grype`, `semgrep`, `gitleaks`, `checkov`) or the import's source. The list offers only the tools of
+  the issues you may see (`GET /api/v1/issues/tools`); on the API, `tool` on `GET /api/v1/issues`, compared
+  exactly, case aside. The table shows the tool in its own column.
 - **Type** — includes **Plugin (analysed by Vectispire)** and **Imported (declared by CI)**, the two
   kinds of finding another tool produced (see [Plugins and SARIF imports](../administration/plugins.md)).
   The row says which plugin or which source, and the issue's page has a **Provenance** card.
@@ -140,25 +159,51 @@ page shows. From the backlog, **Propose a standing rule** opens the form filled 
   shows an empty list, exactly as a project that does not exist does. The tree's badges count with
   settled triage left out; add `unsettled=true` for the list to agree with them.
 
-  On screen there is no selector for it: a severity tag on a solution or a project in
-  **Solutions & projects** opens this list with the scope, that severity and **Hide settled triage**
-  already set (see [Solutions and projects](../administration/solutions-and-projects.md)). The scope
-  shows above the list as a chip — **Project: Payments / Ledger**, **Solution: Payments** — and its
-  cross takes it off while leaving the other filters as they are. A project the tree does not show you
-  is named by the number in the link, over the ordinary empty list. Every filter on this page is kept
-  in the address, so a filtered list can be bookmarked or sent, and **Back** returns to the page it
-  was opened from.
+  On screen, the **Project or solution** list offers the solutions and projects of the tree you see, and
+  **Every project** takes the scope off while leaving the other filters as they are. A severity figure on
+  a solution or a project in **Solutions & projects**, and on a project's page, opens this list with the
+  scope, that severity and **Hide settled triage** already set (see
+  [Solutions and projects](../administration/solutions-and-projects.md)); the project's page also links
+  to all its unsettled issues. A project the tree does not show you is named by the number in the link,
+  over the ordinary empty list.
+- **Target** — one repository or one image (`repository_id` / `container_id`), offered from the
+  repositories and images you see; a repository and an image at once would match nothing, so the list
+  takes one. The figure *n outstanding* on the repositories and images screens, a target in the solutions
+  tree and **Issues of this target** on a project's page open the list narrowed to it.
+- **OWASP category** — `owasp_category`: the issues the [OWASP grid](risk-analysis.md#attack-surface-and-owasp) places in `A01`…`A10`,
+  or in any of the ten. A category's figure on the grid, in a week of the weekly view or in a
+  repository's OWASP report opens this list with the category, the same scope and **Hide settled
+  triage**, so the list and the figure agree.
+- **Dates of an issue's life** — folded under the filters: *open on* a day, *first seen*, *resolved* or
+  *reopened* between two days (`open_at`, `first_seen_from`/`_to`, `resolved_from`/`_to`,
+  `reopened_from`/`_to`), in UTC, both ends included. With a date and no state chosen, every state is
+  listed: an issue open on a past day is often resolved since. A week's figure in the weekly OWASP view
+  opens the list with them.
 - **Search, and one identifier** — the search box matches part of an identifier, a package or a path:
   `CVE-2021-4428` also finds `CVE-2021-44228`. It takes up to 500 characters, the longest of those
   columns, and says so under the box once it is full. A link that means one identifier — a CVE in the
   [remediation plan](remediation.md), an identifier several issues share in an OWASP report — opens the
   list with `identifier` instead, which matches **exactly** (case aside), so the list holds that
-  identifier and no neighbour. It shows above the list as a chip — **Identifier: CVE-2021-44228** — whose
-  cross takes it off; the search box stays free and still matches substrings beside it. Like every
-  filter it is narrowed to what you may see.
+  identifier and no neighbour; so does an identifier in a [blast radius](risk-analysis.md#blast-radius), on the target
+  that carries it. It shows in the **Exact identifier** field, where it can be typed or emptied; the search
+  box stays free and still matches substrings beside it. Like every filter it is narrowed to what you may
+  see.
 - **Hide settled triage** — leaves out what was argued not affected, accepted as will not fix or
   marked fixed. It is the
   clause the dashboard's per-severity figures count by, and the links from those figures set it.
+
+## The address is the filter
+
+Every filter of the list is kept in its address — `/issues?severity=high&unsettled=true` —, so a filtered
+list can be bookmarked or sent and opens again as it was, and an issue opened from it comes back to it.
+Changing a filter rewrites the address rather than adding to the browser's history: **Back** returns to
+the page the list was opened from, not through every filter tried on the way. The views (**Open**,
+**Exploited**…) keep the target, project or solution chosen.
+
+A link the list does not understand — an unknown severity, an id that is no number, a date that is no
+day, a range whose end comes before its start — has that part dropped and the rest applied, rather than
+failing: the screen never shows an error for what is a bad link. The dashboard's figures — a severity, the
+critical issues, the actively exploited ones, those past their deadline — each open the list they count.
 
 ## Ordering that works
 
@@ -169,6 +214,29 @@ page shows. From the backlog, **Propose a standing rule** opens the form filled 
 
 Severity-first ordering puts an unexploitable critical in a transitive dependency ahead of
 an actively exploited high in a package you declared. That is the wrong afternoon's work.
+
+## An issue's page
+
+Besides what the issue is, where it was seen and what was decided, the page says **who detected it** — the
+tool, its version when the tool declares one, and the scans that saw it first and last.
+
+- **Proposed remediation**, for whoever may decide on the issue: asked when you press the button, never on
+  opening the page. With model review on, the model's advice, said to be one; otherwise this product's own —
+  the version to reach, the upgrade command when the component's ecosystem has one safe to paste, the CISA
+  KEV listing and the EPSS probability. **Carry this suggestion into the triage** fills the triage form
+  with the suggested VEX status, its justification where the status takes one, and its statement marked
+  *[AI suggestion]*; nothing is decided until you submit the form. A suggestion of *under investigation*,
+  which is no triage status, becomes *under review*.
+- **All the data (JSON)**, folded: everything the server answered about the issue, as text, with **Copy the
+  JSON** to put it on the clipboard (refusal or browser restriction reported), for whoever needs it whole — to
+  quote it in a ticket or compare it with the scanner's own report.
+- **Raw scanner output**, when the issue comes from a built-in scanner (`syft`, `grype`, `gitleaks`, `semgrep`,
+  `checkov`): the provenance recorded on the most recent scan that observed it, and — for write accounts and
+  auditors (or any reader for Syft's SBOM) — **View raw output** (inline up to 512 KiB) and **Download raw
+  output** (`GET /api/v1/scans/{id}/evidence/{tool}`, redacted for Gitleaks, Semgrep and Checkov on the
+  executor). If the executor reported no evidence, that scanner did not run in the scan, or retention removed
+  the output, the page says why rather than showing an empty block. The platform governor reads the provenance
+  only.
 
 ## History
 

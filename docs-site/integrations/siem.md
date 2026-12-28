@@ -9,6 +9,15 @@ It is configured under **Settings → Integrations → SIEM**, by an administrat
 
 ![Streaming to a SIEM over syslog TLS, the collector's CA pinned.](../assets/screens/en/settings-siem.png)
 
+!!! note "Vectispire 2.0 (Rust)"
+    The export has a screen of its own, **Configuration → SIEM export**, read by the governance
+    readers (administrators, the CISO, the Auditor) and changed and tested by a security lead. A
+    **Current state** card says whether streaming is on, the protocol, the collector, the minimum
+    severity, whether an authorization header is saved — never the header itself —, the pinned
+    collector CA with its expiry, or that a stored CA no longer reads, and when it was last saved. The
+    form refuses an enabled export with no endpoint, and an endpoint past 1,024 characters, before the
+    server does; **Test the connection** tests what is on the form, saved or not.
+
 ## Protocols and endpoints
 
 The protocol decides the transport, and each protocol reads **one** endpoint format:
@@ -235,6 +244,7 @@ change meaning. Its prefix changed once, from `ZAN-SEC-` to `VECTI-SEC-`, in
 | `VECTI-SEC-041` | Scan evidence left the platform | 4 | a scan's signed evidence bundle — each scanner's provenance and raw output, secret values removed — was downloaded ([Exports](../guide/exports.md#scan-evidence)) |
 | `VECTI-SEC-042` | Standing triage rule activated | 6 | a standing triage rule became active — approved by a second person, or proposed by somebody who may settle alone — and from now on settles the new issues it matches |
 | `VECTI-SEC-043` | Standing triage rule retired or revoked | 4 | a standing triage rule stopped settling new issues; on a revocation the issues it settled went back under review |
+| `VECTI-SEC-044` | Uploaded file refused: the antivirus detected malware | 8 | outcome `detected`, Vectispire 2.0: ClamAV found malware in an uploaded file — a checklist proof or workbook, a SARIF, coverage, test-report or SBOM import, a VEX document, a rule set's file ([Antivirus](../reference/configuration.md#antivirus)). The upload was refused and nothing stored; the entry names the signature, the file's name, size and SHA-256, and who uploaded it |
 | `VECTI-SEC-999` | SIEM connector health check | 1 | the connection test |
 
 `VECTI-SEC-001` and `VECTI-SEC-004` were once declared for a secret leak and an SLA breach and never

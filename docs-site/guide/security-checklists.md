@@ -11,6 +11,8 @@ link. Decision
 [0032](https://github.com/asmolabs/vectispire/blob/main/docs/architecture/en/decisions/0032-security-checklists.md)
 records why it works the way it does.
 
+![A project's security checklist: draft revision metadata, unsigned workbook export, readiness summary and line-by-line controls.](../assets/screens/en/project-checklist.png)
+
 !!! info "The whole project, or nothing"
     A checklist speaks for every repository of its project. It is shown to an account whose
     visibility is everything, to one granted the project as such, and to one that sees every one of
@@ -45,14 +47,19 @@ on it sees where it went and what to report; ask whoever manages the templates f
 [corrected version](../administration/checklist-templates.md#a-formula-in-a-cell-vectispire-writes).
 The **Move to another version** list marks it the same way.
 
-A project has **one open revision at a time**. If somebody opened one after you loaded the page, your
-opening is refused and the screen offers to reload — you see theirs rather than opening a second.
+A project has **one open revision per template**. If somebody opened one after you loaded the page,
+your opening is refused and the screen offers to reload — you see theirs rather than opening a second.
+Another template opens beside it: see [Several templates on one project](#several-templates).
 
 ## 2. Answer the lines
 
 The lines are grouped as the template groups them: by domain, then by objective, in the sheet's
-order. Each shows its control, its contact and its KPI in the template's own words, the evidence a
-"yes" needs, and what still keeps it from a submission:
+order. Each domain is a **chapter** that folds: its bar says how many of its lines have their answer
+— a carried answer still awaiting its confirmation is not counted — and the page opens on the first
+chapter with a line still to fill in. Each line is a card: its control as the question, whom it is
+**asked of** (one tag a profile, as the [Contacts](#contacts-and-weekly-reminders) card splits the cell), what it is
+**judged on** (the template's KPI), the evidence a "yes" needs, and what still keeps it from a
+submission:
 
 | Shown on the line | What to do |
 |---|---|
@@ -67,6 +74,10 @@ applicable*; the template's own word is shown beside each. **A *no* or *not appl
 comment** (4,000 characters at most): the reader of the checklist needs the reason most on exactly
 those lines. The screen refuses one without it before sending anything.
 
+A line with no answer yet is answered **on its card**: *yes* is sent at once, *no* and *not
+applicable* open the form for their comment. The card then says **Saved**, until your next write. An
+answer already given is changed behind **Change the answer**, never by a click on the card.
+
 Answering never rewrites an answer: it adds a row to the line's **history**, under your name — the
 signed-in account, never a name typed anywhere — and the newest row is the line's answer. **History**
 on a line lists every answer given in this revision, oldest first, with who and when, and every proof,
@@ -75,6 +86,35 @@ withdrawn ones included.
 A team fills one checklist together. Your answer is refused only when **that line** changed since you
 loaded it — somebody else answered it or attached a proof — never because another line did; the
 screen says so on the line and offers to reload.
+
+### One question at a time (simplified view) {#one-question-at-a-time}
+
+In the simplified view, **Answer** on "My work" and on the project's page opens the checklist one question at a
+time: the questions asked of your profiles that are still unanswered or waiting to be confirmed — the weekly
+reminder's own count — in the checklist's order.
+
+- Each card shows the question, its explanation, and **Yes**, **No** and, when the version offers it, **Not
+  applicable**. A "no" or "not applicable" needs its reason: the buttons wait until you have written one.
+- An answer carried from the previous checklist is shown with **Still true**, which confirms it as it stands.
+- An answer is saved as soon as it is chosen, through the same route as the table, so sign-off, four-eyes, the
+  history and the document are unchanged. A refusal is worded as the table words it.
+- A question that also asks for a proof says so; the proof is added from the full list.
+- Past the last card, questions you skipped are counted, with a way back to the first.
+
+**See all lines** opens the full table.
+
+### My project in one page (simplified view) {#my-project-in-one-page}
+
+In the simplified view a project's page shows three cards:
+
+- **Can it be released?** — each repository and image of the project, with *Can be released*, *Not yet* or *Not
+  checked yet*. The verdict alone: no finding, count or reason is shown. Whoever fixes findings also gets a
+  **Why** link to "Can I release?".
+- **The checklist** — its state, the lines answered out of all, and each profile with who is linked to it and
+  how many of its lines are left; **Answer my questions** when some are yours.
+- **Due soon** — proofs that have expired, and those whose newest proof in force expires within 30 days.
+
+The full project page, with its components, stays in the normal view.
 
 ## 3. Attach evidence
 
@@ -374,9 +414,10 @@ proof** — attach it, or the line keeps the revision back as *evidence required
 it, is *answered by Vectispire*, and its generated comment shows as the line's comment. The header
 counts them — **N automatic answer(s)** — so that you see at a glance what the scans filled, and what
 is left for you. When the measurement has no data any more — its newest evidence older than the rule
-allows — the badge is dated, **Automatic — measured by Vectispire on 06/10/2026, no data since**, and the
-measurement reads **Measured before, no data now** rather than *Declared, not measured*: the answer
-stands on a measurement that has lapsed, not on anyone's declaration. A new scan brings it back. The line stays yours to answer: **Change the answer** opens the form with
+allows — the badge is dated, **Automatic — measured by Vectispire on …, no data since** (the day it was
+recorded), and the measurement reads **Measured before, no data now** rather than *Declared, not measured*:
+the answer stands on a measurement that has lapsed, not on anyone's declaration. A new scan brings it
+back. The line stays yours to answer: **Change the answer** opens the form with
 Vectispire's answer and comment in it, and says **Answering replaces the automatic answer: the line
 becomes yours.** In the line's **History**, Vectispire's rows are marked *automatic*, and a withdrawal
 reads **Automatic answer withdrawn (no more data)**. **Answer every measured line as measured** is still
@@ -419,12 +460,16 @@ relay refuses is retried the next hour; the others are not sent twice.
 
 ### Filtering the lines {#filtering-the-lines}
 
-Above the lines, **Asked of** narrows them to one or more profiles — a line of *PO / BA* is both
-profiles', and a line marked `AUTO` is nobody's, so it is hidden while a profile is chosen. **My lines**
-chooses the profiles linked to your account on the Contacts card: the lines the weekly reminder names.
-**Still to fill in only** keeps the lines unanswered or waiting for confirmation, as the card counts
-them. The bar says how many lines it shows of how many; **Show every line** clears it. The filter is a
-view: the header's counts, the submission and the sign-off still weigh every line.
+Above the lines, **Asked of** narrows them to one or more ticked profiles — a line of *PO / BA* is both
+profiles', and a line marked `AUTO` is nobody's, so it is hidden while a profile is ticked. **My lines** ticks
+the profiles linked to your account on the Contacts card: the lines the weekly reminder names. **Still to fill
+in only** keeps the lines unanswered or waiting for confirmation, as the card counts them. The bar says how
+many lines it shows of how many; **Show every line** clears it. The filter is a view: the header's counts,
+the submission and the sign-off still weigh every line.
+
+The split is the server's: each line carries `profiles`, the keys of the profiles its contact cell names
+(`PO`, `ARCH`; none for `AUTO`), and each contact of `GET /api/v1/projects/{id}/checklists/contacts` carries
+`mine`, true when the account linked to it is the caller's.
 
 ## The document
 
@@ -516,10 +561,153 @@ refused sign-off and a return as `VECTI-SEC-026`. A profile linked or unlinked i
 `CHECKLIST_CONTACT_CHANGED`, and each weekly reminder sent as `CHECKLIST_REMINDER_SENT`, naming its recipient's
 account — neither is signalled to the SIEM.
 
+## OWASP ASVS 5.0: three workbooks to import {#owasp-asvs}
+
+The [OWASP Application Security Verification Standard](https://owasp.org/www-project-application-security-verification-standard/)
+5.0.0 is offered as three ready-made checklist templates, one workbook per level. Each holds every
+requirement of its level and of the levels below it, since ASVS levels are cumulative:
+
+| Download | Requirements |
+|---|---|
+| [`asvs-5.0.0-L1.xlsx`](../assets/asvs/asvs-5.0.0-L1.xlsx) | 70 |
+| [`asvs-5.0.0-L2.xlsx`](../assets/asvs/asvs-5.0.0-L2.xlsx) | 253 |
+| [`asvs-5.0.0-L3.xlsx`](../assets/asvs/asvs-5.0.0-L3.xlsx) | 345 |
+
+The same files are attached to every Vectispire 2 release, each with a Sigstore bundle that you
+verify like the binaries'. They are generated from OWASP's own CSV, pinned by its SHA-256, and the
+release attaches exactly the files above, byte for byte. Vectispire 2 imports them as they are: a
+test reads each one through the importer and checks every line — its ASVS id, chapter, section,
+text and level — against OWASP's own export of the standard. Decision
+[0051](https://github.com/asmolabs/vectispire/blob/main/docs/architecture/en/decisions/0051-asvs-is-a-checklist-template-a-model-suggests-a-person-answers.md)
+records why ASVS is a template and not a module of its own.
+
+**Nothing is imported for you.** Whether ASVS applies to your organisation, and which level, is your
+decision. A template made from one of these workbooks is imported, checked and published like any
+other, under four-eyes approval when that is on.
+
+**Licence.** The workbooks are an adaptation of ASVS and are distributed under
+[CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), not under Vectispire's Apache
+licence. Their first sheet, **About**, names the source, the version, the licence and the CSV's
+digest. Keep it: the importer reads only the checklist sheet, and a document signed from the
+template still carries the attribution.
+
+### Importing one
+
+1. [Import](../administration/checklist-templates.md#1-import-a-workbook) the workbook under a slug
+   that names the level, such as `asvs-5-l2`. A project that later changes level opens the other
+   level's template.
+2. On [the layout](../administration/checklist-templates.md#2-confirm-the-layout-on-the-sheet-itself),
+   the reader proposes the checklist sheet (`ASVS 5.0.0 L2`), the header in row 1, the items from
+   row 2, and these columns: **B** domain (the chapter, `V8 Authorization`), **C** objective (the
+   section), **D** control (the requirement text), **E** answer, **F** comment. **Add the two it
+   leaves for you:**
+    - **A** as the **identifier**. The ASVS id (`V8.2.1`) then becomes each item's key. It is the
+      same in all three workbooks, so an answer follows its requirement from one level to the next
+      and from one version of the template to the next.
+    - **G** as the **KPI**. It holds `ASVS level 1`, `2` or `3`, the lowest level that requires the
+      line. It stays text, and no threshold is read from it.
+3. Map the answer words: **Yes** to yes, **No** to no, and tick *not applicable* with
+   **Not applicable**. Some chapters do not apply to many applications, such as V17 WebRTC or V10
+   OAuth and OIDC. The comment a not-applicable answer requires is the justification an assessor
+   reads.
+4. [Say what proof each line asks for](../administration/checklist-templates.md#4-say-what-proof-each-line-asks-for),
+   then [publish](../administration/checklist-templates.md#5-publish).
+
+The workbook has no header cells (date, product, author). Leave them empty: the signed document and
+`checklist.json` already name the project, the revision and who signed it. The workbooks are in
+English: OWASP does not yet publish a translation of 5.0 in the same machine-readable form.
+
+### Lines a rule can measure — suggestions only
+
+Most of ASVS is design, such as authorization, authentication, session management and logging. No
+scanner measures that: a person reads the code. A few lines can rest partly on a
+[measurement](#measured-lines). **None of them is bound in the workbook.** Binding a line to a rule
+is a decision you make on the draft, as for any template. The table lists candidates to review, not
+bindings to copy.
+
+| Line | Level | A rule to consider | What it shows, and what it does not |
+|---|---|---|---|
+| V15.2.1, components within their remediation time frames | 1 | `dependency_analysis`, with `thresholds` on open vulnerabilities and `requireSchedule` | That dependencies were analysed recently and the open vulnerabilities stay under your thresholds. The time frames themselves are your documentation's, and V15.1.1 asks for them to be written. |
+| V15.1.2, an inventory (SBOM) of third-party components | 2 | `dependency_analysis` | That each repository has a recent SBOM. Not that components come from trusted, maintained repositories. |
+| V13.3.1, secrets held in a secrets management solution | 2 | `findings_threshold` on `builtin:secret`, every count at zero | That no secret is found in the tree. Not that a vault is used, nor how secrets are created, rotated and destroyed. |
+| V1.2.4 and V1.2.5, database and OS command injection | 1 | `findings_threshold` on `builtin:sast` | That static analysis read the code and its open findings meet your thresholds. A clean report is not proof that every query is parameterised. |
+
+A measurement that passes is evidence for a line, not its answer. A person still answers *yes*, and
+where the rule does not cover the whole requirement, the comment says what else was checked.
+
+## Several templates on one project {#several-templates}
+
+A project may answer several templates side by side — an ASVS level and your own release checklist,
+say. Each template has **its own open revision**; revisions are still numbered per project. When more
+than one is open, the page lists them under **Open checklists**, each with **Show**. **Open another
+template** offers the published versions of the templates the project does not hold yet.
+
+Opening a template for the first time may **carry the answers** of another one the project holds
+(**Carry the answers of**): moving from ASVS level 1 to level 2, the lines the two share by their ASVS
+identifier come across — as they were where the requirement's text is the same, **to confirm** where it
+changed — the others unanswered. The other template's revision
+stays as it is, open or signed off. Only a template's first revision opens this way; later ones move
+from their own template's previous revision as before.
+
+## A model's suggestions {#a-models-suggestions}
+
+Most of ASVS is read in the code, not measured. A model can read excerpts of the project's code and
+**suggest** an answer, with the lines it rests on. **A suggestion is never an answer**: it is shown
+apart, under its line, marked *Model's suggestion — not an answer*; it counts for nothing in the
+progress, the submission or the sign-off until a person writes an answer from it — and that answer is
+the person's, as if typed.
+
+It is **off by default**. A platform governor switches it on
+([`checklist_ai_suggestions`](../administration/settings.md#security-checklists)) with a model
+provider and its integration. It sends source code to that provider.
+
+1. **Read source excerpts.** In the **A model's suggestions** panel, **Read source excerpts at the
+   next scans** asks the project's scans to collect, for each ASVS chapter, short excerpts of the
+   files that bear on it (bounded: 64 KiB a chapter, 512 KiB a scan). They are sealed with the scan;
+   only each repository's newest are kept. A scan never fails for them.
+2. **Ask the model** about the chapters you choose. Each chapter is one request to the model, at a
+   fixed temperature and seed, with a prompt whose version (its SHA-256) is recorded. A chapter
+   with no excerpt is not sent. The run goes on in the background; one runs per project at a time.
+3. **Read each suggestion.** It says *yes*, *no*, *not applicable* or *cannot tell*, why, and quotes
+   the code: a quote is kept only if it appears, as quoted, in the lines it names of the excerpt sent.
+   A *yes* or *no* whose quotes were all dropped is **unsupported**, and so is every *not
+   applicable* — an absence cannot be quoted.
+4. **Decide.** **Answer as suggested** writes the model's value and reason as your answer, in one
+   click — only for a supported *yes* or *no*. **Write an answer from it** opens the answer form
+   filled in; change anything. An unsupported suggestion is never taken as it is: write your own
+   reason. **Dismiss** sets it aside, attributed to you.
+
+A model that fails, times out or answers something that cannot be read gives that chapter **no
+suggestion**, and the request says it failed — never an empty chapter. **Download what was sent and
+answered** gives the exchange, signed, to whoever reads the whole project.
+
+The signed document says, for each answer written from a suggestion, which model and prompt it came
+from, whether you kept it as suggested or edited it, and the digest of the exchange — on that line only.
+Exchanges behind an answer of a signed-off revision are kept with it; the others go after
+[`checklist_suggestion_retention_days`](../administration/settings.md#security-checklists).
+
+## Progress across revisions {#progress}
+
+**Show the progress** lists the template's revisions, oldest first, chapter by chapter: the lines,
+how many are *yes*, *no* and *not applicable* — each split into a person's answers, Vectispire's
+measured ones and those written from a model's suggestion —, the lines unanswered, and how people
+stood to the suggestions (kept, reworded, answered otherwise). Between two revisions it lists what
+changed: a **regression** (*yes* became *no*), an improvement, a line newly *not applicable*, and a
+line whose text changed between versions — never counted as a regression.
+
+## The evidence bundle {#evidence-bundle}
+
+**Download the evidence bundle** gives one archive for the revision shown: the document as it was
+signed (the draft's, unsigned, before), every proof's file under its SHA-256, the links and the
+withdrawn proofs, the measurements of the submission and the sign-off, and a `manifest.json` naming
+each file by size and SHA-256, signed by the platform's key (`manifest.json.sig`, checked like the
+document's). **…with the model exchanges** adds the exchanges behind the revision's suggestions — source
+code: only for a reader of the whole project.
+
 ## Related
 
 - [Checklist templates](../administration/checklist-templates.md) — where a template is imported,
-  paired with its previous version and published, and the [OWASP ASVS 5.0 workbooks](../administration/checklist-templates.md#owasp-asvs)
+  paired with its previous version and published, and the [OWASP ASVS 5.0 workbooks](#owasp-asvs)
   ready to import.
 - [Four-eyes approval](../administration/four-eyes.md) — the setting that decides who may sign off.
 - [Solutions and projects](../administration/solutions-and-projects.md) — the projects a checklist

@@ -1,0 +1,27 @@
+{
+  "sources": [
+    "OWASP WebGoat v2026.5 (commit 7e198f39189f), the lessons under src/main/java/org/owasp/webgoat/lessons/: each entry's reference names the lesson and the assignment whose solution exploits the line",
+    "pom.xml: xstream pinned at 1.4.5, commented 'do not update necessary for lesson' (the Vulnerable Components lesson)"
+  ],
+  "covers": "Fifteen flaws WebGoat's lessons exist to teach and that sit on a line of Java: SQL injection (six assignments), command injection, XXE, insecure deserialisation (Java and XStream), SSRF through a JWT header, path traversal and zip slip, open redirect, MD5; one hard-coded JWT signing secret; one deliberately vulnerable library.",
+  "doesNotCover": "The lessons whose flaw lives in the browser, in configuration or in the protocol (client-side filtering, HTML tampering, CSRF, session hijacking, spoofed cookies, IDOR, missing access control, password reset logic); the JavaScript of the lessons; WebWolf. Assignments that execute the SQL a learner types (SqlInjectionLesson2 to 4) are left out: the input is the query, by design. Findings outside this list are not judged and are not called false positives.",
+  "entries": [
+    { "id": "sqli-5a", "kind": "sast", "cwe": 89, "reference": "SQL Injection (intro), assignment 5a", "locations": ["src/main/java/org/owasp/webgoat/lessons/sqlinjection/introduction/SqlInjectionLesson5a.java:48", "src/main/java/org/owasp/webgoat/lessons/sqlinjection/introduction/SqlInjectionLesson5a.java:52"] },
+    { "id": "sqli-9", "kind": "sast", "cwe": 89, "reference": "SQL Injection (intro), assignment 9", "locations": ["src/main/java/org/owasp/webgoat/lessons/sqlinjection/introduction/SqlInjectionLesson9.java:51", "src/main/java/org/owasp/webgoat/lessons/sqlinjection/introduction/SqlInjectionLesson9.java:65"] },
+    { "id": "sqli-10", "kind": "sast", "cwe": 89, "reference": "SQL Injection (intro), assignment 10", "locations": ["src/main/java/org/owasp/webgoat/lessons/sqlinjection/introduction/SqlInjectionLesson10.java:49", "src/main/java/org/owasp/webgoat/lessons/sqlinjection/introduction/SqlInjectionLesson10.java:56"] },
+    { "id": "sqli-6a", "kind": "sast", "cwe": 89, "reference": "SQL Injection (advanced), assignment 6a", "locations": ["src/main/java/org/owasp/webgoat/lessons/sqlinjection/advanced/SqlInjectionLesson6a.java:54", "src/main/java/org/owasp/webgoat/lessons/sqlinjection/advanced/SqlInjectionLesson6a.java:72"] },
+    { "id": "sqli-challenge", "kind": "sast", "cwe": 89, "reference": "SQL Injection (advanced), the challenge", "locations": ["src/main/java/org/owasp/webgoat/lessons/sqlinjection/advanced/SqlInjectionChallenge.java:59", "src/main/java/org/owasp/webgoat/lessons/sqlinjection/advanced/SqlInjectionChallenge.java:61"] },
+    { "id": "sqli-jwt-kid", "kind": "sast", "cwe": 89, "reference": "JWT, claim misuse: the kid header", "locations": ["src/main/java/org/owasp/webgoat/lessons/jwt/claimmisuse/JWTHeaderKIDEndpoint.java:76"] },
+    { "id": "command-injection", "kind": "sast", "cwe": 78, "reference": "Command Injection: the shell every task runs through", "locations": ["src/main/java/org/owasp/webgoat/lessons/commandinjection/CommandExecutionService.java:34"] },
+    { "id": "xxe-comments", "kind": "sast", "cwe": 611, "reference": "XXE, every assignment", "locations": ["src/main/java/org/owasp/webgoat/lessons/xxe/CommentsCache.java:71", "src/main/java/org/owasp/webgoat/lessons/xxe/CommentsCache.java:79"] },
+    { "id": "java-deserialisation", "kind": "sast", "cwe": 502, "reference": "Insecure Deserialization, assignment 5", "locations": ["src/main/java/org/owasp/webgoat/lessons/deserialization/InsecureDeserializationTask.java:43", "src/main/java/org/owasp/webgoat/lessons/deserialization/InsecureDeserializationTask.java:45"] },
+    { "id": "xstream-deserialisation", "kind": "sast", "cwe": 502, "reference": "Vulnerable Components, assignment 12", "locations": ["src/main/java/org/owasp/webgoat/lessons/vulnerablecomponents/VulnerableComponentsLesson.java:42"] },
+    { "id": "ssrf-jwt-jku", "kind": "sast", "cwe": 918, "reference": "JWT, claim misuse: the jku header", "locations": ["src/main/java/org/owasp/webgoat/lessons/jwt/claimmisuse/JWTHeaderJKUEndpoint.java:57"] },
+    { "id": "path-traversal-upload", "kind": "sast", "cwe": 22, "reference": "Path Traversal, assignments 2 and 3", "locations": ["src/main/java/org/owasp/webgoat/lessons/pathtraversal/ProfileUploadBase.java:51"] },
+    { "id": "zip-slip", "kind": "sast", "cwe": 22, "reference": "Path Traversal, zip slip", "locations": ["src/main/java/org/owasp/webgoat/lessons/pathtraversal/ProfileZipSlip.java:79"] },
+    { "id": "open-redirect", "kind": "sast", "cwe": 601, "reference": "Open Redirect", "locations": ["src/main/java/org/owasp/webgoat/lessons/openredirect/OpenRedirectRealRedirect.java:21"] },
+    { "id": "md5", "kind": "sast", "cwe": 328, "reference": "Cryptography, hashing assignment", "locations": ["src/main/java/org/owasp/webgoat/lessons/cryptography/HashingAssignment.java:39"] },
+    { "id": "jwt-refresh-secret", "kind": "secrets", "reference": "JWT, refresh token assignment: the signing secret, hard-coded", "locations": ["src/main/java/org/owasp/webgoat/lessons/jwt/JWTRefreshEndpoint.java:46"] },
+    { "id": "xstream", "kind": "dependencies", "reference": "Vulnerable Components (pom.xml, xstream.version)", "package": "xstream", "version": "1.4.5" }
+  ]
+}

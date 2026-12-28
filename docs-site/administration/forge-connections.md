@@ -57,7 +57,8 @@ number of targets imported through it.
    *Edit per repository*, per repository: another solution, another project, or *No project*; existing names
    are suggested. The clone credential per host — the proposal, none, an HTTPS token bound to that host or an
    SSH key. *Scan each new target once now* (off by default) and the seconds between two first scans (10 to
-   600). The *Rescan schedule* of every new target — the installation default, daily, weekly or monthly. Then **Preview**: targets created, repositories skipped and why, repositories refused with the
+   600). The *Rescan schedule* of every new target — the installation default, daily, weekly or monthly. Then
+   **Preview**: targets created, repositories skipped and why, repositories refused with the
    form's reason (the import is refused whole while one is), solutions and projects reused or created,
    the credential and **who will see each target** — administrators, plus the accounts and teams granted a
    reused project; a new project's targets are visible to administrators only. Any change after the preview
@@ -284,15 +285,22 @@ Reporter, no language when the language request is refused, no default branch fo
 *fork* only when GitLab names the source project (it names it only when the token can read it). A repository
 in a user's own namespace is listed and flagged `personal`: the selection will offer it unticked.
 
-**Which of the tracked branches it has** (`trackedBranches`): `main`, `master` and `develop` unless
-`vectispire.forges.discovery.tracked-branches` names others (at most ten). Like the language, they are asked only
-of a repository that is new, active since they were last read, given another default branch, or read under
-other names: one request per name — `GET /projects/:id/repository/branches/:name` on GitLab, `GET
-/repos/:owner/:repo/branches/:name` on GitHub — and none for the default branch, which is there by definition.
-A 404 is *absent*; any other refusal leaves the repository's branches **unknown**, never *none*. **A rate limit,
-the run's deadline or a forge that stops answering ends only the branch reading**: the run is not made partial
-for it, the repositories not reached keep what an earlier run read and are asked at the next, and `detail` says
-so.
+**Tracked branches.** Besides the default branch, a discovery asks the forge whether each repository holds the
+branches the installation tracks — `main`, `master` and `develop` unless
+`VECTISPIRE_FORGES_DISCOVERY_TRACKED_BRANCHES` names others (comma-separated, at most ten) — one
+request per repository and branch (GitLab `GET /projects/:id/repository/branches/:branch`, GitHub
+`GET /repos/:owner/:repo/branches/:branch`). A 200 is *present*, a 404 *absent*; any other answer leaves the
+branch **unknown**, never absent. A repository is asked again only when it is new, when its last activity or its
+default branch moved, or when the tracked list changed since it was read; the others keep their answer. A rate
+limit, the run's deadline or a forge that stops answering ends **the reading of branches, not the run**: the run
+completes, its detail says how many repositories were not read, and the next discovery asks them. The table shows
+the branches present, the default one starred (`main ★, develop`), and `+ unknown` when one was not answered.
+
+**A blank setting tracks no branch.** `VECTISPIRE_FORGES_DISCOVERY_TRACKED_BRANCHES` set to an empty value (or to
+spaces only) is not the default list — only an unset variable is: the discovery asks the forge about **no** branch,
+only the default branch it names is known, and the `branches` filter and an import's `branches` refuse every name but
+`default`. This is how to switch the reading of branches off and import each repository on its default branch
+alone. 1.x behaved the same way with an empty `vectispire.forges.discovery.tracked-branches`.
 
 **Its states.**
 
@@ -354,8 +362,7 @@ listed whole, and nothing is inferred from what it did not reach.
   a duplicate by. `git@git.example.org:Acme/API.git` and `https://git.example.org/acme/api` are one repository,
   and a monorepo split into three sub-path targets shows three ids.
 - `importedAs`: the target an earlier import from this connection made of it — recognised by the forge's id, so a
-  repository renamed on the forge is still that target; `importedTargets` lists them all when it was imported on
-  several branches.
+  repository renamed on the forge is still that target.
 - `selectable`, and `notSelectable` when it is not: `already_imported`, `already_present`, `no_default_branch`
   (an empty repository: nothing to clone yet), `no_clone_url`.
 - `offered`: whether the selection proposes it ticked — selectable, not archived, not a fork, and **not in a
@@ -363,10 +370,11 @@ listed whole, and nothing is inferred from what it did not reach.
 - `proposedSolution` and `proposedProject`, below.
 
 **Filters**: `archived` and `forks` (`hide` by default, `show`, `only`), `inactiveDays` (hides a last activity
-older than that), `language`, `visibility`, `branches` (one or more tracked names: a repository that has **any** of
-them, its default branch counting), `namespace` (that group and everything below it), `path` (a pattern —
+older than that), `language`, `visibility`, `namespace` (that group and everything below it), `path` (a pattern —
 `acme/payments/*`, `*` any run of characters, `?` one — or, without either, a search), `personal` and `present`
-(`show` by default, `hide`, `only`). **A filter never judges what GitLab did not say**: one that hides keeps a
+(`show` by default, `hide`, `only`), and `branches` — tracked branch names, repeated or comma-separated, at most
+ten: a repository passes when it holds **any one** of them, and one whose answer is unknown for them is left out and
+counted under `branch` in `unjudged`. **A filter never judges what GitLab did not say**: one that hides keeps a
 repository it cannot judge, one that requires leaves it out, and `unjudged` counts them per filter — GitLab
 names a fork's source only when the token can read it, so most repositories have no fork flag at all, and
 hiding them would hide most of the estate.
@@ -392,7 +400,7 @@ administrators, plus the accounts and teams granted a reused project, counted; a
 its targets are *visible to administrators only* until somebody makes one — or, when visibility is not restricted
 on your installation, every signed-in account. It lists the repositories skipped and why, those the import would
 refuse with the form's own reason, the solutions and projects reused (`existingId`) or created, the credential per
-host, the default schedule, the interval the new targets get (`scheduleIntervalMinutes`, `null` when they take
+host, the default schedule, the interval the new targets are given (`scheduleIntervalMinutes`, `null` when they take
 the default) and the first scans.
 
 **The import** — `POST …/imports`, the preview's body:
@@ -418,22 +426,21 @@ the default) and the first scans.
   credential of that host is proposed for it: the listing is the forge's answer, and it decides neither where
   Vectispire clones nor which host's token goes there. A GitLab whose SSH clones go through a host of their own
   imports over HTTPS; add such a repository by hand to clone it over SSH.
-- **Branch**: the forge's default branch at the discovery. A later change of default branch shows as *changed* in the
-  next discovery; the target is not altered.
-- **Several branches, one target each** (`branches`: `default` and tracked names). The import makes a target per
-  branch the repository has — `default` being its default branch, named once when it is also named outright — and
-  names a target on another branch after it: `acme/backend/payments/api (develop)`. A branch the repository lacks
-  is skipped `branch_absent`, one the discovery could not read `branch_unknown`: no target is made on a branch
-  nobody saw. Each branch is judged on its own, so a repository already imported **gains** the branches it does
-  not have a target for yet, and keeps the others. Without `branches`, the import is the one described above.
-- **Schedule** (`schedule`: `default`, `daily`, `weekly` or `monthly` — thirty days; any other word is refused) —
-  on screen, *Rescan schedule*, one choice for the whole import: *Installation default* (chosen), *Daily*,
-  *Weekly* or *Monthly (every 30 days)*; the screen sends it by name, `default` included, and the preview's
-  summary says the interval planned. By default, none of its own, so the installation's default applies — and
-  each new target takes it **at its own slot in the coming week**, not all of them at the next tick. `daily`,
-  `weekly` or `monthly` gives every new target that interval of its own, as the repository form would: counted
-  from its first scan when `firstScan` is on, and otherwise from a round the import spreads over the coming
-  interval — never all of them in the same minute.
+- **Branch** (`branches`, optional): **one target per branch**. Without it, or with the word `default` alone, each
+  repository is imported on the forge's default branch at the discovery. Naming tracked branches — `default` among
+  them or not — imports each repository on every one of them it holds: a branch the discovery found absent is
+  skipped `branch_absent`, one it could not answer `branch_unknown`, each skip naming its branch. A target that
+  already scans that repository on that branch is skipped as `already_present` or `already_imported`; one on
+  another branch does not stand in for it. A target on a branch other than the default is named `path (branch)`.
+  A later change of default branch shows as *changed* in the next discovery; the target is not altered.
+- **Schedule** (`schedule`: `default`, `daily`, `weekly` or `monthly` — thirty days; any other word is refused) — on
+  the screen, *Rescan schedule*, one choice for the whole import: *Installation default* (chosen), *Daily*, *Weekly*
+  or *Monthly (every 30 days)*; the screen sends it by name, `default` included, and the preview's summary states
+  the interval planned. By default, none of its own, so the installation's default applies — and each new target
+  takes it **at its own slot in the coming week**, not all of them at the next tick. `daily`, `weekly` or `monthly`
+  gives each new target that interval of its own, as the repository form would: counted from its first scan when
+  `firstScan` is on, and otherwise from a round the import spreads over the coming interval — the *k*-th of *n*
+  first due at (*k* + 1) / *n* of it — never all of them in the same minute.
 - **First scan**: off by default. With `firstScan`, each new target's first scan is queued and held back so that
   they reach the forge one at a time: the *k*-th waits *k* × `spacingSeconds` (60 by default, 10 to 600). Three hundred
   repositories at the default are five hours of clones.
@@ -443,20 +450,20 @@ the default) and the first scans.
 The result lists what was created — each target's id, URL, solution, project and first scan — and what was
 skipped. The connection's `importedTargets` counts the targets imported through it that still exist.
 
-**Provenance.** Each imported target is linked to its connection and the forge's id — a repository imported on
-several branches has one link per target. Deleting a target deletes its link — the repository is offered again once
-none is left; deleting the connection deletes every link and no target.
+**Provenance.** Each imported target is linked to its connection and the forge's id — one link per target, so a
+repository imported on two branches has two. Deleting the target deletes its link — the repository is offered again
+on that branch; deleting the connection deletes every link and no target. The conversion of a Vectispire 1.x
+database (`vectispire migrate`) carries the branches each discovery read and every per-branch link.
 
 ## Change reviews: what the checklists ask the forge
 
 A checklist line bound to a [`change_review` rule](checklist-templates.md#change-review-how-changes-reach-a-branch)
 — *every merge request is approved by a peer* — is measured from the forge, through the connection that
 imported the repository, or one whose discovery listed a repository with the same URL. Nobody asks for
-it on screen. **A line that names no branch reads the branch the target scans** — a target on `develop` is
-judged on the changes that reach `develop` — and the forge's default branch only for a target that names none.
-An hourly maintenance turn reads the repositories and branches such lines ask about, each
+it on screen: an hourly maintenance turn reads the repositories and branches such lines ask about, each
 again once its reading is six hours old, as far back as the widest window bound to it, and keeps what it
-read for the line. A checklist read on screen calls no forge.
+read for the line. A checklist read on screen calls no forge. A line that names no branch reads **the branch its
+target scans**, so a repository imported on `main` and on `develop` is read on each.
 
 | Forge | Requests, per repository and branch | Token |
 |---|---|---|
@@ -499,7 +506,7 @@ another row does not decrypt. It is never returned by any route, written in the 
 | A discovery queued — never a request refused because one is already running | `FORGE_DISCOVERY_REQUESTED` (the connection, the discovery's id, the requester) | — |
 | A discovery stopped by a next page on another origin, or an address the guard refuses | `FORGE_CONNECTION_REFUSED` | `VECTI-SEC-036` (5, failure) |
 | An import: each target, solution and project created | `SETTING_UPDATED` (*Repository added: … — imported from connection …*), `SOLUTION_UPDATED`, `PROJECT_UPDATED` | — |
-| An import, once, summarised: counts, skipped, first scans, credentials per host | `FORGE_IMPORT_APPLIED` | `VECTI-SEC-035` (5) when it created something |
+| An import, once, summarised: counts, schedule, skipped, first scans, credentials per host | `FORGE_IMPORT_APPLIED` | `VECTI-SEC-035` (5) when it created something |
 | The token within fourteen days of its expiry, expired, or replaced after either ([above](#token-expiry)) | `INTEGRATION_TOKEN_EXPIRING`, `_STOPPED`, `_RESTORED` | `VECTI-SEC-038` (4), `039` (7, failure), `040` (2) |
 
 The entries name the forge, the address, the owner, the kind of token, its scopes and whether it can

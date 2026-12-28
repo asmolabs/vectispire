@@ -1,0 +1,794 @@
+# The Rust implementation (vectispire-rust/) — its own workflow while it lives on its own branch.
+#
+# Every `uses:` is pinned to a commit SHA, and every image to a digest
+# (vectispire-rust/scripts/test-databases.sh). The toolchain is the one rust-toolchain.toml names,
+# installed by the runner's rustup; cargo-deny, cargo-cyclonedx, cargo-llvm-cov, dx and wasm-bindgen are installed at the versions
+# security/tools.txt pins, and a tool downloaded as a binary (the browser job's wasm-opt and esbuild) by its digest.
+#
+# **The build cache is Swatinem/rust-cache**, after the toolchain step (it reads `rustc -vV` into its key): the
+# registry and the dependencies' artefacts, keyed by Cargo.lock, Cargo.toml and the toolchain, with our own crates
+# pruned before saving — `actions/cache` on the whole `target/` saved every workspace artefact too, and the entry
+# grew with every commit. Saved from pushes only: a pull request restores the branch's cache and writes none.
+#
+# **Pushes run on `rust-2` only**, the branch the implementation lives on; any other branch is checked through its
+# pull request.
+name: rust
+
+on:
+  push:
+    branches: [rust-2]
+  pull_request:
+    paths:
+      - 'vectispire-rust/**'
+      - 'docs/architecture/security/**'
+      # The register's copy on the user-guide site, which `checks` holds to the source.
+      - 'docs-site/reference/asvs-register*'
+      - 'scripts/check-asvs-published.py'
+      # The ASVS workbooks the importer's tests read as they are published (`tests/asvs_workbooks.rs`).
+      - 'docs-site/assets/asvs/**'
+      - '.github/workflows/rust.yml'
+      - 'scripts/pull-pinned-image.sh'
+      # The previous release's image, resolved and verified for the `previous-agent` job.
+      - 'scripts/release-image.sh'
+      # The chart, which `chart` renders and the `kubernetes` job's suite runs under (its Role).
+      - 'deploy/helm/**'
+      - 'scripts/check-chart.sh'
+
+permissions:
+  contents: read
+
+# A pull request's older run is worthless once a newer commit is pushed; a branch commit keeps its
+# own verdict.
+concurrency:
+  group: rust-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+  CARGO_PROFILE_TEST_DEBUG: line-tables-only
+
+jobs:
+  # **The secrets scan**: digest-pinned `.gitleaks.toml` and `.gitleaksignore`, refusing a run
+  # that read nothing. `HEAD` is the whole history of the pushed commit, so the pushed range is inside it
+  # whatever the push did — a force push included, whose `before` may no longer exist to start a range from.
+  secrets:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    container:
+      image: zricethezav/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
+      options: --entrypoint=""
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The whole history: the scan reads commits, not the working tree.
+          fetch-depth: 0
+          persist-credentials: false
+      - name: scan the pushed history, and refuse a scan that read nothing
+        run: |
+          # The checkout belongs to another user in this container: without this, git refuses it and
+          # gitleaks reports "0 commits scanned" and "no leaks found" (ci.yml, 2026-10-03).
+          git config --global --add safe.directory "$PWD"
+          status=0
+          gitleaks detect --source=. --config .gitleaks.toml --log-opts=HEAD --verbose > gitleaks.log 2>&1 || status=$?
+          cat gitleaks.log
+          sed "s/$(printf '\033')\[[0-9;]*m//g" gitleaks.log > gitleaks.txt
+          if grep -q ' ERR ' gitleaks.txt; then
+            echo "::error::gitleaks logged an error: the scan cannot be trusted"; exit 1
+          fi
+          if ! grep -Eq ' [1-9][0-9]* commits scanned' gitleaks.txt; then
+            echo "::error::gitleaks scanned no commit"; exit 1
+          fi
+          exit "$status"
+
+  # **The API's contract against the last `v2.*` release** — ci.yml's `api-compat` for the Rust API, which owns
+  # its contracts since 2.0.0. `checks` runs `tests/openapi.rs`, which keeps `contracts/openapi.json` equal to
+  # the document the code generates; this compares that file with the newest `v2.*` tag reachable from HEAD and
+  # fails on a change that breaks a client, unless `contracts/accepted-breaks.txt` names it with its reason.
+  # Before the first `v2.*` tag it says there is nothing to compare and passes, as a notice on the run — never
+  # silently. No toolchain: the file is committed, and oasdiff runs from its digest.
+  api-compat:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The tags, and the history `--merged HEAD` reads to pick the one HEAD descends from.
+          fetch-depth: 0
+          persist-credentials: false
+      - name: the verdict's own tests
+        working-directory: vectispire-rust/scripts
+        run: python3 -m unittest -v test_api_compat_verdict
+      - name: the contract against the newest reachable v2.* tag
+        run: vectispire-rust/scripts/api-compat.sh
+
+  checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: vectispire-rust
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # No job pushes: the token is not left in .git/config for a build script or a test to read.
+          persist-credentials: false
+      - name: the pinned toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: vectispire-rust -> target
+          # The tools install-tools.sh builds (cargo-deny, dx…), rebuilt only when tools.txt moves.
+          cache-directories: ~/.cache/vectispire/rust-tools
+          key: ${{ hashFiles('vectispire-rust/security/tools.txt') }}
+          save-if: ${{ github.event_name == 'push' }}
+      - name: formatting
+        run: cargo fmt --all -- --check
+      - name: clippy, every warning an error
+        run: cargo clippy --workspace --all-targets --locked --features vectispire-server/db-tests,vectispire-server/vault-tests,vectispire-server/clamav-tests,vectispire-server/agent-docker-tests,vectispire-scanning/docker-tests,vectispire-scanning/k8s-tests -- -D warnings
+      # The suites that need no database: the domain (with the JVM's values), crypto, the migrator's
+      # parsing and checksums, the router's unit tests, the external-contract list against openapi.json,
+      # the scanners' readers, the agent (its isolation and the scanning library's from every database crate
+      # included) and the interface's renders.
+      - name: every target builds
+        run: cargo build --workspace --all-targets --locked
+      - name: tests without a database
+        run: cargo test --workspace --locked
+      - name: the dependency graph — advisories, licences, bans (sqlx outside storage), sources
+        run: |
+          ./security/install-tools.sh cargo-deny
+          "$(./security/install-tools.sh --bin)/cargo-deny" check
+      - name: docs, links, facts, pins, and ASVS register
+        working-directory: .
+        run: |
+          python3 scripts/check-doc-links.py
+          python3 scripts/check-doc-facts.py
+          python3 scripts/check-db-pins.py
+          python3 vectispire-rust/security/asvs/register.py --check
+          # The copy the user-guide site publishes for auditors, the source byte for byte under its header.
+          python3 scripts/check-asvs-published.py
+      # **The SBOM of each binary that ships** (ASVS V15.1.2): the control plane and the agent for the Linux
+      # target their images run, the interface for the browser's — vectispire-scanning, a library, has none of its
+      # own: its components are in both binaries'. cargo-cyclonedx at the version tools.txt pins, from Cargo.lock's
+      # resolution — what is linked, build-time dependencies aside, each component
+      # with its purl and licence. An SBOM listing nothing fails: a run that read no component proves nothing.
+      - name: the SBOMs of the Rust binaries
+        run: |
+          ./security/install-tools.sh cargo-cyclonedx
+          export PATH="$(./security/install-tools.sh --bin):$PATH"
+          # One run per target: each writes an SBOM beside every binary of the workspace, and the one kept
+          # is the one built for that target.
+          mkdir -p sbom
+          cargo cyclonedx --format json --spec-version 1.5 --describe binaries --no-build-deps \
+            --target x86_64-unknown-linux-gnu
+          mv crates/vectispire-server/vectispire_bin.cdx.json sbom/vectispire-rust-server.cdx.json
+          mv crates/vectispire-agent/vectispire-agent_bin.cdx.json sbom/vectispire-rust-agent.cdx.json
+          cargo cyclonedx --format json --spec-version 1.5 --describe binaries --no-build-deps \
+            --target wasm32-unknown-unknown
+          mv crates/vectispire-ui/vectispire-ui_bin.cdx.json sbom/vectispire-rust-ui.cdx.json
+          find crates -name '*.cdx.json' -delete
+          for sbom in sbom/*.cdx.json; do
+            components=$(python3 -c 'import json,sys; print(len(json.load(open(sys.argv[1])).get("components", [])))' "$sbom")
+            echo "$sbom: $components components"
+            [ "$components" -gt 0 ] || { echo "::error::$sbom lists no component"; exit 1; }
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rust-sbom
+          path: vectispire-rust/sbom/*.cdx.json
+          retention-days: 30
+
+  # **Vectispire is audited with the same grype as audits its targets** (`vectispire_scanning::images::GRYPE`,
+  # held to this line by `the_pipeline_audits_vectispire_with_the_targets_grype`): the SBOMs `checks` wrote for the
+  # control plane, the agent and the interface, scanned for vulnerabilities that have a fix. As ci.yml's
+  # `vulnerabilities`: one grype run per SBOM prints the whole table, and a fixable high or critical then fails the
+  # job, every SBOM scanned before the verdict so that one table does not hide the next. cargo deny's advisories
+  # (in `checks`) read RustSec; grype reads GitHub's and the NVD's as well, which is why both run.
+  vulnerabilities:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    needs: [checks]
+    steps:
+      # The one file this job runs from the tree: the pull with retries.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: scripts/pull-pinned-image.sh
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: rust-sbom
+          path: sbom
+      - name: report, then fail on a fixable high
+        run: |
+          grype=anchore/grype@sha256:661583704a253c0448ed63998b5ea2cd9d5a76ee71eedc4aed439b8ce3e93a1c
+          ./scripts/pull-pinned-image.sh "$grype"
+          ls sbom/*.cdx.json > /dev/null || { echo "::error::no SBOM to scan"; exit 1; }
+          failed=0
+          for path in sbom/*.cdx.json; do
+            sbom="$(basename "$path" .cdx.json)"
+            echo "::group::$sbom"
+            docker run --rm -v "$PWD/sbom:/work" "$grype" "sbom:/work/$sbom.cdx.json" --only-fixed -o table \
+              -o "json=/work/$sbom.grype.json" || failed=1
+            echo "::endgroup::"
+            # One line per fixable high or critical: the advisory and the package it is against.
+            jq -r '.matches[] | select(.vulnerability.severity == "High" or .vulnerability.severity == "Critical")
+                   | "\(.vulnerability.id) \(.artifact.name)"' "sbom/$sbom.grype.json" | sort -u > "$sbom.highs" || failed=1
+            while read -r finding; do echo "::error::$sbom: $finding (fixable, high or critical)"; failed=1; done < "$sbom.highs"
+          done
+          exit $failed
+
+  # **The interface as a browser runs it**: the wasm32 build of crates/vectispire-ui, through dx, into the static
+  # files the control plane serves as VECTISPIRE_UI_DIR. `checks` renders the screens with dioxus-ssr on the host,
+  # which compiles none of the browser's code paths (web-sys, the fetch client, the wasm randomness a dependency may
+  # ask for): until this job, the interface had never been built for the browser at all.
+  #
+  # dx fetches nothing: with NO_DOWNLOADS it runs the wasm-bindgen, wasm-opt and esbuild found on PATH, instead of
+  # downloading them unverified at build time. wasm-bindgen is built by install-tools.sh at the version tools.txt
+  # pins (Cargo.lock's — dx refuses another); binaryen and esbuild are the releases dx 0.7.10 itself would fetch
+  # (`wasm_opt.rs`: version_127, `esbuild.rs`: 0.27.3), each checked against its digest here — the publisher's own
+  # (binaryen's `.sha256`, npm's sha512 integrity), taken 2026-12-08. Moving dx in tools.txt means checking these.
+  #
+  # **Then the interface in a browser** (scripts/test-browser.sh): the build served by the control plane on MySQL,
+  # axe-core on the main screens in both themes — any WCAG 2.0/2.1 A or AA violation fails unless
+  # e2e/axe-exceptions.txt lists it with its reason — and the keyboard's paths axe cannot see: the sign-in's order,
+  # the skip link, a screen change's title, focus and announcement, a dialog's trap and Escape, the phone's menu.
+  # In Playwright's image by digest, the one ci.yml's `e2e` pins, on the runner's network.
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    defaults:
+      run:
+        working-directory: vectispire-rust
+    env:
+      BINARYEN_URL: https://github.com/WebAssembly/binaryen/releases/download/version_127/binaryen-version_127-x86_64-linux.tar.gz
+      BINARYEN_SHA256: c8ebe5d00c978601086bcad33b2c80fcfe33d6a8b87b754ba4ea86a9a16cc316
+      ESBUILD_URL: https://registry.npmjs.org/@esbuild/linux-x64/-/linux-x64-0.27.3.tgz
+      ESBUILD_SHA256: 066e20cdb882994160e18524a552b97e03648eb9aa0c7cdf5680a6493be65ab2
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # No job pushes: the token is not left in .git/config for a build script or a test to read.
+          persist-credentials: false
+      - name: the pinned toolchain, and the browser's target
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustup target add wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: vectispire-rust -> target
+          # The tools install-tools.sh builds (cargo-deny, dx…), rebuilt only when tools.txt moves.
+          cache-directories: ~/.cache/vectispire/rust-tools
+          key: ${{ hashFiles('vectispire-rust/security/tools.txt') }}
+          save-if: ${{ github.event_name == 'push' }}
+      - name: dx and wasm-bindgen, at the versions tools.txt pins
+        run: ./security/install-tools.sh dioxus-cli wasm-bindgen-cli
+      - name: wasm-opt and esbuild, checked against their digests
+        run: |
+          tools="$RUNNER_TEMP/browser-tools"
+          mkdir -p "$tools/binaryen" "$tools/bin"
+          curl -sSfL -o "$tools/binaryen.tgz" "$BINARYEN_URL"
+          echo "$BINARYEN_SHA256  $tools/binaryen.tgz" | sha256sum -c -
+          curl -sSfL -o "$tools/esbuild.tgz" "$ESBUILD_URL"
+          echo "$ESBUILD_SHA256  $tools/esbuild.tgz" | sha256sum -c -
+          # bin/ beside lib/, as the archive has them: a build linking libbinaryen dynamically finds it at ../lib.
+          tar xzf "$tools/binaryen.tgz" --strip-components=1 -C "$tools/binaryen"
+          tar xzf "$tools/esbuild.tgz" --strip-components=2 -C "$tools/bin" package/bin/esbuild
+          echo "$tools/binaryen/bin" >> "$GITHUB_PATH"
+          echo "$tools/bin" >> "$GITHUB_PATH"
+      # The browser's cfg (web-sys, `target_arch = "wasm32"`) is code clippy on the host never reads.
+      - name: clippy for the browser, every warning an error
+        run: cargo clippy -p vectispire-ui --target wasm32-unknown-unknown --features web --locked -- -D warnings
+      - name: the browser build
+        working-directory: vectispire-rust/crates/vectispire-ui
+        env:
+          NO_DOWNLOADS: '1'
+        run: |
+          export PATH="$(../../security/install-tools.sh --bin):$PATH"
+          # dx adds a module of a new hashed name beside the old ones: a bundle restored with the cache would leave
+          # last run's files in what is checked and uploaded below.
+          rm -rf ../../target/dx
+          # `--debug-symbols false`: dx's flag, which overrides Dioxus.toml's `debug` and is true by default — the
+          # standard library's DWARF would otherwise ship to every browser.
+          dx build --release --features web --locked --debug-symbols false
+      # The content security policy (vectispire_server::headers) allows no inline script and no inline style: a dx
+      # that wrote its loader inline would build a page every browser refuses to start, and a `<style>` or `style=`
+      # would render unstyled. And a build that wrote no module, or lost its stylesheet, is no build.
+      - name: the page loads no inline script or style, and the module and the stylesheet are there
+        run: |
+          out=target/dx/vectispire-ui/release/web/public
+          python3 - "$out/index.html" <<'EOF'
+          import sys
+          from html.parser import HTMLParser
+          class Scripts(HTMLParser):
+              def __init__(self):
+                  super().__init__()
+                  self.inline, self.current = [], None
+              def handle_starttag(self, tag, attrs):
+                  if tag == "style" or any(name == "style" for name, _ in attrs):
+                      self.inline.append(f"<{tag}> with a style")
+                  if tag == "script":
+                      self.current = dict(attrs)
+                      if "src" not in self.current:
+                          self.inline.append(self.current)
+              def handle_data(self, data):
+                  if self.current is not None and data.strip():
+                      self.inline.append(data.strip()[:80])
+              def handle_endtag(self, tag):
+                  if tag == "script":
+                      self.current = None
+          page = Scripts()
+          page.feed(open(sys.argv[1], encoding="utf-8").read())
+          if page.inline:
+              sys.exit(f"index.html has an inline script or style the CSP refuses: {page.inline}")
+          EOF
+          grep -q '<link rel="stylesheet" href="/vectispire.css">' "$out/index.html"
+          ls "$out"/assets/*.wasm "$out"/assets/*.js "$out"/vectispire.css > /dev/null
+          wc -c "$out"/index.html "$out"/vectispire.css "$out"/assets/*
+      # Each text file of the build beside its `.br` and `.gz`, as the image has them (scripts/precompress-ui.sh): what
+      # the control plane serves to a browser that accepts them, so the suite below runs on what visitors download.
+      - name: the build precompressed, brotli and gzip
+        run: |
+          command -v brotli > /dev/null || { sudo apt-get update && sudo apt-get install -y --no-install-recommends brotli; }
+          ./scripts/precompress-ui.sh target/dx/vectispire-ui/release/web/public
+          ls target/dx/vectispire-ui/release/web/public/assets/*.wasm.br target/dx/vectispire-ui/release/web/public/index.html.br > /dev/null
+      # **The module's size budgets**: every visitor downloads it before the first screen. Each set at the size
+      # measured when it was last decided plus about 15 %, so a dependency, a feature or a profile that bloats it
+      # fails here and is decided on — raise the number in the same change, with the reason in its message. Two:
+      # the raw module, what the browser compiles, and its brotli, what a browser downloads.
+      - name: the module within its size budgets
+        env:
+          # Raised on 18/12/2026 by the screen review (PR 274: forty screens redrawn, the pager, the scan filters,
+          # the menu icons): 8,087,084 bytes and 1,893,020 brotli, 16 % and 14 % over the 14/12 measure.
+          WASM_BUDGET_BYTES: '9300000' # 8,087,084 bytes on 18/12/2026 (opt-level "z", on Linux), plus 15 %
+          WASM_BROTLI_BUDGET_BYTES: '2177000' # 1,893,020 bytes on 18/12/2026, brotli 11, plus 15 %
+        run: |
+          out=target/dx/vectispire-ui/release/web/public
+          modules=$(ls "$out"/assets/*.wasm | wc -l)
+          [ "$modules" -eq 1 ] || { echo "::error::expected one module, found $modules"; exit 1; }
+          size=$(wc -c < "$out"/assets/*.wasm)
+          packed=$(wc -c < "$out"/assets/*.wasm.br)
+          echo "module: $size bytes, budget $WASM_BUDGET_BYTES; brotli: $packed bytes, budget $WASM_BROTLI_BUDGET_BYTES"
+          [ "$size" -le "$WASM_BUDGET_BYTES" ] || {
+            echo "::error::the module is $size bytes, over its budget of $WASM_BUDGET_BYTES"; exit 1; }
+          [ "$packed" -le "$WASM_BROTLI_BUDGET_BYTES" ] || {
+            echo "::error::the module's brotli is $packed bytes, over its budget of $WASM_BROTLI_BUDGET_BYTES"; exit 1; }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rust-ui
+          path: vectispire-rust/target/dx/vectispire-ui/release/web/public/
+          retention-days: 30
+      # The control plane that serves the build — the debug profile: what is examined is the interface, and the
+      # release profile's optimisation would double the job for nothing it checks.
+      - name: the control plane, to serve the build
+        run: cargo build -p vectispire-server --locked
+      - name: the images the browser suite runs, pulled with retries
+        run: |
+          ../scripts/pull-pinned-image.sh \
+            mysql@sha256:135bc87cce147c3d28cecb9ad270b814cb52805af7ddeea83bfcaf157d05a6b2 \
+            mcr.microsoft.com/playwright@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea
+      - name: axe-core and the keyboard on the main screens (WCAG 2.1 AA)
+        run: ./scripts/test-browser.sh target/dx/vectispire-ui/release/web/public target/debug/vectispire
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: rust-browser-report
+          path: |
+            vectispire-rust/e2e/playwright-report/
+            vectispire-rust/e2e/test-results/
+          retention-days: 7
+
+  databases:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        # `cross` converts a Java database on one engine into a Rust one on the other (MySQL <-> PostgreSQL):
+        # the switch an installation runs, `vectispire migrate`, on both servers at once.
+        engine: [mysql, mysql84, postgres17, postgres19, cross]
+    defaults:
+      run:
+        working-directory: vectispire-rust
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # No job pushes: the token is not left in .git/config for a build script or a test to read.
+          persist-credentials: false
+      - name: the pinned toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: vectispire-rust -> target
+          # The five engines build the same test binaries: one cache, not five.
+          shared-key: rust-databases
+          save-if: ${{ github.event_name == 'push' }}
+      # Starts the server, migrates its `flyway_oracle` with the real Flyway 12.4.0, runs the storage and
+      # HTTP suites — the same script a developer runs. They fail without a server; they never skip.
+      - name: the storage and HTTP suites on ${{ matrix.engine }}
+        run: ./scripts/test-databases.sh ${{ matrix.engine }}
+
+  # **Coverage, measured, and held to a floor per crate that only rises** (review of 11/12/2026; floors from
+  # 14/12/2026): what the tests without a database and the storage and HTTP suites on MySQL 9.4 execute, per crate,
+  # with cargo-llvm-cov at the version tools.txt pins. The report (HTML and the JSON summary) is an artefact and the
+  # table per crate, each beside its floor, is the job's summary. A crate below its floor in coverage-floors.txt fails
+  # the job, and so do a measured crate without a floor and a floor whose crate was not measured — a suite that did not
+  # run must not pass for one that covers nothing new. One global figure would let a well-covered crate pay for a
+  # neglected one. **A floor only rises**: raising one is a one-line commit; lowering one, or removing a crate's, is
+  # refused against the floors of the commit this one follows unless its line says why (`# lowered: …`, `# retired:
+  # …`), which a reviewer then reads (scripts/coverage_floors.py). A failing test still fails it — those are
+  # `checks`' and `databases`' verdicts as well.
+  #
+  # One instrumented build for both runs: `show-env` puts the instrumentation in the environment, so the script a
+  # developer runs (test-databases.sh, which calls `cargo test` itself) is measured unchanged. The test sources
+  # are left out of the figures: a test executing itself says nothing of the code under test.
+  coverage:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    defaults:
+      run:
+        working-directory: vectispire-rust
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The commit this one follows, whose floors the change is compared with.
+          fetch-depth: 0
+          # No job pushes: the token is not left in .git/config for a build script or a test to read.
+          persist-credentials: false
+      # Before the instrumented build: a floor lowered without its reason fails at once. The base is the pull request's,
+      # or the commit the push moved the branch from; a branch's first push has none, and that is said. A base the
+      # history no longer holds (a forced push) fails, said: its floors cannot be read, and skipping would pass.
+      - name: the floors' own tests, and a floor only rises
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          (cd scripts && python3 -m unittest -v test_coverage_floors)
+          if [ -z "$BASE" ] || [ "$BASE" = 0000000000000000000000000000000000000000 ]; then
+            echo "no commit before this one: the floors are compared with nothing"
+          elif git cat-file -e "$BASE:vectispire-rust/coverage-floors.txt" 2>/dev/null; then
+            git show "$BASE:vectispire-rust/coverage-floors.txt" > "$RUNNER_TEMP/previous-floors.txt"
+            python3 scripts/coverage-summary.py --floors coverage-floors.txt --previous "$RUNNER_TEMP/previous-floors.txt"
+          elif git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            echo "no floors at $BASE: these are the first"
+          else
+            echo "::error::$BASE is not in the history (a forced push?): the floors before this change cannot be read"
+            exit 1
+          fi
+      - name: the pinned toolchain, and LLVM's profile tools
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustup component add llvm-tools-preview
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: vectispire-rust -> target
+          # Instrumented artefacts are built with other flags than every other job's: a cache of their own.
+          shared-key: rust-coverage
+          cache-directories: ~/.cache/vectispire/rust-tools
+          save-if: ${{ github.event_name == 'push' }}
+      - name: cargo-llvm-cov, at the version tools.txt pins
+        run: |
+          ./security/install-tools.sh cargo-llvm-cov
+          ./security/install-tools.sh --bin >> "$GITHUB_PATH"
+      - name: the suites, instrumented
+        run: |
+          eval "$(cargo llvm-cov show-env --sh)"
+          cargo llvm-cov clean --workspace
+          cargo test --workspace --locked
+          ./scripts/test-databases.sh mysql
+      - name: the report, the table per crate in the job's summary, and the floors
+        if: ${{ !cancelled() }}
+        run: |
+          # The verdict is the script's, not tee's: without pipefail a crate below its floor passed.
+          set -o pipefail
+          eval "$(cargo llvm-cov show-env --sh)"
+          ignored='/(tests|benches|examples)/|/tests\.rs$'
+          mkdir -p coverage
+          cargo llvm-cov report --ignore-filename-regex "$ignored" --json --summary-only --output-path coverage/summary.json
+          cargo llvm-cov report --ignore-filename-regex "$ignored" --html --output-dir coverage
+          python3 scripts/coverage-summary.py coverage/summary.json --floors coverage-floors.txt | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: rust-coverage
+          path: vectispire-rust/coverage/
+          retention-days: 30
+
+  # **The Kubernetes executor against a real cluster** (decision 0045), as ci.yml's `kubernetes` job ran Java's
+  # `kubernetesTest`: k3s in a privileged container — the image Java's job ran, by tag and digest — the scans'
+  # namespace under Pod Security `restricted`, and the suite calling the API as the agent's service account under
+  # the chart's own Role, read from deploy/helm. The client (REST, exec over `v5.channel.k8s.io`), the executor (a
+  # pod per run, mounts copied in and back, every way of not running the scanner a failure, no pod left), the start's
+  # refusals with the chart's network and admission policies, and a repository scanned by gitleaks, checkov and
+  # semgrep in pods. On the runner, which has Docker; every push, because a client tested by nothing is the wiring
+  # nobody exercised — until this job the Rust executor had only ever met mocks.
+  kubernetes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: vectispire-rust
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # No job pushes: the token is not left in .git/config for a build script or a test to read.
+          persist-credentials: false
+      - name: the pinned toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: vectispire-rust -> target
+          save-if: ${{ github.event_name == 'push' }}
+      # Starts k3s, sets up the namespace, the account and the chart's Role, runs the suite — the same script a
+      # developer runs. Without the cluster the suite fails; it never skips.
+      - name: the Kubernetes executor's suite on k3s
+        env:
+          KEEP: '0'
+        run: ./scripts/test-kubernetes.sh
+
+  # **The Helm chart, rendered and refused** (scripts/check-chart.sh): every value set under ci/ lints and renders,
+  # every one under ci/refused/ is refused for its own reason, the schema's owner stays in the init container, and
+  # the images' tags are the chart's appVersion. Helm by its release digest, as any downloaded tool.
+  chart:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: helm 4.3.3, by its digest
+        run: |
+          curl -fsSLo helm.tgz https://get.helm.sh/helm-v4.3.3-linux-amd64.tar.gz
+          echo "6cdf79e68da335e67f615c89c9ff090ff4733dbfef5ee8fd5f93ffbdd7460656  helm.tgz" | sha256sum -c -
+          tar -xzf helm.tgz linux-amd64/helm && sudo install -m 0755 linux-amd64/helm /usr/local/bin/helm
+          rm -rf helm.tgz linux-amd64
+      - name: the chart, rendered and refused
+        run: scripts/check-chart.sh
+
+  # **The Docker executor against a real daemon** — the one every default installation runs, and until this job
+  # the one no pipeline ran: its suite (vectispire-scanning's `--features docker-tests`) and the control plane's
+  # real-container suites (`--features agent-docker-tests`: a repository scanned end to end by the agent and by the
+  # built-in worker, a report plugin verified and run closed) were run by hand only. On the runner's own daemon, as `kubernetes`
+  # runs k3s; the pinned scanner images, by digest, and MySQL 9.4 started by test-databases.sh. Every push: the
+  # closed shape, the non-root rule, the sweep of a crashed agent's containers and the removal of a dropped run's
+  # are properties of the executor, and a unit test of a request body proves none of them.
+  docker:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    defaults:
+      run:
+        working-directory: vectispire-rust
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # No job pushes: the token is not left in .git/config for a build script or a test to read.
+          persist-credentials: false
+      # The matcher's database, some 3 GB, downloaded at most once a week rather than on every push; the agent
+      # replaces a generation that has aged out itself, as it does on a host.
+      - name: this week
+        id: week
+        run: echo "week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /tmp/vectispire-vulnerability-db
+          key: rust-docker-grype-db-${{ steps.week.outputs.week }}
+          restore-keys: rust-docker-grype-db-
+      - name: the pinned toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: vectispire-rust -> target
+          save-if: ${{ github.event_name == 'push' }}
+      # The same script a developer runs; without the daemon or the database the suites fail, they never skip.
+      - name: the Docker executor's suites
+        env:
+          TMPDIR: /tmp
+        run: ./scripts/test-docker.sh
+
+  # **Key custody in HashiCorp Vault Transit against a real Vault** (crates/vectispire-server/tests/vault.rs):
+  # Vault in dev mode as a service — by tag and digest, as every image — Transit enabled by the script, and the
+  # suite sealing, opening, rotating, refusing an unreachable Vault and a revoked token, and opening a value
+  # written as Java's `VaultKmsProvider` writes it. Java's own test answered for Vault with a stub; a custody
+  # nobody exercised is the wiring that fails the day it is needed. No database.
+  vault:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    services:
+      vault:
+        image: hashicorp/vault:2.2.2@sha256:dfa48c2fa2b0099ccb47681ec5c4804bf5aec9d6879ecfee07ad4b92a5427ad6
+        env:
+          VAULT_DEV_ROOT_TOKEN_ID: vectispire-rust-test-root
+          VAULT_DEV_LISTEN_ADDRESS: 0.0.0.0:8200
+        ports:
+          - 8200:8200
+        options: --cap-add=IPC_LOCK
+    defaults:
+      run:
+        working-directory: vectispire-rust
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # No job pushes: the token is not left in .git/config for a build script or a test to read.
+          persist-credentials: false
+      - name: the pinned toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: vectispire-rust -> target
+          save-if: ${{ github.event_name == 'push' }}
+      # The service's Vault, named to the script, which then starts none of its own; it fails without it, never
+      # skips.
+      - name: the Vault Transit suite
+        env:
+          VECTISPIRE_TEST_VAULT_ADDR: http://127.0.0.1:8200
+          VECTISPIRE_TEST_VAULT_TOKEN: vectispire-rust-test-root
+        run: ./scripts/test-vault.sh
+
+  # **The antivirus on uploads against a real clamd** (crates/vectispire-server/tests/clamav.rs, ASVS V5.4.3): the
+  # pinned `clamav/clamav` image — by tag and digest, the one docker-compose.yml ships, with the signatures it carries
+  # and freshclam off — and MySQL 9.4, both started by the script on the runner's daemon. The start's check (PING, the
+  # largest upload streamed, a StreamMaxLength too small refused), EICAR refused 422 and audited with nothing stored
+  # on the proof, workbook, rule-set and VEX routes, a clean file stored, and clamd gone after the start refusing
+  # the upload 503 with nothing stored. Every push: a fail-closed path nobody exercised is the one that opens.
+  clamav:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: vectispire-rust
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # No job pushes: the token is not left in .git/config for a build script or a test to read.
+          persist-credentials: false
+      - name: the pinned toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: vectispire-rust -> target
+          save-if: ${{ github.event_name == 'push' }}
+      # The same script a developer runs; without clamd or the database the suite fails, it never skips.
+      - name: the antivirus suite
+        run: ./scripts/test-clamav.sh
+
+  # **The images, started before anyone believes them** (vectispire-rust/Dockerfile and Dockerfile.agent): a build that
+  # passes says nothing of a binary missing a library on the runtime image, an interface left out of it, a probe that
+  # never answers or a user that is root. scripts/test-image.sh starts the control plane against MySQL 9.4 — by the
+  # digest test-databases.sh pins —, waits for the image's own HEALTHCHECK, reads the interface from it, signs the
+  # bootstrap account in, and starts the agent beside it to be refused. Every push; on the runner's own daemon, from
+  # the repository's root, which each Dockerfile's ignore list narrows to the Rust tree.
+  image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # No job pushes: the token is not left in .git/config for a build script or a test to read.
+          persist-credentials: false
+      - name: the control plane's image
+        run: docker build --build-arg GITHUB_SHA -f vectispire-rust/Dockerfile -t vectispire-rust:ci .
+      - name: the agent's image
+        run: docker build -f vectispire-rust/Dockerfile.agent -t vectispire-rust-agent:ci .
+      - name: both started, against MySQL
+        run: ./vectispire-rust/scripts/test-image.sh vectispire-rust:ci vectispire-rust-agent:ci
+
+  # **The restore, executed** (docs/en/BACKUP_AND_RESTORE_RUST.md): Java's nightly `restore` for Vectispire 2, and
+  # the half Java's drill named as its gap — the keys. scripts/restore-drill.sh writes data through the API under two
+  # keys (one value sealed before a rotation), dumps the running database, loses audited actions after the dump,
+  # restores into an empty one, starts this commit's image and reads every field back, the chain verified and the live
+  # mirror counting what the restore lost, a TOTP sign-in opening a sealed secret; then the same restore without the
+  # previous key, with the wrong key — said in the log and the census, the sealed columns byte for byte untouched —
+  # with the right keys again, and with none, refused. On every push rather than nightly: `nightly.yml` lives on
+  # `main`, which the Rust tree is not on yet, and a drill that never fires is the belief it was written to replace.
+  restore:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [mysql, postgres]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # No job pushes: the token is not left in .git/config for a build script or a test to read.
+          persist-credentials: false
+      - name: the control plane's image
+        run: docker build --build-arg GITHUB_SHA -f vectispire-rust/Dockerfile -t vectispire-rust:restore .
+      - name: backed up, restored, read back — with and without the keys, on ${{ matrix.engine }}
+        run: ./vectispire-rust/scripts/restore-drill.sh vectispire-rust:restore ${{ matrix.engine }}
+
+  # **The previous release's agent against this commit's control plane** (decision 0043 §2, as Java's `previous-agent`
+  # in ci.yml): the control plane serves an agent of its own minor and of the previous one, so
+  # `vectispire_domain::agent` holds a range, `OLDEST_SERVED` to `CURRENT`, and a change that agent would not
+  # understand is made in two releases (vectispire-rust/ARCHITECTURE.md). Unit tests hold the range; only the released
+  # agent, unmodified, says whether this commit still speaks its contract. scripts/previous-agent.sh takes the newest
+  # `v2.*` release's agent image by digest, verified with cosign against `release-rust.yml`'s identity at that tag
+  # (scripts/release-image.sh, the Java checks' one copy), starts this commit's image on MySQL 9.4 with its worker
+  # off, queues an image scan, and fails unless that agent claims it, completes it and reports the release's version.
+  # **Before the first `v2.*` release there is no previous agent**: the script says so — a notice and the job's
+  # summary — and passes explicitly; it is never skipped by a condition here, where a skipped job would read as
+  # nothing at all. The matcher's database comes from the `docker` job's weekly cache, restored only.
+  previous-agent:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The tags: the previous release is the newest `v2.*` this commit descends from.
+          fetch-depth: 0
+          persist-credentials: false
+      - name: this week
+        id: week
+        run: echo "week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /tmp/vectispire-vulnerability-db
+          key: rust-docker-grype-db-${{ steps.week.outputs.week }}
+          restore-keys: rust-docker-grype-db-
+      - name: this commit's control plane image
+        run: docker build --build-arg GITHUB_SHA -f vectispire-rust/Dockerfile -t vectispire-rust:previous-agent .
+      - name: the previous release's agent claims and completes a scan
+        run: ./vectispire-rust/scripts/previous-agent.sh vectispire-rust:previous-agent
+
+  # **The upgrade drill** (Java's `upgrade` in nightly.yml, for Vectispire 2): the previous control plane writes data
+  # through its API — accounts, a solution and a project, targets, sealed secrets, keys, a SARIF import and its issues,
+  # a queued scan, triage decisions, a declared control, the audit trail —, this commit's image starts on the same
+  # database, migrates it, becomes healthy and reads every field back unchanged, unless
+  # vectispire-rust/upgrade/accepted-rewrites.txt declares the migration that rewrites it
+  # (vectispire-rust/scripts/upgrade-drill.sh). It starts from the newest `v2.*` release by digest, verified with
+  # cosign against `release-rust.yml`'s identity; **before the first one, from an explicit fallback** — the image
+  # built at the parent of the newest commit that changed the schema, which the run names in a warning and in the
+  # job's summary.
+  #
+  # **On the pushes and pull requests that moved its ground**: the schema, the storage crate that reads it, the drill
+  # itself or this file. Rust has no nightly — a scheduled workflow runs from the default branch only, where this file
+  # does not live — and the job builds two images, so it does not run on every push; a run that has nothing to check
+  # says so in its summary and passes, never skipped by a condition that would read as nothing at all. A range that
+  # cannot be resolved (a force push, a new branch) counts as moved. The other ground — a reader in the server that no
+  # longer understands a stored value — is the reason the fallback starts one schema back rather than at HEAD's.
+  upgrade-drill:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [mysql, postgresql]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The tags and the history: the release, or the fallback's commit, is found in them.
+          fetch-depth: 0
+          persist-credentials: false
+      - name: the comparison's own tests
+        working-directory: vectispire-rust/scripts
+        run: python3 -m unittest -v test_upgrade_drill_compare
+      - name: did the drill's ground move
+        id: ground
+        env:
+          BEFORE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+          ENGINE: ${{ matrix.engine }}
+        run: |
+          paths=(vectispire-rust/crates/vectispire-storage vectispire-rust/upgrade
+                 vectispire-rust/scripts/upgrade-drill.sh vectispire-rust/scripts/upgrade_drill_compare.py
+                 .github/workflows/rust.yml scripts/release-image.sh)
+          if [ -z "$BEFORE" ] || ! git cat-file -e "$BEFORE^{commit}" 2> /dev/null \
+             || [ "$BEFORE" = 0000000000000000000000000000000000000000 ]; then
+            echo "the range cannot be resolved: counted as moved"
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          elif git diff --quiet "$BEFORE" HEAD -- "${paths[@]}"; then
+            said="Nothing the upgrade drill reads changed since ${BEFORE:0:12} (the schema, the storage crate, the drill, this workflow): not run."
+            echo "::notice title=upgrade-drill::$said"
+            printf '### upgrade-drill (%s)\n\n%s\n' "$ENGINE" "$said" >> "$GITHUB_STEP_SUMMARY"
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          else
+            git diff --stat "$BEFORE" HEAD -- "${paths[@]}"
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: this commit's control plane image
+        if: steps.ground.outputs.run == 'true'
+        run: docker build --build-arg GITHUB_SHA -f vectispire-rust/Dockerfile -t vectispire-rust:upgrade-drill .
+      - name: the previous control plane's data, read back after the upgrade on ${{ matrix.engine }}
+        if: steps.ground.outputs.run == 'true'
+        env:
+          ENGINE: ${{ matrix.engine }}
+        run: ./vectispire-rust/scripts/upgrade-drill.sh vectispire-rust:upgrade-drill

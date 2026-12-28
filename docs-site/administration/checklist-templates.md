@@ -9,6 +9,8 @@ Open it from **Administration → Checklist templates**. Decision
 [0032](https://github.com/asmolabs/vectispire/blob/main/docs/architecture/en/decisions/0032-security-checklists.md)
 records why it works the way it does.
 
+![Checklist templates: imported versions with layout, publication status, line count and workbook upload form.](../assets/screens/en/checklist-templates.png)
+
 !!! info "Never published in one step"
     A workbook becomes a **draft**. Somebody confirms where the checklist is in it and what its
     answer words mean, its lines are paired with the previous version, and only then is it
@@ -24,6 +26,66 @@ records why it works the way it does.
 | Set a draft aside | yes, the author included | no | no |
 
 The auditor sees every screen described below without a single control that changes anything.
+
+## Installing a checklist package
+
+A **checklist package** is one JSON file that carries the workbook *and* everything sections 1, 2
+and 4 and the measured lines below would have you state by hand: the layout, the proof some lines
+ask for, the rule each measured line is bound to. It is written once, beside the workbook, by
+whoever owns the checklist, and installed from the templates screen — **Install a checklist package**, at
+the top — or in one call:
+
+```bash
+curl -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+     --data-binary @release-1.1.checklist.json "$VECTISPIRE/api/v1/checklist-packages"
+```
+
+```json
+{
+  "schemaVersion": "1.0",
+  "slug": "release-checklist",
+  "name": "Release checklist",
+  "label": "1.1",
+  "workbook": {"fileName": "release.xlsx", "sha256": "…", "base64": "UEsDB…"},
+  "layout": {
+    "sheet": "Checklist",
+    "columns": {"id": "A", "control": "D", "contact": "E", "kpi": "F", "answer": "G", "comment": "H"},
+    "firstItemRow": 6, "lastItemRow": 32,
+    "header": {"date": {"label": "B3", "value": "C3"}, "product": {"label": "G3", "value": "H3"}},
+    "answers": {"yes": "yes", "no": "no"}
+  },
+  "evidence": [{"itemKey": "id:SEC-13", "evidenceKind": "file", "evidenceValidityMonths": 12}],
+  "rules": [
+    {"itemKey": "id:SEC-09", "rule": {"kind": "dependency_analysis", "maxAgeDays": 8, "requireSchedule": true}}
+  ]
+}
+```
+
+- **The workbook is inside**, in standard base64, at most 10 MB once decoded — held to every guard
+  of section 1, and screened by the antivirus when one is configured. When `sha256` is stated, a
+  package whose workbook is another file is refused: the layout and the rules were written against
+  one file.
+- **`layout`, `evidence` and `rules`** are what the layout, evidence and rules routes take, with the
+  same refusals. A line is named by its key as a version shows it: `id:…` when the layout names an
+  identifier column, `text:…` otherwise. A package with an identifier column is the one that stays
+  readable.
+- **All or nothing.** The package is read whole before anything is written. A rule or a proof on a
+  line the workbook does not have under that layout refuses the package, and no draft is left
+  behind. The draft, its layout and its lines are then written in one transaction: a failure
+  part-way leaves no draft either, and the package can simply be installed again.
+- **The result is a draft**, with nothing left to fill in: every line of `rules` is measured and
+  answered by Vectispire in each project's checklist. **It is not published**: publishing stays
+  section 5's gesture — with four-eyes on, by somebody other than the account that installed it.
+- **One draft at a time**, as for an import: installing over an existing draft is refused (409
+  `checklist-template-has-draft`). A package installed on an existing slug is that template's next
+  version; its lines keep their answers by key.
+- The audit log holds the same four entries as the gestures made by hand — imported, layout
+  confirmed, evidence set, rules bound — under the installer's name.
+
+**One rule for every project's imports.** A declared source's slug is unique across the installation,
+so a scope naming one (`import:<source>/<tool>`) measures one product. A package meant for every
+project names the tool alone, with a star for the source: `import:*/sonarqube` reads that tool's
+imports and findings on the project's own repositories, whichever source deposited them.
 
 ## 1. Import a workbook
 
@@ -138,7 +200,7 @@ high" against a rule that allows five is the disagreement this layout is there t
 kind, state its parameters, and **Keep this rule**; **Preset: secrets at zero** fills the rule
 decision 0032 names (the secret step, critical and high at zero open, evidence at most seven days
 old). A findings rule's built-in steps are ticked; a plugin (`plugin:<id>`) or a tool a SARIF source
-declares (`import:<source>/<tool>`) is typed, and the field suggests the plugins registered and the
+declares (`import:<source>/<tool>`, or `import:*/<tool>` for that tool whichever source deposited it) is typed, and the field suggests the plugins registered and the
 tools of the SARIF sources declared. The form refuses, in words and before sending, what the server
 would refuse. Choosing **No rule** and **Measure by no rule** unbinds the line.
 
@@ -449,78 +511,6 @@ With four-eyes on, the platform refuses to be left with a single account able to
   stays readable and exportable. With four-eyes on, it is retired by somebody who did not write it.
 - **Set the draft aside** when it should never be published. That changes nothing any project
   attests to, so it asks nobody else, and the version shows as *retired*.
-
-## OWASP ASVS 5.0: three workbooks to import {#owasp-asvs}
-
-The [OWASP Application Security Verification Standard](https://owasp.org/www-project-application-security-verification-standard/)
-5.0.0 is offered as three ready-made workbooks, one per level. Each holds every requirement of its
-level and of the levels below it, since ASVS levels are cumulative:
-
-| Download | Requirements |
-|---|---|
-| [`asvs-5.0.0-L1.xlsx`](../assets/asvs/asvs-5.0.0-L1.xlsx) | 70 |
-| [`asvs-5.0.0-L2.xlsx`](../assets/asvs/asvs-5.0.0-L2.xlsx) | 253 |
-| [`asvs-5.0.0-L3.xlsx`](../assets/asvs/asvs-5.0.0-L3.xlsx) | 345 |
-
-The same files are attached to every release, each with a Sigstore bundle that you verify like
-the jar's. They are generated from OWASP's own CSV, pinned by its SHA-256, and the same CSV always
-produces the same bytes. Decision
-[0051](https://github.com/asmolabs/vectispire/blob/main/docs/architecture/en/decisions/0051-asvs-is-a-checklist-template-a-model-suggests-a-person-answers.md)
-records why ASVS is a template and not a module of its own.
-
-**Nothing is imported for you.** Whether ASVS applies to your organisation, and which level, is your
-decision. A template made from one of these workbooks is imported, checked and published like any
-other, under four-eyes approval when that is on.
-
-**Licence.** The workbooks are an adaptation of ASVS and are distributed under
-[CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), not under Vectispire's Apache
-licence. Their first sheet, **About**, names the source, the version, the licence and the CSV's
-digest. Keep it: the importer reads only the checklist sheet, and a document signed from the
-template still carries the attribution.
-
-### Importing one
-
-1. [Import](#1-import-a-workbook) the workbook under a slug that names the level, such as `asvs-5-l2`.
-   A project that later changes level opens the other level's template.
-2. On [the layout](#2-confirm-the-layout-on-the-sheet-itself), the reader proposes the checklist
-   sheet (`ASVS 5.0.0 L2`), the header in row 1, the items from row 2, and these columns: **B**
-   domain (the chapter, `V8 Authorization`), **C** objective (the section), **D** control (the
-   requirement text), **E** answer, **F** comment. **Add the two it leaves for you:**
-    - **A** as the **identifier**. The ASVS id (`V8.2.1`) then becomes each item's key. It is the
-      same in all three workbooks, so an answer follows its requirement from one level to the next
-      and from one version of the template to the next.
-    - **G** as the **KPI**. It holds `ASVS level 1`, `2` or `3`, the lowest level that requires the
-      line. It stays text, and no threshold is read from it.
-3. Map the answer words: **Yes** to yes, **No** to no, and tick *not applicable* with
-   **Not applicable**. Some chapters do not apply to many applications, such as V17 WebRTC or V10
-   OAuth and OIDC. The comment a not-applicable answer requires is the justification an assessor
-   reads.
-4. [Say what proof each line asks for](#4-say-what-proof-each-line-asks-for), then
-   [publish](#5-publish).
-
-The workbook has no header cells (date, product, author). Leave them empty: the signed document and
-`checklist.json` already name the project, the revision and who signed it.
-
-The workbooks are in English: OWASP does not yet publish a translation of 5.0 in the same
-machine-readable form.
-
-### Lines a rule can measure — suggestions only
-
-Most of ASVS is design, such as authorization, authentication, session management and logging. No
-scanner measures that: a person reads the code. A few lines can rest partly on a measurement.
-**None of them is bound in the workbook.** Binding a line to a rule is a decision you make on the
-draft, as for any template. The table below lists candidates for you to review, not bindings to
-copy.
-
-| Line | Level | A rule to consider | What it shows, and what it does not |
-|---|---|---|---|
-| V15.2.1, components within their remediation time frames | 1 | `dependency_analysis`, with `thresholds` on open vulnerabilities and `requireSchedule` | That dependencies were analysed recently and the open vulnerabilities stay under your thresholds. The time frames themselves are your documentation's, and V15.1.1 asks for them to be written. |
-| V15.1.2, an inventory (SBOM) of third-party components | 2 | `dependency_analysis` | That each repository has a recent SBOM. Not that components come from trusted, maintained repositories. |
-| V13.3.1, secrets held in a secrets management solution | 2 | `findings_threshold` on `builtin:secret`, every count at zero | That no secret is found in the tree. Not that a vault is used, nor how secrets are created, rotated and destroyed. |
-| V1.2.4 and V1.2.5, database and OS command injection | 1 | `findings_threshold` on `builtin:sast` | That static analysis read the code and its open findings meet your thresholds. A clean report is not proof that every query is parameterised. |
-
-A measurement that passes is evidence for a line, not its answer. A person still answers *yes*, and
-where the rule does not cover the whole requirement, the comment should say what else was checked.
 
 ## Refusals, for scripts and integrations
 

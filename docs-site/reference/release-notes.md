@@ -20,152 +20,25 @@ reason in `ci/openapi/accepted-breaks.txt`. The rule covers the interface's own
 calls: they use the same API. Before 1.0 a minor may still break, and says so under *Before you
 upgrade*.
 
-## 1.0.0-rc.4 — 2026-12-12
+## 2.0.0-rc.1
 
-What follows is against 1.0.0-rc.3.
+The first candidate of Vectispire 2: the control plane, its agent and its interface rewritten in Rust, which
+converts a Vectispire 1.0 final database once, offline. The complete notes — what changes against 1.0 and
+every new screen — are attached to the release and kept in
+[`vectispire-rust/release-notes/2.0.0.en.md`](https://github.com/asmolabs/vectispire/blob/rust-2/vectispire-rust/release-notes/2.0.0.en.md).
 
-### Before you upgrade {#before-you-upgrade-100-rc4}
+### Before you upgrade {#before-you-upgrade-200-rc1}
 
-- **One migration.** V106 creates `t_triage_rule` and adds a nullable `triage_rule_id` to `t_issue` and a
-  nullable `rule_id` to `t_issue_triage_event`, each with its foreign key. It rewrites no row.
-- **The agent contract is unchanged**: an rc.3 agent is served as before.
-
-### Changes an integration can see {#changes-an-integration-can-see-100-rc4}
-
-All additive.
-
-- **`/api/v1/triage-rules`**: list (`?state=`), propose, read, `/{id}/matches`, and `approve`, `refuse`,
-  `retire`, `revoke`. Signed-in accounts only; an API key cannot propose a rule.
-- **An issue carries `triageRuleId`**, null unless a standing rule settled it; a history decision carries
-  `ruleId` and the origin `rule`, and the history CSV ends with a `decision_rule_id` column.
-- **The exceptions register** gives each entry a `rule_id`, and its first page a `rules` list.
-- **Two SIEM events**: `VECTI-SEC-042` when a standing rule becomes active, `VECTI-SEC-043` when one is
-  retired or revoked. Seven audit operations `TRIAGE_RULE_*`.
-- **SARIF**: an issue a rule settled says so in its suppression, with the rule and its approver.
-- **`GET /api/v1/build`**: the running build's `version` and the full `commit` it was built from, for any
-  signed-in account and never anonymously. `META-INF/build-info.properties` carries `build.commit`.
-
-### New {#new-100-rc4}
-
-- **Standing triage rules** ([Issues and triage](../guide/issues.md#standing-triage-rules),
-  [decision 0050](https://github.com/asmolabs/vectispire/blob/main/docs/architecture/en/decisions/0050-a-standing-triage-rule-decides-new-issues-it-never-hides-a-finding.md)).
-  A decision made once for a repository or a project — a type, an identifier, a path pattern, a status and
-  its justification, until a review date — settles every matching issue a scan creates. It never filters a
-  finding: the issue is created, settled and recorded as *by standing rule #N*. A rule is approved like the
-  decision it repeats, and one about secrets names an exact rule id and a directory, lasts 90 days at most
-  and always takes two people. Revoking a rule sends its issues back to review; retiring it leaves them
-  settled. Issues that already exist are left to a bulk triage, from the backlog the rule's page links to.
-  Rule reviews and a solution scope come in a later minor.
-- **The footer names the build**: the version and the first twelve characters of the commit, the full
-  commit in its tooltip. The version alone does not tell two builds apart — every build of `develop` after
-  a tag states that tag's version. An image built from a Dockerfile, whose context carries no `.git`, shows
-  the version alone.
-- **Image targets on the Kubernetes executor** ([Installation](../getting-started/installation.md#agents-without-docker),
-  decision 0045 §8). An agent running scanners as pods now scans images too: crane, pinned, copies the image for
-  the platform asked in a pod of its own, online, with `agents.kubernetes.registryCredentials`' entry for its
-  registry, and the cataloguer and the matcher read the archive offline. An archive of another platform fails the
-  step rather than being scanned. Such an agent now announces image targets, so the control plane hands it image
-  scans it used to keep for a Docker agent. `VECTISPIRE_KUBERNETES_COPY_IMAGE` names a mirror of the copy image.
-- **OWASP ASVS 5.0.0 as three checklist workbooks**, one per level (L1 70 requirements, L2 253, L3 345)
-  ([Checklist templates](../administration/checklist-templates.md#owasp-asvs),
-  [decision 0051](https://github.com/asmolabs/vectispire/blob/main/docs/architecture/en/decisions/0051-asvs-is-a-checklist-template-a-model-suggests-a-person-answers.md) §1).
-  Generated from OWASP's CSV, pinned by its digest, and attached to each release beside `SHA256SUMS`; they import
-  through the existing checklist importer. Distributed under CC BY-SA 4.0, as an adaptation of ASVS.
-
-### Fixed {#fixed-100-rc4}
-
-- **A user's authorized projects can be picked again.** In the *Visibility* dialog of the users screen, and in a
-  team's, the list opened inside the dialog and was clipped to a strip nobody could tick; it now opens over the
-  page. Seven other drop-downs in dialogs (agents, API keys, gate policies, repositories) had the same fault.
-- **An agent replaces a copy of the matcher's database the matcher can no longer read.** The hourly check asked
-  only whether a newer database was published, never whether the copy on disk still read: a copy whose checksum no
-  longer matched passed as current, one cut short as stale and kept through every failed download, and every
-  dependency step failed on it until the next database was published or the cache was deleted by hand. The copy is
-  now read back offline first; refused, it is replaced by a download, and while none can be had the step fails
-  rather than matching against it.
-- **An image is scanned for the platform asked, and only that one.** The export pulled the image for its platform
-  and saved it with none: on the containerd image store (Docker Desktop, Docker Engine 29's default) an arm64 host
-  failed the step for a multi-architecture image, or scanned its arm64 variant in silence. The save now names the
-  platform, and whatever the daemon the archive is checked: an image of another platform, or an archive that cannot
-  be read, fails the step rather than being scanned. A platform that is not `os/architecture[/variant]` is refused
-  before the pull.
-
-## 1.0.0-rc.3 — 2026-12-02
-
-What follows is against 1.0.0-rc.2.
-
-### Before you upgrade {#before-you-upgrade-100-rc3}
-
-- **Three migrations.** V103 adds three nullable columns to `t_forge_repository`, the branch reading of each
-  discovered repository; V104 drops the unique key that allowed one import link per forge repository, so that a
-  repository can be imported on several branches; V105 creates `t_scan_evidence` and adds three columns to `t_scan`
-  (`scanned_commit`, `scanned_image_digest`, `evidence_reported`, the last `false` on existing rows). None rewrites a row.
-- **Upgrade the agents after the control plane, as always.** An rc.2 agent is still served and reports no
-  provenance: its scans say so, and their evidence bundle carries the SBOM alone.
-- **A change review naming no branch now reads the branch the target scans**, and the forge's default branch only
-  for a target that names none. A target added by hand is cloned on `main` when no branch was typed, so its
-  reading moves to `main` too — what is scanned.
-- **An import from the upstream rule catalogue now leaves out its `audit` and `LOW`-confidence rules**, rule by
-  rule. A set already stored is unchanged; the next import is smaller, and activating it is guarded by the count of
-  the open issues its missing rules would close. Tick the new boxes to keep them.
-
-### Changes an integration can see {#changes-an-integration-can-see-100-rc3}
-
-- **The import takes `branches`** (`default` and tracked names), and its preview and result say per branch what
-  was created or skipped: `ForgeImportedTarget.branch`, `ForgeSkippedImport.branch`, and the skip reasons
-  `branch_absent` and `branch_unknown`.
-- **The import takes `schedule`** (`default`, `daily`, `weekly`, `monthly`), and its preview reports
-  `scheduleIntervalMinutes`, null for the installation default.
-- **The selection filters on `branches`** (any of the names); `unjudged` may count `branch`.
-- **A discovered repository carries `trackedBranches`** (null when the forge did not say), a candidate
-  `importedTargets`, and the candidates page the configured `trackedBranches`.
-- **`POST /api/v1/rule-sets/catalogue` takes `includeAuditRules` and `includeLowConfidenceRules`**, `false` when
-  absent, and the preview answers `auditRules` and `lowConfidenceRules`, rules counted by language
-  ([rule sets](../administration/rule-sets.md#from-the-upstream-catalogue)).
-- **A checklist line carries `profiles`**, the profiles its contact cell names by the contacts route's keys (`PO`,
-  `ARCH`; none for `AUTO`), and **a contact carries `mine`**, whether its linked account is the caller's.
-
-### New {#new-100-rc3}
-
-- **One target per branch from a forge import.** Discovery reads which of `main`, `master` and `develop` each
-  repository has (`VECTISPIRE_FORGES_DISCOVERY_TRACKEDBRANCHES` names others), the selection shows and filters
-  them, and the import makes a target on each branch chosen — `acme/api` and `acme/api (develop)`, each with its
-  own findings. See [Forge connections](../administration/forge-connections.md#selecting-and-importing).
-- **Fewer false positives from the rule catalogue.** Its `audit` rules flag a construct to review rather than a
-  confirmed flaw, and its `LOW`-confidence rules a match their authors call often wrong: 1,059 of its 2,007 rules at
-  `f1d2b562b414`. The import leaves them out by default, cutting a file at its rules and keeping the others, with
-  no rule renamed; a rule that declares neither is kept. See
-  [Rule sets](../administration/rule-sets.md#from-the-upstream-catalogue).
-- **A checklist's lines filter by whom they are asked of.** Choose one or more profiles of the contact column —
-  *PO*, *BA*, *Arch* — or **My lines**, the profiles linked to your account on the Contacts card, and tick
-  **Still to fill in only**. The header and the submission still weigh every line. See
-  [Security checklists](../guide/security-checklists.md#filtering-the-lines).
-- **A repository's latest SBOM from its card.** **SBOM** on a repository's card names the scan the documents
-  come from and saves its Syft SBOM or its CycloneDX document with VEX — the CLI's choice of scan, no new route.
-  See [Exports](../guide/exports.md#sbom).
-- **Each scan keeps how it was made, and what its scanners said.** A **Provenance** card on the scan's page
-  names each scanner's image digest, version, start, end and exit code, Grype's database, Semgrep's rule set,
-  the Gitleaks configuration and the commit scanned; **Download evidence** saves a zip signed by the platform's
-  key with the raw JSON of Syft, Grype, Semgrep, Gitleaks and Checkov — secret values removed on the agent
-  before they leave it. For write accounts and auditors; audited and sent to the SIEM as `VECTI-SEC-041`. See
-  [Scan evidence](../guide/exports.md#scan-evidence) and
-  [decision 0049](https://github.com/asmolabs/vectispire/blob/main/docs/architecture/en/decisions/0049-each-scan-keeps-its-evidence.md).
-
-- **A forge import chooses its targets' schedule**: the installation default, daily, weekly or monthly (every
-  30 days), one choice for the whole import. Each target counts its interval from its own first scan, or from
-  its slot spread over the first interval when none is queued, so an import's targets do not come due together.
-  See [Forge connections](../administration/forge-connections.md#selecting-and-importing).
-
-### Fixed {#fixed-100-rc3}
-
-- **The control plane runs Tomcat 11.0.29**, not the 11.0.27 Spring Boot 4.1 manages: eight high or critical
-  advisories published against 11.0.27 (CVE-2026-106012, -116561, -116600, -116830, -117517, -118028, -118233,
-  -118436) are fixed there.
-- **The header shows the instance's name with its own case**: `CloudSecElection`, no longer `CLOUDSECELECTION`.
-- **A checklist line answered automatically no longer reads *Declared, not measured* once its measurement
-  lapses.** The badge is dated (*Automatic — measured by Vectispire on …, no data since*) and the measurement
-  reads *Measured before, no data now*. The line's labels keep their space: *Answer: No*, *Evidence: none
-  attached*, and *Measured by* before its rule.
+- **The switch is a conversion**, `vectispire migrate`, into a new, empty database; the Java database is only
+  read. Follow the switch guide step by step. The Java agent is not served: replace it with the Rust agent.
+- **Java's `USER` could triage; Vectispire 2's reads.** `DEVELOPER` triages, `USER` reads and fills checklists
+  in. Converted accounts keep their role: promote the people who triaged.
+- **Every account but a plain `USER` signs in with a second factor**, developers included: each enrols an
+  authenticator app at its next sign-in.
+- **Docker Compose publishes on `127.0.0.1` only**: a TLS proxy in front, or `VECTISPIRE_PUBLISH_ADDRESS`.
+- **The Helm chart is 2.0.0** and refuses to render without `clamav.address` or `clamav.acknowledgeUnscanned`.
+- **A Vault over plain HTTP is refused** unless it is on this machine.
+- **The image is tagged `2.0.0-rc.1` only**, as a pre-release; `latest`, `2` and `2.0` do not move.
 
 ## 1.0.0-rc.2 — 2026-11-12
 

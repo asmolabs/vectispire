@@ -61,8 +61,9 @@ validité, l'état de chiffrement, la dernière découverte et le nombre de cibl
    noms ou, en cochant *Modifier dépôt par dépôt*, par dépôt : une autre solution, un autre projet, ou
    *Aucun projet* ; les noms existants sont suggérés. L'identifiant de clonage par hôte — la proposition,
    aucun, un jeton HTTPS lié à cet hôte ou une clé SSH. *Analyser chaque nouvelle cible une fois maintenant*
-   (désactivé par défaut) et les secondes entre deux premières analyses (10 à 600). Le *Calendrier des réanalyses* de chaque nouvelle cible — le défaut de l'installation, quotidienne, hebdomadaire ou mensuelle. Puis **Aperçu** : cibles
-   créées, dépôts ignorés et pourquoi, dépôts refusés avec la raison du formulaire (l'import est refusé en
+   (désactivé par défaut) et les secondes entre deux premières analyses (10 à 600). Le *Calendrier des
+   réanalyses* de chaque nouvelle cible — le défaut de l'installation, quotidien, hebdomadaire ou mensuel. Puis
+   **Aperçu** : cibles créées, dépôts ignorés et pourquoi, dépôts refusés avec la raison du formulaire (l'import est refusé en
    entier tant qu'il y en a un), solutions et projets réutilisés ou créés, l'identifiant et **qui verra
    chaque cible** — les administrateurs, plus les comptes et équipes ayant accès à un projet réutilisé ; les
    cibles d'un nouveau projet ne sont visibles que des administrateurs. Toute modification après l'aperçu en
@@ -297,15 +298,24 @@ branche par défaut pour un dépôt vide, et *fork* seulement quand GitLab nomme
 nomme que si le jeton peut le lire). Un dépôt dans l'espace personnel d'un utilisateur est listé et marqué
 `personal` : la sélection le proposera décoché.
 
-**Les branches suivies qu'il porte** (`trackedBranches`) : `main`, `master` et `develop`, à moins que
-`vectispire.forges.discovery.tracked-branches` n'en nomme d'autres (dix au plus). Comme le langage, elles ne sont
-demandées que pour un dépôt nouveau, actif depuis leur dernière lecture, doté d'une autre branche par défaut, ou lu
-sous d'autres noms : une requête par nom — `GET /projects/:id/repository/branches/:name` sur GitLab, `GET
-/repos/:owner/:repo/branches/:name` sur GitHub — et aucune pour la branche par défaut, présente par définition.
-Un 404 vaut *absente* ; tout autre refus laisse les branches du dépôt **inconnues**, jamais *aucune*. **Une limite
-de débit, l'échéance de l'exécution ou une forge qui ne répond plus n'arrêtent que la lecture des branches** :
-l'exécution n'en devient pas partielle, les dépôts non atteints gardent ce qu'une exécution précédente a lu et
-sont interrogés à la suivante, et `detail` le dit.
+**Branches suivies.** Outre la branche par défaut, une découverte demande à la forge si chaque dépôt porte les
+branches que l'installation suit — `main`, `master` et `develop`, sauf si `VECTISPIRE_FORGES_DISCOVERY_TRACKED_BRANCHES`
+en nomme d'autres (séparées par des virgules, dix au plus) — une requête par dépôt et par
+branche (GitLab `GET /projects/:id/repository/branches/:branch`, GitHub `GET /repos/:owner/:repo/branches/:branch`).
+Un 200 vaut *présente*, un 404 *absente* ; toute autre réponse laisse la branche **inconnue**, jamais absente. Un
+dépôt n'est redemandé que s'il est nouveau, si sa dernière activité ou sa branche par défaut a bougé, ou si la
+liste suivie a changé depuis sa lecture ; les autres gardent leur réponse. Une limite de débit, l'échéance de la
+découverte ou une forge qui ne répond plus termine **la lecture des branches, pas la découverte** : elle se
+termine `completed`, son détail dit combien de dépôts n'ont pas été lus, et la découverte suivante les demande.
+Le tableau montre les branches présentes, celle par défaut étoilée (`main ★, develop`), et `+ inconnu` quand
+l'une n'a pas eu de réponse.
+
+**Un réglage vide ne suit aucune branche.** `VECTISPIRE_FORGES_DISCOVERY_TRACKED_BRANCHES` défini à une valeur vide
+(ou faite d'espaces) n'est pas la liste par défaut — seule une variable absente l'est : la découverte ne demande à
+la forge **aucune** branche, seule la branche par défaut qu'elle nomme est connue, et le filtre `branches` comme les
+`branches` d'un import refusent tout nom autre que `default`. C'est la façon de couper la lecture des branches et
+d'importer chaque dépôt sur sa seule branche par défaut. La 1.x se comportait de même avec un
+`vectispire.forges.discovery.tracked-branches` vide.
 
 **Ses états.**
 
@@ -370,8 +380,7 @@ qu'elle n'a pas atteint.
   `https://git.example.org/acme/api` sont un seul dépôt, et un monorepo découpé en trois cibles de sous-chemin
   montre trois identifiants.
 - `importedAs` : la cible qu'un import précédent depuis cette connexion en a faite — reconnue par l'identifiant de
-  la forge, si bien qu'un dépôt renommé sur la forge reste cette cible ; `importedTargets` les liste toutes quand
-  il a été importé sur plusieurs branches.
+  la forge, si bien qu'un dépôt renommé sur la forge reste cette cible.
 - `selectable`, et `notSelectable` quand il ne l'est pas : `already_imported`, `already_present`,
   `no_default_branch` (un dépôt vide : rien à cloner encore), `no_clone_url`.
 - `offered` : si la sélection le propose coché — sélectionnable, ni archivé, ni fork, et **pas dans un espace de
@@ -379,10 +388,12 @@ qu'elle n'a pas atteint.
 - `proposedSolution` et `proposedProject`, ci-dessous.
 
 **Filtres** : `archived` et `forks` (`hide` par défaut, `show`, `only`), `inactiveDays` (masque une dernière
-activité plus ancienne), `language`, `visibility`, `branches` (un ou plusieurs noms suivis : un dépôt qui en porte
-**l'un ou l'autre**, sa branche par défaut comptant), `namespace` (ce groupe et tout ce qui est en dessous), `path` (un
+activité plus ancienne), `language`, `visibility`, `namespace` (ce groupe et tout ce qui est en dessous), `path` (un
 motif — `acme/payments/*`, `*` une suite quelconque de caractères, `?` un seul — ou, sans l'un ni l'autre, une
-recherche), `personal` et `present` (`show` par défaut, `hide`, `only`). **Un filtre ne juge jamais ce que GitLab
+recherche), `personal` et `present` (`show` par défaut, `hide`, `only`), et `branches` — des noms de branches
+suivies, répétés ou séparés par des virgules, dix au plus : un dépôt passe quand il porte **l'une quelconque**
+d'entre elles, et celui dont la réponse est inconnue pour elles est écarté et compté sous `branch` dans
+`unjudged`. **Un filtre ne juge jamais ce que GitLab
 n'a pas dit** : celui qui masque garde un dépôt qu'il ne peut juger, celui qui exige l'écarte, et `unjudged` les
 compte par filtre — GitLab ne nomme la source d'un fork que si le jeton peut la lire, si bien que la plupart des
 dépôts n'ont aucune indication de fork, et les masquer masquerait l'essentiel du parc.
@@ -436,15 +447,14 @@ les premiers scans.
   l'aperçu, et aucun identifiant de cet hôte ne lui est proposé : la liste est la réponse de la forge, et elle ne
   décide ni d'où Vectispire clone ni quel jeton d'hôte y part. Un GitLab dont les clones SSH passent par un hôte
   à part importe en HTTPS ; ajoutez un tel dépôt à la main pour le cloner en SSH.
-- **Branche** : la branche par défaut de la forge à la découverte. Un changement ultérieur de branche par défaut
-  apparaît comme *changed* à la découverte suivante ; la cible n'est pas modifiée.
-- **Plusieurs branches, une cible chacune** (`branches` : `default` et des noms suivis). L'import crée une cible
-  par branche que le dépôt porte — `default` étant sa branche par défaut, comptée une fois quand elle est aussi
-  nommée en toutes lettres — et nomme une cible sur une autre branche d'après elle :
-  `acme/backend/payments/api (develop)`. Une branche que le dépôt n'a pas est écartée `branch_absent`, une que la
-  découverte n'a pas pu lire `branch_unknown` : aucune cible n'est créée sur une branche que personne n'a vue.
-  Chaque branche est jugée à part, si bien qu'un dépôt déjà importé **gagne** les branches qui n'ont pas encore de
-  cible, et garde les autres. Sans `branches`, l'import est celui décrit plus haut.
+- **Branche** (`branches`, facultatif) : **une cible par branche**. Sans lui, ou avec le seul mot `default`, chaque
+  dépôt est importé sur la branche par défaut de la forge à la découverte. Nommer des branches suivies — `default`
+  parmi elles ou non — importe chaque dépôt sur chacune de celles qu'il porte : une branche que la découverte a
+  trouvée absente est écartée `branch_absent`, une à laquelle elle n'a pu répondre `branch_unknown`, chaque écart
+  nommant sa branche. Une cible qui scanne déjà ce dépôt sur cette branche l'écarte en `already_present` ou
+  `already_imported` ; une cible sur une autre branche n'en tient pas lieu. Une cible sur une autre branche que
+  celle par défaut est nommée `chemin (branche)`. Un changement ultérieur de branche par défaut apparaît comme
+  *changed* à la découverte suivante ; la cible n'est pas modifiée.
 - **Planification** (`schedule` : `default`, `daily`, `weekly` ou `monthly` — trente jours ; tout autre mot est
   refusé) — à l'écran, *Calendrier des réanalyses*, un seul choix pour tout l'import : *Défaut de l'installation*
   (choisi), *Chaque jour*, *Chaque semaine* ou *Chaque mois (tous les 30 jours)* ; l'écran l'envoie par son nom,
@@ -452,8 +462,8 @@ les premiers scans.
   planification par défaut de l'installation s'applique donc — et chaque nouvelle cible la prend **à son propre
   créneau dans la semaine qui vient**, pas toutes au tic suivant. `daily`, `weekly` ou `monthly` donne à chaque
   nouvelle cible cet intervalle en propre, comme le ferait le formulaire du dépôt : compté depuis son premier scan
-  quand `firstScan` est actif, et sinon depuis un passage que l'import étale sur l'intervalle qui vient — jamais
-  toutes à la même minute.
+  quand `firstScan` est actif, et sinon depuis un passage que l'import étale sur l'intervalle qui vient — la
+  *k*-ième de *n* d'abord due à (*k* + 1) / *n* de l'intervalle — jamais toutes à la même minute.
 - **Premier scan** : désactivé par défaut. Avec `firstScan`, le premier scan de chaque nouvelle cible est mis en file
   et retenu pour qu'ils atteignent la forge un par un : le *k*-ième attend *k* × `spacingSeconds` (60 par défaut, de 10
   à 600). Trois cents dépôts au défaut font cinq heures de clonages.
@@ -464,20 +474,22 @@ Le résultat liste ce qui a été créé — l'identifiant, l'URL, la solution, 
 cible — et ce qui a été écarté. `importedTargets` de la connexion compte les cibles importées par elle qui
 existent encore.
 
-**Provenance.** Chaque cible importée est liée à sa connexion et à l'identifiant de la forge — un dépôt importé sur
-plusieurs branches a un lien par cible. Supprimer une cible supprime son lien — le dépôt est de nouveau proposé
-quand il n'en reste aucun ; supprimer la connexion supprime chaque lien et aucune cible.
+**Provenance.** Chaque cible importée est liée à sa connexion et à l'identifiant de la forge — un lien par cible,
+si bien qu'un dépôt importé sur deux branches en a deux. Supprimer la cible supprime son lien — le dépôt est de
+nouveau proposé sur cette branche ; supprimer la connexion supprime chaque lien et aucune cible. La conversion
+d'une base Vectispire 1.x (`vectispire migrate`) reprend les branches lues par chaque découverte et chaque lien
+par branche.
 
 ## Revues des changements : ce que les checklists demandent à la forge
 
 Une ligne de checklist liée à une [règle `change_review`](checklist-templates.fr.md#revue-des-changements-comment-ils-arrivent-sur-une-branche)
 — *toute merge request est approuvée par un pair* — est mesurée depuis la forge, par la connexion qui a
 importé le dépôt, ou par une connexion dont la découverte a listé un dépôt à la même URL. Personne ne la
-demande à l'écran. **Une ligne qui ne nomme pas de branche lit la branche que la cible analyse** — une cible sur
-`develop` est jugée sur les changements qui atteignent `develop` — et la branche par défaut de la forge seulement
-pour une cible qui n'en nomme aucune. Un tour de maintenance horaire lit les dépôts et les branches que ces lignes
+demande à l'écran : un tour de maintenance horaire lit les dépôts et les branches que ces lignes
 demandent, chacun à nouveau dès que sa lecture a six heures, aussi loin que la plus large fenêtre qui lui
-est liée, et garde ce qu'il a lu pour la ligne. Une checklist lue à l'écran n'appelle aucune forge.
+est liée, et garde ce qu'il a lu pour la ligne. Une checklist lue à l'écran n'appelle aucune forge. Une ligne
+qui ne nomme aucune branche lit **la branche que scanne sa cible**, si bien qu'un dépôt importé sur `main` et sur
+`develop` est lu sur chacune.
 
 | Forge | Requêtes, par dépôt et par branche | Jeton |
 |---|---|---|
@@ -522,7 +534,7 @@ la clé courante.
 | Une découverte mise en file — jamais une demande refusée parce qu'une autre tourne déjà | `FORGE_DISCOVERY_REQUESTED` (la connexion, l'identifiant de la découverte, le demandeur) | — |
 | Une découverte arrêtée par une page suivante sur une autre origine, ou une adresse que la garde refuse | `FORGE_CONNECTION_REFUSED` | `VECTI-SEC-036` (5, échec) |
 | Un import : chaque cible, solution et projet créé | `SETTING_UPDATED` (*Repository added: … — imported from connection …*), `SOLUTION_UPDATED`, `PROJECT_UPDATED` | — |
-| Un import, une fois, résumé : comptes, dépôts écartés, premiers scans, identifiants par hôte | `FORGE_IMPORT_APPLIED` | `VECTI-SEC-035` (5) quand il a créé quelque chose |
+| Un import, une fois, résumé : comptes, calendrier, dépôts écartés, premiers scans, identifiants par hôte | `FORGE_IMPORT_APPLIED` | `VECTI-SEC-035` (5) quand il a créé quelque chose |
 | Le jeton à quatorze jours de son expiration, expiré, ou remplacé après l'un des deux ([plus haut](#token-expiry)) | `INTEGRATION_TOKEN_EXPIRING`, `_STOPPED`, `_RESTORED` | `VECTI-SEC-038` (4), `039` (7, échec), `040` (2) |
 
 Les entrées nomment la forge, l'adresse, le propriétaire, le type de jeton, ses portées et s'il peut

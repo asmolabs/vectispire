@@ -1,0 +1,16 @@
+{"id":"factor-00","required":false,"mfaAmr":"mfa,otp,hwk,fido","mfaAcr":"","amr":["pwd","otp"],"acr":null,"audit":"second factor stated by the provider (amr=pwd,otp)"}
+{"id":"factor-01","required":false,"mfaAmr":"mfa,otp,hwk,fido","mfaAcr":"","amr":["pwd"],"acr":"1","audit":"no second factor stated by the provider"}
+{"id":"factor-02","required":false,"mfaAmr":"mfa,otp,hwk,fido","mfaAcr":"","amr":null,"acr":null,"audit":"no second factor stated by the provider"}
+{"id":"factor-03","required":true,"mfaAmr":"mfa,otp,hwk,fido","mfaAcr":"","amr":["pwd"],"acr":"1","refusal":"mfa_required"}
+{"id":"factor-04","required":true,"mfaAmr":"mfa,otp,hwk,fido","mfaAcr":"","amr":["pwd","hwk"],"acr":null,"audit":"second factor stated by the provider (amr=pwd,hwk)"}
+{"id":"factor-05","required":true,"mfaAmr":"mfa,otp,hwk,fido","mfaAcr":"gold","amr":["pwd"],"acr":"GOLD","audit":"second factor stated by the provider (acr=GOLD)"}
+{"id":"factor-06","required":true,"mfaAmr":"mfa,otp,hwk,fido","mfaAcr":"gold","amr":["pwd"],"acr":" Gold ","audit":"second factor stated by the provider (acr= Gold )"}
+{"id":"factor-07","required":true,"mfaAmr":"mfa,otp,hwk,fido","mfaAcr":" Gold , silver,, ","amr":[],"acr":"silver","audit":"second factor stated by the provider (acr=silver)"}
+{"id":"factor-08","required":true,"mfaAmr":" MFA ,OTP","mfaAcr":"","amr":[" OTP "],"acr":null,"audit":"second factor stated by the provider (amr= OTP )"}
+{"id":"factor-09","required":true,"mfaAmr":"mfa,otp,hwk,fido","mfaAcr":"","amr":["OTP","pwd"],"acr":"gold","audit":"second factor stated by the provider (amr=OTP,pwd)"}
+{"id":"factor-10","required":true,"mfaAmr":"mfa,otp,hwk,fido","mfaAcr":"gold","amr":["otp"],"acr":"gold","audit":"second factor stated by the provider (amr=otp)"}
+{"id":"factor-11","required":true,"mfaAmr":"","mfaAcr":"","amr":["otp"],"acr":null,"refusal":"mfa_required"}
+{"id":"factor-12","required":false,"mfaAmr":"mfa,otp,hwk,fido","mfaAcr":"","amr":[],"acr":null,"audit":"no second factor stated by the provider"}
+{"id":"factor-13","required":true,"mfaAmr":"mfa,otp,hwk,fido","mfaAcr":"","amr":["İ"],"acr":null,"refusal":"mfa_required"}
+{"id":"factor-14","required":true,"mfaAmr":"i̇","mfaAcr":"","amr":["İ"],"acr":null,"audit":"second factor stated by the provider (amr=İ)"}
+{"id":"factor-15","required":true,"mfaAmr":"mfa,otp,hwk,fido","mfaAcr":"","amr":["\u00a0otp"],"acr":null,"refusal":"mfa_required"}

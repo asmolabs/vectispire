@@ -1,0 +1,6 @@
+[tool.black]
+version = "9"
+
+[tool.poetry]
+name = "x"
+version = "0.4.2"

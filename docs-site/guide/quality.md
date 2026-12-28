@@ -28,7 +28,12 @@ Ranked three ways, because the useful question differs by who is asking:
 
 ## Enabling it
 
-Semgrep is **off by default** and analyses source code directly — a concatenated SQL query,
+**Vectispire 2.0 runs Semgrep on every repository scan**, by an agent or the built-in worker, and has no
+setting to stop it: a switch left off meant a repository's own code was never read, while the backlog and
+a checklist line on code analysis read as if it had been. In 1.x it is **off by default**, switched on in
+the settings.
+
+Semgrep analyses source code directly — a concatenated SQL query,
 a command handed to a shell, an unverified TLS certificate. No other scanner here sees any
 of that. It runs with the network disabled like every other scanner.
 

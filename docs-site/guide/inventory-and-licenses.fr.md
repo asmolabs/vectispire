@@ -8,6 +8,8 @@ composants vous exécutez, dans quelles versions, à combien d'endroits.
 Il répond à la question qui arrive le matin où une nouvelle CVE est publiée — *est-ce qu'on
 l'utilise, et où ?* — sans rien réanalyser, parce que les SBOM sont déjà stockés.
 
+![La recherche d'inventaire : composants trouvés par nom ou package URL à travers les dépôts et les images de conteneur.](../assets/screens/fr/inventory.png)
+
 ### Ce que le scanner ne voit pas, et que le build voit
 
 Le scanner lit l'arborescence des sources. Pour Maven il lit les poms, si bien qu'une version gérée
@@ -25,6 +27,8 @@ chose par composant (`sources`). Les scans plus anciens gardent leur inventaire 
 lignes de checklist lisent les lignes complétées.
 
 ## Licences
+
+![Conformité des licences : synthèse par catégorie de risque, listes autorisées et interdites, conflits copyleft et matrice de compatibilité.](../assets/screens/fr/licenses.png)
 
 La conformité des licences est évaluée contre une **liste de blocage configurable**, à partir
 de données déjà présentes dans le SBOM. Pas de scan séparé, pas d'outil séparé.
@@ -46,6 +50,11 @@ politique de barrière peut être réglée pour faire échouer une construction 
 Les licences sont résolues à travers une matrice de copyleft plutôt que comparées comme des
 chaînes de caractères : une dépendance permissive qui a acquis une transitive copyleft est
 visible comme telle, et non comme un nom que personne n'a reconnu.
+
+Les conflits sont jugés par défaut pour un **produit propriétaire ou commercial**. Dans Vectispire 2.0
+(Rust), un interrupteur au-dessus d'eux les juge plutôt pour une diffusion sous licence ouverte
+(`GET /api/v1/licenses/conflicts?proprietary=false`) : un copyleft fort y est alors réciproque plutôt
+qu'interdit.
 
 ## Dérive et différentiel de SBOM
 

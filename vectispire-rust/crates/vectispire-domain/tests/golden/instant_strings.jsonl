@@ -1,0 +1,5 @@
+{"id":"whole-seconds","instant":"2026-01-01T00:00:00Z","javaString":"2026-01-01T00:00:00Z"}
+{"id":"milliseconds","instant":"2026-01-01T00:00:00.100Z","javaString":"2026-01-01T00:00:00.100Z"}
+{"id":"microseconds-ending-in-zero","instant":"2026-01-01T00:00:00.123400Z","javaString":"2026-01-01T00:00:00.123400Z"}
+{"id":"one-microsecond","instant":"2026-01-01T00:00:00.000001Z","javaString":"2026-01-01T00:00:00.000001Z"}
+{"id":"nanoseconds","instant":"2026-01-01T00:00:00.123456789Z","javaString":"2026-01-01T00:00:00.123456789Z"}

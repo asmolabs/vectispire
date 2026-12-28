@@ -52,6 +52,26 @@ remonte sur un trimestre.
 Gardez-les peu nombreuses. Un parc où chaque cible a sa propre politique n'a pas de politique,
 et la comparaison pour laquelle la barre globale existait redevient impossible.
 
+## Modifier une politique à l'écran
+
+**Modifier la politique globale** ouvre le formulaire sur ce qui s'applique — la politique stockée, ou
+le défaut intégré dont elle s'écarterait — pour qu'on n'ait jamais à retaper un réglage qu'on garde.
+**Ajouter une dérogation** propose les dépôts et conteneurs qui n'en ont pas encore ; le crayon d'une
+dérogation la modifie, sa croix la retire après confirmation, et la cible revient à la politique
+globale. Chaque enregistrement stocke une nouvelle version, et l'écran relit la liste plutôt que de
+deviner le numéro.
+
+*Aucune règle de sévérité* n'est pas un seuil bas : rien n'échoue sur la sévérité, et seuls les
+interrupteurs peuvent faire échouer une construction. Le formulaire envoie chaque interrupteur, car un
+absent se lit comme désactivé ; il refuse une cible manquante ou une note de plus de 16 000 caractères
+avant de demander au serveur, qui refuse la même chose et dont le refus s'affiche dans le formulaire.
+
+!!! note "Vectispire 2.0 (Rust)"
+    L'écran est sous **Conformité → Politiques de barrière**. Un lecteur sans droit de modification —
+    l'Auditeur — voit les mêmes cartes et le même tableau sans les boutons, et les routes
+    (`PUT /api/v1/gate/policies/global`, `PUT` et `DELETE /api/v1/gate/policies/{kind}/{id}`) le
+    refusent quoi que la page affiche.
+
 ## « Corrigeables seulement », en pratique
 
 L'activer est généralement juste au début. Faire échouer des constructions sur des constats

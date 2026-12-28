@@ -10,6 +10,8 @@ screen from becoming a museum of options that do nothing.
 Only what is needed to reach this screen at all is an environment variable. See
 [Configuration](../reference/configuration.md).
 
+![Settings: grouped runtime catalogue covering access rules, triage, enrichment, retention, notifications, licenses, tracker and model review.](../assets/screens/en/settings.png)
+
 ## Who may change what
 
 A CISO writes most of this page, but **not where a credential is sent**. The tracker token and
@@ -47,6 +49,17 @@ A text setting holds up to 16,000 characters, and a credential — the tracker t
 secrets, the OpenAI key — up to 8,192. Longer is refused with a message at the form. Real tokens
 are far shorter: before this limit, any credential over about 160 characters could not be saved at
 all.
+
+## Source code analysis {#source-code-analysis}
+
+**Vectispire 2.0 has no setting for it: Semgrep runs on every repository scan.** In 1.x, *Analyze the
+code with Semgrep* (`sast_enabled`) was off by default, so most installations never read their
+repositories' own code, while a checklist line on code analysis could pass on that silence. In 2.0 the
+key is not served, and a save that names it — on or off — is refused with `400` *Semgrep runs on every
+scan; it cannot be switched off.*, nothing of the save written; the refusal is in the audit log as
+`SETTING_REFUSED`, as every refused save is. A value carried over from 1.x by `vectispire migrate` is
+removed by the schema's migration V8. What Semgrep reads is the rule set's business: see
+[Semgrep rule sets](rule-sets.md).
 
 ## Default rescan interval
 
@@ -101,6 +114,17 @@ It decides who may write an answer in a document people sign, so it is a rule ra
 parameter: **only a platform governor changes it**, and a change is audited and signalled to the SIEM
 as a security setting. Switched off, nothing new is answered automatically; the answers already
 written stay until somebody answers over them, and answering as measured in one click remains.
+
+**Let a model suggest checklist answers** (`checklist_ai_suggestions`, **off by default**) lets a
+person ask the configured [model](#ai-review) to suggest answers to an ASVS checklist, chapter by
+chapter, from excerpts of the project's source code. It sends source code to the provider configured
+below — read what that section says about OpenAI before switching it on. A suggestion is never an
+answer: see [A model's suggestions](../guide/security-checklists.md#a-models-suggestions). The
+provider's integration must be enabled too; switched off, no request is sent and the suggestions
+already made stay readable. **Keep a model exchange no answer rests on (days)**
+(`checklist_suggestion_retention_days`, 90) is how long the code sent and the model's raw answer are
+kept when no answer of a signed-off revision was written from them; zero keeps them. Both are
+security settings: only a platform governor changes them.
 
 ## Retention
 
@@ -212,6 +236,14 @@ ollama pull gemma4:e4b-it-qat   # ~6.1 GB, lighter and faster, lower review qual
 !!! note "Apple Silicon"
     Docker Desktop has no GPU or Metal passthrough on Apple Silicon, so a containerised
     Ollama runs CPU-only and inference is noticeably slower. Install natively there.
+
+## Interface
+
+*Default language of the interface* (`default_language`, `en` or `fr`, English by default) is the
+language the sign-in page opens in, and the interface of every account that never chose one. It is an
+administrator's: every such account reads in it. A person who picks **FR** or **EN** on the top bar
+keeps that choice with their account, from any browser; changing the default does not override it.
+Reports and exports keep the language asked for when they are produced.
 
 ## Branding
 

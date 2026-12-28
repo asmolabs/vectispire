@@ -52,6 +52,8 @@ expression — which wins when both are set — or manual only. See
 
 ## SBOM drift between releases
 
+![Latest SBOM of a container image: source scan, generation date and direct Syft / CycloneDX downloads.](../assets/screens/en/container-sbom.png)
+
 Comparing two images of the same application answers the question a single scan cannot:
 what did this release change? The **SBOM diff** viewer shows packages added and pruned,
 license migrations — a permissive dependency that became GPL or AGPL copyleft between two

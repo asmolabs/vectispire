@@ -3,7 +3,7 @@
 * **Project:** Vectispire — ASPM & Software Security Control Plane
 * **Date:** 26 August 2026, 16:10
 * **Commit audited:** `f92f192d` (`develop`)
-* **Scope:** the five axes of [`PROMPT_AUDIT.md`](../../../PROMPT_AUDIT.md)
+* **Scope:** the five axes of [`PROMPT_AUDIT.md`](../attic/PROMPT_AUDIT.md)
 
 > **Eleventh pass, hours after the tenth.** Part of this report therefore checks my own
 > remediation, which is the worst possible angle from which to find a defect. The effort went

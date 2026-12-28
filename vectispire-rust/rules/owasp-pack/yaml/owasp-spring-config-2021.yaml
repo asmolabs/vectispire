@@ -1,0 +1,107 @@
+# Vectispire-authored OWASP Top 10:2021 rules for Java Spring Boot YAML configuration files.
+# Placed under `yaml/` so Vectispire credits YAML coverage while `paths.include` restricts execution
+# strictly to Spring `application*.yml` / `application*.yaml`.
+rules:
+  - id: vectispire.java.owasp.a01.spring-actuator-wildcard-yaml
+    languages: [yaml]
+    severity: ERROR
+    metadata:
+      category: security
+      owasp:
+        - A01:2021 - Broken Access Control
+      cwe:
+        - CWE-284
+      asvs:
+        - V13.4.5
+      confidence: HIGH
+      impact: HIGH
+      likelihood: MEDIUM
+      subcategory:
+        - vuln
+      technology:
+        - java
+        - spring
+    paths:
+      include:
+        - "**/application*.yml"
+        - "**/application*.yaml"
+    message: >-
+      Spring Boot Actuator exposes all endpoints (`*`) or sensitive `env`/`heapdump`/`shutdown`
+      endpoints over HTTP, risking memory dumps and secret disclosure without strict access control.
+    pattern-either:
+      - pattern: |
+          include: "*"
+      - pattern: |
+          include: '*'
+      - pattern-regex: |
+          include:\s*["']?(?:[^"\r\n]*\b(?:heapdump|env|shutdown|beans|mappings)\b|\*)
+
+  - id: vectispire.java.owasp.a05.spring-stacktrace-or-h2-yaml
+    languages: [yaml]
+    severity: ERROR
+    metadata:
+      category: security
+      owasp:
+        - A05:2021 - Security Misconfiguration
+      cwe:
+        - CWE-215
+      asvs:
+        - V16.5.1
+      confidence: HIGH
+      impact: HIGH
+      likelihood: MEDIUM
+      subcategory:
+        - vuln
+      technology:
+        - java
+        - spring
+    paths:
+      include:
+        - "**/application*.yml"
+        - "**/application*.yaml"
+    message: >-
+      Spring Boot configuration enables detailed error stacktraces or the embedded H2 web console,
+      exposing internal architecture or direct SQL access if reachable in production.
+    pattern-either:
+      - pattern: |
+          include-stacktrace: always
+      - pattern: |
+          include-message: always
+      - pattern: |
+          h2:
+            console:
+              enabled: true
+
+  - id: vectispire.java.owasp.a09.spring-security-trace-logging-yaml
+    languages: [yaml]
+    severity: WARNING
+    metadata:
+      category: security
+      owasp:
+        - A09:2021 - Security Logging and Monitoring Failures
+      cwe:
+        - CWE-532
+      asvs:
+        - V16.2.5
+      confidence: MEDIUM
+      impact: MEDIUM
+      likelihood: MEDIUM
+      subcategory:
+        - vuln
+      technology:
+        - java
+        - spring
+    paths:
+      include:
+        - "**/application*.yml"
+        - "**/application*.yaml"
+    message: >-
+      Spring Security or root logging is set to TRACE/DEBUG in configuration, which can log
+      bearer tokens, cookies, and authentication headers into application log sinks.
+    pattern-either:
+      - pattern: |
+          org.springframework.security: TRACE
+      - pattern: |
+          org.springframework.security: DEBUG
+      - pattern: |
+          root: TRACE

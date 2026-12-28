@@ -23,6 +23,21 @@ asks for — an acceptance, a clearance or a fix — which is the only status an
 that could not be true of an exposed product — because there was no other status to record it under
 ([Accepting a risk](issues.md#accepting-a-risk)).
 
+## Two people, by name {#two-people-by-name}
+
+From 2.1 on an exception is **asked by one person and approved by another** — never the same, whatever
+their role, whatever the four-eyes switch says ([Accepted risks: always four eyes](../administration/four-eyes.md#accepted-risks-always-four-eyes)).
+Each row of the register says who asked and who approved, with both dates; a request still waiting says
+so and **hides nothing** — the issue stays in the backlog, the gate and the SLAs until it is approved.
+The requests waiting for a second person are listed in **Findings → Pending approvals**, where an approver
+approves or turns them down and an author withdraws their own.
+
+An exception granted before 2.1 is kept, marked **approved before 2.1, no second person recorded**: it is
+never shown, counted or exported as a four-eyes approval. Re-approve it at its review, or revoke it.
+
+At its review date an exception **lapses**: the issue returns under review, its approval cleared, and
+counts again; the audit log records `ISSUE_TRIAGE_EXPIRED`.
+
 ## The two numbers that carry the screen
 
 They are not the acceptances in force.
@@ -44,11 +59,14 @@ risk was accepted once and forgotten.
 
 Granting and reviewing are both reserved to the security lead.
 
-## Extending needs a date
+## Extending needs a date {#extending-needs-a-date}
 
 The server refuses an extension with no new deadline, and the screen refuses it before the
 request leaves: an open-ended acceptance is not an acceptance, it is an abandonment with a
 justification attached.
+
+A new date is a new term for the risk, so **the person who asked for the exception does not extend it**:
+another approver does (`400` otherwise). Confirming and revoking stay open to the requester.
 
 ## Colour follows meaning, not metric
 
@@ -59,3 +77,4 @@ to ignore red, and then the red that matters becomes invisible too.
 
 - [Issues and triage](issues.md) — where an exception is granted.
 - [Statement of applicability](statement-of-applicability.md) — the declaration these exceptions sit under.
+- [Audit log](../administration/audit-log.md#the-audit-dossier-of-a-period) — the signed dossier of a period, exceptions included.

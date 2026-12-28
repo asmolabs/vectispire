@@ -40,15 +40,13 @@ ROOT = Path(__file__).resolve().parent.parent
 # Prose to inspect: the front pages, the modules' own READMEs, every published document in both
 # languages, the architecture record and the user guide the site publishes.
 #
-# **The module READMEs and the site were outside it, and that is where the drift was.** The Java
-# README claimed "all four engines" and "twenty-six tables" a month after both had stopped being
-# true, and the installation guide said `docker compose` starts PostgreSQL when it starts MySQL —
-# every one of those documents is read before the ones this list did cover.
+# **The module READMEs and the site were outside it, and that is where the drift was.** Every
+# architecture and user-guide document is read before the codebase that decides the truth.
 DOCUMENTS = sorted(
     path
     for path in (
         {ROOT / "README.md", ROOT / "README.fr.md",
-         ROOT / "vectispire-java" / "README.md", ROOT / "vectispire-angular" / "README.md"}
+         ROOT / "vectispire-rust" / "ARCHITECTURE.md"}
         | set((ROOT / "docs" / "en").rglob("*.md"))
         | set((ROOT / "docs" / "fr").rglob("*.md"))
         | set((ROOT / "docs" / "architecture").rglob("*.md"))
@@ -104,27 +102,24 @@ def prose(text: str) -> str:
 # --------------------------------------------------------------------------------------
 
 def deployable_engines() -> list[str]:
-    """The engines Gradle actually runs the campaign against.
-
-    ADR 0014 kept SQLite as a fixture beside the two deployable engines, and this filtered it out:
-    conflating a fixture with an offer was the exact defect this file was written for. ADR 0034
-    removed the fixture, its campaign leg and its migrations, so the campaign's list is the offer.
-    """
-    gradle = read(ROOT / "vectispire-java/vectispire-core/build.gradle.kts")
-    match = re.search(r"val\s+engines\s*=\s*listOf\(([^)]*)\)", gradle)
+    """The engine families the Rust database campaign tests (`test-databases.sh`)."""
+    script = read(ROOT / "vectispire-rust/scripts/test-databases.sh")
+    match = re.search(r"usage: test-databases\.sh ([^\"]+)", script)
     if not match:
-        raise LookupError("build.gradle.kts no longer declares `val engines = listOf(...)`")
-    return re.findall(r'"([a-z]+)"', match.group(1))
+        raise LookupError("test-databases.sh no longer declares its engine usage modes")
+    tokens = match.group(1).split("|")
+    families: list[str] = []
+    for token in tokens:
+        if token.startswith("mysql") and "mysql" not in families:
+            families.append("mysql")
+        elif token.startswith("postgres") and "postgresql" not in families:
+            families.append("postgresql")
+    return sorted(families)
 
 
 def migration_vendors() -> list[str]:
-    """The engines there is SQL for — one directory each, and `common` is not one of them.
-
-    ADR 0027 added `common`, read by every engine. Counted as a directory like the others it would
-    have raised the engine ceiling below from three to four, and "four engines are supported" — the
-    exact claim this file was written against — would have passed again.
-    """
-    directory = ROOT / "vectispire-java/vectispire-core/src/main/resources/db/migration"
+    """The engine families there is Rust schema SQL for — `common` is shared by both."""
+    directory = ROOT / "vectispire-rust/crates/vectispire-storage/schema"
     return sorted(d.name for d in directory.iterdir() if d.is_dir() and d.name != "common")
 
 
@@ -135,19 +130,18 @@ def adr_numbers() -> list[str]:
 
 
 def compliance_counts() -> dict[str, int]:
-    catalogue = read(
-        ROOT / "vectispire-java/vectispire-common/src/main/java/com/asmolabs/vectispire"
-             "/common/domain/compliance/ComplianceFramework.java")
-    control = read(
-        ROOT / "vectispire-java/vectispire-common/src/main/java/com/asmolabs/vectispire"
-             "/common/domain/compliance/ComplianceControl.java")
-    categories = re.search(r"enum Category \{(.*?)\}", control, re.S)
-    if not categories:
-        raise LookupError("ComplianceControl no longer declares `enum Category`")
+    contracts = read(
+        ROOT / "vectispire-rust/crates/vectispire-contracts/src/compliance/framework.rs")
+    controls_src = read(
+        ROOT / "vectispire-rust/crates/vectispire-domain-assessment/src/compliance/framework.rs")
+    frameworks_block = re.search(r"pub enum Framework \{(.*?)\}", contracts, re.S)
+    categories_block = re.search(r"pub enum Category \{(.*?)\}", contracts, re.S)
+    if not frameworks_block or not categories_block:
+        raise LookupError("contracts compliance/framework.rs no longer declares Framework/Category")
     return {
-        "frameworks": len(re.findall(r"^    [A-Z][A-Z_0-9]*\($", catalogue, re.M)),
-        "controls": catalogue.count("new ComplianceControl("),
-        "categories": len(re.findall(r"^\s+([A-Z][A-Z_]+),?$", categories.group(1), re.M)),
+        "frameworks": len(re.findall(r"^\s+[A-Za-z0-9_]+\s*=>", frameworks_block.group(1), re.M)),
+        "controls": len(re.findall(r"^\s+control\(", controls_src, re.M)),
+        "categories": len(re.findall(r"^\s+[A-Za-z0-9_]+\s*=>", categories_block.group(1), re.M)),
     }
 
 
@@ -156,18 +150,12 @@ def compliance_counts() -> dict[str, int]:
 # --------------------------------------------------------------------------------------
 
 def cyclonedx_minor() -> int:
-    """Le rang mineur de la version CycloneDX que le code émet réellement.
-
-    La constante est la seule source : `CycloneDxDocument.SPEC_VERSION`. La documentation
-    annonçait « CycloneDX 1.6 avec VEX intégré » dans le tableau du CRA et « export
-    CycloneDX 1.5/1.6 » deux sections plus bas, au-dessus d'un générateur dont la constante vaut
-    1.5 — et dont le javadoc disait lui aussi 1.5/1.6. Trois affirmations, une seule vérité.
-    """
-    source = read(ROOT / "vectispire-java/vectispire-common/src/main/java/com/asmolabs/vectispire"
-                         "/common/domain/cyclonedx/CycloneDxDocument.java")
-    match = re.search(r'SPEC_VERSION\s*=\s*"1\.(\d+)"', source)
+    """Le rang mineur de la version CycloneDX que le code émet réellement (`cyclonedx::SPEC_VERSION`)."""
+    source = read(
+        ROOT / "vectispire-rust/crates/vectispire-domain-findings/src/exports/cyclonedx.rs")
+    match = re.search(r'SPEC_VERSION\s*:\s*&str\s*=\s*"1\.(\d+)"', source)
     if not match:
-        raise SystemExit("CycloneDxDocument.SPEC_VERSION est introuvable : la règle ne vérifie plus rien.")
+        raise SystemExit("cyclonedx::SPEC_VERSION est introuvable : la règle ne vérifie plus rien.")
     return int(match.group(1))
 
 
@@ -227,7 +215,7 @@ def claims() -> list[tuple[str, int, re.Pattern[str]]]:
         # The documents say *assessment* categories where the enum says Category; matching only
         # the code's word is how a pattern ends up checking nothing at all.
         ("control categories", counts["categories"], re.compile(
-            r"\b(\d+|six|seven|eight|sept|huit)\b\s+"
+            r"(?<![\d.:])\b((?!(?:19|20)\d\d\b)\d+|six|seven|eight|sept|huit)\b\s+"
             r"(?:(?!\b(?:of|and|de|et)\b)[\w’'-]+\s+){0,2}"
             # STRIDE has six categories of its own, which are threats, not compliance controls.
             r"(?:categor(?:y|ies)|catégories?)\b(?!\s+STRIDE)", re.I)),

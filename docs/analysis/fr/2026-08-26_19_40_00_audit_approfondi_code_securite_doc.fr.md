@@ -3,7 +3,7 @@
 * **Projet :** Vectispire — ASPM & Plan de Contrôle de Sécurité Logicielle
 * **Date :** 26 août 2026, 19:40
 * **Commit audité :** `caa11096` (`develop`)
-* **Périmètre :** les cinq axes de [`PROMPT_AUDIT.md`](../../../PROMPT_AUDIT.md)
+* **Périmètre :** les cinq axes de [`PROMPT_AUDIT.md`](../attic/PROMPT_AUDIT.md)
 
 > **Treizième passage, le quatrième de la journée.** Les trois précédents ont visé l'autorisation,
 > la crypto, le contrat d'empreinte et ADR-0007. Celui-ci vise le dernier artefact que treize

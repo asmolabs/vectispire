@@ -14,6 +14,8 @@ Par dépôt, chaque scan, avec :
 
 ![L'historique d'un dépôt : chaque scan avec ses issues, ses nouvelles et ses résolues, et les décisions de triage sur chaque issue.](../assets/screens/fr/history.png)
 
+![L'historique de triage sur l'ensemble du parc : journal chronologique des décisions sur chaque dépôt et image visible.](../assets/screens/fr/triage-history.png)
+
 ## Les réouvertures
 
 Quand une analyse (ou un import) retrouve une issue résolue, l'issue est rouverte, et
@@ -43,6 +45,10 @@ En **PDF** et en **CSV**.
 
 Le PDF est écrit pour une personne : un auditeur, l'équipe sécurité d'un client, un assureur.
 Le CSV est destiné à l'analyse que quelqu'un veut mener lui-même.
+
+Le dossier d'un dépôt propose les deux au-dessus de ses scans ; le PDF n'est dessiné par le serveur que
+lorsqu'on le demande. À côté de chaque scan **terminé**, **OpenVEX** enregistre ce que disent en VEX les
+constats de ce scan (`scan-<id>-openvex.json`) — un scan en attente ou en échec n'a rien à affirmer.
 
 ## Les demandes en attente d'approbation
 

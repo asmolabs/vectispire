@@ -32,8 +32,9 @@ exécution.
 
 ### Depuis le catalogue amont
 
-**Récupérer depuis le catalogue amont** clone `opengrep/opengrep-rules`, affiche sa licence et le nombre
-de fichiers de règles de chaque langage, et stocke les langages choisis comme un jeu — non activé.
+**Récupérer depuis le catalogue amont** télécharge `opengrep/opengrep-rules` à la tête de `main` — par la
+même porte sortante que toute requête de ce serveur, jamais par un clone direct —, affiche le commit, sa
+licence et le nombre de fichiers de règles de chaque langage, et stocke les langages choisis comme un jeu — non activé.
 Choisissez les langages que vous analysez : chaque identifiant de règle entre dans l'identité d'une issue.
 
 ![La lecture du catalogue amont : les langages choisis, la note sur les règles generic qui doublonnent gitleaks avec la case pour les inclure quand même, et la licence à accepter.](../assets/screens/fr/rule-catalogue-import.png)
@@ -68,37 +69,38 @@ Pour un script : `POST /api/v1/rule-sets/catalogue` accepte `includeGitleaksDupl
 absence), et le `gitleaksDuplicates` de l'aperçu est le nombre concerné, les deux groupes ensemble. Un
 jeu qui les contient est nommé `… with gitleaks duplicates`.
 
-**Les règles d'audit et de faible confiance sont elles aussi laissées de côté par défaut.** Chaque règle
-du catalogue peut dire, dans ses propres métadonnées, quel crédit lui accorder : `subcategory` vaut `vuln`
-pour une faille que la règle confirme et `audit` pour une construction à examiner — un appel à `exec`, un
-désérialiseur, un gabarit rendu sans échappement — et `confidence` vaut `HIGH`, `MEDIUM` ou `LOW`, `LOW`
-étant la façon dont l'auteur signale une correspondance souvent fausse. C'est de ces deux sortes que
-viennent la plupart des faux positifs. Au commit `f1d2b562b414`, 805 des 2 007 règles du catalogue
-étaient `audit` et 957 étaient `LOW`, 1 059 étant l'un ou l'autre.
+### Règles d'audit et de faible confiance {#audit-and-low-confidence-rules}
 
-L'import lit ces métadonnées **règle par règle, pas fichier par fichier**. Un fichier qui contient
-plusieurs règles est réécrit avec celles qui passent seulement, un fichier qui n'en garde aucune est
-écarté, et un fichier dont toutes les règles passent est stocké tel que l'amont l'a écrit. Aucune règle
-n'est renommée : son identifiant fait partie de chaque issue qu'elle trouve. Une règle qui ne déclare ni
-`confidence` ni `subcategory` est **gardée** — inconnu ne veut pas dire faible.
+**Elles sont écartées par défaut, règle par règle — à l'import comme au chargement.** Les métadonnées des
+règles disent elles-mêmes quelle confiance leur accorder : `subcategory: audit` désigne une construction à
+examiner (un appel à `exec`, un désérialiseur, un gabarit rendu sans échappement), pas une faille que la
+règle a confirmée, et `confidence: LOW` est son auteur qui dit que la correspondance est souvent fausse.
+Dans le catalogue amont, c'est environ la moitié des règles, et ce sont elles qui font de la plupart des
+constats SAST des faux positifs.
 
-Une fois les langages choisis, l'écran dit combien de règles d'audit et combien de règles de faible
-confiance ces langages contiennent, et **Inclure les règles d'audit** et **Inclure les règles à faible
-confiance** font chacune revenir les leurs, pour une équipe qui veut toutes les pistes et triera le
-bruit. Un jeu qui les contient est nommé `… with audit rules`, `… with low-confidence rules`, ou les deux ;
-l'entrée du journal d'audit de l'import dit, pour chaque filtre, combien de règles il a laissées de côté
-ou fait entrer. Les doublons de gitleaks, quand vous les demandez, entrent entiers : chacune des règles
-portées déclare `confidence: LOW`, et le filtre de confiance déferait sinon la case que vous avez cochée.
+Un fichier qui tient plusieurs règles est réécrit avec celles qui restent, chaque ligne gardée telle
+qu'écrite ; un fichier qui n'en garde aucune est écarté ; un fichier dont la mise en page ne se découpe pas
+sans risque est gardé entier. Une règle qui ne déclare aucun des deux champs est gardée : inconnu ne veut
+pas dire faible. Aucun identifiant de règle ne change.
 
-Un jeu importé avant cette version contient les règles d'audit et de faible confiance jusqu'au prochain
-import. Activer le jeu filtré est alors gardé comme toute activation : les issues ouvertes des règles
-qu'il ne porte plus sont comptées, règle par règle, et l'activation n'aboutit qu'une fois ce nombre
-accepté.
+- **Import** : l'aperçu les compte par langage (`auditRules`, `lowConfidenceRules`, des règles et non des
+  fichiers), **Inclure les règles d'audit** et **Inclure les règles de faible confiance** les gardent, et un
+  jeu qui les contient est nommé `… with audit rules`, `… with low-confidence rules`. Les règles qui
+  doublonnent gitleaks entrent entières quand on les demande : toutes déclarent `LOW`.
+- **Chargement** : **Garder les règles d'audit et de faible confiance** les garde ; sinon, le message dit
+  combien chaque filtre en a écarté.
 
-Pour un script : `POST /api/v1/rule-sets/catalogue` accepte `includeAuditRules` et
-`includeLowConfidenceRules` (`false` en leur absence), et les `auditRules` et `lowConfidenceRules` de
-l'aperçu comptent, par langage, les **règles** — pas les fichiers — que chacun laisse de côté. Une règle
-qui est les deux compte dans les deux, et aucun des deux comptes n'inclut les doublons de gitleaks.
+L'entrée d'audit de l'import ou du chargement dit, par filtre, combien de règles il a écartées ou gardées
+sur demande. Réimporter ou recharger avec les valeurs par défaut fait un nouveau jeu ; l'activer est gardé
+comme toute activation, ses issues ouvertes comptées par règle avant que le bouton n'aboutisse.
+
+Pour un script : `POST /api/v1/rule-sets/catalogue` et `POST /api/v1/rule-sets` acceptent
+`includeAuditRules` et `includeLowConfidenceRules` (`false` en leur absence), et les deux répondent
+`auditRulesLeftOut` et `lowConfidenceRulesLeftOut`.
+
+**Un amont injoignable est dit.** L'aperçu et l'import répondent `502` avec la raison — l'adresse refusée
+par la politique sortante, un statut, un délai dépassé, une archive qui n'en est pas une, pas de licence —
+et rien n'est stocké.
 
 ## Catégories OWASP {#owasp-categories}
 

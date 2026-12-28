@@ -1,0 +1,49 @@
+# syntax=docker/dockerfile:1.12
+# The Vectispire 2 agent (Rust): dials out to the control plane, runs the scanners where it is. Built from the
+# repository's root, narrowed by `Dockerfile.agent.dockerignore`:
+#
+#   docker build -f vectispire-rust/Dockerfile.agent -t vectispire-agent:2 .
+#   docker run --rm \
+#     -e VECTISPIRE_URL=https://vectispire.example.org \
+#     -e VECTISPIRE_AGENT_TOKEN_FILE=/run/secrets/agent-token \
+#     -v /var/run/docker.sock:/var/run/docker.sock --group-add "$(stat -c %g /var/run/docker.sock)" \
+#     vectispire-agent:2
+#
+# **It holds no database connection and cannot**: `vectispire-storage` is not in its build graph, so nothing here
+# reaches a database driver — decision 0003. Behind a private CA it trusts `VECTISPIRE_TLS_CA_BUNDLE` (a PEM file),
+# and it refuses `http://` to any host but its own loopback.
+#
+# Base images pinned by digest, the toolchain `rust-toolchain.toml`'s: as `Dockerfile`, whose comments say why.
+
+ARG RUST_IMAGE=rust:1.99.1-slim-trixie@sha256:f6c4a35d21dbb3c89d7a8d056c193e94fc09037f2b58dd858b09c39a47dd02d7
+ARG RUNTIME_IMAGE=debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+
+FROM ${RUST_IMAGE} AS build
+ENV CARGO_TERM_COLOR=never
+WORKDIR /src
+COPY vectispire-rust/ ./
+RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
+    --mount=type=cache,target=/src/target,id=vectispire-agent-target,sharing=locked \
+    cargo build --release --locked -p vectispire-agent --bin vectispire-agent \
+    && cp target/release/vectispire-agent /vectispire-agent
+
+FROM ${RUNTIME_IMAGE}
+
+# `git` and `ssh` clone the repositories the agent scans (`vectispire_scanning::clone` calls them, arguments as a
+# vector, never a shell); `ca-certificates` for git's HTTPS. Nothing else.
+# hadolint ignore=DL3008
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates git openssh-client \
+    && rm -rf /var/lib/apt/lists/*
+
+# 1000:1000, as the control plane's image and Java's agent: the composition prepares its scan directory for that id.
+RUN groupadd --gid 1000 vectispire && useradd --uid 1000 --gid 1000 --no-create-home --shell /usr/sbin/nologin vectispire
+
+WORKDIR /app
+COPY --from=build /vectispire-agent /usr/local/bin/vectispire-agent
+COPY LICENSE NOTICE ./
+USER 1000:1000
+
+# checkov:skip=CKV_DOCKER_2: the agent listens on nothing — it long-polls the control plane (decision 0003), so there
+# is no port to probe; the control plane sees an agent that stopped asking for work.
+ENTRYPOINT ["vectispire-agent"]

@@ -3,7 +3,7 @@
 * **Project:** Vectispire — ASPM & Software Security Control Plane
 * **Analysis Date:** August 25, 2026 (third pass)
 * **Evaluator:** Claude (Anthropic) — automated code, security & documentation audit
-* **Scope:** The four axes of [`PROMPT_AUDIT.md`](../../../PROMPT_AUDIT.md), each verified against the tree rather than against the previous reports.
+* **Scope:** The four axes of [`PROMPT_AUDIT.md`](../attic/PROMPT_AUDIT.md), each verified against the tree rather than against the previous reports.
 * **Preceding reports:** [In-Depth Audit](2026-08-25_in_depth_code_security_doc_audit.en.md) (7.9) → [Post-Remediation](2026-08-25_post_remediation_audit.en.md) (8.9)
 
 > **Why a third pass, and what is new in it.** The two earlier reports covered security wiring and the remediation that followed. Several axes the prompt names had never been verified in depth: the C4 model's *reproducibility*, STRIDE completeness, the actual implementation of ADR-0007, the multi-scanner deduplication claim, SCIM/OIDC, and the supply-chain formats. This pass went at those, and **the two most consequential findings in this report come from that previously unexamined ground** — one of them a silent-data-loss path in the highest-severity finding type the product handles.

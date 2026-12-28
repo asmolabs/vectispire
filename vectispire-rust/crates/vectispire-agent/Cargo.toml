@@ -1,0 +1,36 @@
+[package]
+name = "vectispire-agent"
+description = "The remote agent: the protocol around vectispire-scanning. Holds no database connection — it has no way to: vectispire-storage is not in its graph, nor in vectispire-scanning's."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+bytes.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time", "sync", "net", "signal"] }
+tracing.workspace = true
+tracing-subscriber.workspace = true
+vectispire-crypto.workspace = true
+vectispire-domain.workspace = true
+vectispire-kernel.workspace = true
+vectispire-scanning.workspace = true
+
+[[bin]]
+name = "vectispire-agent"
+path = "src/main.rs"
+
+[dev-dependencies]
+axum.workspace = true
+# The server crate's test TLS server (tests/tls_link.rs, through its tests/common), as it is.
+base64.workspace = true
+tokio-rustls.workspace = true
+uuid.workspace = true
+
+[lints]
+workspace = true

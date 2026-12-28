@@ -1,0 +1,17 @@
+{"id":"claims-00","preferredUsername":"Alice","email":null,"emailVerified":false,"name":"alice"}
+{"id":"claims-01","preferredUsername":"  BOB  ","email":null,"emailVerified":false,"name":"bob"}
+{"id":"claims-02","preferredUsername":"\u00a0carl\u00a0","email":null,"emailVerified":false,"name":"\u00a0carl\u00a0"}
+{"id":"claims-03","preferredUsername":"\u001fdave\u001f","email":null,"emailVerified":false,"name":"dave"}
+{"id":"claims-04","preferredUsername":"İstanbul","email":null,"emailVerified":false,"name":"i̇stanbul"}
+{"id":"claims-05","preferredUsername":"ΟΔΟΣ","email":null,"emailVerified":false,"name":"οδος"}
+{"id":"claims-06","preferredUsername":"Kelvin","email":null,"emailVerified":false,"name":"kelvin"}
+{"id":"claims-07","preferredUsername":"ǅungla","email":null,"emailVerified":false,"name":"ǆungla"}
+{"id":"claims-08","preferredUsername":"ß-user","email":null,"emailVerified":false,"name":"ß-user"}
+{"id":"claims-09","preferredUsername":"","email":"Alice@Example.com","emailVerified":true,"name":"alice@example.com"}
+{"id":"claims-10","preferredUsername":"   ","email":" alice@example.com ","emailVerified":true,"name":"alice@example.com"}
+{"id":"claims-11","preferredUsername":null,"email":"alice@example.com","emailVerified":false,"refusal":"unverified_email"}
+{"id":"claims-12","preferredUsername":null,"email":null,"emailVerified":true,"refusal":"no_username"}
+{"id":"claims-13","preferredUsername":" ","email":" ","emailVerified":true,"refusal":"no_username"}
+{"id":"claims-14","preferredUsername":null,"email":"","emailVerified":false,"refusal":"no_username"}
+{"id":"claims-15","preferredUsername":"x","email":"alice@example.com","emailVerified":false,"name":"x"}
+{"id":"claims-16","preferredUsername":"\u2003em","email":null,"emailVerified":false,"name":"\u2003em"}

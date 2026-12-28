@@ -1,0 +1,29 @@
+[package]
+name = "vectispire-kernel"
+description = "The vocabulary below every other crate: wire spellings, Java's string rules, the instant, the digests, Secret, Jackson's writer, the ids."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+# Each wire type's JSON Schema, for the control plane's published API contract (`vectispire_server::openapi`).
+schema = ["dep:schemars"]
+
+[dependencies]
+schemars = { workspace = true, optional = true }
+hex.workspace = true
+hmac.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+# `secret::Secret`: compared in constant time, wiped on drop. Both pure Rust, both build for wasm.
+subtle.workspace = true
+thiserror.workspace = true
+time.workspace = true
+uuid = { workspace = true, features = ["serde"] }
+zeroize.workspace = true
+
+[lints]
+workspace = true
