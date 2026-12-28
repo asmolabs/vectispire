@@ -4509,7 +4509,7 @@ name = "vectispire-agent"
 version = "2.0.0-rc.2"
 dependencies = [
  "axum",
- "base64 0.22.1",
+ "base64 0.23.1",
  "bytes",
  "reqwest",
  "serde",
@@ -4545,7 +4545,7 @@ version = "2.0.0-rc.2"
 dependencies = [
  "aes-gcm",
  "argon2",
- "base64 0.22.1",
+ "base64 0.23.1",
  "ed25519-dalek",
  "getrandom 0.4.3",
  "hex",
@@ -4571,7 +4571,7 @@ dependencies = [
 name = "vectispire-domain"
 version = "2.0.0-rc.2"
 dependencies = [
- "base64 0.22.1",
+ "base64 0.23.1",
  "hex",
  "serde",
  "serde_json",
@@ -4603,7 +4603,7 @@ dependencies = [
 name = "vectispire-domain-delivery"
 version = "2.0.0-rc.2"
 dependencies = [
- "base64 0.22.1",
+ "base64 0.23.1",
  "crc32fast",
  "hex",
  "regex",
@@ -4626,7 +4626,7 @@ dependencies = [
 name = "vectispire-domain-findings"
 version = "2.0.0-rc.2"
 dependencies = [
- "base64 0.22.1",
+ "base64 0.23.1",
  "crc32fast",
  "hex",
  "miniz_oxide",
@@ -4648,7 +4648,7 @@ dependencies = [
 name = "vectispire-domain-platform"
 version = "2.0.0-rc.2"
 dependencies = [
- "base64 0.22.1",
+ "base64 0.23.1",
  "hex",
  "miniz_oxide",
  "regex",
@@ -4685,7 +4685,7 @@ dependencies = [
 name = "vectispire-scanning"
 version = "2.0.0-rc.2"
 dependencies = [
- "base64 0.22.1",
+ "base64 0.23.1",
  "bytes",
  "futures-util",
  "http",
@@ -4712,7 +4712,7 @@ name = "vectispire-server"
 version = "2.0.0-rc.2"
 dependencies = [
  "axum",
- "base64 0.22.1",
+ "base64 0.23.1",
  "crc32fast",
  "hex",
  "http",
@@ -4773,7 +4773,7 @@ dependencies = [
 name = "vectispire-ui"
 version = "2.0.0-rc.2"
 dependencies = [
- "base64 0.22.1",
+ "base64 0.23.1",
  "dioxus",
  "dioxus-history",
  "dioxus-ssr",
@@ -4795,7 +4795,7 @@ dependencies = [
 name = "vectispire-verify"
 version = "2.0.0-rc.2"
 dependencies = [
- "base64 0.22.1",
+ "base64 0.23.1",
  "hex",
  "serde",
  "serde_json",
