@@ -29,17 +29,16 @@
 
 name: docs
 
-# **Built on `rust-2` and on pull requests, published from a `v2.*` tag only** (decided 21/12/2026).
-# The site describes a release, so it is the release's: `main` still carries 1.x and would put the
-# Java line's guide back over 2.0's at its next push, and `rust-2` between two tags describes what
-# nobody can install yet. A candidate's tag (`v2.0.0-rc.1`) publishes too — that is what people
+# **Built on `main` and on pull requests, published from a `v2.*` tag only** (decided 21/12/2026).
+# The site describes a release, so it is the release's: `main` between two tags describes what
+# nobody can install yet (the Java 1.0 line is preserved on `java-1`). A candidate's tag (`v2.0.0-rc.1`) publishes too — that is what people
 # test. The site used to be built for the first time at publication, and `--strict` then refused a
 # page broken weeks earlier with the previous site still served and nobody reading the log: the
 # build runs where the change is proposed; the `deploy` job, and the steps that talk to Pages,
 # stay behind the tag condition. The `github-pages` environment must allow `v2.*` tags to deploy.
 on:
   push:
-    branches: [rust-2]
+    branches: [main]
     # A tag's push is not filtered by `paths`: every `v2.*` tag publishes, whatever it changed.
     tags: ['v2.*']
     paths:

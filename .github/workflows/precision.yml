@@ -5,8 +5,7 @@
 # command and attaches the report to every 2.x release.
 #
 # **Its own workflow** rather than a job of `rust.yml`: it needs a schedule, and a schedule in `rust.yml` would run
-# every job of it. **The schedule fires from the default branch only** (GitHub's rule): until this file is on `main`,
-# the weekly run does not happen, and the push, pull-request and manual triggers are the ones that do. Weekly, because
+# every job of it. The schedule fires weekly from the default branch (`main`), because
 # what moves between two commits of Vectispire is mostly the matcher's database, and a week is how long the `docker`
 # job of `rust.yml` keeps one.
 #
@@ -20,7 +19,7 @@ on:
     - cron: '17 4 * * 1'
   workflow_dispatch:
   push:
-    branches: [rust-2]
+    branches: [main]
     paths:
       - 'vectispire-rust/precision/**'
       - 'vectispire-rust/crates/vectispire-scanning/**'

@@ -25,7 +25,7 @@ upgrade*.
 The first candidate of Vectispire 2: the control plane, its agent and its interface rewritten in Rust, which
 converts a Vectispire 1.0 final database once, offline. The complete notes — what changes against 1.0 and
 every new screen — are attached to the release and kept in
-[`vectispire-rust/release-notes/2.0.0.en.md`](https://github.com/asmolabs/vectispire/blob/rust-2/vectispire-rust/release-notes/2.0.0.en.md).
+[`vectispire-rust/release-notes/2.0.0.en.md`](https://github.com/asmolabs/vectispire/blob/main/vectispire-rust/release-notes/2.0.0.en.md).
 
 ### Before you upgrade {#before-you-upgrade-200-rc1}
 

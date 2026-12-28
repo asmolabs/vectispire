@@ -1,4 +1,4 @@
-# The Rust implementation (vectispire-rust/) — its own workflow while it lives on its own branch.
+# The Rust implementation (vectispire-rust/) — Vectispire 2.0.0 on `main`.
 #
 # Every `uses:` is pinned to a commit SHA, and every image to a digest
 # (vectispire-rust/scripts/test-databases.sh). The toolchain is the one rust-toolchain.toml names,
@@ -10,13 +10,13 @@
 # pruned before saving — `actions/cache` on the whole `target/` saved every workspace artefact too, and the entry
 # grew with every commit. Saved from pushes only: a pull request restores the branch's cache and writes none.
 #
-# **Pushes run on `rust-2` only**, the branch the implementation lives on; any other branch is checked through its
+# **Pushes run on `main` only**, the default branch the implementation lives on; any other branch is checked through its
 # pull request.
 name: rust
 
 on:
   push:
-    branches: [rust-2]
+    branches: [main]
   pull_request:
     paths:
       - 'vectispire-rust/**'

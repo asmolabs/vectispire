@@ -11,9 +11,7 @@
 # people is a separate item and is not done (docs/en/CI_RUST.md, "DAST").
 #
 # **Its own workflow**, as precision.yml: it needs a schedule, and a schedule in rust.yml would run every job of it.
-# **The schedule and the manual trigger work from the default branch only** (GitHub's rule): until this file is on
-# `main`, the nightly does not happen and the "Run workflow" button is not offered; the push trigger below is the one
-# that runs. It fires on a push to `rust-2` that changed what the scan itself is made of or the surface it attacks —
+# It runs nightly and on manual dispatch from `main`, and on a push to `main` that changed what the scan itself is made of or the surface it attacks —
 # the contract, the headers, the image —, not on every route change: the scan takes about twenty minutes and the
 # image's release build longer.
 #
@@ -25,12 +23,12 @@ on:
     - cron: '43 1 * * *'
   workflow_dispatch:
   push:
-    branches: [rust-2]
+    branches: [main]
     paths:
       - 'vectispire-rust/zap/**'
       - 'vectispire-rust/scripts/zap-scan.sh'
       - 'vectispire-rust/contracts/openapi.json'
-      - 'vectispire-rust/crates/vectispire-server/src/headers.rs'
+      - 'vectispire-rust/crates/vectispire-server/src/http/headers.rs'
       - 'vectispire-rust/Dockerfile'
       - '.github/workflows/zap-rust.yml'
 

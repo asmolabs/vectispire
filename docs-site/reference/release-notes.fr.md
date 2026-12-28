@@ -26,7 +26,7 @@ encore rompre, et le dit sous *Avant la mise à jour*.
 La première candidate de Vectispire 2 : le plan de contrôle, son agent et son interface réécrits en Rust, qui
 convertit une fois, hors ligne, une base Vectispire 1.0 finale. Les notes complètes — ce qui change par rapport
 à la 1.0 et chaque nouvel écran — sont jointes à la version et tenues dans
-[`vectispire-rust/release-notes/2.0.0.fr.md`](https://github.com/asmolabs/vectispire/blob/rust-2/vectispire-rust/release-notes/2.0.0.fr.md).
+[`vectispire-rust/release-notes/2.0.0.fr.md`](https://github.com/asmolabs/vectispire/blob/main/vectispire-rust/release-notes/2.0.0.fr.md).
 
 ### Avant la mise à jour {#before-you-upgrade-200-rc1}
 

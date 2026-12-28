@@ -1,4 +1,4 @@
-# Dependency updates, proposed as pull requests against `rust-2`.
+# Dependency updates, proposed as pull requests against `main`.
 #
 # **Grouped, weekly.** One pull request per ecosystem for minors and patches, so a week of
 # updates is one review and one pipeline rather than thirty. Majors stay separate: each one is a
@@ -20,7 +20,7 @@ version: 2
 updates:
   - package-ecosystem: github-actions
     directory: /
-    target-branch: rust-2
+    target-branch: main
     schedule:
       interval: weekly
     groups:
@@ -30,7 +30,7 @@ updates:
 
   - package-ecosystem: cargo
     directory: /vectispire-rust
-    target-branch: rust-2
+    target-branch: main
     schedule:
       interval: weekly
     groups:
@@ -40,7 +40,7 @@ updates:
 
   - package-ecosystem: npm
     directory: /vectispire-rust/e2e
-    target-branch: rust-2
+    target-branch: main
     schedule:
       interval: weekly
     groups:
@@ -53,7 +53,7 @@ updates:
 
   - package-ecosystem: pip
     directory: /ci/docs
-    target-branch: rust-2
+    target-branch: main
     schedule:
       interval: weekly
     ignore:
@@ -66,13 +66,13 @@ updates:
 
   - package-ecosystem: docker
     directory: /vectispire-rust
-    target-branch: rust-2
+    target-branch: main
     schedule:
       interval: weekly
 
   - package-ecosystem: docker-compose
     directory: /
-    target-branch: rust-2
+    target-branch: main
     schedule:
       interval: weekly
     ignore:

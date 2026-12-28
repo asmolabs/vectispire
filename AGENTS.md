@@ -27,9 +27,9 @@ scripts/test-databases.sh mysql                      # mysql | mysql84 | postgre
 
 **GitHub is the forge.** The repository is `asmolabs/vectispire`; the pipeline that runs is
 [`.github/workflows/`](.github/workflows/) — `rust.yml`, `zap-rust.yml`, `precision.yml`, `release-rust.yml`, and
-`docs.yml`, which builds the user guide on `rust-2` and pull requests and publishes it to
+`docs.yml`, which builds the user guide on `main` and pull requests and publishes it to
 GitHub Pages from a `v2.*` tag only (the `github-pages` environment must allow those tags). [`.github/dependabot.yml`](.github/dependabot.yml) proposes weekly,
-grouped updates as pull requests against `rust-2` — `github-actions`, `cargo` (`/vectispire-rust`), `npm` (`/vectispire-rust/e2e`), `pip` (`/ci/docs`, never MkDocs 2), `docker`, and `docker-compose`.
+grouped updates as pull requests against `main` — `github-actions`, `cargo` (`/vectispire-rust`), `npm` (`/vectispire-rust/e2e`), `pip` (`/ci/docs`, never MkDocs 2), `docker`, and `docker-compose`.
 
 Do not read the retirement of `.gitlab-ci.yml` as GitLab leaving the product. [`ci/gitlab/vectispire-gate.gitlab-ci.yml`](ci/gitlab/vectispire-gate.gitlab-ci.yml)
 is a template we ship for *other people's* pipelines, GitLab tickets are a tracker integration and
@@ -38,7 +38,7 @@ SARIF is exported for GitLab among others.
 Workflows from before the GitHub port are archived under
 [`docs/analysis/attic/github-workflows/`](docs/analysis/attic/github-workflows/).
 
-**Vectispire 2.0.0 is the sole implementation on the `rust-2` branch** — the Java 1.0 / Angular 22 tree has
+**Vectispire 2.0.0 is the sole implementation on `main`** (promoted from `rust-2` at 2.0.0-rc.2; the Java 1.0 line is preserved on `java-1`) — the Java 1.0 / Angular 22 tree has
 been removed from this branch, while `vectispire migrate` converts a legacy Java 1.0 (V106) database whole
 using the frozen migrations under `vectispire-rust/crates/vectispire-storage/java-flyway/`. Read
 [`vectispire-rust/ARCHITECTURE.md`](vectispire-rust/ARCHITECTURE.md) before working there: the crate
@@ -60,7 +60,7 @@ graph, the contracts, and why.
   `agent`, `crypto`, `verify` (the offline verifier) and `ui` (Dioxus 0.7, wasm). As with Java, the agent
   holds no database driver: `vectispire-agent` does not depend on the storage, and the build graph is the
   proof.
-- **Its own pipeline**: [`rust.yml`](.github/workflows/rust.yml) on every push to `rust-2` (fmt, clippy
+- **Its own pipeline**: [`rust.yml`](.github/workflows/rust.yml) on every push to `main` (fmt, clippy
   host and wasm, tests, the four-engine campaign, Vault, ClamAV, Docker, k3s, the browser suite and the
   wasm budget, coverage floors, `cargo deny` and the advisories, gitleaks, the images started, a restore,
   the previous release's agent against this control plane, the upgrade drill from the previous schema,
