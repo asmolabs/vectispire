@@ -177,10 +177,10 @@ docker run -d --name "$agent" --network host \
 echo "previous-agent.sh: waiting for the agent of $tag to finish scan $scan"
 i=0
 while :; do
-  status="$(call GET "/api/v1/scans/$scan" | json 'd["status"]')" || status=unreadable
+  status="$(call GET "/api/v1/scans/$scan" | json 'd["scan"]["status"]')" || status=unreadable
   case "$status" in
     completed) break ;;
-    failed | cancelled) fail "scan $scan ended $status: $(call GET "/api/v1/scans/$scan" | json 'd.get("error")')" ;;
+    failed | cancelled) fail "scan $scan ended $status: $(call GET "/api/v1/scans/$scan" | json 'd["scan"].get("error")')" ;;
   esac
   [ "$(docker inspect -f '{{.State.Running}}' "$agent")" = true ] || fail "the agent of $tag stopped (scan $scan: $status)"
   i=$((i + 1))

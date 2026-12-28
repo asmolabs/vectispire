@@ -169,6 +169,7 @@ start_plane() {
     -e VECTISPIRE_DB_URL="$url" -e VECTISPIRE_DB_USER=vectispire -e VECTISPIRE_DB_PASSWORD \
     -e ENCRYPTION_KEY -e VECTISPIRE_PREVIOUS_ENCRYPTION_KEYS \
     -e VECTISPIRE_EMBEDDED_WORKER=false \
+    -e VECTISPIRE_SECURITY_LOGIN_ATTEMPTS_PER_WINDOW=500 \
     -e VECTISPIRE_AUDIT_MIRROR="$mirror_path" -v "$mirror:/var/lib/vectispire/audit" \
     -e VECTISPIRE_BOOTSTRAP_USERNAME=admin -e VECTISPIRE_BOOTSTRAP_PASSWORD \
     --health-interval 2s "$image" > /dev/null

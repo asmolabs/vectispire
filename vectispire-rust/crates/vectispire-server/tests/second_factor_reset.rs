@@ -162,7 +162,7 @@ async fn a_lone_administrators_factor_is_reset_audited_and_mirrored() {
     );
     assert_eq!(
         entry.description,
-        "Account root: second factor reset from the command line (vectispire reset-second-factor), sessions closed"
+        "Account root: second factor reset from the command line (vectispire reset-second-factor), sessions closed and API keys revoked"
     );
     let verifiable: Vec<_> = entries.iter().map(StoredEntry::verifiable).collect();
     assert_eq!(verify_chain(&verifiable).broken, None, "the chain holds");

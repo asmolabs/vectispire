@@ -1538,7 +1538,7 @@ async fn the_password_requirement_and_the_second_factor() {
             .await
             .last()
             .map(|(_, d)| d.clone()),
-        Some("Account local: second factor reset by an administrator, sessions closed".to_owned())
+        Some("Account local: second factor reset by an administrator, sessions closed and API keys revoked".to_owned())
     );
 }
 
