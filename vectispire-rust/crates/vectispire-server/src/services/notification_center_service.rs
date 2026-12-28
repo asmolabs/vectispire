@@ -14,8 +14,12 @@ use vectispire_domain::notification_center::{self, ChannelStatus, NOT_DELIVERED,
 use vectispire_domain::notification_channel::ChannelKind;
 use vectispire_storage::notifications as store;
 
-/// The channels the governor has switched on, their destinations masked.
-pub(crate) async fn channels(state: &AppState) -> ApiResult<Vec<ChannelStatus>> {
+/// The channels the governor has switched on, their destinations masked for administrators and withheld
+/// from every other account (`Sensitivity::Secret`).
+pub(crate) async fn channels(
+    state: &AppState,
+    show_destination: bool,
+) -> ApiResult<Vec<ChannelStatus>> {
     let settings = store::settings(&state.db)
         .await?
         .with_mail_relay(state.mail_relay());
@@ -25,9 +29,11 @@ pub(crate) async fn channels(state: &AppState) -> ApiResult<Vec<ChannelStatus>> 
             on.push(*kind);
         }
     }
-    Ok(notification_center::statuses(&settings, |kind| {
-        on.contains(&kind)
-    }))
+    Ok(notification_center::statuses(
+        &settings,
+        |kind| on.contains(&kind),
+        show_destination,
+    ))
 }
 
 /// One test message to `kind`'s channel, delivered or not.

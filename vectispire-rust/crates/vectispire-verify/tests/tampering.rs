@@ -951,6 +951,143 @@ fn a_bundle_signed_over_a_broken_chain_still_fails() {
     assert_eq!(report.first_broken_link.map(|l| l.position), Some(3));
 }
 
+// ------------------------------------------------------------------------------- signed checklist archives
+
+fn checklist_zip_with_manifest(
+    fixture: &Fixture,
+    schema: &str,
+    entries: &[(&str, &[u8])],
+    extra: Option<(&str, &[u8])>,
+) -> Vec<u8> {
+    let files: Vec<_> = entries
+        .iter()
+        .map(|(path, bytes)| {
+            serde_json::json!({
+                "path": path,
+                "size": bytes.len(),
+                "sha256": sha256(bytes),
+            })
+        })
+        .collect();
+    let manifest = serde_json::to_vec_pretty(&serde_json::json!({
+        "schema": schema,
+        "signingKeyId": fixture.key.public().key_id(),
+        "files": files,
+    }))
+    .expect("manifest");
+    let sig = fixture.key.sign(&manifest);
+    let mut all: Vec<ZipEntry> = entries
+        .iter()
+        .map(|(name, bytes)| ZipEntry::of(*name, bytes.to_vec()))
+        .collect();
+    all.push(ZipEntry::of("manifest.json", manifest));
+    all.push(ZipEntry::of("manifest.json.sig", sig.into_bytes()));
+    if let Some((name, bytes)) = extra {
+        all.push(ZipEntry::of(name, bytes.to_vec()));
+    }
+    write(&all)
+}
+
+#[test]
+fn both_checklist_manifest_archives_verify_and_catch_tampering() {
+    use vectispire_domain::checklists::document as checklist_doc;
+    let fixture = Fixture::new();
+    for (schema, expected_kind) in [
+        (checklist_doc::BUNDLE_SCHEMA, Kind::ChecklistBundle),
+        (
+            checklist_doc::SUGGESTIONS_SCHEMA,
+            Kind::ChecklistSuggestions,
+        ),
+    ] {
+        let valid = checklist_zip_with_manifest(&fixture, schema, &[("a.json", b"{}")], None);
+        let report = verify("checklist.zip", &valid, &fixture.inputs());
+        assert_eq!(
+            (report.kind, report.verdict),
+            (expected_kind, Verdict::Valid),
+            "{report:#?}"
+        );
+
+        let altered = checklist_zip_with_manifest(
+            &fixture,
+            schema,
+            &[("a.json", b"{}")],
+            Some(("extra", b"x")),
+        );
+        let report = verify("checklist.zip", &altered, &fixture.inputs());
+        assert_eq!(report.verdict, Verdict::Invalid, "extra file must fail");
+
+        let mut tampered = entries(&valid).expect("entries");
+        for (name, bytes) in &mut tampered {
+            if name == "a.json" {
+                *bytes = b"[]".to_vec();
+            }
+        }
+        let wrong_bytes = write(
+            &tampered
+                .into_iter()
+                .map(|(name, bytes)| ZipEntry::of(name, bytes))
+                .collect::<Vec<_>>(),
+        );
+        let report = verify("checklist.zip", &wrong_bytes, &fixture.inputs());
+        assert_eq!(report.verdict, Verdict::Invalid, "altered byte must fail");
+    }
+}
+
+#[test]
+fn a_signed_checklist_document_verifies_both_signatures_and_refuses_extras() {
+    use vectispire_domain::checklists::document as checklist_doc;
+    let fixture = Fixture::new();
+    let xlsx = b"fake-workbook-bytes";
+    let stmt = br#"{"status":"signed_off"}"#;
+    let xlsx_sig = fixture.key.sign(xlsx);
+    let stmt_sig = fixture.key.sign(stmt);
+    let build = |entries: &[(&str, &[u8])]| {
+        let all: Vec<ZipEntry> = entries
+            .iter()
+            .map(|(name, bytes)| ZipEntry::of(*name, bytes.to_vec()))
+            .collect();
+        write(&all)
+    };
+    let valid = build(&[
+        (checklist_doc::WORKBOOK, xlsx.as_slice()),
+        (checklist_doc::STATEMENT, stmt.as_slice()),
+        (checklist_doc::WORKBOOK_SIGNATURE, xlsx_sig.as_bytes()),
+        (checklist_doc::STATEMENT_SIGNATURE, stmt_sig.as_bytes()),
+    ]);
+    let report = verify("doc.zip", &valid, &fixture.inputs());
+    assert_eq!(
+        (report.kind, report.verdict),
+        (Kind::ChecklistDocument, Verdict::Valid),
+        "{report:#?}"
+    );
+
+    let extra = build(&[
+        (checklist_doc::WORKBOOK, xlsx.as_slice()),
+        (checklist_doc::STATEMENT, stmt.as_slice()),
+        (checklist_doc::WORKBOOK_SIGNATURE, xlsx_sig.as_bytes()),
+        (checklist_doc::STATEMENT_SIGNATURE, stmt_sig.as_bytes()),
+        ("smuggled.txt", b"extra".as_slice()),
+    ]);
+    assert_eq!(
+        verify("doc.zip", &extra, &fixture.inputs()).verdict,
+        Verdict::Invalid
+    );
+
+    let bad_stmt = build(&[
+        (checklist_doc::WORKBOOK, xlsx.as_slice()),
+        (
+            checklist_doc::STATEMENT,
+            br#"{"status":"draft"}"#.as_slice(),
+        ),
+        (checklist_doc::WORKBOOK_SIGNATURE, xlsx_sig.as_bytes()),
+        (checklist_doc::STATEMENT_SIGNATURE, stmt_sig.as_bytes()),
+    ]);
+    assert_eq!(
+        verify("doc.zip", &bad_stmt, &fixture.inputs()).verdict,
+        Verdict::Invalid
+    );
+}
+
 // --------------------------------------------------------------------------------------- the command line
 
 #[test]

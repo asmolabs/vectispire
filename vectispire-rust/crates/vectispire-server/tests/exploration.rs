@@ -1282,6 +1282,7 @@ async fn the_notification_test_is_a_leads_and_says_nothing_of_why() {
     let app = App::new("notifications").await;
     let (_, user) = app.signed_in("user", Role::User).await;
     let (_, lead) = app.signed_in("ciso", Role::Ciso).await;
+    let (_, admin) = app.signed_in("admin", Role::Admin).await;
     app.sql("update t_integration set enabled = true where integration_key like 'notification.%'")
         .await;
     settings::put(
@@ -1291,26 +1292,39 @@ async fn the_notification_test_is_a_leads_and_says_nothing_of_why() {
     )
     .await
     .expect("slack");
+    settings::put(&app.db, "notification_mail_to", "soc@example.org")
+        .await
+        .expect("mail");
 
     let (status, body) = app
         .call(Method::GET, "/api/v1/notifications/channels", &user)
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    let slack = body
-        .as_array()
-        .expect("channels")
+    let channels = body.as_array().expect("channels");
+    let slack = channels
         .iter()
         .find(|c| c["kind"] == "slack")
         .expect("slack")
         .clone();
     assert_eq!(slack["configured"], true);
-    assert!(
-        slack["destination"]
-            .as_str()
-            .expect("masked")
-            .contains("..."),
-        "{slack}"
-    );
+    assert_eq!(slack["destination"], "", "{slack}");
+    let mail = channels.iter().find(|c| c["kind"] == "mail").expect("mail");
+    assert_eq!(mail["destination"], "", "{mail}");
+
+    let (status, body) = app
+        .call(Method::GET, "/api/v1/notifications/channels", &admin)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let channels = body.as_array().expect("channels");
+    let slack = channels
+        .iter()
+        .find(|c| c["kind"] == "slack")
+        .expect("slack");
+    let dest = slack["destination"].as_str().expect("masked");
+    assert_eq!(dest, format!("{}/...", hook.origin()), "{slack}");
+    assert!(!dest.contains("XXXXXXXXXXXX"), "{slack}");
+    let mail = channels.iter().find(|c| c["kind"] == "mail").expect("mail");
+    assert_eq!(mail["destination"], "***", "{mail}");
 
     let (status, _) = app
         .call(Method::POST, "/api/v1/notifications/test/slack", &user)

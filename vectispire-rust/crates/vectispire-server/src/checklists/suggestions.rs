@@ -898,7 +898,13 @@ pub(crate) async fn signed_zip(
     fields: &[(&str, serde_json::Value)],
 ) -> Outcome<(Vec<u8>, String)> {
     use vectispire_domain::checklists::document_zip::{Entry, write};
+    let key_id = ctx.signing.key_id(ctx.signing_store()).await?;
     let mut manifest = serde_json::Map::new();
+    manifest.insert(
+        "schema".to_owned(),
+        serde_json::json!(vectispire_domain::checklists::document::SUGGESTIONS_SCHEMA),
+    );
+    manifest.insert("signingKeyId".to_owned(), serde_json::json!(key_id));
     for (name, value) in fields {
         manifest.insert((*name).to_owned(), value.clone());
     }

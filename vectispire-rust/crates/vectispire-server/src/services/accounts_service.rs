@@ -550,11 +550,18 @@ pub(crate) async fn reset_second_factor(
         caller,
         account.id,
         format!(
-            "Account {}: second factor reset by an administrator, sessions closed",
+            "Account {}: second factor reset by an administrator, sessions closed and API keys revoked",
             account.username
         ),
     );
-    let held = accounts::reset_second_factor(&state.db, account.id, now, &[record]).await?;
+    let held = accounts::reset_second_factor(
+        &state.db,
+        account.id,
+        Some(caller.account.id),
+        now,
+        &[record],
+    )
+    .await?;
     state.chain(&held).await;
     let after = accounts::find(&state.db, account.id)
         .await?

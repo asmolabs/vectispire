@@ -70,6 +70,7 @@ fn done(gesture: AccountGesture, account: &str) -> String {
         AccountGesture::Created => format!("created {account}"),
         AccountGesture::PasswordReset => format!("reset the password of {account}"),
         AccountGesture::RoleChanged => format!("changed the role of {account}"),
+        AccountGesture::SecondFactorReset => format!("reset the second factor of {account}"),
     }
 }
 

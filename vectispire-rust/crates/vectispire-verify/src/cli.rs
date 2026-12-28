@@ -13,7 +13,8 @@ usage: vectispire-verify FILE [--key PUBLIC_KEY.pem] [--tsa-cert TSA_OR_CA.pem].
                               [--kind KIND] [--json]
 
 FILE        a scan's evidence package, a project export, the compliance evidence bundle, the transparency
-            dossier or the audit dossier (zip), or an audit log as the bundle's section 02 writes it
+            dossier, the audit dossier, a checklist revision bundle, suggestion export or signed-off
+            document (zip), or an audit log as the bundle's section 02 writes it
 --key       the installation's document signing key, obtained out of band and pinned
             (GET /api/v1/crypto/public-key.pub) — required for the signed documents
 --tsa-cert  the time-stamping authority's certificate, or its CA's, pinned: verifies the audit chain's
@@ -21,7 +22,8 @@ FILE        a scan's evidence package, a project export, the compliance evidence
 --anchors   the anchors document (GET /api/v1/audit-log/anchors) beside a bare audit log; the bundle
             carries its own (section 16)
 --kind      fail as unreadable unless FILE is this kind of document: scan-evidence, project-export,
-            evidence-bundle, transparency-dossier, audit-dossier or audit-log
+            evidence-bundle, transparency-dossier, audit-dossier, checklist-bundle,
+            checklist-suggestions, checklist-document or audit-log
 --json      the report as JSON
 
 exit status: 0 valid, 1 invalid (altered, or a signature, digest, link or anchor that does not hold),

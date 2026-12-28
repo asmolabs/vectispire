@@ -791,24 +791,32 @@ async fn lift_password_requirement_once(
     })
 }
 
-/// Clears the second factor and closes the sessions — together.
+/// Clears the second factor, closes the sessions, drops pending second-factor challenges, revokes the
+/// account's API keys (each audited with the reset), and records the gesture for four-eyes — together.
 pub async fn reset_second_factor(
     db: &Database,
     id: i64,
+    administrator: Option<i64>,
     now: Instant,
     audit: &[Record],
 ) -> Result<Vec<Held>> {
-    rerun_on_eviction(|| reset_second_factor_once(db, id, now, audit)).await
+    rerun_on_eviction(|| reset_second_factor_once(db, id, administrator, now, audit)).await
 }
 
 async fn reset_second_factor_once(
     db: &Database,
     id: i64,
+    administrator: Option<i64>,
     now: Instant,
     audit: &[Record],
 ) -> Result<Vec<Held>> {
     on!(db, |pool, engine| {
         let mut transaction = pool.begin().await?;
+        let username: Option<String> =
+            sqlx::query_scalar(&engine.sql("select username from t_user where id = ? for update"))
+                .bind(id)
+                .fetch_optional(&mut *transaction)
+                .await?;
         sqlx::query(&engine.sql(
             "update t_user set mfa_enabled = false, totp_secret = null, mfa_backup_codes = null, totp_last_step = null,
                     updated_at = ? where id = ?",
@@ -821,6 +829,26 @@ async fn reset_second_factor_once(
             .bind(id)
             .execute(&mut *transaction)
             .await?;
+        sqlx::query(&engine.sql("delete from t_mfa_challenge where user_id = ?"))
+            .bind(id)
+            .execute(&mut *transaction)
+            .await?;
+        let revoked_keys = {
+            let mut tx = InTransaction::from(&mut transaction);
+            let revoked = revoke_keys(&mut tx, id).await?;
+            if let Some(admin_id) = administrator {
+                record_gestures(
+                    &mut tx,
+                    id,
+                    None,
+                    &[admin_id],
+                    &[AccountGesture::SecondFactorReset],
+                    now,
+                )
+                .await?;
+            }
+            revoked
+        };
         // The wrong codes counted against the factor that is gone, the day's included: the reset is what an
         // administrator does for an owner someone's guesses locked out, and the next factor starts clean.
         for key in [
@@ -832,7 +860,26 @@ async fn reset_second_factor_once(
                 .execute(&mut *transaction)
                 .await?;
         }
-        let held = crate::audit::hold_all(&mut (&mut transaction).into(), audit, now).await?;
+        let mut all_records = audit.to_vec();
+        let owner = username.as_deref().unwrap_or("unknown");
+        for key in &revoked_keys {
+            let mut entry = Record::new(
+                vectispire_domain::audit::AuditOperation::ApiKeyDeleted,
+                key.id.clone(),
+                format!(
+                    "API key revoked with its account's second-factor reset: {} (account {owner})",
+                    key.name
+                ),
+            );
+            if let Some(first) = audit.first() {
+                entry.user_id.clone_from(&first.user_id);
+                entry.ip_address.clone_from(&first.ip_address);
+                entry.user_agent.clone_from(&first.user_agent);
+            }
+            all_records.push(entry);
+        }
+        let held =
+            crate::audit::hold_all(&mut (&mut transaction).into(), &all_records, now).await?;
         transaction.commit().await?;
         Ok(held)
     })

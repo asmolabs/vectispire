@@ -199,10 +199,20 @@ pub(crate) async fn attack_surface(
     ))
 }
 
-/// Every endpoint and contract of the platform purged — the security lead's, the next scan whose discovery
-/// runs writing them again.
-pub(crate) async fn clear_attack_surface(state: &AppState) -> ApiResult<()> {
+/// Every endpoint and contract of the platform purged — the security lead's, audited, the next scan whose
+/// discovery runs writing them again.
+pub(crate) async fn clear_attack_surface(
+    state: &AppState,
+    actor: &crate::auth::Actor,
+) -> ApiResult<()> {
     attack_paths::clear_all(&state.db).await?;
+    state
+        .audit(actor.record(
+            vectispire_domain::audit::AuditOperation::AttackSurfaceCleared,
+            "all".to_owned(),
+            "Discovered API attack surface cleared across the platform.",
+        ))
+        .await;
     Ok(())
 }
 

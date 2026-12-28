@@ -43,10 +43,13 @@ pub fn is_ciphertext(stored: &str) -> bool {
     stored.starts_with(FORMAT_PREFIX) || transit::is_transit(stored)
 }
 
-/// Compares two secrets without stopping at the first differing byte, whose position an
-/// ordinary comparison leaks through its duration.
+/// Compares two secrets without stopping at the first differing byte or leaking their lengths: both
+/// operands are hashed with SHA-256 and the fixed-size digests compared in constant time.
 #[must_use]
 pub fn secret_equals(left: &str, right: &str) -> bool {
+    use sha2::{Digest, Sha256};
     use subtle::ConstantTimeEq;
-    left.len() == right.len() && bool::from(left.as_bytes().ct_eq(right.as_bytes()))
+    let left_digest = Sha256::digest(left.as_bytes());
+    let right_digest = Sha256::digest(right.as_bytes());
+    bool::from(left_digest.ct_eq(&right_digest))
 }

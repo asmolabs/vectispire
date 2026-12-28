@@ -184,19 +184,21 @@ fn summary(sboms: &[(SbomPart, Vec<u8>)]) -> Option<OwnSbom> {
     (!read.is_empty()).then(|| dossier::own_sbom(&read))
 }
 
-/// One more dossier for `account`, or 429 with the seconds to wait. **A database failure admits**, as the webhook's
-/// ceiling does: the dossier reads the database too and fails on its own.
+/// One more dossier for `account`, or 429 with the seconds to wait. Fails closed (503) if the ceiling
+/// cannot be counted so a degraded database cannot allow unbounded signing operations.
 async fn held(state: &AppState, account: i64) -> ApiResult<()> {
     let ceiling = Ceiling::TRANSPARENCY_DOSSIER;
     let now = state.clock.now();
     let window = ceiling.window(Limit::TransparencyDossier, &account.to_string(), now);
-    let admitted = match rate_windows::hit(&state.db, &window).await {
-        Ok(position) => ceiling.admits(&window, position, now),
-        Err(error) => {
-            tracing::warn!(%error, "the transparency dossier's ceiling could not be counted; the dossier is admitted");
-            Ok(())
-        }
-    };
+    let position = rate_windows::hit(&state.db, &window).await.map_err(|error| {
+        tracing::warn!(%error, "the transparency dossier's ceiling could not be counted; refusing request");
+        ApiError::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            ProblemCode::Unavailable,
+            "The rate limit could not be checked. Try again shortly.",
+        )
+    })?;
+    let admitted = ceiling.admits(&window, position, now);
     admitted.map_err(|seconds| ApiError {
         retry_after_seconds: Some(seconds),
         ..ApiError::new(

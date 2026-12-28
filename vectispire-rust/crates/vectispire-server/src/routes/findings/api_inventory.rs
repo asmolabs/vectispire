@@ -38,11 +38,19 @@ pub(in crate::routes) async fn overview(
 /// discovery runs writes them again.
 pub(in crate::routes) async fn clear(
     State(state): State<AppState>,
-    Scoped { allowance, .. }: Scoped<SecurityLead>,
+    Scoped {
+        caller, allowance, ..
+    }: Scoped<SecurityLead>,
     Path(id): Path<segment::Id>,
 ) -> ApiResult<StatusCode> {
     let repository = RepositoryId(query_param::path_id(&id)?);
-    service::clear(&state, &allowance, repository).await?;
+    service::clear(
+        &state,
+        &crate::auth::Actor::from(&caller),
+        &allowance,
+        repository,
+    )
+    .await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

@@ -135,9 +135,20 @@ call() {
     | curl -sS -f -K - -X "$method" -H 'Content-Type: application/json' "$@" "$base$path"
 }
 
-session="$(curl -sS -f -H 'Content-Type: application/json' \
-  -d '{"username":"admin","password":"Previous-agent-only-1"}' "$base/api/v1/auth/login" | json 'd["token"]')" \
-  || fail "the bootstrap account did not sign in"
+# The bootstrap SUPERUSER owes a password change and a second factor (ASVS V6.3.3) before any admin route
+# answers: reuse zap/provision.py's first_sign_in instead of duplicating its TOTP flow.
+session="$(BASE="$base" PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$here/zap" python3 -c '
+import os
+from provision import Api, first_sign_in
+token, _, _ = first_sign_in(
+    Api(os.environ["BASE"]),
+    "admin",
+    "Previous-agent-only-1",
+    "Previous-agent-chosen-1",
+)
+print(token)
+' 2>&1)" \
+  || fail "the bootstrap account did not complete sign-in: $session"
 
 declared="$(call POST /api/v1/admin/agents -d '{"name":"previous-agent","credentialsMode":"local","maxConcurrent":1}')" \
   || fail "the agent could not be declared"
@@ -166,10 +177,10 @@ docker run -d --name "$agent" --network host \
 echo "previous-agent.sh: waiting for the agent of $tag to finish scan $scan"
 i=0
 while :; do
-  status="$(call GET "/api/v1/scans/$scan" | json 'd["status"]')" || status=unreadable
+  status="$(call GET "/api/v1/scans/$scan" | json 'd["scan"]["status"]')" || status=unreadable
   case "$status" in
     completed) break ;;
-    failed | cancelled) fail "scan $scan ended $status: $(call GET "/api/v1/scans/$scan" | json 'd.get("error")')" ;;
+    failed | cancelled) fail "scan $scan ended $status: $(call GET "/api/v1/scans/$scan" | json 'd["scan"].get("error")')" ;;
   esac
   [ "$(docker inspect -f '{{.State.Running}}' "$agent")" = true ] || fail "the agent of $tag stopped (scan $scan: $status)"
   i=$((i + 1))

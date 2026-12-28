@@ -336,6 +336,12 @@ impl SingleSignOn {
         self.settings.methods()
     }
 
+    /// Whether `VECTISPIRE_PUBLIC_URL` uses HTTPS (decides `Secure` on cookies cleared or set).
+    #[must_use]
+    pub(crate) fn secure(&self) -> bool {
+        self.provider.as_ref().is_some_and(Provider::secure)
+    }
+
     /// The button's label, with a provider.
     #[must_use]
     pub(crate) fn label(&self) -> Option<&str> {
@@ -402,8 +408,10 @@ impl SingleSignOn {
             .finish(state, &self.settings, headers, query, client)
             .await;
         // The binding is spent whatever happened: cleared in the browser too.
-        let cleared =
-            format!("{BINDING_COOKIE}=; Path={CALLBACK_PATH}; Max-Age=0; HttpOnly; SameSite=Lax");
+        let cleared = format!(
+            "{BINDING_COOKIE}=; Path={CALLBACK_PATH}; Max-Age=0; HttpOnly; SameSite=Lax{}",
+            if provider.secure() { "; Secure" } else { "" }
+        );
         Some(match ending {
             Ending::SignedIn {
                 handoff,

@@ -56,8 +56,11 @@ pub(in crate::routes) async fn exchange(
             "No sign-on to complete.",
         )));
     };
-    let cleared =
-        HeaderValue::from_static("zs_handoff=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax");
+    let cleared = if state.access.sign_on.secure() {
+        HeaderValue::from_static("zs_handoff=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax; Secure")
+    } else {
+        HeaderValue::from_static("zs_handoff=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax")
+    };
     crate::openapi::WithCookie::new(cleared, service::exchanged(&state, &token).await.map(Json))
 }
 

@@ -14,6 +14,13 @@ use vectispire_kernel::instant::Instant;
 pub const WORKBOOK: &str = "checklist.xlsx";
 pub const STATEMENT: &str = "checklist.json";
 pub const SIGNATURE: &str = ".sig";
+pub const WORKBOOK_SIGNATURE: &str = "checklist.xlsx.sig";
+pub const STATEMENT_SIGNATURE: &str = "checklist.json.sig";
+/// Schema named in a checklist revision bundle's `manifest.json` so `vectispire-verify` tells it from
+/// the compliance evidence bundle and the suggestion export.
+pub const BUNDLE_SCHEMA: &str = "vectispire-checklist-bundle/1";
+/// Schema named in a checklist suggestion export's `manifest.json`.
+pub const SUGGESTIONS_SCHEMA: &str = "vectispire-checklist-suggestions/1";
 /// Column `t_checklist_document.product_version`.
 pub const MAX_PRODUCT_VERSION: usize = 100;
 

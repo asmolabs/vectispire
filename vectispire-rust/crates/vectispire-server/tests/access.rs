@@ -693,7 +693,7 @@ async fn wrong_codes_are_counted_over_a_day_and_a_right_one_does_not_clear_them(
     );
 
     // The reset takes the count with the factor.
-    vectispire_storage::accounts::reset_second_factor(&app.db, bob, now(), &[])
+    vectispire_storage::accounts::reset_second_factor(&app.db, bob, None, now(), &[])
         .await
         .expect("reset");
     assert_eq!(

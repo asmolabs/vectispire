@@ -6,25 +6,52 @@ on:
     - cron: '0 6 * * 1'
   workflow_dispatch:
 
-permissions:
-  contents: write
-  pull-requests: write
+permissions: {}
 
 concurrency:
   group: update-scanner-pins
   cancel-in-progress: false
 
 jobs:
-  update-pins:
+  # Read-only resolution: contacts external registries with no write token and no persisted credentials.
+  resolve:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Resolve latest multi-arch scanner digests
+        run: python3 vectispire-rust/scripts/update-scanner-pins.py --emit-json resolved-pins.json
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: resolved-scanner-pins
+          path: resolved-pins.json
+          retention-days: 1
+
+  # Write job: makes no external registry calls; validates every SHA-256 digest and version label before applying.
+  open-pr:
+    needs: resolve
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: true
 
-      - name: Resolve latest multi-arch scanner digests
-        run: python3 vectispire-rust/scripts/update-scanner-pins.py --apply
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: resolved-scanner-pins
+
+      - name: Apply validated digests
+        run: python3 vectispire-rust/scripts/update-scanner-pins.py --apply-json resolved-pins.json
 
       - name: Verify pin synchronization
         run: python3 vectispire-rust/scripts/update-scanner-pins.py --check

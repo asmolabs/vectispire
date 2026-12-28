@@ -55,29 +55,38 @@ const fn display_name(kind: ChannelKind) -> &'static str {
     }
 }
 
-/// `maskDestination`: an address list as it is, a short URL as `***`, a long one cut to its ends.
+/// Masks a destination before it is shown to an administrator. Non-administrators receive `""`.
+///
+/// **Never returns an e-mail address, userinfo, path, query or secret token tail**: `notification_mail_to`
+/// and every webhook URL are `Sensitivity::Secret` in the settings catalogue (RC 1 review, S-9).
 #[must_use]
 pub fn mask(destination: &str) -> String {
-    if vectispire_kernel::text::java_strip(destination).is_empty() {
+    let trimmed = vectispire_kernel::text::java_strip(destination);
+    if trimmed.is_empty() {
         return String::new();
     }
-    if destination.contains('@') {
-        return destination.to_owned();
-    }
-    let chars: Vec<char> = destination.chars().collect();
-    if chars.len() <= 20 {
+    if trimmed.contains('@') {
         return "***".to_owned();
     }
-    let head: String = chars[..12].iter().collect();
-    let tail: String = chars[chars.len() - 8..].iter().collect();
-    format!("{head}...{tail}")
+    let Some((scheme, rest)) = trimmed.split_once("://") else {
+        return "***".to_owned();
+    };
+    if !matches!(scheme, "http" | "https") {
+        return "***".to_owned();
+    }
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    if authority.is_empty() || authority.contains('@') {
+        return "***".to_owned();
+    }
+    format!("{scheme}://{authority}/...")
 }
 
-/// Each channel the governor has switched on, with its masked destination.
+/// Each channel the governor has switched on, with its masked destination when `show_destination` is true.
 #[must_use]
 pub fn statuses(
     settings: &NotificationSettings,
     switched_on: impl Fn(ChannelKind) -> bool,
+    show_destination: bool,
 ) -> Vec<ChannelStatus> {
     ChannelKind::ALL
         .iter()
@@ -86,10 +95,14 @@ pub fn statuses(
         .map(|kind| ChannelStatus {
             kind,
             name: display_name(kind).to_owned(),
-            destination: mask(match kind {
-                ChannelKind::Mail => &settings.mail_recipients,
-                other => settings.url_of(other).unwrap_or_default(),
-            }),
+            destination: if show_destination {
+                mask(match kind {
+                    ChannelKind::Mail => &settings.mail_recipients,
+                    other => settings.url_of(other).unwrap_or_default(),
+                })
+            } else {
+                String::new()
+            },
             configured: settings.is_configured(kind),
             supported_events: SUPPORTED_EVENTS.iter().map(|e| (*e).to_owned()).collect(),
         })
@@ -130,13 +143,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_destination_is_masked_by_its_length() {
+    fn a_destination_hides_addresses_userinfo_and_webhook_secrets() {
         assert_eq!(mask(""), "");
-        assert_eq!(mask("a@b.c, d@e.f"), "a@b.c, d@e.f");
-        assert_eq!(mask("https://x.io/h"), "***");
+        assert_eq!(mask("   "), "");
+        assert_eq!(mask("a@b.c, d@e.f"), "***");
+        assert_eq!(mask("https://user:pass@hooks.example.org/secret"), "***");
+        assert_eq!(mask("https://hooks.example.org/hook?to=a@b.c"), "***");
+        assert_eq!(mask("https://x.io/h"), "https://x.io/...");
         assert_eq!(
             mask("https://hooks.slack.com/services/T000/B000/XXXXXXXX"),
-            "https://hook...XXXXXXXX"
+            "https://hooks.slack.com/..."
         );
     }
 
@@ -157,7 +173,7 @@ mod tests {
     }
 
     #[test]
-    fn only_switched_on_channels_are_listed_and_mail_is_never_configured() {
+    fn only_switched_on_channels_are_listed_and_destinations_are_withheld_from_non_admins() {
         let settings = NotificationSettings::read(|key| match key {
             "notification_slack_url" => {
                 Some("https://hooks.slack.com/services/T000/B000/XXXXXXXX".into())
@@ -165,18 +181,22 @@ mod tests {
             "notification_mail_to" => Some("ops@example.org".into()),
             _ => None,
         });
-        let listed = statuses(&settings, |kind| kind != ChannelKind::Discord);
-        assert_eq!(listed.len(), 4);
+        let hidden = statuses(&settings, |kind| kind != ChannelKind::Discord, false);
+        assert_eq!(hidden.len(), 4);
+        assert!(hidden.iter().all(|s| s.destination.is_empty()));
+
+        let listed = statuses(&settings, |kind| kind != ChannelKind::Discord, true);
         let slack = listed
             .iter()
             .find(|s| s.kind == ChannelKind::Slack)
             .expect("slack");
         assert!(slack.configured);
+        assert_eq!(slack.destination, "https://hooks.slack.com/...");
         let mail = listed
             .iter()
             .find(|s| s.kind == ChannelKind::Mail)
             .expect("mail");
         assert!(!mail.configured);
-        assert_eq!(mail.destination, "ops@example.org");
+        assert_eq!(mail.destination, "***");
     }
 }

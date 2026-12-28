@@ -272,7 +272,15 @@ async fn change_once<E>(
                 .await?;
             }
         }
-        if write.closes_sessions() {
+        // A first binding to an identity-provider subject also ends every local session, challenge and
+        // API key opened before the directory took over the account.
+        let bound_now = matches!(
+            &write,
+            AccountWrite::Replace(replacement)
+                if before.external_id.is_none() && replacement.external_id.is_some()
+        );
+        let revokes = write.closes_sessions() || bound_now;
+        if revokes {
             sqlx::query(&engine.sql("delete from t_session where user_id = ?"))
                 .bind(id)
                 .execute(&mut *transaction)
@@ -286,7 +294,7 @@ async fn change_once<E>(
         }
         // And its keys, as the account screens' change takes them (`accounts::write_change`): the directory
         // deactivating a leaver must not leave their integration keys for the day they are reactivated.
-        let revoked_keys = if write.closes_sessions() {
+        let revoked_keys = if revokes {
             let mut tx = InTransaction::from(&mut transaction);
             crate::accounts::revoke_keys(&mut tx, id).await?
         } else {

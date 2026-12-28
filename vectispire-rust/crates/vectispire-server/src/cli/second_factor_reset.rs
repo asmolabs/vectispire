@@ -118,14 +118,14 @@ pub async fn reset(
             AuditOperation::UserUpdated,
             account.id.to_string(),
             format!(
-                "Account {}: second factor reset from the command line (vectispire reset-second-factor{}), sessions closed",
+                "Account {}: second factor reset from the command line (vectispire reset-second-factor{}), sessions closed and API keys revoked",
                 account.username,
                 if force { " --force" } else { "" }
             ),
         )
     };
     // Held with the reset: the reset and its entry commit together, or neither does.
-    let held = accounts::reset_second_factor(db, account.id, now, &[record]).await?;
+    let held = accounts::reset_second_factor(db, account.id, None, now, &[record]).await?;
     for entry in held {
         audit
             .try_chain_held(db, entry, now)

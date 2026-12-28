@@ -808,6 +808,17 @@ fn signing_key(
     })
 }
 
+fn is_loopback_url(url: &reqwest::Url) -> bool {
+    url.host_str().is_some_and(|host| {
+        host == "localhost"
+            || host
+                .trim_start_matches('[')
+                .trim_end_matches(']')
+                .parse::<std::net::IpAddr>()
+                .is_ok_and(|address| address.is_loopback())
+    })
+}
+
 /// or the file the shipped compose mounts, named after the property (`/run/secrets/vectispire.oidc.client-secret`).
 fn sign_on_settings(
     env: &dyn Fn(&str) -> Option<String>,
@@ -822,12 +833,21 @@ fn sign_on_settings(
     let provider = match issuer {
         None => None,
         Some(issuer) => {
-            let readable = reqwest::Url::parse(&issuer)
-                .is_ok_and(|url| matches!(url.scheme(), "http" | "https") && url.has_host());
-            if !readable {
-                return Err(ConfigError::Invalid {
+            let parsed = reqwest::Url::parse(&issuer)
+                .ok()
+                .filter(|url| matches!(url.scheme(), "http" | "https") && url.has_host())
+                .ok_or_else(|| ConfigError::Invalid {
                     name: "VECTISPIRE_OIDC_ISSUER",
                     reason: format!("{issuer:?} is not an http(s) URL"),
+                })?;
+            // Plain HTTP only to this machine, matching Vault and PublicOrigin: client_secret,
+            // authorization codes, tokens and JWKS cross the issuer connection (RC 1 security audit).
+            if parsed.scheme() == "http" && !is_loopback_url(&parsed) {
+                return Err(ConfigError::Invalid {
+                    name: "VECTISPIRE_OIDC_ISSUER",
+                    reason: format!(
+                        "{issuer:?} is plain HTTP to a host that is not this machine: client credentials, authorization codes, tokens and JWKS would cross the network in clear. Give the issuer's https:// address, and VECTISPIRE_OIDC_CA for a private CA. Plain HTTP is accepted only to localhost, 127.0.0.0/8 or [::1]"
+                    ),
                 });
             }
             let client_id = env("VECTISPIRE_OIDC_CLIENT_ID")
@@ -2406,9 +2426,26 @@ mod tests {
 
         let issuer = (
             "VECTISPIRE_OIDC_ISSUER",
-            "http://keycloak:8080/realms/vectispire",
+            "https://keycloak.example/realms/vectispire",
         );
         let public = ("VECTISPIRE_PUBLIC_URL", "https://vectispire.example");
+        assert!(matches!(
+            sign_on(
+                &[
+                    (
+                        "VECTISPIRE_OIDC_ISSUER",
+                        "http://keycloak:8080/realms/vectispire"
+                    ),
+                    ("VECTISPIRE_OIDC_CLIENT_ID", "v"),
+                    public
+                ],
+                &[]
+            ),
+            Err(ConfigError::Invalid {
+                name: "VECTISPIRE_OIDC_ISSUER",
+                ..
+            })
+        ));
         assert!(matches!(
             sign_on(&[issuer, public], &[]),
             Err(ConfigError::Invalid {

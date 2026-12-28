@@ -182,6 +182,13 @@ et ce qu'elle doit apporter, et toute personne qui participe suit le
 [Code de conduite](CODE_OF_CONDUCT.md). **Une vulnérabilité se signale en privé**, comme le décrit
 [SECURITY.md](SECURITY.md), jamais dans un ticket public.
 
+## Assistance par IA
+
+Une partie de ce projet — code, tests, documentation, revues et audits de sécurité — est développée
+avec l'assistance de **Claude** (Anthropic) et **Gemini** (Google). Leurs productions ne sont jamais
+considérées comme fiables par défaut : chaque changement passe par les garanties de compilation, les
+suites de tests automatisées, les contrôles de sécurité CI et la revue du mainteneur avant fusion.
+
 ## Licence
 
 Vectispire est distribué sous [licence Apache 2.0](LICENSE), octroi de brevets compris ; les

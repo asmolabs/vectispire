@@ -102,27 +102,22 @@ async fn account(db: &Database, name: &str) -> i64 {
 async fn a_handoff_that_fails_to_open_leaves_nothing_behind() {
     let db = migrated("atomic").await;
     let alice = account(&db, "alice").await;
+    account(&db, "bob").await;
     fixtures::team(&db, "red", now()).await.expect("team");
     let groups = ["red".to_owned()];
     assert_eq!(
         attempt(
             &db,
             &subject("subject-bob"),
-            &claimed("alice"),
+            &claimed("bob"),
             None,
             "taken".to_owned()
         )
         .await
         .expect("signed on"),
-        Ok("alice".to_owned()),
-        "a first sign-on, whose hand-off takes the hash"
+        Ok("bob".to_owned()),
+        "another account's sign-on, whose hand-off takes the hash"
     );
-    fixtures::execute(
-        &db,
-        &format!("update t_user set keycloak_id = null where id = {alice}"),
-    )
-    .await
-    .expect("unbound");
 
     let failed = attempt(
         &db,

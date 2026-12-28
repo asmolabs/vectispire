@@ -17,12 +17,14 @@ use axum::extract::{Path, State};
 use vectispire_domain::notification_center::{self, ChannelStatus, TestResult};
 
 /// `GET /api/v1/notifications/channels`: the channels the governor has switched on, their destinations
-/// masked.
+/// withheld from non-administrators and masked for administrators.
 pub(in crate::routes) async fn channels(
     State(state): State<AppState>,
-    _caller: Caller<AnyAccount>,
+    caller: Caller<AnyAccount>,
 ) -> ApiResult<Json<Vec<ChannelStatus>>> {
-    Ok(Json(service::channels(&state).await?))
+    Ok(Json(
+        service::channels(&state, caller.account.role.is_administrative()).await?,
+    ))
 }
 
 /// `POST /api/v1/notifications/test/{channel}`: one test message, delivered or not.

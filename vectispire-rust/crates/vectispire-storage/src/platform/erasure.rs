@@ -106,7 +106,7 @@ macro_rules! free_text {
             table
         );
         for _ in $names {
-            search.push(text!(" or lower({column}) like ?", column));
+            search.push(text!(" or lower({column}) like ? escape '!'", column));
         }
         let cells: Vec<($key, String)> = within!($tx, |connection, engine| {
             let sql = engine.sql(&search);
@@ -170,10 +170,19 @@ struct HeldRow {
     description: String,
 }
 
-/// The `like` pattern a name is searched with: lower-cased, inside `%…%`. **A prefilter only** — `_` and
-/// `%` in a name widen it, never narrow it — the token test is `Person::redact`'s, in Rust.
+/// The `like` pattern a name is searched with: lower-cased, LIKE wildcards escaped with `!`, inside
+/// `%…%`. Prevents `%` or `_` in a name from scanning every row.
 fn contains(name: &str) -> String {
-    format!("%{}%", name.to_lowercase())
+    let mut escaped = String::with_capacity(name.len() + 2);
+    escaped.push('%');
+    for ch in name.to_lowercase().chars() {
+        if matches!(ch, '!' | '%' | '_') {
+            escaped.push('!');
+        }
+        escaped.push(ch);
+    }
+    escaped.push('%');
+    escaped
 }
 
 /// Pseudonymises `person` everywhere their rows outlive them, inside the caller's transaction; `erasure`
@@ -193,7 +202,7 @@ pub(crate) async fn erase_in(
     );
     for _ in &names {
         search.push(
-            " or lower(user_id) like ? or lower(resource_id) like ? or lower(description) like ?",
+            " or lower(user_id) like ? escape '!' or lower(resource_id) like ? escape '!' or lower(description) like ? escape '!'",
         );
     }
     let rows: Vec<AuditRow> = within!(tx, |connection, engine| {
@@ -244,7 +253,7 @@ pub(crate) async fn erase_in(
     );
     for _ in &names {
         search.push(
-            " or lower(user_id) like ? or lower(resource_id) like ? or lower(description) like ?",
+            " or lower(user_id) like ? escape '!' or lower(resource_id) like ? escape '!' or lower(description) like ? escape '!'",
         );
     }
     let held: Vec<HeldRow> = within!(tx, |connection, engine| {

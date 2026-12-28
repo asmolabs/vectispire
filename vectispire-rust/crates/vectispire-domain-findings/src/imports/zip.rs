@@ -68,6 +68,12 @@ impl Header {
         self.method == 0
     }
 
+    /// The compression method code declared in the local file header.
+    #[must_use]
+    pub const fn method(&self) -> u16 {
+        self.method
+    }
+
     const fn described_after(&self) -> bool {
         self.flag & 0x08 != 0
     }

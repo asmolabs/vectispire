@@ -114,6 +114,13 @@ No customer, employer or real project names in fixtures, comments or examples �
 `org.example` and invented names. A commit fixing a vulnerability says what is fixed, not how to
 exploit the version before it.
 
+## AI assistance
+
+The maintainer uses **Claude** (Anthropic) and **Gemini** (Google) for implementation,
+documentation, reviews and security audits. If you use an AI assistant for a contribution, disclose
+it in the pull request: everything entering the repository remains its author's responsibility and
+must pass the same checks and review as hand-written code.
+
 ## Licence
 
 Vectispire is licensed under the [Apache License 2.0](LICENSE). By submitting a contribution you
@@ -255,6 +262,13 @@ Elles font échouer le pipeline ; les connaître évite un aller-retour :
 Aucun nom de client, d'employeur ou de projet réel dans les données de test, les commentaires ou les
 exemples — utilisez `org.example` et des noms inventés. Un commit qui corrige une vulnérabilité dit
 ce qui est corrigé, pas comment exploiter la version d'avant.
+
+## Assistance par IA
+
+Le mainteneur utilise **Claude** (Anthropic) et **Gemini** (Google) pour l'implémentation, la
+documentation, les revues et les audits de sécurité. Si vous utilisez un assistant IA dans une
+contribution, signalez-le dans la pull request : ce qui entre dans le dépôt reste sous la
+responsabilité de son auteur et doit passer les mêmes contrôles et revues qu'un code écrit à la main.
 
 ## Licence
 

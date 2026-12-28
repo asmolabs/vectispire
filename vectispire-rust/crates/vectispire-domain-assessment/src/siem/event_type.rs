@@ -499,7 +499,9 @@ pub const fn signalled_by(operation: AuditOperation) -> Option<SecurityEventType
         | Op::TriageRuleApplied
         // A defect of this process, said at error level in its log; the entry is for whoever reads the trail
         // past the change it may stand for.
-        | Op::RequestCut => None,
+        | Op::RequestCut
+        // Clearing discovered API inventory is recorded in the audit trail; the next scan repopulates it.
+        | Op::AttackSurfaceCleared => None,
     }
 }
 

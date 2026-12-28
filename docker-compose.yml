@@ -181,7 +181,7 @@ services:
     # Pinned to the major/minor release line rather than `latest`: a composition that follows a moving
     # tag upgrades unexpectedly, and a Java database must be converted first (`vectispire migrate`,
     # see `docs/en/SWITCH_TO_RUST.md`).
-    image: &control-plane-image ghcr.io/asmolabs/vectispire:2.0.0-rc.1
+    image: &control-plane-image ghcr.io/asmolabs/vectispire:2.0.0-rc.2
     container_name: vectispire-control-plane
     # **Published on this host's loopback unless told otherwise** (RC 1 review, S-10). The port is plain HTTP:
     # published on every interface, as it was, it carried passwords, session tokens and the agents' keys in
@@ -309,6 +309,7 @@ services:
       - vectispire-net
       - vectispire-db
       - vectispire-docker
+      - vectispire-clamav
       # Where the agent's TLS front reaches the API. Not `vectispire-agent`: the agent reaches the
       # control plane through `agent-tls` alone, so no plain-HTTP path to it is left on its network.
       - vectispire-agent-tls
@@ -392,7 +393,7 @@ services:
       dockerfile: vectispire-rust/Dockerfile.agent
     # Same reasoning as the control plane above, and the same version: an agent from one release
     # talking to a plane from another is checked across the `AgentContract` range (`OLDEST_SERVED..=CURRENT`).
-    image: &agent-image ghcr.io/asmolabs/vectispire-agent:2.0.0-rc.1
+    image: &agent-image ghcr.io/asmolabs/vectispire-agent:2.0.0-rc.2
     container_name: vectispire-agent
     profiles:
       - with-agent
@@ -683,7 +684,7 @@ services:
       start_period: 300s
     restart: unless-stopped
     networks:
-      - vectispire-net
+      - vectispire-clamav
 
 secrets:
   mysql_password:
@@ -732,6 +733,12 @@ networks:
   # The front: the control plane, and Keycloak when the `sso` profile runs.
   vectispire-net:
     name: vectispire-net
+    driver: bridge
+
+  # ClamAV and the control plane only: clamd listens on 3310 without authentication, so Keycloak
+  # (`--profile sso`, on `vectispire-net`) must not reach it. Not internal: freshclam refreshes signatures.
+  vectispire-clamav:
+    name: vectispire-clamav
     driver: bridge
 
   # The database and the control plane, nothing else, and no route out: the database has no

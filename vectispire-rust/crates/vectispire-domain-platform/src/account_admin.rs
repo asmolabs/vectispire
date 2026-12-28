@@ -24,6 +24,7 @@ wire_enum! {
         Created => "created",
         PasswordReset => "password_reset",
         RoleChanged => "role_changed",
+        SecondFactorReset => "second_factor_reset",
     }
 }
 

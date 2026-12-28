@@ -7,8 +7,8 @@ use serde::Deserialize;
 use std::collections::BTreeMap;
 use vectispire_crypto::cosign::PublicKey;
 use vectispire_domain::{
-    audit_anchor, audit_dossier, evidence_bundle, project_export, scan_evidence_bundle,
-    transparency_dossier,
+    audit_anchor, audit_dossier, checklists::document as checklist_doc, evidence_bundle,
+    project_export, scan_evidence_bundle, transparency_dossier,
 };
 
 /// Verifies `bytes`, read from `file`, with what the auditor brought.
@@ -92,7 +92,10 @@ fn archive(
     } else if has(EXPORT) {
         Kind::ProjectExport
     } else if has(BUNDLE_MANIFEST) {
-        Kind::EvidenceBundle
+        match manifest_kind(entries) {
+            Ok(kind) => kind,
+            Err(reason) => return report.unreadable(reason),
+        }
     } else if has(DOSSIER) {
         // Both dossiers name their manifest `dossier.json`: the schema it states tells them apart. Read
         // before the signature is checked, and only to choose which document to expect — a schema edited to
@@ -101,9 +104,15 @@ fn archive(
             Ok(kind) => kind,
             Err(reason) => return report.unreadable(reason),
         }
+    } else if has(checklist_doc::WORKBOOK)
+        && has(checklist_doc::STATEMENT)
+        && has(checklist_doc::WORKBOOK_SIGNATURE)
+        && has(checklist_doc::STATEMENT_SIGNATURE)
+    {
+        Kind::ChecklistDocument
     } else {
         return report.unreadable(
-            "a zip, but no Vectispire document: it holds no evidence.json, export.json, manifest.json or dossier.json",
+            "a zip, but no Vectispire document: it holds no evidence.json, export.json, manifest.json, dossier.json or signed checklist package",
         );
     };
     if let Some(expected) = inputs.expected.filter(|k| *k != report.kind) {
@@ -136,6 +145,18 @@ fn archive(
             );
             audit_dossier_verdict(&mut report, &by_name);
         }
+        Kind::ChecklistBundle => {
+            checklist_manifest(&mut report, &by_name, key, checklist_doc::BUNDLE_SCHEMA);
+        }
+        Kind::ChecklistSuggestions => {
+            checklist_manifest(
+                &mut report,
+                &by_name,
+                key,
+                checklist_doc::SUGGESTIONS_SCHEMA,
+            );
+        }
+        Kind::ChecklistDocument => checklist_document(&mut report, &by_name, key),
         _ => bundle(&mut report, &by_name, key, inputs),
     }
     report
@@ -326,6 +347,119 @@ struct DossierManifest {
     schema: String,
     signing_key_id: Option<String>,
     files: Vec<ScanFile>,
+}
+
+#[derive(Deserialize)]
+struct OptionalSchema {
+    schema: Option<String>,
+}
+
+/// Which archive carrying `manifest.json` this is: the compliance evidence bundle carries no `schema`
+/// field; the two checklist archives name theirs.
+fn manifest_kind(entries: &[Entry]) -> Result<Kind, String> {
+    let manifest = entries
+        .iter()
+        .find(|entry| entry.name == BUNDLE_MANIFEST)
+        .and_then(|entry| entry.content.as_deref())
+        .ok_or("manifest.json is too large to be a Vectispire manifest")?;
+    let head: OptionalSchema = serde_json::from_slice(manifest)
+        .map_err(|e| format!("manifest.json is not a valid manifest ({e})"))?;
+    match head.schema.as_deref() {
+        None => Ok(Kind::EvidenceBundle),
+        Some(checklist_doc::BUNDLE_SCHEMA) => Ok(Kind::ChecklistBundle),
+        Some(checklist_doc::SUGGESTIONS_SCHEMA) => Ok(Kind::ChecklistSuggestions),
+        Some(other) => Err(format!(
+            "manifest.json names the schema {other:?}, which this verifier does not know"
+        )),
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ChecklistManifest {
+    schema: String,
+    signing_key_id: Option<String>,
+    files: Vec<ChecklistFile>,
+}
+
+#[derive(Deserialize)]
+struct ChecklistFile {
+    path: String,
+    size: u64,
+    sha256: String,
+}
+
+fn checklist_manifest(
+    report: &mut Report,
+    entries: &BTreeMap<&str, &Entry>,
+    key: &PublicKey,
+    schema: &str,
+) {
+    let Some(manifest_bytes) = content(report, entries, BUNDLE_MANIFEST) else {
+        return;
+    };
+    let Some(manifest) = parse::<ChecklistManifest>(report, BUNDLE_MANIFEST, manifest_bytes) else {
+        return;
+    };
+    let signed = signature(
+        report,
+        entries,
+        BUNDLE_MANIFEST,
+        BUNDLE_SIGNATURE,
+        key,
+        manifest.signing_key_id.as_deref(),
+    );
+    report.check(
+        "schema",
+        manifest.schema == schema,
+        format!("{} (expected {schema})", manifest.schema),
+    );
+    if !signed {
+        return;
+    }
+    let listed: Vec<_> = manifest
+        .files
+        .into_iter()
+        .map(|f| (f.path, f.sha256, Some(f.size)))
+        .collect();
+    files(
+        report,
+        entries,
+        &listed,
+        &[BUNDLE_MANIFEST, BUNDLE_SIGNATURE],
+    );
+}
+
+fn checklist_document(report: &mut Report, entries: &BTreeMap<&str, &Entry>, key: &PublicKey) {
+    let workbook = signature(
+        report,
+        entries,
+        checklist_doc::WORKBOOK,
+        checklist_doc::WORKBOOK_SIGNATURE,
+        key,
+        None,
+    );
+    let statement = signature(
+        report,
+        entries,
+        checklist_doc::STATEMENT,
+        checklist_doc::STATEMENT_SIGNATURE,
+        key,
+        None,
+    );
+    if workbook && statement {
+        files(
+            report,
+            entries,
+            &[],
+            &[
+                checklist_doc::WORKBOOK,
+                checklist_doc::STATEMENT,
+                checklist_doc::WORKBOOK_SIGNATURE,
+                checklist_doc::STATEMENT_SIGNATURE,
+            ],
+        );
+    }
 }
 
 /// Which dossier `dossier.json` says it is.

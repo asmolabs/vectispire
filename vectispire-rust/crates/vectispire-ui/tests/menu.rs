@@ -118,6 +118,27 @@ fn the_audit_reader_is_offered_the_audit_log_the_scan_coverage_and_the_transpare
     );
 }
 
+#[test]
+fn screens_sit_under_the_heading_that_names_what_they_do() {
+    use vectispire_ui::i18n::shell::Words;
+    let group_of = |target: &Route| {
+        menu(Lang::En, Some(Role::Superuser))
+            .into_iter()
+            .find(|group| group.entries.iter().any(|(route, _)| route == target))
+            .map(|group| group.heading)
+    };
+    assert_eq!(
+        group_of(&Route::NotificationCenter {}),
+        Some(Words::GroupConfiguration)
+    );
+    assert_eq!(group_of(&Route::Licenses {}), Some(Words::GroupEstate));
+    assert_eq!(
+        group_of(&Route::ScanQueue {}),
+        Some(Words::GroupAdministration)
+    );
+    assert_eq!(group_of(&Route::IsThisUsed {}), Some(Words::GroupOverview));
+}
+
 /// What the installation runs is every account's, as the server serves it (`Caller<InstallationReader>`), in the
 /// full menu; the simplified one leaves it out, as it does every register.
 #[test]
