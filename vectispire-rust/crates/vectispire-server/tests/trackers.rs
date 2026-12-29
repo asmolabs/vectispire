@@ -1029,6 +1029,106 @@ async fn jira_is_closed_by_the_transition_its_workflow_offers_to_a_done_status()
 }
 
 #[tokio::test]
+async fn jira_opens_critical_and_high_once_ignores_medium_and_low_and_closes_when_resolved() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let app = App::new("jira_severities").await;
+    let next_id = AtomicUsize::new(10);
+    let jira = FakeServer::start(
+        move |seen| match (seen.method.as_str(), seen.target.as_str()) {
+            ("POST", "/rest/api/3/issue") => {
+                let id = next_id.fetch_add(1, Ordering::SeqCst);
+                Answer::json(201, json!({"key": format!("SEC-{id}")}))
+            }
+            ("GET", path)
+                if path.starts_with("/rest/api/3/issue/SEC-") && path.ends_with("/transitions") =>
+            {
+                Answer::json(
+                    200,
+                    json!({"transitions": [
+                        {"id": "11", "to": {"statusCategory": {"key": "indeterminate"}}},
+                        {"id": "31", "to": {"statusCategory": {"key": "done"}}}
+                    ]}),
+                )
+            }
+            ("POST", path)
+                if path.starts_with("/rest/api/3/issue/SEC-") && path.ends_with("/transitions") =>
+            {
+                Answer::json(200, json!({}))
+            }
+            _ => Answer::json(404, json!({})),
+        },
+    )
+    .await;
+    tracker(&app, "jira", &jira.origin(), "SEC", Some("svc@corp")).await;
+    let repository = app.repository("https://git.example.com/jira.git").await;
+    let critical = app.issue(repository, &"1".repeat(64), "critical").await;
+    let high = app.issue(repository, &"2".repeat(64), "high").await;
+    let medium = app.issue(repository, &"3".repeat(64), "medium").await;
+    let low = app.issue(repository, &"4".repeat(64), "low").await;
+
+    let first = vectispire_server::tracker::sweep(&app.state).await;
+    assert_eq!(first.opened, 2, "{first:?}");
+    assert_eq!(first.closed, 0, "{first:?}");
+    let created: Vec<Value> = jira
+        .requests()
+        .iter()
+        .filter(|r| r.method == "POST" && r.target == "/rest/api/3/issue")
+        .map(|r| serde_json::from_str(&r.body).expect("json"))
+        .collect();
+    assert_eq!(created.len(), 2, "{created:?}");
+    assert!(created.iter().any(|c| {
+        c["fields"]["summary"]
+            .as_str()
+            .is_some_and(|s| s.starts_with("[Vectispire][CRITICAL] CVE-2026-1 — openssl ("))
+    }));
+    assert!(created.iter().any(|c| {
+        c["fields"]["summary"]
+            .as_str()
+            .is_some_and(|s| s.starts_with("[Vectispire][HIGH] CVE-2026-1 — openssl ("))
+    }));
+    assert!(created.iter().all(|c| {
+        c["fields"]["description"]["type"] == "doc"
+            && c["fields"]["labels"] == json!(["vectispire", "security"])
+    }));
+    assert_eq!(
+        app.count(&format!(
+            "select count(*) from t_issue where id in ({medium}, {low}) and ticket_ref is null"
+        ))
+        .await,
+        2
+    );
+    assert_eq!(app.audited("TICKET_CREATED").await.len(), 2);
+
+    // Second pass: no duplicates opened.
+    assert_eq!(
+        vectispire_server::tracker::sweep(&app.state).await,
+        vectispire_server::tracker::Swept::default()
+    );
+    assert_eq!(jira.requests().len(), 2);
+
+    // Resolving both closes both Jira tickets via their workflow's "done" transition.
+    fixtures::execute(
+        &app.db,
+        &format!("update t_issue set state = 'resolved' where id in ({critical}, {high})"),
+    )
+    .await
+    .expect("resolve");
+    let third = vectispire_server::tracker::sweep(&app.state).await;
+    assert_eq!(third.opened, 0, "{third:?}");
+    assert_eq!(third.closed, 2, "{third:?}");
+    for issue in [critical, high] {
+        assert!(
+            app.text(&format!(
+                "select ticket_ref from t_issue where id = {issue}"
+            ))
+            .await
+            .starts_with("CLOSED:SEC-")
+        );
+    }
+    assert_eq!(app.audited("TICKET_CLOSED").await.len(), 2);
+}
+
+#[tokio::test]
 async fn a_servicenow_incident_number_is_resolved_to_its_sys_id_before_it_is_closed() {
     let app = App::new("servicenow").await;
     let sys_id = "0123456789abcdef0123456789abcdef";

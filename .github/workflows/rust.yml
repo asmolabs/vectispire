@@ -126,7 +126,7 @@ jobs:
       - name: formatting
         run: cargo fmt --all -- --check
       - name: clippy, every warning an error
-        run: cargo clippy --workspace --all-targets --locked --features vectispire-server/db-tests,vectispire-server/vault-tests,vectispire-server/clamav-tests,vectispire-server/agent-docker-tests,vectispire-scanning/docker-tests,vectispire-scanning/k8s-tests -- -D warnings
+        run: cargo clippy --workspace --all-targets --locked --features vectispire-server/db-tests,vectispire-server/vault-tests,vectispire-server/clamav-tests,vectispire-server/gitlab-tests,vectispire-server/jira-tests,vectispire-server/mail-live-tests,vectispire-server/notification-live-tests,vectispire-server/agent-docker-tests,vectispire-scanning/docker-tests,vectispire-scanning/k8s-tests -- -D warnings
       # The suites that need no database: the domain (with the JVM's values), crypto, the migrator's
       # parsing and checksums, the router's unit tests, the external-contract list against openapi.json,
       # the scanners' readers, the agent (its isolation and the scanning library's from every database crate

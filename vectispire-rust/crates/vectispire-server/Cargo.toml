@@ -23,6 +23,20 @@ vault-tests = []
 # `tests/clamav.rs`: the antivirus on uploads against the clamd `VECTISPIRE_TEST_CLAMAV_ADDRESS` names and the database
 # `VECTISPIRE_TEST_DB_URL` names (`scripts/test-clamav.sh`) — fails without either, never skips.
 clamav-tests = ["db-tests"]
+# `tests/gitlab.rs`: automatic ticket opening, deduplication and closing against a real GitLab CE
+# (`VECTISPIRE_TEST_GITLAB_URL`, `_PROJECT`, `_TOKEN` and `VECTISPIRE_TEST_DB_URL`; `scripts/test-gitlab.sh`) — fails
+# without them, never skips.
+gitlab-tests = ["db-tests"]
+# `tests/jira.rs`: automatic ticket opening, deduplication and closing against a real Jira Cloud instance
+# (`VECTISPIRE_TEST_JIRA_URL`, `_PROJECT`, `_USER`, `_TOKEN` and `VECTISPIRE_TEST_DB_URL`; `scripts/test-jira.sh`) —
+# fails without them, never skips.
+jira-tests = ["db-tests"]
+# `tests/mail_live.rs`: SMTP delivery with STARTTLS, pinned CA and auth against a real Mailpit
+# (`scripts/test-mail.sh`) — fails without it, never skips. No database.
+mail-live-tests = []
+# `tests/notifications_live.rs`: real delivery of Discord/Slack/Teams/generic webhook payloads through
+# `OutboundPost` (`scripts/test-notifications.sh`) — fails if no URL is configured, never skips. No database.
+notification-live-tests = []
 
 [[test]]
 name = "vault"
@@ -31,6 +45,22 @@ required-features = ["vault-tests"]
 [[test]]
 name = "clamav"
 required-features = ["clamav-tests"]
+
+[[test]]
+name = "gitlab"
+required-features = ["gitlab-tests"]
+
+[[test]]
+name = "jira"
+required-features = ["jira-tests"]
+
+[[test]]
+name = "mail_live"
+required-features = ["mail-live-tests"]
+
+[[test]]
+name = "notifications_live"
+required-features = ["notification-live-tests"]
 
 [[test]]
 name = "http"
