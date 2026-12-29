@@ -1,0 +1,35 @@
+# Runs the live GitLab CE ticketing integration suite nightly and on demand.
+# Kept separate from rust.yml because GitLab Omnibus takes ~3-4 GB RAM and several minutes to boot.
+name: gitlab-e2e
+
+on:
+  schedule:
+    - cron: '11 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gitlab-e2e-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  gitlab:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: vectispire-rust
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: the pinned toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: vectispire-rust -> target
+          save-if: false
+      - name: the GitLab CE ticketing suite on MySQL 9.4
+        run: ./scripts/test-gitlab.sh

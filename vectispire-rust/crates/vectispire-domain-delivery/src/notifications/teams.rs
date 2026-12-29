@@ -4,30 +4,37 @@
 //! envelope. A workflow handed a bare card posts nothing and reports success. Version 1.4 rather than the
 //! latest: Teams lags the specification, and a card it does not know renders as an empty block.
 
-use super::chat_text::teams_text;
+use super::chat_text::{teams_text, truncate_chars};
 use super::{Detail, Payload, issues_link};
 use serde_json::{Value, json};
 use vectispire_kernel::text::non_blank;
 
 /// The only content type Teams accepts for an adaptive card.
 const ADAPTIVE_CARD: &str = "application/vnd.microsoft.card.adaptive";
+/// Teams' hard incoming-webhook envelope ceiling (28 KiB).
+const MAX_ENVELOPE_BYTES: usize = 28 * 1024;
+/// Bound per text block so one long package name or path cannot crowd out the rest of the card.
+const MAX_TEXT_CHARS: usize = 1500;
 
 /// The envelope posted to the workflow.
 #[must_use]
 pub fn card(payload: &Payload, public_url: Option<&str>) -> Value {
     let mut body = vec![
         text(
-            &teams_text(&payload.text),
+            &truncate_chars(&teams_text(&payload.text), MAX_TEXT_CHARS),
             "bolder",
             "large",
             "default",
             false,
         ),
         text(
-            &format!(
-                "{}  ·  scan #{}",
-                teams_text(&payload.target),
-                payload.scan_id
+            &truncate_chars(
+                &format!(
+                    "{}  ·  scan #{}",
+                    teams_text(&payload.target),
+                    payload.scan_id
+                ),
+                MAX_TEXT_CHARS,
             ),
             "default",
             "small",
@@ -36,23 +43,46 @@ pub fn card(payload: &Payload, public_url: Option<&str>) -> Value {
         ),
         facts(payload),
     ];
+    let mut omitted = payload.truncated;
     for issue in &payload.issues {
-        body.push(text(
-            &teams_text(&issue_line(issue)),
+        let mut entry = vec![text(
+            &truncate_chars(&teams_text(&issue_line(issue)), MAX_TEXT_CHARS),
             "bolder",
             "default",
             colour_of(issue.severity.as_deref()),
             false,
-        ));
+        )];
         let context = teams_text(&context(issue));
         if !context.is_empty() {
-            body.push(text(&context, "default", "small", "default", true));
+            entry.push(text(
+                &truncate_chars(&context, MAX_TEXT_CHARS),
+                "default",
+                "small",
+                "default",
+                true,
+            ));
         }
+        let mut candidate = body.clone();
+        candidate.extend(entry.iter().cloned());
+        // Keep headroom for the trailing "and N more" block and the envelope wrapper.
+        let envelope_len =
+            serde_json::to_string(&wrap(&candidate, omitted.saturating_add(1), public_url))
+                .map_or(usize::MAX, |s| s.len());
+        if envelope_len > MAX_ENVELOPE_BYTES {
+            omitted = omitted.saturating_add(1);
+            continue;
+        }
+        body.extend(entry);
     }
-    if payload.truncated > 0 {
+    wrap(&body, omitted, public_url)
+}
+
+fn wrap(body: &[Value], omitted: i32, public_url: Option<&str>) -> Value {
+    let mut full_body = body.to_vec();
+    if omitted > 0 {
         // Said, never dropped: a card listing ten of four hundred reads as a scan that found ten.
-        body.push(text(
-            &format!("and {} more", payload.truncated),
+        full_body.push(text(
+            &format!("and {omitted} more"),
             "default",
             "small",
             "default",
@@ -64,7 +94,7 @@ pub fn card(payload: &Payload, public_url: Option<&str>) -> Value {
         "type": "AdaptiveCard",
         "$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
         "version": "1.4",
-        "body": body,
+        "body": full_body,
     });
     if let (Some(link), Some(members)) = (issues_link(public_url), card.as_object_mut()) {
         members.insert(

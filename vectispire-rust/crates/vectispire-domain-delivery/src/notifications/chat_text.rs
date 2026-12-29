@@ -41,3 +41,18 @@ pub fn teams_text(value: &str) -> String {
         .replace("](", &format!("]{ZERO_WIDTH_SPACE}("))
         .replace("{{", &format!("{{{ZERO_WIDTH_SPACE}{{"))
 }
+
+/// Bounds a rendered field to `max_chars` Unicode scalar values so chat APIs never reject an alert with
+/// `400 Bad Request` on long repository names, paths or fix-version lists. Applied after escaping so the
+/// escaped output stays within the limit.
+pub(super) fn truncate_chars(value: &str, max_chars: usize) -> String {
+    if value.chars().count() <= max_chars {
+        return value.to_owned();
+    }
+    if max_chars == 0 {
+        return String::new();
+    }
+    let mut out: String = value.chars().take(max_chars - 1).collect();
+    out.push('…');
+    out
+}

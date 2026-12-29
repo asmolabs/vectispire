@@ -1,6 +1,6 @@
 //! A scan's delta as Slack Block Kit — Java's `SlackBlockKit`.
 
-use super::chat_text::slack_text;
+use super::chat_text::{slack_text, truncate_chars};
 use super::{Payload, issues_link};
 use serde_json::{Value, json};
 
@@ -17,11 +17,14 @@ pub fn blocks(payload: &Payload, public_url: Option<&str>) -> Value {
             "type": "section",
             "text": {
                 "type": "mrkdwn",
-                "text": format!(
-                    "*Target:* `{}` (Scan #{})\n*{}*",
-                    slack_text(&payload.target),
-                    payload.scan_id,
-                    slack_text(&payload.text)
+                "text": truncate_chars(
+                    &format!(
+                        "*Target:* `{}` (Scan #{})\n*{}*",
+                        slack_text(&payload.target),
+                        payload.scan_id,
+                        slack_text(&payload.text)
+                    ),
+                    3000,
                 ),
             },
         }),
@@ -65,7 +68,7 @@ pub fn blocks(payload: &Payload, public_url: Option<&str>) -> Value {
     if payload.truncated > 0 {
         issues.push_str(&format!("_...and {} more findings_\n", payload.truncated));
     }
-    blocks.push(json!({"type": "section", "text": {"type": "mrkdwn", "text": issues}}));
+    blocks.push(json!({"type": "section", "text": {"type": "mrkdwn", "text": truncate_chars(&issues, 3000)}}));
 
     if let Some(link) = issues_link(public_url) {
         blocks.push(json!({
