@@ -366,3 +366,45 @@ async fn discord_slack_teams_and_signed_webhook_pass_schema_and_wire_checks() {
         );
     }
 }
+
+#[test]
+fn oversized_findings_stay_within_discord_slack_and_teams_platform_limits() {
+    let long_pkg = "org.example.very.long.namespace/subpackage-component-".repeat(4);
+    let long_fix = "2026.12.29-security-patch-release-".repeat(4);
+    let long_path = "services/backend/internal/modules/authentication/".repeat(4);
+    let issues: Vec<Detail> = (0..10)
+        .map(|i| Detail {
+            id: i64::from(i + 1),
+            identifier: Some(format!("GHSA-aaaa-bbbb-cccc-{i:04}-long-identifier")),
+            kind: Some("vulnerability".to_owned()),
+            severity: Some("critical".to_owned()),
+            kev: true,
+            epss_score: Some(0.95),
+            package_name: Some(long_pkg.clone()),
+            file_path: Some(long_path.clone()),
+            fix_versions: Some(long_fix.clone()),
+            link: None,
+        })
+        .collect();
+    let payload = Payload {
+        text: format!(
+            "Vectispire — {}: 10 critical issue(s)",
+            "long-target-".repeat(30)
+        ),
+        target: "long-target-".repeat(30),
+        scan_id: 1234,
+        new_count: 10,
+        reopened_count: 0,
+        resolved_count: 0,
+        kev_count: 10,
+        min_severity: "high".to_owned(),
+        issues,
+        truncated: 500,
+        message_id: Some("msg-oversized".to_owned()),
+    };
+    let public = Some("https://vectispire.example.org");
+
+    assert_valid_discord(&discord_embed(&payload, public, now()));
+    assert_valid_slack(&slack_blocks(&payload, public));
+    assert_valid_teams(&teams_card(&payload, public));
+}

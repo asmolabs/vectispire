@@ -624,6 +624,29 @@ jobs:
           VECTISPIRE_TEST_VAULT_TOKEN: vectispire-rust-test-root
         run: ./scripts/test-vault.sh
 
+  # **The mail relay against a real Mailpit SMTP server** (crates/vectispire-server/tests/mail_live.rs):
+  # pinned `axllent/mailpit` (~10 MB, starts in ~2 s), throwaway CA, STARTTLS required and SMTP auth enabled.
+  # Exercises delivery (multi-recipient, Unicode, CRLF collapse, dot-stuffing, REST read-back) plus untrusted CA
+  # and bad-credential refusals with nothing delivered.
+  mail:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: vectispire-rust
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: the pinned toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: vectispire-rust -> target
+          save-if: ${{ github.event_name == 'push' }}
+      - name: the live Mailpit SMTP suite
+        run: ./scripts/test-mail.sh
+
   # **The antivirus on uploads against a real clamd** (crates/vectispire-server/tests/clamav.rs, ASVS V5.4.3): the
   # pinned `clamav/clamav` image — by tag and digest, the one docker-compose.yml ships, with the signatures it carries
   # and freshclam off — and MySQL 9.4, both started by the script on the runner's daemon. The start's check (PING, the

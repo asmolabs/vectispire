@@ -1,7 +1,7 @@
 //! A scan's delta as a Discord rich embed — Java's `DiscordEmbed`. Every value the message did not write
 //! goes through [`discord_text`], and the payload allows no mention at all.
 
-use super::chat_text::discord_text;
+use super::chat_text::{discord_text, truncate_chars};
 use super::{Payload, issues_link};
 use serde_json::{Value, json};
 use vectispire_kernel::instant::Instant;
@@ -30,13 +30,19 @@ pub fn embed(payload: &Payload, public_url: Option<&str>, at: Instant) -> Value 
     let mut embed = serde_json::Map::new();
     embed.insert(
         "title".to_owned(),
-        json!(format!(
-            "🛡️ Vectispire: {} (Scan #{})",
-            discord_text(&payload.target),
-            payload.scan_id
+        json!(truncate_chars(
+            &format!(
+                "🛡️ Vectispire: {} (Scan #{})",
+                discord_text(&payload.target),
+                payload.scan_id
+            ),
+            256,
         )),
     );
-    embed.insert("description".to_owned(), json!(discord_text(&payload.text)));
+    embed.insert(
+        "description".to_owned(),
+        json!(truncate_chars(&discord_text(&payload.text), 4096)),
+    );
     embed.insert("color".to_owned(), json!(color));
     embed.insert("timestamp".to_owned(), json!(at.java_string()));
     if let Some(link) = issues_link(public_url) {
@@ -80,7 +86,7 @@ pub fn embed(payload: &Payload, public_url: Option<&str>, at: Instant) -> Value 
         if payload.truncated > 0 {
             lines.push_str(&format!("_...and {} more findings_\n", payload.truncated));
         }
-        fields.push(field("Top Findings", lines, false));
+        fields.push(field("Top Findings", truncate_chars(&lines, 1024), false));
     }
     embed.insert("fields".to_owned(), Value::Array(fields));
     embed.insert(
