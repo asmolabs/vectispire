@@ -20,9 +20,10 @@ wire_enum! {
         /// nothing else. The role of a new account, and of every account that held it before
         /// [`Role::Developer`] existed: an upgrade hands nobody a right, an administrator does.
         User => "USER",
-        /// Reads the audit trail and verifies its chain — and nothing else: no target, no governance, no
-        /// effect. Vectispire 2's own: whoever checks the administrators' actions need not see the estate
-        /// they administer.
+        /// Reads the audit trail, verifies its chain, exports the period's audit dossier
+        /// (`GET /api/v1/audit-log/dossier.zip`), and reads scan coverage dates and forge inventory
+        /// without seeing individual findings or acting on the estate. Vectispire 2's own: whoever checks
+        /// the administrators' actions and control coverage need not mutate targets or triage findings.
         AuditReader => "AUDIT_READER",
     }
 }

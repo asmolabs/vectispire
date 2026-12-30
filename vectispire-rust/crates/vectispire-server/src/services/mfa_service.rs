@@ -406,7 +406,7 @@ async fn verify_current_password<R: crate::auth::Requirement>(
         return Err(ApiError::throttled(ProblemCode::RateLimited, wait));
     }
     let proved = match state
-        .verify_password(password, account.password_hash.clone())
+        .verify_password(password, account.sign_in_password().map(str::to_owned))
         .await
     {
         Ok(proved) => proved,
@@ -678,7 +678,31 @@ pub(crate) async fn disable(
                 .await?;
             return Err(custody_unavailable());
         }
-        Verdict::Refused => return Err(ApiError::bad_request(DISABLE_REFUSED)),
+        Verdict::Refused => {
+            let locked = state
+                .access
+                .throttle
+                .second_factor_lockout(&state.db, account.id, now)
+                .await?
+                .is_some();
+            let mut sentence = sentences::WRONG_CODE.to_owned();
+            if locked {
+                sentence.push_str(sentences::LOCKED_SUFFIX);
+            }
+            let entry = caller.record(
+                AuditOperation::LoginFailure,
+                account.id.to_string(),
+                sentence,
+            );
+            state
+                .audit(if locked {
+                    entry.signalling(SecurityEventType::MfaFailureCeiling)
+                } else {
+                    entry
+                })
+                .await;
+            return Err(ApiError::bad_request(DISABLE_REFUSED));
+        }
     }
     state
         .access

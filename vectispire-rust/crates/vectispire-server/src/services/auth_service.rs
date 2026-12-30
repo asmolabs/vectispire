@@ -598,8 +598,12 @@ pub(crate) async fn change_password(
         return Err(ApiError::throttled(ProblemCode::RateLimited, wait));
     }
     // Proving who one is: a stolen session alone does not change the password.
+    // `sign_in_password` returns `None` for federated accounts so a stale pre-binding hash cannot be used.
     let proved = match state
-        .verify_password(current.clone().into_secret(), account.password_hash.clone())
+        .verify_password(
+            current.clone().into_secret(),
+            account.sign_in_password().map(str::to_owned),
+        )
         .await
     {
         Ok(proved) => proved,

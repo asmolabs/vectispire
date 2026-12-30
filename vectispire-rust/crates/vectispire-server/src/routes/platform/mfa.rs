@@ -43,7 +43,7 @@ pub(in crate::routes) async fn enable(
 }
 
 /// `POST /api/v1/auth/mfa/disable`: a current code or a backup code — **on the sign-in's budget of wrong
-/// codes**; never an administrator's own.
+/// codes**; never an account whose role requires a second factor.
 pub(in crate::routes) async fn disable(
     State(state): State<AppState>,
     caller: Caller<Personal>,
