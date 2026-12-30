@@ -135,10 +135,10 @@ impl PublicKey {
             return false;
         };
         let signed = pre_authentication_encoding(&envelope.payload_type, &payload);
-        envelope
-            .signatures
-            .iter()
-            .any(|entry| self.verify(&signed, &entry.sig))
+        let key_id = self.key_id();
+        envelope.signatures.iter().any(|entry| {
+            (entry.keyid.is_empty() || entry.keyid == key_id) && self.verify(&signed, &entry.sig)
+        })
     }
 }
 
@@ -409,6 +409,9 @@ mod tests {
         let key = SigningKey::generate().expect("key");
         let envelope = key.wrap_and_sign_dsse("t", b"body");
         assert!(key.public().verify_dsse(&envelope));
+        let mut wrong_key_id = envelope.clone();
+        wrong_key_id.signatures[0].keyid = "0".repeat(64);
+        assert!(!key.public().verify_dsse(&wrong_key_id));
         let mut relabelled = envelope;
         relabelled.payload_type = "u".to_owned();
         assert!(!key.public().verify_dsse(&relabelled));

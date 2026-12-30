@@ -656,8 +656,22 @@ async fn execute(
         .as_ref()
         .map(vectispire_domain::scan_evidence::audit_command_entries)
         .unwrap_or_default();
-    let audit = |_now| {
-        let mut messages = Vec::with_capacity(command_entries.len());
+    let audit = |now| {
+        let mut messages = Vec::with_capacity(1 + command_entries.len());
+        let accepted = vectispire_domain::outbox::agent_result_audit::Queued {
+            scan_id: scan,
+            description: format!("Result accepted from agent \"built-in-worker\" at {now}."),
+            agent_name: "built-in-worker".to_owned(),
+            ip_address: None,
+            user_agent: None,
+        };
+        messages.push(
+            vectispire_domain::outbox::Outgoing::new(
+                vectispire_domain::outbox::agent_result_audit::TYPE,
+                &accepted,
+            )
+            .map_err(|error| crate::error::ApiError::internal(&error))?,
+        );
         for entry in &command_entries {
             let queued = vectispire_domain::outbox::agent_result_audit::Queued {
                 scan_id: scan,

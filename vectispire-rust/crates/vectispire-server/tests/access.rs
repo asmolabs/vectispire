@@ -503,6 +503,13 @@ async fn enrolment_then_a_sign_in_in_two_steps() {
             "Invalid code or backup code. MFA could not be disabled."
         )
     );
+    let disable_failures = app.audited("LOGIN_FAILURE").await;
+    assert!(
+        disable_failures
+            .iter()
+            .any(|(resource, _)| resource == &alice.to_string()),
+        "refused mfa/disable was not audited: {disable_failures:?}"
+    );
     let no_code = app
         .post("/api/v1/auth/mfa/disable", Some(&session), json!({}))
         .await;
@@ -2436,4 +2443,48 @@ async fn a_team_channel_is_guarded_and_write_only() {
         .status,
         StatusCode::FORBIDDEN
     );
+}
+
+#[tokio::test]
+async fn federated_accounts_cannot_verify_stale_local_passwords() {
+    let app = App::new("federated_pw", vec![key()]).await;
+    let fed = app.account("fed", Role::User).await;
+    let session = app.token("fed").await;
+    fixtures::execute(
+        &app.db,
+        &format!("update t_user set keycloak_id = 'sub-fed' where id = {fed}"),
+    )
+    .await
+    .expect("bind oidc");
+
+    let changed = app
+        .post(
+            "/api/v1/auth/change-password",
+            Some(&session),
+            json!({
+                "currentPassword": PASSWORD,
+                "newPassword": "another long enough passphrase"
+            }),
+        )
+        .await;
+    assert_eq!(changed.status, StatusCode::UNAUTHORIZED, "{}", changed.text);
+
+    let setup = app
+        .post("/api/v1/auth/mfa/setup", Some(&session), json!({}))
+        .await;
+    assert_eq!(setup.status, StatusCode::OK, "{}", setup.text);
+    let secret = setup.body["secret"].as_str().expect("secret");
+    let code = vectispire_crypto::totp::code_at(secret, now()).expect("code");
+    let enabled = app
+        .post(
+            "/api/v1/auth/mfa/enable",
+            Some(&session),
+            json!({
+                "password": PASSWORD,
+                "secret": secret,
+                "code": code
+            }),
+        )
+        .await;
+    assert_eq!(enabled.status, StatusCode::UNAUTHORIZED, "{}", enabled.text);
 }
