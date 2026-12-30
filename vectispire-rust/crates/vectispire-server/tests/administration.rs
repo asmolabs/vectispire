@@ -1461,6 +1461,17 @@ async fn the_password_requirement_and_the_second_factor() {
     .expect("owed");
     // Its session first: once bound, its password opens none.
     let fed_session = app.token("fed").await;
+    // A pending MFA challenge created before lifting must be discarded in the same transaction.
+    fixtures::execute(
+        &app.db,
+        &format!(
+            "insert into t_mfa_challenge (token_hash, user_id, expires_at, attempts) \
+             values ('{}', {federated}, '2026-06-01 12:05:00', 0)",
+            "c".repeat(64)
+        ),
+    )
+    .await
+    .expect("pending challenge");
     fixtures::execute(
         &app.db,
         &format!("update t_user set keycloak_id = 'sub-1' where id = {federated}"),
@@ -1490,6 +1501,16 @@ async fn the_password_requirement_and_the_second_factor() {
     assert_eq!(lifted.status, StatusCode::OK, "{}", lifted.text);
     assert_eq!(lifted.body["mustChangePassword"], false);
     assert_eq!(lifted.body["federated"], true);
+    let remaining_challenges = fixtures::scalar(
+        &app.db,
+        &format!("select count(*) from t_mfa_challenge where user_id = {federated}"),
+    )
+    .await
+    .expect("count challenges");
+    assert_eq!(
+        remaining_challenges, 0,
+        "pending MFA challenge survived lift"
+    );
     assert_eq!(
         app.get("/api/v1/auth/me", &fed_session).await.status,
         StatusCode::UNAUTHORIZED

@@ -785,6 +785,11 @@ async fn lift_password_requirement_once(
             .bind(id)
             .execute(&mut *transaction)
             .await?;
+        // Pending second-factor challenges proved the discarded password and must end with it.
+        sqlx::query(&engine.sql("delete from t_mfa_challenge where user_id = ?"))
+            .bind(id)
+            .execute(&mut *transaction)
+            .await?;
         let held = crate::audit::hold_all(&mut (&mut transaction).into(), audit, now).await?;
         transaction.commit().await?;
         Ok(held)

@@ -159,16 +159,22 @@ impl Relay {
                     .to_owned(),
             });
         }
+        let password = if username.is_empty() {
+            String::new()
+        } else {
+            secret("VECTISPIRE_MAIL_PASSWORD")
+                .filter(|p| !p.is_empty())
+                .ok_or_else(|| ConfigError::Invalid {
+                    name: "VECTISPIRE_MAIL_PASSWORD",
+                    reason: "VECTISPIRE_MAIL_USERNAME is set but VECTISPIRE_MAIL_PASSWORD is missing or empty"
+                        .to_owned(),
+                })?
+        };
         Ok(Some(Self {
             host,
             port,
             from,
-            // Read only with a username, as Java does.
-            password: Zeroizing::new(if username.is_empty() {
-                String::new()
-            } else {
-                secret("VECTISPIRE_MAIL_PASSWORD").unwrap_or_default()
-            }),
+            password: Zeroizing::new(password),
             username,
             starttls,
             trust,
@@ -270,5 +276,49 @@ impl Relay {
             ));
         }
         Ok(builder.build())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn username_without_password_stops_the_start() {
+        let now = Instant::utc(2026, 6, 1, 12, 0, 0).expect("instant");
+        let missing = Relay::from_lookup(
+            &|name| match name {
+                "VECTISPIRE_MAIL_HOST" => Some("smtp.example.invalid".to_owned()),
+                "VECTISPIRE_MAIL_USERNAME" => Some("relay-user".to_owned()),
+                _ => None,
+            },
+            &|_| None,
+            now,
+        );
+        assert!(matches!(
+            missing,
+            Err(ConfigError::Invalid {
+                name: "VECTISPIRE_MAIL_PASSWORD",
+                ..
+            })
+        ));
+
+        let empty = Relay::from_lookup(
+            &|name| match name {
+                "VECTISPIRE_MAIL_HOST" => Some("smtp.example.invalid".to_owned()),
+                "VECTISPIRE_MAIL_USERNAME" => Some("relay-user".to_owned()),
+                "VECTISPIRE_MAIL_PASSWORD" => Some("\r\n".to_owned()),
+                _ => None,
+            },
+            &|_| None,
+            now,
+        );
+        assert!(matches!(
+            empty,
+            Err(ConfigError::Invalid {
+                name: "VECTISPIRE_MAIL_PASSWORD",
+                ..
+            })
+        ));
     }
 }

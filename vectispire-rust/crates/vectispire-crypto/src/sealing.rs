@@ -228,6 +228,10 @@ impl KeyPair {
         let (nonce, body) = rest.split_at(NONCE_LENGTH);
         let (_, sender) = public_key(&STANDARD.encode(ephemeral_spki))?;
         let shared = self.secret.diffie_hellman(&sender);
+        // Same low-order point guard as `seal_with` (parity and ASVS V11.6.1).
+        if !shared.was_contributory() {
+            return None;
+        }
         let (own_spki, _) = public_key(&self.public)?;
         let key = session_key(shared.as_bytes(), ephemeral_spki, &own_spki);
         let aad = associated_data(ephemeral_spki, context);
@@ -574,5 +578,16 @@ mod tests {
             RECIPIENT,
             Some(SIGNED_V2)
         ));
+    }
+
+    #[test]
+    fn open_refuses_low_order_ephemeral_public_key() {
+        let pair = KeyPair::generate();
+        let zero_spki = spki(&PublicKey::from([0u8; 32]));
+        let mut payload = Vec::with_capacity(SPKI_LENGTH + NONCE_LENGTH + TAG_LENGTH);
+        payload.extend_from_slice(&zero_spki);
+        payload.extend_from_slice(&[0u8; NONCE_LENGTH + TAG_LENGTH]);
+        let envelope = format!("{PREFIX}{}", STANDARD.encode(payload));
+        assert!(pair.open(&envelope, &Context::deployment_key()).is_none());
     }
 }
