@@ -378,7 +378,6 @@ pub fn recorded_command(runtime: &str, request: &ContainerRun) -> (Vec<String>, 
         "docker" => vec![
             "docker",
             "run",
-            "--rm",
             "--read-only",
             "--cap-drop=ALL",
             "--security-opt=no-new-privileges",
@@ -433,19 +432,37 @@ pub fn recorded_command(runtime: &str, request: &ContainerRun) -> (Vec<String>, 
         tokens.truncate(MAX_COMMAND_TOKENS - 1);
         tokens.push("…".to_owned());
     }
-    let rendered = tokens
-        .iter()
-        .map(|token| shell_quote(token))
-        .collect::<Vec<_>>()
-        .join(" ");
-    let line = if rendered.chars().count() <= MAX_COMMAND_LINE_CHARS {
-        rendered
-    } else {
-        let mut clipped: String = rendered.chars().take(MAX_COMMAND_LINE_CHARS - 1).collect();
-        clipped.push('…');
-        clipped
-    };
+    let line = join_within_chars(&tokens, MAX_COMMAND_LINE_CHARS);
     (tokens, line)
+}
+
+/// Joins shell-quoted tokens without exceeding `max_chars` and without splitting a quoted token in half.
+fn join_within_chars(tokens: &[String], max_chars: usize) -> String {
+    let mut out = String::new();
+    for token in tokens {
+        let quoted = shell_quote(token);
+        let sep = if out.is_empty() { 0 } else { 1 };
+        let needed = out.chars().count() + sep + quoted.chars().count();
+        if needed <= max_chars {
+            if sep == 1 {
+                out.push(' ');
+            }
+            out.push_str(&quoted);
+            continue;
+        }
+        // Leave room for trailing ` …` (or standalone `…` if the first token alone overflows).
+        if out.is_empty() {
+            return "…".to_owned();
+        }
+        if out.chars().count() + 2 <= max_chars {
+            out.push_str(" …");
+            return out;
+        }
+        out.pop();
+        out.push('…');
+        return out;
+    }
+    out
 }
 
 fn scrub_command_args(args: &[String]) -> Vec<String> {
@@ -569,7 +586,7 @@ mod tests {
         let (tokens, line) = recorded_command("docker", &request);
         assert_eq!(tokens[0], "docker");
         assert!(line.starts_with(
-            "docker run --rm --read-only --cap-drop=ALL --security-opt=no-new-privileges --network none --user 1000:1000"
+            "docker run --read-only --cap-drop=ALL --security-opt=no-new-privileges --network none --user 1000:1000"
         ));
         assert!(line.contains("-v workspace:/src:ro"));
         assert!(
@@ -610,5 +627,20 @@ mod tests {
 
         let (_, k8s_line) = recorded_command("kubernetes", &request);
         assert!(k8s_line.starts_with("kubernetes-pod --network none "));
+
+        let huge = ContainerRun::of(
+            "example/tool@sha256:00",
+            vec!["arg with spaces ".repeat(200)],
+            vec![],
+            "syft",
+        );
+        let (_, clipped) = recorded_command("docker", &huge);
+        assert!(clipped.chars().count() <= MAX_COMMAND_LINE_CHARS);
+        assert!(clipped.ends_with(" …"));
+        assert_eq!(
+            clipped.matches('\'').count() % 2,
+            0,
+            "unbalanced quote: {clipped}"
+        );
     }
 }

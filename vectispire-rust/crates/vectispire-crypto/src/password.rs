@@ -93,7 +93,14 @@ mod tests {
         assert!(hash.starts_with("$argon2id$v=19$m=64,t=1,p=1$"));
         assert!(verify_password("pw", Some(&hash)));
         assert!(!verify_password("pW", Some(&hash)));
+        assert!(!verify_password(" pw ", Some(&hash)));
         assert!(needs_rehash(Some(&hash)));
+
+        let long_a = format!("{}a", "x".repeat(199));
+        let long_b = format!("{}b", "x".repeat(199));
+        let long_hash = hash_password_with(&long_a, 64, 1, 1).expect("long hash");
+        assert!(verify_password(&long_a, Some(&long_hash)));
+        assert!(!verify_password(&long_b, Some(&long_hash)));
     }
 
     #[test]
