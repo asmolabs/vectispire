@@ -15,7 +15,7 @@ un argument ne porte pas de décoration.
 ### 🛡️ Sécurité, Modélisation C4 & Dossier d'Architecture
 - 🛡️ **[Modélisation des Menaces STRIDE / Security Threat Model](security/README.md)**
 - 🔐 **[Registre OWASP ASVS 5.0 (Rust 2.0.0) — EN](security/en/ASVS_RUST.en.md) · [FR](security/fr/ASVS_RUST.fr.md)**
-- 📐 **[Diagrammes C4 / Structurizr DSL (Rust 2.0.0 & Java 1.0)](c4/README.md)**
+- 📐 **[Diagrammes C4 / Structurizr DSL (Rust 2.0.0)](c4/README.md)**
 - 📑 **[Dossier d'Architecture (Modèle Bertrand Florat - bflorat/modele-da)](bflorat/README.md)**
 - 🦀 **[Architecture d'implémentation Rust / Rust Implementation Architecture (`vectispire-rust/ARCHITECTURE.md`)](../../vectispire-rust/ARCHITECTURE.md)**
 

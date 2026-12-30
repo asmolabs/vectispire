@@ -212,7 +212,7 @@ ligne :
 default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'
 ```
 Le job CI `browser` échoue si une balise `<style>`, un attribut `style=` ou un `<script>` en ligne
-apparaît. La même couche pose `Cache-Control: no-store` sur `/api/`, `/scim/` et `/actuator/` : ni
+apparaît. La même couche pose `Cache-Control: no-store` sur `/api/`, `/scim/`, `/actuator/` et `/v3/api-docs` : ni
 une liste SCIM ni le recensement des clés ne restent dans le cache d'un proxy partagé.
 
 ### 4.5 Transport vers la Base, Vault & le Navigateur

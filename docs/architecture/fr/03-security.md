@@ -129,7 +129,7 @@ flowchart LR
 - **Content Security Policy** : `headers::security_headers` émet `base-uri 'none'`,
   `style-src 'self'`, `script-src 'self' 'wasm-unsafe-eval'`, `frame-ancestors 'none'`,
   `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer` et `Cache-Control: no-store` sur `/api/`,
-  `/scim/` et `/actuator/` — une liste SCIM de tous les comptes ou le recensement des clés ne doit
+  `/scim/`, `/actuator/` et `/v3/api-docs` — une liste SCIM de tous les comptes ou le recensement des clés ne doit
   pas plus rester dans le cache d'un proxy partagé qu'une réponse d'API.
   Aucun composant n'émet `<style>` ni attribut `style=`, vérifié sous Chromium à chaque poussée.
 

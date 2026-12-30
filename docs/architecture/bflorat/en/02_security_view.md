@@ -200,7 +200,7 @@ JS loader, `headers::security_headers` enforces a strict CSP without inline scri
 default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'
 ```
 The CI `browser` job rejects any build containing `<style>`, `style=`, or inline `<script>` tags.
-The same layer sets `Cache-Control: no-store` on `/api/`, `/scim/`, and `/actuator/`, so neither a
+The same layer sets `Cache-Control: no-store` on `/api/`, `/scim/`, `/actuator/`, and `/v3/api-docs`, so neither a
 SCIM listing nor the key census stays in a shared proxy's cache.
 
 ### 4.5 Transport to the Database, Vault & the Browser
