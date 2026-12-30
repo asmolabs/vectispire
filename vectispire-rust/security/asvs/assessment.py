@@ -314,14 +314,14 @@ RULES = {
         "build SBOMs, VEX, Semgrep rule sets, the checklist workbook, a checklist proof, the agent's result, the tracker webhook, and the 1 MiB of every other "
         "route — with its accepted types and extensions, its size ceiling, an archive's entries and inflated size, its counts, and what a refusal answers "
         "(415, 413, 400, nothing recorded). It says how a file is made safe to download: only a checklist proof is served back, as an "
-        "`application/octet-stream` attachment with `nosniff`, whatever its declared type; and that no antivirus runs on uploads. The ceilings it cites are "
+        "`application/octet-stream` attachment with `nosniff`, whatever its declared type; antivirus scanning (ClamAV) is covered in V5.4.3 (on by default in `docker-compose.yml`, optional elsewhere). The ceilings it cites are "
         "held to the code by `register.py --check`.",
         "L'annexe « Téléversements et imports » de ce registre liste chaque route qui accepte un fichier ou un document — SARIF, couverture, rapports de "
         "tests et leur zip, SBOM de build, VEX, jeux de règles Semgrep, le classeur de checklist, une preuve de checklist, le résultat de l'agent, le webhook "
         "des outils de suivi, et le 1 Mio de toute autre route — avec ses types et extensions acceptés, son plafond de taille, les entrées et la taille "
         "décompressée d'une archive, ses comptes, et ce que répond un refus (415, 413, 400, rien d'enregistré). Elle dit comment un fichier est rendu sûr au "
         "téléchargement : seule une preuve de checklist est resservie, en pièce jointe `application/octet-stream` avec `nosniff`, quel que soit son type "
-        "déclaré ; et qu'aucun antivirus ne tourne sur les téléversements. Les plafonds qu'elle cite sont tenus au code par `register.py --check`.",
+        "déclaré ; l'analyse antivirus (ClamAV) est décrite en V5.4.3 (active par défaut dans `docker-compose.yml`, optionnelle ailleurs). Les plafonds qu'elle cite sont tenus au code par `register.py --check`.",
         f"{SRV}/tests/imports.rs (the_ceilings_are_the_routes_own_and_refused_before_the_credential, a_body_declaring_no_length_is_counted_and_refused_past_the_ceiling, "
         "reports_a_zip_bomb_is_refused_while_it_inflates_and_records_nothing), "
         f"{DDE}/src/checklists/workbook/tests.rs (what_is_not_a_plain_xlsx_is_refused_before_a_cell_is_read, a_zip_bomb_is_refused_as_it_inflates), "
@@ -415,8 +415,8 @@ RULES = {
         "après la règle de longueur. Au-delà de Java, qui les accepte.",
         f"{DPL}/src/password_policy.rs (tests::the_embedded_list_is_the_one_its_notice_describes, tests::common_passwords_are_found_whatever_their_case_and_width, tests::a_password_built_on_a_context_word_is_found), {DPL}/src/account.rs (tests::passwords_are_refused_in_the_documented_order), {SRV}/tests/password_policy.rs (an_administrators_creation_refuses_common_and_context_passwords, an_administrators_reset_judges_the_account_it_resets, ones_own_change_refuses_common_and_context_passwords, the_bootstrap_account_is_held_to_the_same_rules)"),
     "V6.2.5": rule("done", "No composition rule: any character is accepted.", "Aucune règle de composition : tout caractère est accepté."),
-    "V6.2.6": rule("done", "Every password field is `type=password`.", "Chaque champ de mot de passe est `type=password`.", f"{UI}/tests/render.rs"),
-    "V6.2.7": rule("done", "Nothing blocks pasting; the fields carry `autocomplete` hints for password managers.", "Rien n'empêche de coller ; les champs portent des indications `autocomplete` pour les gestionnaires de mots de passe.", f"{UI}/tests/render.rs"),
+    "V6.2.6": rule("done", "Every password field is `type=password`.", "Chaque champ de mot de passe est `type=password`.", f"{UI}/tests/render.rs (the_sign_in_renders_in_both_languages_with_a_password_field, the_password_change_asks_for_the_current_one)"),
+    "V6.2.7": rule("done", "Nothing blocks pasting; the fields carry `autocomplete` hints for password managers.", "Rien n'empêche de coller ; les champs portent des indications `autocomplete` pour les gestionnaires de mots de passe.", f"{UI}/tests/render.rs (the_sign_in_renders_in_both_languages_with_a_password_field)"),
     "V6.2.8": rule("done", "The password is hashed and verified exactly as received: no trimming, no case change, no truncation (Argon2 has no length limit).", "Le mot de passe est haché et vérifié tel que reçu : ni rognage, ni changement de casse, ni troncature (Argon2 n'a pas de limite de longueur)."),
     "V6.2.9": rule("done", "No maximum length below the 1 MiB body limit.", "Aucune longueur maximale en deçà de la limite de corps de 1 Mio."),
     "V6.2.10": rule("done", "No periodic rotation is required.", "Aucune rotation périodique n'est exigée."),
@@ -480,8 +480,8 @@ RULES = {
         "past_the_budget_only_a_known_client_reaches_the_password, past_the_budget_the_second_factor_opens_the_way), "
         f"{DOM}/tests/regression_client_address.rs (every_counter_key_is_the_jvms)"),
     "V6.3.2": rule("done",
-        "No default account: the first one is created only from `VECTISPIRE_BOOTSTRAP_USERNAME`/`_PASSWORD`, which the operator chooses, and must change its password at first sign-in.",
-        "Aucun compte par défaut : le premier n'est créé qu'à partir de `VECTISPIRE_BOOTSTRAP_USERNAME`/`_PASSWORD`, choisis par l'opérateur, et doit changer son mot de passe à la première connexion.",
+        "No default password or pre-seeded account: the first account is created only from `VECTISPIRE_BOOTSTRAP_USERNAME`/`_PASSWORD` (compose and Helm default the username to `admin` while requiring an operator-supplied password via `:?` / Secret), and must change its password at first sign-in.",
+        "Aucun mot de passe par défaut ni compte pré-rempli : le premier compte n'est créé qu'à partir de `VECTISPIRE_BOOTSTRAP_USERNAME`/`_PASSWORD` (compose et Helm mettent `admin` par défaut comme nom d'utilisateur tout en exigeant un mot de passe fourni par l'opérateur via `:?` / Secret), et doit changer son mot de passe à la première connexion.",
         f"{DB} (users_sessions_and_settings)"),
     "V6.3.3": rule("partial",
         "A second factor (TOTP, with backup codes) is open to every account and, once enrolled, owed at every sign-in: the password step opens no session. "
@@ -594,14 +594,14 @@ RULES = {
     "V6.8.3": rule("na", "No SAML.", "Pas de SAML."),
 
     # ------------------------------------------------------------------ V7 Session Management
-    "V7.1.1": rule("done", "60 minutes idle, 12 hours absolute — documented in the annex \"Sessions\".", "60 minutes d'inactivité, 12 heures au plus — documenté dans l'annexe « Sessions ».", f"{DPL}/src/session.rs"),
+    "V7.1.1": rule("done", "60 minutes idle, 12 hours absolute — documented in the annex \"Sessions\".", "60 minutes d'inactivité, 12 heures au plus — documenté dans l'annexe « Sessions ».", f"{DPL}/src/session.rs (lifetimes_are_exclusive_bounds)"),
     "V7.1.2": rule("done", "Documented in the annex \"Sessions\": concurrent sessions are not limited.", "Documenté dans l'annexe « Sessions » : les sessions parallèles ne sont pas limitées."),
     "V7.1.3": rule("done",
         "One federated system, the operator's OIDC provider; the annex \"Sessions\" says how the two lifetimes relate: a sign-on opens a Vectispire session of its own, "
         "held to the same 60 minutes idle and 12 hours absolute as a password's; it does not end with the provider's session, nor does signing out of Vectispire end the "
         "provider's (no back-channel or RP-initiated logout); once it expires, the person goes through the provider again, which decides whether to ask for credentials.",
         "Un seul système fédéré, le fournisseur OIDC de l'opérateur ; l'annexe « Sessions » dit comment les deux durées de vie s'articulent : une authentification unique ouvre une session Vectispire propre, tenue aux mêmes 60 minutes d'inactivité et 12 heures absolues que celle d'un mot de passe ; elle ne se termine pas avec la session du fournisseur, et se déconnecter de Vectispire ne termine pas celle du fournisseur (ni déconnexion par canal arrière ni initiée par l'application) ; une fois expirée, la personne repasse par le fournisseur, qui décide de redemander ou non ses identifiants."),
-    "V7.2.1": rule("done", "Every request's token is looked up on the server (`Caller<R>`), its account re-read and checked active.", "Le jeton de chaque requête est recherché côté serveur (`Caller<R>`), son compte relu et vérifié actif.", f"{HTTP}"),
+    "V7.2.1": rule("done", "Every request's token is looked up on the server (`Caller<R>`), its account re-read and checked active.", "Le jeton de chaque requête est recherché côté serveur (`Caller<R>`), son compte relu et vérifié actif.", f"{HTTP} (every_route_refuses_the_anonymous_unless_listed)"),
     "V7.2.2": rule("done", "Reference tokens, generated at sign-in, stored as their SHA-256 only.", "Jetons de référence, générés à la connexion, stockés sous leur seul SHA-256.", f"{HTTP} (sign_in_then_the_password_change_gate)"),
     "V7.2.3": rule("done", "256 bits from the operating system's CSPRNG (`OsRng`).", "256 bits issus du générateur cryptographique du système (`OsRng`).", f"{CRY}/src/token.rs (tokens_are_256_bits_and_stored_hashed)"),
     "V7.2.4": rule("done",
@@ -615,7 +615,7 @@ RULES = {
         f"{HTTP} (sessions_expire_idle_and_absolute), {SRV}/tests/housekeeping.rs (expired_authentication_rows_go_and_live_ones_stay)"),
     "V7.3.2": rule("done", "12 hours from sign-in, whatever the activity.", "12 heures après la connexion, quelle que soit l'activité.", f"{DPL}/src/session.rs (lifetimes_are_exclusive_bounds)"),
     "V7.4.1": rule("done", "Sign-out deletes the session's row; the token answers 401 afterwards.", "La déconnexion supprime la ligne de session ; le jeton répond 401 ensuite.", f"{HTTP} (sign_in_then_the_password_change_gate)"),
-    "V7.4.2": rule("done", "A deactivated account's token is refused at the next request (the account is re-read each time); deleting an account cascades to its sessions.", "Le jeton d'un compte désactivé est refusé à la requête suivante (le compte est relu à chaque fois) ; supprimer un compte supprime ses sessions en cascade.", f"{SRV}/src/http/auth.rs"),
+    "V7.4.2": rule("done", "A deactivated account's token is refused at the next request (the account is re-read each time); deleting an account cascades to its sessions.", "Le jeton d'un compte désactivé est refusé à la requête suivante (le compte est relu à chaque fois) ; supprimer un compte supprime ses sessions en cascade.", f"{SRV}/tests/administration.rs (a_role_change_and_a_deactivation_revoke_the_account_s_keys)"),
     "V7.4.3": rule("done",
         "A password change closes every other session of the account, without being asked; after enrolling or removing a second factor, **My sessions** ends every "
         "other one in a gesture (an administrator's enrolment ends the session it was made from). A sign-in waiting for its second-factor code ends with the password it proved: "
@@ -626,7 +626,7 @@ RULES = {
         "administrateur ou par l'annuaire — suppriment les défis en attente du compte dans la même transaction.",
         f"{HTTP} (sign_in_then_the_password_change_gate), {SRV}/tests/sessions.rs (a_person_lists_and_ends_their_own_sessions), "
         f"{STO}/tests/mfa_challenges.rs (a_challenge_does_not_outlive_what_shuts_its_holder_out)"),
-    "V7.4.4": rule("done", "Sign-out is in the menu of every authenticated screen.", "La déconnexion figure dans le menu de chaque écran authentifié.", f"{UI}/src/app.rs"),
+    "V7.4.4": rule("done", "Sign-out is in the menu of every authenticated screen.", "La déconnexion figure dans le menu de chaque écran authentifié.", f"{UI}/tests/render.rs (the_password_change_asks_for_the_current_one)"),
     "V7.4.5": rule("done",
         "An administrator closes an individual account's sessions: deactivating it, resetting its password or its second factor, or changing its role closes every "
         "session it holds in the same transaction, drops pending second-factor challenges, and revokes the API keys it owns, each named in the audit log — and the account list shows each account's open sessions. There is no gesture that "
@@ -677,8 +677,8 @@ RULES = {
     # ------------------------------------------------------------------ V8 Authorization
     "V8.1.1": rule("done", "Documented in the annex \"Authorization\".", "Documenté dans l'annexe « Autorisation »."),
     "V8.1.2": rule("done",
-        "Field-level rules are the settings catalogue's: a credential's value leaves for nobody, a secret's only for an administrator; who may change a field is `Setting::writable_by` and the save's own `plan` — the governor's rules, the administrator's destinations — refused field by field, and a withheld value never compared with a guess.",
-        "Les règles par champ sont celles du catalogue des réglages : la valeur d'un identifiant ne sort pour personne, celle d'un secret pour un administrateur seulement ; qui peut modifier un champ est `Setting::writable_by` et le `plan` de l'enregistrement — les règles du gouverneur, les destinations de l'administrateur — refusé champ par champ, et une valeur masquée jamais comparée à une supposition.",
+        "Responses are typed views, and field-level rules are enforced by the settings catalogue: a credential's value leaves for nobody, a secret's only for an administrator; who may change a field is `Setting::writable_by` and the save's own `plan` — the governor's rules, the administrator's destinations — refused field by field, and a withheld value never compared with a guess. (An exhaustive field-by-field matrix outside the settings catalogue is not maintained in the annex.)",
+        "Les réponses sont des vues typées, et les règles par champ sont portées par le catalogue des réglages : la valeur d'un identifiant ne sort pour personne, celle d'un secret pour un administrateur seulement ; qui peut modifier un champ est `Setting::writable_by` et le `plan` de l'enregistrement — les règles du gouverneur, les destinations de l'administrateur — refusé champ par champ, et une valeur masquée jamais comparée à une supposition. (Une matrice exhaustive champ par champ hors du catalogue des réglages n'est pas tenue dans l'annexe.)",
         f"{DPL}/src/settings/tests.rs (a_credential_leaves_for_nobody_and_a_secret_only_for_an_administrator, a_credentials_destination_moves_in_an_administrators_hands_only_when_it_moves), {SRV}/tests/configuration.rs (every_account_reads_the_catalogue_and_a_secret_only_reaches_an_administrator, the_governors_rules_and_the_administrators_destinations_are_theirs_alone), {SRV}/tests/exploration.rs (the_notification_test_is_a_leads_and_says_nothing_of_why)"),
     "V8.2.1": rule("done",
         "Each handler names its requirement as a type, `Caller<R>`; the extractor refuses before the handler runs and audits `ACCESS_DENIED`. A route without it is anonymous and listed in `ANONYMOUS`. "
@@ -814,7 +814,7 @@ RULES = {
     "V11.6.1": rule("done",
         "Ed25519, X25519 and ECDSA P-256 (`ed25519-dalek` 3, `x25519-dalek` 3, over `curve25519-dalek` 5.1; `p256` 0.14). Ed25519 for the agent's report attestation and for the announcement of its sealing key, each signed message domain-separated and bound to the scan or to the agent and generation; X25519 with HKDF-SHA256 and AES-256-GCM to seal a delegated credential for the agent's verified key, a low-order point refused. Bytes identical to the JVM's. ECDSA P-256 over SHA-256 for the documents Vectispire signs (the project export, a scan's evidence bundle, a checklist's package, DSSE envelopes) — cosign's and the JVM's `SHA256withECDSA`, deterministic (RFC 6979); each side verifies what the other signed, the key id and public PEM byte for byte; a report plugin's document is packaged with its provenance in a DSSE envelope that cosign verifies. No RSA signing; RSA public-key verification only for OIDC ID tokens and RFC 3161 timestamps.",
         "Ed25519, X25519 et ECDSA P-256 (`ed25519-dalek` 3, `x25519-dalek` 3, sur `curve25519-dalek` 5.1 ; `p256` 0.14). Ed25519 pour l'attestation des rapports de l'agent et pour l'annonce de sa clé de scellement, chaque message signé séparé par contexte et lié au scan ou à l'agent et sa génération ; X25519 avec HKDF-SHA256 et AES-256-GCM pour sceller un identifiant délégué pour la clé vérifiée de l'agent, un point d'ordre faible refusé. Octets identiques à ceux de la JVM. ECDSA P-256 sur SHA-256 pour les documents que Vectispire signe (l'export de projet, le paquet de preuves d'un scan, le paquet d'une checklist, les enveloppes DSSE) — le `SHA256withECDSA` de cosign et de la JVM, déterministe (RFC 6979) ; chaque côté vérifie ce que l'autre a signé, l'identifiant de clé et le PEM public octet pour octet ; le document d'un plugin de rapport est empaqueté avec sa provenance dans une enveloppe DSSE que cosign vérifie. Pas de signature RSA ; vérification de clé publique RSA uniquement pour les jetons d'identité OIDC et les horodatages RFC 3161.",
-        f"{CRY}/src/attestation.rs, {CRY}/src/sealing.rs (seals_the_bytes_the_jvm_seals_and_opens_them), {AGT}/tests/regression_wire.rs (a_result_and_a_failure_report_are_signed_as_the_jvm_signs_them), {HTTP} (a_pinned_agent_s_failure_report_must_be_signed, a_delegated_agent_is_handed_a_credential_only_sealed_for_its_verified_key), {CRY}/tests/regression_cosign.rs (every_jvm_signature_verifies_here_and_only_over_its_payload, the_jvm_verified_these_rust_signatures), {SRV}/tests/signing.rs (a_rotated_key_is_retired_not_forgotten_and_a_revoked_one_verifies_nothing), "
+        f"{CRY}/src/attestation.rs, {CRY}/src/sealing.rs (seals_the_bytes_the_jvm_seals_and_opens_them, open_refuses_low_order_ephemeral_public_key), {AGT}/tests/regression_wire.rs (a_result_and_a_failure_report_are_signed_as_the_jvm_signs_them), {HTTP} (a_pinned_agent_s_failure_report_must_be_signed, a_delegated_agent_is_handed_a_credential_only_sealed_for_its_verified_key), {CRY}/tests/regression_cosign.rs (every_jvm_signature_verifies_here_and_only_over_its_payload, the_jvm_verified_these_rust_signatures), {SRV}/tests/signing.rs (a_rotated_key_is_retired_not_forgotten_and_a_revoked_one_verifies_nothing), "
         f"{DOM}/tests/regression_report.rs (a_keyless_signer_s_statement_envelope_and_entries_are_java_s), "
         f"{SCN}/tests/docker.rs (a_produced_report_s_package_verifies_with_cosign)"),
 
@@ -904,7 +904,7 @@ RULES = {
         "an empty one; a new version started under it writes nothing and the owner's start then migrates (`migrate::apply_pending` records a MySQL script "
         "failed only once a statement took effect). **The Helm chart** renders the two: `vectispire upgrade-schema` in an init container under `database.owner`, "
         "whose password is mounted there alone, the control plane under `database.user`; one account needs `database.acknowledgeSingleAccount` "
-        "(`scripts/check-chart.sh`, CI's `chart` job). **The agent** holds an integration key of the `agent` scope, admitted on the agent protocol alone, "
+        "(`scripts/check-chart.sh`, CI's `chart` job). `docker-compose.yml` still uses a single MySQL account (`MYSQL_USER`) for simplicity in local/single-host deployments. **The agent** holds an integration key of the `agent` scope, admitted on the agent protocol alone, "
         "and no way to the database; on Kubernetes it acts under the chart's namespaced Role (pods, `pods/exec`, `pods/log`). The Docker executor needs the "
         "daemon's socket, which has no narrower grant: run it on the agent's own host, or use the Kubernetes executor.",
         "**La base** : deux comptes, écrits avec leurs droits pour MySQL et PostgreSQL (`docs/*/SWITCH_TO_RUST*`, « Comptes de base de données et leurs "
@@ -954,7 +954,7 @@ RULES = {
     "V14.1.1": rule("done", "The annex \"Sensitive data\".", "L'annexe « Données sensibles »."),
     "V14.1.2": rule("done", "The annex \"Sensitive data\" states each class's protection.", "L'annexe « Données sensibles » énonce la protection de chaque classe."),
     "V14.2.1": rule("done", "Credentials travel in the body (sign-in, password change) or the `Authorization` header; no token is ever in a URL.", "Les identifiants voyagent dans le corps (connexion, changement de mot de passe) ou l'en-tête `Authorization` ; aucun jeton n'est jamais dans une URL.", f"{UI}/src/api.rs"),
-    "V14.2.2": rule("done", "Every API, SCIM and actuator response carries `Cache-Control: no-cache, no-store, max-age=0, must-revalidate` (`/api/`, `/scim/`, `/actuator/`); the interface's files are cached by their own routes, fingerprinted or revalidated.", "Chaque réponse de l'API, de SCIM et de l'actuator porte `Cache-Control: no-cache, no-store, max-age=0, must-revalidate` (`/api/`, `/scim/`, `/actuator/`) ; les fichiers de l'interface sont mis en cache par leurs propres routes, empreintés ou revalidés.", f"{SRV}/src/http/headers.rs (scim_and_the_actuator_are_never_cached_and_the_interface_is_left_to_its_routes), {HTTP} (the_pipeline_wraps_the_router_the_binary_serves)"),
+    "V14.2.2": rule("done", "Every API, SCIM, actuator and `/v3/api-docs` response carries `Cache-Control: no-cache, no-store, max-age=0, must-revalidate` (`/api/`, `/scim/`, `/actuator/`, `/v3/api-docs`); the interface's files are cached by their own routes, fingerprinted or revalidated.", "Chaque réponse de l'API, de SCIM, de l'actuator et de `/v3/api-docs` porte `Cache-Control: no-cache, no-store, max-age=0, must-revalidate` (`/api/`, `/scim/`, `/actuator/`, `/v3/api-docs`) ; les fichiers de l'interface sont mis en cache par leurs propres routes, empreintés ou revalidés.", f"{SRV}/src/http/headers.rs (scim_and_the_actuator_are_never_cached_and_the_interface_is_left_to_its_routes), {HTTP} (the_pipeline_wraps_the_router_the_binary_serves)"),
     "V14.2.3": rule("done", "No third-party script, tracker or font: the content security policy allows the application's own origin only.", "Aucun script, traceur ou police tiers : la politique de sécurité du contenu n'autorise que l'origine de l'application.", f"{SRV}/src/http/headers.rs"),
     "V14.2.4": rule("done",
         "Encryption, integrity and logging are in place as the annex \"Sensitive data\" states, and so is retention, hourly, on every instance (each write "
@@ -987,19 +987,17 @@ RULES = {
         "`docs/fr/DEPENDENCY_UPDATES.fr.md` (et son jumeau anglais) : à partir de la publication d'un avis, 7 jours pour un critique, 30 pour un élevé, 90 pour un "
         "moyen, 180 pour un faible ; un avis sans correctif ou une crate non maintenue accepté seulement par une entrée écrite dans `deny.toml`, relue sous 90 jours ; "
         "les dépendances bougent au moins une fois par trimestre hors avis."),
-    "V15.1.2": rule("partial",
+    "V15.1.2": rule("done",
         "`Cargo.lock` pins every dependency, `cargo deny` refuses an unknown source, a yanked or unmaintained crate; `.github/workflows/rust.yml` builds a "
         "CycloneDX 1.5 SBOM of each binary that ships — the control plane and the agent for Linux, the interface for WebAssembly — with `cargo cyclonedx` at the "
         "version `security/tools.txt` pins, and fails on one that lists nothing. The tools that build the interface are pinned as well: dx and wasm-bindgen in "
         "`security/tools.txt`, binaryen's wasm-opt and esbuild by their digests, and dx forbidden to download anything (`NO_DOWNLOADS`). "
-        "Re-assessed after CI went live, still partial: an SBOM is kept 30 days as the job's artifact, attached to no published release, so the inventory of what "
-        "a shipped version contains is not retained.",
+        "`.github/workflows/release-rust.yml` attaches the binary and container image CycloneDX SBOMs to each `v2.*` release, signed with cosign.",
         "`Cargo.lock` épingle chaque dépendance, `cargo deny` refuse une source inconnue, une crate retirée ou non maintenue ; `.github/workflows/rust.yml` construit "
         "un SBOM CycloneDX 1.5 de chaque binaire livré — le plan de contrôle et l'agent pour Linux, l'interface pour WebAssembly — avec `cargo cyclonedx` à la "
         "version qu'épingle `security/tools.txt`, et échoue sur un SBOM vide. Les outils qui construisent l'interface sont épinglés eux aussi : dx et wasm-bindgen "
         "dans `security/tools.txt`, le wasm-opt de binaryen et esbuild par leur empreinte, et dx interdit de télécharger quoi que ce soit (`NO_DOWNLOADS`). "
-        "Réévalué après mise en service de la CI, toujours partiel : un SBOM n'est gardé que 30 jours comme artefact du job, rattaché à aucune version publiée, "
-        "si bien que l'inventaire de ce qu'une version livrée contient n'est pas conservé."),
+        "`.github/workflows/release-rust.yml` rattache les SBOM CycloneDX des binaires et des images à chaque version `v2.*`, signés par cosign."),
     "V15.1.3": rule("done", "The annex \"Limits and anti-automation\" names the expensive operations (Argon2, migrations).", "L'annexe « Limites et anti-automatisation » nomme les opérations coûteuses (Argon2, migrations)."),
     "V15.2.1": rule("partial",
         "`cargo deny check` (RustSec advisories, yanked and unmaintained crates, licences, sources) is configured in `deny.toml` and run by the `checks` job of "
