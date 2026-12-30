@@ -20,6 +20,33 @@ reason in `ci/openapi/accepted-breaks.txt`. The rule covers the interface's own
 calls: they use the same API. Before 1.0 a minor may still break, and says so under *Before you
 upgrade*.
 
+## 2.0.0-rc.3 — 2026-12-30
+
+Third release candidate of Vectispire 2, cut from `main` (schema unchanged at `V19`; Java 1.0 remains
+preserved on `java-1`). Published as a pre-release: rolling tags `2`, `2.0` and `latest` do not move.
+
+- **Release images**: `ghcr.io/asmolabs/vectispire:2.0.0-rc.3` and
+  `ghcr.io/asmolabs/vectispire-agent:2.0.0-rc.3`.
+- **Audit and evidence**: sanitized scanner container commands are recorded in scan evidence and the
+  audit log with bounded chunking and token/URL redaction.
+- **Precision**: an unexamined project now reports why, and only projects touched by no bundled rule
+  may be marked unexamined.
+- **Security and reliability hardening**: tightened X25519 key-pair opening validation, auth/MFA
+  challenge cleanup and failure auditing, mail credential pairing validation, DSSE `keyid` check,
+  escape-safe and bounded chat notification payloads, non-prepared `t_api_key` deletion to avoid
+  MySQL error 1615, and safer workflow shell quoting with pinned artifact actions.
+- **Integration and E2E suites**: added real GitLab CE 19.7.0, Mailpit v1.35.1 (now running in CI as
+  the `mail` job), live Jira Cloud v3, and account-free notification wire tests.
+- **Architecture, ASVS and documentation**: aligned C4 diagrams (including the Model Review Endpoint),
+  STRIDE threat model, OWASP ASVS 5.0 level 2 register (EN/FR), and the `docs-site/` user guide pages
+  (published to GitHub Pages from this `v2.*` tag).
+- **Dependencies and CI**: updated `base64` 0.23, `pdf-writer` 0.16, `quick-xml` 0.43, `tokio` 1.55.1,
+  `hyper` 1.13.1, `hyper-util` 0.1.23, `uuid` 1.30.0, `thiserror` 2.0.27, `tracing` 0.1.45,
+  `tracing-subscriber` 0.3.24, `x509-cert` 0.3.2, `getrandom` 0.4.4, Playwright 1.66.1 (with matching
+  image pins), Keycloak 26.8.4-2, `mkdocs-material` 9.8.3, and `actions/upload-pages-artifact` 5.0.1.
+- **API contract**: `info.version` moves to `2.0.0-rc.3` and the `Role::AuditReader` description is
+  updated; no breaking changes against `v2.0.0-rc.2`.
+
 ## 2.0.0-rc.2 — 2026-12-28
 
 The second release candidate of Vectispire 2, and the first cut from `main` after promoting the Rust line

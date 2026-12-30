@@ -12,7 +12,7 @@ agent configuration.
 | **Docker** (or **Kubernetes**), running and reachable | Every scanner runs as an ephemeral container (or pod) that Vectispire starts — through a socket proxy in the composition, see below. |
 | **MySQL 8.4 LTS / 9.x** or **PostgreSQL 17 / 19** | Both engines are supported and exercised by the four-engine integration campaign (`V1`–`V19` native SQL migrations). The engine is read from `VECTISPIRE_DB_URL`; there is no separate dialect setting. |
 | **Git** | Vectispire clones what it scans. |
-| **Rust / Docker** | Only if you build from source rather than running the published images (`ghcr.io/asmolabs/vectispire:2.0.0-rc.2`). |
+| **Rust / Docker** | Only if you build from source rather than running the published images (`ghcr.io/asmolabs/vectispire:2.0.0-rc.3`). |
 
 !!! warning "Access to a Docker daemon"
     Vectispire runs its scanners as containers, so it needs to reach a daemon — but **it does
@@ -125,12 +125,12 @@ certificate a private CA, made at the first start, issues — see
 The composition pulls two published images:
 
 ```
-ghcr.io/asmolabs/vectispire:2.0.0-rc.2
-ghcr.io/asmolabs/vectispire-agent:2.0.0-rc.2
+ghcr.io/asmolabs/vectispire:2.0.0-rc.3
+ghcr.io/asmolabs/vectispire-agent:2.0.0-rc.3
 ```
 
 They are public — no login, no token. Pull one on its own with
-`docker pull ghcr.io/asmolabs/vectispire:2.0.0-rc.2`, and see
+`docker pull ghcr.io/asmolabs/vectispire:2.0.0-rc.3`, and see
 [Verifying a release](#verifying-a-release) before you run it.
 
 ## Before the first start
@@ -626,10 +626,10 @@ trust is a contradiction.
 
 ```bash
 cosign verify-blob \
-  --bundle vectispire-2.0.0-rc.2-linux-x86_64.cosign.bundle \
-  --certificate-identity "https://github.com/asmolabs/vectispire/.github/workflows/release-rust.yml@refs/tags/v2.0.0-rc.2" \
+  --bundle vectispire-2.0.0-rc.3-linux-x86_64.cosign.bundle \
+  --certificate-identity "https://github.com/asmolabs/vectispire/.github/workflows/release-rust.yml@refs/tags/v2.0.0-rc.3" \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-  vectispire-2.0.0-rc.2-linux-x86_64
+  vectispire-2.0.0-rc.3-linux-x86_64
 ```
 
 Each flag pins something, and dropping any one of them gives back most of what signing was
@@ -648,11 +648,11 @@ the tag and then pulling it again checks an image you may not be running. Resolv
 with the command the release workflow uses itself:
 
 ```bash
-DIGEST="$(docker buildx imagetools inspect ghcr.io/asmolabs/vectispire:2.0.0-rc.2 --format '{{.Manifest.Digest}}')"
+DIGEST="$(docker buildx imagetools inspect ghcr.io/asmolabs/vectispire:2.0.0-rc.3 --format '{{.Manifest.Digest}}')"
 echo "$DIGEST"   # sha256:…
 
 cosign verify \
-  --certificate-identity "https://github.com/asmolabs/vectispire/.github/workflows/release-rust.yml@refs/tags/v2.0.0-rc.2" \
+  --certificate-identity "https://github.com/asmolabs/vectispire/.github/workflows/release-rust.yml@refs/tags/v2.0.0-rc.3" \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
   "ghcr.io/asmolabs/vectispire@${DIGEST}"
 ```
@@ -665,7 +665,7 @@ file beside an image is one anybody can swap:
 
 ```bash
 cosign verify-attestation --type cyclonedx \
-  --certificate-identity "https://github.com/asmolabs/vectispire/.github/workflows/release-rust.yml@refs/tags/v2.0.0-rc.2" \
+  --certificate-identity "https://github.com/asmolabs/vectispire/.github/workflows/release-rust.yml@refs/tags/v2.0.0-rc.3" \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
   "ghcr.io/asmolabs/vectispire@${DIGEST}"
 ```

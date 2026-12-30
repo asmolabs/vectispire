@@ -12,7 +12,7 @@ seule machine n'a besoin ni de l'agent ni d'aucune configuration d'agent.
 | **Docker** (ou **Kubernetes**), démarré et joignable | Chaque scanner s'exécute comme un conteneur éphémère (ou un pod) que Vectispire démarre — à travers un proxy de socket dans la composition, voir ci-dessous. |
 | **MySQL 8.4 LTS / 9.x** ou **PostgreSQL 17 / 19** | Les deux moteurs sont supportés et exercés par la campagne d'intégration sur quatre serveurs (migrations SQL natives `V1`–`V19`). Le moteur est lu depuis `VECTISPIRE_DB_URL` ; il n'y a pas de réglage de dialecte séparé. |
 | **Git** | Vectispire clone ce qu'il analyse. |
-| **Rust / Docker** | Uniquement si vous construisez depuis les sources plutôt que d'exécuter les images publiées (`ghcr.io/asmolabs/vectispire:2.0.0-rc.2`). |
+| **Rust / Docker** | Uniquement si vous construisez depuis les sources plutôt que d'exécuter les images publiées (`ghcr.io/asmolabs/vectispire:2.0.0-rc.3`). |
 
 !!! warning "Accès à un démon Docker"
     Vectispire exécute ses scanners en conteneurs, il lui faut donc joindre un démon — mais
@@ -131,12 +131,12 @@ certificat est émis par une AC privée créée au premier démarrage — voir
 La composition tire deux images publiées :
 
 ```
-ghcr.io/asmolabs/vectispire:2.0.0-rc.2
-ghcr.io/asmolabs/vectispire-agent:2.0.0-rc.2
+ghcr.io/asmolabs/vectispire:2.0.0-rc.3
+ghcr.io/asmolabs/vectispire-agent:2.0.0-rc.3
 ```
 
 Elles sont publiques — ni identifiant, ni jeton. Pour en tirer une seule,
-`docker pull ghcr.io/asmolabs/vectispire:2.0.0-rc.2` ; et lisez
+`docker pull ghcr.io/asmolabs/vectispire:2.0.0-rc.3` ; et lisez
 [Vérifier une release](#verifier-une-release) avant de l'exécuter.
 
 ## Avant le premier démarrage
@@ -663,10 +663,10 @@ outil de sécurité que vous avez pris sur parole est une contradiction.
 
 ```bash
 cosign verify-blob \
-  --bundle vectispire-2.0.0-rc.2-linux-x86_64.cosign.bundle \
-  --certificate-identity "https://github.com/asmolabs/vectispire/.github/workflows/release-rust.yml@refs/tags/v2.0.0-rc.2" \
+  --bundle vectispire-2.0.0-rc.3-linux-x86_64.cosign.bundle \
+  --certificate-identity "https://github.com/asmolabs/vectispire/.github/workflows/release-rust.yml@refs/tags/v2.0.0-rc.3" \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-  vectispire-2.0.0-rc.2-linux-x86_64
+  vectispire-2.0.0-rc.3-linux-x86_64
 ```
 
 Chaque option épingle quelque chose, et en retirer une seule rend l'essentiel de ce pour quoi
@@ -686,11 +686,11 @@ empreinte : vérifier le tag puis le tirer de nouveau vérifie une image que vou
 pas tourner. Résolvez le tag une fois, avec la commande qu'utilise le workflow de release lui-même :
 
 ```bash
-DIGEST="$(docker buildx imagetools inspect ghcr.io/asmolabs/vectispire:2.0.0-rc.2 --format '{{.Manifest.Digest}}')"
+DIGEST="$(docker buildx imagetools inspect ghcr.io/asmolabs/vectispire:2.0.0-rc.3 --format '{{.Manifest.Digest}}')"
 echo "$DIGEST"   # sha256:…
 
 cosign verify \
-  --certificate-identity "https://github.com/asmolabs/vectispire/.github/workflows/release-rust.yml@refs/tags/v2.0.0-rc.2" \
+  --certificate-identity "https://github.com/asmolabs/vectispire/.github/workflows/release-rust.yml@refs/tags/v2.0.0-rc.3" \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
   "ghcr.io/asmolabs/vectispire@${DIGEST}"
 ```
@@ -703,7 +703,7 @@ fichier posé à côté d'une image est un fichier que n'importe qui peut rempla
 
 ```bash
 cosign verify-attestation --type cyclonedx \
-  --certificate-identity "https://github.com/asmolabs/vectispire/.github/workflows/release-rust.yml@refs/tags/v2.0.0-rc.2" \
+  --certificate-identity "https://github.com/asmolabs/vectispire/.github/workflows/release-rust.yml@refs/tags/v2.0.0-rc.3" \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
   "ghcr.io/asmolabs/vectispire@${DIGEST}"
 ```

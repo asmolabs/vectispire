@@ -35,7 +35,7 @@ licences, même réconciliation.
 # Sur la machine de l'agent — la clé vient de /agents, affichée une seule fois
 VECTISPIRE_URL=https://vectispire.internal \
 VECTISPIRE_AGENT_TOKEN=zsk_... \
-./vectispire-agent-2.0.0-rc.2-linux-x86_64
+./vectispire-agent-2.0.0-rc.3-linux-x86_64
 ```
 
 Ou en conteneur, ce qui est la façon prévue de le déployer :
