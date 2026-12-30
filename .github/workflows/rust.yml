@@ -367,7 +367,7 @@ jobs:
         run: |
           ../scripts/pull-pinned-image.sh \
             mysql@sha256:135bc87cce147c3d28cecb9ad270b814cb52805af7ddeea83bfcaf157d05a6b2 \
-            mcr.microsoft.com/playwright@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea
+            mcr.microsoft.com/playwright@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199
       - name: axe-core and the keyboard on the main screens (WCAG 2.1 AA)
         run: ./scripts/test-browser.sh target/dx/vectispire-ui/release/web/public target/debug/vectispire
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
