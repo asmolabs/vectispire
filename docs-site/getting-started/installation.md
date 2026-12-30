@@ -1,17 +1,18 @@
 # Installation
 
-Vectispire is two processes and a database: a Spring Boot control plane that serves the API
-and the compiled interface, and — optionally — one or more remote agents. A single-machine
-install needs neither the agent nor any agent configuration.
+Vectispire is two processes and a database: a Rust control plane (`vectispire-server`, Axum 0.8)
+that serves the API and the Dioxus 0.7 WebAssembly interface, and — optionally — one or more
+remote agents (`vectispire-agent`). A single-machine install needs neither the agent nor any
+agent configuration.
 
 ## Prerequisites
 
 | Requirement | Why |
 |---|---|
-| **Docker**, running and reachable | Every scanner runs as an ephemeral container that Vectispire asks a Docker daemon to start — through a socket proxy in the composition, see below. This is not optional: there is one scan backend and it is Docker. |
-| **MySQL 8.4 LTS or 9.x** | The supported engine, at the two versions the integration campaign runs — 8.4, the line the composition ships, and 9.x. Another MySQL version may start; nothing checks it. The engine is read from the JDBC URL; there is no separate dialect setting. PostgreSQL still starts, but is no longer tested and will not be part of 1.0 ([decision 0043](https://github.com/asmolabs/vectispire/blob/main/docs/architecture/en/decisions/0043-what-1-0-promises.md) §3). |
+| **Docker** (or **Kubernetes**), running and reachable | Every scanner runs as an ephemeral container (or pod) that Vectispire starts — through a socket proxy in the composition, see below. |
+| **MySQL 8.4 LTS / 9.x** or **PostgreSQL 17 / 19** | Both engines are supported and exercised by the four-engine integration campaign (`V1`–`V19` native SQL migrations). The engine is read from `VECTISPIRE_DB_URL`; there is no separate dialect setting. |
 | **Git** | Vectispire clones what it scans. |
-| **Rust / Docker** | Only if you build from source rather than running the published images (`ghcr.io/asmolabs/vectispire:2.0.0-rc.1`). |
+| **Rust / Docker** | Only if you build from source rather than running the published images (`ghcr.io/asmolabs/vectispire:2.0.0-rc.2`). |
 
 !!! warning "Access to a Docker daemon"
     Vectispire runs its scanners as containers, so it needs to reach a daemon — but **it does
@@ -103,19 +104,17 @@ certificate a private CA, made at the first start, issues — see
     - Change the path in `.env` if you like, never in one of the two places only: the bind is
       `path:path` on purpose.
     - **Outside this composition** — your own Compose file, Kubernetes, `docker run` — mount a host
-      directory at the same path and point the JVM's temporary directory at it
-      (`JDK_JAVA_OPTIONS=-Djava.io.tmpdir=<path>`). Left at the container's own `/tmp`, every
-      scanner is handed an empty directory and every scan fails.
-    - **The same directory holds the process's home**, `home/` under it (`-Duser.home`). That is
+      directory at the same path and point `TMPDIR` at it (`TMPDIR=<path>`). Left at the
+      container's own `/tmp`, every scanner is handed an empty directory and every scan fails.
+    - **The same directory holds the process's home**, `home/` under it (`HOME`). That is
       where the forges' host keys are recorded, `home/.ssh/known_hosts`, and kept across restarts;
       the agent has its own under `VECTISPIRE_AGENT_WORK_DIR`. To pin them in advance, see
       [Over SSH: the forge's host key](../guide/repositories.md#ssh-host-keys). The images run as
       1000 with no account of that number and carry `HOME=/home/vectispire`, so a plain
       `docker run` has a writable home too — but in the container's own layer, lost with the
       container: a host recorded there is met again as new after a re-creation, and under
-      `--read-only` the home cannot be written at all. Outside this composition, add
-      `-Duser.home=<path>/home` to `JDK_JAVA_OPTIONS` as well, or mount a volume at
-      `/home/vectispire`; the flag wins over the image's `HOME`.
+      `--read-only` the home cannot be written at all. Outside this composition, set
+      `HOME=<path>/home` as well, or mount a volume at `/home/vectispire`.
     - **Your own `~/.ssh` is not mounted**, and `VECTISPIRE_HOST_SSH` is `false` here: attach a
       deploy key to each private repository. The composition used to mount it read-only, where the
       process never read it — and had it been read, it would have handed every key you hold to the
@@ -123,15 +122,15 @@ certificate a private CA, made at the first start, issues — see
     - On Docker Desktop the path is in its virtual machine, not on your Mac or PC, which is what
       you want: both sides of the mount are there.
 
-The composition pulls two published images, so nothing here needs a JDK or a Gradle cache:
+The composition pulls two published images:
 
 ```
-ghcr.io/asmolabs/vectispire:1.0.0-rc.1
-ghcr.io/asmolabs/vectispire-agent:1.0.0-rc.1
+ghcr.io/asmolabs/vectispire:2.0.0-rc.2
+ghcr.io/asmolabs/vectispire-agent:2.0.0-rc.2
 ```
 
 They are public — no login, no token. Pull one on its own with
-`docker pull ghcr.io/asmolabs/vectispire:1.0.0-rc.1`, and see
+`docker pull ghcr.io/asmolabs/vectispire:2.0.0-rc.2`, and see
 [Verifying a release](#verifying-a-release) before you run it.
 
 ## Before the first start
@@ -148,15 +147,17 @@ VECTISPIRE_DB_USER=vectispire
 VECTISPIRE_DB_PASSWORD=…
 ```
 
-That URL is also the default. PostgreSQL is no longer tested; an existing installation on it points the
-same variable at it — `jdbc:postgresql://localhost:5432/vectispire` — and plans its move to MySQL before 1.0. One MySQL server setting matters if you use [report plugins](../administration/report-plugins.md)
-on large projects: at the default `max_allowed_packet` (64 MiB) a report's export is kept up to about
-32 MiB, and `--max-allowed-packet=160M` restores the whole 64 MiB bound.
+`VECTISPIRE_DB_URL` is **required** (there is no default localhost fallback) and accepts both
+`mysql://` / `postgresql://` and legacy `jdbc:mysql://` / `jdbc:postgresql://` URLs. One MySQL server
+setting matters if you use [report plugins](../administration/report-plugins.md) on large projects:
+at the default `max_allowed_packet` (64 MiB) a report's export is kept up to about 32 MiB, and
+`--max-allowed-packet=160M` restores the whole 64 MiB bound.
 
-The schema belongs to **Flyway migrations**, applied at startup. There is no separate
-migration command to run, and `ddl-auto` is `validate` deliberately: a schema synthesised
-from the entities is not the one production receives, so testing against it would let a
-faulty migration through.
+The schema is owned by **native SQL migrations (`V1`–`V19`)** under
+`vectispire-rust/crates/vectispire-storage/schema/`. On a least-privilege deployment (such as the
+Helm chart), run `vectispire upgrade-schema` under the schema owner account before starting the
+control plane under its row-only account. To convert a legacy Java 1.0 (V106) database offline, run
+`vectispire migrate` into a new, empty database.
 
 ### The encryption key
 
@@ -470,14 +471,15 @@ Before the first start, give the work directory to the agent's user:
 sudo install -d -m 0700 -o 1000 -g 1000 /var/lib/vectispire/agent-work
 ```
 
-**Trust.** If the Ingress certificate is from a private CA, give the agent's JVM a truststore through
-`JDK_JAVA_OPTIONS`:
+**Trust.** If the Ingress certificate is from a private CA, point `VECTISPIRE_TLS_CA_BUNDLE` at the
+CA's PEM file:
 
 ```
--Djavax.net.ssl.trustStore=… -Djavax.net.ssl.trustStoreType=PKCS12
+VECTISPIRE_TLS_CA_BUNDLE=/etc/vectispire-tls/ca.pem
 ```
 
-The truststore replaces the JVM's own: include every authority the agent must trust.
+The CA file replaces the public roots for the agent-to-control-plane link alone, leaving clone HTTPS
+trust separate.
 
 See [Agents](../administration/agents.md) for:
 
@@ -617,16 +619,17 @@ The Rust 2.0 control plane and Dioxus 0.7 WASM interface live together in `vecti
 
 ## Verifying a release
 
-Each release carries the jar, its SBOM, the [CI gate script](../integrations/ci-gate.md) and —
-from 0.11.0 on — the CLI `vectispire-cli.sh`, each with a Sigstore bundle verified
-as the jar is below. Verify before running anything — a security tool you took on trust is a contradiction.
+Each release carries the Linux binaries (`vectispire`, `vectispire-agent`, `vectispire-verify`),
+CycloneDX SBOMs, precision and ZAP reports, ASVS 5.0 workbooks and `vectispire-cli.sh`, each with a
+Sigstore bundle verified as below. Verify before running anything — a security tool you took on
+trust is a contradiction.
 
 ```bash
 cosign verify-blob \
-  --bundle vectispire-1.0.0-rc.1.jar.cosign.bundle \
-  --certificate-identity "https://github.com/asmolabs/vectispire/.github/workflows/release.yml@refs/tags/v1.0.0-rc.1" \
+  --bundle vectispire-2.0.0-rc.2-linux-x86_64.cosign.bundle \
+  --certificate-identity "https://github.com/asmolabs/vectispire/.github/workflows/release-rust.yml@refs/tags/v2.0.0-rc.2" \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-  vectispire-1.0.0-rc.1.jar
+  vectispire-2.0.0-rc.2-linux-x86_64
 ```
 
 Each flag pins something, and dropping any one of them gives back most of what signing was
@@ -645,11 +648,11 @@ the tag and then pulling it again checks an image you may not be running. Resolv
 with the command the release workflow uses itself:
 
 ```bash
-DIGEST="$(docker buildx imagetools inspect ghcr.io/asmolabs/vectispire:1.0.0-rc.1 --format '{{.Manifest.Digest}}')"
+DIGEST="$(docker buildx imagetools inspect ghcr.io/asmolabs/vectispire:2.0.0-rc.2 --format '{{.Manifest.Digest}}')"
 echo "$DIGEST"   # sha256:…
 
 cosign verify \
-  --certificate-identity "https://github.com/asmolabs/vectispire/.github/workflows/release.yml@refs/tags/v1.0.0-rc.1" \
+  --certificate-identity "https://github.com/asmolabs/vectispire/.github/workflows/release-rust.yml@refs/tags/v2.0.0-rc.2" \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
   "ghcr.io/asmolabs/vectispire@${DIGEST}"
 ```
@@ -662,7 +665,7 @@ file beside an image is one anybody can swap:
 
 ```bash
 cosign verify-attestation --type cyclonedx \
-  --certificate-identity "https://github.com/asmolabs/vectispire/.github/workflows/release.yml@refs/tags/v1.0.0-rc.1" \
+  --certificate-identity "https://github.com/asmolabs/vectispire/.github/workflows/release-rust.yml@refs/tags/v2.0.0-rc.2" \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
   "ghcr.io/asmolabs/vectispire@${DIGEST}"
 ```
@@ -686,14 +689,14 @@ shipped.
 GitHub's CLI verifies it, with no file to download beside the artefact:
 
 ```bash
-gh attestation verify vectispire-<version>.jar \
+gh attestation verify vectispire-<version>-linux-x86_64 \
   --repo asmolabs/vectispire \
-  --signer-workflow asmolabs/vectispire/.github/workflows/release.yml \
+  --signer-workflow asmolabs/vectispire/.github/workflows/release-rust.yml \
   --source-ref refs/tags/v<version>
 
 gh attestation verify oci://ghcr.io/asmolabs/vectispire@sha256:<digest> \
   --repo asmolabs/vectispire \
-  --signer-workflow asmolabs/vectispire/.github/workflows/release.yml \
+  --signer-workflow asmolabs/vectispire/.github/workflows/release-rust.yml \
   --source-ref refs/tags/v<version>
 ```
 

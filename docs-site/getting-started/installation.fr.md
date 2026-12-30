@@ -1,17 +1,18 @@
 # Installation
 
-Vectispire, c'est deux processus et une base de données : un plan de contrôle Spring Boot qui
-sert l'API et l'interface compilée, et — facultativement — un ou plusieurs agents distants. Une
-installation sur une seule machine n'a besoin ni de l'agent ni d'aucune configuration d'agent.
+Vectispire, c'est deux processus et une base de données : un plan de contrôle Rust
+(`vectispire-server`, Axum 0.8) qui sert l'API et l'interface WebAssembly Dioxus 0.7, et —
+facultativement — un ou plusieurs agents distants (`vectispire-agent`). Une installation sur une
+seule machine n'a besoin ni de l'agent ni d'aucune configuration d'agent.
 
 ## Prérequis
 
 | Prérequis | Pourquoi |
 |---|---|
-| **Docker**, démarré et joignable | Chaque scanner s'exécute comme un conteneur éphémère que Vectispire demande à un démon Docker de démarrer — à travers un proxy de socket dans la composition, voir ci-dessous. Ce n'est pas facultatif : il y a un seul moteur de scan, et c'est Docker. |
-| **MySQL 8.4 LTS ou 9.x** | Le moteur supporté, aux deux versions qu'exerce la campagne d'intégration — 8.4, la branche que livre la composition, et 9.x. Une autre version de MySQL peut démarrer ; rien ne la vérifie. Le moteur est lu depuis l'URL JDBC ; il n'y a pas de réglage de dialecte séparé. PostgreSQL démarre encore, mais n'est plus testé et ne fera pas partie de 1.0 ([décision 0043](https://github.com/asmolabs/vectispire/blob/main/docs/architecture/fr/decisions/0043-what-1-0-promises.md) §3). |
+| **Docker** (ou **Kubernetes**), démarré et joignable | Chaque scanner s'exécute comme un conteneur éphémère (ou un pod) que Vectispire démarre — à travers un proxy de socket dans la composition, voir ci-dessous. |
+| **MySQL 8.4 LTS / 9.x** ou **PostgreSQL 17 / 19** | Les deux moteurs sont supportés et exercés par la campagne d'intégration sur quatre serveurs (migrations SQL natives `V1`–`V19`). Le moteur est lu depuis `VECTISPIRE_DB_URL` ; il n'y a pas de réglage de dialecte séparé. |
 | **Git** | Vectispire clone ce qu'il analyse. |
-| **Rust / Docker** | Uniquement si vous construisez depuis les sources plutôt que d'exécuter les images publiées (`ghcr.io/asmolabs/vectispire:2.0.0-rc.1`). |
+| **Rust / Docker** | Uniquement si vous construisez depuis les sources plutôt que d'exécuter les images publiées (`ghcr.io/asmolabs/vectispire:2.0.0-rc.2`). |
 
 !!! warning "Accès à un démon Docker"
     Vectispire exécute ses scanners en conteneurs, il lui faut donc joindre un démon — mais
@@ -107,19 +108,19 @@ certificat est émis par une AC privée créée au premier démarrage — voir
     - Changez le chemin dans `.env` si vous le souhaitez, jamais à un seul des deux endroits : le
       montage est `chemin:chemin` à dessein.
     - **Hors de cette composition** — votre propre fichier Compose, Kubernetes, `docker run` —
-      montez un répertoire de l'hôte au même chemin et faites-y pointer le répertoire temporaire de
-      la JVM (`JDK_JAVA_OPTIONS=-Djava.io.tmpdir=<chemin>`). Laissé au `/tmp` du conteneur, chaque
-      analyseur reçoit un répertoire vide et chaque analyse échoue.
-    - **Le même répertoire porte le home du processus**, `home/` en dessous (`-Duser.home`). C'est
-      là que les clés d'hôte des forges sont inscrites, `home/.ssh/known_hosts`, et conservées d'un
+      montez un répertoire de l'hôte au même chemin et faites-y pointer `TMPDIR` (`TMPDIR=<chemin>`).
+      Laissé au `/tmp` du conteneur, chaque analyseur reçoit un répertoire vide et chaque analyse
+      échoue.
+    - **Le même répertoire porte le home du processus**, `home/` en dessous (`HOME`). C'est là que
+      les clés d'hôte des forges sont inscrites, `home/.ssh/known_hosts`, et conservées d'un
       redémarrage à l'autre ; l'agent a le sien sous `VECTISPIRE_AGENT_WORK_DIR`. Pour les épingler
       à l'avance, voir [En SSH : la clé d'hôte de la forge](../guide/repositories.md#ssh-host-keys).
       Les images tournent en 1000 sans compte de ce numéro et portent `HOME=/home/vectispire`, si
       bien qu'un simple `docker run` a lui aussi un home inscriptible — mais dans la couche propre
       du conteneur, perdue avec lui : un hôte qui y est inscrit est rencontré à nouveau comme
       nouveau après une recréation, et sous `--read-only` le home ne peut pas être écrit du tout.
-      Hors de cette composition, ajoutez aussi `-Duser.home=<chemin>/home` à `JDK_JAVA_OPTIONS`,
-      ou montez un volume sur `/home/vectispire` ; l'option l'emporte sur le `HOME` de l'image.
+      Hors de cette composition, posez aussi `HOME=<chemin>/home`, ou montez un volume sur
+      `/home/vectispire`.
     - **Votre propre `~/.ssh` n'est pas monté**, et `VECTISPIRE_HOST_SSH` vaut `false` ici :
       attachez une clé de déploiement à chaque dépôt privé. La composition le montait en lecture
       seule, là où le processus ne le lisait jamais — et l'eût-il lu, il aurait remis toutes vos
@@ -127,15 +128,15 @@ certificat est émis par une AC privée créée au premier démarrage — voir
     - Sous Docker Desktop, le chemin est dans sa machine virtuelle, pas sur votre Mac ou votre PC,
       et c'est ce qu'il faut : les deux côtés du montage s'y trouvent.
 
-La composition tire deux images publiées : rien ici ne demande de JDK ni de cache Gradle.
+La composition tire deux images publiées :
 
 ```
-ghcr.io/asmolabs/vectispire:1.0.0-rc.1
-ghcr.io/asmolabs/vectispire-agent:1.0.0-rc.1
+ghcr.io/asmolabs/vectispire:2.0.0-rc.2
+ghcr.io/asmolabs/vectispire-agent:2.0.0-rc.2
 ```
 
 Elles sont publiques — ni identifiant, ni jeton. Pour en tirer une seule,
-`docker pull ghcr.io/asmolabs/vectispire:1.0.0-rc.1` ; et lisez
+`docker pull ghcr.io/asmolabs/vectispire:2.0.0-rc.2` ; et lisez
 [Vérifier une release](#verifier-une-release) avant de l'exécuter.
 
 ## Avant le premier démarrage
@@ -152,16 +153,18 @@ VECTISPIRE_DB_USER=vectispire
 VECTISPIRE_DB_PASSWORD=…
 ```
 
-Cette URL est aussi la valeur par défaut. PostgreSQL n'est plus testé ; une installation existante qui
-l'utilise pointe la même variable dessus — `jdbc:postgresql://localhost:5432/vectispire` — et prévoit son
-passage à MySQL avant 1.0. Un réglage du serveur MySQL compte si vous utilisez des [plugins de rapport](../administration/report-plugins.fr.md)
-sur de grands projets : au `max_allowed_packet` par défaut (64 Mio), l'export d'un rapport est gardé jusqu'à
-environ 32 Mio, et `--max-allowed-packet=160M` rétablit toute la borne de 64 Mio.
+`VECTISPIRE_DB_URL` est **obligatoire** (aucune valeur `localhost` par défaut) et accepte les URL
+`mysql://` / `postgresql://` comme la forme héritée `jdbc:mysql://` / `jdbc:postgresql://`. Un
+réglage du serveur MySQL compte si vous utilisez des
+[plugins de rapport](../administration/report-plugins.fr.md) sur de grands projets : au
+`max_allowed_packet` par défaut (64 Mio), l'export d'un rapport est gardé jusqu'à environ 32 Mio, et
+`--max-allowed-packet=160M` rétablit toute la borne de 64 Mio.
 
-Le schéma appartient aux **migrations Flyway**, appliquées au démarrage. Il n'y a pas de
-commande de migration séparée à lancer, et `ddl-auto` est à `validate` délibérément : un schéma
-synthétisé depuis les entités n'est pas celui que la production reçoit, donc tester contre lui
-laisserait passer une migration fautive.
+Le schéma appartient aux **migrations SQL natives (`V1`–`V19`)** sous
+`vectispire-rust/crates/vectispire-storage/schema/`. Sur un déploiement à moindre privilège (comme
+le chart Helm), lancez `vectispire upgrade-schema` sous le compte propriétaire du schéma avant de
+démarrer le plan de contrôle sous son compte de lignes uniquement. Pour convertir hors ligne une
+base Java 1.0 (V106), lancez `vectispire migrate` vers une nouvelle base vide.
 
 ### La clé de chiffrement
 
@@ -494,14 +497,15 @@ Avant le premier démarrage, donnez le répertoire de travail à l'utilisateur d
 sudo install -d -m 0700 -o 1000 -g 1000 /var/lib/vectispire/agent-work
 ```
 
-**Confiance.** Si le certificat de l'Ingress vient d'une autorité privée, donnez un truststore à la JVM
-de l'agent par `JDK_JAVA_OPTIONS` :
+**Confiance.** Si le certificat de l'Ingress vient d'une autorité privée, faites pointer
+`VECTISPIRE_TLS_CA_BUNDLE` vers le fichier PEM de l'AC :
 
 ```
--Djavax.net.ssl.trustStore=… -Djavax.net.ssl.trustStoreType=PKCS12
+VECTISPIRE_TLS_CA_BUNDLE=/etc/vectispire-tls/ca.pem
 ```
 
-Le truststore remplace celui de la JVM : incluez-y chaque autorité à laquelle l'agent doit se fier.
+Le fichier PEM remplace les racines publiques pour le seul lien agent → plan de contrôle, sans
+toucher à la confiance HTTPS du clonage.
 
 Voir [Agents](../administration/agents.fr.md) pour :
 
@@ -652,17 +656,17 @@ et partagent les types de contrat via `vectispire-contracts`.
 
 ## Vérifier une release
 
-Chaque release porte le jar, son SBOM, le [script de barrière CI](../integrations/ci-gate.md) et —
-à partir de la 0.11.0 — la CLI `vectispire-cli.sh`, chacun avec un paquet Sigstore
-vérifié comme le jar ci-dessous. Vérifiez avant d'exécuter quoi que ce soit — un outil de sécurité que vous avez pris sur
-parole est une contradiction.
+Chaque release porte les binaires Linux (`vectispire`, `vectispire-agent`, `vectispire-verify`),
+les SBOM CycloneDX, les rapports de précision et ZAP, les classeurs ASVS 5.0 et `vectispire-cli.sh`,
+chacun avec un paquet Sigstore vérifié ci-dessous. Vérifiez avant d'exécuter quoi que ce soit — un
+outil de sécurité que vous avez pris sur parole est une contradiction.
 
 ```bash
 cosign verify-blob \
-  --bundle vectispire-1.0.0-rc.1.jar.cosign.bundle \
-  --certificate-identity "https://github.com/asmolabs/vectispire/.github/workflows/release.yml@refs/tags/v1.0.0-rc.1" \
+  --bundle vectispire-2.0.0-rc.2-linux-x86_64.cosign.bundle \
+  --certificate-identity "https://github.com/asmolabs/vectispire/.github/workflows/release-rust.yml@refs/tags/v2.0.0-rc.2" \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-  vectispire-1.0.0-rc.1.jar
+  vectispire-2.0.0-rc.2-linux-x86_64
 ```
 
 Chaque option épingle quelque chose, et en retirer une seule rend l'essentiel de ce pour quoi
@@ -682,11 +686,11 @@ empreinte : vérifier le tag puis le tirer de nouveau vérifie une image que vou
 pas tourner. Résolvez le tag une fois, avec la commande qu'utilise le workflow de release lui-même :
 
 ```bash
-DIGEST="$(docker buildx imagetools inspect ghcr.io/asmolabs/vectispire:1.0.0-rc.1 --format '{{.Manifest.Digest}}')"
+DIGEST="$(docker buildx imagetools inspect ghcr.io/asmolabs/vectispire:2.0.0-rc.2 --format '{{.Manifest.Digest}}')"
 echo "$DIGEST"   # sha256:…
 
 cosign verify \
-  --certificate-identity "https://github.com/asmolabs/vectispire/.github/workflows/release.yml@refs/tags/v1.0.0-rc.1" \
+  --certificate-identity "https://github.com/asmolabs/vectispire/.github/workflows/release-rust.yml@refs/tags/v2.0.0-rc.2" \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
   "ghcr.io/asmolabs/vectispire@${DIGEST}"
 ```
@@ -699,7 +703,7 @@ fichier posé à côté d'une image est un fichier que n'importe qui peut rempla
 
 ```bash
 cosign verify-attestation --type cyclonedx \
-  --certificate-identity "https://github.com/asmolabs/vectispire/.github/workflows/release.yml@refs/tags/v1.0.0-rc.1" \
+  --certificate-identity "https://github.com/asmolabs/vectispire/.github/workflows/release-rust.yml@refs/tags/v2.0.0-rc.2" \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
   "ghcr.io/asmolabs/vectispire@${DIGEST}"
 ```
@@ -723,14 +727,14 @@ extraire pour lire ou reconstruire le code qui a été livré.
 La CLI de GitHub la vérifie, sans fichier à télécharger à côté de l'artefact :
 
 ```bash
-gh attestation verify vectispire-<version>.jar \
+gh attestation verify vectispire-<version>-linux-x86_64 \
   --repo asmolabs/vectispire \
-  --signer-workflow asmolabs/vectispire/.github/workflows/release.yml \
+  --signer-workflow asmolabs/vectispire/.github/workflows/release-rust.yml \
   --source-ref refs/tags/v<version>
 
 gh attestation verify oci://ghcr.io/asmolabs/vectispire@sha256:<empreinte> \
   --repo asmolabs/vectispire \
-  --signer-workflow asmolabs/vectispire/.github/workflows/release.yml \
+  --signer-workflow asmolabs/vectispire/.github/workflows/release-rust.yml \
   --source-ref refs/tags/v<version>
 ```
 

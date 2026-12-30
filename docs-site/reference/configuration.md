@@ -8,7 +8,7 @@ the application starts, because it is needed to reach that screen.
 
 | Variable | Default |
 |---|---|
-| `VECTISPIRE_DB_URL` | `jdbc:mysql://localhost:3306/vectispire` — a **JDBC** URL; MySQL is the default engine, the one `docker-compose.yml` ships. PostgreSQL: `jdbc:postgresql://localhost:5432/vectispire` |
+| `VECTISPIRE_DB_URL` | **Required** (no default fallback) — accepts `mysql://`, `postgresql://`, `jdbc:mysql://` and `jdbc:postgresql://`. MySQL 8.4/9.x and PostgreSQL 17/19 are supported and exercised by the four-engine campaign. |
 | `VECTISPIRE_DB_USER` | `vectispire` |
 | `VECTISPIRE_DB_PASSWORD` | empty |
 | `VECTISPIRE_DB_SSL_MODE` | *none* — Vectispire 2.0 (Rust) only. `disabled`, `preferred`, `required`, `verify-ca` or `verify-identity`, beside the URL's own TLS option (the two must agree). With neither, a database that is not on loopback or reached by a one-label (container) name **requires TLS**. Vectispire 2 applies only the URL's TLS options (`sslMode`, `useSSL`, `requireSSL`, `verifyServerCertificate`, `allowPublicKeyRetrieval`; `sslmode`, `ssl`, `sslrootcert`) and refuses any other at start |
@@ -180,14 +180,14 @@ No ssh `config` is read for such a clone.
 
 ## Scan workspaces
 
-A scan's workspace — and, unless set below, the vulnerability database — is created in the JVM's
-temporary directory, then mounted into each scanner **by the Docker daemon, which resolves the path
-on its own host**. When Vectispire itself runs in a container, that directory must therefore be a
+A scan's workspace — and, unless set below, the vulnerability database — is created in the process's
+temporary directory (`TMPDIR`), then mounted into each scanner **by the Docker daemon, which resolves
+the path on its own host**. When Vectispire itself runs in a container, that directory must therefore be a
 host directory mounted at the **same absolute path**, or every scanner receives an empty directory.
 
 | Variable | Default | Notes |
 |---|---|---|
-| `VECTISPIRE_WORK_DIR` | `/var/lib/vectispire/work` | `docker-compose.yml` only. The host directory mounted into the control plane at the same path, prepared for its user (1000:1000, 0700) by the `work-dir` service, and set as `-Djava.io.tmpdir` through `JDK_JAVA_OPTIONS`. Holds each running scan's clone and the matcher's database (some 3 GB), and under `home/` the process's home (`-Duser.home`), where the SSH host keys are recorded — the image's own home, `HOME=/home/vectispire`, is in the container's layer and does not outlive it. Outside the composition, do the same by hand. |
+| `VECTISPIRE_WORK_DIR` | `/var/lib/vectispire/work` | `docker-compose.yml` only. The host directory mounted into the control plane at the same path, prepared for its user (1000:1000, 0700) by the `work-dir` service, and set as `TMPDIR`. Holds each running scan's clone and the matcher's database (some 3 GB), and under `home/` the process's home (`HOME`), where the SSH host keys are recorded — the image's own home, `HOME=/home/vectispire`, is in the container's layer and does not outlive it. Outside the composition, do the same by hand. |
 | `VECTISPIRE_AGENT_WORK_DIR` | `/var/lib/vectispire/agent-work` | `docker-compose.yml`, `with-agent` profile: the same for the agent, a directory of its own. |
 
 ## Scanners
@@ -274,7 +274,7 @@ Three things around it are the deployment's:
 |---|---|---|
 | `VECTISPIRE_RELAY_INTERVAL` | `60s` | How often the outbox is drained — notifications and SIEM events alike, so the longest an event waits after its commit. |
 | `HOSTNAME` | the machine's name | What the syslog header states as the sending host. Container runtimes set it. |
-| `JAVA_TOOL_OPTIONS` | *none* | JVM options. A syslog-over-TLS collector signed by a private CA no longer needs `-Djavax.net.ssl.trustStore=…`: pin its CA on the SIEM card instead ([TLS](../integrations/siem.md#tls)), which trusts it for that connection only rather than for every outbound TLS connection. The collector's name is verified against its certificate either way. |
+| `JAVA_TOOL_OPTIONS` | *legacy 1.x only* | Ignored by Vectispire 2.0 (Rust). On 1.x, a syslog-over-TLS collector signed by a private CA used `-Djavax.net.ssl.trustStore=…`; pin its CA on the SIEM card instead ([TLS](../integrations/siem.md#tls)). |
 
 ## Branding
 

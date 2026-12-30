@@ -1,10 +1,12 @@
 # Dimensionnement
 
-Ce qu'un plan de contrôle demande pour le parc qu'il sert, d'après le premier test de charge, mené sur la
-1.0.0-rc.1 : 300 cibles, 75 000 constats dont 60 000 ouverts, un million de lignes de composants, des
-personnes, des pipelines et des agents au travail ensemble. Le rapport complet, avec chaque chiffre et la
-façon de le rejouer, est dans le dépôt (`docs/analysis/fr/2026-10-30_test_de_charge_1.0.0-rc.1.fr.md`, et le
-banc dans `load/`). Ce sont des valeurs de départ, mesurées sur une machine ; mesurez la vôtre.
+Ce qu'un plan de contrôle demande pour le parc qu'il sert. Les mesures ci-dessous proviennent de
+la **base de référence historique Java 1.0** (`1.0.0-rc.1`) : 300 cibles, 75 000 constats dont
+60 000 ouverts, un million de lignes de composants, des personnes, des pipelines et des agents au
+travail ensemble. Le rapport complet est dans le dépôt
+(`docs/analysis/fr/2026-10-30_test_de_charge_1.0.0-rc.1.fr.md`, et le banc dans `load/`). Ce sont
+des valeurs de départ prudentes issues de cette référence ; mesurez votre déploiement Vectispire
+2.0 (Rust) sur votre propre parc.
 
 ## Ce qui limite
 

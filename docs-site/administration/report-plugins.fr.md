@@ -368,13 +368,13 @@ sha256sum out/summary.xlsx
 **L'enregistrer.** Chaque version joint le manifeste du plugin, `vectispire-report-demo.manifest.json`, avec
 son paquet Sigstore. Le manifeste nomme l'image par l'empreinte que la version a poussée et signée, et
 l'identité de signature de cette version —
-`https://github.com/asmolabs/vectispire/.github/workflows/release.yml@refs/tags/<tag>`, émetteur
+`https://github.com/asmolabs/vectispire/.github/workflows/release-rust.yml@refs/tags/<tag>`, émetteur
 `https://token.actions.githubusercontent.com`. Vérifiez-le avant de le coller où que ce soit :
 
 ```bash
 cosign verify-blob \
   --bundle vectispire-report-demo.manifest.json.cosign.bundle \
-  --certificate-identity "https://github.com/asmolabs/vectispire/.github/workflows/release.yml@refs/tags/<tag>" \
+  --certificate-identity "https://github.com/asmolabs/vectispire/.github/workflows/release-rust.yml@refs/tags/<tag>" \
   --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
   vectispire-report-demo.manifest.json
 ```
@@ -394,7 +394,7 @@ puis, en gouverneur de la plateforme, `POST /api/v1/report-plugins` avec le fich
   "max_output_bytes": 20971520,
   "timeout_seconds": 120,
   "signature": {
-    "identity": "https://github.com/asmolabs/vectispire/.github/workflows/release.yml@refs/tags/<tag>",
+    "identity": "https://github.com/asmolabs/vectispire/.github/workflows/release-rust.yml@refs/tags/<tag>",
     "issuer": "https://token.actions.githubusercontent.com"
   }
 }

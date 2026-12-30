@@ -20,6 +20,23 @@ reason in `ci/openapi/accepted-breaks.txt`. The rule covers the interface's own
 calls: they use the same API. Before 1.0 a minor may still break, and says so under *Before you
 upgrade*.
 
+## 2.0.0-rc.2 — 2026-12-28
+
+The second release candidate of Vectispire 2, and the first cut from `main` after promoting the Rust line
+(Java 1.0 is preserved on `java-1`). Published as a pre-release with 34 signed assets — Linux binaries
+(`vectispire`, `vectispire-agent`, `vectispire-verify`), CycloneDX SBOMs, precision and ZAP reports, ASVS
+5.0 workbooks and `vectispire-cli.sh`.
+
+- **`main` is now Vectispire 2.0.0**: CI workflows (`rust.yml`, `docs.yml`, `precision.yml`, `zap-rust.yml`),
+  Dependabot and branch protection rules target `main`.
+- **Release images**: `ghcr.io/asmolabs/vectispire:2.0.0-rc.2` and
+  `ghcr.io/asmolabs/vectispire-agent:2.0.0-rc.2` (rolling tags `2`, `2.0` and `latest` do not move for a
+  pre-release).
+- **Fixes carried since rc.1**: resolved the `sign_on` integration test session collision and merged the
+  report fixes from `fix/rc1-reports`, plus fixed the stale headers path in `zap-rust.yml`.
+- **Documentation**: `docs.yml` builds on `main` and pull requests and publishes to GitHub Pages from `v2.*`
+  tags.
+
 ## 2.0.0-rc.1
 
 The first candidate of Vectispire 2: the control plane, its agent and its interface rewritten in Rust, which
