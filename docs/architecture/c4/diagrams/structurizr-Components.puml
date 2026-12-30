@@ -21,6 +21,7 @@ System(NotificationsTrackersSIEM, "Notifications, Trackers & SIEM", $descr="Webh
 System(HashiCorpVaultTransit, "HashiCorp Vault Transit", $descr="Optional external key custody (transit encrypt/decrypt and token renewal).", $tags="", $link="")
 System(ClamAVclamd, "ClamAV (clamd)", $descr="Optional malware scanning daemon screening every uploaded file before parsing or storage.", $tags="", $link="")
 System(RFC3161TSA, "RFC 3161 TSA", $descr="Optional external time-stamping authority anchoring the audit chain head.", $tags="", $link="")
+System(ModelReviewEndpoint, "Model Review Endpoint", $descr="Optional advisory Ollama or OpenAI-compatible API (InternalRequired by default; pinned egress).", $tags="", $link="")
 
 System_Boundary("VectispirePlatform200_boundary", "Vectispire Platform 2.0.0", $tags="") {
   Container_Boundary("VectispirePlatform200.RustControlPlanevectispireserver_boundary", "Rust Control Plane (vectispire-server)", $tags="") {
@@ -59,6 +60,7 @@ Rel(VectispirePlatform200.RustControlPlanevectispireserver.vectispirescanning, V
 Rel(VectispirePlatform200.RustControlPlanevectispireserver.HTTPPipelineAuth, VectispirePlatform200.RustControlPlanevectispireserver.HTTPRoutesOpenAPI, "admits & detaches", $techn="", $tags="", $link="")
 Rel(VectispirePlatform200.RustControlPlanevectispireserver.HTTPRoutesOpenAPI, VectispirePlatform200.RustControlPlanevectispireserver.ApplicationServices, "extract -> service -> map", $techn="", $tags="", $link="")
 Rel(VectispirePlatform200.RustControlPlanevectispireserver.ApplicationServices, VectispirePlatform200.RustControlPlanevectispireserver.vectispiredomain, "evaluates rules & lifecycles", $techn="", $tags="", $link="")
+Rel(VectispirePlatform200.RustControlPlanevectispireserver.ApplicationServices, VectispirePlatform200.RustControlPlanevectispireserver.vectispirecrypto, "seals, hashes & verifies", $techn="", $tags="", $link="")
 Rel(VectispirePlatform200.RustControlPlanevectispireserver.ApplicationServices, VectispirePlatform200.RustControlPlanevectispireserver.vectispirestorage, "reads & writes transactions", $techn="", $tags="", $link="")
 Rel(VectispirePlatform200.RustControlPlanevectispireserver.ApplicationServices, VectispirePlatform200.RustControlPlanevectispireserver.PinnedOutboundCustody, "sends guarded outbound requests", $techn="", $tags="", $link="")
 Rel(VectispirePlatform200.RustControlPlanevectispireserver.SupervisedBackgroundJobs, VectispirePlatform200.RustControlPlanevectispireserver.vectispirestorage, "claims & updates rows", $techn="", $tags="", $link="")
@@ -71,6 +73,7 @@ Rel(VectispirePlatform200.RustControlPlanevectispireserver.PinnedOutboundCustody
 Rel(VectispirePlatform200.RustControlPlanevectispireserver.PinnedOutboundCustody, HashiCorpVaultTransit, "Transit client", $techn="", $tags="", $link="")
 Rel(VectispirePlatform200.RustControlPlanevectispireserver.PinnedOutboundCustody, ClamAVclamd, "clamd client", $techn="", $tags="", $link="")
 Rel(VectispirePlatform200.RustControlPlanevectispireserver.PinnedOutboundCustody, RFC3161TSA, "RFC 3161 client", $techn="", $tags="", $link="")
+Rel(VectispirePlatform200.RustControlPlanevectispireserver.PinnedOutboundCustody, ModelReviewEndpoint, "PinnedSender (InternalRequired)", $techn="", $tags="", $link="")
 
 SHOW_LEGEND(true)
 hide stereotypes

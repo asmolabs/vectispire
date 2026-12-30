@@ -22,6 +22,7 @@ System(HashiCorpVaultTransit, "HashiCorp Vault Transit", $descr="Optional extern
 Person(Auditor, "Auditor", $descr="Reviews audit trail, scan coverage, compliance evidence bundles, and verifies signed exports offline.", $tags="", $link="")
 System(ClamAVclamd, "ClamAV (clamd)", $descr="Optional malware scanning daemon screening every uploaded file before parsing or storage.", $tags="", $link="")
 System(RFC3161TSA, "RFC 3161 TSA", $descr="Optional external time-stamping authority anchoring the audit chain head.", $tags="", $link="")
+System(ModelReviewEndpoint, "Model Review Endpoint", $descr="Optional advisory Ollama or OpenAI-compatible API (InternalRequired by default; pinned egress).", $tags="", $link="")
 System(IdentityProviderOIDCSCIM, "Identity Provider (OIDC / SCIM)", $descr="External OpenID Connect issuer and SCIM 2.0 directory.", $tags="", $link="")
 Person(CICDPipeline, "CI/CD Pipeline", $descr="Evaluates Quality Gate verdicts (POST /api/v1/gate), triggers scans, and imports SARIF/SBOM/coverage artifacts.", $tags="", $link="")
 System(VectispirePlatform200, "Vectispire Platform 2.0.0", $descr="Application Security Posture Management (ASPM) & Compliance Control Plane in Rust + Dioxus 0.7.", $tags="", $link="")
@@ -36,6 +37,7 @@ Rel(VectispirePlatform200, NotificationsTrackersSIEM, "Sends outbox notification
 Rel(VectispirePlatform200, HashiCorpVaultTransit, "Seals/opens secrets & tends Transit token", $techn="Pinned HTTPS (Vault Transit)", $tags="", $link="")
 Rel(VectispirePlatform200, ClamAVclamd, "Screens uploads before parsing/storing", $techn="zINSTREAM (InternalRequired)", $tags="", $link="")
 Rel(VectispirePlatform200, RFC3161TSA, "Anchors audit chain head", $techn="Pinned HTTPS (RFC 3161)", $tags="", $link="")
+Rel(VectispirePlatform200, ModelReviewEndpoint, "Sends finding facts or sealed ASVS excerpts when enabled", $techn="Pinned HTTPS (OutboundGuard)", $tags="", $link="")
 
 SHOW_LEGEND(true)
 hide stereotypes
