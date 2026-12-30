@@ -364,10 +364,14 @@ pub fn tree_digest(root: &Path) -> Option<(String, usize)> {
 /// Maximum rendered length kept for one recorded command line so hostile arguments cannot bloat evidence.
 const MAX_COMMAND_LINE_CHARS: usize = 2048;
 
+/// Maximum tokens kept in `details["command"]` so huge argument vectors cannot bloat scan evidence.
+const MAX_COMMAND_TOKENS: usize = 64;
+
 /// Builds the sanitized command tokens and shell-quoted command line recorded for auditors.
 ///
 /// Never records host temporary credential paths (`REGISTRY_LOGIN_MOUNT` is replaced with `<registry-auth>`)
-/// and scrubs secret-looking flags, `-e KEY=VAL` values and URL userinfo (`scheme://user:pass@host`).
+/// and scrubs secret-looking flags (long and short forms), `-e KEY=VAL` / `--env=KEY=VAL` / `-eKEY=VAL`,
+/// `entrypoint` arguments, URL userinfo and sensitive query parameters, plus control/ANSI/bidi sequences.
 #[must_use]
 pub fn recorded_command(runtime: &str, request: &ContainerRun) -> (Vec<String>, String) {
     let mut tokens: Vec<String> = match runtime {
@@ -395,13 +399,13 @@ pub fn recorded_command(runtime: &str, request: &ContainerRun) -> (Vec<String>, 
     );
     if let RunAs::User(user) = &request.run_as {
         tokens.push("--user".to_owned());
-        tokens.push(user.clone());
+        tokens.push(vectispire_domain::scan_evidence::sanitize_audit_text(user));
     }
     if let Some(entrypoint) = &request.entrypoint
         && !entrypoint.is_empty()
     {
         tokens.push("--entrypoint".to_owned());
-        tokens.push(entrypoint.join(" "));
+        tokens.push(scrub_command_args(entrypoint).join(" "));
     }
     for mount in &request.mounts {
         let source = if mount.target == REGISTRY_LOGIN_MOUNT {
@@ -417,39 +421,17 @@ pub fn recorded_command(runtime: &str, request: &ContainerRun) -> (Vec<String>, 
             Access::Writable { .. } => "rw",
         };
         tokens.push("-v".to_owned());
-        tokens.push(format!("{source}:{}:{mode}", mount.target));
+        tokens.push(vectispire_domain::scan_evidence::sanitize_audit_text(
+            &format!("{source}:{}:{mode}", mount.target),
+        ));
     }
-    tokens.push(scrub_url_credentials(&request.image));
-    let mut redact_next = false;
-    let mut env_next = false;
-    for arg in &request.command {
-        if redact_next {
-            tokens.push("***".to_owned());
-            redact_next = false;
-            continue;
-        }
-        if env_next {
-            tokens.push(redact_env_assignment(arg));
-            env_next = false;
-            continue;
-        }
-        if matches!(arg.as_str(), "-e" | "--env") {
-            tokens.push(arg.clone());
-            env_next = true;
-            continue;
-        }
-        if let Some((flag, _)) = arg.split_once('=')
-            && is_sensitive_flag(flag)
-        {
-            tokens.push(format!("{flag}=***"));
-            continue;
-        }
-        if is_sensitive_flag(arg) {
-            tokens.push(arg.clone());
-            redact_next = true;
-            continue;
-        }
-        tokens.push(scrub_url_credentials(arg));
+    tokens.push(vectispire_domain::scan_evidence::scrub_command_urls(
+        &vectispire_domain::scan_evidence::sanitize_audit_text(&request.image),
+    ));
+    tokens.extend(scrub_command_args(&request.command));
+    if tokens.len() > MAX_COMMAND_TOKENS {
+        tokens.truncate(MAX_COMMAND_TOKENS - 1);
+        tokens.push("…".to_owned());
     }
     let rendered = tokens
         .iter()
@@ -466,22 +448,56 @@ pub fn recorded_command(runtime: &str, request: &ContainerRun) -> (Vec<String>, 
     (tokens, line)
 }
 
-fn is_sensitive_flag(flag: &str) -> bool {
-    let lower = flag.to_ascii_lowercase();
-    lower.starts_with("--")
-        && [
-            "token",
-            "password",
-            "passwd",
-            "secret",
-            "api-key",
-            "apikey",
-            "auth",
-            "authorization",
-            "cookie",
-        ]
-        .iter()
-        .any(|needle| lower.contains(needle))
+fn scrub_command_args(args: &[String]) -> Vec<String> {
+    let mut scrubbed = Vec::with_capacity(args.len());
+    let mut redact_next = false;
+    let mut env_next = false;
+    for raw in args {
+        let arg = vectispire_domain::scan_evidence::sanitize_audit_text(raw);
+        if redact_next {
+            scrubbed.push("***".to_owned());
+            redact_next = false;
+            continue;
+        }
+        if env_next {
+            scrubbed.push(redact_env_assignment(&arg));
+            env_next = false;
+            continue;
+        }
+        if matches!(arg.as_str(), "-e" | "--env") {
+            scrubbed.push(arg);
+            env_next = true;
+            continue;
+        }
+        if let Some(rest) = arg.strip_prefix("--env=") {
+            scrubbed.push(format!("--env={}", redact_env_assignment(rest)));
+            continue;
+        }
+        if let Some(rest) = arg.strip_prefix("-e")
+            && !rest.is_empty()
+            && rest.contains('=')
+        {
+            scrubbed.push(format!("-e{}", redact_env_assignment(rest)));
+            continue;
+        }
+        if let Some((flag, _)) = arg.split_once('=')
+            && vectispire_domain::scan_evidence::is_sensitive_command_flag(flag)
+        {
+            scrubbed.push(format!("{flag}=***"));
+            continue;
+        }
+        if vectispire_domain::scan_evidence::is_sensitive_command_flag(&arg) {
+            scrubbed.push(arg);
+            redact_next = true;
+            continue;
+        }
+        if matches!(arg.get(..2), Some("-H" | "-u" | "-p")) && arg.len() > 2 {
+            scrubbed.push(format!("{}***", &arg[..2]));
+            continue;
+        }
+        scrubbed.push(vectispire_domain::scan_evidence::scrub_command_urls(&arg));
+    }
+    scrubbed
 }
 
 fn redact_env_assignment(value: &str) -> String {
@@ -489,24 +505,6 @@ fn redact_env_assignment(value: &str) -> String {
         Some((key, _)) => format!("{key}=***"),
         None => value.to_owned(),
     }
-}
-
-fn scrub_url_credentials(value: &str) -> String {
-    let Some(scheme_end) = value.find("://") else {
-        return value.to_owned();
-    };
-    let rest = &value[scheme_end + 3..];
-    let authority_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
-    let authority = &rest[..authority_end];
-    let Some(at) = authority.rfind('@') else {
-        return value.to_owned();
-    };
-    format!(
-        "{}://***@{}{}",
-        &value[..scheme_end],
-        &authority[at + 1..],
-        &rest[authority_end..]
-    )
 }
 
 fn shell_quote(token: &str) -> String {
@@ -549,7 +547,14 @@ mod tests {
                 "--password=pw".to_owned(),
                 "-e".to_owned(),
                 "REGISTRY_TOKEN=tok".to_owned(),
-                "https://alice:hunter2@git.example.com/org/repo.git".to_owned(),
+                "--env=API_KEY=inline-env".to_owned(),
+                "-eSHORT_ENV=short-tok".to_owned(),
+                "-H".to_owned(),
+                "Authorization: Bearer hdr-tok".to_owned(),
+                "-u".to_owned(),
+                "alice:pass".to_owned(),
+                "https://alice:hunter2@git.example.com/org/repo.git?token=qtok&ref=main".to_owned(),
+                "https://a:b@one.example https://c:d@two.example".to_owned(),
                 "pattern with spaces".to_owned(),
             ],
             vec![
@@ -558,7 +563,8 @@ mod tests {
             ],
             "grype",
         )
-        .running_as(RunAs::User("1000:1000".to_owned()));
+        .running_as(RunAs::User("1000:1000".to_owned()))
+        .with_entrypoint(&["/bin/tool", "--secret=entry-sec"]);
 
         let (tokens, line) = recorded_command("docker", &request);
         assert_eq!(tokens[0], "docker");
@@ -570,15 +576,36 @@ mod tests {
             line.contains("-v '<registry-auth>:/docker-config:ro'")
                 || line.contains("<registry-auth>:")
         );
-        assert!(!line.contains("/tmp/run-999"));
-        assert!(!line.contains("super-secret-value"));
-        assert!(!line.contains("hunter2"));
-        assert!(!line.contains("=pw"));
-        assert!(!line.contains("=tok"));
+        for leaked in [
+            "/tmp/run-999",
+            "super-secret-value",
+            "hunter2",
+            "=pw",
+            "=tok",
+            "inline-env",
+            "short-tok",
+            "hdr-tok",
+            "alice:pass",
+            "qtok",
+            "a:b@",
+            "c:d@",
+            "entry-sec",
+        ] {
+            assert!(!line.contains(leaked), "leaked {leaked:?} in {line}");
+        }
         assert!(line.contains("--api-token '***'"));
         assert!(line.contains("'--password=***'"));
         assert!(line.contains("-e 'REGISTRY_TOKEN=***'"));
-        assert!(line.contains("'https://***@git.example.com/org/repo.git'"));
+        assert!(line.contains("'--env=API_KEY=***'"));
+        assert!(line.contains("'-eSHORT_ENV=***'"));
+        assert!(line.contains("-H '***'"));
+        assert!(line.contains("-u '***'"));
+        assert!(
+            line.contains("'--entrypoint' '/bin/tool --secret=***'")
+                || line.contains("--entrypoint '/bin/tool --secret=***'")
+        );
+        assert!(line.contains("ref=main"));
+        assert!(line.contains("'https://***@one.example https://***@two.example'"));
         assert!(line.contains("'pattern with spaces'"));
 
         let (_, k8s_line) = recorded_command("kubernetes", &request);

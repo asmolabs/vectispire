@@ -56,3 +56,52 @@ pub(super) fn truncate_chars(value: &str, max_chars: usize) -> String {
     out.push('…');
     out
 }
+
+/// Like [`truncate_chars`], but avoids leaving a dangling odd escape backslash at the cut point.
+pub(super) fn truncate_discord_chars(value: &str, max_chars: usize) -> String {
+    if value.chars().count() <= max_chars {
+        return value.to_owned();
+    }
+    if max_chars == 0 {
+        return String::new();
+    }
+    let mut out: String = value.chars().take(max_chars - 1).collect();
+    let trailing_backslashes = out.chars().rev().take_while(|&c| c == '\\').count();
+    if trailing_backslashes % 2 == 1 {
+        out.pop();
+    }
+    out.push('…');
+    out
+}
+
+/// Like [`truncate_chars`], but drops an incomplete `&amp`/`&lt`/`&gt` entity at the cut point.
+pub(super) fn truncate_slack_chars(value: &str, max_chars: usize) -> String {
+    if value.chars().count() <= max_chars {
+        return value.to_owned();
+    }
+    if max_chars == 0 {
+        return String::new();
+    }
+    let mut out: String = value.chars().take(max_chars - 1).collect();
+    if let Some(amp) = out.rfind('&') {
+        let tail = &out[amp..];
+        if !tail.contains(';') && matches!(tail, "&" | "&a" | "&am" | "&l" | "&g") {
+            out.truncate(amp);
+        }
+    }
+    out.push('…');
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn truncators_avoid_splitting_escapes_and_entities() {
+        assert_eq!(truncate_discord_chars(r"abc\*def", 5), "abc…");
+        assert_eq!(truncate_slack_chars("a&amp;b", 4), "a…");
+        assert_eq!(truncate_slack_chars("a&amp;b", 5), "a…");
+        assert_eq!(truncate_slack_chars("a&amp;b", 7), "a&amp;b");
+    }
+}

@@ -511,24 +511,318 @@ const MAX_AUDIT_COMMAND_CHARS: usize = 2048;
 /// appends `" Delivery <uuid>."` (47 units) inside the 255-unit column limit.
 const MAX_AUDIT_ENTRY_UTF16: usize = 205;
 
+/// Maximum UTF-16 code units kept for a tool name inside an audit command prefix (`[tool] `).
+const MAX_AUDIT_TOOL_UTF16: usize = 32;
+
+/// Maximum total command-line audit entries emitted for one scan submission, bounding outbox/audit growth
+/// even when every admitted tool run hits the maximum command length.
+const MAX_AUDIT_ENTRIES_PER_SCAN: usize = 64;
+
+/// Replaces ANSI CSI escape sequences, Unicode control characters, line/paragraph separators and bidi
+/// formatting controls with spaces so untrusted command lines cannot spoof audit trail rows.
+#[must_use]
+pub fn sanitize_audit_text(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '\x1b' && chars.peek() == Some(&'[') {
+            chars.next();
+            for seq in chars.by_ref() {
+                if ('@'..='~').contains(&seq) {
+                    break;
+                }
+            }
+            out.push(' ');
+            continue;
+        }
+        let is_bidi_or_sep = matches!(
+            ch,
+            '\u{061C}'
+                | '\u{200E}'
+                | '\u{200F}'
+                | '\u{2028}'
+                | '\u{2029}'
+                | '\u{202A}'..='\u{202E}'
+                | '\u{2066}'..='\u{2069}'
+        );
+        if ch.is_control() || is_bidi_or_sep {
+            out.push(' ');
+        } else {
+            out.push(ch);
+        }
+    }
+    out
+}
+
+/// Returns whether a CLI flag carries a secret value that must be redacted in recorded command lines.
+#[must_use]
+pub fn is_sensitive_command_flag(flag: &str) -> bool {
+    if matches!(flag, "-H" | "-u" | "-p") {
+        return true;
+    }
+    let lower = flag.to_ascii_lowercase();
+    lower.starts_with("--")
+        && [
+            "token",
+            "password",
+            "passwd",
+            "secret",
+            "api-key",
+            "apikey",
+            "api_key",
+            "auth",
+            "authorization",
+            "cookie",
+            "header",
+            "bearer",
+            "private-key",
+            "private_key",
+            "credential",
+            "user",
+        ]
+        .iter()
+        .any(|needle| lower.contains(needle))
+}
+
+fn is_sensitive_query_key(key: &str) -> bool {
+    let lower = key.to_ascii_lowercase();
+    matches!(
+        lower.as_str(),
+        "token"
+            | "access_token"
+            | "private_token"
+            | "private-token"
+            | "api_key"
+            | "apikey"
+            | "api-key"
+            | "key"
+            | "secret"
+            | "client_secret"
+            | "password"
+            | "passwd"
+            | "auth"
+            | "sig"
+            | "signature"
+            | "x-amz-signature"
+            | "x-amz-security-token"
+    )
+}
+
+fn scrub_query_pairs(segment: &str) -> String {
+    segment
+        .split('&')
+        .map(|pair| match pair.split_once('=') {
+            Some((key, _)) if is_sensitive_query_key(key) => format!("{key}=***"),
+            _ => pair.to_owned(),
+        })
+        .collect::<Vec<_>>()
+        .join("&")
+}
+
+/// Redacts userinfo (`scheme://user:pass@host`) and sensitive query/fragment parameters in every URL found
+/// inside `value`, leaving non-URL text untouched.
+#[must_use]
+pub fn scrub_command_urls(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    let mut remaining = value;
+    while let Some(scheme_rel) = remaining.find("://") {
+        let scheme_start = remaining[..scheme_rel]
+            .rfind(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.')))
+            .map_or(0, |pos| pos + 1);
+        if scheme_start == scheme_rel {
+            out.push_str(&remaining[..scheme_rel + 3]);
+            remaining = &remaining[scheme_rel + 3..];
+            continue;
+        }
+        out.push_str(&remaining[..scheme_start]);
+        let url_tail = &remaining[scheme_rel + 3..];
+        let url_end = url_tail
+            .find(|c: char| c.is_whitespace() || matches!(c, '\'' | '"' | ',' | ';' | ')' | ']'))
+            .unwrap_or(url_tail.len());
+        let url_body = &url_tail[..url_end];
+        let authority_end = url_body.find(['/', '?', '#']).unwrap_or(url_body.len());
+        let authority = &url_body[..authority_end];
+        let scrubbed_authority = authority.rfind('@').map_or_else(
+            || authority.to_owned(),
+            |at| format!("***@{}", &authority[at + 1..]),
+        );
+        let path_and_more = &url_body[authority_end..];
+        let scrubbed_rest = if let Some(q_idx) = path_and_more.find('?') {
+            let (path, after_q) = path_and_more.split_at(q_idx);
+            let after_q = &after_q[1..];
+            if let Some(f_idx) = after_q.find('#') {
+                let (query, frag) = after_q.split_at(f_idx);
+                format!(
+                    "{path}?{}#{}",
+                    scrub_query_pairs(query),
+                    scrub_query_pairs(&frag[1..])
+                )
+            } else {
+                format!("{path}?{}", scrub_query_pairs(after_q))
+            }
+        } else if let Some(f_idx) = path_and_more.find('#') {
+            let (path, frag) = path_and_more.split_at(f_idx);
+            format!("{path}#{}", scrub_query_pairs(&frag[1..]))
+        } else {
+            path_and_more.to_owned()
+        };
+        out.push_str(&remaining[scheme_start..scheme_rel + 3]);
+        out.push_str(&scrubbed_authority);
+        out.push_str(&scrubbed_rest);
+        remaining = &url_tail[url_end..];
+    }
+    out.push_str(remaining);
+    out
+}
+
+fn split_shell_tokens(line: &str) -> Vec<String> {
+    let mut tokens = Vec::new();
+    let mut current = String::new();
+    let mut in_token = false;
+    let mut quote: Option<char> = None;
+    let mut chars = line.chars().peekable();
+    while let Some(ch) = chars.next() {
+        match quote {
+            Some('\'') => {
+                if ch == '\'' {
+                    quote = None;
+                } else {
+                    current.push(ch);
+                }
+            }
+            Some('"') => {
+                if ch == '\\'
+                    && let Some(&next) = chars.peek()
+                {
+                    current.push(next);
+                    chars.next();
+                } else if ch == '"' {
+                    quote = None;
+                } else {
+                    current.push(ch);
+                }
+            }
+            Some(_) => unreachable!(),
+            None => {
+                if ch.is_whitespace() {
+                    if in_token {
+                        tokens.push(std::mem::take(&mut current));
+                        in_token = false;
+                    }
+                } else if matches!(ch, '\'' | '"') {
+                    in_token = true;
+                    quote = Some(ch);
+                } else {
+                    in_token = true;
+                    current.push(ch);
+                }
+            }
+        }
+    }
+    if in_token {
+        tokens.push(current);
+    }
+    tokens
+}
+
+fn scrub_command_line(raw: &str) -> String {
+    let cleaned = sanitize_audit_text(raw);
+    let url_scrubbed = scrub_command_urls(&cleaned);
+    let mut out = Vec::new();
+    let mut redact_next = false;
+    let mut env_next = false;
+    for token in split_shell_tokens(&url_scrubbed) {
+        if redact_next {
+            out.push("***".to_owned());
+            redact_next = false;
+            continue;
+        }
+        if env_next {
+            out.push(match token.split_once('=') {
+                Some((key, _)) => format!("{key}=***"),
+                None => token,
+            });
+            env_next = false;
+            continue;
+        }
+        if matches!(token.as_str(), "-e" | "--env") {
+            out.push(token);
+            env_next = true;
+            continue;
+        }
+        if let Some(rest) = token.strip_prefix("--env=") {
+            let redacted = match rest.split_once('=') {
+                Some((key, _)) => format!("--env={key}=***"),
+                None => "--env=***".to_owned(),
+            };
+            out.push(redacted);
+            continue;
+        }
+        if let Some(rest) = token.strip_prefix("-e")
+            && !rest.is_empty()
+            && let Some((key, _)) = rest.split_once('=')
+        {
+            out.push(format!("-e{key}=***"));
+            continue;
+        }
+        if let Some((flag, _)) = token.split_once('=')
+            && is_sensitive_command_flag(flag)
+        {
+            out.push(format!("{flag}=***"));
+            continue;
+        }
+        if is_sensitive_command_flag(&token) {
+            out.push(token);
+            redact_next = true;
+            continue;
+        }
+        if matches!(token.get(..2), Some("-H" | "-u" | "-p")) && token.len() > 2 {
+            out.push(format!("{}***", &token[..2]));
+            continue;
+        }
+        out.push(token);
+    }
+    out.join(" ")
+}
+
+fn truncate_utf16(text: &str, max_units: usize) -> String {
+    let mut out = String::new();
+    let mut units = 0_usize;
+    for ch in text.chars() {
+        let width = ch.len_utf16();
+        if units + width > max_units {
+            break;
+        }
+        out.push(ch);
+        units += width;
+    }
+    out
+}
+
 /// Splits a scan's recorded container command lines into `t_audit_log`-safe entries that fit intact
 /// inside the 255 UTF-16-unit `description` column (even after the relay appends `" Delivery <uuid>."`).
 ///
-/// Returns an empty list when no tool run carries a non-blank `commandLine` (for example, an older agent),
-/// leaving existing audit entries untouched. Control characters are collapsed to spaces so a compromised
-/// agent cannot inject multi-line entries into the audit trail.
+/// Only admitted runs (at most [`MAX_RECORDS`] with a known [`EvidenceTool`]) are emitted, matching
+/// [`admit`], and total rows are capped at [`MAX_AUDIT_ENTRIES_PER_SCAN`]. Values are re-sanitized on the
+/// control plane so a compromised agent cannot smuggle control/bidi characters or obvious credentials into
+/// the chained audit trail.
 #[must_use]
 pub fn audit_command_entries(evidence: &ScanEvidence) -> Vec<String> {
     let mut entries = Vec::new();
-    for run in &evidence.tools {
+    for run in evidence
+        .tools
+        .iter()
+        .take(MAX_RECORDS)
+        .filter(|run| EvidenceTool::from_wire(&run.tool).is_some())
+    {
+        if entries.len() >= MAX_AUDIT_ENTRIES_PER_SCAN {
+            break;
+        }
         let Some(raw) = run.details.get("commandLine").and_then(Value::as_str) else {
             continue;
         };
-        let single_line: String = raw
-            .chars()
-            .map(|c| if c.is_control() { ' ' } else { c })
-            .collect();
-        let trimmed = single_line.trim();
+        let scrubbed = scrub_command_line(raw);
+        let trimmed = scrubbed.trim();
         if trimmed.is_empty() {
             continue;
         }
@@ -539,24 +833,40 @@ pub fn audit_command_entries(evidence: &ScanEvidence) -> Vec<String> {
             cut.push('…');
             cut
         };
-        let tool: String = run
-            .tool
-            .chars()
-            .map(|c| if c.is_control() { ' ' } else { c })
-            .collect();
-        let tool = tool.trim();
+        let tool = truncate_utf16(sanitize_audit_text(&run.tool).trim(), MAX_AUDIT_TOOL_UTF16);
         let single = format!("[{tool}] {bounded}");
         if single.encode_utf16().count() <= MAX_AUDIT_ENTRY_UTF16 {
             entries.push(single);
             continue;
         }
-        // Reserve room for `[{tool} {n}/{n}] ` (generously sized for up to 99 parts).
-        let overhead = format!("[{tool} 99/99] ").encode_utf16().count();
-        let chunk_budget = MAX_AUDIT_ENTRY_UTF16.saturating_sub(overhead).max(1);
-        let chunks = split_utf16(&bounded, chunk_budget);
-        let total = chunks.len();
-        for (index, chunk) in chunks.into_iter().enumerate() {
-            entries.push(format!("[{tool} {}/{total}] {chunk}", index + 1));
+        let mut chosen = Vec::new();
+        for width in 1..=4_usize {
+            let marker = "9".repeat(width);
+            let overhead = format!("[{tool} {marker}/{marker}] ")
+                .encode_utf16()
+                .count();
+            let Some(chunk_budget) = MAX_AUDIT_ENTRY_UTF16
+                .checked_sub(overhead)
+                .filter(|b| *b > 0)
+            else {
+                break;
+            };
+            let chunks = split_utf16(&bounded, chunk_budget);
+            if chunks.len().to_string().len() <= width {
+                chosen = chunks;
+                break;
+            }
+            if width == 4 {
+                chosen = chunks;
+            }
+        }
+        let total = chosen.len();
+        for (index, chunk) in chosen.into_iter().enumerate() {
+            if entries.len() >= MAX_AUDIT_ENTRIES_PER_SCAN {
+                break;
+            }
+            let entry = format!("[{tool} {}/{total}] {chunk}", index + 1);
+            entries.push(truncate_utf16(&entry, MAX_AUDIT_ENTRY_UTF16));
         }
     }
     entries
@@ -624,26 +934,60 @@ mod audit_commands_tests {
             scanned_commit: None,
             image_digest: None,
             tools: vec![
-                tool_run("syft", Some("docker run --rm\nsyft /src")),
+                tool_run(
+                    "syft",
+                    Some(
+                        "docker run --rm\nsyft \u{202e}\x1b[31m/src\x1b[0m --env=TOKEN=s3cr3t -H 'Authorization: Bearer secret' https://api.example.com/v1?access_token=abc&ok=1",
+                    ),
+                ),
                 tool_run("grype", Some(&long_cmd)),
                 tool_run("gitleaks", Some("   ")),
+                tool_run("unknown-tool", Some("docker run malicious")),
             ],
         };
         let entries = audit_command_entries(&evidence);
         assert!(entries.len() >= 3, "{entries:?}");
-        assert_eq!(entries[0], "[syft] docker run --rm syft /src");
+        assert!(!entries[0].contains('\u{202e}'));
+        assert!(!entries[0].contains('\x1b'));
+        assert!(!entries[0].contains("31m"));
+        assert!(!entries[0].contains("s3cr3t"));
+        assert!(!entries[0].contains("Bearer secret"));
+        assert!(!entries[0].contains("access_token=abc"));
+        assert!(entries[0].contains("--env=TOKEN=***"));
+        assert!(entries[0].contains("access_token=***"));
+        assert!(entries[0].contains("ok=1"));
         assert!(
             entries
                 .iter()
                 .all(|e| !e.contains('\n') && e.encode_utf16().count() <= MAX_AUDIT_ENTRY_UTF16),
             "{entries:?}"
         );
-        // Rejoining grype's chunks recovers the exact command line without losing a byte.
         let rejoined: String = entries[1..]
             .iter()
             .map(|e| e.split_once("] ").expect("prefix").1)
             .collect();
         assert_eq!(rejoined, long_cmd);
         assert!(entries.iter().all(|e| !e.contains("gitleaks")));
+        assert!(entries.iter().all(|e| !e.contains("unknown-tool")));
+    }
+
+    #[test]
+    fn audit_command_entries_enforces_record_and_entry_caps() {
+        let long_cmd = "x".repeat(MAX_AUDIT_COMMAND_CHARS);
+        let tools = (0..MAX_RECORDS + 5)
+            .map(|_| tool_run("syft", Some(&long_cmd)))
+            .collect();
+        let evidence = ScanEvidence {
+            scanned_commit: None,
+            image_digest: None,
+            tools,
+        };
+        let entries = audit_command_entries(&evidence);
+        assert_eq!(entries.len(), MAX_AUDIT_ENTRIES_PER_SCAN);
+        assert!(
+            entries
+                .iter()
+                .all(|e| e.encode_utf16().count() <= MAX_AUDIT_ENTRY_UTF16)
+        );
     }
 }

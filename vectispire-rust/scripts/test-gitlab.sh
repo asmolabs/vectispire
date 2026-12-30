@@ -18,6 +18,16 @@ here="$(cd "$(dirname "$0")/.." && pwd)"
 image="gitlab/gitlab-ce:19.7.0-ce.0@sha256:ee679d1bf127f7494bf39b8028193b4fab2dc71705856c19fc6f78ef94fc3716"
 name=vectispire-rust-test-gitlab
 port="${VECTISPIRE_TEST_GITLAB_PORT:-8929}"
+case "$port" in
+  ''|*[!0-9]*)
+    echo "test-gitlab.sh: VECTISPIRE_TEST_GITLAB_PORT must be an integer port (1..65535)" >&2
+    exit 2
+    ;;
+esac
+if [ "$port" -lt 1 ] || [ "$port" -gt 65535 ]; then
+  echo "test-gitlab.sh: VECTISPIRE_TEST_GITLAB_PORT must be in 1..65535" >&2
+  exit 2
+fi
 group="vectispire-test"
 project_slug="security-findings"
 project="$group/$project_slug"
@@ -81,20 +91,27 @@ fi
 
 if [ -z "${VECTISPIRE_TEST_GITLAB_TOKEN:-}" ]; then
   # Provision group, project and a fresh short-lived PAT inside the container (never hardcoded or stored in git).
-  token_line="$(docker exec "$name" gitlab-rails runner "
+  token_line="$(docker exec \
+    -e "VECTISPIRE_GL_GROUP=$group" \
+    -e "VECTISPIRE_GL_PROJECT_SLUG=$project_slug" \
+    -e "VECTISPIRE_GL_PROJECT=$project" \
+    "$name" gitlab-rails runner "
+    group_name = ENV.fetch('VECTISPIRE_GL_GROUP')
+    project_slug = ENV.fetch('VECTISPIRE_GL_PROJECT_SLUG')
+    project_path = ENV.fetch('VECTISPIRE_GL_PROJECT')
     root = User.find_by!(username: 'root')
     org = defined?(Organizations::Organization) ? Organizations::Organization.first : nil
-    group = Group.find_by_full_path('${group}')
+    group = Group.find_by_full_path(group_name)
     unless group
-      params = { name: '${group}', path: '${group}', visibility_level: Gitlab::VisibilityLevel::PRIVATE }
+      params = { name: group_name, path: group_name, visibility_level: Gitlab::VisibilityLevel::PRIVATE }
       params[:organization_id] = org.id if org
       res = Groups::CreateService.new(root, params).execute
       group = res.respond_to?(:payload) ? res.payload[:group] : res
     end
     raise \"group creation failed: #{group&.errors&.full_messages}\" unless group&.persisted?
-    project = Project.find_by_full_path('${project}')
+    project = Project.find_by_full_path(project_path)
     unless project
-      res = Projects::CreateService.new(root, name: '${project_slug}', path: '${project_slug}', namespace_id: group.id, visibility_level: Gitlab::VisibilityLevel::PRIVATE, issues_enabled: true).execute
+      res = Projects::CreateService.new(root, name: project_slug, path: project_slug, namespace_id: group.id, visibility_level: Gitlab::VisibilityLevel::PRIVATE, issues_enabled: true).execute
       project = res.respond_to?(:payload) ? res.payload[:project] : res
     end
     raise \"project creation failed: #{project&.errors&.full_messages}\" unless project&.persisted?
