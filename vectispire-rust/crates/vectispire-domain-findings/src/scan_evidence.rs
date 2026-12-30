@@ -503,3 +503,147 @@ pub fn database_built(details: &str) -> Option<Instant> {
         .find_map(|pointer| database.pointer(pointer).and_then(Value::as_str))
         .and_then(|built| Instant::parse(built.trim()).ok())
 }
+
+/// Maximum characters kept per command line when copied into `t_audit_log.description`.
+const MAX_AUDIT_COMMAND_CHARS: usize = 2048;
+
+/// Maximum UTF-16 code units available per `t_audit_log.description` entry once `agent_result_audit`
+/// appends `" Delivery <uuid>."` (47 units) inside the 255-unit column limit.
+const MAX_AUDIT_ENTRY_UTF16: usize = 205;
+
+/// Splits a scan's recorded container command lines into `t_audit_log`-safe entries that fit intact
+/// inside the 255 UTF-16-unit `description` column (even after the relay appends `" Delivery <uuid>."`).
+///
+/// Returns an empty list when no tool run carries a non-blank `commandLine` (for example, an older agent),
+/// leaving existing audit entries untouched. Control characters are collapsed to spaces so a compromised
+/// agent cannot inject multi-line entries into the audit trail.
+#[must_use]
+pub fn audit_command_entries(evidence: &ScanEvidence) -> Vec<String> {
+    let mut entries = Vec::new();
+    for run in &evidence.tools {
+        let Some(raw) = run.details.get("commandLine").and_then(Value::as_str) else {
+            continue;
+        };
+        let single_line: String = raw
+            .chars()
+            .map(|c| if c.is_control() { ' ' } else { c })
+            .collect();
+        let trimmed = single_line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let bounded = if trimmed.chars().count() <= MAX_AUDIT_COMMAND_CHARS {
+            trimmed.to_owned()
+        } else {
+            let mut cut: String = trimmed.chars().take(MAX_AUDIT_COMMAND_CHARS - 1).collect();
+            cut.push('…');
+            cut
+        };
+        let tool: String = run
+            .tool
+            .chars()
+            .map(|c| if c.is_control() { ' ' } else { c })
+            .collect();
+        let tool = tool.trim();
+        let single = format!("[{tool}] {bounded}");
+        if single.encode_utf16().count() <= MAX_AUDIT_ENTRY_UTF16 {
+            entries.push(single);
+            continue;
+        }
+        // Reserve room for `[{tool} {n}/{n}] ` (generously sized for up to 99 parts).
+        let overhead = format!("[{tool} 99/99] ").encode_utf16().count();
+        let chunk_budget = MAX_AUDIT_ENTRY_UTF16.saturating_sub(overhead).max(1);
+        let chunks = split_utf16(&bounded, chunk_budget);
+        let total = chunks.len();
+        for (index, chunk) in chunks.into_iter().enumerate() {
+            entries.push(format!("[{tool} {}/{total}] {chunk}", index + 1));
+        }
+    }
+    entries
+}
+
+fn split_utf16(text: &str, max_units: usize) -> Vec<String> {
+    let mut chunks = Vec::new();
+    let mut current = String::new();
+    let mut units = 0_usize;
+    for ch in text.chars() {
+        let width = ch.len_utf16();
+        if units > 0 && units + width > max_units {
+            chunks.push(std::mem::take(&mut current));
+            units = 0;
+        }
+        current.push(ch);
+        units += width;
+    }
+    if !current.is_empty() {
+        chunks.push(current);
+    }
+    chunks
+}
+
+#[cfg(test)]
+mod audit_commands_tests {
+    use super::*;
+
+    fn tool_run(tool: &str, command_line: Option<&str>) -> ToolRun {
+        let mut details = Map::new();
+        if let Some(line) = command_line {
+            details.insert("commandLine".to_owned(), Value::String(line.to_owned()));
+        }
+        let now = Instant::utc(2026, 6, 1, 12, 0, 0).expect("instant");
+        ToolRun {
+            tool: tool.to_owned(),
+            image_ref: "example/tool@sha256:00".to_owned(),
+            image_digest: None,
+            tool_version: None,
+            started_at: now,
+            ended_at: now,
+            exit_code: Some(0),
+            details,
+            raw: None,
+            raw_sha256: None,
+            raw_bytes: None,
+            raw_absent_reason: Some("none".to_owned()),
+        }
+    }
+
+    #[test]
+    fn audit_command_entries_chunks_losslessly_within_column_budget_and_sanitizes() {
+        let empty = ScanEvidence {
+            scanned_commit: None,
+            image_digest: None,
+            tools: vec![tool_run("syft", None)],
+        };
+        assert!(audit_command_entries(&empty).is_empty());
+
+        let long_cmd = format!(
+            "docker run --rm --read-only --cap-drop=ALL --security-opt=no-new-privileges --network none -v workspace:/src:ro anchore/grype@sha256:{} sbom:/sbom.json",
+            "a".repeat(220)
+        );
+        let evidence = ScanEvidence {
+            scanned_commit: None,
+            image_digest: None,
+            tools: vec![
+                tool_run("syft", Some("docker run --rm\nsyft /src")),
+                tool_run("grype", Some(&long_cmd)),
+                tool_run("gitleaks", Some("   ")),
+            ],
+        };
+        let entries = audit_command_entries(&evidence);
+        assert!(entries.len() >= 3, "{entries:?}");
+        assert_eq!(entries[0], "[syft] docker run --rm syft /src");
+        assert!(
+            entries
+                .iter()
+                .all(|e| !e.contains('\n') && e.encode_utf16().count() <= MAX_AUDIT_ENTRY_UTF16),
+            "{entries:?}"
+        );
+        // Rejoining grype's chunks recovers the exact command line without losing a byte.
+        let rejoined: String = entries[1..]
+            .iter()
+            .map(|e| e.split_once("] ").expect("prefix").1)
+            .collect();
+        assert_eq!(rejoined, long_cmd);
+        assert!(entries.iter().all(|e| !e.contains("gitleaks")));
+    }
+}

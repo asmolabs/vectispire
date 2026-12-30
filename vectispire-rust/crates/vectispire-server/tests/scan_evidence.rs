@@ -139,6 +139,7 @@ impl Reply {
 struct App {
     router: Router,
     db: Database,
+    state: AppState,
     agent_key: String,
 }
 
@@ -158,8 +159,8 @@ impl App {
             .expect("key")
         };
         let state = AppState::new(db.clone(), Clock::fixed(now()), vec![key]).expect("state");
-        let router =
-            router(state, None).layer(MockConnectInfo(SocketAddr::from(([10, 0, 0, 7], 4242))));
+        let router = router(state.clone(), None)
+            .layer(MockConnectInfo(SocketAddr::from(([10, 0, 0, 7], 4242))));
         let key_id = format!("{}k", &AGENT[..35]);
         let agent_key = format!("zsk_{}", key_id.replace('-', "").repeat(2));
         let hash = vectispire_crypto::hash_password_with(&agent_key, 64, 1, 1).expect("hash");
@@ -183,6 +184,7 @@ impl App {
         Self {
             router,
             db,
+            state,
             agent_key,
         }
     }
@@ -887,4 +889,66 @@ async fn a_single_scanner_s_raw_output_serves_only_visible_scans_to_export_roles
         4,
         "only the four successful exports are audited"
     );
+}
+
+#[tokio::test]
+async fn executed_commands_are_recorded_in_the_audit_log_and_provenance() {
+    let app = App::new("audit_commands").await;
+    let repository = fixtures::repository(&app.db, "https://git.example/team/cmd.git", "cmd")
+        .await
+        .expect("repository");
+    let mut with_commands = evidence();
+    let syft_cmd = "docker run --rm --read-only --cap-drop=ALL --security-opt=no-new-privileges --network none -v workspace:/src:ro anchore/syft@sha256:0123 /src";
+    let grype_cmd = "docker run --rm --read-only --cap-drop=ALL --security-opt=no-new-privileges --network none -v db:/db:ro anchore/grype@sha256:4567 sbom:/sbom.json";
+    with_commands.tools[0]
+        .details
+        .insert("commandLine".to_owned(), Value::String(syft_cmd.to_owned()));
+    with_commands.tools[1].details.insert(
+        "commandLine".to_owned(),
+        Value::String(grype_cmd.to_owned()),
+    );
+    let scan = app.scanned(repository, &result(Some(with_commands))).await;
+    vectispire_server::relay::relay(&app.state, 20).await;
+
+    let descriptions = fixtures::texts(
+        &app.db,
+        &format!(
+            "select description from t_audit_log where operation_type = 'AGENT_RESULT_SUBMITTED' and resource_id = '{scan}' order by timestamp, id"
+        ),
+    )
+    .await
+    .expect("audit");
+    assert_eq!(descriptions.len(), 3, "{descriptions:?}");
+    assert!(
+        descriptions
+            .iter()
+            .any(|d| d.starts_with("Result accepted from agent \"edge\" at ")),
+        "{descriptions:?}"
+    );
+    assert!(
+        descriptions
+            .iter()
+            .any(|d| d.starts_with(&format!("[syft] {syft_cmd} Delivery ")) && d.ends_with('.')),
+        "{descriptions:?}"
+    );
+    assert!(
+        descriptions
+            .iter()
+            .any(|d| d.starts_with(&format!("[grype] {grype_cmd} Delivery ")) && d.ends_with('.')),
+        "{descriptions:?}"
+    );
+
+    let admin = app.signed_in("admin", Role::Admin).await;
+    let reply = app
+        .call(
+            Method::GET,
+            &format!("/api/v1/scans/{scan}/provenance"),
+            Some(&admin),
+            None,
+        )
+        .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.text());
+    let provenance = reply.json();
+    assert_eq!(provenance["tools"][0]["details"]["commandLine"], syft_cmd);
+    assert_eq!(provenance["tools"][1]["details"]["commandLine"], grype_cmd);
 }

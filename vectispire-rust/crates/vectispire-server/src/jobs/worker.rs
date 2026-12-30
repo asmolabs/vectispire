@@ -651,7 +651,32 @@ async fn execute(
         // scan that could not run at all, and the kind decides between waiting and failing.
         Err(failed) => return fail(failed.kind, failed.reason, secrets).await,
     };
-    match results::take(state, scan, worker, &artifacts, |_| Ok(Vec::new())).await {
+    let command_entries = artifacts
+        .evidence
+        .as_ref()
+        .map(vectispire_domain::scan_evidence::audit_command_entries)
+        .unwrap_or_default();
+    let audit = |_now| {
+        let mut messages = Vec::with_capacity(command_entries.len());
+        for entry in &command_entries {
+            let queued = vectispire_domain::outbox::agent_result_audit::Queued {
+                scan_id: scan,
+                description: entry.clone(),
+                agent_name: "built-in-worker".to_owned(),
+                ip_address: None,
+                user_agent: None,
+            };
+            messages.push(
+                vectispire_domain::outbox::Outgoing::new(
+                    vectispire_domain::outbox::agent_result_audit::TYPE,
+                    &queued,
+                )
+                .map_err(|error| crate::error::ApiError::internal(&error))?,
+            );
+        }
+        Ok(messages)
+    };
+    match results::take(state, scan, worker, &artifacts, audit).await {
         Ok(Taken::Accepted) => true,
         Ok(Taken::NoLongerYours) => {
             tracing::warn!(
