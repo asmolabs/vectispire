@@ -125,8 +125,8 @@ flowchart LR
   pinned public key without trusting the server.
 - **Content Security Policy**: `headers::security_headers` sets `base-uri 'none'`, `style-src 'self'`,
   `script-src 'self' 'wasm-unsafe-eval'`, `frame-ancestors 'none'`, `X-Frame-Options: DENY`,
-  `Referrer-Policy: no-referrer`, and `Cache-Control: no-store` on `/api/`, `/scim/` and
-  `/actuator/` — a SCIM listing of every account or the key census must not stay in a shared
+  `Referrer-Policy: no-referrer`, and `Cache-Control: no-store` on `/api/`, `/scim/`,
+  `/actuator/` and `/v3/api-docs` — a SCIM listing of every account or the key census must not stay in a shared
   proxy's cache any more than an API answer. No component emits
   inline `<style>` or `style=` attributes, verified in Chromium on every push.
 
