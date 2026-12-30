@@ -403,10 +403,16 @@ async fn change_own_password_once(
         for key in &mut revoked {
             key.id = key.id.trim().to_owned();
         }
-        sqlx::query(&engine.sql("delete from t_api_key where owner_user_id = ?"))
-            .bind(id.0)
-            .execute(&mut *transaction)
-            .await?;
+        // Sent as text rather than prepared: MySQL refuses a prepared `delete` on a referenced table
+        // under table-definition cache eviction (error 1615); `id` is an `i64` composed via `text!`.
+        sqlx::Executor::execute(
+            &mut *transaction,
+            sqlx::raw_sql(&engine.sql(&text!(
+                "delete from t_api_key where owner_user_id = {id}",
+                id = id.0
+            ))),
+        )
+        .await?;
         transaction.commit().await?;
         Ok(revoked)
     })
