@@ -21,6 +21,36 @@ figure avec sa raison dans `ci/openapi/accepted-breaks.txt`. La règle
 couvre les appels de l'interface elle-même : ils passent par la même API. Avant la 1.0, une mineure peut
 encore rompre, et le dit sous *Avant la mise à jour*.
 
+## 2.0.0-rc.3 — 30 décembre 2026
+
+Troisième version candidate de Vectispire 2, coupée depuis `main` (schéma inchangé en `V19` ; la
+lignée Java 1.0 reste préservée sur `java-1`). Publiée en pré-version : les tags glissants `2`, `2.0`
+et `latest` ne bougent pas.
+
+- **Images de release** : `ghcr.io/asmolabs/vectispire:2.0.0-rc.3` et
+  `ghcr.io/asmolabs/vectispire-agent:2.0.0-rc.3`.
+- **Audit et preuves** : les commandes conteneur des scanners, assainies (masquage des jetons et URL,
+  découpage borné), sont enregistrées dans les preuves de scan et le journal d'audit.
+- **Précision** : un projet non examiné indique désormais pourquoi, et seul un projet qu'aucune règle
+  embarquée ne lit peut être marqué comme tel.
+- **Durcissement sécurité et fiabilité** : validation renforcée à l'ouverture de paires de clés
+  X25519, nettoyage des défis MFA et journalisation des échecs, vérification de cohérence des
+  identifiants mail, contrôle du `keyid` DSSE, troncature bornée et sûre des messages de chat,
+  suppression non préparée de `t_api_key` pour éviter l'erreur MySQL 1615, et citation shell durcie
+  dans les workflows avec actions épinglées.
+- **Suites d'intégration et E2E** : ajout des suites réelles GitLab CE 19.7.0, Mailpit v1.35.1
+  (exécutée en CI dans le job `mail`), Jira Cloud v3 et notifications sans compte.
+- **Architecture, ASVS et documentation** : alignement des diagrammes C4 (incluant le Model Review
+  Endpoint), du modèle STRIDE, du registre OWASP ASVS 5.0 niveau 2 (EN/FR) et des pages du guide
+  `docs-site/` (publiées sur GitHub Pages depuis ce tag `v2.*`).
+- **Dépendances et CI** : mise à jour de `base64` 0.23, `pdf-writer` 0.16, `quick-xml` 0.43,
+  `tokio` 1.55.1, `hyper` 1.13.1, `hyper-util` 0.1.23, `uuid` 1.30.0, `thiserror` 2.0.27,
+  `tracing` 0.1.45, `tracing-subscriber` 0.3.24, `x509-cert` 0.3.2, `getrandom` 0.4.4,
+  Playwright 1.66.1 (et digests d'image alignés), Keycloak 26.8.4-2, `mkdocs-material` 9.8.3 et
+  `actions/upload-pages-artifact` 5.0.1.
+- **Contrat d'API** : `info.version` passe à `2.0.0-rc.3` et la description de `Role::AuditReader`
+  est mise à jour ; aucun changement cassant par rapport à `v2.0.0-rc.2`.
+
 ## 2.0.0-rc.2 — 28 décembre 2026
 
 Deuxième version candidate de Vectispire 2, et la première coupée depuis `main` après la promotion de la

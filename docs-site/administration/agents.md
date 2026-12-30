@@ -34,7 +34,7 @@ local one: same rows, same enrichment, same license policy, same reconciliation.
 # On the agent's machine — the key comes from /agents, shown once
 VECTISPIRE_URL=https://vectispire.internal \
 VECTISPIRE_AGENT_TOKEN=zsk_... \
-./vectispire-agent-2.0.0-rc.2-linux-x86_64
+./vectispire-agent-2.0.0-rc.3-linux-x86_64
 ```
 
 Or as a container, which is how it is meant to be deployed:
