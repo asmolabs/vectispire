@@ -662,6 +662,12 @@ pub trait Containers: Send + Sync {
     /// all. Said here rather than only by a failed export: the claim reads it.
     fn exports_images(&self) -> bool;
 
+    /// The runtime executing containers (`"docker"`, `"kubernetes"`, or `"container"` in stubs), recorded
+    /// honestly alongside each scanner's sanitized command line for auditors.
+    fn runtime_name(&self) -> &'static str {
+        "container"
+    }
+
     /// Writes `reference` for `platform` to `destination` as an archive the cataloguer reads offline, and
     /// answers the registry digest the pull resolved it to — `None` when the runtime did not say, which no
     /// export fails for: the inventory is taken, and the digest is the evidence's (decision 0049 §1).

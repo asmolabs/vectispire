@@ -1380,6 +1380,10 @@ impl Containers for KubernetesExecutor {
         self.settings.limits.timeout
     }
 
+    fn runtime_name(&self) -> &'static str {
+        "kubernetes"
+    }
+
     /// Can this agent's service account list pods in its namespace, and create one? **Only RBAC's own
     /// refusal counts against it**: a pod an admission policy turns away was still a request the Role
     /// allowed.

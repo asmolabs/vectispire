@@ -354,7 +354,13 @@ pub(in crate::routes) async fn submit_result(
     } else {
         " (not attested)."
     };
+    let command_entries = artifacts
+        .evidence
+        .as_ref()
+        .map(vectispire_domain::scan_evidence::audit_command_entries)
+        .unwrap_or_default();
     let audit = |now| {
+        let mut messages = Vec::with_capacity(1 + command_entries.len());
         let queued = agent_result_audit::Queued {
             scan_id: scan,
             description: format!(
@@ -365,9 +371,23 @@ pub(in crate::routes) async fn submit_result(
             ip_address: Some(caller.client.address.clone()),
             user_agent: caller.client.user_agent.clone(),
         };
-        Outgoing::new(agent_result_audit::TYPE, &queued)
-            .map(|message| vec![message])
-            .map_err(|error| ApiError::internal(&error))
+        messages.push(
+            Outgoing::new(agent_result_audit::TYPE, &queued).map_err(|e| ApiError::internal(&e))?,
+        );
+        for entry in &command_entries {
+            let cmd = agent_result_audit::Queued {
+                scan_id: scan,
+                description: entry.clone(),
+                agent_name: agent.name.clone(),
+                ip_address: Some(caller.client.address.clone()),
+                user_agent: caller.client.user_agent.clone(),
+            };
+            messages.push(
+                Outgoing::new(agent_result_audit::TYPE, &cmd)
+                    .map_err(|e| ApiError::internal(&e))?,
+            );
+        }
+        Ok(messages)
     };
     match crate::results::take(&state, scan, &caller.worker(), &artifacts, audit).await? {
         crate::results::Taken::NoLongerYours => Err(no_longer_yours()),

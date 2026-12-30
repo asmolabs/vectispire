@@ -910,6 +910,10 @@ impl Containers for Docker {
         true
     }
 
+    fn runtime_name(&self) -> &'static str {
+        "docker"
+    }
+
     /// Pulls the image — **the platform mandatory on the pull**: without it the daemon answers with its
     /// own architecture, the inventory of a variant nobody asked to audit — and writes it out as an
     /// archive. This replaces the Docker socket mounted into the cataloguer.

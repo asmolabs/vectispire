@@ -13,7 +13,8 @@
 //! Semgrep's without the source it quotes, Checkov's without its code blocks.
 
 use crate::container::{
-    ContainerResult, ContainerRun, Containers, DATABASE_CACHE_MOUNT, RegistryAccess, StepFailure,
+    Access, ContainerResult, ContainerRun, Containers, DATABASE_CACHE_MOUNT, Network,
+    REGISTRY_LOGIN_MOUNT, RegistryAccess, RunAs, StepFailure,
 };
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
@@ -150,6 +151,10 @@ impl<C: Containers> Containers for Recorder<'_, C> {
         self.inner.exports_images()
     }
 
+    fn runtime_name(&self) -> &'static str {
+        self.inner.runtime_name()
+    }
+
     async fn export_image(
         &self,
         reference: &str,
@@ -171,6 +176,7 @@ impl<C: Containers> Containers for Recorder<'_, C> {
             return self.inner.run(request).await;
         };
         let image_ref = request.image.clone();
+        let (command_tokens, command_line) = recorded_command(self.inner.runtime_name(), &request);
         let database = request
             .mounts
             .iter()
@@ -179,6 +185,12 @@ impl<C: Containers> Containers for Recorder<'_, C> {
             .map(|name| name.to_string_lossy().into_owned());
         let started_at = Instant::now();
         let outcome = self.inner.run(request).await;
+        let mut details = self.state().pending.remove(&tool).unwrap_or_default();
+        details.insert(
+            "command".to_owned(),
+            Value::Array(command_tokens.into_iter().map(Value::String).collect()),
+        );
+        details.insert("commandLine".to_owned(), Value::String(command_line));
         let mut run = Run {
             tool,
             image_ref,
@@ -187,7 +199,7 @@ impl<C: Containers> Containers for Recorder<'_, C> {
             exit_code: None,
             image_digest: None,
             tool_version: None,
-            details: self.state().pending.remove(&tool).unwrap_or_default(),
+            details,
             kept: None,
         };
         // Stopped before it exited — a timeout, a kill, an image that could not be fetched: the record keeps
@@ -349,6 +361,165 @@ pub fn tree_digest(root: &Path) -> Option<(String, usize)> {
     ))
 }
 
+/// Maximum rendered length kept for one recorded command line so hostile arguments cannot bloat evidence.
+const MAX_COMMAND_LINE_CHARS: usize = 2048;
+
+/// Builds the sanitized command tokens and shell-quoted command line recorded for auditors.
+///
+/// Never records host temporary credential paths (`REGISTRY_LOGIN_MOUNT` is replaced with `<registry-auth>`)
+/// and scrubs secret-looking flags, `-e KEY=VAL` values and URL userinfo (`scheme://user:pass@host`).
+#[must_use]
+pub fn recorded_command(runtime: &str, request: &ContainerRun) -> (Vec<String>, String) {
+    let mut tokens: Vec<String> = match runtime {
+        "docker" => vec![
+            "docker",
+            "run",
+            "--rm",
+            "--read-only",
+            "--cap-drop=ALL",
+            "--security-opt=no-new-privileges",
+            "--network",
+        ]
+        .into_iter()
+        .map(str::to_owned)
+        .collect(),
+        "kubernetes" => vec!["kubernetes-pod".to_owned(), "--network".to_owned()],
+        _ => vec!["container-run".to_owned(), "--network".to_owned()],
+    };
+    tokens.push(
+        match request.network {
+            Network::None => "none",
+            Network::Bridge => "bridge",
+        }
+        .to_owned(),
+    );
+    if let RunAs::User(user) = &request.run_as {
+        tokens.push("--user".to_owned());
+        tokens.push(user.clone());
+    }
+    if let Some(entrypoint) = &request.entrypoint
+        && !entrypoint.is_empty()
+    {
+        tokens.push("--entrypoint".to_owned());
+        tokens.push(entrypoint.join(" "));
+    }
+    for mount in &request.mounts {
+        let source = if mount.target == REGISTRY_LOGIN_MOUNT {
+            "<registry-auth>".to_owned()
+        } else {
+            mount.source.file_name().map_or_else(
+                || "<mount>".to_owned(),
+                |name| name.to_string_lossy().into_owned(),
+            )
+        };
+        let mode = match mount.access {
+            Access::ReadOnly => "ro",
+            Access::Writable { .. } => "rw",
+        };
+        tokens.push("-v".to_owned());
+        tokens.push(format!("{source}:{}:{mode}", mount.target));
+    }
+    tokens.push(scrub_url_credentials(&request.image));
+    let mut redact_next = false;
+    let mut env_next = false;
+    for arg in &request.command {
+        if redact_next {
+            tokens.push("***".to_owned());
+            redact_next = false;
+            continue;
+        }
+        if env_next {
+            tokens.push(redact_env_assignment(arg));
+            env_next = false;
+            continue;
+        }
+        if matches!(arg.as_str(), "-e" | "--env") {
+            tokens.push(arg.clone());
+            env_next = true;
+            continue;
+        }
+        if let Some((flag, _)) = arg.split_once('=')
+            && is_sensitive_flag(flag)
+        {
+            tokens.push(format!("{flag}=***"));
+            continue;
+        }
+        if is_sensitive_flag(arg) {
+            tokens.push(arg.clone());
+            redact_next = true;
+            continue;
+        }
+        tokens.push(scrub_url_credentials(arg));
+    }
+    let rendered = tokens
+        .iter()
+        .map(|token| shell_quote(token))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let line = if rendered.chars().count() <= MAX_COMMAND_LINE_CHARS {
+        rendered
+    } else {
+        let mut clipped: String = rendered.chars().take(MAX_COMMAND_LINE_CHARS - 1).collect();
+        clipped.push('…');
+        clipped
+    };
+    (tokens, line)
+}
+
+fn is_sensitive_flag(flag: &str) -> bool {
+    let lower = flag.to_ascii_lowercase();
+    lower.starts_with("--")
+        && [
+            "token",
+            "password",
+            "passwd",
+            "secret",
+            "api-key",
+            "apikey",
+            "auth",
+            "authorization",
+            "cookie",
+        ]
+        .iter()
+        .any(|needle| lower.contains(needle))
+}
+
+fn redact_env_assignment(value: &str) -> String {
+    match value.split_once('=') {
+        Some((key, _)) => format!("{key}=***"),
+        None => value.to_owned(),
+    }
+}
+
+fn scrub_url_credentials(value: &str) -> String {
+    let Some(scheme_end) = value.find("://") else {
+        return value.to_owned();
+    };
+    let rest = &value[scheme_end + 3..];
+    let authority_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    let authority = &rest[..authority_end];
+    let Some(at) = authority.rfind('@') else {
+        return value.to_owned();
+    };
+    format!(
+        "{}://***@{}{}",
+        &value[..scheme_end],
+        &authority[at + 1..],
+        &rest[authority_end..]
+    )
+}
+
+fn shell_quote(token: &str) -> String {
+    if !token.is_empty()
+        && token
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"-_./:=@+,".contains(&b))
+    {
+        return token.to_owned();
+    }
+    format!("'{}'", token.replace('\'', "'\"'\"'"))
+}
+
 /// SHA-256 of one regular file's content, or `None` when there is none.
 #[must_use]
 pub fn file_digest(file: &Path) -> Option<String> {
@@ -358,4 +529,59 @@ pub fn file_digest(file: &Path) -> Option<String> {
     std::fs::read(file)
         .ok()
         .map(|content| vectispire_kernel::digest::sha256_hex(&content))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::container::Mount;
+
+    #[test]
+    fn recorded_command_formats_docker_flags_and_redacts_secrets() {
+        let request = ContainerRun::of(
+            "anchore/grype@sha256:0123456789abcdef",
+            vec![
+                "dir:/src".to_owned(),
+                "-o".to_owned(),
+                "json".to_owned(),
+                "--api-token".to_owned(),
+                "super-secret-value".to_owned(),
+                "--password=pw".to_owned(),
+                "-e".to_owned(),
+                "REGISTRY_TOKEN=tok".to_owned(),
+                "https://alice:hunter2@git.example.com/org/repo.git".to_owned(),
+                "pattern with spaces".to_owned(),
+            ],
+            vec![
+                Mount::read_only("/tmp/run-999/workspace", "/src"),
+                Mount::read_only("/tmp/run-999/docker-cfg", REGISTRY_LOGIN_MOUNT),
+            ],
+            "grype",
+        )
+        .running_as(RunAs::User("1000:1000".to_owned()));
+
+        let (tokens, line) = recorded_command("docker", &request);
+        assert_eq!(tokens[0], "docker");
+        assert!(line.starts_with(
+            "docker run --rm --read-only --cap-drop=ALL --security-opt=no-new-privileges --network none --user 1000:1000"
+        ));
+        assert!(line.contains("-v workspace:/src:ro"));
+        assert!(
+            line.contains("-v '<registry-auth>:/docker-config:ro'")
+                || line.contains("<registry-auth>:")
+        );
+        assert!(!line.contains("/tmp/run-999"));
+        assert!(!line.contains("super-secret-value"));
+        assert!(!line.contains("hunter2"));
+        assert!(!line.contains("=pw"));
+        assert!(!line.contains("=tok"));
+        assert!(line.contains("--api-token '***'"));
+        assert!(line.contains("'--password=***'"));
+        assert!(line.contains("-e 'REGISTRY_TOKEN=***'"));
+        assert!(line.contains("'https://***@git.example.com/org/repo.git'"));
+        assert!(line.contains("'pattern with spaces'"));
+
+        let (_, k8s_line) = recorded_command("kubernetes", &request);
+        assert!(k8s_line.starts_with("kubernetes-pod --network none "));
+    }
 }
