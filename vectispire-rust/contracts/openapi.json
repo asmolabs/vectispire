@@ -38218,7 +38218,7 @@
           {
             "type": "string",
             "const": "AUDIT_READER",
-            "description": "Reads the audit trail and verifies its chain — and nothing else: no target, no governance, no\neffect. Vectispire 2's own: whoever checks the administrators' actions need not see the estate\nthey administer."
+            "description": "Reads the audit trail, verifies its chain, exports the period's audit dossier\n(`GET /api/v1/audit-log/dossier.zip`), and reads scan coverage dates and forge inventory\nwithout seeing individual findings or acting on the estate. Vectispire 2's own: whoever checks\nthe administrators' actions and control coverage need not mutate targets or triage findings."
           }
         ]
       },
