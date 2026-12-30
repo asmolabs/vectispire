@@ -1,9 +1,8 @@
 # Supervision
 
 Le plan de contrôle publie ses métriques au format texte de Prometheus sur `/actuator/prometheus` : la
-file d'attente, l'issue des scans et les agents, plus ce que Spring Boot mesure déjà — la JVM, les
-requêtes HTTP et le pool de connexions à la base. Chaque série porte un label `application` qui nomme
-l'instance, pour que les chiffres d'une flotte ne soient pas additionnés en une seule ligne.
+file d'attente, l'issue des scans, les agents, la latence et les compteurs de requêtes HTTP, les
+informations de build et les jauges du pool de connexions à la base.
 
 ## Qui peut la lire
 
@@ -131,12 +130,14 @@ plus ancien scan en file continue de vieillir entre deux ticks.
 
 Avant le premier tick, une demi-minute après le démarrage, ces jauges valent `NaN` : pas encore mesurées.
 
-### Ce qu'ajoute Spring Boot
+### Métriques d'exécution du plan de contrôle
 
-`jvm_*` (mémoire, ramasse-miettes, threads, classes), `process_*` et `system_*`, `hikaricp_*` (le pool de
-connexions à la base : `hikaricp_connections_pending` au-dessus de zéro signifie que des requêtes
-attendent une connexion — voir [Dimensionnement](sizing.md)), `http_server_requests_seconds` (par modèle
-de route, méthode et statut), et `application_ready_time_seconds`.
+`vectispire_build_info`, `vectispire_http_requests_total`, `vectispire_http_request_duration_seconds`,
+`vectispire_http_requests_in_flight`, `vectispire_http_max_in_flight`,
+`vectispire_http_requests_shed_total`, `vectispire_http_sign_ins_in_flight`,
+`vectispire_agent_polls_waiting`, `vectispire_agent_polls_working`,
+`vectispire_db_pool_open_connections`, `vectispire_db_pool_idle_connections`,
+`vectispire_db_pool_max_connections` et `vectispire_database_counts_up`.
 
 ## Alertes suggérées
 

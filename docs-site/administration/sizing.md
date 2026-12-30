@@ -1,10 +1,11 @@
 # Sizing
 
-What a control plane needs for the estate it serves, from the first load test, run on 1.0.0-rc.1: 300
-targets, 75,000 issues of which 60,000 open, a million component rows, people, pipelines and agents at work
-together. The full report, with every figure and how to rerun it, is in the repository
-(`docs/analysis/en/2026-10-30_load_test_1.0.0-rc.1.en.md`, and the harness in `load/`). These are starting
-values from one machine; measure yours.
+What a control plane needs for the estate it serves. The measurements below come from the **historical
+Java 1.0 baseline** load test (`1.0.0-rc.1`): 300 targets, 75,000 issues of which 60,000 open, a
+million component rows, people, pipelines and agents at work together. The full report is in the
+repository (`docs/analysis/en/2026-10-30_load_test_1.0.0-rc.1.en.md`, and the harness in `load/`).
+These are conservative upper-bound starting values from that baseline; measure your Vectispire 2.0
+(Rust) deployment on your own estate.
 
 ## What limits it
 

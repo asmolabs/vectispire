@@ -35,7 +35,7 @@ licences, même réconciliation.
 # Sur la machine de l'agent — la clé vient de /agents, affichée une seule fois
 VECTISPIRE_URL=https://vectispire.internal \
 VECTISPIRE_AGENT_TOKEN=zsk_... \
-java -jar vectispire-agent.jar      # produit par ./gradlew :vectispire-agent:bootJar, JDK 25
+./vectispire-agent-2.0.0-rc.2-linux-x86_64
 ```
 
 Ou en conteneur, ce qui est la façon prévue de le déployer :
@@ -134,7 +134,7 @@ seule par toutes les analyses (`VECTISPIRE_VULNERABILITY_DB_DIR`, voir
 | | par analyse |
 |---|---|
 | CPU | un cœur |
-| Mémoire | 2 Go, en plus de la JVM de l'agent |
+| Mémoire | 2 Go, en plus du binaire de l'agent |
 | Disque (répertoire temporaire) | le clone et le SBOM — la base de vulnérabilités est celle de l'hôte, comptée une fois |
 
 Les analyses au-delà de ce que la machine peut tenir n'attendent pas leur tour : elles se disputent

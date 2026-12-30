@@ -8,7 +8,7 @@ démarrage de l'application, parce que c'est nécessaire pour atteindre cet écr
 
 | Variable | Défaut |
 |---|---|
-| `VECTISPIRE_DB_URL` | `jdbc:mysql://localhost:3306/vectispire` — une URL **JDBC** ; MySQL est le moteur par défaut, celui que livre `docker-compose.yml`. PostgreSQL : `jdbc:postgresql://localhost:5432/vectispire` |
+| `VECTISPIRE_DB_URL` | **Obligatoire** (aucune valeur par défaut) — accepte `mysql://`, `postgresql://`, `jdbc:mysql://` et `jdbc:postgresql://`. MySQL 8.4/9.x et PostgreSQL 17/19 sont supportés et exercés par la campagne sur quatre serveurs. |
 | `VECTISPIRE_DB_USER` | `vectispire` |
 | `VECTISPIRE_DB_PASSWORD` | vide |
 | `VECTISPIRE_DB_SSL_MODE` | *aucun* — Vectispire 2.0 (Rust) seulement. `disabled`, `preferred`, `required`, `verify-ca` ou `verify-identity`, à côté de l'option TLS de l'URL (les deux doivent concorder). Sans l'un ni l'autre, une base qui n'est ni locale ni jointe par un nom à un seul label (conteneur) **exige TLS**. Vectispire 2 n'applique que les options TLS de l'URL (`sslMode`, `useSSL`, `requireSSL`, `verifyServerCertificate`, `allowPublicKeyRetrieval` ; `sslmode`, `ssl`, `sslrootcert`) et refuse toute autre au démarrage |
@@ -190,14 +190,14 @@ n'est lue pour un tel clone.
 ## Espaces de travail des analyses
 
 L'espace de travail d'une analyse — et, sauf réglage ci-dessous, la base de vulnérabilités — est
-créé dans le répertoire temporaire de la JVM, puis monté dans chaque analyseur **par le démon
-Docker, qui résout le chemin sur son propre hôte**. Quand Vectispire tourne lui-même dans un
+créé dans le répertoire temporaire du processus (`TMPDIR`), puis monté dans chaque analyseur **par
+le démon Docker, qui résout le chemin sur son propre hôte**. Quand Vectispire tourne lui-même dans un
 conteneur, ce répertoire doit donc être un répertoire de l'hôte monté **au même chemin absolu**,
 sans quoi chaque analyseur reçoit un répertoire vide.
 
 | Variable | Défaut | Notes |
 |---|---|---|
-| `VECTISPIRE_WORK_DIR` | `/var/lib/vectispire/work` | `docker-compose.yml` seulement. Le répertoire de l'hôte monté dans le plan de contrôle au même chemin, préparé pour son utilisateur (1000:1000, 0700) par le service `work-dir`, et donné comme `-Djava.io.tmpdir` par `JDK_JAVA_OPTIONS`. Contient le clone de chaque analyse en cours et la base du rapprocheur (quelque 3 Go), et sous `home/` le home du processus (`-Duser.home`), où les clés d'hôte SSH sont inscrites — le home propre de l'image, `HOME=/home/vectispire`, est dans la couche du conteneur et ne lui survit pas. Hors de la composition, faites de même à la main. |
+| `VECTISPIRE_WORK_DIR` | `/var/lib/vectispire/work` | `docker-compose.yml` seulement. Le répertoire de l'hôte monté dans le plan de contrôle au même chemin, préparé pour son utilisateur (1000:1000, 0700) par le service `work-dir`, et défini comme `TMPDIR`. Contient le clone de chaque analyse en cours et la base du rapprocheur (quelque 3 Go), et sous `home/` le home du processus (`HOME`), où les clés d'hôte SSH sont inscrites — le home propre de l'image, `HOME=/home/vectispire`, est dans la couche du conteneur et ne lui survit pas. Hors de la composition, faites de même à la main. |
 | `VECTISPIRE_AGENT_WORK_DIR` | `/var/lib/vectispire/agent-work` | `docker-compose.yml`, profil `with-agent` : la même chose pour l'agent, dans un répertoire à lui. |
 
 ## Scanners
@@ -286,7 +286,7 @@ notifications. Trois choses autour de lui relèvent du déploiement :
 |---|---|---|
 | `VECTISPIRE_RELAY_INTERVAL` | `60s` | La fréquence à laquelle l'outbox est vidée — notifications et événements SIEM confondus, donc l'attente la plus longue d'un événement après sa validation. |
 | `HOSTNAME` | le nom de la machine | Ce que l'en-tête syslog déclare comme hôte émetteur. Les environnements de conteneurs le fixent. |
-| `JAVA_TOOL_OPTIONS` | *aucun* | Options de la JVM. Un collecteur syslog sur TLS signé par une autorité privée n'a plus besoin de `-Djavax.net.ssl.trustStore=…` : épinglez son autorité sur la carte SIEM ([TLS](../integrations/siem.md#tls)), qui ne la reconnaît que pour cette connexion et non pour toutes les connexions TLS sortantes. Le nom du collecteur est vérifié contre son certificat dans tous les cas. |
+| `JAVA_TOOL_OPTIONS` | *1.x uniquement* | Ignorée par Vectispire 2.0 (Rust). En 1.x, un collecteur syslog sur TLS signé par une autorité privée utilisait `-Djavax.net.ssl.trustStore=…` ; épinglez son autorité sur la carte SIEM ([TLS](../integrations/siem.fr.md#tls)). |
 
 ## Personnalisation
 

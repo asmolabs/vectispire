@@ -350,13 +350,13 @@ sha256sum out/summary.xlsx
 
 **Registering it.** Each release attaches the plugin's manifest, `vectispire-report-demo.manifest.json`, with
 its Sigstore bundle. The manifest names the image by the digest the release pushed and signed, and that
-release's signing identity — `https://github.com/asmolabs/vectispire/.github/workflows/release.yml@refs/tags/<tag>`,
+release's signing identity — `https://github.com/asmolabs/vectispire/.github/workflows/release-rust.yml@refs/tags/<tag>`,
 issuer `https://token.actions.githubusercontent.com`. Verify it before you paste it anywhere:
 
 ```bash
 cosign verify-blob \
   --bundle vectispire-report-demo.manifest.json.cosign.bundle \
-  --certificate-identity "https://github.com/asmolabs/vectispire/.github/workflows/release.yml@refs/tags/<tag>" \
+  --certificate-identity "https://github.com/asmolabs/vectispire/.github/workflows/release-rust.yml@refs/tags/<tag>" \
   --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
   vectispire-report-demo.manifest.json
 ```
@@ -376,7 +376,7 @@ the image and the identity being the release's:
   "max_output_bytes": 20971520,
   "timeout_seconds": 120,
   "signature": {
-    "identity": "https://github.com/asmolabs/vectispire/.github/workflows/release.yml@refs/tags/<tag>",
+    "identity": "https://github.com/asmolabs/vectispire/.github/workflows/release-rust.yml@refs/tags/<tag>",
     "issuer": "https://token.actions.githubusercontent.com"
   }
 }

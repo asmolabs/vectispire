@@ -34,7 +34,7 @@ local one: same rows, same enrichment, same license policy, same reconciliation.
 # On the agent's machine — the key comes from /agents, shown once
 VECTISPIRE_URL=https://vectispire.internal \
 VECTISPIRE_AGENT_TOKEN=zsk_... \
-java -jar vectispire-agent.jar      # built by ./gradlew :vectispire-agent:bootJar, JDK 25
+./vectispire-agent-2.0.0-rc.2-linux-x86_64
 ```
 
 Or as a container, which is how it is meant to be deployed:
@@ -132,7 +132,7 @@ count roughly:
 | | per scan |
 |---|---|
 | CPU | one core |
-| Memory | 2 GB, on top of the agent's own JVM |
+| Memory | 2 GB, on top of the agent binary itself |
 | Disk (temporary directory) | the clone and the SBOM — the vulnerability database is the host's, counted once |
 
 Scans past what the machine can hold do not wait their turn: they compete for the same cores and

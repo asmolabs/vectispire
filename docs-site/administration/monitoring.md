@@ -1,9 +1,8 @@
 # Monitoring
 
 The control plane publishes its metrics in the Prometheus text format at `/actuator/prometheus`: the
-queue, the scans' outcomes and the agents, plus what Spring Boot already measures — the JVM, the HTTP
-requests and the database connection pool. Every series carries an `application` label naming the
-instance, so a fleet's numbers are not summed into one line.
+queue, the scans' outcomes, the agents, HTTP request latency and counts, build info, and database
+connection pool gauges.
 
 ## Who may scrape
 
@@ -131,12 +130,14 @@ between two ticks.
 
 Before the first tick, half a minute after start, those gauges read `NaN`: not measured yet.
 
-### What Spring Boot adds
+### Control plane runtime metrics
 
-`jvm_*` (memory, garbage collection, threads, classes), `process_*` and `system_*`, `hikaricp_*` (the
-database connection pool: `hikaricp_connections_pending` above zero means requests are waiting for a
-connection — see [Sizing](sizing.md)), `http_server_requests_seconds` (by route template, method and
-status), and `application_ready_time_seconds`.
+`vectispire_build_info`, `vectispire_http_requests_total`, `vectispire_http_request_duration_seconds`,
+`vectispire_http_requests_in_flight`, `vectispire_http_max_in_flight`,
+`vectispire_http_requests_shed_total`, `vectispire_http_sign_ins_in_flight`,
+`vectispire_agent_polls_waiting`, `vectispire_agent_polls_working`,
+`vectispire_db_pool_open_connections`, `vectispire_db_pool_idle_connections`,
+`vectispire_db_pool_max_connections`, and `vectispire_database_counts_up`.
 
 ## Suggested alerts
 

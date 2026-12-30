@@ -9,7 +9,7 @@ curl -fsSLO https://github.com/asmolabs/vectispire/releases/download/<tag>/vecti
 curl -fsSLO https://github.com/asmolabs/vectispire/releases/download/<tag>/vectispire-gate.sh.cosign.bundle
 cosign verify-blob \
   --bundle vectispire-gate.sh.cosign.bundle \
-  --certificate-identity "https://github.com/asmolabs/vectispire/.github/workflows/release.yml@refs/tags/<tag>" \
+  --certificate-identity "https://github.com/asmolabs/vectispire/.github/workflows/release-rust.yml@refs/tags/<tag>" \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
   vectispire-gate.sh
 sh vectispire-gate.sh --repository <repository-id>
