@@ -41,6 +41,7 @@ workspace "Vectispire 2.0.0 Architecture" "C4 Model (Levels 1, 2, and 3) for Vec
         vault = softwareSystem "HashiCorp Vault Transit" "Optional external key custody (transit encrypt/decrypt and token renewal)."
         clamav = softwareSystem "ClamAV (clamd)" "Optional malware scanning daemon screening every uploaded file before parsing or storage."
         tsa = softwareSystem "RFC 3161 TSA" "Optional external time-stamping authority anchoring the audit chain head."
+        modelReview = softwareSystem "Model Review Endpoint" "Optional advisory Ollama or OpenAI-compatible API (InternalRequired by default; pinned egress)."
         idp = softwareSystem "Identity Provider (OIDC / SCIM)" "External OpenID Connect issuer and SCIM 2.0 directory."
 
         # Level 1 & 2 Relationships
@@ -59,8 +60,9 @@ workspace "Vectispire 2.0.0 Architecture" "C4 Model (Levels 1, 2, and 3) for Vec
         apiApp -> vault "Seals/opens secrets & tends Transit token" "Pinned HTTPS (Vault Transit)"
         apiApp -> clamav "Screens uploads before parsing/storing" "zINSTREAM (InternalRequired)"
         apiApp -> tsa "Anchors audit chain head" "Pinned HTTPS (RFC 3161)"
+        apiApp -> modelReview "Sends finding facts or sealed ASVS excerpts when enabled" "Pinned HTTPS (OutboundGuard)"
 
-        agent -> apiApp "Claims scans & submits Ed25519-signed results via long polling" "HTTPS /api/v1/agent/* (Agent Key)"
+        agent -> apiApp "Claims scans & submits Ed25519-signed results with sanitized command evidence" "HTTPS /api/v1/agent/* (Agent Key)"
         agent -> scannerRuntime "Executes ephemeral scanner containers/pods" "Docker API or Kubernetes Pods"
 
         # Level 3 Component Dependencies (Control Plane & 14-Crate Workspace)
@@ -79,6 +81,7 @@ workspace "Vectispire 2.0.0 Architecture" "C4 Model (Levels 1, 2, and 3) for Vec
         c_pipeline -> c_routes "admits & detaches"
         c_routes -> c_services "extract -> service -> map"
         c_services -> c_domain "evaluates rules & lifecycles"
+        c_services -> c_crypto "seals, hashes & verifies"
         c_services -> c_storage "reads & writes transactions"
         c_services -> c_egress "sends guarded outbound requests"
         c_jobs -> c_storage "claims & updates rows"
@@ -91,6 +94,7 @@ workspace "Vectispire 2.0.0 Architecture" "C4 Model (Levels 1, 2, and 3) for Vec
         c_egress -> vault "Transit client"
         c_egress -> clamav "clamd client"
         c_egress -> tsa "RFC 3161 client"
+        c_egress -> modelReview "PinnedSender (InternalRequired)"
     }
 
     views {

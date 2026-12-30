@@ -25,6 +25,7 @@ flowchart TB
     VAULT["HashiCorp Vault Transit<br/>Optional external KMS custody"]
     CLAM["ClamAV clamd<br/>Optional upload malware screening"]
     TSA["RFC 3161 TSA<br/>Optional audit head timestamping"]
+    MODEL["Model Review Endpoint<br/>Optional Ollama / OpenAI-compatible API"]
 
     ANALYST -->|HTTPS| VS
     DEV -->|HTTPS| VS
@@ -37,6 +38,7 @@ flowchart TB
     VS -->|"Vault Transit API"| VAULT
     VS -->|"zINSTREAM (InternalRequired)"| CLAM
     VS -->|"RFC 3161 DER"| TSA
+    VS -->|"Pinned HTTPS (InternalRequired)"| MODEL
 ```
 
 ## Level 2 — Containers / Niveau 2 — Conteneurs
