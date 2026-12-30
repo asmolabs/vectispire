@@ -124,7 +124,9 @@ passe, et ces règles s'appliquent à son prochain changement.
 | Exigence (`Caller<…>`) | Rôles admis | Par exemple |
 |---|---|---|
 | `OwnAccount` | tous, y compris un compte qui doit changer son mot de passe | `me`, déconnexion, changement de mot de passe |
+| `Enrolling` | tous (y compris AUDIT_READER), pendant l'enrôlement obligatoire du second facteur | `/api/v1/auth/mfa/setup`, `/api/v1/auth/mfa/enable` |
 | `Personal` | tous | les sessions du compte lui-même, le retrait et le remplacement de son second facteur |
+| `InstallationReader` | tous (y compris AUDIT_READER) | métadonnées de build et d'exécution de l'installation (ni secret, ni constat) |
 | `AnyAccount` | tous sauf AUDIT_READER | les routes de lecture — backlog, cibles, scans, inventaire, posture, exports, chiffres de conformité — chacune restreinte à la visibilité de l'appelant ; et le choix de vue du compte lui-même (`PUT /api/v1/auth/me/view`), une préférence qu'aucune garde ne lit ; les lectures propres à l'accueil simplifié (`GET /api/v1/me/checklist-lines`, `/api/v1/me/who-to-ask`), les checklists de l'appelant restreintes à sa visibilité et des personnes nommées par leur nom d'affichage, jamais par leur adresse ; et « puis-je livrer ? » (`GET /api/v1/targets/{kind}/{id}/release`), les règles du gate d'une cible que l'appelant voit déjà — ni la note de la politique, ni son auteur, ni son historique, qui restent à `GovernanceReader` — une cible cachée répondant 404 |
 | `Writer` | ADMIN, CISO, SECURITY_CHAMPION, DEVELOPER | verdict du gate, triage, imports, tickets, revues par modèle |
 | `ChecklistWriter` | ADMIN, CISO, SECURITY_CHAMPION, DEVELOPER, USER | une checklist de projet ouverte, répondue, prouvée, confirmée, soumise — la seule écriture du compte simple |

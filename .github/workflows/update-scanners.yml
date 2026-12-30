@@ -44,7 +44,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          persist-credentials: true
+          persist-credentials: false
 
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
@@ -59,6 +59,7 @@ jobs:
       - name: Open pull request if digests changed
         env:
           GH_TOKEN: ${{ github.token }}
+          BASE_BRANCH: ${{ github.ref_name }}
         run: |
           if git diff --quiet; then
             echo "All pinned scanner digests are already up to date."
@@ -76,10 +77,11 @@ jobs:
             .github/workflows/release-rust.yml \
             scripts/release-image.sh
           git commit -m "chore(security): bump pinned scanner digests"
-          git push --force origin "$branch"
+          auth_header="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${auth_header}" push --force origin "$branch"
           if ! gh pr list --head "$branch" --state open --json number --jq '.[0].number' | grep -q .; then
             gh pr create \
-              --base "${{ github.ref_name }}" \
+              --base "$BASE_BRANCH" \
               --head "$branch" \
               --title "chore(security): update pinned scanner & cosign digests" \
               --body "Automated weekly multi-arch digest refresh via \`update-scanner-pins.py\`. Validated against parity fixtures and CI before merge."
