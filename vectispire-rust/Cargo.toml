@@ -114,7 +114,7 @@ quick-xml = { version = "0.43", default-features = false }
 # uses (Typst's, both pure Rust); skrifa reads the font's character map and advances (Google Fonts'
 # fontations, maintained — ttf-parser, the usual choice, is unmaintained: RUSTSEC-2026-0192). All MIT OR
 # Apache-2.0, without default features where they have any.
-pdf-writer = "0.15"
+pdf-writer = "0.16"
 skrifa = { version = "0.50", default-features = false, features = ["std"] }
 subsetter = { version = "0.2", default-features = false }
 # The enrolment secret drawn as a QR code in the browser (`vectispire-ui`): no dependency of its own, no network,
