@@ -45,7 +45,8 @@ openssl req -newkey rsa:2048 -nodes \
 openssl x509 -req -in "$tmpdir/server.csr" \
   -CA "$tmpdir/ca.pem" -CAkey "$tmpdir/ca.key" -CAcreateserial \
   -out "$tmpdir/server.crt" -days 2 -extfile "$tmpdir/leaf.ext" >/dev/null 2>&1
-chmod 644 "$tmpdir/ca.pem" "$tmpdir/server.crt" "$tmpdir/server.key"
+chmod 644 "$tmpdir/ca.pem" "$tmpdir/server.crt"
+chmod 600 "$tmpdir/server.key"
 
 docker rm -f "$name" >/dev/null 2>&1 || true
 docker run -d --name "$name" \
