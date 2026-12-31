@@ -663,7 +663,7 @@ services:
   # than MaxRecursion) is reported as a detection rather than answered OK unscanned. clamd uses about 1 GiB of
   # memory with the full signatures, twice that briefly while freshclam reloads them.
   clamav:
-    image: clamav/clamav:1.5.5-debian@sha256:486d0e5f2f54efe773304043ea26b74b1e4d64d7d22c54b32e596ad3634c58fd
+    image: clamav/clamav:1.5.5-debian@sha256:e5e9d956ed5e67841bb82c082f65ffd0057b15d70cbcf3a4524ce2f2ce8fd72e
     container_name: vectispire-clamav
     environment:
       CLAMD_CONF_AlertExceedsMax: "yes"
