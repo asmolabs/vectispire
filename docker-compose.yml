@@ -490,7 +490,7 @@ services:
   # root, every capability dropped but `CHOWN`, and nothing mounted but the three volumes. Pinned by
   # the multi-architecture index digest, like every third-party image here.
   agent-tls-init:
-    image: alpine/openssl:3.5.10@sha256:397a274428e17bcddd5c4b3a9d8d7ae8c37fe478ccba90456c4e2354153f86b0
+    image: alpine/openssl:3.5.10@sha256:f401ae0371b85a817461243aed367f9381e71189c284c8939d6f0addd97ab002
     profiles:
       - with-agent
     user: "0:0"
